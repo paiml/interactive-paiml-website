@@ -18,6 +18,9 @@ use std::path::Path;
 const MAX_PAGE_GZ: usize = 800 * 1024;
 const MAX_WASM_GZ: usize = 65 * 1024;
 const MAX_MATH2_WASM_GZ: usize = 50 * 1024;
+const MAX_GAMES2D_WASM_GZ: usize = 55 * 1024;
+const MAX_GAMES3D_WASM_GZ: usize = 57 * 1024;
+const MAX_GAME_BUNDLE_GZ: usize = 65_000;
 
 fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {
     res.map_err(|e| format!("{}: {e}", path.display()))
@@ -84,6 +87,40 @@ fn check_page_budget(
             "budget",
             rel,
             format!("page transfer {total} B exceeds {MAX_PAGE_GZ} B"),
+        ));
+    }
+}
+
+fn check_game_bundle_gz(
+    dir: &Path,
+    name: &str,
+    wasm_gz: usize,
+    max_wasm_gz: usize,
+    findings: &mut Vec<Finding>,
+) {
+    if wasm_gz > max_wasm_gz {
+        findings.push(Finding::new(
+            "budget",
+            name,
+            format!("{name} WASM gz {wasm_gz} B exceeds {max_wasm_gz} B"),
+        ));
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut bundle_gz = 0usize;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        bundle_gz += match p.extension().and_then(|e| e.to_str()) {
+            Some("js" | "wasm") => gz_len(&fs::read(&p).unwrap_or_default()),
+            _ => 0,
+        };
+    }
+    if bundle_gz > MAX_GAME_BUNDLE_GZ {
+        findings.push(Finding::new(
+            "budget",
+            name,
+            format!("{name} bundle .js+.wasm gz {bundle_gz} B exceeds {MAX_GAME_BUNDLE_GZ} B"),
         ));
     }
 }
@@ -249,11 +286,15 @@ fn expected_sheet_tool(slug: &str) -> &'static str {
     }
 }
 
-fn game_gate_spec(bundle: &str, games3d_wasm_gz: usize) -> (ScriptPolicy, usize) {
+fn game_gate_spec(
+    bundle: &str,
+    games2d_wasm_gz: usize,
+    games3d_wasm_gz: usize,
+) -> (ScriptPolicy, usize) {
     if bundle == "games3d" {
         (ScriptPolicy::Games3dBoot, games3d_wasm_gz)
     } else {
-        (ScriptPolicy::Zero, 0)
+        (ScriptPolicy::Games2dBoot, games2d_wasm_gz)
     }
 }
 
@@ -328,7 +369,22 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     let quant_wasm_gz = find_single_wasm_gz(&built_dir.join("quant"), "quant", &mut findings);
     let opt_wasm_gz = find_single_wasm_gz(&built_dir.join("opt"), "opt", &mut findings);
     let labs_wasm_gz = find_single_wasm_gz(&built_dir.join("labs"), "labs", &mut findings);
+    let games2d_wasm_gz = find_single_wasm_gz(&built_dir.join("games2d"), "games2d", &mut findings);
+    check_game_bundle_gz(
+        &built_dir.join("games2d"),
+        "games2d",
+        games2d_wasm_gz,
+        MAX_GAMES2D_WASM_GZ,
+        &mut findings,
+    );
     let games3d_wasm_gz = find_single_wasm_gz(&built_dir.join("games3d"), "games3d", &mut findings);
+    check_game_bundle_gz(
+        &built_dir.join("games3d"),
+        "games3d",
+        games3d_wasm_gz,
+        MAX_GAMES3D_WASM_GZ,
+        &mut findings,
+    );
     for (name, gz) in [
         ("math2", math2_wasm_gz),
         ("apr_rt", apr_rt_wasm_gz),
@@ -497,7 +553,7 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
         let rel = format!("games/{}/index.html", g.slug);
         let html = read_text(&built_dir.join(&rel))?;
-        let (policy, extra) = game_gate_spec(&g.bundle, games3d_wasm_gz);
+        let (policy, extra) = game_gate_spec(&g.bundle, games2d_wasm_gz, games3d_wasm_gz);
         findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
         check_page_budget(
             &rel,
@@ -592,12 +648,33 @@ mod tests {
                 fs::write(entry.path(), &noisy).unwrap();
             }
         }
+        fs::write(out.join("games2d/extra.txt"), b"ok").unwrap();
+        for entry in fs::read_dir(out.join("games2d")).unwrap().flatten() {
+            if entry.path().extension().and_then(|e| e.to_str()) == Some("wasm") {
+                fs::write(entry.path(), &noisy).unwrap();
+            }
+        }
+        check_game_bundle_gz(
+            &out.join("nonexistent"),
+            "games2d",
+            0,
+            MAX_GAMES2D_WASM_GZ,
+            &mut f,
+        );
         let bad = verify(&site, &out).expect("verify runs");
         assert!(bad.iter().any(|x| x.path == "robots.txt"));
         assert!(bad.iter().any(|x| x.rule == "sitemap"));
         assert!(bad.iter().any(|x| x.path == "math2"));
+        assert!(bad.iter().any(|x| x.path == "games2d"));
 
-        assert_eq!(game_gate_spec("games2d", 100), (ScriptPolicy::Zero, 0));
+        assert_eq!(
+            game_gate_spec("games2d", 10, 20),
+            (ScriptPolicy::Games2dBoot, 10)
+        );
+        assert_eq!(
+            game_gate_spec("games3d", 10, 20),
+            (ScriptPolicy::Games3dBoot, 20)
+        );
         let _ = fs::remove_dir_all(&out);
     }
 }

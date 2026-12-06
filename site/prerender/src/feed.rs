@@ -216,6 +216,7 @@ fn game_item(origin: &str, g: &GameEntry) -> FeedItem {
     let url = format!("{origin}games/{}/", g.slug);
     let (share_x_url, share_linkedin_url) = share_urls(&g.title, &url);
     let seed = g.seed.to_string();
+    let ref_tag = if g.is_3d() { &g.era } else { &g.emc_ref };
     FeedItem {
         kind: "game".into(),
         id: g.game_id.clone(),
@@ -225,7 +226,7 @@ fn game_item(origin: &str, g: &GameEntry) -> FeedItem {
         poster_url: format!("{origin}posters/games/{}.svg", g.slug),
         url,
         contract: g.contract.clone(),
-        receipt_sha256: sha256_hex(&[&g.game_id, &g.era, &seed, &g.contract]),
+        receipt_sha256: sha256_hex(&[&g.game_id, ref_tag, &seed, &g.contract]),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -474,7 +475,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn emits_deterministic_163_item_feed_and_bounded_drafts() {
+    fn emits_deterministic_full_item_feed_and_bounded_drafts() {
         let content_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&content_dir).expect("loads");
         let a = render_marketing_feed(&c);

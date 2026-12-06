@@ -58,8 +58,10 @@ pub const CHEATSHEET_CATEGORIES: &[(&str, &str)] = &[
     ("sovereign-stack", "Sovereign AI Stack"),
 ];
 
-pub const GAME_CATALOGS: &[(&str, &str)] =
-    &[("classic3d", "Three-Dimensional WebGL2 Vector Classics")];
+pub const GAME_CATEGORIES: &[(&str, &str)] = &[
+    ("games2d", "Classic 2D Arcade Games"),
+    ("classic3d", "Three-Dimensional WebGL2 Vector Classics"),
+];
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -267,12 +269,6 @@ pub struct MathEntry {
     pub invariant_code: String,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MathFile {
-    math: Vec<MathEntry>,
-}
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameControl {
@@ -313,6 +309,14 @@ impl GameEntry {
         self.bundle == "games3d"
     }
 
+    pub fn category_key(&self) -> &str {
+        if self.is_3d() {
+            "classic3d"
+        } else {
+            &self.category
+        }
+    }
+
     pub fn era_label(&self) -> &str {
         if self.era.is_empty() {
             "Classic 2D Vector"
@@ -334,6 +338,12 @@ impl GameEntry {
 #[serde(deny_unknown_fields)]
 struct GamesFile {
     game: Vec<GameEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MathFile {
+    math: Vec<MathEntry>,
 }
 
 #[derive(Clone, Debug)]
@@ -589,20 +599,31 @@ fn validate_one_game(g: &GameEntry) -> Result<(), String> {
     validate_slug(&g.slug, &g.game_id)?;
     validate_mathml(&g.equation_mathml, &g.game_id)?;
     let valid_bundle = g.bundle == "games2d" || g.bundle == "games3d";
+    let valid_cat = if g.is_3d() {
+        !g.era.trim().is_empty() && !g.genre.trim().is_empty()
+    } else {
+        GAME_CATEGORIES.iter().any(|(c, _)| *c == g.category) && !g.emc_ref.trim().is_empty()
+    };
     let valid_controls = !g.controls.is_empty()
         && g.controls
             .iter()
             .all(|c| !c.key.trim().is_empty() && !c.action.trim().is_empty());
-    if !valid_bundle || g.seed == 0 || !valid_controls || !g.course_url.starts_with("https://") {
-        return Err(format!("{}: invalid game metadata", g.slug));
+    let valid_fields = !g.preset.trim().is_empty()
+        && !g.summary.trim().is_empty()
+        && !g.contract.trim().is_empty()
+        && !g.falsification.trim().is_empty()
+        && g.course_url.starts_with("https://noahgift.com/courses/")
+        && !g.course_label.trim().is_empty();
+    if !valid_cat || !valid_bundle || g.seed == 0 || !valid_controls || !valid_fields {
+        return Err(format!("{}: invalid game entry metadata", g.slug));
     }
     Ok(())
 }
 
 fn validate_games(entries: &[GameEntry]) -> Result<(), String> {
-    if entries.len() < 3 {
+    if entries.len() < 10 {
         return Err(format!(
-            "games catalog has {} entries, need >= 3",
+            "games catalog has {} entries, need >= 10",
             entries.len()
         ));
     }
@@ -705,13 +726,12 @@ mod tests {
         assert_eq!(c.solutions.len(), 24);
         assert_eq!(c.cheatsheets.len(), 10);
         assert_eq!(c.math.len(), 6);
-        assert!(c.games.len() >= 3);
-        let mut g2d = c.games[0].clone();
-        g2d.bundle = "games2d".into();
+        assert!(c.games.len() == 10);
+        let mut g2d = c.games.iter().find(|g| !g.is_3d()).unwrap().clone();
         g2d.era.clear();
         g2d.genre.clear();
-        g2d.category = "games2d".into();
         assert!(!g2d.is_3d());
+        assert_eq!(g2d.category_key(), "games2d");
         assert_eq!(g2d.era_label(), "Classic 2D Vector");
         assert_eq!(g2d.genre_label(), "games2d");
         assert_eq!(c.receipts.len(), 40);
@@ -804,11 +824,24 @@ mod tests {
         let mut dup_game = c.games.clone();
         dup_game[1].slug = dup_game[0].slug.clone();
         assert!(validate_games(&dup_game).is_err());
-        let mut bad_game = c.games.clone();
-        bad_game[0].bundle = "other".into();
-        assert!(validate_games(&bad_game).is_err());
+        let mut bad_game_cat = c.games.clone();
+        bad_game_cat
+            .iter_mut()
+            .find(|g| !g.is_3d())
+            .unwrap()
+            .category = "unknown".into();
+        assert!(validate_games(&bad_game_cat).is_err());
+        let mut bad_game_bun = c.games.clone();
+        bad_game_bun[0].bundle = "other".into();
+        assert!(validate_games(&bad_game_bun).is_err());
         let mut zero_game_seed = c.games.clone();
         zero_game_seed[0].seed = 0;
         assert!(validate_games(&zero_game_seed).is_err());
+        let mut empty_ctrls = c.games.clone();
+        empty_ctrls[0].controls.clear();
+        assert!(validate_games(&empty_ctrls).is_err());
+        let mut bad_course = c.games.clone();
+        bad_course[0].course_url = "https://example.com".into();
+        assert!(validate_games(&bad_course).is_err());
     }
 }

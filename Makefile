@@ -16,6 +16,9 @@ test:
 	cargo fmt --manifest-path $(MANIFEST) --all -- --check
 	cargo clippy --manifest-path $(MANIFEST) --workspace --all-targets -- -D warnings
 	cargo test --manifest-path $(MANIFEST) --workspace
+	cargo fmt --manifest-path crates/games2d-web/Cargo.toml -- --check
+	cargo clippy --manifest-path crates/games2d-web/Cargo.toml --all-targets -- -D warnings
+	cargo test --manifest-path crates/games2d-web/Cargo.toml
 	cargo fmt --manifest-path crates/games3d-web/Cargo.toml -- --check
 	cargo clippy --manifest-path crates/games3d-web/Cargo.toml --all-targets -- -D warnings
 	cargo clippy --manifest-path crates/games3d-web/Cargo.toml --target wasm32-unknown-unknown --all-targets -- -D warnings

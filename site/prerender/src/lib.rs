@@ -42,6 +42,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let quant_bundle = vendor::load(site_dir, &vendor::QUANT)?;
     let opt_bundle = vendor::load(site_dir, &vendor::OPT)?;
     let labs_bundle = vendor::load(site_dir, &vendor::LABS)?;
+    let games2d_bundle = vendor::load(site_dir, &vendor::GAMES2D)?;
     let games3d_bundle = vendor::load(site_dir, &vendor::GAMES3D)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
 
@@ -62,6 +63,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         quant: quant_bundle.boot,
         opt: opt_bundle.boot,
         labs: labs_bundle.boot,
+        games2d: games2d_bundle.boot,
         games3d: games3d_bundle.boot,
     };
 
@@ -85,6 +87,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(quant_bundle.files);
     files.extend(opt_bundle.files);
     files.extend(labs_bundle.files);
+    files.extend(games2d_bundle.files);
     files.extend(games3d_bundle.files);
     files.extend(apr_assets.files);
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
@@ -373,6 +376,8 @@ mod tests {
         assert!(out_a.join("math/alphatensor-4x4/index.html").exists());
         assert!(out_a.join("math/diffusion-sde-ot/index.html").exists());
         assert!(out_a.join("games/index.html").exists());
+        assert!(out_a.join("games/pong/index.html").exists());
+        assert!(out_a.join("posters/games/pong.svg").exists());
         assert!(out_a.join("games/battlezone-3d/index.html").exists());
         assert!(out_a.join("games/tempest-3d/index.html").exists());
         assert!(out_a.join("games/star-raiders-3d/index.html").exists());

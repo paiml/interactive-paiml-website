@@ -2,14 +2,14 @@
 
 use crate::content::{
     CheatSheetEntry, Content, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
-    CHEATSHEET_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
+    CHEATSHEET_CATEGORIES, GAME_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
 };
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
-/// Content-hashed boot script paths for all 16 vendored WASM bundles.
+/// Content-hashed boot script paths for all 18 vendored WASM bundles.
 pub struct BootScripts {
     pub sim: String,
     pub demos: String,
@@ -27,6 +27,7 @@ pub struct BootScripts {
     pub quant: String,
     pub opt: String,
     pub labs: String,
+    pub games2d: String,
     pub games3d: String,
 }
 
@@ -1819,47 +1820,42 @@ pub fn games_index_page(c: &Content) -> El {
     let url = format!("{}games/", c.site.origin);
     let count = c.games.len();
     let title = format!("Classic Arcade Games ({count}) — {}", c.site.site_name);
-    let intro = "Mathematically verified classic arcade games implemented in pure Rust+WASM with live AI attract mode, dynamic CSS token palettes, and crisp HiDPI phosphor-vector rendering.";
-    let games_2d: Vec<&GameEntry> = c.games.iter().filter(|g| !g.is_3d()).collect();
-    let games_3d: Vec<&GameEntry> = c.games.iter().filter(|g| g.is_3d()).collect();
-    let mut section = el("section")
-        .child(
-            el("p")
-                .class("eyebrow")
-                .text(format!("CATALOG // {count} CLASSIC ARCADE GAMES")),
-        )
-        .child(el("h1").text("Classic Arcade Games in Rust & WASM"))
-        .child(el("p").class("lede").text(intro))
-        .child(share_menu(&url, &title, "Share Arcade Games"));
-    for (heading, items) in [
-        ("Classic Two-Dimensional Arcade Games", games_2d),
-        ("Three-Dimensional WebGL2 Vector Classics", games_3d),
-    ] {
-        if !items.is_empty() {
-            section = section.child(el("h2").text(heading)).child(
-                el("div")
-                    .class("grid")
-                    .children(items.into_iter().map(game_card)),
-            );
-        }
+    let intro = "Classic arcade titles compiled from pure Rust to WebAssembly with deterministic seeded AI attract mode, HiDPI phosphor-vector glow, scoped keyboard focus, Presentation MathML invariants, and zero hand-written JavaScript.";
+    let sections = GAME_CATEGORIES.iter().map(|(cat, label)| {
+        let cards = c
+            .games
+            .iter()
+            .filter(|g| g.category_key() == *cat)
+            .map(game_card);
+        el("section")
+            .attr("id", format!("category-{cat}"))
+            .child(el("h2").text(*label))
+            .child(el("div").class("grid").children(cards))
+    });
+    let mut main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("CATALOG // {count} CLASSIC ARCADE GAMES")),
+            )
+            .child(el("h1").text("Classic Arcade Games in Rust & WASM"))
+            .child(el("p").class("lede").text(intro))
+            .child(share_menu(&url, &title, "Share Classic Arcade Games")),
+    );
+    for sec in sections {
+        main = main.child(sec);
     }
-    let main = el("main").attr("id", "main").class("wrap").child(section);
     shell(c, &url, &title, intro, None, main)
 }
 
-/// Render `/games/<slug>/index.html` with WebGL2 canvas, scoped `[data-sim-root]` focus, and `<kbd>` legend.
+/// Render `/games/<slug>/index.html` with live WASM arcade stage, scoped keyboard focus, and MathML contract.
 pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
     let url = format!("{}games/{}/", c.site.origin, g.slug);
     let title = format!("{} ({}) — {}", g.title, g.game_id, c.site.site_name);
     let poster_src = format!("/posters/games/{}.svg", g.slug);
 
-    let kbd_items = g.controls.iter().map(|ctrl| {
-        el("span")
-            .child(el("kbd").text(&ctrl.key))
-            .text(format!(" {}", ctrl.action))
-    });
-
-    let stage_wrap = el("div")
+    let stage = el("div")
         .class("sim-stage-wrap")
         .attr("data-sim-root", "")
         .attr("tabindex", "0")
@@ -1872,10 +1868,14 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                     el("canvas")
                         .attr("data-sim-canvas", "")
                         .attr("data-sim-preset", &g.preset)
+                        .attr("data-sim-seed", g.seed.to_string())
                         .attr("width", "960")
                         .attr("height", "540")
                         .attr("role", "img")
-                        .attr("aria-label", format!("{} interactive canvas", g.title)),
+                        .attr(
+                            "aria-label",
+                            format!("{} interactive arcade canvas", g.title),
+                        ),
                 )
                 .child(
                     el("div")
@@ -1916,6 +1916,16 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
         )
         .child(
             el("div")
+                .class("kbd-legend")
+                .attr("aria-label", "Keyboard controls")
+                .children(g.controls.iter().map(|ctrl| {
+                    el("span")
+                        .child(el("kbd").text(&ctrl.key))
+                        .text(format!(" {}", ctrl.action))
+                })),
+        )
+        .child(
+            el("div")
                 .class("sim-readouts")
                 .attr("aria-live", "polite")
                 .child(
@@ -1930,35 +1940,42 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                 )
                 .child(
                     el("p")
-                        .text("Telemetry: ")
+                        .text("Metric: ")
                         .child(el("span").attr("data-sim-metric", "").text("0.0")),
-                )
-                .child(
-                    el("p")
-                        .text("Seed: ")
-                        .child(el("span").text(g.seed.to_string())),
                 ),
-        )
-        .child(
-            el("div")
-                .class("kbd-legend")
-                .child(el("span").text("Controls:"))
-                .children(kbd_items),
         );
+
+    let (primary_dt, primary_dd, secondary_dt, secondary_dd, eyebrow) = if g.is_3d() {
+        (
+            "Arcade Era",
+            g.era_label(),
+            "Genre",
+            g.genre_label(),
+            format!("{} // {} // {}", g.game_id, g.era_label(), g.genre_label()),
+        )
+    } else {
+        (
+            "EMC Reference",
+            g.emc_ref.as_str(),
+            "Category",
+            g.category.as_str(),
+            format!("{} // ARCADE WASM", g.game_id),
+        )
+    };
 
     let meta = el("dl")
         .class("meta-grid")
         .child(
             el("div")
                 .class("meta-item")
-                .child(el("dt").text("Arcade Era"))
-                .child(el("dd").text(g.era_label())),
+                .child(el("dt").text(primary_dt))
+                .child(el("dd").text(primary_dd)),
         )
         .child(
             el("div")
                 .class("meta-item")
-                .child(el("dt").text("Genre"))
-                .child(el("dd").text(g.genre_label())),
+                .child(el("dt").text(secondary_dt))
+                .child(el("dd").text(secondary_dd)),
         )
         .child(
             el("div")
@@ -1978,12 +1995,7 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
         .class("wrap")
         .child(
             el("section")
-                .child(el("p").class("eyebrow").text(format!(
-                    "{} // {} // {}",
-                    g.game_id,
-                    g.era_label(),
-                    g.genre_label()
-                )))
+                .child(el("p").class("eyebrow").text(eyebrow))
                 .child(el("h1").text(&g.title))
                 .child(el("p").class("lede").text(&g.summary))
                 .child(share_menu(&url, &title, "Share this arcade game")),
@@ -1992,7 +2004,7 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
             el("section")
                 .attr("id", "sim")
                 .child(el("h2").text("Interactive Arcade Stage"))
-                .child(stage_wrap),
+                .child(stage),
         )
         .child(
             el("section")
@@ -2025,8 +2037,12 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                         ),
                 ),
         );
-    let boot = g.is_3d().then_some(boots.games3d.as_str());
-    shell(c, &url, &title, &g.summary, boot, main)
+    let boot = if g.is_3d() {
+        boots.games3d.as_str()
+    } else {
+        boots.games2d.as_str()
+    };
+    shell(c, &url, &title, &g.summary, Some(boot), main)
 }
 
 /// Render `/404.html`.
@@ -2142,6 +2158,7 @@ mod tests {
             quant: "q".into(),
             opt: "p".into(),
             labs: "l".into(),
+            games2d: "g2".into(),
             games3d: "g3".into(),
         };
         let card = crate::html::render_doc(&el("div").child(sim_card(&s)));
@@ -2149,19 +2166,16 @@ mod tests {
         let page_html = crate::html::render_doc(&simulation_detail_page(&c, &s, &boots));
         assert!(page_html.contains("posters/simulations/"));
         let games_idx = crate::html::render_doc(&games_index_page(&c));
-        assert!(games_idx.contains("Classic Arcade Games"));
-        let game_html = crate::html::render_doc(&game_detail_page(&c, &c.games[0], &boots));
-        assert!(game_html.contains("data-sim-root"));
-        let mut c2 = c.clone();
-        let mut g2d = c.games[0].clone();
-        g2d.bundle = "games2d".into();
-        g2d.era.clear();
-        g2d.genre.clear();
-        g2d.category = "games2d".into();
-        c2.games.push(g2d.clone());
-        let mixed_idx = crate::html::render_doc(&games_index_page(&c2));
-        assert!(mixed_idx.contains("LIVE CANVAS2D"));
-        let g2_html = crate::html::render_doc(&game_detail_page(&c2, &g2d, &boots));
-        assert!(g2_html.contains("Classic 2D Vector"));
+        assert!(games_idx.contains("games/pong/"));
+        assert!(games_idx.contains("games/battlezone-3d/"));
+        assert!(games_idx.contains("LIVE CANVAS2D"));
+        let g3d = c.games.iter().find(|g| g.is_3d()).unwrap();
+        let g2d = c.games.iter().find(|g| !g.is_3d()).unwrap();
+        assert!(
+            crate::html::render_doc(&game_detail_page(&c, g3d, &boots)).contains("data-sim-root")
+        );
+        let g2_html = crate::html::render_doc(&game_detail_page(&c, g2d, &boots));
+        assert!(g2_html.contains("kbd-legend"));
+        assert!(g2_html.contains("EMC Reference"));
     }
 }
