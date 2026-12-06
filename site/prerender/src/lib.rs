@@ -266,6 +266,8 @@ mod tests {
         assert!(!qdir.join("2026-12-06/stale.md").exists());
         let picked = build_daily_marketing_pick(&site, &qdir, "2026-12-06").expect("pick");
         assert!(qdir.join(&picked).exists());
+        let picked_next = build_daily_marketing_pick(&site, &qdir, "2026-12-07").expect("pick 2");
+        assert!(qdir.join(&picked_next).exists());
         let vdir = std::env::temp_dir().join(format!("ipaiml-vexp-{}", std::process::id()));
         assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 1"), 34);
         assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 2"), 34);
