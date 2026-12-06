@@ -88,6 +88,30 @@ pub const AERO: Spec<'static> = Spec {
     prefix: "aero",
 };
 
+pub const CHAOS: Spec<'static> = Spec {
+    dir: "chaos",
+    out_dir: "chaos",
+    prefix: "chaos",
+};
+
+pub const QUANT: Spec<'static> = Spec {
+    dir: "quant",
+    out_dir: "quant",
+    prefix: "quant",
+};
+
+pub const OPT: Spec<'static> = Spec {
+    dir: "opt",
+    out_dir: "opt",
+    prefix: "opt",
+};
+
+pub const LABS: Spec<'static> = Spec {
+    dir: "labs",
+    out_dir: "labs",
+    prefix: "labs",
+};
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -267,6 +291,10 @@ mod tests {
             (&ENERGY, "energy/energy_boot."),
             (&BIO, "bio/bio_boot."),
             (&AERO, "aero/aero_boot."),
+            (&CHAOS, "chaos/chaos_boot."),
+            (&QUANT, "quant/quant_boot."),
+            (&OPT, "opt/opt_boot."),
+            (&LABS, "labs/labs_boot."),
         ] {
             let b = load(&site, spec).expect("bundle loads");
             assert_eq!(b.files.len(), 3);
@@ -274,10 +302,11 @@ mod tests {
         }
 
         let apr = load_apr_assets(&site).expect("apr assets load");
-        assert_eq!(apr.hashes.len(), 3);
+        assert_eq!(apr.hashes.len(), 55);
         assert!(apr.hashes.contains_key("ols-regression"));
         assert!(apr.hashes.contains_key("kmeans-lloyd"));
         assert!(apr.hashes.contains_key("mlp-classifier"));
+        assert!(apr.hashes.contains_key("ngram-language-model"));
     }
 
     #[test]

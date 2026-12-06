@@ -3,8 +3,8 @@
 ## Non-Negotiable Rules
 1. **Zero Hand-Written JavaScript**:
    - No `.js` files may be authored in this repository.
-   - Only vendored, SHA-256-verified, Rust-generated WASM boot loaders (`/sim/sim_boot.<16hex>.js`, `/demos/demos_boot.<16hex>.js`, `/agents/agents_boot.<16hex>.js`, `/cloud/cloud_boot.<16hex>.js`, `/apr_rt/apr_rt_boot.<16hex>.js`, `/bashrs/bashrs_boot.<16hex>.js`, `/math/math_boot.<16hex>.js`, `/energy/energy_boot.<16hex>.js`, `/bio/bio_boot.<16hex>.js`, `/aero/aero_boot.<16hex>.js`) are permitted on live simulation, math, playground, and `.apr` inference pages.
-   - All other pages (`/`, `/models/`, 52 static `/models/<slug>/`, `/simulations/`, 38 static `/simulations/<slug>/`, `/solutions/`, 23 static `/solutions/<slug>/`, `/cheatsheets/`, 10 `/cheatsheets/<slug>/`, `/math/`, `404.html`) MUST emit `0` `<script>` elements.
+   - Only vendored, SHA-256-verified, Rust-generated WASM boot loaders (`/sim/sim_boot.<16hex>.js`, `/demos/demos_boot.<16hex>.js`, `/agents/agents_boot.<16hex>.js`, `/cloud/cloud_boot.<16hex>.js`, `/apr_rt/apr_rt_boot.<16hex>.js`, `/bashrs/bashrs_boot.<16hex>.js`, `/math/math_boot.<16hex>.js`, `/energy/energy_boot.<16hex>.js`, `/bio/bio_boot.<16hex>.js`, `/aero/aero_boot.<16hex>.js`, `/chaos/chaos_boot.<16hex>.js`, `/quant/quant_boot.<16hex>.js`, `/opt/opt_boot.<16hex>.js`, `/labs/labs_boot.<16hex>.js`) are permitted on live simulation, math, playground, and `.apr` inference pages.
+   - All other pages (`/`, `/models/`, `/simulations/`, `/solutions/`, 23 static `/solutions/<slug>/`, `/cheatsheets/`, 10 `/cheatsheets/<slug>/`, `/math/`, `404.html`) MUST emit `0` `<script>` elements. All 55 `/models/<slug>/` and all 64 `/simulations/<slug>/` pages run live Rust+WASM.
    - Zero `on*` inline handlers and zero `javascript:` URLs anywhere.
 2. **100.00% Line Coverage**:
    - Every line of `site/prerender/src/` and `site/gates/src/` MUST be covered by automated tests (`cargo llvm-cov --workspace --fail-under-lines 100`).
@@ -25,5 +25,5 @@
 5. **Accessibility, Budgets & Complexity**:
    - Strict heading hierarchy (`h1 -> h2 -> h3`, `levelJump <= 1`; `<h2>` outside `<summary>`).
    - `>= 44px` tap targets, non-empty `img[alt]`, labelled `<select>`/`<input>`.
-   - `<= 800 KB` gzipped page transfer, `<= 65 KB` gzipped WASM, `<= 4,000 B` SVG posters, `156` canonical catalog items, `162` sitemap URLs, verified `receipts.lock.toml` (34 entries), verified `.apr` model binaries, and validated `marketing-feed.json`.
+   - `<= 800 KB` gzipped page transfer, `<= 65 KB` gzipped WASM, `<= 4,000 B` SVG posters, `156` canonical catalog items, `162` sitemap URLs, verified `receipts.lock.toml` (34 entries), 55 verified `.apr` model binaries, and validated `marketing-feed.json`.
    - PMAT complexity: Cyclomatic <= 30, Cognitive <= 25, 0 SATD.

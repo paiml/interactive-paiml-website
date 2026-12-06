@@ -1,0 +1,7 @@
+# Machine-generated Wave-3 WASM runtime bundle (opt).
+aprender_rev = "983f9e7afb13e5fc9b8e07879b74cca5f3af4ed6"
+
+[sha256]
+"opt_boot.js" = "54764632c3cf1c1837fa192a29b031b7be16f9cbf3d18d0fca5e606aabbe55b4"
+"opt_web.js" = "98c48a3aa40069768c1afb6bc8463df6eb1dc74b8903ea6c8c57ab07fedcb696"
+"opt_web_bg.wasm" = "2a2438851e84bcf066c0d0ada1111cbcaff6b7569b127eed162d25e7fb9f0684"

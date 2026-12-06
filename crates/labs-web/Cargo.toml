@@ -1,0 +1,51 @@
+[package]
+name = "labs-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Wave-3 Interactive Systems, Compiler & RL Labs WASM Canvas2D simulations"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
+js-sys = "0.3.95"
+web-sys = { version = "0.3.95", features = [
+    "CanvasRenderingContext2d",
+    "Document",
+    "DomRect",
+    "Element",
+    "Event",
+    "EventTarget",
+    "HtmlCanvasElement",
+    "IntersectionObserver",
+    "IntersectionObserverEntry",
+    "MediaQueryList",
+    "NodeList",
+    "Window",
+] }
+
+[[example]]
+name = "labs_boot"
+path = "examples/labs_boot.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

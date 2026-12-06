@@ -36,6 +36,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let energy_bundle = vendor::load(site_dir, &vendor::ENERGY)?;
     let bio_bundle = vendor::load(site_dir, &vendor::BIO)?;
     let aero_bundle = vendor::load(site_dir, &vendor::AERO)?;
+    let chaos_bundle = vendor::load(site_dir, &vendor::CHAOS)?;
+    let quant_bundle = vendor::load(site_dir, &vendor::QUANT)?;
+    let opt_bundle = vendor::load(site_dir, &vendor::OPT)?;
+    let labs_bundle = vendor::load(site_dir, &vendor::LABS)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
 
     let boots = page::BootScripts {
@@ -49,6 +53,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         energy: energy_bundle.boot,
         bio: bio_bundle.boot,
         aero: aero_bundle.boot,
+        chaos: chaos_bundle.boot,
+        quant: quant_bundle.boot,
+        opt: opt_bundle.boot,
+        labs: labs_bundle.boot,
     };
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
@@ -65,6 +73,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(energy_bundle.files);
     files.extend(bio_bundle.files);
     files.extend(aero_bundle.files);
+    files.extend(chaos_bundle.files);
+    files.extend(quant_bundle.files);
+    files.extend(opt_bundle.files);
+    files.extend(labs_bundle.files);
     files.extend(apr_assets.files);
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
     files.insert("site.css".into(), style::render_css(&c.tokens).into_bytes());
@@ -235,31 +247,19 @@ pub fn export_verify_artifacts(site_dir: &Path, work_dir: &Path) -> Result<usize
         } else {
             s.tool.as_str()
         };
-        write_file(
-            work_dir,
-            &format!("{}.code", s.slug),
-            s.source_code.as_bytes(),
-        )?;
-        write_file(
-            work_dir,
-            &format!("{}.contract", s.slug),
-            s.contract_yaml.as_bytes(),
-        )?;
+        let code_name = format!("{}.code", s.slug);
+        write_file(work_dir, &code_name, s.source_code.as_bytes())?;
+        let contract_name = format!("{}.contract", s.slug);
+        write_file(work_dir, &contract_name, s.contract_yaml.as_bytes())?;
         tsv.push_str(&format!("solution\t{}\t{tool}\t{sha}\n", s.slug));
     }
     for sh in &c.cheatsheets {
         let sha = feed::cheatsheet_receipt_sha256(sh);
         let tool = cheatsheet_tool(&sh.slug);
-        write_file(
-            work_dir,
-            &format!("{}.code", sh.slug),
-            sh.verified_code.as_bytes(),
-        )?;
-        write_file(
-            work_dir,
-            &format!("{}.contract", sh.slug),
-            sh.contract_toml.as_bytes(),
-        )?;
+        let code_name = format!("{}.code", sh.slug);
+        write_file(work_dir, &code_name, sh.verified_code.as_bytes())?;
+        let contract_name = format!("{}.contract", sh.slug);
+        write_file(work_dir, &contract_name, sh.contract_toml.as_bytes())?;
         tsv.push_str(&format!("cheatsheet\t{}\t{tool}\t{sha}\n", sh.slug));
     }
     write_file(work_dir, "manifest.tsv", tsv.as_bytes())?;

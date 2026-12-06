@@ -1,0 +1,7 @@
+# Machine-generated Wave-3 WASM runtime bundle (labs).
+aprender_rev = "983f9e7afb13e5fc9b8e07879b74cca5f3af4ed6"
+
+[sha256]
+"labs_boot.js" = "9b49c3897d0085f72ecddf6290f68702b81615eb35f5eb413178b0567c150804"
+"labs_web.js" = "c9bc8bfc9393ad9075fe07857a0c775ca6227b91dfd65fb441f15f31571d3fb2"
+"labs_web_bg.wasm" = "35fc7d984ef748bbf81f8c0864b23850601d288fc17a28590de38c0509ca59c2"

@@ -341,7 +341,17 @@ fn validate_one_simulation(s: &SimulationEntry) -> Result<(), String> {
     }
     if !matches!(
         s.bundle.as_str(),
-        "sim" | "demos" | "agents" | "cloud" | "energy" | "bio" | "aero" | "static"
+        "sim"
+            | "demos"
+            | "agents"
+            | "cloud"
+            | "energy"
+            | "bio"
+            | "aero"
+            | "chaos"
+            | "quant"
+            | "opt"
+            | "labs"
     ) {
         return Err(format!("{}: invalid bundle '{}'", s.slug, s.bundle));
     }
@@ -505,21 +515,19 @@ pub fn load(content_dir: &Path) -> Result<Content, String> {
     validate_models(&models)?;
     let mut simulations = Vec::new();
     for (domain, _) in SIM_DOMAINS {
-        let file: SimulationsFile = read_toml(
-            &content_dir
-                .join("simulations")
-                .join(format!("{domain}.toml")),
-        )?;
+        let p = content_dir
+            .join("simulations")
+            .join(format!("{domain}.toml"));
+        let file: SimulationsFile = read_toml(&p)?;
         simulations.extend(file.simulation);
     }
     validate_simulations(&simulations)?;
     let mut solutions = Vec::new();
     for (file_stem, _, _) in SOLUTION_TOOLS {
-        let file: SolutionsFile = read_toml(
-            &content_dir
-                .join("solutions")
-                .join(format!("{file_stem}.toml")),
-        )?;
+        let p = content_dir
+            .join("solutions")
+            .join(format!("{file_stem}.toml"));
+        let file: SolutionsFile = read_toml(&p)?;
         solutions.extend(file.solution);
     }
     validate_solutions(&solutions)?;
