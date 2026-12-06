@@ -916,7 +916,7 @@ mod tests {
             Palette::default().accent,
             1.0,
         );
-        assert!(tiny_w.triangles.is_empty());
+        assert_eq!(tiny_w.triangles, [] as [f32; 0]);
     }
 
     #[test]
@@ -969,8 +969,8 @@ mod tests {
             Palette::default().green,
             1.0,
         );
-        assert!(!batch.lines.is_empty());
-        assert!(!batch.triangles.is_empty());
+        assert_ne!(batch.lines, [] as [f32; 0]);
+        assert_ne!(batch.triangles, [] as [f32; 0]);
         assert_eq!(batch.points.len(), VERTEX_FLOATS);
         assert!(batch.near_clipped >= 1);
     }

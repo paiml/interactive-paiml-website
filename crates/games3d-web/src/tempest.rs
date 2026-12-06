@@ -529,9 +529,9 @@ mod tests {
             }
         }
         sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
-        assert!(!batch.lines.is_empty());
+        assert_ne!(batch.lines, [] as [f32; 0]);
         assert!(sim.invariant_readout().is_ascii());
-        assert!(!sim.metric_readout().is_empty());
+        assert_ne!(sim.metric_readout(), "");
 
         // Human mode, breach, game over & replay.
         sim.human_mode = true;

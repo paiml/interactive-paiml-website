@@ -554,7 +554,7 @@ mod tests {
             ("star-raiders-3d", Games3dPreset::StarRaiders3d),
         ] {
             assert_eq!(Games3dPreset::from_attr(attr), Some(preset));
-            assert!(!preset.aria_label().is_empty());
+            assert_ne!(preset.aria_label(), "");
 
             let paused = Games3dController::new(preset, true);
             assert!(!paused.is_playing());
@@ -565,7 +565,7 @@ mod tests {
             assert_eq!(ctrl.palette(), &Palette::default());
             assert!(ctrl.is_playing());
             assert!(ctrl.should_render_frame());
-            assert!(!ctrl.prepare_scene(16.0 / 9.0).lines.is_empty());
+            assert_ne!(ctrl.prepare_scene(16.0 / 9.0).lines, [] as [f32; 0]);
             ctrl.mark_frame_rendered();
             assert!(!ctrl.should_render_frame());
 

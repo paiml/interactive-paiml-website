@@ -557,7 +557,7 @@ mod tests {
             sim.step(1.0 / 60.0, StarRaidersInput::default());
         }
         sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
-        assert!(!batch.lines.is_empty());
+        assert_ne!(batch.lines, [] as [f32; 0]);
         assert!(sim.invariant_readout().is_ascii());
         assert!(sim.metric_readout().is_ascii());
 

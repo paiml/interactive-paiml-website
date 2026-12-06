@@ -1059,9 +1059,9 @@ mod tests {
             assert!(sim.max_hit_residual < 1e-5);
         }
         sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
-        assert!(!batch.lines.is_empty());
-        assert!(!sim.invariant_readout().is_empty());
-        assert!(!sim.metric_readout().is_empty());
+        assert_ne!(batch.lines, [] as [f32; 0]);
+        assert_ne!(sim.invariant_readout(), "");
+        assert_ne!(sim.metric_readout(), "");
         assert!(sim.invariant_readout().is_ascii());
 
         // Exercise human mode firing, enemy damage, wave clear, and game over reset.
