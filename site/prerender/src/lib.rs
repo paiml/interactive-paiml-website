@@ -36,6 +36,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let energy_bundle = vendor::load(site_dir, &vendor::ENERGY)?;
     let bio_bundle = vendor::load(site_dir, &vendor::BIO)?;
     let aero_bundle = vendor::load(site_dir, &vendor::AERO)?;
+    let tierb_bundle = vendor::load(site_dir, &vendor::TIERB)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
 
     let boots = page::BootScripts {
@@ -49,6 +50,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         energy: energy_bundle.boot,
         bio: bio_bundle.boot,
         aero: aero_bundle.boot,
+        tierb: tierb_bundle.boot,
     };
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
@@ -65,6 +67,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(energy_bundle.files);
     files.extend(bio_bundle.files);
     files.extend(aero_bundle.files);
+    files.extend(tierb_bundle.files);
     files.extend(apr_assets.files);
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
     files.insert("site.css".into(), style::render_css(&c.tokens).into_bytes());
@@ -221,6 +224,16 @@ fn cheatsheet_tool(slug: &str) -> &'static str {
     }
 }
 
+fn write_artifact_pair(
+    work_dir: &Path,
+    slug: &str,
+    code: &str,
+    contract: &str,
+) -> Result<(), String> {
+    write_file(work_dir, &format!("{slug}.code"), code.as_bytes())?;
+    write_file(work_dir, &format!("{slug}.contract"), contract.as_bytes())
+}
+
 /// Export materialized code/contract files + `manifest.tsv` for `scripts/verify-solutions.sh`.
 pub fn export_verify_artifacts(site_dir: &Path, work_dir: &Path) -> Result<usize, String> {
     let c = content::load(&site_dir.join("content"))?;
@@ -235,31 +248,13 @@ pub fn export_verify_artifacts(site_dir: &Path, work_dir: &Path) -> Result<usize
         } else {
             s.tool.as_str()
         };
-        write_file(
-            work_dir,
-            &format!("{}.code", s.slug),
-            s.source_code.as_bytes(),
-        )?;
-        write_file(
-            work_dir,
-            &format!("{}.contract", s.slug),
-            s.contract_yaml.as_bytes(),
-        )?;
+        write_artifact_pair(work_dir, &s.slug, &s.source_code, &s.contract_yaml)?;
         tsv.push_str(&format!("solution\t{}\t{tool}\t{sha}\n", s.slug));
     }
     for sh in &c.cheatsheets {
         let sha = feed::cheatsheet_receipt_sha256(sh);
         let tool = cheatsheet_tool(&sh.slug);
-        write_file(
-            work_dir,
-            &format!("{}.code", sh.slug),
-            sh.verified_code.as_bytes(),
-        )?;
-        write_file(
-            work_dir,
-            &format!("{}.contract", sh.slug),
-            sh.contract_toml.as_bytes(),
-        )?;
+        write_artifact_pair(work_dir, &sh.slug, &sh.verified_code, &sh.contract_toml)?;
         tsv.push_str(&format!("cheatsheet\t{}\t{tool}\t{sha}\n", sh.slug));
     }
     write_file(work_dir, "manifest.tsv", tsv.as_bytes())?;
@@ -314,11 +309,21 @@ mod tests {
         assert!(out_a
             .join("simulations/rocket-ascent-3d/index.html")
             .exists());
+        assert!(out_a
+            .join("simulations/ligand-docking-3d/index.html")
+            .exists());
+        assert!(out_a
+            .join("simulations/krebs-cycle-flux/index.html")
+            .exists());
+        assert!(out_a.join("simulations/verlet-fur-2d/index.html").exists());
+        assert!(out_a
+            .join("simulations/bouncing-ball-3d/index.html")
+            .exists());
         assert!(out_a.join("math/aperiodic-monotile/index.html").exists());
         assert!(out_a.join("apr/ols-regression.apr").exists());
         assert!(out_a.join("apr/SHA256SUMS").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
-        assert_eq!(count, 156);
+        assert_eq!(count, 160);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
         build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");
