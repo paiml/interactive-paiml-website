@@ -177,7 +177,7 @@ fn cheatsheet_item(origin: &str, s: &CheatSheetEntry) -> FeedItem {
     }
 }
 
-/// Emit deterministic `marketing-feed.json` covering all 135 canonical items.
+/// Emit deterministic `marketing-feed.json` covering all 139 canonical items.
 pub fn render_marketing_feed(c: &Content) -> String {
     let origin = &c.site.origin;
     let cap = c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
@@ -214,19 +214,34 @@ fn days_in_month(year: u32, month: u32) -> u32 {
     }
 }
 
-fn valid_iso_date(date: &str) -> bool {
+fn parse_iso_date(date: &str) -> Option<(u32, u32, u32)> {
     let parts: Vec<&str> = date.split('-').collect();
     if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
-        return false;
+        return None;
     }
     let (Ok(y), Ok(m), Ok(d)) = (
         parts[0].parse::<u32>(),
         parts[1].parse::<u32>(),
         parts[2].parse::<u32>(),
     ) else {
-        return false;
+        return None;
     };
-    y >= 2000 && (1..=12).contains(&m) && (1..=days_in_month(y, m)).contains(&d)
+    (y >= 2000 && (1..=12).contains(&m) && (1..=days_in_month(y, m)).contains(&d))
+        .then_some((y, m, d))
+}
+
+fn valid_iso_date(date: &str) -> bool {
+    parse_iso_date(date).is_some()
+}
+
+fn days_since_epoch(year: u32, month: u32, day: u32) -> usize {
+    let y = i64::from(year) - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = i64::from(month) + if month > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    (era * 146_097 + doe - 719_468) as usize
 }
 
 fn valid_slug(slug: &str) -> bool {
@@ -367,6 +382,25 @@ pub fn render_marketing_drafts(
     Ok(drafts)
 }
 
+/// Deterministically pick 1 rotating item for `date` (`days_since_epoch % items.len()`).
+pub fn pick_daily_marketing_draft(feed_json: &str, date: &str) -> Result<(String, String), String> {
+    let Some((y, m, d)) = parse_iso_date(date) else {
+        return Err(format!("invalid date '{date}': expected YYYY-MM-DD"));
+    };
+    let feed: MarketingFeed =
+        serde_json::from_str(feed_json).map_err(|e| format!("marketing-feed.json: {e}"))?;
+    if feed.items.is_empty() {
+        return Err("marketing-feed.json has 0 items".into());
+    }
+    let mut seen = BTreeSet::new();
+    for item in &feed.items {
+        validate_feed_item(item, &mut seen)?;
+    }
+    let idx = days_since_epoch(y, m, d) % feed.items.len();
+    let item = &feed.items[idx];
+    Ok((format!("{date}/{}.md", item.slug), format_draft(item, date)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,7 +408,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn emits_deterministic_135_item_feed_and_bounded_drafts() {
+    fn emits_deterministic_139_item_feed_and_bounded_drafts() {
         let content_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&content_dir).expect("loads");
         let a = render_marketing_feed(&c);
@@ -382,10 +416,10 @@ mod tests {
         assert_eq!(a, b);
         let v: serde_json::Value = serde_json::from_str(&a).expect("valid json");
         assert_eq!(v["schema_version"], "1.0");
-        assert_eq!(v["items"].as_array().unwrap().len(), 135);
+        assert_eq!(v["items"].as_array().unwrap().len(), 139);
 
         let drafts = render_marketing_drafts(&a, "2026-12-06").expect("drafts build");
-        assert_eq!(drafts.len(), 135);
+        assert_eq!(drafts.len(), 139);
         for (path, md) in &drafts {
             assert!(path.starts_with("2026-12-06/"));
             assert!(md.contains("## LinkedIn"));
@@ -399,6 +433,17 @@ mod tests {
             }
         }
         assert!(render_marketing_drafts(&a, "2024-02-29").is_ok());
+        let (p1, md1) = pick_daily_marketing_draft(&a, "2026-02-28").expect("pick feb");
+        let (p2, _) = pick_daily_marketing_draft(&a, "2026-03-01").expect("pick mar");
+        assert_ne!(p1, p2);
+        assert!(md1.contains("## LinkedIn"));
+        assert!(pick_daily_marketing_draft(&a, "bad-date").is_err());
+        assert!(pick_daily_marketing_draft("{not json", "2026-12-06").is_err());
+        assert!(pick_daily_marketing_draft(
+            r#"{"schema_version":"1.0","generated_by":"t","items":[]}"#,
+            "2026-12-06"
+        )
+        .is_err());
         assert_eq!(truncate_summary(&"x".repeat(400), 40).chars().count(), 40);
     }
 
@@ -455,6 +500,10 @@ mod tests {
             .unwrap()
         };
 
+        assert!(
+            pick_daily_marketing_draft(&make_feed("../../escape", &sha, false), "2026-12-06")
+                .is_err()
+        );
         assert!(
             render_marketing_drafts(&make_feed("../../escape", &sha, false), "2026-12-06").is_err()
         );

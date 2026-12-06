@@ -16,9 +16,6 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: site
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
@@ -26,15 +23,26 @@ jobs:
           components: rustfmt, clippy, llvm-tools-preview
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Shell syntax, shellcheck & self-tests
+        run: |
+          bash -n deploy/deploy.sh scripts/verify-solutions.sh
+          shellcheck -S error deploy/deploy.sh scripts/verify-solutions.sh
+          bash deploy/deploy.sh --self-test
+          bash scripts/verify-solutions.sh --self-test
       - name: Format check
+        working-directory: site
         run: cargo fmt --all -- --check
       - name: Clippy
+        working-directory: site
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Unit & Integration Tests
+        working-directory: site
         run: cargo test --workspace
       - name: Build & Conformance Gate
+        working-directory: site
         run: |
           cargo run -p site-prerender -- . public
           cargo run -p site-gates -- . public
       - name: Coverage (100% lines)
+        working-directory: site
         run: cargo llvm-cov --workspace --show-missing-lines --fail-under-lines 100

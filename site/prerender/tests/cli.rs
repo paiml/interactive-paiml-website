@@ -22,6 +22,25 @@ fn cli_handles_build_queue_and_errors() {
     assert_eq!(q_ok.code(), Some(0));
     assert!(qdir.join("2026-12-06/claude-code.md").exists());
 
+    let p_ok = Command::new(bin)
+        .args(["--pick"])
+        .arg(&site)
+        .arg(&qdir)
+        .arg("2026-12-06")
+        .status()
+        .expect("pick ok");
+    assert_eq!(p_ok.code(), Some(0));
+
+    let vdir = std::env::temp_dir().join(format!("ipaiml-cli-vexp-{pid}"));
+    let v_ok = Command::new(bin)
+        .args(["--export-verify"])
+        .arg(&site)
+        .arg(&vdir)
+        .status()
+        .expect("export ok");
+    assert_eq!(v_ok.code(), Some(0));
+    let _ = std::fs::remove_dir_all(&vdir);
+
     let bad_args = Command::new(bin).status().expect("bad args");
     assert_eq!(bad_args.code(), Some(1));
 

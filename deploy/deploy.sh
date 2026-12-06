@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# deploy.sh -- Non-destructive production cutover for interactive.paiml.com.
+# Snapshots S3 -> syncs site/public WITHOUT --delete -> uploads service-worker unregister -> invalidates CloudFront.
+set -euo pipefail
+
+BUCKET="${S3_BUCKET:-interactive.paiml.com-production-mces4cme}"
+REGION="${AWS_REGION:-us-east-1}"
+DIST_ID="${CF_DIST_ID:-ELY820FVFXAFF}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PUBLIC_DIR="${ROOT_DIR}/site/public"
+DRY_RUN=0
+TMP_WORK=""
+
+cleanup() {
+    if [ -n "${TMP_WORK}" ] && [ -e "${TMP_WORK}" ]; then
+        rm -rf -- "${TMP_WORK:?}"
+    fi
+}
+trap cleanup EXIT
+
+die() {
+    printf 'deploy: %s\n' "$1" >&2
+    exit 1
+}
+
+run_cmd() {
+    if [ "${DRY_RUN}" -eq 1 ]; then
+        printf '[dry-run] %s\n' "$*"
+    else
+        "$@"
+    fi
+}
+
+require_glob() {
+    local dir="$1"
+    local pattern="$2"
+    local found
+    found="$(find "${dir}" -maxdepth 2 -path "${dir}/${pattern}" | wc -l | tr -d ' ')"
+    if [ "${found}" -lt 1 ]; then
+        die "missing required asset matching ${pattern} in ${dir}"
+    fi
+}
+
+validate_public_dir() {
+    local dir="$1"
+    if [ ! -d "${dir}" ]; then
+        die "missing build directory: ${dir}"
+    fi
+    local req
+    for req in index.html sitemap.xml marketing-feed.json robots.txt site.css favicon.svg img/paiml-logo.svg; do
+        if [ ! -s "${dir}/${req}" ]; then
+            die "missing or empty required file: ${dir}/${req}"
+        fi
+    done
+    require_glob "${dir}" "sim/sim_*.js"
+    require_glob "${dir}" "sim/sim_*.wasm"
+    require_glob "${dir}" "demos/demos_*.js"
+    require_glob "${dir}" "demos/demos_*.wasm"
+    local html_count
+    html_count="$(find "${dir}" -name '*.html' | wc -l | tr -d ' ')"
+    if [ "${html_count}" -lt 100 ]; then
+        die "anti-vacuity refusal: found ${html_count} HTML files in ${dir}, expected >= 100"
+    fi
+}
+
+deploy_site() {
+    local dir="$1"
+    validate_public_dir "${dir}"
+    if [ "${DRY_RUN}" -eq 0 ] && ! command -v aws >/dev/null 2>&1; then
+        die "aws CLI not found on PATH"
+    fi
+
+    local stamp
+    if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+        stamp="${SOURCE_DATE_EPOCH}"
+    else
+        stamp="$(date -u +%Y%m%dT%H%M%SZ)" # bashrs disable-line=DET002
+    fi
+    local backup_prefix="s3://${BUCKET}/_backups/pre-cutover-${stamp}/"
+
+    # 1. Pre-cutover snapshot (excludes _backups/ to prevent recursion)
+    run_cmd aws s3 sync "s3://${BUCKET}/" "${backup_prefix}" \
+        --region "${REGION}" \
+        --exclude "_backups/*"
+
+    # 2. Non-destructive upload WITHOUT --delete (preserves all 16 legacy sub-apps)
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
+        --exclude "*" \
+        --include "*.html" \
+        --content-type "text/html; charset=utf-8" \
+        --cache-control "public, max-age=300, must-revalidate"
+
+    run_cmd aws s3 cp "${dir}/sitemap.xml" "s3://${BUCKET}/sitemap.xml" \
+        --region "${REGION}" \
+        --content-type "application/xml" \
+        --cache-control "public, max-age=300, must-revalidate"
+
+    run_cmd aws s3 cp "${dir}/marketing-feed.json" "s3://${BUCKET}/marketing-feed.json" \
+        --region "${REGION}" \
+        --content-type "application/json" \
+        --cache-control "public, max-age=300, must-revalidate"
+
+    run_cmd aws s3 cp "${dir}/robots.txt" "s3://${BUCKET}/robots.txt" \
+        --region "${REGION}" \
+        --content-type "text/plain; charset=utf-8" \
+        --cache-control "public, max-age=300, must-revalidate"
+
+    run_cmd aws s3 cp "${dir}/site.css" "s3://${BUCKET}/site.css" \
+        --region "${REGION}" \
+        --content-type "text/css" \
+        --cache-control "public, max-age=86400"
+
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
+        --exclude "*" \
+        --include "favicon.svg" \
+        --include "img/*.svg" \
+        --include "posters/*.svg" \
+        --include "posters/*/*.svg" \
+        --content-type "image/svg+xml" \
+        --cache-control "public, max-age=86400"
+
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
+        --exclude "*" \
+        --include "sim/sim_*.js" \
+        --include "demos/demos_*.js" \
+        --content-type "text/javascript" \
+        --cache-control "public, max-age=31536000, immutable"
+
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
+        --exclude "*" \
+        --include "sim/sim_*.wasm" \
+        --include "demos/demos_*.wasm" \
+        --content-type "application/wasm" \
+        --cache-control "public, max-age=31536000, immutable"
+
+    # 3. Upload 3-line service-worker unregister kill-switch directly to S3 (not in site/public/)
+    local sw_file
+    sw_file="$(mktemp)"
+    TMP_WORK="${sw_file}"
+    printf '%s\n' \
+        'self.addEventListener("install",()=>self.skipWaiting());' \
+        'self.addEventListener("activate",e=>e.waitUntil(self.registration.unregister()));' \
+        > "${sw_file}"
+    run_cmd aws s3 cp "${sw_file}" "s3://${BUCKET}/service-worker.js" \
+        --region "${REGION}" \
+        --content-type "text/javascript" \
+        --cache-control "no-cache, no-store, must-revalidate"
+    rm -f -- "${sw_file}"
+    TMP_WORK=""
+
+    # 4. Invalidate CloudFront distribution
+    run_cmd aws cloudfront create-invalidation \
+        --distribution-id "${DIST_ID}" \
+        --paths "/*"
+}
+
+self_test() {
+    local work
+    work="$(mktemp -d)"
+    TMP_WORK="${work}"
+    # 1. Missing directory refused
+    if (validate_public_dir "${work}/nope") >/dev/null 2>&1; then
+        die "self-test failed: missing dir accepted"
+    fi
+    # 2. Missing index.html / robots.txt refused
+    mkdir -p "${work}/empty/img" "${work}/empty/sim" "${work}/empty/demos"
+    printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/index.html"
+    printf '<urlset/>\n' > "${work}/empty/sitemap.xml"
+    printf '{"items":[]}\n' > "${work}/empty/marketing-feed.json"
+    if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
+        die "self-test failed: missing robots.txt accepted"
+    fi
+    # 3. Missing WASM bundle refused
+    printf 'User-agent: *\n' > "${work}/empty/robots.txt"
+    printf 'body{}\n' > "${work}/empty/site.css"
+    printf '<svg/>\n' > "${work}/empty/favicon.svg"
+    printf '<svg/>\n' > "${work}/empty/img/paiml-logo.svg"
+    if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
+        die "self-test failed: missing WASM bundle accepted"
+    fi
+    # 4. Anti-vacuity (< 100 HTML pages) refused
+    printf 'export default 0;\n' > "${work}/empty/sim/sim_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/sim/sim_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/demos/demos_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/demos/demos_web_bg.0123456789abcdef.wasm"
+    if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
+        die "self-test failed: vacuous build accepted"
+    fi
+    # 5. Dry-run succeeds on valid >= 100 HTML fixture with zero AWS calls
+    local i=1
+    while [ "${i}" -le 105 ]; do
+        printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/p${i}.html"
+        i=$((i + 1))
+    done
+    DRY_RUN=1 deploy_site "${work}/empty" >/dev/null
+    rm -rf -- "${work:?}"
+    TMP_WORK=""
+    printf 'deploy: self-test PASS\n'
+}
+
+main() {
+    case "${1:-}" in
+        --self-test)
+            self_test
+            ;;
+        --dry-run)
+            DRY_RUN=1
+            deploy_site "${2:-${PUBLIC_DIR}}"
+            ;;
+        "")
+            deploy_site "${PUBLIC_DIR}"
+            ;;
+        *)
+            die "usage: deploy.sh [--self-test | --dry-run [PUBLIC_DIR]]"
+            ;;
+    esac
+}
+
+main "$@"

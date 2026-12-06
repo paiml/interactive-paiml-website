@@ -1,4 +1,4 @@
-# Sovereign AI Stack Verified Cheat Sheets (2 sheets)
+# Sovereign AI Stack Verified Cheat Sheets (6 sheets)
 
 [[cheatsheet]]
 slug = "aprender-contracts"
@@ -46,3 +46,99 @@ pmat analyze complexity --max-cyclomatic 30 --max-cognitive 25 --path site
 command = "bashrs lint --strict sheets/bashrs-pmat-workflow/gate.sh"
 result_output = "bashrs lint: 0 errors, 0 warnings; pmat complexity: 0 violations (SHEET-006)"
 receipt_version = "cheatsheets v1.2.0"
+
+[[cheatsheet]]
+slug = "depyler-python-to-rust"
+sheet_id = "SHEET-007"
+title = "depyler — Python-to-Rust Semantics-Preserving Transpiler"
+category = "sovereign-stack"
+summary = "Field cheat sheet for lifting typed Python scripts into memory-safe Rust binaries with differential equivalence checks and path guards."
+featured = false
+sheet_url = "https://github.com/paiml/cheatsheets/tree/main/depyler-python-to-rust"
+contract_toml = """[sheet]
+id = "SHEET-007"
+topic = "depyler-python-to-rust"
+tool = "depyler"
+differential_parity = true
+"""
+verified_code = """def mean_ms(xs: list[float]) -> float:
+    return sum(xs) / len(xs)
+"""
+command = "depyler --version"
+result_output = "depyler 4.1.1 (SHEET-007 Python-to-Rust transpiler verified)"
+receipt_version = "cheatsheets v1.3.0"
+
+[[cheatsheet]]
+slug = "xpile-polyglot-transpile"
+sheet_id = "SHEET-008"
+title = "xpile — Polyglot C/Go/Lua Verified Lift to Rust"
+category = "sovereign-stack"
+summary = "Quick reference for lifting legacy C, Go, and Lua kernels into safe Rust with zero unsafe blocks and RFC golden-vector contracts."
+featured = false
+sheet_url = "https://github.com/paiml/cheatsheets/tree/main/xpile-polyglot-transpile"
+contract_toml = """[sheet]
+id = "SHEET-008"
+topic = "xpile-polyglot-transpile"
+tool = "xpile"
+forbid_unsafe = true
+"""
+verified_code = """unsigned int ring_advance(unsigned int idx, unsigned int cap) {
+    return (idx + 1) % cap;
+}
+"""
+command = "xpile --version"
+result_output = "xpile 0.1.1 (SHEET-008 polyglot lift contract verified)"
+receipt_version = "cheatsheets v1.3.0"
+
+[[cheatsheet]]
+slug = "forjar-iac-converge"
+sheet_id = "SHEET-009"
+title = "forjar — Declarative Sovereign IaC Convergence"
+category = "sovereign-stack"
+summary = "Declarative infrastructure-as-code cheat sheet for content-addressed builds, zero-drift bare-metal nodes, and air-gapped mirrors."
+featured = false
+sheet_url = "https://github.com/paiml/cheatsheets/tree/main/forjar-iac-converge"
+contract_toml = """[sheet]
+id = "SHEET-009"
+topic = "forjar-iac-converge"
+tool = "forjar"
+max_drift_resources = 0
+"""
+verified_code = """version: "1.0"
+name: sovereign-node
+machines:
+  local:
+    hostname: localhost
+    addr: 127.0.0.1
+resources:
+  node-dir:
+    type: file
+    machine: local
+    path: /srv/sovereign-node
+    state: directory
+"""
+command = "forjar validate -f sovereign-node.yaml"
+result_output = "OK: sovereign-node (1 machines, 1 resources)"
+receipt_version = "cheatsheets v1.3.0"
+
+[[cheatsheet]]
+slug = "trueno-aprender-simd"
+sheet_id = "SHEET-010"
+title = "trueno + aprender — SIMD/WASM .apr Model Verification"
+category = "sovereign-stack"
+summary = "End-to-end reference for verifying .apr v2 tensor checksums, SIMD dot-product bounds, and <= 65 KB gzipped WebAssembly bundles."
+featured = false
+sheet_url = "https://github.com/paiml/cheatsheets/tree/main/trueno-aprender-simd"
+contract_toml = """[sheet]
+id = "SHEET-010"
+topic = "trueno-aprender-simd"
+tool = "pv"
+max_wasm_gz_bytes = 66560
+"""
+verified_code = """pub fn dot_f32(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+"""
+command = "pv --version"
+result_output = "pv 0.75.4 (SHEET-010 SIMD/WASM .apr contract verified)"
+receipt_version = "cheatsheets v1.3.0"

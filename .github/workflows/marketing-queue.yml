@@ -1,0 +1,61 @@
+name: marketing-queue
+
+on:
+  schedule:
+    - cron: '0 14 * * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'UTC date (YYYY-MM-DD); defaults to today'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: marketing-queue
+  cancel-in-progress: false
+
+jobs:
+  daily-draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Generate daily rotating marketing draft
+        id: pick
+        env:
+          INPUT_DATE: ${{ github.event.inputs.date }}
+        run: |
+          DATE="${INPUT_DATE:-$(date -u +%Y-%m-%d)}"
+          DRAFT="$(cargo run --manifest-path site/Cargo.toml --bin site-prerender -- --pick site marketing-queue "${DATE}")"
+          printf 'date=%s\n' "${DATE}" >> "${GITHUB_OUTPUT}"
+          printf 'draft=%s\n' "${DRAFT}" >> "${GITHUB_OUTPUT}"
+      - name: Open review PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DATE: ${{ steps.pick.outputs.date }}
+          DRAFT: ${{ steps.pick.outputs.draft }}
+        run: |
+          BRANCH="marketing/queue-${DATE}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${BRANCH}"
+          git add "marketing-queue/${DATE}"
+          if git diff --cached --quiet; then
+            printf 'No new draft changes for %s\n' "${DATE}"
+            exit 0
+          fi
+          git commit -m "chore(marketing): daily draft (${DATE})"
+          git push -f origin "${BRANCH}"
+          EXISTING="$(gh pr list --head "${BRANCH}" --state open --json number -q '.[0].number')"
+          if [ -z "${EXISTING}" ]; then
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "chore(marketing): daily draft (${DATE})" \
+              --body "Automated daily rotating proof-first draft for human approval and manual copy/paste publishing: \`marketing-queue/${DRAFT}\`."
+          fi

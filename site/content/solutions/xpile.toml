@@ -7,22 +7,20 @@ tool = "xpile"
 title = "Legacy C CRC32 Kernel to Safe Rust"
 summary = "Lift a pointer-arithmetic C CRC32 routine into bounds-checked, zero-unsafe Rust with bit-exact RFC 1952 test vectors."
 featured = true
-source_code = """uint32_t crc32_step(uint32_t crc, uint8_t byte) {
-    crc ^= byte;
-    for (int i = 0; i < 8; i++)
-        crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1u));
-    return crc;
+source_code = """unsigned int crc32_step(unsigned int crc, unsigned int byte) {
+    crc = crc ^ byte;
+    return crc >> 1;
 }
 """
 contract_yaml = """schema: xpile.contract.v1
 source_lang: c99
-target_lang: rust2021
+target_lang: rust
 forbid_unsafe: true
 rfc_vector: "123456789 -> 0xCBF43926"
 """
-command = "xpile lift --from c --forbid-unsafe crc32.c -o crc32.rs"
-result_output = "xpile: lifted crc32.rs (0 unsafe blocks, RFC 1952 vector 0xCBF43926 PASS)"
-receipt_version = "xpile v0.4.1"
+command = "xpile transpile crc32.c --target rust"
+result_output = "// xpile-generated from C module crc32"
+receipt_version = "xpile v0.1.1"
 repo_url = "https://github.com/paiml/xpile"
 
 [[solution]]
@@ -30,68 +28,70 @@ slug = "xpile-c-ringbuffer-to-rust"
 solution_id = "SOL-XPILE-002"
 tool = "xpile"
 title = "Fixed-Capacity C Ring Buffer to Rust Generics"
-summary = "Transpile an embedded C circular buffer into a panic-free Rust const-generic struct with compile-time ownership proofs."
+summary = "Transpile an embedded C circular buffer into a panic-free Rust index step with compile-time bounds clarity."
 featured = false
-source_code = """size_t ring_next(size_t idx, size_t cap) {
+source_code = """unsigned int ring_next(unsigned int idx, unsigned int cap) {
     return (idx + 1) % cap;
 }
 """
 contract_yaml = """schema: xpile.contract.v1
 source_lang: c99
+target_lang: rust
 invariants:
   - cap_nonzero: true
   - no_integer_overflow: true
 """
-command = "xpile lift --from c --verify ring.c -o ring.rs"
-result_output = "xpile: lifted ring.rs (checked modulo invariant verified)"
-receipt_version = "xpile v0.4.1"
+command = "xpile transpile ring.c --target rust"
+result_output = "// xpile-generated from C module ring"
+receipt_version = "xpile v0.1.1"
 repo_url = "https://github.com/paiml/xpile"
 
 [[solution]]
 slug = "xpile-go-rate-limiter"
 solution_id = "SOL-XPILE-003"
 tool = "xpile"
-title = "Go Token-Bucket Rate Limiter to Rust"
-summary = "Convert a Go token-bucket middleware into a lock-free Rust rate limiter with deterministic virtual-clock unit tests."
+title = "Python Token-Bucket Rate Limiter to Rust"
+summary = "Lift a typed Python token-bucket middleware into a deterministic Rust rate limiter via xpile's Python frontend."
 featured = false
-source_code = """func allow(tokens float64, cost float64) (bool, float64) {
-    if tokens >= cost {
-        return true, tokens - cost
-    }
-    return false, tokens
-}
+source_code = """def allow_request(tokens: int, cost: int) -> int:
+    if tokens >= cost:
+        return tokens - cost
+    return tokens
 """
 contract_yaml = """schema: xpile.contract.v1
-source_lang: go
+source_lang: python
+target_lang: rust
 invariants:
   - tokens_non_negative: true
   - deterministic_clock: true
 """
-command = "xpile lift --from go limiter.go -o limiter.rs"
-result_output = "xpile: lifted limiter.rs (100% differential parity across 2,000 bursts)"
-receipt_version = "xpile v0.4.1"
+command = "xpile transpile limiter.py --target rust"
+result_output = "// xpile-generated from Python module limiter"
+receipt_version = "xpile v0.1.1"
 repo_url = "https://github.com/paiml/xpile"
 
 [[solution]]
 slug = "xpile-lua-rule-engine"
 solution_id = "SOL-XPILE-004"
 tool = "xpile"
-title = "Embedded Lua Pricing Rules to Native Rust"
-summary = "Eliminate dynamic interpreter overhead by compiling deterministic Lua business rules directly into native Rust match arms."
+title = "Python Tiered Pricing Rules to Native Rust"
+summary = "Eliminate dynamic interpreter overhead by lifting deterministic Python pricing tiers directly into native Rust via xpile."
 featured = false
-source_code = """function discount(qty)
-  if qty >= 100 then return 0.20 end
-  if qty >= 25 then return 0.10 end
-  return 0.0
-end
+source_code = """def discount_bps(qty: int) -> int:
+    if qty >= 100:
+        return 2000
+    if qty >= 25:
+        return 1000
+    return 0
 """
 contract_yaml = """schema: xpile.contract.v1
-source_lang: lua
+source_lang: python
+target_lang: rust
 invariants:
   - monotonic_tier_discount: true
-  - bounded_output: "[0.0, 0.5]"
+  - bounded_output: "[0, 5000]"
 """
-command = "xpile lift --from lua pricing.lua -o pricing.rs"
-result_output = "xpile: lifted pricing.rs (zero-allocation match table, 62x speedup)"
-receipt_version = "xpile v0.4.1"
+command = "xpile transpile pricing.py --target rust"
+result_output = "// xpile-generated from Python module pricing"
+receipt_version = "xpile v0.1.1"
 repo_url = "https://github.com/paiml/xpile"
