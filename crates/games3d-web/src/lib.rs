@@ -90,12 +90,23 @@ pub struct InputState {
     edges: u8,
 }
 
+/// Special non-gameplay UI shortcut keys handled by the stage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpecialKey {
+    #[default]
+    None,
+    Escape,
+    Pause,
+    ModeToggle,
+}
+
 /// Result of classifying a browser key event.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeyOutcome {
     pub is_game_key: bool,
     pub should_prevent_default: bool,
     pub is_escape: bool,
+    pub special: SpecialKey,
 }
 
 impl InputState {
@@ -123,50 +134,66 @@ impl InputState {
         on
     }
 
+    fn press_edge(&mut self, bit: u16, edge: u8, pressed: bool) {
+        if pressed && !self.has(bit) {
+            self.edges |= edge;
+        }
+        self.set_held(bit, pressed);
+    }
+
+    const fn special_outcome(special: SpecialKey) -> KeyOutcome {
+        KeyOutcome {
+            is_game_key: false,
+            should_prevent_default: false,
+            is_escape: matches!(special, SpecialKey::Escape),
+            special,
+        }
+    }
+
     /// Apply a keyup/keydown update and return classification outcome.
     pub fn apply_key(&mut self, key: &str, code: &str, pressed: bool) -> KeyOutcome {
         if key == "Escape" || code == "Escape" {
             if pressed {
                 self.clear();
             }
-            return KeyOutcome {
-                is_game_key: false,
-                should_prevent_default: false,
-                is_escape: true,
-            };
+            return Self::special_outcome(SpecialKey::Escape);
+        }
+        if matches!(key, "p" | "P") {
+            return Self::special_outcome(SpecialKey::Pause);
+        }
+        if matches!(key, "m" | "M") {
+            return Self::special_outcome(SpecialKey::ModeToggle);
         }
         let is_space = key == " " || key == "Spacebar" || code == "Space";
-        let (is_game, prevent) = if key == "ArrowUp" {
-            self.set_held(KEY_UP, pressed);
-            (true, true)
-        } else if key == "ArrowDown" {
-            self.set_held(KEY_DOWN, pressed);
-            (true, true)
-        } else if key == "ArrowLeft" {
-            if pressed && !self.has(KEY_LEFT) {
-                self.edges |= EDGE_STEP_LEFT;
-            }
-            self.set_held(KEY_LEFT, pressed);
-            (true, true)
-        } else if key == "ArrowRight" {
-            if pressed && !self.has(KEY_RIGHT) {
-                self.edges |= EDGE_STEP_RIGHT;
-            }
-            self.set_held(KEY_RIGHT, pressed);
-            (true, true)
-        } else if is_space {
-            if pressed && !self.has(KEY_SPACE) {
-                self.edges |= EDGE_REPLAY;
-            }
-            self.set_held(KEY_SPACE, pressed);
+        let (is_game, prevent) = if is_space {
+            self.press_edge(KEY_SPACE, EDGE_REPLAY, pressed);
             (true, true)
         } else {
-            (self.apply_letter_key(key, pressed), false)
+            match key {
+                "ArrowUp" => {
+                    self.set_held(KEY_UP, pressed);
+                    (true, true)
+                }
+                "ArrowDown" => {
+                    self.set_held(KEY_DOWN, pressed);
+                    (true, true)
+                }
+                "ArrowLeft" => {
+                    self.press_edge(KEY_LEFT, EDGE_STEP_LEFT, pressed);
+                    (true, true)
+                }
+                "ArrowRight" => {
+                    self.press_edge(KEY_RIGHT, EDGE_STEP_RIGHT, pressed);
+                    (true, true)
+                }
+                _ => (self.apply_letter_key(key, pressed), false),
+            }
         };
         KeyOutcome {
             is_game_key: is_game,
             should_prevent_default: prevent,
             is_escape: false,
+            special: SpecialKey::None,
         }
     }
 
@@ -174,30 +201,10 @@ impl InputState {
         match key {
             "w" | "W" => self.set_held(KEY_W, pressed),
             "s" | "S" => self.set_held(KEY_S, pressed),
-            "a" | "A" => {
-                if pressed && !self.has(KEY_A) {
-                    self.edges |= EDGE_STEP_LEFT;
-                }
-                self.set_held(KEY_A, pressed);
-            }
-            "d" | "D" => {
-                if pressed && !self.has(KEY_D) {
-                    self.edges |= EDGE_STEP_RIGHT;
-                }
-                self.set_held(KEY_D, pressed);
-            }
-            "z" | "Z" => {
-                if pressed && !self.has(KEY_Z) {
-                    self.edges |= EDGE_ZAP;
-                }
-                self.set_held(KEY_Z, pressed);
-            }
-            "r" | "R" => {
-                if pressed && !self.has(KEY_R) {
-                    self.edges |= EDGE_REPLAY;
-                }
-                self.set_held(KEY_R, pressed);
-            }
+            "a" | "A" => self.press_edge(KEY_A, EDGE_STEP_LEFT, pressed),
+            "d" | "D" => self.press_edge(KEY_D, EDGE_STEP_RIGHT, pressed),
+            "z" | "Z" => self.press_edge(KEY_Z, EDGE_ZAP, pressed),
+            "r" | "R" => self.press_edge(KEY_R, EDGE_REPLAY, pressed),
             _ => return false,
         }
         true
@@ -368,8 +375,15 @@ impl Games3dController {
     /// Process a key event, switching into Human Mode when a game control key is pressed.
     pub fn handle_key(&mut self, key: &str, code: &str, pressed: bool) -> KeyOutcome {
         let outcome = self.input.apply_key(key, code, pressed);
-        if pressed && outcome.is_game_key && key != "r" && key != "R" {
-            self.set_human_mode(true);
+        if pressed {
+            match outcome.special {
+                SpecialKey::Pause => self.toggle_play(),
+                SpecialKey::ModeToggle => self.toggle_human_mode(),
+                SpecialKey::None if outcome.is_game_key && key != "r" && key != "R" => {
+                    self.set_human_mode(true);
+                }
+                SpecialKey::Escape | SpecialKey::None => {}
+            }
         }
         outcome
     }
@@ -544,7 +558,15 @@ mod tests {
         let esc = inp.apply_key("Escape", "Escape", true);
         assert!(esc.is_escape);
         let _ = inp.apply_key("Escape", "Escape", false);
+        assert_eq!(inp.apply_key("p", "KeyP", true).special, SpecialKey::Pause);
+        assert_eq!(
+            inp.apply_key("m", "KeyM", true).special,
+            SpecialKey::ModeToggle
+        );
+    }
 
+    #[test]
+    fn controller_lifecycle_covers_all_three_games() {
         for (attr, preset) in [
             ("battlezone_3d", Games3dPreset::Battlezone3d),
             ("battlezone-3d", Games3dPreset::Battlezone3d),
@@ -595,6 +617,31 @@ mod tests {
             assert!(ctrl.invariant_readout().is_ascii());
             assert!(ctrl.metric_readout().is_ascii());
 
+            assert_eq!(
+                ctrl.handle_key("p", "KeyP", true).special,
+                SpecialKey::Pause
+            );
+            assert!(!ctrl.is_playing());
+            assert_eq!(
+                ctrl.handle_key("p", "KeyP", true).special,
+                SpecialKey::Pause
+            );
+            assert!(ctrl.is_playing());
+            assert_eq!(
+                ctrl.handle_key("m", "KeyM", true).special,
+                SpecialKey::ModeToggle
+            );
+            assert!(ctrl.is_human_mode());
+            assert_eq!(
+                ctrl.handle_key("m", "KeyM", true).special,
+                SpecialKey::ModeToggle
+            );
+            assert!(!ctrl.is_human_mode());
+            assert_eq!(
+                ctrl.handle_key("Escape", "Escape", true).special,
+                SpecialKey::Escape
+            );
+
             ctrl.toggle_play();
             assert!(!ctrl.is_playing());
             ctrl.play();
@@ -605,6 +652,7 @@ mod tests {
             assert!(ctrl.is_reduced_motion());
             ctrl.set_reduced_motion(false);
             ctrl.reset();
+            assert_eq!(ctrl.steps(), 0);
             ctrl.mark_dirty();
             assert!(ctrl.should_render_frame());
         }

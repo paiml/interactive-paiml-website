@@ -2,10 +2,13 @@
 
 use std::collections::VecDeque;
 
-use crate::common::{GameStatus, InputState, Key, Rng};
+use crate::common::{
+    spawn_sparks, step_sparks, GameStatus, InputState, Key, Rng, Spark, ARENA_H, ARENA_W,
+};
 
 pub const GRID_W: i32 = 16;
 pub const GRID_H: i32 = 10;
+pub const CELL_PX: f64 = 24.0;
 pub const INIT_LEN: usize = 3;
 const STEP_PERIOD: f64 = 0.11;
 
@@ -20,6 +23,8 @@ pub struct SnakeGame {
     pub high_score: u32,
     pub status: GameStatus,
     pub steps: u64,
+    pub grace_t: f64,
+    pub sparks: Vec<Spark>,
     accum: f64,
     rng: Rng,
 }
@@ -40,6 +45,8 @@ impl SnakeGame {
             high_score: 0,
             status: GameStatus::Playing,
             steps: 0,
+            grace_t: 0.0,
+            sparks: Vec::new(),
             accum: 0.0,
             rng: Rng::new(seed),
         };
@@ -51,6 +58,10 @@ impl SnakeGame {
         let hi = self.high_score;
         *self = Self::new(seed);
         self.high_score = hi;
+    }
+
+    pub fn arm_human_grace(&mut self) {
+        self.grace_t = 0.50;
     }
 
     pub fn free_cells(&self) -> Vec<(i32, i32)> {
@@ -196,6 +207,11 @@ impl SnakeGame {
             self.food_eaten += 1;
             self.score += 10;
             self.high_score = self.high_score.max(self.score);
+            let ox = (ARENA_W - f64::from(GRID_W) * CELL_PX) * 0.5;
+            let oy = (ARENA_H - f64::from(GRID_H) * CELL_PX) * 0.5 + 10.0;
+            let fx = ox + (next_head.0 as f64 + 0.5) * CELL_PX;
+            let fy = oy + (next_head.1 as f64 + 0.5) * CELL_PX;
+            spawn_sparks(&mut self.sparks, fx, fy, &mut self.rng, 6, 95.0);
             self.spawn_food();
         }
     }
@@ -206,23 +222,37 @@ impl SnakeGame {
         }
         let dt = dt.clamp(0.0, 0.05);
         self.steps += 1;
+        step_sparks(&mut self.sparks, dt);
+        let mut turned = false;
         if !ai_mode {
             if input.was_pressed(Key::Up) {
                 self.queue_dir((0, -1));
+                turned = true;
             }
             if input.was_pressed(Key::Down) {
                 self.queue_dir((0, 1));
+                turned = true;
             }
             if input.was_pressed(Key::Left) {
                 self.queue_dir((-1, 0));
+                turned = true;
             }
             if input.was_pressed(Key::Right) {
                 self.queue_dir((1, 0));
+                turned = true;
+            }
+            if turned {
+                self.grace_t = 0.0;
+            }
+            if self.grace_t > 0.0 {
+                self.grace_t = (self.grace_t - dt).max(0.0);
+                return;
             }
         }
+        let period = (STEP_PERIOD - (self.food_eaten as f64) * 0.0012).max(0.068);
         self.accum += dt;
-        while self.accum >= STEP_PERIOD && self.status == GameStatus::Playing {
-            self.accum -= STEP_PERIOD;
+        while self.accum >= period && self.status == GameStatus::Playing {
+            self.accum -= period;
             self.tick(ai_mode);
         }
     }
@@ -338,10 +368,15 @@ mod tests {
         let _ = g.ai_dir();
 
         g.reset(8006);
+        g.arm_human_grace();
+        assert!(g.grace_t > 0.0);
+        g.step(0.02, false, InputState::default());
+        assert!(g.grace_t > 0.0);
         let mut inp = InputState::default();
         inp.set_key(Key::Up, true);
         inp.set_key(Key::Left, true);
         g.step(0.05, false, inp);
+        assert_eq!(g.grace_t, 0.0);
         g.step(0.05, false, InputState::default());
         g.step(0.05, false, InputState::default());
         inp.clear_all();

@@ -1,6 +1,8 @@
 //! Space Invaders (`game-invaders-v1`): wave conservation, [margin, W-margin] lattice, step-down iff wall contact.
 
-use crate::common::{GameStatus, InputState, Key, Rng, Trail, ARENA_H, ARENA_W};
+use crate::common::{
+    spawn_sparks, step_sparks, GameStatus, InputState, Key, Rng, Spark, Trail, ARENA_H, ARENA_W,
+};
 
 pub const MARGIN: f64 = 24.0;
 pub const COLS: usize = 11;
@@ -44,6 +46,10 @@ pub struct SpaceInvadersGame {
     pub wave: u32,
     pub score: u32,
     pub high_score: u32,
+    pub streak: u32,
+    pub hit_flash: f64,
+    pub muzzle_flash: f64,
+    pub sparks: Vec<Spark>,
     pub last_hit_inc: bool,
     pub status: GameStatus,
     pub steps: u64,
@@ -67,6 +73,10 @@ impl SpaceInvadersGame {
             wave: 1,
             score: 0,
             high_score: 0,
+            streak: 0,
+            hit_flash: 0.0,
+            muzzle_flash: 0.0,
+            sparks: Vec::new(),
             last_hit_inc: true,
             status: GameStatus::Playing,
             steps: 0,
@@ -188,6 +198,9 @@ impl SpaceInvadersGame {
         let dt = dt.clamp(0.0, 0.05);
         self.steps += 1;
         self.fire_cd = (self.fire_cd - dt).max(0.0);
+        self.hit_flash = (self.hit_flash - dt).max(0.0);
+        self.muzzle_flash = (self.muzzle_flash - dt).max(0.0);
+        step_sparks(&mut self.sparks, dt);
         self.alien_fire_cd -= dt;
 
         let (move_dir, fire) = if ai_mode {
@@ -203,6 +216,7 @@ impl SpaceInvadersGame {
         let active_player_shots = self.shots.iter().filter(|s| s.from_player).count();
         if fire && self.fire_cd <= 0.0 && active_player_shots < 2 {
             self.fire_cd = 0.28;
+            self.muzzle_flash = 0.08;
             self.shots.push(Shot {
                 x: self.player_x,
                 y: PLAYER_Y - 12.0,
@@ -262,17 +276,30 @@ impl SpaceInvadersGame {
             };
             let prev_score = self.score;
             let row = self.aliens[ai].row;
+            let (ax, ay) = (self.aliens[ai].x, self.aliens[ai].y);
             self.aliens[ai].alive = false;
             self.destroyed += 1;
-            self.score += ((ROWS - row) as u32) * 10;
+            self.streak = self.streak.saturating_add(1);
+            self.score += ((ROWS - row) as u32) * 10 + self.streak.min(4) * 5;
             self.last_hit_inc &= self.score > prev_score;
             self.high_score = self.high_score.max(self.score);
+            spawn_sparks(&mut self.sparks, ax, ay, &mut self.rng, 7, 115.0);
             return true;
         }
         if (s.x - self.player_x).abs() <= PLAYER_HALF_W && (s.y - PLAYER_Y).abs() <= 9.0 {
             if self.status != GameStatus::Playing {
                 return true;
             }
+            self.streak = 0;
+            self.hit_flash = 0.25;
+            spawn_sparks(
+                &mut self.sparks,
+                self.player_x,
+                PLAYER_Y,
+                &mut self.rng,
+                10,
+                130.0,
+            );
             self.lives = self.lives.saturating_sub(1);
             if self.lives == 0 {
                 self.status = GameStatus::GameOver;

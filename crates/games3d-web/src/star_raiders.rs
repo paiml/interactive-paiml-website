@@ -117,6 +117,10 @@ impl StarRaidersSim {
         self.wave = 1;
         self.game_over = false;
         self.end_timer = 0.0;
+        self.steps = 0;
+        self.max_quat_drift = 0.0;
+        self.max_ortho_err = 0.0;
+        self.max_det_err = 0.0;
         self.fire_cd = 0.0;
         self.lasers.clear();
         self.sparks.clear();
@@ -426,6 +430,23 @@ impl StarRaidersSim {
         batch.push_hud_line(0.02 / ax, 0.0, 0.08 / ax, 0.0, pal.green, 0.9);
         batch.push_hud_line(0.0, -0.08, 0.0, -0.02, pal.green, 0.9);
         batch.push_hud_line(0.0, 0.02, 0.0, 0.08, pal.green, 0.9);
+        if let Some(nearest) = self.enemies.iter().min_by(|a, b| {
+            a.pos
+                .vsub(self.pos)
+                .len()
+                .total_cmp(&b.pos.vsub(self.pos).len())
+        }) {
+            let rel = self.quat.conjugate().rotate(nearest.pos.vsub(self.pos));
+            if -rel.z <= 0.0 || rel.x.abs() > 0.25 * (-rel.z) || rel.y.abs() > 0.25 * (-rel.z) {
+                let mag = rel.x.hypot(rel.y).max(1e-4);
+                let (ux, uy) = (rel.x / mag, rel.y / mag);
+                let (px, py) = (-uy * 0.025, ux * 0.025);
+                let (cx, cy) = ((ux * 0.20) / ax, uy * 0.20);
+                let (bx, by) = ((ux * 0.165) / ax, uy * 0.165);
+                batch.push_hud_line(cx, cy, bx + px / ax, by + py, pal.accent, 0.95);
+                batch.push_hud_line(cx, cy, bx - px / ax, by - py, pal.accent, 0.95);
+            }
+        }
 
         // Tactical scanner square bottom-center showing relative Zylon positions.
         let (sx, sy, sr) = (0.0_f32, -0.74_f32, 0.14_f32);
@@ -564,6 +585,10 @@ mod tests {
         // Human firing and wave clear.
         sim.human_mode = true;
         sim.reset();
+        assert_eq!(sim.steps, 0);
+        // Exercise off-boresight target chevron rendering when enemy is behind ship.
+        sim.enemies[0].pos = Vec3::new(15.0, 8.0, 20.0);
+        sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
         let e = sim.enemies()[0];
         let (_, _, fwd) = sim.quat.to_basis();
         sim.enemies[0].pos = sim.pos.vadd(fwd.scale(10.0));
@@ -598,6 +623,7 @@ mod tests {
         // AI 2.0s auto-reset, empty-wave AI path, low energy HUD, sparks, and enemy hit branch.
         sim.human_mode = false;
         sim.enemies.clear();
+        sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
         sim.step(0.02, StarRaidersInput::default());
         sim.energy = 50.0;
         sim.lasers.push(LaserBolt {

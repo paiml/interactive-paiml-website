@@ -264,6 +264,9 @@ impl BattlezoneSim {
         self.wave = 1;
         self.game_over = false;
         self.end_timer = 0.0;
+        self.steps = 0;
+        self.max_hit_residual = 0.0;
+        self.locked_target = false;
         self.fire_cd = 0.0;
         self.invuln_t = 0.0;
         self.ufo_timer = 9.0;
@@ -710,7 +713,7 @@ impl BattlezoneSim {
         }
     }
 
-    fn draw_horizon_and_ground(vp: &Mat4, pal: &Palette, batch: &mut SceneBatch) {
+    fn draw_horizon_and_ground(&self, vp: &Mat4, pal: &Palette, batch: &mut SceneBatch) {
         let peaks = 24usize;
         let r_sky = 82.0_f32;
         for i in 0..peaks {
@@ -742,11 +745,13 @@ impl BattlezoneSim {
                 false,
             );
         }
-        // Ground range cross ticks.
-        for gx in [-36, -18, 0, 18, 36] {
-            for gz in [-36, -18, 0, 18, 36] {
-                let cx = gx as f32;
-                let cz = gz as f32;
+        // Moving-frame ground range cross ticks every 12m for speed sensation.
+        let bx = (self.px / 12.0).round() * 12.0;
+        let bz = (self.pz / 12.0).round() * 12.0;
+        for gx in [-2, -1, 0, 1, 2] {
+            for gz in [-2, -1, 0, 1, 2] {
+                let cx = bx + (gx as f32) * 12.0;
+                let cz = bz + (gz as f32) * 12.0;
                 batch.push_world_line(
                     vp,
                     Vec3::new(cx - 1.2, 0.0, cz),
@@ -922,6 +927,17 @@ impl BattlezoneSim {
         batch.push_hud_line(g / ax, -g, arm / ax, -g, ret_col, 0.9);
         batch.push_hud_line(0.0, g * 1.4, 0.0, arm * 1.2, ret_col, 0.85);
         batch.push_hud_line(0.0, -g * 1.4, 0.0, -arm * 1.2, ret_col, 0.85);
+        if self.locked_target {
+            let d = g * 0.85;
+            batch.push_hud_line(0.0, d, d / ax, 0.0, pal.coral, 0.95);
+            batch.push_hud_line(d / ax, 0.0, 0.0, -d, pal.coral, 0.95);
+            batch.push_hud_line(0.0, -d, -d / ax, 0.0, pal.coral, 0.95);
+            batch.push_hud_line(-d / ax, 0.0, 0.0, d, pal.coral, 0.95);
+        }
+        if self.fire_cd > 0.0 {
+            let w = (self.fire_cd / 0.35).clamp(0.0, 1.0) * (arm / ax);
+            batch.push_hud_line(-w, -arm * 1.45, w, -arm * 1.45, pal.accent, 0.9);
+        }
 
         // Score (top-left) and Wave (top-right).
         batch.push_hud_number([-0.88, 0.78, 0.026, 0.055], self.score, pal.accent, 0.95);
@@ -948,7 +964,7 @@ impl BattlezoneSim {
         let view = Mat4::from_basis(eye, right, up, fwd);
         let vp = proj.mmul(view);
 
-        Self::draw_horizon_and_ground(&vp, pal, batch);
+        self.draw_horizon_and_ground(&vp, pal, batch);
         self.draw_obstacles(&vp, pal, batch);
         for &e in &self.enemies {
             Self::draw_enemy(&vp, e, pal, batch);
@@ -1067,10 +1083,14 @@ mod tests {
         // Exercise human mode firing, enemy damage, wave clear, and game over reset.
         sim.human_mode = true;
         sim.reset();
+        assert_eq!(sim.steps, 0);
         let e = sim.enemies()[0];
         sim.px = e.x;
         sim.pz = e.z + 6.0;
         sim.pyaw = 0.0;
+        sim.locked_target = true;
+        sim.fire_cd = 0.2;
+        sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
         for _ in 0..60 {
             sim.step(
                 1.0 / 60.0,
