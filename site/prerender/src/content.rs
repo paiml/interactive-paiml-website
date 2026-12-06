@@ -677,17 +677,8 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     let math_file: MathFile = read_toml(&content_dir.join("math/breakthroughs.toml"))?;
     validate_math(&math_file.math)?;
     let mut games = Vec::new();
-    let games_dir = content_dir.join("games");
-    let mut game_paths = Vec::new();
-    for entry in fmt_err(&games_dir, fs::read_dir(&games_dir))? {
-        let p = fmt_err(&games_dir, entry)?.path();
-        if p.extension().and_then(|e| e.to_str()) == Some("toml") {
-            game_paths.push(p);
-        }
-    }
-    game_paths.sort();
-    for p in game_paths {
-        let file: GamesFile = read_toml(&p)?;
+    for (cat, _) in GAME_CATEGORIES {
+        let file: GamesFile = read_toml(&content_dir.join("games").join(format!("{cat}.toml")))?;
         games.extend(file.game);
     }
     validate_games(&games)?;
