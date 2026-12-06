@@ -3,8 +3,8 @@
 pub mod checks;
 
 use checks::{
-    check_html_page, check_marketing_feed, check_palette_colors, check_svg_poster, gz_len, Finding,
-    ScriptPolicy,
+    check_html_page, check_marketing_feed, check_mobile_game_css, check_palette_colors,
+    check_svg_poster, gz_len, Finding, ScriptPolicy,
 };
 use regex::Regex;
 use site_prerender::content::{self, Content, ReceiptLockEntry};
@@ -349,6 +349,7 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
 
     let css = read_text(&built_dir.join("site.css"))?;
     findings.extend(check_palette_colors(&css, "site.css", &allowed));
+    findings.extend(check_mobile_game_css(&css));
     let fav = read_text(&built_dir.join("favicon.svg"))?;
     findings.extend(check_svg_poster(&fav, "favicon.svg", &allowed));
     let logo_gz = gz_len(&read_bytes(&built_dir.join("img/paiml-logo.svg"))?);

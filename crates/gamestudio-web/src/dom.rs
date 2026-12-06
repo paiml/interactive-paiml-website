@@ -1,22 +1,23 @@
 //! Browser DOM mounting, dual-pane builder controls, scoped keyboard focus safety,
 //! `.apr` SHA-256 fetching, live ES/SGD training, `Blob` export, and RAF loop (`wasm32` only).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use js_sys::{Array, Uint8Array};
+use js_sys::{Array, Function, Promise, Reflect, Uint8Array};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     AddEventListenerOptions, Blob, BlobPropertyBag, Document, Element, Event, HtmlAnchorElement,
     HtmlCanvasElement, HtmlElement, HtmlInputElement, HtmlSelectElement, KeyboardEvent,
-    PointerEvent, Response, Url, WebGlContextEvent, WheelEvent, Window,
+    PointerEvent, Response, Url, WheelEvent, Window,
 };
 
 use crate::apr_brain::{preset_brain, ImitationBuffer, PolicyMlp, IMITATION_CAP};
 use crate::contracts::{evaluate_all, invariant_summary, to_pv_contract_yaml, ContractStatus};
 use crate::engine::{
-    train_evolution_strategies, ControlMode, Engine, InputState, MutantKind, FIXED_DT,
+    train_evolution_strategies, ControlMode, DragDirs, DragTracker, Engine, HeldKeys, InputState,
+    MutantKind, FIXED_DT,
 };
 use crate::fmt_util::{parse_f32_simple, push_f32_fixed, push_u32};
 use crate::render::{resolve_palette, Renderer};
@@ -25,81 +26,11 @@ use crate::spec::{GameSpec, Physics, Projection, TemplateId, Topology};
 
 type RafCb = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
 
-#[derive(Clone, Copy, Default)]
-struct HeldKeys {
-    w: bool,
-    s: bool,
-    a: bool,
-    d: bool,
-    up: bool,
-    down: bool,
-    left: bool,
-    right: bool,
-    space: bool,
-}
-
-impl HeldKeys {
-    fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-    fn set_key(&mut self, key: &str, down: bool) -> bool {
-        match key {
-            "w" | "W" => {
-                self.w = down;
-                true
-            }
-            "s" | "S" => {
-                self.s = down;
-                true
-            }
-            "a" | "A" => {
-                self.a = down;
-                true
-            }
-            "d" | "D" => {
-                self.d = down;
-                true
-            }
-            "ArrowUp" => {
-                self.up = down;
-                true
-            }
-            "ArrowDown" => {
-                self.down = down;
-                true
-            }
-            "ArrowLeft" => {
-                self.left = down;
-                true
-            }
-            "ArrowRight" => {
-                self.right = down;
-                true
-            }
-            " " | "Spacebar" => {
-                self.space = down;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    fn to_input(self) -> InputState {
-        InputState {
-            forward: self.w || self.up,
-            backward: self.s || self.down,
-            left: self.a || self.left,
-            right: self.d || self.right,
-            fire: self.space,
-        }
-    }
-}
-
 struct UiRefs {
     poster: Option<Element>,
     toggle_btn: Option<Element>,
     scenario_btn: Option<Element>,
+    fullscreen_btn: Option<Element>,
     steps_el: Option<Element>,
     inv_el: Option<Element>,
     metric_el: Option<Element>,
@@ -135,8 +66,10 @@ struct StudioState {
     brain: PolicyMlp,
     imitation: ImitationBuffer,
     keys: HeldKeys,
+    drag_2d: DragTracker,
+    touch_gen: Rc<Cell<u32>>,
     cam_off: CameraOffset,
-    dragging: bool,
+    orbit_ptr: Option<i32>,
     last_ptr_x: f32,
     last_ptr_y: f32,
     last_ts: Option<f64>,
@@ -239,16 +172,18 @@ impl StudioState {
     }
 
     fn sync_buttons_text(&self) {
-        if let Some(btn) = &self.ui.toggle_btn {
-            let p = self.engine.playing;
-            btn.set_text_content(Some(if p { "Pause" } else { "Play" }));
-            let _ = btn.set_attribute("aria-pressed", if p { "true" } else { "false" });
-        }
-        if let Some(btn) = &self.ui.scenario_btn {
-            let ai = matches!(self.engine.mode, ControlMode::Ai);
-            btn.set_text_content(Some(if ai { "Mode: AI" } else { "Mode: Human" }));
-            let _ = btn.set_attribute("aria-pressed", if ai { "true" } else { "false" });
-        }
+        sync_toggle_btn(
+            self.ui.toggle_btn.as_ref(),
+            self.engine.playing,
+            "Pause",
+            "Play",
+        );
+        sync_toggle_btn(
+            self.ui.scenario_btn.as_ref(),
+            matches!(self.engine.mode, ControlMode::Ai),
+            "Mode: AI",
+            "Mode: Human",
+        );
     }
 
     fn sync_contract_rows(&self, results: &[crate::contracts::ContractResult; 6]) {
@@ -394,6 +329,7 @@ fn mount_one(window: Window, doc: Document, app: Element, reduced: bool) {
         poster: q(&root, "[data-sim-poster]"),
         toggle_btn: q(&root, "[data-sim-toggle]"),
         scenario_btn: q(&root, "[data-sim-scenario]"),
+        fullscreen_btn: q(&root, "[data-sim-fullscreen]"),
         steps_el: q(&root, "[data-sim-steps]"),
         inv_el: q(&root, "[data-sim-invariant]"),
         metric_el: q(&root, "[data-sim-metric]"),
@@ -429,8 +365,10 @@ fn mount_one(window: Window, doc: Document, app: Element, reduced: bool) {
         brain,
         imitation: ImitationBuffer::new(),
         keys: HeldKeys::default(),
+        drag_2d: DragTracker::default(),
+        touch_gen: Rc::new(Cell::new(0)),
         cam_off: CameraOffset::default(),
-        dragging: false,
+        orbit_ptr: None,
         last_ptr_x: 0.0,
         last_ptr_y: 0.0,
         last_ts: None,
@@ -481,18 +419,18 @@ fn wire_stage_controls(
             m.sync_readouts_and_contracts(0.0, true);
         });
     }
+    let gen = state.borrow().touch_gen.clone();
+    wire_touch_pad(root, state, &gen);
+    wire_fullscreen(doc, root, state);
     wire_keyboard_and_pointer(state, window, doc, root, canvas);
     wire_webgl_recovery(state, window, canvas);
 }
 
-fn handle_keydown(state: &Rc<RefCell<StudioState>>, ev: &KeyboardEvent) {
+fn handle_keydown(m: &mut StudioState, ev: &KeyboardEvent) {
     if ev.ctrl_key() || ev.meta_key() || ev.alt_key() || is_interactive_child(ev) {
         return;
     }
     let key = ev.key();
-    let Ok(mut m) = state.try_borrow_mut() else {
-        return;
-    };
     let is_root_focused = m.doc.active_element().is_some_and(|act| act == m.root);
     if is_root_focused
         && matches!(
@@ -502,7 +440,7 @@ fn handle_keydown(state: &Rc<RefCell<StudioState>>, ev: &KeyboardEvent) {
     {
         ev.prevent_default();
     }
-    if handle_shortcut_key(&mut m, key.as_str()) {
+    if handle_shortcut_key(m, key.as_str()) {
         return;
     }
     if m.keys.set_key(&key, true) {
@@ -515,7 +453,13 @@ fn handle_keydown(state: &Rc<RefCell<StudioState>>, ev: &KeyboardEvent) {
 fn handle_shortcut_key(m: &mut StudioState, key: &str) -> bool {
     match key {
         "Escape" => {
-            m.keys.clear();
+            if m.doc.fullscreen_element().is_none() && m.root.class_list().contains("is-fullscreen")
+            {
+                let _ = m.root.class_list().remove_1("is-fullscreen");
+                sync_fullscreen_ui(&m.doc, &m.root, m.ui.fullscreen_btn.as_ref());
+                m.render();
+            }
+            clear_all_inputs(m);
             if let Some(h) = m.root.dyn_ref::<HtmlElement>() {
                 let _ = h.blur();
             }
@@ -551,74 +495,268 @@ fn wire_keyboard_and_pointer(
     root: &Element,
     canvas: &HtmlCanvasElement,
 ) {
-    let st_kd = Rc::clone(state);
-    let kd = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
-        handle_keydown(&st_kd, &ev);
+    on_key_fn(root, "keydown", state, handle_keydown);
+    on_key_fn(root, "keyup", state, |m, ev| {
+        let _ = m.keys.set_key(&ev.key(), false);
     });
-    let _ = root.add_event_listener_with_callback("keydown", kd.as_ref().unchecked_ref());
-    kd.forget();
-
-    let st_ku = Rc::clone(state);
-    let ku = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
-        if let Ok(mut m) = st_ku.try_borrow_mut() {
-            let _ = m.keys.set_key(&ev.key(), false);
-        }
-    });
-    let _ = root.add_event_listener_with_callback("keyup", ku.as_ref().unchecked_ref());
-    ku.forget();
-
-    on_target_fn(root, "blur", state, |m| m.keys.clear());
-    on_target_fn(window.as_ref(), "blur", state, |m| m.keys.clear());
-    on_target_fn(doc.as_ref(), "visibilitychange", state, |m| m.keys.clear());
+    on_target_fn(root, "blur", state, clear_all_inputs);
+    on_target_fn(window.as_ref(), "blur", state, clear_all_inputs);
+    on_target_fn(doc.as_ref(), "visibilitychange", state, clear_all_inputs);
     wire_pointer_events(state, canvas);
 }
 
-fn wire_pointer_events(state: &Rc<RefCell<StudioState>>, canvas: &HtmlCanvasElement) {
-    let st_pd = Rc::clone(state);
-    let pd = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
-        let Ok(mut m) = st_pd.try_borrow_mut() else {
+fn clear_canvas_drag(m: &mut StudioState) {
+    if let Some(id) = m.drag_2d.clear() {
+        let _ = m.canvas.release_pointer_capture(id);
+    }
+    if let Some(id) = m.orbit_ptr.take() {
+        let _ = m.canvas.release_pointer_capture(id);
+    }
+    let _ = m.keys.apply_drag(DragDirs::default());
+}
+
+fn clear_all_inputs(m: &mut StudioState) {
+    clear_canvas_drag(m);
+    m.keys.clear();
+    clear_touch_active(&m.root, &m.touch_gen);
+}
+
+fn clear_touch_active(root: &Element, touch_gen: &Rc<Cell<u32>>) {
+    touch_gen.set(touch_gen.get().wrapping_add(1));
+    if let Ok(nodes) = root.query_selector_all("[data-touch-key].is-active") {
+        for i in 0..nodes.length() {
+            if let Some(el) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                let _ = el.class_list().remove_1("is-active");
+            }
+        }
+    }
+}
+
+fn invoke_async_void(target: &JsValue, method: &str, noop_cb: &Closure<dyn FnMut(JsValue)>) {
+    if let Ok(val) = Reflect::get(target, &JsValue::from_str(method)) {
+        if let Ok(func) = val.dyn_into::<Function>() {
+            if let Ok(res) = func.call0(target) {
+                if let Ok(prom) = res.dyn_into::<Promise>() {
+                    let _ = prom.then2(noop_cb, noop_cb);
+                }
+            }
+        }
+    }
+}
+
+fn is_fullscreen_active(doc: &Document, root: &Element) -> bool {
+    doc.fullscreen_element().is_some_and(|el| el == *root)
+        || root.class_list().contains("is-fullscreen")
+}
+
+fn sync_toggle_btn(btn: Option<&Element>, pressed: bool, on_txt: &str, off_txt: &str) {
+    if let Some(el) = btn {
+        el.set_text_content(Some(if pressed { on_txt } else { off_txt }));
+        let _ = el.set_attribute("aria-pressed", if pressed { "true" } else { "false" });
+    }
+}
+
+fn sync_fullscreen_ui(doc: &Document, root: &Element, btn: Option<&Element>) {
+    sync_toggle_btn(
+        btn,
+        is_fullscreen_active(doc, root),
+        "Exit Fullscreen",
+        "Fullscreen",
+    );
+}
+
+fn wire_touch_button(
+    btn: &Element,
+    key_name: String,
+    state: &Rc<RefCell<StudioState>>,
+    touch_gen: &Rc<Cell<u32>>,
+) {
+    let active_ptr = Rc::new(Cell::new(None::<(i32, u32)>));
+
+    let st_down = Rc::clone(state);
+    let btn_down = btn.clone();
+    let ptr_down = Rc::clone(&active_ptr);
+    let gen_down = Rc::clone(touch_gen);
+    let key_down = key_name.clone();
+    let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        ev.prevent_default();
+        let cur_gen = gen_down.get();
+        if ptr_down.get().is_some_and(|(_, g)| g == cur_gen) {
             return;
+        }
+        let id = ev.pointer_id();
+        ptr_down.set(Some((id, cur_gen)));
+        let _ = btn_down.set_pointer_capture(id);
+        let _ = btn_down.class_list().add_1("is-active");
+        if let Ok(mut m) = st_down.try_borrow_mut() {
+            if m.keys.set_key(&key_down, true) {
+                m.engine.mode = ControlMode::Human;
+                m.engine.playing = true;
+                m.sync_readouts_and_contracts(0.0, true);
+            }
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
+    on_down.forget();
+
+    let st_rel = Rc::clone(state);
+    let btn_rel = btn.clone();
+    let gen_rel = Rc::clone(touch_gen);
+    let on_rel = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        let id = ev.pointer_id();
+        if let Some((pid, g)) = active_ptr.get() {
+            if pid == id {
+                active_ptr.set(None);
+                let _ = btn_rel.release_pointer_capture(id);
+                if g == gen_rel.get() {
+                    ev.prevent_default();
+                    let _ = btn_rel.class_list().remove_1("is-active");
+                    if let Ok(mut m) = st_rel.try_borrow_mut() {
+                        let _ = m.keys.set_key(&key_name, false);
+                    }
+                }
+            }
+        }
+    });
+    for ev_name in ["pointerup", "pointercancel", "pointerleave"] {
+        let _ = btn.add_event_listener_with_callback(ev_name, on_rel.as_ref().unchecked_ref());
+    }
+    on_rel.forget();
+}
+
+fn wire_touch_pad(root: &Element, state: &Rc<RefCell<StudioState>>, touch_gen: &Rc<Cell<u32>>) {
+    let Ok(nodes) = root.query_selector_all("[data-touch-key]") else {
+        return;
+    };
+    for i in 0..nodes.length() {
+        let Some(btn) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) else {
+            continue;
         };
+        let Some(key_name) = btn.get_attribute("data-touch-key") else {
+            continue;
+        };
+        if !key_name.is_empty() {
+            wire_touch_button(&btn, key_name, state, touch_gen);
+        }
+    }
+}
+
+fn wire_fullscreen_escape(doc: &Document, state: &Rc<RefCell<StudioState>>) {
+    on_key_fn(doc.as_ref(), "keydown", state, |m, ev| {
+        if ev.key() == "Escape"
+            && m.doc.fullscreen_element().is_none()
+            && m.root.class_list().contains("is-fullscreen")
+        {
+            let _ = m.root.class_list().remove_1("is-fullscreen");
+            sync_fullscreen_ui(&m.doc, &m.root, m.ui.fullscreen_btn.as_ref());
+            clear_all_inputs(m);
+            m.render();
+        }
+    });
+}
+
+fn wire_fullscreen(doc: &Document, root: &Element, state: &Rc<RefCell<StudioState>>) {
+    let noop_cb = Closure::<dyn FnMut(JsValue)>::new(|_: JsValue| {});
+
+    if let Some(btn) = q(root, "[data-sim-fullscreen]") {
+        let st = Rc::clone(state);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
+            if let Ok(mut m) = st.try_borrow_mut() {
+                if is_fullscreen_active(&m.doc, &m.root) {
+                    let _ = m.root.class_list().remove_1("is-fullscreen");
+                    if m.doc.fullscreen_element().is_some() {
+                        invoke_async_void(m.doc.as_ref(), "exitFullscreen", &noop_cb);
+                    }
+                } else {
+                    let _ = m.root.class_list().add_1("is-fullscreen");
+                    if m.doc.fullscreen_enabled() {
+                        invoke_async_void(m.root.as_ref(), "requestFullscreen", &noop_cb);
+                    }
+                }
+                sync_fullscreen_ui(&m.doc, &m.root, m.ui.fullscreen_btn.as_ref());
+                m.render();
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+
+    on_target_fn(doc.as_ref(), "fullscreenchange", state, |m| {
+        if m.doc.fullscreen_element().is_some_and(|el| el == m.root) {
+            let _ = m.root.class_list().add_1("is-fullscreen");
+        } else if m.doc.fullscreen_element().is_none() {
+            let _ = m.root.class_list().remove_1("is-fullscreen");
+        }
+        sync_fullscreen_ui(&m.doc, &m.root, m.ui.fullscreen_btn.as_ref());
+        m.render();
+    });
+    wire_fullscreen_escape(doc, state);
+}
+
+fn handle_canvas_ptr_up(m: &mut StudioState, ev: &PointerEvent) {
+    let id = ev.pointer_id();
+    if m.orbit_ptr == Some(id) {
+        m.orbit_ptr = None;
+        let _ = m.canvas.release_pointer_capture(id);
+    }
+    if m.drag_2d.active_id() == Some(id) {
+        let _ = m.canvas.release_pointer_capture(id);
+        if m.drag_2d.end(id) {
+            let _ = m.keys.apply_drag(DragDirs::default());
+        }
+    }
+}
+
+fn wire_pointer_events(state: &Rc<RefCell<StudioState>>, canvas: &HtmlCanvasElement) {
+    on_ptr_fn(canvas.as_ref(), "pointerdown", state, |m, ev| {
+        if ev.pointer_type() == "touch" {
+            ev.prevent_default();
+        }
         if let Some(h) = m.root.dyn_ref::<HtmlElement>() {
             let _ = h.focus();
         }
-        if m.engine.spec.projection == Projection::Perspective3D {
-            m.dragging = true;
-            m.last_ptr_x = ev.client_x() as f32;
-            m.last_ptr_y = ev.client_y() as f32;
-            let _ = m.canvas.set_pointer_capture(ev.pointer_id());
-        }
-    });
-    let _ = canvas.add_event_listener_with_callback("pointerdown", pd.as_ref().unchecked_ref());
-    pd.forget();
-
-    let st_pm = Rc::clone(state);
-    let pm = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
-        let Ok(mut m) = st_pm.try_borrow_mut() else {
-            return;
-        };
-        if !m.dragging {
-            return;
-        }
+        let id = ev.pointer_id();
         let (x, y) = (ev.client_x() as f32, ev.client_y() as f32);
-        let (dx, dy) = (x - m.last_ptr_x, y - m.last_ptr_y);
-        m.last_ptr_x = x;
-        m.last_ptr_y = y;
-        m.cam_off.orbit(dx, dy);
-        m.render();
+        if m.engine.spec.projection == Projection::Perspective3D {
+            if m.orbit_ptr.is_some() {
+                return;
+            }
+            m.orbit_ptr = Some(id);
+            m.last_ptr_x = x;
+            m.last_ptr_y = y;
+            let _ = m.canvas.set_pointer_capture(id);
+        } else if m.drag_2d.begin(id, x, y) {
+            let _ = m.canvas.set_pointer_capture(id);
+        }
     });
-    let _ = canvas.add_event_listener_with_callback("pointermove", pm.as_ref().unchecked_ref());
-    pm.forget();
+
+    on_ptr_fn(canvas.as_ref(), "pointermove", state, |m, ev| {
+        let id = ev.pointer_id();
+        if m.engine.spec.projection == Projection::Perspective3D {
+            if m.orbit_ptr != Some(id) {
+                return;
+            }
+            let (x, y) = (ev.client_x() as f32, ev.client_y() as f32);
+            let (dx, dy) = (x - m.last_ptr_x, y - m.last_ptr_y);
+            m.last_ptr_x = x;
+            m.last_ptr_y = y;
+            m.cam_off.orbit(dx, dy);
+            m.render();
+        } else if let Some(dirs) = m
+            .drag_2d
+            .update(id, ev.client_x() as f32, ev.client_y() as f32)
+        {
+            ev.prevent_default();
+            if m.keys.apply_drag(dirs) {
+                m.engine.mode = ControlMode::Human;
+                m.engine.playing = true;
+                m.sync_readouts_and_contracts(0.0, true);
+            }
+        }
+    });
 
     for kind in ["pointerup", "pointercancel"] {
-        let st_pu = Rc::clone(state);
-        let pu = Closure::<dyn FnMut(PointerEvent)>::new(move |_| {
-            if let Ok(mut m) = st_pu.try_borrow_mut() {
-                m.dragging = false;
-            }
-        });
-        let _ = canvas.add_event_listener_with_callback(kind, pu.as_ref().unchecked_ref());
-        pu.forget();
+        on_ptr_fn(canvas.as_ref(), kind, state, handle_canvas_ptr_up);
     }
 
     // Wheel zoom with explicit `{ passive: false }`
@@ -648,31 +786,19 @@ fn wire_webgl_recovery(
     window: &Window,
     canvas: &HtmlCanvasElement,
 ) {
-    let st_lost = Rc::clone(state);
-    let lost = Closure::<dyn FnMut(WebGlContextEvent)>::new(move |ev: WebGlContextEvent| {
+    on_event_fn(canvas, "webglcontextlost", state, |m, ev| {
         ev.prevent_default();
-        if let Ok(mut m) = st_lost.try_borrow_mut() {
-            m.renderer.lose_webgl();
-            m.set_poster_visible(true);
-        }
+        m.renderer.lose_webgl();
+        m.set_poster_visible(true);
     });
-    let _ =
-        canvas.add_event_listener_with_callback("webglcontextlost", lost.as_ref().unchecked_ref());
-    lost.forget();
 
-    let st_rest = Rc::clone(state);
-    let rest = Closure::<dyn FnMut(Event)>::new(move |_| {
-        if let Ok(mut m) = st_rest.try_borrow_mut() {
-            if m.canvas.is_connected() {
-                let canvas = m.canvas.clone();
-                m.renderer.restore_webgl(&canvas);
-                m.render();
-            }
+    on_target_fn(canvas.as_ref(), "webglcontextrestored", state, |m| {
+        if m.canvas.is_connected() {
+            let canvas = m.canvas.clone();
+            m.renderer.restore_webgl(&canvas);
+            m.render();
         }
     });
-    let _ = canvas
-        .add_event_listener_with_callback("webglcontextrestored", rest.as_ref().unchecked_ref());
-    rest.forget();
 
     on_target_fn(window.as_ref(), "resize", state, |m| {
         if m.canvas.is_connected() {
@@ -681,78 +807,73 @@ fn wire_webgl_recovery(
     });
 }
 
+fn wire_select(
+    state: &Rc<RefCell<StudioState>>,
+    app: &Element,
+    selector: &str,
+    apply: fn(&mut StudioState, &str) -> bool,
+) {
+    let Some(el) = q(app, selector) else {
+        return;
+    };
+    let st = Rc::clone(state);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |ev: Event| {
+        let Some(sel) = ev
+            .target()
+            .and_then(|t| t.dyn_into::<HtmlSelectElement>().ok())
+        else {
+            return;
+        };
+        if let Ok(mut m) = st.try_borrow_mut() {
+            if apply(&mut m, &sel.value()) {
+                m.sync_builder_controls();
+                m.sync_readouts_and_contracts(0.0, true);
+                m.render();
+            }
+        }
+    });
+    let _ = el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
 fn wire_builder_controls(state: &Rc<RefCell<StudioState>>, app: &Element) {
-    if let Some(el) = q(app, "[data-studio-template]") {
-        on_event_fn(&el, "change", state, |m, ev| {
-            let Some(sel) = ev
-                .target()
-                .and_then(|t| t.dyn_into::<HtmlSelectElement>().ok())
-            else {
-                return;
-            };
-            if let Some(tpl) = TemplateId::from_attr(&sel.value()) {
-                m.engine.set_spec(GameSpec::from_template(tpl));
-                m.cam_off = CameraOffset::default();
-                m.sync_builder_controls();
-                m.sync_readouts_and_contracts(0.0, true);
-                m.render();
-            }
-        });
-    }
-    if let Some(el) = q(app, "[data-studio-proj]") {
-        on_event_fn(&el, "change", state, |m, ev| {
-            let Some(sel) = ev
-                .target()
-                .and_then(|t| t.dyn_into::<HtmlSelectElement>().ok())
-            else {
-                return;
-            };
-            if let Some(p) = Projection::from_attr(&sel.value()) {
-                let mut sp = m.engine.spec.clone();
-                sp.projection = p;
-                m.engine.set_spec(sp);
-                m.sync_builder_controls();
-                m.sync_readouts_and_contracts(0.0, true);
-                m.render();
-            }
-        });
-    }
-    if let Some(el) = q(app, "[data-studio-topo]") {
-        on_event_fn(&el, "change", state, |m, ev| {
-            let Some(sel) = ev
-                .target()
-                .and_then(|t| t.dyn_into::<HtmlSelectElement>().ok())
-            else {
-                return;
-            };
-            if let Some(t) = Topology::from_attr(&sel.value()) {
-                let mut sp = m.engine.spec.clone();
-                sp.topology = t;
-                m.engine.set_spec(sp);
-                m.sync_builder_controls();
-                m.sync_readouts_and_contracts(0.0, true);
-                m.render();
-            }
-        });
-    }
-    if let Some(el) = q(app, "[data-studio-phys]") {
-        on_event_fn(&el, "change", state, |m, ev| {
-            let Some(sel) = ev
-                .target()
-                .and_then(|t| t.dyn_into::<HtmlSelectElement>().ok())
-            else {
-                return;
-            };
-            if let Some(ph) = Physics::from_attr(&sel.value()) {
-                let mut sp = m.engine.spec.clone();
-                sp.physics = ph;
-                m.engine.set_spec(sp);
-                m.sync_builder_controls();
-                m.sync_readouts_and_contracts(0.0, true);
-                m.render();
-            }
-        });
-    }
+    wire_select(state, app, "[data-studio-template]", |m, v| {
+        let Some(tpl) = TemplateId::from_attr(v) else {
+            return false;
+        };
+        clear_canvas_drag(m);
+        m.engine.set_spec(GameSpec::from_template(tpl));
+        m.cam_off = CameraOffset::default();
+        true
+    });
+    wire_select(state, app, "[data-studio-proj]", |m, v| {
+        let Some(p) = Projection::from_attr(v) else {
+            return false;
+        };
+        clear_canvas_drag(m);
+        let mut sp = m.engine.spec.clone();
+        sp.projection = p;
+        m.engine.set_spec(sp);
+        true
+    });
+    wire_select(state, app, "[data-studio-topo]", |m, v| {
+        let Some(t) = Topology::from_attr(v) else {
+            return false;
+        };
+        let mut sp = m.engine.spec.clone();
+        sp.topology = t;
+        m.engine.set_spec(sp);
+        true
+    });
+    wire_select(state, app, "[data-studio-phys]", |m, v| {
+        let Some(ph) = Physics::from_attr(v) else {
+            return false;
+        };
+        let mut sp = m.engine.spec.clone();
+        sp.physics = ph;
+        m.engine.set_spec(sp);
+        true
+    });
 
     wire_slider(state, app, "[data-studio-relics]", |sp, v| {
         sp.relics_per_phase = v as u8
@@ -844,50 +965,30 @@ fn wire_workbench_and_exports(state: &Rc<RefCell<StudioState>>, app: &Element) {
         });
     }
 
-    for &kind in &MutantKind::ALL {
-        let mut sel = String::from("button[data-studio-mutant=\"");
-        sel.push_str(kind.as_str());
-        sel.push_str("\"]");
-        if let Some(btn) = q(app, &sel) {
-            let cb_fn: fn(&mut StudioState, Event) = match kind {
-                MutantKind::Bounds => |m, _| toggle_mutant_ui(m, MutantKind::Bounds),
-                MutantKind::Pillar => |m, _| toggle_mutant_ui(m, MutantKind::Pillar),
-                MutantKind::Swept => |m, _| toggle_mutant_ui(m, MutantKind::Swept),
-                MutantKind::Speed => |m, _| toggle_mutant_ui(m, MutantKind::Speed),
-                MutantKind::Relic => |m, _| toggle_mutant_ui(m, MutantKind::Relic),
-                MutantKind::Los => |m, _| toggle_mutant_ui(m, MutantKind::Los),
-            };
-            on_event_fn(&btn, "click", state, cb_fn);
-        }
+    let mutant_btns = state.borrow().ui.mutant_btns.clone();
+    for (kind, btn) in mutant_btns {
+        let cb_fn: fn(&mut StudioState, Event) = match kind {
+            MutantKind::Bounds => |m, _| toggle_mutant_ui(m, MutantKind::Bounds),
+            MutantKind::Pillar => |m, _| toggle_mutant_ui(m, MutantKind::Pillar),
+            MutantKind::Swept => |m, _| toggle_mutant_ui(m, MutantKind::Swept),
+            MutantKind::Speed => |m, _| toggle_mutant_ui(m, MutantKind::Speed),
+            MutantKind::Relic => |m, _| toggle_mutant_ui(m, MutantKind::Relic),
+            MutantKind::Los => |m, _| toggle_mutant_ui(m, MutantKind::Los),
+        };
+        on_event_fn(&btn, "click", state, cb_fn);
     }
 
     if let Some(el) = q(app, "[data-studio-export-spec]") {
         on_event_fn(&el, "click", state, |m, _| {
             let json = m.engine.spec.to_json();
-            if let Some(p) = &m.ui.preview {
-                p.set_text_content(Some(&json));
-            }
-            trigger_download(
-                &m.doc,
-                "gamestudio-spec.json",
-                "application/json",
-                json.as_bytes(),
-            );
+            export_text_preview(m, "gamestudio-spec.json", "application/json", &json);
         });
     }
     if let Some(el) = q(app, "[data-studio-export-contract]") {
         on_event_fn(&el, "click", state, |m, _| {
             let res = evaluate_all(&m.engine);
             let yaml = to_pv_contract_yaml(&m.engine.spec, &res);
-            if let Some(p) = &m.ui.preview {
-                p.set_text_content(Some(&yaml));
-            }
-            trigger_download(
-                &m.doc,
-                "gamestudio-contract.yaml",
-                "text/yaml",
-                yaml.as_bytes(),
-            );
+            export_text_preview(m, "gamestudio-contract.yaml", "text/yaml", &yaml);
         });
     }
     if let Some(el) = q(app, "[data-studio-export-apr]") {
@@ -902,6 +1003,13 @@ fn wire_workbench_and_exports(state: &Rc<RefCell<StudioState>>, app: &Element) {
             );
         });
     }
+}
+
+fn export_text_preview(m: &StudioState, filename: &str, mime: &str, text: &str) {
+    if let Some(p) = &m.ui.preview {
+        p.set_text_content(Some(text));
+    }
+    trigger_download(&m.doc, filename, mime, text.as_bytes());
 }
 
 fn toggle_mutant_ui(m: &mut StudioState, kind: MutantKind) {
@@ -1079,6 +1187,38 @@ fn on_target_fn(
     let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
         if let Ok(mut m) = st.try_borrow_mut() {
             f(&mut m);
+        }
+    });
+    let _ = tgt.add_event_listener_with_callback(kind, cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn on_key_fn(
+    tgt: &web_sys::EventTarget,
+    kind: &str,
+    state: &Rc<RefCell<StudioState>>,
+    f: fn(&mut StudioState, &KeyboardEvent),
+) {
+    let st = Rc::clone(state);
+    let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
+        if let Ok(mut m) = st.try_borrow_mut() {
+            f(&mut m, &ev);
+        }
+    });
+    let _ = tgt.add_event_listener_with_callback(kind, cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn on_ptr_fn(
+    tgt: &web_sys::EventTarget,
+    kind: &str,
+    state: &Rc<RefCell<StudioState>>,
+    f: fn(&mut StudioState, &PointerEvent),
+) {
+    let st = Rc::clone(state);
+    let cb = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        if let Ok(mut m) = st.try_borrow_mut() {
+            f(&mut m, &ev);
         }
     });
     let _ = tgt.add_event_listener_with_callback(kind, cb.as_ref().unchecked_ref());

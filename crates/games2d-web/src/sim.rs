@@ -2,7 +2,7 @@
 
 use crate::asteroids::AsteroidsGame;
 use crate::breakout::BreakoutGame;
-use crate::common::{GamePreset, GameStatus, InputState, Key};
+use crate::common::{DragDirs, GamePreset, GameStatus, InputState, Key};
 use crate::lunar_lander::LunarLanderGame;
 use crate::pong::PongGame;
 use crate::snake::SnakeGame;
@@ -166,6 +166,16 @@ impl GamesController {
     pub fn toggle_mode(&mut self) {
         self.ai_mode = !self.ai_mode;
         self.input.clear_all();
+        self.dirty = true;
+    }
+
+    /// Apply directional flags from canvas touch drag without clearing held touch/keyboard keys.
+    pub fn apply_drag_dirs(&mut self, next: DragDirs) {
+        if next != DragDirs::default() {
+            self.ai_mode = false;
+            self.keyboard_captured = true;
+        }
+        self.input.set_drag_dirs(next);
         self.dirty = true;
     }
 
@@ -342,5 +352,26 @@ mod tests {
         assert_eq!(ctrl.game.status(), GameStatus::GameOver);
         assert!(ctrl.handle_key_down(" "));
         assert_eq!(ctrl.game.status(), GameStatus::Playing);
+
+        assert!(ctrl.handle_key_down("Space"));
+        assert!(ctrl.handle_key_down("ArrowLeft"));
+        assert!(ctrl.input.is_held(Key::Action));
+        ctrl.apply_drag_dirs(DragDirs {
+            left: true,
+            right: false,
+            up: true,
+            down: false,
+        });
+        assert!(ctrl.input.is_held(Key::Left));
+        assert!(ctrl.input.is_held(Key::Up));
+        assert!(ctrl.input.is_held(Key::Action));
+        ctrl.apply_drag_dirs(DragDirs::default());
+        assert!(ctrl.input.is_held(Key::Left));
+        assert!(!ctrl.input.is_held(Key::Up));
+        assert!(ctrl.input.is_held(Key::Action));
+        assert!(ctrl.handle_key_up("ArrowLeft"));
+        assert!(!ctrl.input.is_held(Key::Left));
+        assert!(ctrl.handle_key_up("Space"));
+        assert!(!ctrl.input.is_held(Key::Action));
     }
 }
