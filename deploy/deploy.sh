@@ -63,6 +63,16 @@ validate_public_dir() {
     require_glob "${dir}" "cloud/cloud_*.wasm"
     require_glob "${dir}" "apr_rt/apr_rt_*.js"
     require_glob "${dir}" "apr_rt/apr_rt_*.wasm"
+    require_glob "${dir}" "bashrs/bashrs_*.js"
+    require_glob "${dir}" "bashrs/bashrs_*.wasm"
+    require_glob "${dir}" "math/math_*.js"
+    require_glob "${dir}" "math/math_*.wasm"
+    require_glob "${dir}" "energy/energy_*.js"
+    require_glob "${dir}" "energy/energy_*.wasm"
+    require_glob "${dir}" "bio/bio_*.js"
+    require_glob "${dir}" "bio/bio_*.wasm"
+    require_glob "${dir}" "aero/aero_*.js"
+    require_glob "${dir}" "aero/aero_*.wasm"
     require_glob "${dir}" "apr/*.apr"
     local html_count
     html_count="$(find "${dir}" -name '*.html' | wc -l | tr -d ' ')"
@@ -137,6 +147,11 @@ deploy_site() {
         --include "agents/agents_*.js" \
         --include "cloud/cloud_*.js" \
         --include "apr_rt/apr_rt_*.js" \
+        --include "bashrs/bashrs_*.js" \
+        --include "math/math_*.js" \
+        --include "energy/energy_*.js" \
+        --include "bio/bio_*.js" \
+        --include "aero/aero_*.js" \
         --content-type "text/javascript" \
         --cache-control "public, max-age=31536000, immutable"
 
@@ -148,6 +163,11 @@ deploy_site() {
         --include "agents/agents_*.wasm" \
         --include "cloud/cloud_*.wasm" \
         --include "apr_rt/apr_rt_*.wasm" \
+        --include "bashrs/bashrs_*.wasm" \
+        --include "math/math_*.wasm" \
+        --include "energy/energy_*.wasm" \
+        --include "bio/bio_*.wasm" \
+        --include "aero/aero_*.wasm" \
         --content-type "application/wasm" \
         --cache-control "public, max-age=31536000, immutable"
 
@@ -189,7 +209,9 @@ self_test() {
     fi
     # 2. Missing index.html / robots.txt refused
     mkdir -p "${work}/empty/img" "${work}/empty/sim" "${work}/empty/demos" \
-        "${work}/empty/agents" "${work}/empty/cloud" "${work}/empty/apr_rt" "${work}/empty/apr"
+        "${work}/empty/agents" "${work}/empty/cloud" "${work}/empty/apr_rt" \
+        "${work}/empty/bashrs" "${work}/empty/math" "${work}/empty/energy" \
+        "${work}/empty/bio" "${work}/empty/aero" "${work}/empty/apr"
     printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/index.html"
     printf '<urlset/>\n' > "${work}/empty/sitemap.xml"
     printf '{"items":[]}\n' > "${work}/empty/marketing-feed.json"
@@ -215,6 +237,16 @@ self_test() {
     printf 'wasm' > "${work}/empty/cloud/cloud_web_bg.0123456789abcdef.wasm"
     printf 'export default 0;\n' > "${work}/empty/apr_rt/apr_rt_boot.0123456789abcdef.js"
     printf 'wasm' > "${work}/empty/apr_rt/apr_rt_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/bashrs/bashrs_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/bashrs/bashrs_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/math/math_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/math/math_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/energy/energy_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/energy/energy_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/bio/bio_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/bio/bio_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/aero/aero_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/aero/aero_web_bg.0123456789abcdef.wasm"
     printf 'APR1' > "${work}/empty/apr/ols-regression.apr"
     if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
         die "self-test failed: vacuous build accepted"

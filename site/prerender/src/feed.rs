@@ -1,7 +1,9 @@
 //! Machine-readable Content Marketing Bot Feed (`marketing-feed.json`)
 //! and human-in-the-loop Markdown draft queue generator (`render_marketing_drafts`).
 
-use crate::content::{CheatSheetEntry, Content, ModelEntry, SimulationEntry, SolutionEntry};
+use crate::content::{
+    CheatSheetEntry, Content, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
+};
 use crate::html::url_encode;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -177,10 +179,34 @@ fn cheatsheet_item(origin: &str, s: &CheatSheetEntry) -> FeedItem {
     }
 }
 
-/// Emit deterministic `marketing-feed.json` covering all 141 canonical items.
+fn math_item(origin: &str, m: &MathEntry) -> FeedItem {
+    let url = format!("{origin}math/{}/", m.slug);
+    let (share_x_url, share_linkedin_url) = share_urls(&m.title, &url);
+    let seed = m.seed.to_string();
+    FeedItem {
+        kind: "math".into(),
+        id: m.math_id.clone(),
+        slug: m.slug.clone(),
+        title: m.title.clone(),
+        summary: m.summary.clone(),
+        poster_url: format!("{origin}posters/math/{}.svg", m.slug),
+        url,
+        contract: m.contract.clone(),
+        receipt_sha256: sha256_hex(&[&m.math_id, &m.citation, &seed, &m.contract]),
+        share_x_url,
+        share_linkedin_url,
+        cta_links: ctas(),
+    }
+}
+
+/// Emit deterministic `marketing-feed.json` covering all 156 canonical items.
 pub fn render_marketing_feed(c: &Content) -> String {
     let origin = &c.site.origin;
-    let cap = c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
+    let cap = c.models.len()
+        + c.simulations.len()
+        + c.solutions.len()
+        + c.cheatsheets.len()
+        + c.math.len();
     let mut items = Vec::with_capacity(cap);
     for m in &c.models {
         items.push(model_item(origin, m));
@@ -193,6 +219,9 @@ pub fn render_marketing_feed(c: &Content) -> String {
     }
     for sh in &c.cheatsheets {
         items.push(cheatsheet_item(origin, sh));
+    }
+    for m in &c.math {
+        items.push(math_item(origin, m));
     }
     let feed = MarketingFeed {
         schema_version: "1.0".into(),
@@ -408,7 +437,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn emits_deterministic_141_item_feed_and_bounded_drafts() {
+    fn emits_deterministic_156_item_feed_and_bounded_drafts() {
         let content_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&content_dir).expect("loads");
         let a = render_marketing_feed(&c);
@@ -416,10 +445,10 @@ mod tests {
         assert_eq!(a, b);
         let v: serde_json::Value = serde_json::from_str(&a).expect("valid json");
         assert_eq!(v["schema_version"], "1.0");
-        assert_eq!(v["items"].as_array().unwrap().len(), 141);
+        assert_eq!(v["items"].as_array().unwrap().len(), 156);
 
         let drafts = render_marketing_drafts(&a, "2026-12-06").expect("drafts build");
-        assert_eq!(drafts.len(), 141);
+        assert_eq!(drafts.len(), 156);
         for (path, md) in &drafts {
             assert!(path.starts_with("2026-12-06/"));
             assert!(md.contains("## LinkedIn"));

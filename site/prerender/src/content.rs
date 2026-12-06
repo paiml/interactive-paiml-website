@@ -22,6 +22,9 @@ pub const SIM_DOMAINS: &[(&str, &str)] = &[
     ("montecarlo", "Monte Carlo & Quantitative Finance"),
     ("dynamical", "Dynamical Systems & Physics"),
     ("labs", "Sovereign Stack Interactive Labs"),
+    ("energy", "Energy & Power Systems"),
+    ("bio", "Bioinformatics & Drug Discovery"),
+    ("aero", "Aerospace, Swarms & Fluid Dynamics"),
 ];
 
 pub const SOLUTION_TOOLS: &[(&str, &str, &str)] = &[
@@ -180,6 +183,8 @@ pub struct SolutionEntry {
     pub title: String,
     pub summary: String,
     pub featured: bool,
+    pub before_code: String,
+    pub benchmark_delta: String,
     pub source_code: String,
     pub contract_yaml: String,
     pub command: String,
@@ -237,6 +242,30 @@ struct ReceiptsLockFile {
     receipt: Vec<ReceiptLockEntry>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MathEntry {
+    pub slug: String,
+    pub math_id: String,
+    pub title: String,
+    pub citation: String,
+    pub bundle: String,
+    pub preset: String,
+    pub seed: u64,
+    pub featured: bool,
+    pub summary: String,
+    pub equation_label: String,
+    pub equation_mathml: String,
+    pub proof_excerpt: String,
+    pub contract: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MathFile {
+    math: Vec<MathEntry>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Content {
     pub tokens: Tokens,
@@ -245,6 +274,7 @@ pub struct Content {
     pub simulations: Vec<SimulationEntry>,
     pub solutions: Vec<SolutionEntry>,
     pub cheatsheets: Vec<CheatSheetEntry>,
+    pub math: Vec<MathEntry>,
     pub receipts: BTreeMap<String, ReceiptLockEntry>,
 }
 
@@ -311,7 +341,7 @@ fn validate_one_simulation(s: &SimulationEntry) -> Result<(), String> {
     }
     if !matches!(
         s.bundle.as_str(),
-        "sim" | "demos" | "agents" | "cloud" | "static"
+        "sim" | "demos" | "agents" | "cloud" | "energy" | "bio" | "aero" | "static"
     ) {
         return Err(format!("{}: invalid bundle '{}'", s.slug, s.bundle));
     }
@@ -344,8 +374,12 @@ fn validate_one_solution(s: &SolutionEntry) -> Result<(), String> {
     if !SOLUTION_TOOLS.iter().any(|(_, tool, _)| *tool == s.tool) {
         return Err(format!("{}: unknown solution tool '{}'", s.slug, s.tool));
     }
-    if s.source_code.trim().is_empty() || s.contract_yaml.trim().is_empty() {
-        return Err(format!("{}: empty source_code or contract_yaml", s.slug));
+    if s.source_code.trim().is_empty()
+        || s.contract_yaml.trim().is_empty()
+        || s.before_code.trim().is_empty()
+        || s.benchmark_delta.trim().is_empty()
+    {
+        return Err(format!("{}: empty required solution field", s.slug));
     }
     Ok(())
 }
@@ -436,6 +470,28 @@ fn validate_receipts(
     Ok(map)
 }
 
+fn validate_math(entries: &[MathEntry]) -> Result<(), String> {
+    if entries.len() < 3 {
+        return Err(format!(
+            "math catalog has {} entries, need >= 3",
+            entries.len()
+        ));
+    }
+    let mut slugs = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for m in entries {
+        validate_slug(&m.slug, &m.math_id)?;
+        validate_mathml(&m.equation_mathml, &m.math_id)?;
+        if !slugs.insert(&m.slug) || !ids.insert(&m.math_id) {
+            return Err(format!("duplicate math slug or id: {}", m.slug));
+        }
+        if m.bundle != "math" || m.seed == 0 || m.proof_excerpt.trim().is_empty() {
+            return Err(format!("{}: invalid math entry metadata", m.slug));
+        }
+    }
+    Ok(())
+}
+
 /// Load and validate all TOML content files from `content_dir`.
 pub fn load(content_dir: &Path) -> Result<Content, String> {
     let tokens: Tokens = read_toml(&content_dir.join("tokens.toml"))?;
@@ -474,6 +530,8 @@ pub fn load(content_dir: &Path) -> Result<Content, String> {
         cheatsheets.extend(file.cheatsheet);
     }
     validate_cheatsheets(&cheatsheets)?;
+    let math_file: MathFile = read_toml(&content_dir.join("math/breakthroughs.toml"))?;
+    validate_math(&math_file.math)?;
     let lock_file: ReceiptsLockFile = read_toml(&content_dir.join("receipts.lock.toml"))?;
     let expected = solutions.len() + cheatsheets.len();
     let receipts = validate_receipts(&lock_file.receipt, expected)?;
@@ -484,6 +542,7 @@ pub fn load(content_dir: &Path) -> Result<Content, String> {
         simulations,
         solutions,
         cheatsheets,
+        math: math_file.math,
         receipts,
     })
 }
@@ -497,9 +556,10 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&root).expect("real content loads");
         assert_eq!(c.models.len(), 55);
-        assert_eq!(c.simulations.len(), 52);
+        assert_eq!(c.simulations.len(), 64);
         assert_eq!(c.solutions.len(), 24);
         assert_eq!(c.cheatsheets.len(), 10);
+        assert_eq!(c.math.len(), 3);
         assert_eq!(c.receipts.len(), 34);
         assert_eq!(c.tokens.palette().len(), 12);
         assert_eq!(c.site.project.len(), 4);
@@ -571,5 +631,13 @@ mod tests {
         let r0 = c.receipts.values().next().unwrap().clone();
         assert!(validate_receipts(&[r0.clone(), r0.clone()], 2).is_err());
         assert!(validate_receipts(&[r0], 2).is_err());
+
+        assert!(validate_math(&c.math[..1]).is_err());
+        let mut dup_math = c.math.clone();
+        dup_math[1].slug = dup_math[0].slug.clone();
+        assert!(validate_math(&dup_math).is_err());
+        let mut bad_math = c.math.clone();
+        bad_math[0].seed = 0;
+        assert!(validate_math(&bad_math).is_err());
     }
 }

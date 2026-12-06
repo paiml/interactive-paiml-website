@@ -1,0 +1,7 @@
+# Machine-generated 6-simulation Energy & Power Systems Canvas2D WASM bundle.
+aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
+
+[sha256]
+"energy_boot.js" = "af3e6676799037d7f09a16373c7440b0e83bb72fcf1de269ce44dd52d69a5b72"
+"energy_web.js" = "87a6efc3d92cb3ea82566555f89dab589d0daadd060c56ecbebecb3601300a08"
+"energy_web_bg.wasm" = "56df9d89e882d6ecf75eb38734f5a48388da7058284b6422bb9446688c67ad96"

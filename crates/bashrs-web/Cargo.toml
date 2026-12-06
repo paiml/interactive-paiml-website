@@ -1,0 +1,38 @@
+[workspace]
+
+[package]
+name = "bashrs-web"
+version = "0.1.0"
+edition = "2021"
+description = "Live browser shell lint-breaker playground (SEC001/SEC002/SC2086/DET001/DET002) with pure-Rust SHA-256 receipts"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
+web-sys = { version = "0.3.95", features = [
+    "Window",
+    "Document",
+    "Element",
+    "HtmlTextAreaElement",
+    "NodeList",
+    "Event",
+    "EventTarget",
+] }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,365 @@
+//! Lightweight 3D math, orbital camera, deterministic PRNG, and palette constants.
+
+/// Maximum `HiDPI` device pixel ratio.
+pub const MAX_DPR: f64 = 2.0;
+
+/// Minimum `HiDPI` device pixel ratio.
+pub const MIN_DPR: f64 = 1.0;
+
+/// Number of `f32` components per colored 3D vertex (`x, y, z, r, g, b, a`).
+pub const VERTEX_FLOATS: usize = 7;
+
+/// Obsidian `#0a0a0a` background RGB.
+pub const OBSIDIAN: [f32; 3] = [0.039, 0.039, 0.039];
+/// Amber `#ffb000` accent RGB.
+pub const AMBER: [f32; 3] = [1.0, 0.690, 0.0];
+/// Cyan `#38bdf8` accent RGB.
+pub const CYAN: [f32; 3] = [0.220, 0.741, 0.973];
+/// Emerald `#00d26a` accent RGB.
+pub const EMERALD: [f32; 3] = [0.0, 0.824, 0.416];
+
+/// Clamp browser `devicePixelRatio` into `[1.0, 2.0]`, guarding non-finite inputs.
+#[must_use]
+pub fn capped_dpr(dpr: f64) -> f64 {
+    if dpr.is_finite() {
+        dpr.clamp(MIN_DPR, MAX_DPR)
+    } else {
+        MIN_DPR
+    }
+}
+
+/// Compute bounded physical canvas `(width, height, scale)` from a CSS rect and `dpr`.
+///
+/// Falls back to `640.0 x 360.0` when `rect_w` or `rect_h` is non-finite or non-positive.
+#[must_use]
+pub fn bounded_canvas_dims(rect_w: f64, rect_h: f64, dpr: f64) -> (u32, u32, f64) {
+    let scale = capped_dpr(dpr);
+    let rw = if rect_w.is_finite() && rect_w > 0.0 {
+        rect_w
+    } else {
+        640.0
+    };
+    let rh = if rect_h.is_finite() && rect_h > 0.0 {
+        rect_h
+    } else {
+        360.0
+    };
+    let w = (rw * scale).round().clamp(1.0, 4096.0) as u32;
+    let h = (rh * scale).round().clamp(1.0, 4096.0) as u32;
+    (w, h, scale)
+}
+
+/// Deterministic 64-bit xorshift PRNG (zero dependencies).
+#[derive(Clone, Debug)]
+pub struct Xorshift64 {
+    state: u64,
+}
+
+impl Xorshift64 {
+    /// Create a generator from a seed (maps `0` to a fixed non-zero constant).
+    #[must_use]
+    pub fn new(seed: u64) -> Self {
+        Self {
+            state: if seed == 0 {
+                0x9E37_79B9_7F4A_7C15
+            } else {
+                seed
+            },
+        }
+    }
+
+    /// Return the next pseudo-random `u64`.
+    pub fn next_u64(&mut self) -> u64 {
+        let mut x = self.state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.state = x;
+        x
+    }
+
+    /// Return a uniform float in `[0.0, 1.0)`.
+    pub fn next_f32(&mut self) -> f32 {
+        let bits = (self.next_u64() >> 40) as u32;
+        (bits as f32) * (1.0 / 16_777_216.0)
+    }
+
+    /// Return a uniform float in `[-1.0, 1.0]`.
+    pub fn next_signed(&mut self) -> f32 {
+        self.next_f32() * 2.0 - 1.0
+    }
+}
+
+/// 3D vector helper type.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vec3 {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+impl Vec3 {
+    #[must_use]
+    pub const fn new(x: f32, y: f32, z: f32) -> Self {
+        Self { x, y, z }
+    }
+
+    #[must_use]
+    pub fn plus(self, o: Self) -> Self {
+        Self::new(self.x + o.x, self.y + o.y, self.z + o.z)
+    }
+
+    #[must_use]
+    pub fn minus(self, o: Self) -> Self {
+        Self::new(self.x - o.x, self.y - o.y, self.z - o.z)
+    }
+
+    #[must_use]
+    pub fn scale(self, s: f32) -> Self {
+        Self::new(self.x * s, self.y * s, self.z * s)
+    }
+
+    #[must_use]
+    pub fn dot(self, o: Self) -> f32 {
+        self.x * o.x + self.y * o.y + self.z * o.z
+    }
+
+    #[must_use]
+    pub fn cross(self, o: Self) -> Self {
+        Self::new(
+            self.y * o.z - self.z * o.y,
+            self.z * o.x - self.x * o.z,
+            self.x * o.y - self.y * o.x,
+        )
+    }
+
+    #[must_use]
+    pub fn len_sq(self) -> f32 {
+        self.dot(self)
+    }
+
+    #[must_use]
+    pub fn len(self) -> f32 {
+        self.len_sq().sqrt()
+    }
+
+    #[must_use]
+    pub fn normalize_or(self, fallback: Self) -> Self {
+        let l = self.len();
+        if l.is_finite() && l > 1e-6 {
+            self.scale(1.0 / l)
+        } else {
+            fallback
+        }
+    }
+
+    #[must_use]
+    pub fn is_finite(self) -> bool {
+        self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
+    }
+}
+
+/// Interactive 3D orbital camera with guarded yaw, pitch, and distance.
+#[derive(Clone, Debug)]
+pub struct Camera3D {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub distance: f32,
+    pub min_dist: f32,
+    pub max_dist: f32,
+    pub target: Vec3,
+}
+
+impl Camera3D {
+    #[must_use]
+    pub fn new(yaw: f32, pitch: f32, distance: f32, target: Vec3) -> Self {
+        Self {
+            yaw,
+            pitch: pitch.clamp(-1.35, 1.35),
+            distance: distance.clamp(1.2, 20.0),
+            min_dist: 1.2,
+            max_dist: 20.0,
+            target,
+        }
+    }
+
+    /// Rotate camera by delta yaw/pitch radians (ignores non-finite inputs).
+    pub fn orbit(&mut self, d_yaw: f32, d_pitch: f32) {
+        if d_yaw.is_finite() {
+            self.yaw = (self.yaw + d_yaw).rem_euclid(std::f32::consts::TAU);
+        }
+        if d_pitch.is_finite() {
+            self.pitch = (self.pitch + d_pitch).clamp(-1.35, 1.35);
+        }
+    }
+
+    /// Zoom camera by multiplicative factor (ignores non-finite or non-positive inputs).
+    pub fn zoom(&mut self, factor: f32) {
+        if factor.is_finite() && factor > 0.0 {
+            self.distance = (self.distance * factor).clamp(self.min_dist, self.max_dist);
+        }
+    }
+
+    /// Camera eye position in world space.
+    #[must_use]
+    pub fn eye_position(&self) -> Vec3 {
+        let cp = self.pitch.cos();
+        Vec3::new(
+            self.target.x + self.distance * cp * self.yaw.sin(),
+            self.target.y + self.distance * self.pitch.sin(),
+            self.target.z + self.distance * cp * self.yaw.cos(),
+        )
+    }
+
+    /// Column-major 4x4 perspective * lookAt matrix.
+    #[must_use]
+    pub fn view_proj_matrix(&self, aspect: f32) -> [f32; 16] {
+        let safe_aspect = if aspect.is_finite() && aspect > 0.05 {
+            aspect
+        } else {
+            16.0 / 9.0
+        };
+        let eye = self.eye_position();
+        let proj = perspective(45.0_f32.to_radians(), safe_aspect, 0.05, 120.0);
+        let view = look_at(eye, self.target, Vec3::new(0.0, 1.0, 0.0));
+        mul_mat4(&proj, &view)
+    }
+}
+
+fn perspective(fovy: f32, aspect: f32, near: f32, far: f32) -> [f32; 16] {
+    let f = 1.0 / (fovy * 0.5).tan();
+    let nf = 1.0 / (near - far);
+    [
+        f / aspect,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        f,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        (far + near) * nf,
+        -1.0,
+        0.0,
+        0.0,
+        2.0 * far * near * nf,
+        0.0,
+    ]
+}
+
+fn look_at(eye: Vec3, center: Vec3, up: Vec3) -> [f32; 16] {
+    let f = center.minus(eye).normalize_or(Vec3::new(0.0, 0.0, -1.0));
+    let s = f.cross(up).normalize_or(Vec3::new(1.0, 0.0, 0.0));
+    let u = s.cross(f);
+    [
+        s.x,
+        u.x,
+        -f.x,
+        0.0,
+        s.y,
+        u.y,
+        -f.y,
+        0.0,
+        s.z,
+        u.z,
+        -f.z,
+        0.0,
+        -s.dot(eye),
+        -u.dot(eye),
+        f.dot(eye),
+        1.0,
+    ]
+}
+
+fn mul_mat4(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
+    let mut out = [0.0_f32; 16];
+    for col in 0..4 {
+        for row in 0..4 {
+            out[col * 4 + row] = a[row] * b[col * 4]
+                + a[4 + row] * b[col * 4 + 1]
+                + a[8 + row] * b[col * 4 + 2]
+                + a[12 + row] * b[col * 4 + 3];
+        }
+    }
+    out
+}
+
+/// Draw batch of colored 3D primitives emitted by 3D simulations.
+#[derive(Default, Debug)]
+pub struct SceneBatch {
+    /// Triangle vertices (`x, y, z, r, g, b, a`).
+    pub triangles: Vec<f32>,
+    /// Line segment vertices (`x, y, z, r, g, b, a`).
+    pub lines: Vec<f32>,
+    /// Glowing point vertices (`x, y, z, r, g, b, a`).
+    pub points: Vec<f32>,
+    /// Point size in physical pixels (scaled by DPR in renderer).
+    pub point_size: f32,
+}
+
+impl SceneBatch {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            triangles: Vec::with_capacity(4096),
+            lines: Vec::with_capacity(4096),
+            points: Vec::with_capacity(2048),
+            point_size: 7.0,
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.triangles.clear();
+        self.lines.clear();
+        self.points.clear();
+    }
+
+    pub fn push_tri(&mut self, a: Vec3, b: Vec3, c: Vec3, rgb: [f32; 3], alpha: f32) {
+        push_v(&mut self.triangles, a, rgb, alpha);
+        push_v(&mut self.triangles, b, rgb, alpha);
+        push_v(&mut self.triangles, c, rgb, alpha);
+    }
+
+    pub fn push_line(&mut self, a: Vec3, b: Vec3, rgb: [f32; 3], alpha: f32) {
+        push_v(&mut self.lines, a, rgb, alpha);
+        push_v(&mut self.lines, b, rgb, alpha);
+    }
+
+    pub fn push_point(&mut self, p: Vec3, rgb: [f32; 3], alpha: f32) {
+        push_v(&mut self.points, p, rgb, alpha);
+    }
+}
+
+fn push_v(buf: &mut Vec<f32>, p: Vec3, rgb: [f32; 3], alpha: f32) {
+    if p.is_finite() {
+        buf.extend_from_slice(&[p.x, p.y, p.z, rgb[0], rgb[1], rgb[2], alpha]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capped_dpr_clamps_and_guards_non_finite() {
+        assert!((capped_dpr(0.5) - 1.0).abs() < 1e-12);
+        assert!((capped_dpr(1.5) - 1.5).abs() < 1e-12);
+        assert!((capped_dpr(3.0) - 2.0).abs() < 1e-12);
+        assert!((capped_dpr(f64::NAN) - 1.0).abs() < 1e-12);
+        assert!((capped_dpr(f64::INFINITY) - 1.0).abs() < 1e-12);
+        assert_eq!(bounded_canvas_dims(f64::NAN, 0.0, 2.0), (1280, 720, 2.0));
+        assert_eq!(bounded_canvas_dims(800.0, 400.0, 1.5), (1200, 600, 1.5));
+    }
+
+    #[test]
+    fn camera_matrix_stays_finite_on_bad_inputs() {
+        let mut cam = Camera3D::new(0.4, 0.3, 4.0, Vec3::default());
+        cam.orbit(f32::NAN, f32::INFINITY);
+        cam.zoom(-2.0);
+        cam.zoom(f32::NAN);
+        let vp = cam.view_proj_matrix(0.0);
+        assert!(vp.iter().all(|v| v.is_finite()));
+    }
+}

@@ -1,0 +1,7 @@
+# Machine-generated bashrs live browser shell lint-breaker playground bundle.
+aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
+
+[sha256]
+"bashrs_boot.js" = "635564fc92148082b1530268cd7121d4a7ded5574153746e0948e44e10d365ae"
+"bashrs_web.js" = "79f531a80b48443d09a853968f234db2d5a521df771a1d114783a3952f282a41"
+"bashrs_web_bg.wasm" = "a347cd87cb2984faaddfa35fca2c9cf69214bf65e4614b01a289440b3793af53"

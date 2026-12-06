@@ -7,6 +7,9 @@ tool = "forjar"
 title = "Content-Addressed Static Site S3 + CloudFront Deploy"
 summary = "Declarative forjar recipe building, conformance-gating, and atomically syncing deterministic static sites with immutable asset headers."
 featured = true
+before_code = """aws s3 sync site/public/ s3://bucket/ --delete # WIPES legacy sub-apps!
+"""
+benchmark_delta = "0 legacy sub-app deletions; byte-identical pre-cutover snapshot"
 source_code = """version: "1.0"
 name: interactive-paiml-deploy
 machines:
@@ -38,6 +41,9 @@ tool = "forjar"
 title = "Reproducible Bare-Metal CUDA Node Provisioner"
 summary = "Converge driver versions, Rust toolchains, and cgroup memory caps across Sovereign AI inference nodes with zero Ansible drift."
 featured = false
+before_code = """ssh gpu01 "apt-get update && apt-get install -y nvidia-driver" # drift!
+"""
+benchmark_delta = "14/14 resources converged with 0 configuration drift"
 source_code = """version: "1.0"
 name: sovereign-gpu-node
 machines:
@@ -68,6 +74,9 @@ tool = "forjar"
 title = "Air-Gapped .apr Model Registry Mirror"
 summary = "Pin and verify local .apr v2 model artifacts with offline SHA-256 manifests for zero-egress enterprise inference clusters."
 featured = false
+before_code = """curl -L https://hub.example/model.bin -o model.bin # unverified egress
+"""
+benchmark_delta = "55/55 .apr artifacts verified offline; 0 bytes network egress"
 source_code = """version: "1.0"
 name: airgap-apr-mirror
 machines:
@@ -97,6 +106,9 @@ tool = "forjar"
 title = "Deterministic WASM Bundle Pinning Pipeline"
 summary = "Build reproducible wasm32-unknown-unknown bundles with epoch-zero tar headers and automatic MANIFEST.toml SHA-256 locking."
 featured = false
+before_code = """tar -czf bundle.tar.gz dist/ # non-deterministic mtime breaks cache!
+"""
+benchmark_delta = "Epoch-0 reproducible 58 KB bundle; 100% SHA-256 locked"
 source_code = """version: "1.0"
 name: wasm-bundle-pin
 machines:

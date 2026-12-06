@@ -1,7 +1,9 @@
 //! Deterministic SVG architecture/domain posters (<= 4,000 B) and favicon.
 //! Every color is drawn exclusively from `Tokens`; zero active SVG content.
 
-use crate::content::{CheatSheetEntry, ModelEntry, SimulationEntry, SolutionEntry, Tokens};
+use crate::content::{
+    CheatSheetEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry, Tokens,
+};
 use crate::html::escape_text;
 
 fn hash_seed(s: &str) -> u64 {
@@ -250,7 +252,7 @@ pub fn sim_poster(s: &SimulationEntry, t: &Tokens) -> String {
     wrap_poster(t, &badge, &s.title, &footer, &body)
 }
 
-/// Generate a deterministic SVG poster for a verified solution (`<= 4,000 B`).
+/// Generate a deterministic Before -> Contract -> Receipt SVG carousel card (`<= 4,000 B`).
 pub fn solution_poster(s: &SolutionEntry, receipt_sha: &str, t: &Tokens) -> String {
     let accent = match s.tool.as_str() {
         "bashrs" | "forjar" => &t.accent,
@@ -258,32 +260,49 @@ pub fn solution_poster(s: &SolutionEntry, receipt_sha: &str, t: &Tokens) -> Stri
         _ => &t.blue,
     };
     let short_sha: String = receipt_sha.chars().take(16).collect();
+    let delta = escape_text(&s.benchmark_delta);
     let body = format!(
-        "<rect x=\"64\" y=\"82\" width=\"240\" height=\"168\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
-         <rect x=\"336\" y=\"82\" width=\"240\" height=\"168\" rx=\"6\" fill=\"{}\" stroke=\"{accent}\"/>\
-         <line x1=\"304\" y1=\"166\" x2=\"336\" y2=\"166\" stroke=\"{accent}\" stroke-width=\"2.5\"/>\
-         <rect x=\"84\" y=\"108\" width=\"130\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
-         <rect x=\"84\" y=\"132\" width=\"190\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
-         <rect x=\"84\" y=\"156\" width=\"160\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
-         <rect x=\"84\" y=\"180\" width=\"110\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
-         <rect x=\"356\" y=\"108\" width=\"170\" height=\"12\" rx=\"2\" fill=\"{accent}\"/>\
-         <rect x=\"356\" y=\"136\" width=\"195\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
-         <rect x=\"356\" y=\"160\" width=\"150\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
-         <circle cx=\"542\" cy=\"218\" r=\"14\" fill=\"{}\"/>",
+        "<rect x=\"48\" y=\"76\" width=\"164\" height=\"140\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+         <rect x=\"238\" y=\"76\" width=\"164\" height=\"140\" rx=\"6\" fill=\"{}\" stroke=\"{accent}\"/>\
+         <rect x=\"428\" y=\"76\" width=\"164\" height=\"140\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+         <text x=\"62\" y=\"100\" fill=\"{}\" font-family=\"monospace\" font-size=\"11\" font-weight=\"700\">BEFORE (FAIL)</text>\
+         <text x=\"252\" y=\"100\" fill=\"{accent}\" font-family=\"monospace\" font-size=\"11\" font-weight=\"700\">CONTRACT</text>\
+         <text x=\"442\" y=\"100\" fill=\"{}\" font-family=\"monospace\" font-size=\"11\" font-weight=\"700\">RECEIPT PASS</text>\
+         <rect x=\"62\" y=\"118\" width=\"126\" height=\"8\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"252\" y=\"118\" width=\"126\" height=\"8\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"442\" y=\"118\" width=\"126\" height=\"8\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"48\" y=\"232\" width=\"544\" height=\"40\" rx=\"6\" fill=\"{}\" stroke=\"{accent}\"/>\
+         <text x=\"64\" y=\"257\" fill=\"{}\" font-family=\"monospace\" font-size=\"12\" font-weight=\"700\">{delta}</text>",
         t.bg_elev,
-        t.border_subtle,
+        t.coral,
         t.bg_elev,
-        t.blue,
-        t.text_muted,
-        t.text_muted,
+        t.bg_elev,
+        t.green,
         t.coral,
         t.green,
-        t.text_secondary,
-        t.green
+        t.coral,
+        t.blue,
+        t.green,
+        t.bg_elev,
+        t.text_primary
     );
     let badge = format!("{} // {}", s.solution_id, s.tool.to_ascii_uppercase());
     let footer = format!("{} | sha256:{}", s.receipt_version, short_sha);
     wrap_poster(t, &badge, &s.title, &footer, &body)
+}
+
+/// Generate a deterministic SVG poster for a mathematical breakthrough (`<= 4,000 B`).
+pub fn math_poster(m: &MathEntry, t: &Tokens) -> String {
+    let body = format!(
+        "<polygon points=\"160,110 235,88 280,145 250,215 170,225 130,165\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
+         <polygon points=\"280,145 360,115 415,170 375,235 295,230 250,215\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
+         <polygon points=\"415,170 495,120 535,180 485,240 405,235\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
+         <circle cx=\"320\" cy=\"165\" r=\"8\" fill=\"{}\"/>",
+        t.bg_elev, t.accent, t.bg_elev, t.blue, t.bg_elev, t.green, t.accent
+    );
+    let badge = format!("{} // FORMAL PROOF + WASM", m.math_id);
+    let footer = format!("preset: {} | seed: {}", m.preset, m.seed);
+    wrap_poster(t, &badge, &m.title, &footer, &body)
 }
 
 /// Generate a deterministic SVG poster for a verified cheat sheet (`<= 4,000 B`).
@@ -367,6 +386,11 @@ mod tests {
             let svg = cheatsheet_poster(sh, &sha, &c.tokens);
             assert!(svg.len() <= 4_000, "{} poster too large", sh.slug);
             assert_eq!(svg, cheatsheet_poster(sh, &sha, &c.tokens));
+        }
+        for m in &c.math {
+            let svg = math_poster(m, &c.tokens);
+            assert!(svg.len() <= 4_000, "{} poster too large", m.slug);
+            assert_eq!(svg, math_poster(m, &c.tokens));
         }
         let fav = favicon(&c.tokens);
         assert!(fav.contains(&c.tokens.accent));
