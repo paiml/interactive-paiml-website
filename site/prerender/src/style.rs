@@ -116,7 +116,17 @@ pub fn render_css(t: &Tokens) -> String {
          .contract-table th {{ color: var(--accent); font-size: 0.78rem; text-transform: uppercase; }}\n\
          .contract-table button {{ min-height: 44px; min-width: 88px; padding: 6px 10px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; cursor: pointer; }}\n\
          .contract-table button[aria-pressed=\"true\"] {{ border-color: var(--coral); color: var(--coral); }}\n\
-         .contract-table button:disabled {{ opacity: 0.4; cursor: not-allowed; }}\n",
+         .contract-table button:disabled {{ opacity: 0.4; cursor: not-allowed; }}\n\
+         details.apr-editor {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 12px 16px; margin: 16px 0; }}\n\
+         details.apr-editor > summary {{ min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--accent); list-style: none; }}\n\
+         details.apr-editor[open] > summary {{ margin-bottom: 12px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 10px; }}\n\
+         .apr-editor-body {{ display: grid; gap: 10px; }}\n\
+         .apr-editor-body label {{ color: var(--text-secondary); font-size: 0.85rem; font-weight: 700; }}\n\
+         textarea[data-apr-spec] {{ width: 100%; min-height: 140px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 12px; font-family: inherit; font-size: 0.86rem; }}\n\
+         .apr-editor-actions {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}\n\
+         button[data-apr-fix] {{ min-height: 44px; min-width: 44px; padding: 10px 16px; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 6px; font-family: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }}\n\
+         input[data-apr-share-url] {{ width: 100%; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
+         details.apr-editor > summary:focus-visible, textarea[data-apr-spec]:focus-visible, button[data-apr-fix]:focus-visible, input[data-apr-share-url]:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n",
         bg_ground = t.bg_ground,
         bg_surface = t.bg_surface,
         bg_elev = t.bg_elev,
@@ -149,5 +159,9 @@ mod tests {
         assert!(css.contains(&c.tokens.accent));
         assert!(css.contains("[data-sim-root]:focus-visible"));
         assert!(css.contains(".kbd-legend"));
+        assert!(css.contains("details.apr-editor"));
+        assert!(css.contains("textarea[data-apr-spec]"));
+        assert!(css.contains("button[data-apr-fix]"));
+        assert!(css.contains("input[data-apr-share-url]"));
     }
 }

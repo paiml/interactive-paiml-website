@@ -306,7 +306,7 @@ pub struct GameEntry {
 
 impl GameEntry {
     pub fn is_3d(&self) -> bool {
-        self.bundle == "games3d"
+        self.bundle == "games3d" || self.bundle.starts_with("arcade3d")
     }
 
     pub fn category_key(&self) -> &str {
@@ -360,6 +360,28 @@ pub struct GameStudioEntry {
     pub seed: u64,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BacklogItem {
+    pub hour: String,
+    pub kind: String,
+    pub pack: String,
+    pub slug: String,
+    pub title: String,
+    pub renderer: String,
+    pub contract: String,
+    pub live_edit_recovery: String,
+    pub apr_blob: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParetoBacklog {
+    pub schema_version: String,
+    pub wave: String,
+    pub item: Vec<BacklogItem>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Content {
     pub tokens: Tokens,
@@ -392,6 +414,44 @@ fn validate_slug(slug: &str, ctx: &str) -> Result<(), String> {
         return Err(format!("{ctx}: invalid slug '{slug}'"));
     }
     Ok(())
+}
+
+fn is_valid_pack_slug(pack: &str) -> bool {
+    !pack.is_empty()
+        && pack.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+        && pack
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+fn is_valid_sim_bundle(bundle: &str) -> bool {
+    matches!(
+        bundle,
+        "sim"
+            | "demos"
+            | "agents"
+            | "cloud"
+            | "energy"
+            | "bio"
+            | "aero"
+            | "tierb"
+            | "chaos"
+            | "quant"
+            | "opt"
+            | "labs"
+    ) || ((bundle.starts_with("sim-pack-") || bundle.starts_with("sim3d-pack-"))
+        && is_valid_pack_slug(bundle))
+}
+
+fn is_valid_math_bundle(bundle: &str) -> bool {
+    matches!(bundle, "math" | "math2")
+        || (bundle.starts_with("math-pack-") && is_valid_pack_slug(bundle))
+}
+
+fn is_valid_game_bundle(bundle: &str) -> bool {
+    matches!(bundle, "games2d" | "games3d")
+        || ((bundle.starts_with("arcade-pack-") || bundle.starts_with("arcade3d-pack-"))
+            && is_valid_pack_slug(bundle))
 }
 
 fn validate_mathml(mathml: &str, ctx: &str) -> Result<(), String> {
@@ -435,21 +495,7 @@ fn validate_one_simulation(s: &SimulationEntry) -> Result<(), String> {
     if !SIM_DOMAINS.iter().any(|(k, _)| *k == s.domain) {
         return Err(format!("{}: unknown sim domain '{}'", s.slug, s.domain));
     }
-    if !matches!(
-        s.bundle.as_str(),
-        "sim"
-            | "demos"
-            | "agents"
-            | "cloud"
-            | "energy"
-            | "bio"
-            | "aero"
-            | "tierb"
-            | "chaos"
-            | "quant"
-            | "opt"
-            | "labs"
-    ) {
+    if !is_valid_sim_bundle(&s.bundle) {
         return Err(format!("{}: invalid bundle '{}'", s.slug, s.bundle));
     }
     if s.seed == 0 {
@@ -459,9 +505,9 @@ fn validate_one_simulation(s: &SimulationEntry) -> Result<(), String> {
 }
 
 fn validate_simulations(sims: &[SimulationEntry]) -> Result<(), String> {
-    if sims.len() < 50 {
+    if sims.len() < 68 {
         return Err(format!(
-            "simulations catalog has {} entries, need >= 50",
+            "simulations catalog has {} entries, need >= 68",
             sims.len()
         ));
     }
@@ -580,7 +626,7 @@ fn validate_receipts(
 fn validate_one_math(m: &MathEntry) -> Result<(), String> {
     validate_slug(&m.slug, &m.math_id)?;
     validate_mathml(&m.equation_mathml, &m.math_id)?;
-    let valid_bundle = m.bundle == "math" || m.bundle == "math2";
+    let valid_bundle = is_valid_math_bundle(&m.bundle);
     let valid_tree = !m.proof_tree.is_empty() && m.proof_tree.iter().all(|s| !s.trim().is_empty());
     let valid_fields = !m.upstream_url.trim().is_empty()
         && !m.proof_excerpt.trim().is_empty()
@@ -613,7 +659,7 @@ fn validate_math(entries: &[MathEntry]) -> Result<(), String> {
 fn validate_one_game(g: &GameEntry) -> Result<(), String> {
     validate_slug(&g.slug, &g.game_id)?;
     validate_mathml(&g.equation_mathml, &g.game_id)?;
-    let valid_bundle = g.bundle == "games2d" || g.bundle == "games3d";
+    let valid_bundle = is_valid_game_bundle(&g.bundle);
     let valid_cat = if g.is_3d() {
         !g.era.trim().is_empty() && !g.genre.trim().is_empty()
     } else {
@@ -667,10 +713,144 @@ fn validate_game_studio(g: &GameStudioEntry) -> Result<(), String> {
     Ok(())
 }
 
+fn interpolate_site_counts(site: &mut SiteMeta, counts: &[(&str, usize)]) {
+    for field in [
+        &mut site.description,
+        &mut site.hero_lede,
+        &mut site.models_intro,
+        &mut site.sims_intro,
+    ] {
+        for &(token, value) in counts {
+            if field.contains(token) {
+                *field = field.replace(token, &value.to_string());
+            }
+        }
+    }
+}
+
+fn validate_one_backlog_item<'a>(
+    entry: &'a BacklogItem,
+    slugs: &mut BTreeSet<&'a str>,
+) -> Result<(), String> {
+    validate_slug(&entry.slug, &entry.hour)?;
+    if !slugs.insert(entry.slug.as_str()) {
+        return Err(format!("duplicate backlog slug '{}'", entry.slug));
+    }
+    let valid_pack = match entry.kind.as_str() {
+        "game" => is_valid_game_bundle(&entry.pack),
+        "simulation" => is_valid_sim_bundle(&entry.pack),
+        other => return Err(format!("{}: invalid backlog kind '{other}'", entry.slug)),
+    };
+    if !valid_pack {
+        return Err(format!(
+            "{}: invalid backlog pack '{}'",
+            entry.slug, entry.pack
+        ));
+    }
+    if !matches!(entry.renderer.as_str(), "canvas2d" | "webgl2")
+        || entry.hour.trim().is_empty()
+        || entry.title.trim().is_empty()
+        || entry.contract.trim().is_empty()
+        || entry.live_edit_recovery.trim().is_empty()
+    {
+        return Err(format!("{}: invalid backlog metadata", entry.slug));
+    }
+    Ok(())
+}
+
+/// Validate a parsed `ParetoBacklog` for slug uniqueness, valid packs, and 12+12 balance.
+pub fn validate_backlog(backlog: &ParetoBacklog) -> Result<(), String> {
+    if backlog.schema_version != "1.0" || backlog.wave.trim().is_empty() {
+        return Err("pareto-backlog-100.toml: invalid header".into());
+    }
+    let mut slugs = BTreeSet::new();
+    let (mut games, mut sims) = (0usize, 0usize);
+    for entry in &backlog.item {
+        validate_one_backlog_item(entry, &mut slugs)?;
+        if entry.kind == "game" {
+            games += 1;
+        } else {
+            sims += 1;
+        }
+    }
+    if games != 12 || sims != 12 {
+        return Err(format!(
+            "pareto-backlog-100.toml: expected 12 games and 12 simulations, got {games}+{sims}"
+        ));
+    }
+    Ok(())
+}
+
+/// Load and validate `pareto-backlog-100.toml` from `content_dir`.
+pub fn load_backlog(content_dir: &Path) -> Result<ParetoBacklog, String> {
+    let backlog: ParetoBacklog = read_toml(&content_dir.join("pareto-backlog-100.toml"))?;
+    validate_backlog(&backlog)?;
+    Ok(backlog)
+}
+
+/// Return backlog items not yet shipped in `c.games`/`c.simulations`, while enforcing
+/// zero collisions with non-game/non-sim catalogs and matching `pack == bundle` for shipped items.
+pub fn unshipped_backlog<'a>(
+    c: &Content,
+    backlog: &'a ParetoBacklog,
+) -> Result<Vec<&'a BacklogItem>, String> {
+    let mut non_wave_slugs = BTreeSet::new();
+    non_wave_slugs.extend(c.models.iter().map(|m| m.slug.as_str()));
+    non_wave_slugs.extend(c.solutions.iter().map(|s| s.slug.as_str()));
+    non_wave_slugs.extend(c.cheatsheets.iter().map(|s| s.slug.as_str()));
+    non_wave_slugs.extend(c.math.iter().map(|m| m.slug.as_str()));
+    non_wave_slugs.insert(c.game_studio.slug.as_str());
+
+    let mut unshipped = Vec::new();
+    for item in &backlog.item {
+        if non_wave_slugs.contains(item.slug.as_str()) {
+            return Err(format!(
+                "backlog slug '{}' collides with non-wave catalog",
+                item.slug
+            ));
+        }
+        let shipped_bundle = if item.kind == "game" {
+            c.games
+                .iter()
+                .find(|g| g.slug == item.slug)
+                .map(|g| g.bundle.as_str())
+        } else {
+            c.simulations
+                .iter()
+                .find(|s| s.slug == item.slug)
+                .map(|s| s.bundle.as_str())
+        };
+        match shipped_bundle {
+            Some(bundle) if bundle != item.pack => {
+                return Err(format!(
+                    "shipped backlog item '{}' uses bundle '{}', expected '{}'",
+                    item.slug, bundle, item.pack
+                ));
+            }
+            Some(_) => {}
+            None => unshipped.push(item),
+        }
+    }
+    Ok(unshipped)
+}
+
+/// Return all canonical slugs across the loaded content catalog.
+pub fn catalog_slugs(c: &Content) -> BTreeSet<String> {
+    let mut slugs = BTreeSet::new();
+    slugs.extend(c.models.iter().map(|m| m.slug.clone()));
+    slugs.extend(c.simulations.iter().map(|s| s.slug.clone()));
+    slugs.extend(c.solutions.iter().map(|s| s.slug.clone()));
+    slugs.extend(c.cheatsheets.iter().map(|s| s.slug.clone()));
+    slugs.extend(c.math.iter().map(|m| m.slug.clone()));
+    slugs.extend(c.games.iter().map(|g| g.slug.clone()));
+    slugs.insert(c.game_studio.slug.clone());
+    slugs
+}
+
 /// Load and validate all content TOML catalogs without validating `receipts.lock.toml`.
 pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     let tokens: Tokens = read_toml(&content_dir.join("tokens.toml"))?;
-    let site: SiteMeta = read_toml(&content_dir.join("site.toml"))?;
+    let mut site: SiteMeta = read_toml(&content_dir.join("site.toml"))?;
     let mut models = Vec::new();
     for (family, _) in MODEL_FAMILIES {
         let file: ModelsFile =
@@ -713,6 +893,26 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     validate_games(&games)?;
     let game_studio: GameStudioEntry = read_toml(&content_dir.join("games/studio.toml"))?;
     validate_game_studio(&game_studio)?;
+    let total = models.len()
+        + simulations.len()
+        + solutions.len()
+        + cheatsheets.len()
+        + math_file.math.len()
+        + games.len();
+    interpolate_site_counts(
+        &mut site,
+        &[
+            ("{total}", total),
+            ("{models}", models.len()),
+            ("{simulations}", simulations.len()),
+            ("{solutions}", solutions.len()),
+            ("{cheatsheets}", cheatsheets.len()),
+            ("{math}", math_file.math.len()),
+            ("{games}", games.len()),
+            ("{model_families}", MODEL_FAMILIES.len()),
+            ("{sim_domains}", SIM_DOMAINS.len()),
+        ],
+    );
     Ok(Content {
         tokens,
         site,
@@ -744,12 +944,12 @@ mod tests {
     fn loads_real_catalog() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&root).expect("real content loads");
-        assert_eq!(c.models.len(), 55);
-        assert_eq!(c.simulations.len(), 68);
-        assert_eq!(c.solutions.len(), 24);
-        assert_eq!(c.cheatsheets.len(), 10);
-        assert_eq!(c.math.len(), 6);
-        assert!(c.games.len() == 10);
+        assert!(c.models.len() >= 55);
+        assert!(c.simulations.len() >= 68);
+        assert!(c.solutions.len() >= 24);
+        assert!(c.cheatsheets.len() >= 10);
+        assert!(c.math.len() >= 6);
+        assert!(c.games.len() >= 10);
         let mut g2d = c.games.iter().find(|g| !g.is_3d()).unwrap().clone();
         g2d.era.clear();
         g2d.genre.clear();
@@ -757,9 +957,52 @@ mod tests {
         assert_eq!(g2d.category_key(), "games2d");
         assert_eq!(g2d.era_label(), "Classic 2D Vector");
         assert_eq!(g2d.genre_label(), "games2d");
-        assert_eq!(c.receipts.len(), 40);
+        let expected_receipts = c.solutions.len() + c.cheatsheets.len() + c.math.len();
+        assert_eq!(c.receipts.len(), expected_receipts);
+        assert!(c.receipts.len() >= 40);
         assert_eq!(c.tokens.palette().len(), 12);
         assert_eq!(c.site.project.len(), 4);
+        assert!(!c.site.description.contains('{'));
+        assert!(!c.site.hero_lede.contains('{'));
+        assert!(c.site.models_intro.contains(&c.models.len().to_string()));
+        assert!(c.site.sims_intro.contains(&c.simulations.len().to_string()));
+
+        let backlog = load_backlog(&root).expect("pareto backlog loads");
+        assert_eq!(backlog.item.len(), 24);
+        assert!(!catalog_slugs(&c).is_empty());
+        let unshipped = unshipped_backlog(&c, &backlog).expect("backlog aligned");
+        assert!(unshipped.len() <= 24);
+        assert_eq!(
+            unshipped.len()
+                + c.games
+                    .iter()
+                    .filter(|g| backlog.item.iter().any(|b| b.slug == g.slug))
+                    .count()
+                + c.simulations
+                    .iter()
+                    .filter(|s| backlog.item.iter().any(|b| b.slug == s.slug))
+                    .count(),
+            24
+        );
+
+        // Verify H01+ simulation/game promotion and collision rejection without breaking on H01.
+        let mut shipped = c.clone();
+        let mut g_h01 = c.games[0].clone();
+        g_h01.slug = "frogger-2d".into();
+        g_h01.bundle = "arcade-pack-01".into();
+        let mut s_h01 = c.simulations[0].clone();
+        s_h01.slug = "coupled-oscillators-2d".into();
+        s_h01.bundle = "sim-pack-01".into();
+        shipped.games.push(g_h01);
+        shipped.simulations.push(s_h01);
+        assert_eq!(unshipped_backlog(&shipped, &backlog).unwrap().len(), 22);
+
+        shipped.games.last_mut().unwrap().bundle = "wrong-pack".into();
+        assert!(unshipped_backlog(&shipped, &backlog).is_err());
+
+        let mut collided = c.clone();
+        collided.models[0].slug = "frogger-2d".into();
+        assert!(unshipped_backlog(&collided, &backlog).is_err());
     }
 
     #[test]
@@ -869,5 +1112,29 @@ mod tests {
         let mut bad_gs = c.game_studio.clone();
         bad_gs.seed = 0;
         assert!(validate_game_studio(&bad_gs).is_err());
+
+        let mut bad_bl = load_backlog(&root).unwrap();
+        let mut bad_hdr = bad_bl.clone();
+        bad_hdr.schema_version = "2.0".into();
+        assert!(validate_backlog(&bad_hdr).is_err());
+
+        let mut dup_bl = bad_bl.clone();
+        dup_bl.item[1].slug = dup_bl.item[0].slug.clone();
+        assert!(validate_backlog(&dup_bl).is_err());
+
+        let mut bad_kind = bad_bl.clone();
+        bad_kind.item[0].kind = "widget".into();
+        assert!(validate_backlog(&bad_kind).is_err());
+
+        let mut bad_pack = bad_bl.clone();
+        bad_pack.item[0].pack = "other".into();
+        assert!(validate_backlog(&bad_pack).is_err());
+
+        let mut bad_meta = bad_bl.clone();
+        bad_meta.item[0].contract = " ".into();
+        assert!(validate_backlog(&bad_meta).is_err());
+
+        bad_bl.item.pop();
+        assert!(validate_backlog(&bad_bl).is_err());
     }
 }

@@ -29,27 +29,9 @@ impl Finding {
 
 /// Expected script policy for an HTML page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScriptPolicy {
+pub enum ScriptPolicy<'a> {
     Zero,
-    SimBoot,
-    DemosBoot,
-    AgentsBoot,
-    CloudBoot,
-    AprRtBoot,
-    BashrsBoot,
-    MathBoot,
-    Math2Boot,
-    EnergyBoot,
-    BioBoot,
-    AeroBoot,
-    TierbBoot,
-    ChaosBoot,
-    QuantBoot,
-    OptBoot,
-    LabsBoot,
-    Games2dBoot,
-    Games3dBoot,
-    GameStudioBoot,
+    Pack(&'a str),
 }
 
 const REQUIRED_FOOTER_LINKS: &[&str] = &[
@@ -82,86 +64,98 @@ fn sel(css: &str) -> Selector {
     Selector::parse(css).expect("static selector valid")
 }
 
-fn check_live_sim_dom(
-    doc: &Html,
-    path: &str,
-    policy: ScriptPolicy,
-    html: &str,
-    out: &mut Vec<Finding>,
-) {
+fn check_ascii_telemetry(doc: &Html, path: &str, out: &mut Vec<Finding>) {
     for marker in [
-        "[data-sim-root]",
-        "[data-sim-canvas]",
-        "[data-sim-preset]",
-        "[data-sim-poster]",
+        "[data-sim-invariant]",
+        "[data-sim-metric]",
+        "[data-apr-status]",
+        "[data-apr-metric]",
+    ] {
+        for node in doc.select(&sel(marker)) {
+            let text: String = node.text().collect();
+            if !text.is_ascii() {
+                out.push(Finding::new(
+                    "live-sim",
+                    path,
+                    format!("{marker} telemetry must be ASCII-only"),
+                ));
+            }
+        }
+    }
+}
+
+fn check_apr_editor_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    if doc.select(&sel("[data-apr-editor]")).next().is_none() {
+        return;
+    }
+    let summary_ok = doc
+        .select(&sel("details.apr-editor[data-apr-editor] > summary"))
+        .next()
+        .is_some_and(|s| !s.text().collect::<String>().trim().is_empty());
+    if !summary_ok {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "apr-editor must be <details class=\"apr-editor\" data-apr-editor> with non-empty <summary>",
+        ));
+    }
+    for marker in [
+        "details.apr-editor[data-apr-editor] textarea[data-apr-spec]",
+        "details.apr-editor[data-apr-editor] button[type=\"button\"][data-apr-fix]",
+        "details.apr-editor[data-apr-editor] input[type=\"text\"][readonly][data-apr-share-url]",
     ] {
         if doc.select(&sel(marker)).next().is_none() {
             out.push(Finding::new(
                 "live-sim",
                 path,
-                format!("live simulation page missing {marker}"),
+                format!("apr-editor missing {marker}"),
             ));
         }
     }
-    let is_wave = matches!(
-        policy,
-        ScriptPolicy::AgentsBoot
-            | ScriptPolicy::CloudBoot
-            | ScriptPolicy::MathBoot
-            | ScriptPolicy::Math2Boot
-            | ScriptPolicy::EnergyBoot
-            | ScriptPolicy::BioBoot
-            | ScriptPolicy::AeroBoot
-            | ScriptPolicy::TierbBoot
-            | ScriptPolicy::ChaosBoot
-            | ScriptPolicy::QuantBoot
-            | ScriptPolicy::OptBoot
-            | ScriptPolicy::LabsBoot
-            | ScriptPolicy::Games2dBoot
-            | ScriptPolicy::Games3dBoot
-    );
-    if is_wave {
-        for marker in [
-            "[data-sim-toggle]",
-            "[data-sim-reset]",
-            "[data-sim-steps]",
-            "[data-sim-invariant]",
-            "[data-sim-metric]",
-        ] {
-            if doc.select(&sel(marker)).next().is_none() {
-                out.push(Finding::new(
-                    "live-sim",
-                    path,
-                    format!("wave simulation page missing {marker}"),
-                ));
-            }
+    if let Some(btn) = doc.select(&sel("button[data-apr-fix]")).next() {
+        let lbl: String = btn.text().collect();
+        if lbl.trim().is_empty() {
+            out.push(Finding::new(
+                "live-sim",
+                path,
+                "button[data-apr-fix] missing non-empty label",
+            ));
         }
     }
-    if matches!(
-        policy,
-        ScriptPolicy::Math2Boot
-            | ScriptPolicy::EnergyBoot
-            | ScriptPolicy::BioBoot
-            | ScriptPolicy::AeroBoot
-            | ScriptPolicy::TierbBoot
-            | ScriptPolicy::ChaosBoot
-            | ScriptPolicy::QuantBoot
-            | ScriptPolicy::OptBoot
-            | ScriptPolicy::LabsBoot
-            | ScriptPolicy::Games2dBoot
-            | ScriptPolicy::Games3dBoot
-    ) && doc
-        .select(&sel("button[data-sim-scenario]"))
+    let inv_text = doc
+        .select(&sel("[data-sim-invariant]"))
         .next()
-        .is_none()
+        .map(|inv| inv.text().collect::<String>())
+        .unwrap_or_default();
+    let inv_trimmed = inv_text.trim();
+    if inv_trimmed != "OK"
+        && !inv_trimmed.starts_with("OK:")
+        && !inv_trimmed.starts_with("FALSIFIED:")
     {
         out.push(Finding::new(
             "live-sim",
             path,
-            "missing button[data-sim-scenario]",
+            "apr-editor [data-sim-invariant] must report OK:/FALSIFIED: telemetry",
         ));
     }
-    if matches!(policy, ScriptPolicy::MathBoot | ScriptPolicy::Math2Boot) {
+}
+
+fn require_sim_markers(
+    doc: &Html,
+    path: &str,
+    markers: &[&str],
+    prefix: &str,
+    out: &mut Vec<Finding>,
+) {
+    for marker in markers {
+        if doc.select(&sel(marker)).next().is_none() {
+            out.push(Finding::new("live-sim", path, format!("{prefix} {marker}")));
+        }
+    }
+}
+
+fn check_math_and_bio_dom(doc: &Html, path: &str, pack: &str, html: &str, out: &mut Vec<Finding>) {
+    if pack == "math" || pack == "math2" || pack.starts_with("math-pack-") {
         if doc.select(&sel("math")).next().is_none() {
             out.push(Finding::new(
                 "live-sim",
@@ -177,7 +171,7 @@ fn check_live_sim_dom(
             ));
         }
     }
-    if policy == ScriptPolicy::MathBoot
+    if pack == "math"
         && doc
             .select(&sel("button[data-sim-step-mode]"))
             .next()
@@ -189,8 +183,8 @@ fn check_live_sim_dom(
             "missing button[data-sim-step-mode]",
         ));
     }
-    let needs_edu = policy == ScriptPolicy::BioBoot
-        || (policy == ScriptPolicy::TierbBoot
+    let needs_edu = pack == "bio"
+        || (pack == "tierb"
             && (path.contains("ligand-docking-3d") || path.contains("krebs-cycle-flux")));
     if needs_edu && !html.contains("Educational in-silico model") {
         out.push(Finding::new(
@@ -199,10 +193,75 @@ fn check_live_sim_dom(
             "bio simulation missing 'Educational in-silico model' notice",
         ));
     }
-    if matches!(
-        policy,
-        ScriptPolicy::Games2dBoot | ScriptPolicy::Games3dBoot
-    ) {
+}
+
+fn check_live_sim_dom(
+    doc: &Html,
+    path: &str,
+    pack: &str,
+    html: &str,
+    built_dir: &Path,
+    out: &mut Vec<Finding>,
+) {
+    require_sim_markers(
+        doc,
+        path,
+        &[
+            "[data-sim-root]",
+            "[data-sim-canvas]",
+            "[data-sim-preset]",
+            "[data-sim-poster]",
+        ],
+        "live simulation page missing",
+        out,
+    );
+    if !matches!(pack, "sim" | "demos" | "gamestudio") {
+        require_sim_markers(
+            doc,
+            path,
+            &[
+                "[data-sim-toggle]",
+                "[data-sim-reset]",
+                "[data-sim-steps]",
+                "[data-sim-invariant]",
+                "[data-sim-metric]",
+            ],
+            "wave simulation page missing",
+            out,
+        );
+    }
+    let needs_scenario = !matches!(
+        pack,
+        "sim" | "demos" | "agents" | "cloud" | "math" | "gamestudio"
+    );
+    if needs_scenario
+        && doc
+            .select(&sel("button[data-sim-scenario]"))
+            .next()
+            .is_none()
+    {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "missing button[data-sim-scenario]",
+        ));
+    }
+    check_math_and_bio_dom(doc, path, pack, html, out);
+    for node in doc.select(&sel("[data-apr-url]")) {
+        if pack == "gamestudio" && node.value().attr("data-sha256").is_some() {
+            continue;
+        }
+        let url = node.value().attr("data-apr-url").unwrap_or("");
+        let sha = node.value().attr("data-apr-sha256").unwrap_or("");
+        verify_apr_blob_sha(built_dir, url, sha, "live-sim", path, out);
+    }
+    check_ascii_telemetry(doc, path, out);
+    check_apr_editor_dom(doc, path, out);
+    if pack == "games2d"
+        || pack == "games3d"
+        || pack.starts_with("arcade-pack-")
+        || pack.starts_with("arcade3d-pack-")
+    {
         check_game_dom(doc, path, html, out);
     }
 }
@@ -254,18 +313,6 @@ fn check_game_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
             "static HTML must not emit runtime data-games-mounted",
         ));
     }
-    for marker in ["[data-sim-invariant]", "[data-sim-metric]"] {
-        if let Some(node) = doc.select(&sel(marker)).next() {
-            let text: String = node.text().collect();
-            if !text.is_ascii() {
-                out.push(Finding::new(
-                    "live-sim",
-                    path,
-                    format!("{marker} telemetry must be ASCII-only"),
-                ));
-            }
-        }
-    }
 }
 
 fn verify_apr_blob_sha(
@@ -313,6 +360,7 @@ fn check_apr_dom_and_blob(doc: &Html, path: &str, built_dir: &Path, out: &mut Ve
             ));
         }
     }
+    check_ascii_telemetry(doc, path, out);
     let Some(canvas) = doc.select(&sel("canvas[data-apr-model]")).next() else {
         out.push(Finding::new(
             "live-apr",
@@ -333,7 +381,7 @@ fn check_gamestudio_dom(
     built_dir: &Path,
     out: &mut Vec<Finding>,
 ) {
-    check_live_sim_dom(doc, path, ScriptPolicy::GameStudioBoot, html, out);
+    check_live_sim_dom(doc, path, "gamestudio", html, built_dir, out);
     for marker in [
         "[data-studio-app]",
         "[data-studio-template]",
@@ -414,7 +462,7 @@ fn check_scripts(
     doc: &Html,
     html: &str,
     path: &str,
-    policy: ScriptPolicy,
+    policy: ScriptPolicy<'_>,
     built_dir: &Path,
     out: &mut Vec<Finding>,
 ) -> usize {
@@ -427,44 +475,32 @@ fn check_scripts_inner(
     doc: &Html,
     html: &str,
     path: &str,
-    policy: ScriptPolicy,
+    policy: ScriptPolicy<'_>,
     built_dir: &Path,
     out: &mut Vec<Finding>,
 ) {
     let scripts: Vec<_> = doc.select(&sel("script")).collect();
-    let pattern = match policy {
+    let pack = match policy {
         ScriptPolicy::Zero => {
             if !scripts.is_empty() {
                 out.push(Finding::new("zero-js", path, "unexpected <script> tag"));
             }
             return;
         }
-        ScriptPolicy::SimBoot => r"^/sim/sim_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::DemosBoot => r"^/demos/demos_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::AgentsBoot => r"^/agents/agents_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::CloudBoot => r"^/cloud/cloud_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::AprRtBoot => r"^/apr_rt/apr_rt_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::BashrsBoot => r"^/bashrs/bashrs_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::MathBoot => r"^/math/math_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::Math2Boot => r"^/math2/math2_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::EnergyBoot => r"^/energy/energy_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::BioBoot => r"^/bio/bio_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::AeroBoot => r"^/aero/aero_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::TierbBoot => r"^/tierb/tierb_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::ChaosBoot => r"^/chaos/chaos_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::QuantBoot => r"^/quant/quant_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::OptBoot => r"^/opt/opt_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::LabsBoot => r"^/labs/labs_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::Games2dBoot => r"^/games2d/games2d_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::Games3dBoot => r"^/games3d/games3d_boot\.[0-9a-f]{16}\.js$",
-        ScriptPolicy::GameStudioBoot => r"^/gamestudio/gamestudio_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::Pack(pack) => pack,
     };
+    let prefix = site_prerender::vendor::pack_prefix(pack);
+    let pattern = format!(
+        r"^/{}/{}_boot\.[0-9a-f]{{16}}\.js$",
+        regex::escape(pack),
+        regex::escape(&prefix)
+    );
 
-    match policy {
-        ScriptPolicy::AprRtBoot => check_apr_dom_and_blob(doc, path, built_dir, out),
-        ScriptPolicy::BashrsBoot => check_bashrs_dom(doc, path, out),
-        ScriptPolicy::GameStudioBoot => check_gamestudio_dom(doc, path, html, built_dir, out),
-        _ => check_live_sim_dom(doc, path, policy, html, out),
+    match pack {
+        "apr_rt" => check_apr_dom_and_blob(doc, path, built_dir, out),
+        "bashrs" => check_bashrs_dom(doc, path, out),
+        "gamestudio" => check_gamestudio_dom(doc, path, html, built_dir, out),
+        _ => check_live_sim_dom(doc, path, pack, html, built_dir, out),
     }
     if scripts.len() != 1 {
         out.push(Finding::new(
@@ -478,7 +514,7 @@ fn check_scripts_inner(
     let src = s.value().attr("src").unwrap_or("");
     let kind = s.value().attr("type").unwrap_or("");
     let inline = s.text().collect::<String>();
-    let re = Regex::new(pattern).expect("valid regex");
+    let re = Regex::new(&pattern).expect("valid regex");
     if kind != "module" || !re.is_match(src) || !inline.trim().is_empty() {
         out.push(Finding::new(
             "zero-js",
@@ -705,7 +741,7 @@ pub struct PageInspection {
 pub fn inspect_html_page(
     html: &str,
     path: &str,
-    policy: ScriptPolicy,
+    policy: ScriptPolicy<'_>,
     require_share_menu: bool,
     built_dir: &Path,
 ) -> (PageInspection, Vec<Finding>) {
@@ -744,7 +780,7 @@ pub fn inspect_html_page(
 pub fn check_html_page(
     html: &str,
     path: &str,
-    policy: ScriptPolicy,
+    policy: ScriptPolicy<'_>,
     require_share_menu: bool,
     built_dir: &Path,
 ) -> Vec<Finding> {
@@ -931,7 +967,7 @@ mod tests {
 
         let bad_sim = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <footer class=\"share-brand\" data-share-template=\"v1\"></footer></body></html>";
-        let f2 = check_html_page(bad_sim, "sim.html", ScriptPolicy::SimBoot, true, dir);
+        let f2 = check_html_page(bad_sim, "sim.html", ScriptPolicy::Pack("sim"), true, dir);
         assert!(f2.iter().any(|x| x.rule == "zero-js"));
         assert!(f2.iter().any(|x| x.rule == "live-sim"));
         assert!(f2.iter().any(|x| x.rule == "share-template"));
@@ -942,7 +978,7 @@ mod tests {
         let f3 = check_html_page(
             missing_disk,
             "demo.html",
-            ScriptPolicy::DemosBoot,
+            ScriptPolicy::Pack("demos"),
             false,
             dir,
         );
@@ -950,15 +986,21 @@ mod tests {
 
         let bad_script = "<!DOCTYPE html><html><head><script src=\"/evil.js\">x</script></head>\
             <body><h1>Hi</h1></body></html>";
-        let f4 = check_html_page(bad_script, "demo.html", ScriptPolicy::DemosBoot, false, dir);
+        let f4 = check_html_page(
+            bad_script,
+            "demo.html",
+            ScriptPolicy::Pack("demos"),
+            false,
+            dir,
+        );
         assert!(f4.iter().any(|x| x.rule == "zero-js"));
 
         let bad_apr = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1></body></html>";
-        let f5 = check_html_page(bad_apr, "m.html", ScriptPolicy::AprRtBoot, false, dir);
+        let f5 = check_html_page(bad_apr, "m.html", ScriptPolicy::Pack("apr_rt"), false, dir);
         assert!(f5.iter().any(|x| x.rule == "live-apr"));
-        let f_bashrs = check_html_page(bad_apr, "b.html", ScriptPolicy::BashrsBoot, false, dir);
+        let f_bashrs = check_html_page(bad_apr, "b.html", ScriptPolicy::Pack("bashrs"), false, dir);
         assert!(f_bashrs.iter().any(|x| x.rule == "live-bashrs"));
-        let f_bio = check_html_page(bad_apr, "bio.html", ScriptPolicy::BioBoot, false, dir);
+        let f_bio = check_html_page(bad_apr, "bio.html", ScriptPolicy::Pack("bio"), false, dir);
         assert!(f_bio.iter().any(|x| x.message.contains("Educational")));
         assert!(f_bio
             .iter()
@@ -966,7 +1008,7 @@ mod tests {
         let f_tierb = check_html_page(
             bad_apr,
             "simulations/ligand-docking-3d/index.html",
-            ScriptPolicy::TierbBoot,
+            ScriptPolicy::Pack("tierb"),
             false,
             dir,
         );
@@ -974,20 +1016,30 @@ mod tests {
         assert!(f_tierb
             .iter()
             .any(|x| x.message.contains("data-sim-scenario")));
-        let f_math = check_html_page(bad_apr, "math.html", ScriptPolicy::MathBoot, false, dir);
+        let f_math = check_html_page(bad_apr, "math.html", ScriptPolicy::Pack("math"), false, dir);
         assert!(f_math
             .iter()
             .any(|x| x.message.contains("data-sim-step-mode")));
         assert!(f_math.iter().any(|x| x.message.contains("<math>")));
         assert!(f_math.iter().any(|x| x.message.contains(".proof-tree")));
-        let f_math2 = check_html_page(bad_apr, "math2.html", ScriptPolicy::Math2Boot, false, dir);
+        let f_math2 = check_html_page(
+            bad_apr,
+            "math2.html",
+            ScriptPolicy::Pack("math2"),
+            false,
+            dir,
+        );
         assert!(f_math2
             .iter()
             .any(|x| x.message.contains("data-sim-scenario")));
         let bad_games = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-games-mounted=\"1\" tabindex=\"0\"></canvas>\
             <span data-sim-invariant>≤</span></body></html>";
-        for policy in [ScriptPolicy::Games2dBoot, ScriptPolicy::Games3dBoot] {
+        for policy in [
+            ScriptPolicy::Pack("games2d"),
+            ScriptPolicy::Pack("games3d"),
+            ScriptPolicy::Pack("arcade-pack-01"),
+        ] {
             let f_g = check_html_page(bad_games, "game.html", policy, false, dir);
             assert!(f_g
                 .iter()
@@ -1003,30 +1055,166 @@ mod tests {
             <canvas data-apr-model=\"x\" data-apr-url=\"/apr/missing.apr\" data-apr-sha256=\"0\"></canvas>\
             <div data-apr-poster></div><span data-apr-status></span>\
             <span data-apr-metric></span><button data-apr-reset></button></body></html>";
-        let f6 = check_html_page(missing_blob, "m.html", ScriptPolicy::AprRtBoot, false, dir);
+        let f6 = check_html_page(
+            missing_blob,
+            "m.html",
+            ScriptPolicy::Pack("apr_rt"),
+            false,
+            dir,
+        );
         assert!(f6.iter().any(|x| x.message.contains("missing .apr blob")));
 
         let tmp = std::env::temp_dir().join(format!("ipaiml-apr-chk-{}", std::process::id()));
         let _ = fs::create_dir_all(tmp.join("apr"));
+        let _ = fs::create_dir_all(tmp.join("arcade-pack-01"));
         fs::write(tmp.join("apr/bad.apr"), b"bytes").unwrap();
+        fs::write(tmp.join("apr/og.svg"), b"<svg/>").unwrap();
+        fs::write(
+            tmp.join("arcade-pack-01/arcade_pack_01_boot.0123456789abcdef.js"),
+            b"export default 0;",
+        )
+        .unwrap();
         let bad_sha = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-apr-model=\"x\" data-apr-url=\"/apr/bad.apr\" data-apr-sha256=\"0\"></canvas>\
-            <div data-apr-poster></div><span data-apr-status></span>\
-            <span data-apr-metric></span><button data-apr-reset></button></body></html>";
-        let f7 = check_html_page(bad_sha, "m.html", ScriptPolicy::AprRtBoot, false, &tmp);
+            <div data-apr-poster></div><span data-apr-status>≤</span>\
+            <span data-apr-metric>µs</span><button data-apr-reset></button></body></html>";
+        let f7 = check_html_page(bad_sha, "m.html", ScriptPolicy::Pack("apr_rt"), false, &tmp);
         assert!(f7.iter().any(|x| x.message.contains("mismatch")));
+        assert!(f7.iter().any(|x| x.message.contains("ASCII-only")));
+
+        // Live sim DOM checks [data-apr-url][data-apr-sha256] and apr-editor rules
+        let valid_bytes = b"bytes";
+        let valid_sha: String = Sha256::digest(valid_bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let valid_editor_html = format!(
+            "<!DOCTYPE html><html><head>\
+             <link rel=\"canonical\" href=\"https://interactive.paiml.com/games/pac-maze-2d/\">\
+             <meta property=\"og:site_name\" content=\"interactive.paiml.com\">\
+             <meta property=\"og:title\" content=\"Game\">\
+             <meta property=\"og:description\" content=\"Live editor\">\
+             <meta property=\"og:url\" content=\"https://interactive.paiml.com/games/pac-maze-2d/\">\
+             <meta property=\"og:image\" content=\"/apr/og.svg\">\
+             <script type=\"module\" src=\"/arcade-pack-01/arcade_pack_01_boot.0123456789abcdef.js\"></script>\
+             </head><body><h1>Game</h1><section id=\"sim\"><h2>Stage</h2>\
+             <div data-sim-root tabindex=\"0\" role=\"region\" aria-label=\"Stage\">\
+             <canvas data-sim-canvas data-sim-preset=\"pac\" data-apr-url=\"/apr/bad.apr\" data-apr-sha256=\"{valid_sha}\" role=\"img\"></canvas>\
+             <div data-sim-poster></div>\
+             <button data-sim-toggle></button><button data-sim-reset></button><button data-sim-scenario></button>\
+             <span data-sim-steps>0</span><span data-sim-invariant>OK: valid</span><span data-sim-metric>score=0</span>\
+             <div class=\"kbd-legend\"><kbd>Space</kbd></div>\
+             <details class=\"apr-editor\" data-apr-editor><summary>Edit Spec</summary>\
+             <label for=\"spec-ed\">Spec</label><textarea id=\"spec-ed\" data-apr-spec></textarea>\
+             <button type=\"button\" data-apr-fix>Fix .apr Policy &amp; Contract</button>\
+             <label for=\"share-ed\">Share URL</label><input id=\"share-ed\" type=\"text\" readonly data-apr-share-url>\
+             </details></div><math><mi>x</mi></math></section>\
+             <footer class=\"share-brand\" data-share-template=\"v1\">\
+             <img src=\"/img/paiml-logo.svg\" alt=\"PAIML\">\
+             <a href=\"https://github.com/paiml/aprender\">a</a>\
+             <a href=\"https://noahgift.com/#newsletter\">n</a>\
+             <a href=\"https://noahgift.com/courses/\">c</a>\
+             <a href=\"https://interactive.paiml.com/\">i</a>\
+             <a href=\"https://noahgift.com/\">g</a>\
+             <a href=\"https://paiml.com/\">p</a></footer></body></html>"
+        );
+        let f_ok = check_html_page(
+            &valid_editor_html,
+            "games/pac-maze-2d/index.html",
+            ScriptPolicy::Pack("arcade-pack-01"),
+            false,
+            &tmp,
+        );
+        assert!(f_ok.is_empty(), "unexpected editor findings: {f_ok:?}");
+
+        let falsified_editor_html = valid_editor_html.replace("OK: valid", "FALSIFIED: contract");
+        let f_fal = check_html_page(
+            &falsified_editor_html,
+            "games/pac-maze-2d/index.html",
+            ScriptPolicy::Pack("arcade-pack-01"),
+            false,
+            &tmp,
+        );
+        assert!(f_fal.is_empty(), "unexpected FALSIFIED findings: {f_fal:?}");
+
+        let ok_exact_html = valid_editor_html.replace("OK: valid", "OK");
+        let f_ok_exact = check_html_page(
+            &ok_exact_html,
+            "games/pac-maze-2d/index.html",
+            ScriptPolicy::Pack("arcade-pack-01"),
+            false,
+            &tmp,
+        );
+        assert!(
+            f_ok_exact.is_empty(),
+            "unexpected OK findings: {f_ok_exact:?}"
+        );
+
+        let bad_editor_html = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <div data-sim-root><canvas data-sim-canvas data-sim-preset=\"x\" data-apr-url=\"/apr/bad.apr\"></canvas>\
+            <div data-sim-poster></div><div data-apr-editor><button type=\"button\" data-apr-fix>  </button></div>\
+            <span data-sim-invariant>OKAY</span></div></body></html>";
+        let f_ed = check_html_page(
+            bad_editor_html,
+            "sim-bad.html",
+            ScriptPolicy::Pack("sim-pack-01"),
+            false,
+            &tmp,
+        );
+        assert!(f_ed.iter().any(|x| x.message.contains("sha256")));
+        assert!(f_ed
+            .iter()
+            .any(|x| x.message.contains("apr-editor must be")));
+        assert!(f_ed
+            .iter()
+            .any(|x| x.message.contains("textarea[data-apr-spec]")));
+        assert!(f_ed.iter().any(|x| x
+            .message
+            .contains("input[type=\"text\"][readonly][data-apr-share-url]")));
+        assert!(f_ed
+            .iter()
+            .any(|x| x.message.contains("missing non-empty label")));
+        assert!(f_ed
+            .iter()
+            .any(|x| x.message.contains("OK:/FALSIFIED: telemetry")));
+
+        let bare_editor_html = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <div data-sim-root><canvas data-sim-canvas data-sim-preset=\"x\"></canvas>\
+            <div data-sim-poster></div><details class=\"apr-editor\" data-apr-editor><summary>  </summary></details></div></body></html>";
+        let f_bare = check_html_page(
+            bare_editor_html,
+            "sim-bare.html",
+            ScriptPolicy::Pack("sim"),
+            false,
+            &tmp,
+        );
+        assert!(f_bare
+            .iter()
+            .any(|x| x.message.contains("apr-editor must be")));
+        assert!(f_bare
+            .iter()
+            .any(|x| x.message.contains("button[type=\"button\"][data-apr-fix]")));
+        assert!(f_bare
+            .iter()
+            .any(|x| x.message.contains("OK:/FALSIFIED: telemetry")));
 
         let bad_gs = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <div data-studio-mounted=\"1\"><select data-studio-brain>\
             <option value=\"x\" data-apr-url=\"/apr/bad.apr\" data-sha256=\"0\">x</option>\
             </select></div></body></html>";
-        let f8 = check_html_page(bad_gs, "gs.html", ScriptPolicy::GameStudioBoot, false, &tmp);
+        let f8 = check_html_page(
+            bad_gs,
+            "gs.html",
+            ScriptPolicy::Pack("gamestudio"),
+            false,
+            &tmp,
+        );
         assert!(f8.iter().any(|x| x.message.contains("data-studio-mounted")));
         assert!(f8.iter().any(|x| x.message.contains("mismatch")));
         let f9 = check_html_page(
             bad_apr,
             "gs2.html",
-            ScriptPolicy::GameStudioBoot,
+            ScriptPolicy::Pack("gamestudio"),
             false,
             &tmp,
         );

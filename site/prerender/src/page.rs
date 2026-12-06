@@ -7,30 +7,29 @@ use crate::content::{
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
 use crate::vendor::AprAssets;
+use std::collections::BTreeMap;
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
-/// Content-hashed boot script paths for all 18 vendored WASM bundles.
+/// Content-hashed boot script paths keyed by active WASM pack name.
+#[derive(Clone, Debug, Default)]
 pub struct BootScripts {
-    pub sim: String,
-    pub demos: String,
-    pub agents: String,
-    pub cloud: String,
-    pub apr_rt: String,
-    pub bashrs: String,
-    pub math: String,
-    pub math2: String,
-    pub energy: String,
-    pub bio: String,
-    pub aero: String,
-    pub tierb: String,
-    pub chaos: String,
-    pub quant: String,
-    pub opt: String,
-    pub labs: String,
-    pub games2d: String,
-    pub games3d: String,
-    pub gamestudio: String,
+    boots: BTreeMap<String, String>,
+}
+
+impl BootScripts {
+    pub fn new(boots: BTreeMap<String, String>) -> Self {
+        Self { boots }
+    }
+
+    pub fn get(&self, pack: &str) -> Option<&str> {
+        self.boots.get(pack).map(String::as_str)
+    }
+
+    pub fn require(&self, pack: &str) -> Result<&str, String> {
+        self.get(pack)
+            .ok_or_else(|| format!("missing boot script for active pack '{pack}'"))
+    }
 }
 
 const ORBITAL_PRESETS: &[(&str, &str)] = &[
@@ -145,17 +144,25 @@ fn header(c: &Content) -> El {
                     el("nav")
                         .class("nav-links")
                         .attr("aria-label", "Primary navigation")
-                        .child(el("a").attr("href", "/models/").text(".apr Models (55)"))
+                        .child(
+                            el("a")
+                                .attr("href", "/models/")
+                                .text(format!(".apr Models ({})", c.models.len())),
+                        )
                         .child(
                             el("a")
                                 .attr("href", "/simulations/")
-                                .text("Simulations (68)"),
+                                .text(format!("Simulations ({})", c.simulations.len())),
                         )
-                        .child(el("a").attr("href", "/solutions/").text("Solutions (24)"))
+                        .child(
+                            el("a")
+                                .attr("href", "/solutions/")
+                                .text(format!("Solutions ({})", c.solutions.len())),
+                        )
                         .child(
                             el("a")
                                 .attr("href", "/cheatsheets/")
-                                .text("Cheat Sheets (10)"),
+                                .text(format!("Cheat Sheets ({})", c.cheatsheets.len())),
                         )
                         .child(
                             el("a")
@@ -363,14 +370,13 @@ fn sim_card(s: &SimulationEntry) -> El {
         "badge live"
     };
     let badge_lbl = match (s.bundle.as_str(), s.preset.as_str()) {
+        ("static", _) => "CONTRACT + POSTER",
         ("sim" | "agents" | "cloud", _)
         | ("aero", "rocket_ascent_3d" | "boids_swarm_3d")
         | ("tierb", "ligand_docking_3d" | "bouncing_ball_3d")
         | ("chaos", "keplerian_j2" | "figure_eight" | "lorenz") => "LIVE WEBGL2",
-        ("demos" | "energy" | "bio" | "aero" | "tierb" | "chaos" | "quant" | "opt" | "labs", _) => {
-            "LIVE WASM"
-        }
-        _ => "CONTRACT + POSTER",
+        (b, _) if b.starts_with("sim3d-pack-") => "LIVE WEBGL2",
+        _ => "LIVE WASM",
     };
     el("article")
         .class("card")
@@ -543,13 +549,13 @@ pub fn home_page(c: &Content) -> El {
                     el("a")
                         .class("button")
                         .attr("href", "/models/")
-                        .text("Browse 55 .apr Models"),
+                        .text(format!("Browse {} .apr Models", c.models.len())),
                 )
                 .child(
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("Browse 68 Simulations"),
+                        .text(format!("Browse {} Simulations", c.simulations.len())),
                 )
                 .child(
                     el("a")
@@ -574,7 +580,7 @@ pub fn home_page(c: &Content) -> El {
                 el("a")
                     .class("button")
                     .attr("href", "/models/")
-                    .text("View all 55 .apr models"),
+                    .text(format!("View all {} .apr models", c.models.len())),
             ),
         );
 
@@ -588,39 +594,41 @@ pub fn home_page(c: &Content) -> El {
                 el("a")
                     .class("button")
                     .attr("href", "/simulations/")
-                    .text("View all 68 simulations"),
+                    .text(format!("View all {} simulations", c.simulations.len())),
             ),
         );
 
     let sols_sec = el("section")
         .attr("id", "featured-solutions")
         .child(el("h2").text("Verified Open Source Solutions"))
-        .child(el("p").class("lede").text(
-            "24 receipt-backed Sovereign Stack solutions across bashrs, pmat, pv (aprender-contracts), depyler, xpile, and forjar.",
-        ))
+        .child(el("p").class("lede").text(format!(
+            "{} receipt-backed Sovereign Stack solutions across bashrs, pmat, pv (aprender-contracts), depyler, xpile, and forjar.",
+            c.solutions.len()
+        )))
         .child(el("div").class("grid").children(featured_solutions))
         .child(
             el("div").class("actions").child(
                 el("a")
                     .class("button")
                     .attr("href", "/solutions/")
-                    .text("View all 24 verified solutions"),
+                    .text(format!("View all {} verified solutions", c.solutions.len())),
             ),
         );
 
     let sheets_sec = el("section")
         .attr("id", "featured-cheatsheets")
         .child(el("h2").text("Verified Cheat Sheets"))
-        .child(el("p").class("lede").text(
-            "10 contract-backed cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and SHA-256 receipts.",
-        ))
+        .child(el("p").class("lede").text(format!(
+            "{} contract-backed cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and SHA-256 receipts.",
+            c.cheatsheets.len()
+        )))
         .child(el("div").class("grid").children(featured_sheets))
         .child(
             el("div").class("actions").child(
                 el("a")
                     .class("button")
                     .attr("href", "/cheatsheets/")
-                    .text("View all 10 verified cheat sheets"),
+                    .text(format!("View all {} verified cheat sheets", c.cheatsheets.len())),
             ),
         );
 
@@ -706,7 +714,8 @@ pub fn home_page(c: &Content) -> El {
 /// Render `/models/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn models_index_page(c: &Content) -> El {
     let url = format!("{}models/", c.site.origin);
-    let title = format!(".apr Models Catalog (55) — {}", c.site.site_name);
+    let count = c.models.len();
+    let title = format!(".apr Models Catalog ({count}) — {}", c.site.site_name);
     let pills = el("div")
         .class("pills")
         .children(MODEL_FAMILIES.iter().map(|(key, label)| {
@@ -746,7 +755,11 @@ pub fn models_index_page(c: &Content) -> El {
 
     let main = el("main").attr("id", "main").class("wrap").child(
         el("section")
-            .child(el("p").class("eyebrow").text("CATALOG // 55 .APR MODELS"))
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("CATALOG // {count} .APR MODELS")),
+            )
             .child(el("h1").text("Reproducible .apr Models"))
             .child(el("p").class("lede").text(&c.site.models_intro))
             .child(share_menu(&url, &title, "Share .apr Models Catalog"))
@@ -892,7 +905,7 @@ pub fn model_detail_page(
                     el("a")
                         .class("button secondary")
                         .attr("href", "/models/")
-                        .text("All 55 .apr models"),
+                        .text(format!("All {} .apr models", c.models.len())),
                 ),
             ),
     );
@@ -902,7 +915,8 @@ pub fn model_detail_page(
 /// Render `/simulations/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn simulations_index_page(c: &Content) -> El {
     let url = format!("{}simulations/", c.site.origin);
-    let title = format!("Reproducible Simulations (68) — {}", c.site.site_name);
+    let count = c.simulations.len();
+    let title = format!("Reproducible Simulations ({count}) — {}", c.site.site_name);
     let pills = el("div")
         .class("pills")
         .children(SIM_DOMAINS.iter().map(|(key, label)| {
@@ -943,7 +957,7 @@ pub fn simulations_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 68 REPRODUCIBLE SIMULATIONS"),
+                    .text(format!("CATALOG // {count} REPRODUCIBLE SIMULATIONS")),
             )
             .child(el("h1").text("Reproducible Simulations"))
             .child(el("p").class("lede").text(&c.site.sims_intro))
@@ -1129,36 +1143,10 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
     let title = format!("{} ({}) — {}", s.title, s.experiment_id, c.site.site_name);
     let poster_src = format!("/posters/simulations/{}.svg", s.slug);
 
-    let boot = match s.bundle.as_str() {
-        "sim" => Some(boots.sim.as_str()),
-        "demos" => Some(boots.demos.as_str()),
-        "agents" => Some(boots.agents.as_str()),
-        "cloud" => Some(boots.cloud.as_str()),
-        "energy" => Some(boots.energy.as_str()),
-        "bio" => Some(boots.bio.as_str()),
-        "aero" => Some(boots.aero.as_str()),
-        "tierb" => Some(boots.tierb.as_str()),
-        "chaos" => Some(boots.chaos.as_str()),
-        "quant" => Some(boots.quant.as_str()),
-        "opt" => Some(boots.opt.as_str()),
-        "labs" => Some(boots.labs.as_str()),
-        _ => None,
-    };
+    let boot = boots.get(&s.bundle);
 
     let stage_block = if boot.is_some() {
-        let is_wave = matches!(
-            s.bundle.as_str(),
-            "agents"
-                | "cloud"
-                | "energy"
-                | "bio"
-                | "aero"
-                | "tierb"
-                | "chaos"
-                | "quant"
-                | "opt"
-                | "labs"
-        );
+        let is_wave = !matches!(s.bundle.as_str(), "sim" | "demos");
         let controls = if is_wave {
             wave1_controls(s)
         } else {
@@ -1256,7 +1244,7 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("All 68 simulations"),
+                        .text(format!("All {} simulations", c.simulations.len())),
                 ),
             ),
     );
@@ -1266,8 +1254,14 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
 /// Render `/solutions/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn solutions_index_page(c: &Content) -> El {
     let url = format!("{}solutions/", c.site.origin);
-    let title = format!("Verified Open Source Solutions (24) — {}", c.site.site_name);
-    let intro = "24 runnable, contract-verified Sovereign Stack solutions with deterministic SHA-256 build receipts across bashrs, pmat, aprender-contracts (pv), depyler, xpile, and forjar.";
+    let count = c.solutions.len();
+    let title = format!(
+        "Verified Open Source Solutions ({count}) — {}",
+        c.site.site_name
+    );
+    let intro = format!(
+        "{count} runnable, contract-verified Sovereign Stack solutions with deterministic SHA-256 build receipts across bashrs, pmat, aprender-contracts (pv), depyler, xpile, and forjar."
+    );
     let pills =
         el("div")
             .class("pills")
@@ -1312,15 +1306,15 @@ pub fn solutions_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 24 VERIFIED SOLUTIONS"),
+                    .text(format!("CATALOG // {count} VERIFIED SOLUTIONS")),
             )
             .child(el("h1").text("Open Source Solutions Gallery"))
-            .child(el("p").class("lede").text(intro))
+            .child(el("p").class("lede").text(&intro))
             .child(share_menu(&url, &title, "Share Solutions Gallery"))
             .child(pills)
             .children(groups),
     );
-    shell(c, &url, &title, intro, None, main)
+    shell(c, &url, &title, &intro, None, main)
 }
 
 fn bashrs_playground(initial: &str) -> El {
@@ -1487,7 +1481,7 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry, bashrs_boot: &str) -
                     el("a")
                         .class("button secondary")
                         .attr("href", "/solutions/")
-                        .text("All 24 verified solutions"),
+                        .text(format!("All {} verified solutions", c.solutions.len())),
                 ),
             ),
     );
@@ -1497,7 +1491,8 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry, bashrs_boot: &str) -
 /// Render `/cheatsheets/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn cheatsheets_index_page(c: &Content) -> El {
     let url = format!("{}cheatsheets/", c.site.origin);
-    let title = format!("Verified Cheat Sheets (10) — {}", c.site.site_name);
+    let count = c.cheatsheets.len();
+    let title = format!("Verified Cheat Sheets ({count}) — {}", c.site.site_name);
     let intro = "Contract-verified cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and deterministic SHA-256 build receipts.";
     let pills = el("div")
         .class("pills")
@@ -1545,7 +1540,7 @@ pub fn cheatsheets_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 10 VERIFIED CHEAT SHEETS"),
+                    .text(format!("CATALOG // {count} VERIFIED CHEAT SHEETS")),
             )
             .child(el("h1").text("Verified Cheat Sheets Gallery"))
             .child(el("p").class("lede").text(intro))
@@ -1637,7 +1632,7 @@ pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
                         el("a")
                             .class("button secondary")
                             .attr("href", "/cheatsheets/")
-                            .text("All 10 verified cheat sheets"),
+                            .text(format!("All {} verified cheat sheets", c.cheatsheets.len())),
                     ),
             ),
     );
@@ -2074,12 +2069,8 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                         ),
                 ),
         );
-    let boot = if g.is_3d() {
-        boots.games3d.as_str()
-    } else {
-        boots.games2d.as_str()
-    };
-    shell(c, &url, &title, &g.summary, Some(boot), main)
+    let boot = boots.get(&g.bundle);
+    shell(c, &url, &title, &g.summary, boot, main)
 }
 
 /// Render `/404.html`.
@@ -2621,27 +2612,39 @@ mod tests {
         let _ = crate::html::render_doc(&model_detail_page(&c, &c.models[0], None, ""));
         let mut s = c.simulations[0].clone();
         s.bundle = "static".into();
-        let boots = BootScripts {
-            sim: "s".into(),
-            demos: "d".into(),
-            agents: "a".into(),
-            cloud: "c".into(),
-            apr_rt: "r".into(),
-            bashrs: "b".into(),
-            math: "m".into(),
-            math2: "m2".into(),
-            energy: "e".into(),
-            bio: "i".into(),
-            aero: "o".into(),
-            tierb: "t".into(),
-            chaos: "h".into(),
-            quant: "q".into(),
-            opt: "p".into(),
-            labs: "l".into(),
-            games2d: "g2".into(),
-            games3d: "g3".into(),
-            gamestudio: "g".into(),
-        };
+        let mut boots_map = BTreeMap::new();
+        for (k, v) in [
+            ("sim", "s"),
+            ("demos", "d"),
+            ("agents", "a"),
+            ("cloud", "c"),
+            ("apr_rt", "r"),
+            ("bashrs", "b"),
+            ("math", "m"),
+            ("math2", "m2"),
+            ("energy", "e"),
+            ("bio", "i"),
+            ("aero", "o"),
+            ("tierb", "t"),
+            ("chaos", "h"),
+            ("quant", "q"),
+            ("opt", "p"),
+            ("labs", "l"),
+            ("games2d", "g2"),
+            ("games3d", "g3"),
+            ("gamestudio", "g"),
+        ] {
+            boots_map.insert(k.to_string(), v.to_string());
+        }
+        let boots = BootScripts::new(boots_map);
+        assert!(boots.require("sim").is_ok());
+        assert!(boots.require("missing").is_err());
+
+        let mut s3d = s.clone();
+        s3d.bundle = "sim3d-pack-01".into();
+        let card3d = crate::html::render_doc(&el("div").child(sim_card(&s3d)));
+        assert!(card3d.contains("LIVE WEBGL2"));
+
         let card = crate::html::render_doc(&el("div").child(sim_card(&s)));
         assert!(card.contains("CONTRACT + POSTER"));
         let page_html = crate::html::render_doc(&simulation_detail_page(&c, &s, &boots));

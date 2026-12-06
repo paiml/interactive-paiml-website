@@ -1,5 +1,5 @@
 # Sovereign AI Stack Obsidian + Amber-Gold design tokens for interactive.paiml.com.
-# Every color emitted into site.css, favicon.svg, and all 173 SVG posters must come from this file.
+# Every color emitted into site.css, favicon.svg, and all generated SVG posters must come from this file.
 
 bg_ground = "#0a0a0a"
 bg_surface = "#101010"

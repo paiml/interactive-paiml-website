@@ -26,73 +26,26 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
 /// Build the complete deterministic `interactive.paiml.com` output into `out_dir`.
 pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let c = content::load(&site_dir.join("content"))?;
-    let sim_bundle = vendor::load(site_dir, &vendor::SIM)?;
-    let demos_bundle = vendor::load(site_dir, &vendor::DEMOS)?;
-    let agents_bundle = vendor::load(site_dir, &vendor::AGENTS)?;
-    let cloud_bundle = vendor::load(site_dir, &vendor::CLOUD)?;
-    let apr_rt_bundle = vendor::load(site_dir, &vendor::APR_RT)?;
-    let bashrs_bundle = vendor::load(site_dir, &vendor::BASHRS)?;
-    let math_bundle = vendor::load(site_dir, &vendor::MATH)?;
-    let math2_bundle = vendor::load(site_dir, &vendor::MATH2)?;
-    let energy_bundle = vendor::load(site_dir, &vendor::ENERGY)?;
-    let bio_bundle = vendor::load(site_dir, &vendor::BIO)?;
-    let aero_bundle = vendor::load(site_dir, &vendor::AERO)?;
-    let tierb_bundle = vendor::load(site_dir, &vendor::TIERB)?;
-    let chaos_bundle = vendor::load(site_dir, &vendor::CHAOS)?;
-    let quant_bundle = vendor::load(site_dir, &vendor::QUANT)?;
-    let opt_bundle = vendor::load(site_dir, &vendor::OPT)?;
-    let labs_bundle = vendor::load(site_dir, &vendor::LABS)?;
-    let games2d_bundle = vendor::load(site_dir, &vendor::GAMES2D)?;
-    let games3d_bundle = vendor::load(site_dir, &vendor::GAMES3D)?;
-    let gamestudio_bundle = vendor::load(site_dir, &vendor::GAMESTUDIO)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
     let game_apr_assets = vendor::load_game_apr_assets(site_dir)?;
-
-    let boots = page::BootScripts {
-        sim: sim_bundle.boot,
-        demos: demos_bundle.boot,
-        agents: agents_bundle.boot,
-        cloud: cloud_bundle.boot,
-        apr_rt: apr_rt_bundle.boot,
-        bashrs: bashrs_bundle.boot,
-        math: math_bundle.boot,
-        math2: math2_bundle.boot,
-        energy: energy_bundle.boot,
-        bio: bio_bundle.boot,
-        aero: aero_bundle.boot,
-        tierb: tierb_bundle.boot,
-        chaos: chaos_bundle.boot,
-        quant: quant_bundle.boot,
-        opt: opt_bundle.boot,
-        labs: labs_bundle.boot,
-        games2d: games2d_bundle.boot,
-        games3d: games3d_bundle.boot,
-        gamestudio: gamestudio_bundle.boot,
-    };
+    let active = vendor::active_packs(&c, &apr_assets.hashes);
+    vendor::check_vendor_packs(site_dir, &active)?;
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
     let logo_bytes = check_io(&logo_src, fs::read(&logo_src))?;
 
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    files.extend(sim_bundle.files);
-    files.extend(demos_bundle.files);
-    files.extend(agents_bundle.files);
-    files.extend(cloud_bundle.files);
-    files.extend(apr_rt_bundle.files);
-    files.extend(bashrs_bundle.files);
-    files.extend(math_bundle.files);
-    files.extend(math2_bundle.files);
-    files.extend(energy_bundle.files);
-    files.extend(bio_bundle.files);
-    files.extend(aero_bundle.files);
-    files.extend(tierb_bundle.files);
-    files.extend(chaos_bundle.files);
-    files.extend(quant_bundle.files);
-    files.extend(opt_bundle.files);
-    files.extend(labs_bundle.files);
-    files.extend(games2d_bundle.files);
-    files.extend(games3d_bundle.files);
-    files.extend(gamestudio_bundle.files);
+    let mut boots_map: BTreeMap<String, String> = BTreeMap::new();
+    for pack in &active {
+        let bundle = vendor::load_pack(site_dir, pack)?;
+        files.extend(bundle.files);
+        boots_map.insert(pack.clone(), bundle.boot);
+    }
+    let boots = page::BootScripts::new(boots_map);
+    files.insert(
+        ".active-bundles".into(),
+        vendor::render_active_bundles(&active).into_bytes(),
+    );
     files.extend(apr_assets.files);
     files.extend(game_apr_assets.files.clone());
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
@@ -120,6 +73,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         "models/index.html".into(),
         html::render_doc(&page::models_index_page(&c)).into_bytes(),
     );
+    let apr_rt_boot = boots.get("apr_rt").unwrap_or("");
     for m in &c.models {
         files.insert(
             format!("posters/models/{}.svg", m.slug),
@@ -128,7 +82,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         let apr_sha = apr_assets.hashes.get(&m.slug).map(String::as_str);
         files.insert(
             format!("models/{}/index.html", m.slug),
-            html::render_doc(&page::model_detail_page(&c, m, apr_sha, &boots.apr_rt)).into_bytes(),
+            html::render_doc(&page::model_detail_page(&c, m, apr_sha, apr_rt_boot)).into_bytes(),
         );
     }
 
@@ -147,6 +101,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         );
     }
 
+    let bashrs_boot = boots.get("bashrs").unwrap_or("");
     files.insert(
         "solutions/index.html".into(),
         html::render_doc(&page::solutions_index_page(&c)).into_bytes(),
@@ -159,7 +114,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         );
         files.insert(
             format!("solutions/{}/index.html", sol.slug),
-            html::render_doc(&page::solution_detail_page(&c, sol, &boots.bashrs)).into_bytes(),
+            html::render_doc(&page::solution_detail_page(&c, sol, bashrs_boot)).into_bytes(),
         );
     }
 
@@ -188,11 +143,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
             format!("posters/math/{}.svg", m.slug),
             poster::math_poster(m, &c.tokens).into_bytes(),
         );
-        let boot = if m.bundle == "math2" {
-            &boots.math2
-        } else {
-            &boots.math
-        };
+        let boot = boots.require(&m.bundle)?;
         files.insert(
             format!("math/{}/index.html", m.slug),
             html::render_doc(&page::math_detail_page(&c, m, boot)).into_bytes(),
@@ -213,13 +164,14 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
             html::render_doc(&page::game_detail_page(&c, g, &boots)).into_bytes(),
         );
     }
+    let gamestudio_boot = boots.require("gamestudio")?;
     files.insert(
         "posters/games/studio.svg".into(),
         poster::studio_poster(&c.game_studio, &c.tokens).into_bytes(),
     );
     files.insert(
         "games/studio/index.html".into(),
-        html::render_doc(&page::studio_page(&c, &game_apr_assets, &boots.gamestudio)).into_bytes(),
+        html::render_doc(&page::studio_page(&c, &game_apr_assets, gamestudio_boot)).into_bytes(),
     );
 
     if out_dir.exists() {
@@ -398,11 +350,23 @@ mod tests {
         assert!(out_a.join("apr/SHA256SUMS").exists());
         assert!(out_a.join("games-apr/game-hunter.apr").exists());
         assert!(out_a.join("games-apr/SHA256SUMS").exists());
+        assert!(out_a.join(".active-bundles").exists());
+        assert_eq!(
+            fs::read(out_a.join(".active-bundles")).unwrap(),
+            fs::read(out_b.join(".active-bundles")).unwrap()
+        );
         assert!(out_a.join("posters/games/studio.svg").exists());
         assert!(out_a.join("games/studio/index.html").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
         let loaded = content::load(&site.join("content")).unwrap();
-        assert_eq!(count, 163 + loaded.games.len() + 1);
+        let expected_items = loaded.models.len()
+            + loaded.simulations.len()
+            + loaded.solutions.len()
+            + loaded.cheatsheets.len()
+            + loaded.math.len()
+            + loaded.games.len()
+            + 1;
+        assert_eq!(count, expected_items);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
         build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");
@@ -412,8 +376,16 @@ mod tests {
         let picked_next = build_daily_marketing_pick(&site, &qdir, "2026-12-07").expect("pick 2");
         assert!(qdir.join(&picked_next).exists());
         let vdir = std::env::temp_dir().join(format!("ipaiml-vexp-{}", std::process::id()));
-        assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 1"), 40);
-        assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 2"), 40);
+        let expected_verify = loaded.solutions.len() + loaded.cheatsheets.len() + loaded.math.len();
+        assert!(expected_verify >= 40);
+        assert_eq!(
+            export_verify_artifacts(&site, &vdir).expect("export 1"),
+            expected_verify
+        );
+        assert_eq!(
+            export_verify_artifacts(&site, &vdir).expect("export 2"),
+            expected_verify
+        );
         assert!(vdir.join("manifest.tsv").exists());
         let _ = fs::remove_dir_all(&vdir);
         let _ = fs::remove_dir_all(&qdir);

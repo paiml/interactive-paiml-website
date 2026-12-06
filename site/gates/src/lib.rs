@@ -19,6 +19,7 @@ use site_prerender::content::{self, Content, ReceiptLockEntry};
 use site_prerender::feed::{
     cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256,
 };
+use site_prerender::vendor;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -28,6 +29,7 @@ const MAX_WASM_GZ: usize = 65 * 1024;
 const MAX_MATH2_WASM_GZ: usize = 50 * 1024;
 const MAX_GAMES2D_WASM_GZ: usize = 55 * 1024;
 const MAX_GAMES3D_WASM_GZ: usize = 57 * 1024;
+const MAX_PACK_WASM_GZ: usize = 58_368;
 const MAX_GAME_BUNDLE_GZ: usize = 65_000;
 
 fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {
@@ -42,11 +44,12 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
     check_io(path, fs::read(path))
 }
 
-fn find_single_wasm_gz(dir: &Path, prefix: &str, findings: &mut Vec<Finding>) -> usize {
+fn find_single_wasm_gz(dir: &Path, pack: &str, findings: &mut Vec<Finding>) -> usize {
     let Ok(entries) = fs::read_dir(dir) else {
-        findings.push(Finding::new("budget", prefix, "missing bundle directory"));
+        findings.push(Finding::new("budget", pack, "missing bundle directory"));
         return 0;
     };
+    let prefix = vendor::pack_prefix(pack);
     let boot_re = Regex::new(&format!(r"^{prefix}_boot\.[0-9a-f]{{16}}\.js$")).expect("valid");
     let web_re = Regex::new(&format!(r"^{prefix}_web\.[0-9a-f]{{16}}\.js$")).expect("valid");
     let (mut wasm_count, mut raw_len, mut total_gz) = (0usize, 0usize, 0usize);
@@ -55,8 +58,9 @@ fn find_single_wasm_gz(dir: &Path, prefix: &str, findings: &mut Vec<Finding>) ->
     for entry in entries.flatten() {
         let p = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        has_boot |= boot_re.is_match(&name);
-        has_web |= web_re.is_match(&name);
+        let non_empty = fs::metadata(&p).is_ok_and(|m| m.len() > 0);
+        has_boot |= boot_re.is_match(&name) && non_empty;
+        has_web |= web_re.is_match(&name) && non_empty;
         if p.extension().and_then(|e| e.to_str()) == Some("wasm") {
             let bytes = fs::read(&p).unwrap_or_default();
             wasm_count += 1;
@@ -75,7 +79,7 @@ fn find_single_wasm_gz(dir: &Path, prefix: &str, findings: &mut Vec<Finding>) ->
     if wasm_count != 1 || raw_len == 0 || !has_boot || !has_web {
         findings.push(Finding::new(
             "budget",
-            prefix,
+            pack,
             format!("bundle incomplete (wasm={wasm_count}, raw={raw_len}, boot={has_boot}, web={has_web})"),
         ));
     }
@@ -273,7 +277,7 @@ impl<'a> GateAccum<'a> {
     fn check_page(
         &mut self,
         rel: &str,
-        policy: ScriptPolicy,
+        policy: ScriptPolicy<'_>,
         req_share: bool,
         extra_gz: usize,
     ) -> Result<(), String> {
@@ -396,15 +400,90 @@ fn expected_sheet_tool(slug: &str) -> &'static str {
     }
 }
 
-fn game_gate_spec(
-    bundle: &str,
-    games2d_wasm_gz: usize,
-    games3d_wasm_gz: usize,
-) -> (ScriptPolicy, usize) {
-    if bundle == "games3d" {
-        (ScriptPolicy::Games3dBoot, games3d_wasm_gz)
+fn verify_active_bundles_manifest(
+    site_dir: &Path,
+    built_dir: &Path,
+    active: &BTreeSet<String>,
+    findings: &mut Vec<Finding>,
+) {
+    if let Err(err) = vendor::check_vendor_packs(site_dir, active) {
+        findings.push(Finding::new("bundles", "site/vendor", err));
+    }
+    let Ok(raw) = fs::read_to_string(built_dir.join(".active-bundles")) else {
+        findings.push(Finding::new(
+            "bundles",
+            ".active-bundles",
+            "missing .active-bundles manifest",
+        ));
+        return;
+    };
+    let mut listed = BTreeSet::new();
+    for line in raw.lines() {
+        let pack = line.trim();
+        if pack.is_empty() || !listed.insert(pack.to_string()) {
+            findings.push(Finding::new(
+                "bundles",
+                ".active-bundles",
+                format!("empty or duplicate pack line '{pack}' in .active-bundles"),
+            ));
+        }
+    }
+    if listed.is_empty() || &listed != active {
+        findings.push(Finding::new(
+            "bundles",
+            ".active-bundles",
+            "built .active-bundles does not match active content packs",
+        ));
+    }
+}
+
+fn check_pack_budget(
+    built_dir: &Path,
+    pack: &str,
+    wasm_gz: usize,
+    findings: &mut Vec<Finding>,
+) -> usize {
+    if matches!(
+        pack,
+        "math2" | "apr_rt" | "chaos" | "quant" | "opt" | "labs"
+    ) && wasm_gz > MAX_MATH2_WASM_GZ
+    {
+        findings.push(Finding::new(
+            "budget",
+            pack,
+            format!("{pack} WASM gz {wasm_gz} B exceeds {MAX_MATH2_WASM_GZ} B"),
+        ));
+        wasm_gz
+    } else if pack == "games2d" {
+        check_game_bundle_gz(
+            &built_dir.join(pack),
+            pack,
+            wasm_gz,
+            MAX_GAMES2D_WASM_GZ,
+            findings,
+        )
+    } else if pack == "games3d" {
+        check_game_bundle_gz(
+            &built_dir.join(pack),
+            pack,
+            wasm_gz,
+            MAX_GAMES3D_WASM_GZ,
+            findings,
+        )
+    } else if pack.starts_with("arcade-pack-")
+        || pack.starts_with("arcade3d-pack-")
+        || pack.starts_with("sim-pack-")
+        || pack.starts_with("sim3d-pack-")
+    {
+        check_game_bundle_gz(
+            &built_dir.join(pack),
+            pack,
+            wasm_gz,
+            MAX_PACK_WASM_GZ,
+            findings,
+        )
     } else {
-        (ScriptPolicy::Games2dBoot, games2d_wasm_gz)
+        wasm_gz
     }
 }
 
@@ -460,60 +539,31 @@ fn check_receipt_lock(
     }
 }
 
-fn collect_all_bundles(
+fn pack_tier(pack: &str) -> BundleTier {
+    match pack {
+        "apr_rt" | "math2" | "chaos" | "quant" | "opt" | "labs" => BundleTier::Compact,
+        "games2d" => BundleTier::Games2d,
+        "games3d" => BundleTier::Games3d,
+        _ => BundleTier::Standard,
+    }
+}
+
+fn collect_active_bundles(
     built_dir: &Path,
+    active: &BTreeSet<String>,
     findings: &mut Vec<Finding>,
-) -> (BTreeMap<&'static str, usize>, Vec<BundleFact>) {
-    let specs: [(&'static str, BundleTier); 19] = [
-        ("sim", BundleTier::Standard),
-        ("demos", BundleTier::Standard),
-        ("agents", BundleTier::Standard),
-        ("cloud", BundleTier::Standard),
-        ("apr_rt", BundleTier::Compact),
-        ("bashrs", BundleTier::Standard),
-        ("math", BundleTier::Standard),
-        ("math2", BundleTier::Compact),
-        ("energy", BundleTier::Standard),
-        ("bio", BundleTier::Standard),
-        ("aero", BundleTier::Standard),
-        ("tierb", BundleTier::Standard),
-        ("chaos", BundleTier::Compact),
-        ("quant", BundleTier::Compact),
-        ("opt", BundleTier::Compact),
-        ("labs", BundleTier::Compact),
-        ("games2d", BundleTier::Games2d),
-        ("games3d", BundleTier::Games3d),
-        ("gamestudio", BundleTier::Standard),
-    ];
+) -> (BTreeMap<String, usize>, Vec<BundleFact>) {
     let mut map = BTreeMap::new();
-    let mut facts = Vec::with_capacity(specs.len());
-    for (name, tier) in specs {
-        let dir = built_dir.join(name);
+    let mut facts = Vec::with_capacity(active.len());
+    for pack in active {
+        let dir = built_dir.join(pack);
         let before = findings.len();
-        let wasm_gz = find_single_wasm_gz(&dir, name, findings);
-        let total_gz = match tier {
-            BundleTier::Compact => {
-                if wasm_gz > MAX_MATH2_WASM_GZ {
-                    findings.push(Finding::new(
-                        "budget",
-                        name,
-                        format!("{name} WASM gz {wasm_gz} B exceeds {MAX_MATH2_WASM_GZ} B"),
-                    ));
-                }
-                wasm_gz
-            }
-            BundleTier::Games2d => {
-                check_game_bundle_gz(&dir, name, wasm_gz, MAX_GAMES2D_WASM_GZ, findings)
-            }
-            BundleTier::Games3d => {
-                check_game_bundle_gz(&dir, name, wasm_gz, MAX_GAMES3D_WASM_GZ, findings)
-            }
-            BundleTier::Standard => wasm_gz,
-        };
-        map.insert(name, wasm_gz);
+        let wasm_gz = find_single_wasm_gz(&dir, pack, findings);
+        let total_gz = check_pack_budget(built_dir, pack, wasm_gz, findings);
+        map.insert(pack.clone(), wasm_gz);
         facts.push(BundleFact {
-            prefix: name.to_string(),
-            tier,
+            prefix: pack.clone(),
+            tier: pack_tier(pack),
             wasm_gz_bytes: wasm_gz,
             total_gz_bytes: total_gz,
             clean: findings.len() == before,
@@ -522,75 +572,38 @@ fn collect_all_bundles(
     (map, facts)
 }
 
-fn sim_policy_and_gz(bundle: &str, gz: &BTreeMap<&'static str, usize>) -> (ScriptPolicy, usize) {
-    match bundle {
-        "sim" => (ScriptPolicy::SimBoot, gz["sim"]),
-        "demos" => (ScriptPolicy::DemosBoot, gz["demos"]),
-        "agents" => (ScriptPolicy::AgentsBoot, gz["agents"]),
-        "cloud" => (ScriptPolicy::CloudBoot, gz["cloud"]),
-        "energy" => (ScriptPolicy::EnergyBoot, gz["energy"]),
-        "bio" => (ScriptPolicy::BioBoot, gz["bio"]),
-        "aero" => (ScriptPolicy::AeroBoot, gz["aero"]),
-        "tierb" => (ScriptPolicy::TierbBoot, gz["tierb"]),
-        "chaos" => (ScriptPolicy::ChaosBoot, gz["chaos"]),
-        "quant" => (ScriptPolicy::QuantBoot, gz["quant"]),
-        "opt" => (ScriptPolicy::OptBoot, gz["opt"]),
-        _ => (ScriptPolicy::LabsBoot, gz["labs"]),
-    }
-}
-
-/// Run the complete conformance gate over `built_dir` against `site_dir/content`.
-pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String> {
-    verify_with_nt(site_dir, built_dir, None)
-}
-
-/// Run the full conformance gate plus SHACL validation, optionally emitting N-Triples to `nt_out`.
-pub fn verify_with_nt(
-    site_dir: &Path,
-    built_dir: &Path,
-    nt_out: Option<&Path>,
-) -> Result<Vec<Finding>, String> {
-    let c = content::load(&site_dir.join("content"))?;
-    let allowed: BTreeSet<String> = c.tokens.palette().into_iter().collect();
-    let mut findings = Vec::new();
-
-    let css = read_text(&built_dir.join("site.css"))?;
-    findings.extend(check_palette_colors(&css, "site.css", &allowed));
-    let fav = read_text(&built_dir.join("favicon.svg"))?;
-    findings.extend(check_svg_poster(&fav, "favicon.svg", &allowed));
-    let shared_gz =
-        gz_len(css.as_bytes()) + gz_len(&read_bytes(&built_dir.join("img/paiml-logo.svg"))?);
-
-    let (wasm_gz, bundle_facts) = collect_all_bundles(built_dir, &mut findings);
-    let aprs = check_apr_sha256sums(site_dir, built_dir, &mut findings)?;
-
-    let mut acc = GateAccum {
-        built_dir,
-        shared_gz,
-        allowed: &allowed,
-        pages: Vec::new(),
-        posters: Vec::new(),
-        receipts: Vec::new(),
-        ext_urls: BTreeSet::new(),
-        findings,
-    };
-
-    verify_top_pages(&mut acc)?;
-
+fn verify_models_and_sims(
+    c: &Content,
+    acc: &mut GateAccum<'_>,
+    pack_wasm_gz: &BTreeMap<String, usize>,
+) -> Result<(), String> {
+    let apr_rt_gz = pack_wasm_gz.get("apr_rt").copied().unwrap_or(0);
     for m in &c.models {
         let svg_gz = acc.check_poster(&format!("posters/models/{}.svg", m.slug))?;
         let path = format!("models/{}/index.html", m.slug);
-        let extra = svg_gz + wasm_gz["apr_rt"];
-        acc.check_page(&path, ScriptPolicy::AprRtBoot, true, extra)?;
+        acc.check_page(
+            &path,
+            ScriptPolicy::Pack("apr_rt"),
+            true,
+            svg_gz + apr_rt_gz,
+        )?;
     }
 
     for s in &c.simulations {
         let svg_gz = acc.check_poster(&format!("posters/simulations/{}.svg", s.slug))?;
-        let (policy, wg) = sim_policy_and_gz(&s.bundle, &wasm_gz);
+        let wg = pack_wasm_gz.get(&s.bundle).copied().unwrap_or(0);
         let path = format!("simulations/{}/index.html", s.slug);
-        acc.check_page(&path, policy, true, svg_gz + wg)?;
+        acc.check_page(&path, ScriptPolicy::Pack(&s.bundle), true, svg_gz + wg)?;
     }
+    Ok(())
+}
 
+fn verify_solutions_sheets_math(
+    c: &Content,
+    acc: &mut GateAccum<'_>,
+    pack_wasm_gz: &BTreeMap<String, usize>,
+) -> Result<(), String> {
+    let bashrs_gz = pack_wasm_gz.get("bashrs").copied().unwrap_or(0);
     for sol in &c.solutions {
         let tool = if sol.tool == "aprender-contracts" {
             "pv"
@@ -608,7 +621,7 @@ pub fn verify_with_nt(
         acc.receipts.push(rf);
         let svg_gz = acc.check_poster(&format!("posters/solutions/{}.svg", sol.slug))?;
         let (policy, wg) = if sol.slug == "bashrs-strict-ci-gate" {
-            (ScriptPolicy::BashrsBoot, wasm_gz["bashrs"])
+            (ScriptPolicy::Pack("bashrs"), bashrs_gz)
         } else {
             (ScriptPolicy::Zero, 0)
         };
@@ -642,26 +655,74 @@ pub fn verify_with_nt(
         );
         acc.receipts.push(rf);
         let svg_gz = acc.check_poster(&format!("posters/math/{}.svg", m.slug))?;
-        let (policy, wg) = if m.bundle == "math2" {
-            (ScriptPolicy::Math2Boot, wasm_gz["math2"])
-        } else {
-            (ScriptPolicy::MathBoot, wasm_gz["math"])
-        };
+        let wg = pack_wasm_gz.get(&m.bundle).copied().unwrap_or(0);
         let path = format!("math/{}/index.html", m.slug);
-        acc.check_page(&path, policy, true, svg_gz + wg)?;
+        acc.check_page(&path, ScriptPolicy::Pack(&m.bundle), true, svg_gz + wg)?;
     }
+    Ok(())
+}
 
+fn verify_games_and_studio(
+    c: &Content,
+    acc: &mut GateAccum<'_>,
+    pack_wasm_gz: &BTreeMap<String, usize>,
+) -> Result<(), String> {
     for g in &c.games {
         let svg_gz = acc.check_poster(&format!("posters/games/{}.svg", g.slug))?;
+        let wg = pack_wasm_gz.get(&g.bundle).copied().unwrap_or(0);
         let path = format!("games/{}/index.html", g.slug);
-        let (policy, wg) = game_gate_spec(&g.bundle, wasm_gz["games2d"], wasm_gz["games3d"]);
-        acc.check_page(&path, policy, true, svg_gz + wg)?;
+        acc.check_page(&path, ScriptPolicy::Pack(&g.bundle), true, svg_gz + wg)?;
     }
 
     let gs_svg_gz = acc.check_poster("posters/games/studio.svg")?;
-    let gs_extra = gs_svg_gz + wasm_gz["gamestudio"];
-    let (gs_path, gs_pol) = ("games/studio/index.html", ScriptPolicy::GameStudioBoot);
-    acc.check_page(gs_path, gs_pol, true, gs_extra)?;
+    let gs_wg = pack_wasm_gz.get("gamestudio").copied().unwrap_or(0);
+    let gs_pol = ScriptPolicy::Pack("gamestudio");
+    acc.check_page("games/studio/index.html", gs_pol, true, gs_svg_gz + gs_wg)
+}
+
+/// Run the complete conformance gate over `built_dir` against `site_dir/content`.
+pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String> {
+    verify_with_nt(site_dir, built_dir, None)
+}
+
+/// Run the full conformance gate plus SHACL validation, optionally emitting N-Triples to `nt_out`.
+pub fn verify_with_nt(
+    site_dir: &Path,
+    built_dir: &Path,
+    nt_out: Option<&Path>,
+) -> Result<Vec<Finding>, String> {
+    let c = content::load(&site_dir.join("content"))?;
+    let apr_assets = vendor::load_apr_assets(site_dir)?;
+    let active = vendor::active_packs(&c, &apr_assets.hashes);
+    let allowed: BTreeSet<String> = c.tokens.palette().into_iter().collect();
+    let mut findings = Vec::new();
+
+    let css = read_text(&built_dir.join("site.css"))?;
+    findings.extend(check_palette_colors(&css, "site.css", &allowed));
+    let fav = read_text(&built_dir.join("favicon.svg"))?;
+    findings.extend(check_svg_poster(&fav, "favicon.svg", &allowed));
+    let shared_gz =
+        gz_len(css.as_bytes()) + gz_len(&read_bytes(&built_dir.join("img/paiml-logo.svg"))?);
+
+    verify_active_bundles_manifest(site_dir, built_dir, &active, &mut findings);
+    let (wasm_gz, bundle_facts) = collect_active_bundles(built_dir, &active, &mut findings);
+    let aprs = check_apr_sha256sums(site_dir, built_dir, &mut findings)?;
+
+    let mut acc = GateAccum {
+        built_dir,
+        shared_gz,
+        allowed: &allowed,
+        pages: Vec::new(),
+        posters: Vec::new(),
+        receipts: Vec::new(),
+        ext_urls: BTreeSet::new(),
+        findings,
+    };
+
+    verify_top_pages(&mut acc)?;
+    verify_models_and_sims(&c, &mut acc, &wasm_gz)?;
+    verify_solutions_sheets_math(&c, &mut acc, &wasm_gz)?;
+    verify_games_and_studio(&c, &mut acc, &wasm_gz)?;
 
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
     let expected_feed = c.models.len()
@@ -790,14 +851,42 @@ mod tests {
         assert!(bad.iter().any(|x| x.rule == "apr-sha256"));
         assert!(bad.iter().any(|x| x.rule == "shacl"));
 
-        assert_eq!(
-            game_gate_spec("games2d", 10, 20),
-            (ScriptPolicy::Games2dBoot, 10)
-        );
-        assert_eq!(
-            game_gate_spec("games3d", 10, 20),
-            (ScriptPolicy::Games3dBoot, 20)
-        );
+        let mut bf = Vec::new();
+        let mut active = BTreeSet::new();
+        active.insert("sim".to_string());
+        verify_active_bundles_manifest(Path::new("/nonexistent-site"), &out, &active, &mut bf);
+        assert!(bf.iter().any(|x| x.path == "site/vendor"));
+        assert!(bf.iter().any(|x| x.path == ".active-bundles"));
+
+        fs::remove_file(out.join(".active-bundles")).unwrap();
+        verify_active_bundles_manifest(&site, &out, &active, &mut bf);
+        assert!(bf
+            .iter()
+            .any(|x| x.message.contains("missing .active-bundles")));
+
+        fs::write(out.join(".active-bundles"), "\nsim\nsim\n").unwrap();
+        verify_active_bundles_manifest(&site, &out, &active, &mut bf);
+        assert!(bf.iter().any(|x| x.message.contains("empty or duplicate")));
+
+        check_pack_budget(&out, "arcade-pack-01", MAX_PACK_WASM_GZ + 1, &mut bf);
+        assert!(bf.iter().any(|x| x.path == "arcade-pack-01"));
+
+        // Exercise missing-HTML error propagation across all 3 content verifiers.
+        let game_html = out.join("games/pong/index.html");
+        let game_bak = fs::read(&game_html).unwrap();
+        fs::remove_file(&game_html).unwrap();
+        assert!(verify(&site, &out).is_err());
+        fs::write(&game_html, game_bak).unwrap();
+
+        let sol_html = out.join("solutions/bashrs-strict-ci-gate/index.html");
+        let sol_bak = fs::read(&sol_html).unwrap();
+        fs::remove_file(&sol_html).unwrap();
+        assert!(verify(&site, &out).is_err());
+        fs::write(&sol_html, sol_bak).unwrap();
+
+        fs::remove_file(out.join("models/ols-regression/index.html")).unwrap();
+        assert!(verify(&site, &out).is_err());
+
         let _ = fs::remove_dir_all(&out);
     }
 }

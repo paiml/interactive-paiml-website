@@ -1,10 +1,11 @@
 //! Vendored Rust+WASM bundles (`site/vendor/<name>/bundle.tar.gz` + `MANIFEST.toml`).
 //! Every shipped file is verified against its SHA-256 in `MANIFEST.toml`, then content-hashed.
 
+use crate::content::Content;
 use flate2::read::GzDecoder;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
 use std::path::Path;
@@ -18,134 +19,83 @@ pub struct Spec<'a> {
     pub prefix: &'a str,
 }
 
-/// Orbital WebGL2 simulation bundle (`site/vendor/sim` -> `sim/`).
-pub const SIM: Spec<'static> = Spec {
-    dir: "sim",
-    out_dir: "sim",
-    prefix: "sim",
-};
+/// Convert a pack directory/slug (e.g. `arcade-pack-01`) into its wasm-bindgen file prefix (`arcade_pack_01`).
+pub fn pack_prefix(pack: &str) -> String {
+    pack.replace('-', "_")
+}
 
-/// 4-domain interactive demos bundle (`site/vendor/demos` -> `demos/`).
-pub const DEMOS: Spec<'static> = Spec {
-    dir: "demos",
-    out_dir: "demos",
-    prefix: "demos",
-};
+/// Derive the exact sorted set of active WASM packs referenced by live content items.
+pub fn active_packs(c: &Content, apr_hashes: &BTreeMap<String, String>) -> BTreeSet<String> {
+    let mut packs = BTreeSet::new();
+    for s in &c.simulations {
+        packs.insert(s.bundle.clone());
+    }
+    for m in &c.math {
+        packs.insert(m.bundle.clone());
+    }
+    for g in &c.games {
+        packs.insert(g.bundle.clone());
+    }
+    if c.models.iter().any(|m| apr_hashes.contains_key(&m.slug)) {
+        packs.insert("apr_rt".into());
+    }
+    if c.solutions
+        .iter()
+        .any(|sol| sol.slug == "bashrs-strict-ci-gate")
+    {
+        packs.insert("bashrs".into());
+    }
+    if !c.game_studio.slug.is_empty() {
+        packs.insert("gamestudio".into());
+    }
+    packs
+}
 
-/// 3D Agentic Coding DAG & Gate FSM WebGL2 bundle (`site/vendor/agents` -> `agents/`).
-pub const AGENTS: Spec<'static> = Spec {
-    dir: "agents",
-    out_dir: "agents",
-    prefix: "agents",
-};
+/// Render the deterministic `.active-bundles` manifest (one sorted pack name per line).
+pub fn render_active_bundles(active: &BTreeSet<String>) -> String {
+    let mut out = String::new();
+    for pack in active {
+        out.push_str(pack);
+        out.push('\n');
+    }
+    out
+}
 
-/// 3D AWS Load Balancer & Little's Law WebGL2 bundle (`site/vendor/cloud` -> `cloud/`).
-pub const CLOUD: Spec<'static> = Spec {
-    dir: "cloud",
-    out_dir: "cloud",
-    prefix: "cloud",
-};
-
-/// Live `.apr` (APR1) WASM inference runtime bundle (`site/vendor/apr_rt` -> `apr_rt/`).
-pub const APR_RT: Spec<'static> = Spec {
-    dir: "apr_rt",
-    out_dir: "apr_rt",
-    prefix: "apr_rt",
-};
-
-/// Live `bashrs` shell lint-breaker playground bundle (`site/vendor/bashrs` -> `bashrs/`).
-pub const BASHRS: Spec<'static> = Spec {
-    dir: "bashrs",
-    out_dir: "bashrs",
-    prefix: "bashrs",
-};
-
-/// Flagship Math visual proofs bundle (`site/vendor/math` -> `math/`).
-pub const MATH: Spec<'static> = Spec {
-    dir: "math",
-    out_dir: "math",
-    prefix: "math",
-};
-
-/// Wave-2 Math visual proofs bundle (`site/vendor/math2` -> `math2/`).
-pub const MATH2: Spec<'static> = Spec {
-    dir: "math2",
-    out_dir: "math2",
-    prefix: "math2",
-};
-
-/// 6-simulation Energy & Power Systems bundle (`site/vendor/energy` -> `energy/`).
-pub const ENERGY: Spec<'static> = Spec {
-    dir: "energy",
-    out_dir: "energy",
-    prefix: "energy",
-};
-
-/// 3-simulation Bioinformatics & Drug Discovery bundle (`site/vendor/bio` -> `bio/`).
-pub const BIO: Spec<'static> = Spec {
-    dir: "bio",
-    out_dir: "bio",
-    prefix: "bio",
-};
-
-/// 3-simulation Aerospace, Swarms & Fluid Dynamics bundle (`site/vendor/aero` -> `aero/`).
-pub const AERO: Spec<'static> = Spec {
-    dir: "aero",
-    out_dir: "aero",
-    prefix: "aero",
-};
-
-/// 4-simulation Tier-B bundle (`site/vendor/tierb` -> `tierb/`).
-pub const TIERB: Spec<'static> = Spec {
-    dir: "tierb",
-    out_dir: "tierb",
-    prefix: "tierb",
-};
-
-pub const CHAOS: Spec<'static> = Spec {
-    dir: "chaos",
-    out_dir: "chaos",
-    prefix: "chaos",
-};
-
-pub const QUANT: Spec<'static> = Spec {
-    dir: "quant",
-    out_dir: "quant",
-    prefix: "quant",
-};
-
-pub const OPT: Spec<'static> = Spec {
-    dir: "opt",
-    out_dir: "opt",
-    prefix: "opt",
-};
-
-pub const LABS: Spec<'static> = Spec {
-    dir: "labs",
-    out_dir: "labs",
-    prefix: "labs",
-};
-
-/// Classic 2D Canvas2D arcade games (`site/vendor/games2d` -> `games2d/`).
-pub const GAMES2D: Spec<'static> = Spec {
-    dir: "games2d",
-    out_dir: "games2d",
-    prefix: "games2d",
-};
-
-/// Classic 3D WebGL2 wireframe arcade games (`site/vendor/games3d` -> `games3d/`).
-pub const GAMES3D: Spec<'static> = Spec {
-    dir: "games3d",
-    out_dir: "games3d",
-    prefix: "games3d",
-};
-
-/// Declarative Dual-Pane 2D+3D Game Studio WASM bundle (`site/vendor/gamestudio` -> `gamestudio/`).
-pub const GAMESTUDIO: Spec<'static> = Spec {
-    dir: "gamestudio",
-    out_dir: "gamestudio",
-    prefix: "gamestudio",
-};
+/// Reject empty active pack sets, missing active pack directories, and orphan directories under `site/vendor/`.
+pub fn check_vendor_packs(site_dir: &Path, active: &BTreeSet<String>) -> Result<(), String> {
+    if active.is_empty() {
+        return Err("active pack registry is empty".into());
+    }
+    let vendor_dir = site_dir.join("vendor");
+    let entries = fs::read_dir(&vendor_dir).map_err(io_err(&vendor_dir))?;
+    let mut on_disk = BTreeSet::new();
+    for entry in entries {
+        let entry = entry.map_err(io_err(&vendor_dir))?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !active.contains(&name) {
+            return Err(format!(
+                "orphan vendor pack '{name}' under site/vendor/ is not referenced by any live content item"
+            ));
+        }
+        on_disk.insert(name);
+    }
+    for pack in active {
+        let pdir = vendor_dir.join(pack);
+        if !on_disk.contains(pack) || !pdir.is_dir() {
+            return Err(format!(
+                "missing active vendor pack '{pack}' in site/vendor/"
+            ));
+        }
+        let manifest_ok = fs::metadata(pdir.join("MANIFEST.toml")).is_ok_and(|m| m.len() > 0);
+        let archive_ok = fs::metadata(pdir.join(ARCHIVE)).is_ok_and(|m| m.len() > 0);
+        if !manifest_ok || !archive_ok {
+            return Err(format!(
+                "empty or incomplete active vendor pack '{pack}' in site/vendor/"
+            ));
+        }
+    }
+    Ok(())
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -250,6 +200,9 @@ pub fn load(site_dir: &Path, spec: &Spec<'_>) -> Result<Bundle, String> {
     let boot_raw = take(&mut files, &boot_src)?;
     let boot = rename_once(&boot_raw, &web_src, &web_out, &boot_src)?;
     let boot_out = hashed_name(&format!("{p}_boot"), "js", &boot);
+    if wasm.is_empty() || web.is_empty() || boot.is_empty() {
+        return Err(format!("{}: empty bundle asset", spec.dir));
+    }
 
     let mut out = BTreeMap::new();
     out.insert(format!("{}/{wasm_out}", spec.out_dir), wasm);
@@ -259,6 +212,17 @@ pub fn load(site_dir: &Path, spec: &Spec<'_>) -> Result<Bundle, String> {
         files: out,
         boot: format!("{}/{boot_out}", spec.out_dir),
     })
+}
+
+/// Load, SHA-256 verify, and content-hash an active pack by pack name.
+pub fn load_pack(site_dir: &Path, pack: &str) -> Result<Bundle, String> {
+    let prefix = pack_prefix(pack);
+    let spec = Spec {
+        dir: pack,
+        out_dir: pack,
+        prefix: &prefix,
+    };
+    load(site_dir, &spec)
 }
 
 /// Verified static `.apr` binary assets and their per-slug SHA-256 digests.
@@ -315,45 +279,89 @@ mod tests {
     use super::*;
 
     #[test]
-    fn loads_real_sim_and_demos_bundles() {
+    fn loads_active_packs_from_real_catalog() {
         let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let sim = load(&site, &SIM).expect("sim bundle loads");
-        assert_eq!(sim.files.len(), 3);
-        assert!(sim.boot.starts_with("sim/sim_boot.") && sim.boot.ends_with(".js"));
-
-        let demos = load(&site, &DEMOS).expect("demos bundle loads");
-        assert_eq!(demos.files.len(), 3);
-        assert!(demos.boot.starts_with("demos/demos_boot.") && demos.boot.ends_with(".js"));
-
-        for (spec, prefix) in [
-            (&AGENTS, "agents/agents_boot."),
-            (&CLOUD, "cloud/cloud_boot."),
-            (&APR_RT, "apr_rt/apr_rt_boot."),
-            (&BASHRS, "bashrs/bashrs_boot."),
-            (&MATH, "math/math_boot."),
-            (&MATH2, "math2/math2_boot."),
-            (&ENERGY, "energy/energy_boot."),
-            (&BIO, "bio/bio_boot."),
-            (&AERO, "aero/aero_boot."),
-            (&TIERB, "tierb/tierb_boot."),
-            (&CHAOS, "chaos/chaos_boot."),
-            (&QUANT, "quant/quant_boot."),
-            (&OPT, "opt/opt_boot."),
-            (&LABS, "labs/labs_boot."),
-            (&GAMES2D, "games2d/games2d_boot."),
-            (&GAMES3D, "games3d/games3d_boot."),
-        ] {
-            let b = load(&site, spec).expect("bundle loads");
-            assert_eq!(b.files.len(), 3);
-            assert!(b.boot.starts_with(prefix) && b.boot.ends_with(".js"));
-        }
-
+        let c = crate::content::load(&site.join("content")).expect("content loads");
         let apr = load_apr_assets(&site).expect("apr assets load");
-        assert_eq!(apr.hashes.len(), 55);
+        assert!(apr.hashes.len() >= 55);
         assert!(apr.hashes.contains_key("ols-regression"));
         assert!(apr.hashes.contains_key("kmeans-lloyd"));
         assert!(apr.hashes.contains_key("mlp-classifier"));
         assert!(apr.hashes.contains_key("ngram-language-model"));
+
+        let active = active_packs(&c, &apr.hashes);
+        assert!(active.contains("sim"));
+        assert!(active.contains("games2d"));
+        assert!(active.contains("gamestudio"));
+        assert_eq!(pack_prefix("arcade-pack-01"), "arcade_pack_01");
+        let manifest = render_active_bundles(&active);
+        assert!(manifest.lines().count() == active.len());
+        check_vendor_packs(&site, &active).expect("no orphan or missing packs");
+
+        for pack in &active {
+            let b = load_pack(&site, pack).expect("active pack loads");
+            let prefix = pack_prefix(pack);
+            assert_eq!(b.files.len(), 3);
+            assert!(
+                b.boot.starts_with(&format!("{pack}/{prefix}_boot.")) && b.boot.ends_with(".js")
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_empty_missing_and_orphan_vendor_packs() {
+        let empty = BTreeSet::new();
+        assert!(check_vendor_packs(Path::new("/nonexistent"), &empty).is_err());
+
+        let tmp = std::env::temp_dir().join(format!("ipaiml-pack-chk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("vendor/sim")).unwrap();
+        fs::create_dir_all(tmp.join("vendor/orphan")).unwrap();
+
+        let mut active = BTreeSet::new();
+        active.insert("sim".to_string());
+        assert!(check_vendor_packs(Path::new("/nonexistent"), &active).is_err());
+        assert!(check_vendor_packs(&tmp, &active).is_err());
+
+        fs::remove_dir_all(tmp.join("vendor/orphan")).unwrap();
+        // Empty active pack directory (no MANIFEST.toml / bundle.tar.gz) fails
+        assert!(check_vendor_packs(&tmp, &active).is_err());
+
+        active.insert("missing-pack".to_string());
+        assert!(check_vendor_packs(&tmp, &active).is_err());
+
+        // Empty wasm file in tar.gz must fail loudly
+        let vdir = tmp.join("vendor/sim");
+        let tgz_path = vdir.join("bundle.tar.gz");
+        let gz = flate2::write::GzEncoder::new(
+            fs::File::create(&tgz_path).unwrap(),
+            flate2::Compression::default(),
+        );
+        let mut ar = tar::Builder::new(gz);
+        let mut append_bytes = |name: &str, data: &[u8]| {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(data.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            ar.append_data(&mut h, name, data).unwrap();
+        };
+        append_bytes("sim_web_bg.wasm", b"");
+        append_bytes("sim_web.js", b"sim_web_bg.wasm");
+        append_bytes("sim_boot.js", b"sim_web.js");
+        ar.into_inner().unwrap().finish().unwrap();
+        let rev = "145c97a3340632e8d98782e8d7fc9ea3e8b3220a";
+        let sha_wasm = sha256_hex(b"");
+        let sha_web = sha256_hex(b"sim_web_bg.wasm");
+        let sha_boot = sha256_hex(b"sim_web.js");
+        fs::write(
+            vdir.join("MANIFEST.toml"),
+            format!(
+                "aprender_rev = \"{rev}\"\n[sha256]\n\"sim_web_bg.wasm\" = \"{sha_wasm}\"\n\"sim_web.js\" = \"{sha_web}\"\n\"sim_boot.js\" = \"{sha_boot}\"\n"
+            ),
+        )
+        .unwrap();
+        assert!(load_pack(&tmp, "sim").is_err());
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
@@ -396,12 +404,17 @@ mod tests {
         let vdir = tmp.join("vendor/sim");
         fs::create_dir_all(&vdir).unwrap();
 
+        let sim_spec = Spec {
+            dir: "sim",
+            out_dir: "sim",
+            prefix: "sim",
+        };
         // Missing MANIFEST.toml
-        assert!(load(&tmp, &SIM).is_err());
+        assert!(load(&tmp, &sim_spec).is_err());
 
         // Malformed MANIFEST.toml
         fs::write(vdir.join("MANIFEST.toml"), "not valid toml ===").unwrap();
-        assert!(load(&tmp, &SIM).is_err());
+        assert!(load(&tmp, &sim_spec).is_err());
 
         let rev = "145c97a3340632e8d98782e8d7fc9ea3e8b3220a";
         let non_hex = "g".repeat(40);
@@ -412,7 +425,7 @@ mod tests {
         )
         .unwrap();
         fs::write(vdir.join("bundle.tar.gz"), b"not a gzip archive").unwrap();
-        assert!(load(&tmp, &SIM).is_err());
+        assert!(load(&tmp, &sim_spec).is_err());
 
         // Copy real archive for manifest verification error tests
         let real_tgz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor/sim/bundle.tar.gz");
@@ -424,7 +437,7 @@ mod tests {
             format!("aprender_rev = \"{non_hex}\"\n[sha256]\n"),
         )
         .unwrap();
-        assert!(load(&tmp, &SIM).is_err());
+        assert!(load(&tmp, &sim_spec).is_err());
 
         // File count mismatch
         fs::write(
@@ -432,7 +445,7 @@ mod tests {
             format!("aprender_rev = \"{rev}\"\n[sha256]\n\"a\" = \"0\"\n"),
         )
         .unwrap();
-        assert!(load(&tmp, &SIM).is_err());
+        assert!(load(&tmp, &sim_spec).is_err());
 
         // SHA-256 mismatch
         fs::write(
@@ -442,7 +455,7 @@ mod tests {
             ),
         )
         .unwrap();
-        assert!(load(&tmp, &SIM).is_err());
+        assert!(load(&tmp, &sim_spec).is_err());
 
         // Missing listed file name
         fs::write(
@@ -452,7 +465,7 @@ mod tests {
             ),
         )
         .unwrap();
-        assert!(load(&tmp, &SIM).is_err());
+        assert!(load(&tmp, &sim_spec).is_err());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

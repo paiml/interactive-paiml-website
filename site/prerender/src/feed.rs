@@ -266,7 +266,7 @@ fn studio_item(origin: &str, g: &GameStudioEntry) -> FeedItem {
     }
 }
 
-/// Emit deterministic `marketing-feed.json` covering all 171 canonical items.
+/// Emit deterministic `marketing-feed.json` covering all canonical catalog items.
 pub fn render_marketing_feed(c: &Content) -> String {
     let origin = &c.site.origin;
     let cap = c.models.len()
@@ -518,7 +518,14 @@ mod tests {
         assert_eq!(a, b);
         let v: serde_json::Value = serde_json::from_str(&a).expect("valid json");
         assert_eq!(v["schema_version"], "1.0");
-        let expected = 163 + c.games.len() + 1;
+        let expected = c.models.len()
+            + c.simulations.len()
+            + c.solutions.len()
+            + c.cheatsheets.len()
+            + c.math.len()
+            + c.games.len()
+            + 1;
+        assert!(expected >= 174);
         assert_eq!(v["items"].as_array().unwrap().len(), expected);
 
         let drafts = render_marketing_drafts(&a, "2026-12-06").expect("drafts build");

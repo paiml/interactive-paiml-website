@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "${SCRIPT_DIR}")"
 PUBLIC_DIR="${ROOT_DIR}/site/public"
 DRY_RUN=0
-TMP_WORK=""
+TMP_WORK=''
 
 cleanup() {
     if [ -n "${TMP_WORK}" ] && [ -e "${TMP_WORK}" ]; then
@@ -19,14 +19,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-die() {
-    printf 'deploy: %s\n' "$1" >&2
-    exit 1
-}
-
-warn_fail() {
+err() {
     printf 'deploy: %s\n' "$1" >&2
     return 1
+}
+
+die() {
+    err "$1" || true
+    exit 1
 }
 
 validate_safe_path() {
@@ -51,15 +51,35 @@ run_cmd() {
     fi
 }
 
+s3_cp() {
+    local src="$1"
+    local dst="$2"
+    local ctype="$3"
+    local cctrl="$4"
+    run_cmd aws s3 cp "${src}" "${dst}" --region "${REGION}" --content-type "${ctype}" --cache-control "${cctrl}" # bashrs disable-line=SEC010,SEC014
+}
+
+validate_pack_name() {
+    local pack="$1"
+    case "${pack}" in
+        ""|*..*|*/*|*[!a-z0-9_-]*|-*|_* )
+            err "invalid active pack name: ${pack}"
+            return 1
+            ;;
+        *)
+            return 0
+            ;;
+    esac
+}
+
 require_glob() {
     local dir="$1"
-    local glob_pat="$2"
     validate_safe_path "${dir}"
-    local search_path="${dir}/${glob_pat}"
+    local target_path="${dir}/$2"
     local found
-    found="$(find "${dir}" -maxdepth 2 -path "${search_path}" | wc -l | tr -d ' ')"
+    found="$(find "${dir}" -maxdepth 2 -type f -size +0c -path "${target_path}" | wc -l | tr -d ' ')"
     if [ "${found}" -lt 1 ]; then
-        warn_fail "missing required asset matching ${glob_pat} in ${dir}"
+        err "missing or empty required asset matching $2 in ${dir}"
         return 1
     fi
 }
@@ -67,60 +87,52 @@ require_glob() {
 validate_public_dir() {
     local dir="$1"
     if [ ! -d "${dir}" ]; then
-        warn_fail "missing build directory: ${dir}"
+        err "missing build directory: ${dir}"
         return 1
     fi
     local req
-    for req in index.html sitemap.xml marketing-feed.json robots.txt site.css favicon.svg img/paiml-logo.svg; do
+    for req in index.html sitemap.xml marketing-feed.json robots.txt site.css favicon.svg img/paiml-logo.svg .active-bundles; do
         if [ ! -s "${dir}/${req}" ]; then
-            warn_fail "missing or empty required file: ${dir}/${req}"
+            err "missing or empty required file: ${dir}/${req}"
             return 1
         fi
     done
-    require_glob "${dir}" "sim/sim_*.js"
-    require_glob "${dir}" "sim/sim_*.wasm"
-    require_glob "${dir}" "demos/demos_*.js"
-    require_glob "${dir}" "demos/demos_*.wasm"
-    require_glob "${dir}" "agents/agents_*.js"
-    require_glob "${dir}" "agents/agents_*.wasm"
-    require_glob "${dir}" "cloud/cloud_*.js"
-    require_glob "${dir}" "cloud/cloud_*.wasm"
-    require_glob "${dir}" "apr_rt/apr_rt_*.js"
-    require_glob "${dir}" "apr_rt/apr_rt_*.wasm"
-    require_glob "${dir}" "bashrs/bashrs_*.js"
-    require_glob "${dir}" "bashrs/bashrs_*.wasm"
-    require_glob "${dir}" "math/math_*.js"
-    require_glob "${dir}" "math/math_*.wasm"
-    require_glob "${dir}" "math2/math2_*.js"
-    require_glob "${dir}" "math2/math2_*.wasm"
-    require_glob "${dir}" "energy/energy_*.js"
-    require_glob "${dir}" "energy/energy_*.wasm"
-    require_glob "${dir}" "bio/bio_*.js"
-    require_glob "${dir}" "bio/bio_*.wasm"
-    require_glob "${dir}" "aero/aero_*.js"
-    require_glob "${dir}" "aero/aero_*.wasm"
-    require_glob "${dir}" "tierb/tierb_*.js"
-    require_glob "${dir}" "tierb/tierb_*.wasm"
-    require_glob "${dir}" "chaos/chaos_*.js"
-    require_glob "${dir}" "chaos/chaos_*.wasm"
-    require_glob "${dir}" "quant/quant_*.js"
-    require_glob "${dir}" "quant/quant_*.wasm"
-    require_glob "${dir}" "opt/opt_*.js"
-    require_glob "${dir}" "opt/opt_*.wasm"
-    require_glob "${dir}" "labs/labs_*.js"
-    require_glob "${dir}" "labs/labs_*.wasm"
-    require_glob "${dir}" "games2d/games2d_*.js"
-    require_glob "${dir}" "games2d/games2d_*.wasm"
-    require_glob "${dir}" "games3d/games3d_*.js"
-    require_glob "${dir}" "games3d/games3d_*.wasm"
-    require_glob "${dir}" "gamestudio/gamestudio_*.js"
-    require_glob "${dir}" "gamestudio/gamestudio_*.wasm"
-    require_glob "${dir}" "apr/*.apr"
-    require_glob "${dir}" "games-apr/*.apr"
+
+    local active_count=0
+    local seen_packs=' '
+    local pack=''
+    local prefix=''
+    while IFS= read -r pack || [ -n "${pack}" ]; do
+        if [ -z "${pack}" ]; then
+            continue
+        fi
+        validate_pack_name "${pack}" || return 1
+        case "${seen_packs}" in
+            *" ${pack} "*)
+                err "duplicate active pack '${pack}' in .active-bundles"
+                return 1
+                ;;
+            *)
+                seen_packs="${seen_packs}${pack} "
+                ;;
+        esac
+        prefix="${pack//-/_}"
+        require_glob "${dir}" "${pack}/${prefix}_boot.*.js" || return 1
+        require_glob "${dir}" "${pack}/${prefix}_web.*.js" || return 1
+        require_glob "${dir}" "${pack}/${prefix}_web_bg.*.wasm" || return 1
+        active_count=$((active_count+1))
+    done < "${dir}/.active-bundles"
+    if [ "${active_count}" -lt 1 ]; then
+        err "empty .active-bundles manifest in ${dir}"
+        return 1
+    fi
+
+    require_glob "${dir}" "apr/*.apr" || return 1
+    require_glob "${dir}" "games-apr/*.apr" || return 1
     local html_count
     html_count="$(find "${dir}" -name '*.html' | wc -l | tr -d ' ')"
     if [ "${html_count}" -lt 100 ]; then
-        warn_fail "anti-vacuity refusal: found ${html_count} HTML files in ${dir}, expected >= 100"
+        err "anti-vacuity refusal: found ${html_count} HTML files in ${dir}, expected >= 100"
         return 1
     fi
 }
@@ -129,10 +141,26 @@ deploy_site() {
     local dir="$1"
     validate_safe_path "${dir}"
     validate_safe_path "${BUCKET}"
-    validate_public_dir "${dir}"
+    validate_public_dir "${dir}" || exit 1
     if [ "${DRY_RUN}" -eq 0 ] && ! command -v aws >/dev/null 2>&1; then
         die "aws CLI not found on PATH"
     fi
+
+    local -a js_includes=(--exclude "*")
+    local -a wasm_includes=(--exclude "*")
+    local pack=''
+    local prefix=''
+    while IFS= read -r pack || [ -n "${pack}" ]; do
+        if [ -z "${pack}" ]; then
+            continue
+        fi
+        validate_pack_name "${pack}" || exit 1
+        prefix="${pack//-/_}"
+        js_includes+=(--include "${pack}/${prefix}_*.js")
+        wasm_includes+=(--include "${pack}/${prefix}_*.wasm")
+    done < "${dir}/.active-bundles"
+    js_includes+=(--exclude ".active-bundles" --exclude "*/.active-bundles")
+    wasm_includes+=(--exclude ".active-bundles" --exclude "*/.active-bundles")
 
     local stamp="${SOURCE_DATE_EPOCH:-}"
     if [ -z "${stamp}" ]; then
@@ -145,33 +173,19 @@ deploy_site() {
         --region "${REGION}" \
         --exclude "_backups/*"
 
-    # 2. Non-destructive upload WITHOUT --delete (preserves all 16 legacy sub-apps)
+    # 2. Non-destructive upload WITHOUT --delete (never uploads .active-bundles)
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
         --exclude "*" \
         --include "*.html" \
+        --exclude ".active-bundles" \
         --content-type "text/html; charset=utf-8" \
         --cache-control "public, max-age=300, must-revalidate"
 
-    run_cmd aws s3 cp "${dir}/sitemap.xml" "s3://${BUCKET}/sitemap.xml" \
-        --region "${REGION}" \
-        --content-type "application/xml" \
-        --cache-control "public, max-age=300, must-revalidate"
-
-    run_cmd aws s3 cp "${dir}/marketing-feed.json" "s3://${BUCKET}/marketing-feed.json" \
-        --region "${REGION}" \
-        --content-type "application/json" \
-        --cache-control "public, max-age=300, must-revalidate"
-
-    run_cmd aws s3 cp "${dir}/robots.txt" "s3://${BUCKET}/robots.txt" \
-        --region "${REGION}" \
-        --content-type "text/plain; charset=utf-8" \
-        --cache-control "public, max-age=300, must-revalidate"
-
-    run_cmd aws s3 cp "${dir}/site.css" "s3://${BUCKET}/site.css" \
-        --region "${REGION}" \
-        --content-type "text/css" \
-        --cache-control "public, max-age=86400"
+    s3_cp "${dir}/sitemap.xml" "s3://${BUCKET}/sitemap.xml" "application/xml" "public, max-age=300, must-revalidate"
+    s3_cp "${dir}/marketing-feed.json" "s3://${BUCKET}/marketing-feed.json" "application/json" "public, max-age=300, must-revalidate"
+    s3_cp "${dir}/robots.txt" "s3://${BUCKET}/robots.txt" "text/plain; charset=utf-8" "public, max-age=300, must-revalidate"
+    s3_cp "${dir}/site.css" "s3://${BUCKET}/site.css" "text/css" "public, max-age=86400"
 
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
@@ -180,56 +194,19 @@ deploy_site() {
         --include "img/*.svg" \
         --include "posters/*.svg" \
         --include "posters/*/*.svg" \
+        --exclude ".active-bundles" \
         --content-type "image/svg+xml" \
         --cache-control "public, max-age=86400"
 
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
-        --exclude "*" \
-        --include "sim/sim_*.js" \
-        --include "demos/demos_*.js" \
-        --include "agents/agents_*.js" \
-        --include "cloud/cloud_*.js" \
-        --include "apr_rt/apr_rt_*.js" \
-        --include "bashrs/bashrs_*.js" \
-        --include "math/math_*.js" \
-        --include "math2/math2_*.js" \
-        --include "energy/energy_*.js" \
-        --include "bio/bio_*.js" \
-        --include "aero/aero_*.js" \
-        --include "tierb/tierb_*.js" \
-        --include "chaos/chaos_*.js" \
-        --include "quant/quant_*.js" \
-        --include "opt/opt_*.js" \
-        --include "labs/labs_*.js" \
-        --include "games2d/games2d_*.js" \
-        --include "games3d/games3d_*.js" \
-        --include "gamestudio/gamestudio_*.js" \
+        "${js_includes[@]}" \
         --content-type "text/javascript" \
         --cache-control "public, max-age=31536000, immutable"
 
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
-        --exclude "*" \
-        --include "sim/sim_*.wasm" \
-        --include "demos/demos_*.wasm" \
-        --include "agents/agents_*.wasm" \
-        --include "cloud/cloud_*.wasm" \
-        --include "apr_rt/apr_rt_*.wasm" \
-        --include "bashrs/bashrs_*.wasm" \
-        --include "math/math_*.wasm" \
-        --include "math2/math2_*.wasm" \
-        --include "energy/energy_*.wasm" \
-        --include "bio/bio_*.wasm" \
-        --include "aero/aero_*.wasm" \
-        --include "tierb/tierb_*.wasm" \
-        --include "chaos/chaos_*.wasm" \
-        --include "quant/quant_*.wasm" \
-        --include "opt/opt_*.wasm" \
-        --include "labs/labs_*.wasm" \
-        --include "games2d/games2d_*.wasm" \
-        --include "games3d/games3d_*.wasm" \
-        --include "gamestudio/gamestudio_*.wasm" \
+        "${wasm_includes[@]}" \
         --content-type "application/wasm" \
         --cache-control "public, max-age=31536000, immutable"
 
@@ -238,10 +215,11 @@ deploy_site() {
         --exclude "*" \
         --include "apr/*.apr" \
         --include "games-apr/*.apr" \
+        --exclude ".active-bundles" \
         --content-type "application/octet-stream" \
         --cache-control "public, max-age=86400"
 
-    # 3. Upload 3-line service-worker unregister kill-switch directly to S3 (not in site/public/)
+    # 3. Upload 2-line service-worker unregister kill-switch directly to S3 (not in site/public/)
     local sw_file
     sw_file="$(mktemp)"
     TMP_WORK="${sw_file}"
@@ -250,17 +228,25 @@ deploy_site() {
         'self.addEventListener("install",()=>self.skipWaiting());' \
         'self.addEventListener("activate",e=>e.waitUntil(self.registration.unregister()));' \
         > "${sw_file}"
-    run_cmd aws s3 cp "${sw_file}" "s3://${BUCKET}/service-worker.js" \
-        --region "${REGION}" \
-        --content-type "text/javascript" \
-        --cache-control "no-cache, no-store, must-revalidate"
+    s3_cp "${sw_file}" "s3://${BUCKET}/service-worker.js" "text/javascript" "no-cache, no-store, must-revalidate"
     rm -f -- "${sw_file}"
-    TMP_WORK=""
+    TMP_WORK=''
 
     # 4. Invalidate CloudFront distribution
     run_cmd aws cloudfront create-invalidation \
         --distribution-id "${DIST_ID}" \
         --paths "/*"
+}
+
+write_fixture_bundle() {
+    local dir="$1"
+    local pack="$2"
+    validate_pack_name "${pack}" || return 1
+    local prefix="${pack//-/_}"
+    mkdir -p "${dir}/${pack}" # bashrs disable-line=SEC010
+    printf 'export default 0;\n' > "${dir}/${pack}/${prefix}_boot.0123456789abcdef.js"
+    printf 'export default 0;\n' > "${dir}/${pack}/${prefix}_web.0123456789abcdef.js"
+    printf 'wasm' > "${dir}/${pack}/${prefix}_web_bg.0123456789abcdef.wasm"
 }
 
 self_test() {
@@ -271,80 +257,83 @@ self_test() {
     if ! must_fail validate_public_dir "${work}/nope"; then
         die "self-test failed: missing dir accepted"
     fi
-    # 2. Missing index.html / robots.txt refused
-    mkdir -p "${work}/empty/img" "${work}/empty/sim" "${work}/empty/demos" \
-        "${work}/empty/agents" "${work}/empty/cloud" "${work}/empty/apr_rt" \
-        "${work}/empty/bashrs" "${work}/empty/math" "${work}/empty/math2" "${work}/empty/energy" \
-        "${work}/empty/bio" "${work}/empty/aero" "${work}/empty/tierb" "${work}/empty/chaos" \
-        "${work}/empty/quant" "${work}/empty/opt" "${work}/empty/labs" \
-        "${work}/empty/games2d" "${work}/empty/games3d" "${work}/empty/gamestudio" "${work}/empty/apr" "${work}/empty/games-apr"
+    # 2. Missing robots.txt refused
+    mkdir -p "${work}/empty/img" "${work}/empty/apr" "${work}/empty/games-apr"
     printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/index.html"
     printf '<urlset/>\n' > "${work}/empty/sitemap.xml"
     printf '{"items":[]}\n' > "${work}/empty/marketing-feed.json"
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing robots.txt accepted"
     fi
-    # 3. Missing WASM bundle refused
+    # 3. Missing .active-bundles refused
     printf 'User-agent: *\n' > "${work}/empty/robots.txt"
     printf 'body{}\n' > "${work}/empty/site.css"
     printf '<svg/>\n' > "${work}/empty/favicon.svg"
     printf '<svg/>\n' > "${work}/empty/img/paiml-logo.svg"
     if ! must_fail validate_public_dir "${work}/empty"; then
-        die "self-test failed: missing WASM bundle accepted"
+        die "self-test failed: missing .active-bundles accepted"
     fi
-    # 4. Anti-vacuity (< 100 HTML pages) refused
-    printf 'export default 0;\n' > "${work}/empty/sim/sim_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/sim/sim_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/demos/demos_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/demos/demos_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/agents/agents_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/agents/agents_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/cloud/cloud_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/cloud/cloud_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/apr_rt/apr_rt_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/apr_rt/apr_rt_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/bashrs/bashrs_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/bashrs/bashrs_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/math/math_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/math/math_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/math2/math2_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/math2/math2_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/energy/energy_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/energy/energy_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/bio/bio_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/bio/bio_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/aero/aero_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/aero/aero_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/tierb/tierb_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/tierb/tierb_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/chaos/chaos_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/chaos/chaos_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/quant/quant_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/quant/quant_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/opt/opt_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/opt/opt_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/labs/labs_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/labs/labs_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/games2d/games2d_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/games2d/games2d_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/games3d/games3d_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/games3d/games3d_web_bg.0123456789abcdef.wasm"
-    printf 'export default 0;\n' > "${work}/empty/gamestudio/gamestudio_boot.0123456789abcdef.js"
-    printf 'wasm' > "${work}/empty/gamestudio/gamestudio_web_bg.0123456789abcdef.wasm"
+    # 4. Blank .active-bundles refused
+    printf '\n' > "${work}/empty/.active-bundles"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: empty .active-bundles accepted"
+    fi
+    # 5. Traversal/invalid pack name refused
+    printf '../evil\n' > "${work}/empty/.active-bundles"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: invalid pack name accepted"
+    fi
+    # 5b. Duplicate pack name refused
+    printf 'sim\nsim\n' > "${work}/empty/.active-bundles"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: duplicate pack name accepted"
+    fi
+    # 6. Missing active WASM bundle refused
+    printf 'sim\ngames2d\narcade-pack-01\n' > "${work}/empty/.active-bundles"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: missing active WASM bundle accepted"
+    fi
+    # 6b. Zero-byte active WASM/JS asset refused
+    write_fixture_bundle "${work}/empty" "sim"
+    write_fixture_bundle "${work}/empty" "games2d"
+    write_fixture_bundle "${work}/empty" "arcade-pack-01"
+    : > "${work}/empty/sim/sim_boot.0123456789abcdef.js"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: empty active JS accepted"
+    fi
+    # 7. Anti-vacuity (< 100 HTML pages) refused
+    write_fixture_bundle "${work}/empty" "sim"
     printf 'APR1' > "${work}/empty/apr/ols-regression.apr"
     printf 'APR1' > "${work}/empty/games-apr/game-hunter.apr"
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: vacuous build accepted"
     fi
-    # 5. Dry-run succeeds on valid >= 100 HTML fixture with zero AWS calls
+    # 8. Dry-run succeeds on valid >= 100 HTML fixture, syncs active packs, excludes .active-bundles
     local i=1
     while [ "${i}" -le 105 ]; do
         printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/p${i}.html"
-        i=$((i + 1))
+        i=$((i+1))
     done
-    DRY_RUN=1 deploy_site "${work}/empty" >/dev/null
+    local dry_log="${work}/dry.log"
+    DRY_RUN=1
+    deploy_site "${work}/empty" > "${dry_log}"
+    DRY_RUN=0
+    local pat_js='arcade-pack-01/arcade_pack_01_*.js'
+    local pat_wasm='arcade-pack-01/arcade_pack_01_*.wasm'
+    if ! grep -qF "${pat_js}" "${dry_log}"; then
+        die "self-test failed: active pack js include missing"
+    fi
+    if ! grep -qF "${pat_wasm}" "${dry_log}"; then
+        die "self-test failed: active pack wasm include missing"
+    fi
+    if ! grep -q -- '--exclude .active-bundles' "${dry_log}"; then
+        die "self-test failed: .active-bundles exclusion missing"
+    fi
+    if grep -q 's3 cp .*\.active-bundles' "${dry_log}"; then
+        die "self-test failed: .active-bundles uploaded via s3 cp"
+    fi
     rm -rf -- "${work:?}"
-    TMP_WORK=""
+    TMP_WORK=''
     printf 'deploy: self-test PASS\n'
 }
 
