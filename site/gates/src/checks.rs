@@ -36,6 +36,11 @@ pub enum ScriptPolicy {
     AgentsBoot,
     CloudBoot,
     AprRtBoot,
+    BashrsBoot,
+    MathBoot,
+    EnergyBoot,
+    BioBoot,
+    AeroBoot,
 }
 
 const REQUIRED_FOOTER_LINKS: &[&str] = &[
@@ -68,7 +73,13 @@ fn sel(css: &str) -> Selector {
     Selector::parse(css).expect("static selector valid")
 }
 
-fn check_live_sim_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+fn check_live_sim_dom(
+    doc: &Html,
+    path: &str,
+    policy: ScriptPolicy,
+    html: &str,
+    out: &mut Vec<Finding>,
+) {
     for marker in [
         "[data-sim-root]",
         "[data-sim-canvas]",
@@ -82,6 +93,65 @@ fn check_live_sim_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
                 format!("live simulation page missing {marker}"),
             ));
         }
+    }
+    let is_wave = matches!(
+        policy,
+        ScriptPolicy::AgentsBoot
+            | ScriptPolicy::CloudBoot
+            | ScriptPolicy::MathBoot
+            | ScriptPolicy::EnergyBoot
+            | ScriptPolicy::BioBoot
+            | ScriptPolicy::AeroBoot
+    );
+    if is_wave {
+        for marker in [
+            "[data-sim-toggle]",
+            "[data-sim-reset]",
+            "[data-sim-steps]",
+            "[data-sim-invariant]",
+            "[data-sim-metric]",
+        ] {
+            if doc.select(&sel(marker)).next().is_none() {
+                out.push(Finding::new(
+                    "live-sim",
+                    path,
+                    format!("wave simulation page missing {marker}"),
+                ));
+            }
+        }
+    }
+    if matches!(
+        policy,
+        ScriptPolicy::EnergyBoot | ScriptPolicy::BioBoot | ScriptPolicy::AeroBoot
+    ) && doc
+        .select(&sel("button[data-sim-scenario]"))
+        .next()
+        .is_none()
+    {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "missing button[data-sim-scenario]",
+        ));
+    }
+    if policy == ScriptPolicy::MathBoot
+        && doc
+            .select(&sel("button[data-sim-step-mode]"))
+            .next()
+            .is_none()
+    {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "missing button[data-sim-step-mode]",
+        ));
+    }
+    if policy == ScriptPolicy::BioBoot && !html.contains("Educational in-silico model") {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "bio simulation missing 'Educational in-silico model' notice",
+        ));
     }
 }
 
@@ -132,8 +202,33 @@ fn check_apr_dom_and_blob(doc: &Html, path: &str, built_dir: &Path, out: &mut Ve
     }
 }
 
+fn check_bashrs_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    for marker in [
+        "[data-bashrs-playground]",
+        "textarea[data-bashrs-input]",
+        "[data-bashrs-output]",
+        "[data-bashrs-status]",
+        "[data-bashrs-receipt]",
+        "button[data-bashrs-autofix]",
+        "button[data-bashrs-reset]",
+        "button[data-bashrs-preset=\"rm-rf-cve\"]",
+        "button[data-bashrs-preset=\"eval-inject\"]",
+        "button[data-bashrs-preset=\"unquoted-var\"]",
+        "button[data-bashrs-preset=\"strict-header\"]",
+    ] {
+        if doc.select(&sel(marker)).next().is_none() {
+            out.push(Finding::new(
+                "live-bashrs",
+                path,
+                format!("live bashrs playground missing {marker}"),
+            ));
+        }
+    }
+}
+
 fn check_scripts(
     doc: &Html,
+    html: &str,
     path: &str,
     policy: ScriptPolicy,
     built_dir: &Path,
@@ -152,12 +247,17 @@ fn check_scripts(
         ScriptPolicy::AgentsBoot => r"^/agents/agents_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::CloudBoot => r"^/cloud/cloud_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::AprRtBoot => r"^/apr_rt/apr_rt_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::BashrsBoot => r"^/bashrs/bashrs_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::MathBoot => r"^/math/math_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::EnergyBoot => r"^/energy/energy_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::BioBoot => r"^/bio/bio_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::AeroBoot => r"^/aero/aero_boot\.[0-9a-f]{16}\.js$",
     };
 
-    if policy == ScriptPolicy::AprRtBoot {
-        check_apr_dom_and_blob(doc, path, built_dir, out);
-    } else {
-        check_live_sim_dom(doc, path, out);
+    match policy {
+        ScriptPolicy::AprRtBoot => check_apr_dom_and_blob(doc, path, built_dir, out),
+        ScriptPolicy::BashrsBoot => check_bashrs_dom(doc, path, out),
+        _ => check_live_sim_dom(doc, path, policy, html, out),
     }
     if scripts.len() != 1 {
         out.push(Finding::new(
@@ -247,7 +347,7 @@ fn check_a11y(doc: &Html, path: &str, out: &mut Vec<Finding>) {
         .select(&sel("label[for]"))
         .filter_map(|l| l.value().attr("for"))
         .collect();
-    for ctrl in doc.select(&sel("select, input")) {
+    for ctrl in doc.select(&sel("select, input, textarea")) {
         let id = ctrl.value().attr("id").unwrap_or("");
         if id.is_empty() || !labels.contains(id) {
             out.push(Finding::new(
@@ -323,7 +423,7 @@ pub fn check_html_page(
 ) -> Vec<Finding> {
     let doc = Html::parse_document(html);
     let mut out = Vec::new();
-    check_scripts(&doc, path, policy, built_dir, &mut out);
+    check_scripts(&doc, html, path, policy, built_dir, &mut out);
     check_inline_handlers(&doc, path, &mut out);
     check_a11y(&doc, path, &mut out);
     check_share_template(&doc, path, require_share_menu, &mut out);
@@ -529,6 +629,17 @@ mod tests {
         let bad_apr = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1></body></html>";
         let f5 = check_html_page(bad_apr, "m.html", ScriptPolicy::AprRtBoot, false, dir);
         assert!(f5.iter().any(|x| x.rule == "live-apr"));
+        let f_bashrs = check_html_page(bad_apr, "b.html", ScriptPolicy::BashrsBoot, false, dir);
+        assert!(f_bashrs.iter().any(|x| x.rule == "live-bashrs"));
+        let f_bio = check_html_page(bad_apr, "bio.html", ScriptPolicy::BioBoot, false, dir);
+        assert!(f_bio.iter().any(|x| x.message.contains("Educational")));
+        assert!(f_bio
+            .iter()
+            .any(|x| x.message.contains("data-sim-scenario")));
+        let f_math = check_html_page(bad_apr, "math.html", ScriptPolicy::MathBoot, false, dir);
+        assert!(f_math
+            .iter()
+            .any(|x| x.message.contains("data-sim-step-mode")));
 
         let missing_blob = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-apr-model=\"x\" data-apr-url=\"/apr/missing.apr\" data-apr-sha256=\"0\"></canvas>\

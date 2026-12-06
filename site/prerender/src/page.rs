@@ -1,21 +1,26 @@
 //! Pure-Rust HTML, sitemap, and robots.txt page renderers for interactive.paiml.com.
 
 use crate::content::{
-    CheatSheetEntry, Content, ModelEntry, SimulationEntry, SolutionEntry, CHEATSHEET_CATEGORIES,
-    MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
+    CheatSheetEntry, Content, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
+    CHEATSHEET_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
 };
 use crate::feed::{cheatsheet_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
-/// Content-hashed boot script paths for all 5 vendored WASM bundles.
+/// Content-hashed boot script paths for all 10 vendored WASM bundles.
 pub struct BootScripts {
     pub sim: String,
     pub demos: String,
     pub agents: String,
     pub cloud: String,
     pub apr_rt: String,
+    pub bashrs: String,
+    pub math: String,
+    pub energy: String,
+    pub bio: String,
+    pub aero: String,
 }
 
 const ORBITAL_PRESETS: &[(&str, &str)] = &[
@@ -113,7 +118,7 @@ fn header(c: &Content) -> El {
                         .child(
                             el("a")
                                 .attr("href", "/simulations/")
-                                .text("Simulations (52)"),
+                                .text("Simulations (64)"),
                         )
                         .child(el("a").attr("href", "/solutions/").text("Solutions (24)"))
                         .child(
@@ -121,6 +126,7 @@ fn header(c: &Content) -> El {
                                 .attr("href", "/cheatsheets/")
                                 .text("Cheat Sheets (10)"),
                         )
+                        .child(el("a").attr("href", "/math/").text("Math (3)"))
                         .child(
                             el("a")
                                 .attr("href", &c.site.crosslink_courses_url)
@@ -289,9 +295,11 @@ fn sim_card(s: &SimulationEntry) -> El {
     } else {
         "badge live"
     };
-    let badge_lbl = match s.bundle.as_str() {
-        "sim" | "agents" | "cloud" => "LIVE WEBGL2",
-        "demos" => "LIVE WASM",
+    let badge_lbl = match (s.bundle.as_str(), s.preset.as_str()) {
+        ("sim" | "agents" | "cloud", _) | ("aero", "rocket_ascent_3d" | "boids_swarm_3d") => {
+            "LIVE WEBGL2"
+        }
+        ("demos" | "energy" | "bio" | "aero", _) => "LIVE WASM",
         _ => "CONTRACT + POSTER",
     };
     el("article")
@@ -361,6 +369,29 @@ fn cheatsheet_card(s: &CheatSheetEntry) -> El {
         .child(el("p").class("muted").text(&s.summary))
 }
 
+fn math_card(m: &MathEntry) -> El {
+    let href = format!("/math/{}/", m.slug);
+    el("article")
+        .class("card")
+        .child(
+            el("img")
+                .class("poster-img")
+                .attr("src", format!("/posters/math/{}.svg", m.slug))
+                .attr("alt", format!("{} visual proof poster", m.title))
+                .attr("width", "640")
+                .attr("height", "360")
+                .attr("loading", "lazy"),
+        )
+        .child(
+            el("div")
+                .class("card-meta")
+                .child(el("span").class("badge").text(&m.math_id))
+                .child(el("span").class("badge live").text("LIVE PROOF WASM")),
+        )
+        .child(el("h3").child(el("a").attr("href", &href).text(&m.title)))
+        .child(el("p").class("muted").text(&m.summary))
+}
+
 /// Render the homepage `/index.html`.
 pub fn home_page(c: &Content) -> El {
     let featured_models: Vec<El> = c
@@ -386,6 +417,12 @@ pub fn home_page(c: &Content) -> El {
         .iter()
         .filter(|s| s.featured)
         .map(cheatsheet_card)
+        .collect();
+    let featured_math: Vec<El> = c
+        .math
+        .iter()
+        .filter(|m| m.featured)
+        .map(math_card)
         .collect();
     let project_cards: Vec<El> = c
         .site
@@ -431,7 +468,7 @@ pub fn home_page(c: &Content) -> El {
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("Browse 52 Simulations"),
+                        .text("Browse 64 Simulations"),
                 ),
         );
 
@@ -464,7 +501,7 @@ pub fn home_page(c: &Content) -> El {
                 el("a")
                     .class("button")
                     .attr("href", "/simulations/")
-                    .text("View all 52 simulations"),
+                    .text("View all 64 simulations"),
             ),
         );
 
@@ -500,6 +537,22 @@ pub fn home_page(c: &Content) -> El {
             ),
         );
 
+    let math_sec = el("section")
+        .attr("id", "featured-math")
+        .child(el("h2").text("Mathematical Breakthroughs & Live Proofs"))
+        .child(el("p").class("lede").text(
+            "3 landmark 2023-2024 breakthroughs (Aperiodic Monotile, PFR in Lean 4, Busy Beaver BB(5) in Coq) paired with live Rust+WASM visualizations and native MathML.",
+        ))
+        .child(el("div").class("grid").children(featured_math))
+        .child(
+            el("div").class("actions").child(
+                el("a")
+                    .class("button")
+                    .attr("href", "/math/")
+                    .text("Explore all 3 math breakthroughs"),
+            ),
+        );
+
     let ecosystem = el("section")
         .attr("id", "ecosystem")
         .child(el("h2").text("Related Learning & Research Hubs"))
@@ -531,6 +584,7 @@ pub fn home_page(c: &Content) -> El {
         .child(sims_sec)
         .child(sols_sec)
         .child(sheets_sec)
+        .child(math_sec)
         .child(ecosystem);
 
     shell(
@@ -742,7 +796,7 @@ pub fn model_detail_page(
 /// Render `/simulations/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn simulations_index_page(c: &Content) -> El {
     let url = format!("{}simulations/", c.site.origin);
-    let title = format!("Reproducible Simulations (52) — {}", c.site.site_name);
+    let title = format!("Reproducible Simulations (64) — {}", c.site.site_name);
     let pills = el("div")
         .class("pills")
         .children(SIM_DOMAINS.iter().map(|(key, label)| {
@@ -783,7 +837,7 @@ pub fn simulations_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 52 REPRODUCIBLE SIMULATIONS"),
+                    .text("CATALOG // 64 REPRODUCIBLE SIMULATIONS"),
             )
             .child(el("h1").text("Reproducible Simulations"))
             .child(el("p").class("lede").text(&c.site.sims_intro))
@@ -905,16 +959,19 @@ fn live_readouts(s: &SimulationEntry) -> El {
 }
 
 fn wave1_controls(s: &SimulationEntry) -> El {
-    let action_btn = if s.bundle == "agents" {
-        el("button")
+    let action_btn = match s.bundle.as_str() {
+        "agents" => el("button")
             .attr("type", "button")
             .attr("data-sim-inject-fail", "")
-            .text("Inject Hydrogen Finding")
-    } else {
-        el("button")
+            .text("Inject Hydrogen Finding"),
+        "cloud" => el("button")
             .attr("type", "button")
             .attr("data-sim-failover", "")
-            .text("Trip AZ-1c Failover")
+            .text("Trip AZ-1c Failover"),
+        _ => el("button")
+            .attr("type", "button")
+            .attr("data-sim-scenario", "")
+            .text("Cycle Scenario"),
     };
     el("div")
         .class("sim-controls")
@@ -971,17 +1028,23 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
         "demos" => Some(boots.demos.as_str()),
         "agents" => Some(boots.agents.as_str()),
         "cloud" => Some(boots.cloud.as_str()),
+        "energy" => Some(boots.energy.as_str()),
+        "bio" => Some(boots.bio.as_str()),
+        "aero" => Some(boots.aero.as_str()),
         _ => None,
     };
 
     let stage_block = if boot.is_some() {
-        let is_wave1 = matches!(s.bundle.as_str(), "agents" | "cloud");
-        let controls = if is_wave1 {
+        let is_wave = matches!(
+            s.bundle.as_str(),
+            "agents" | "cloud" | "energy" | "bio" | "aero"
+        );
+        let controls = if is_wave {
             wave1_controls(s)
         } else {
             live_controls(s)
         };
-        let readouts = if is_wave1 {
+        let readouts = if is_wave {
             wave1_readouts(s)
         } else {
             live_readouts(s)
@@ -1073,7 +1136,7 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("All 52 simulations"),
+                        .text("All 64 simulations"),
                 ),
             ),
     );
@@ -1140,8 +1203,89 @@ pub fn solutions_index_page(c: &Content) -> El {
     shell(c, &url, &title, intro, None, main)
 }
 
-/// Render `/solutions/<slug>/index.html` (0 scripts) with code, contract, output, and SHA-256 receipt.
-pub fn solution_detail_page(c: &Content, s: &SolutionEntry) -> El {
+fn bashrs_playground(initial: &str) -> El {
+    el("div")
+        .attr("data-bashrs-playground", "")
+        .child(el("h2").text("Live bashrs Shell Lint-Breaker Playground (WASM)"))
+        .child(
+            el("div")
+                .class("sim-controls")
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-bashrs-preset", "rm-rf-cve")
+                        .text("rm -rf CVE"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-bashrs-preset", "eval-inject")
+                        .text("eval Inject"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-bashrs-preset", "unquoted-var")
+                        .text("Unquoted Var"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-bashrs-preset", "strict-header")
+                        .text("Strict Header"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-bashrs-autofix", "")
+                        .text("Auto-Fix"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-bashrs-reset", "")
+                        .text("Reset"),
+                ),
+        )
+        .child(
+            el("label")
+                .attr("for", "bashrs-input")
+                .text("Shell script input"),
+        )
+        .child(
+            el("textarea")
+                .attr("id", "bashrs-input")
+                .class("playground-textarea")
+                .attr("data-bashrs-input", "")
+                .text(initial),
+        )
+        .child(
+            el("div")
+                .class("sim-readouts")
+                .attr("aria-live", "polite")
+                .child(
+                    el("p").text("Status: ").child(
+                        el("span")
+                            .attr("data-bashrs-status", "")
+                            .text("Loading bashrs WASM..."),
+                    ),
+                )
+                .child(
+                    el("p")
+                        .text("Receipt: ")
+                        .child(el("span").attr("data-bashrs-receipt", "").text("--")),
+                ),
+        )
+        .child(
+            el("pre")
+                .class("code-block")
+                .attr("data-bashrs-output", "")
+                .text("Diagnostics appear here once bashrs WASM mounts."),
+        )
+}
+
+/// Render `/solutions/<slug>/index.html` with Before -> After -> Contract -> Receipt (and live bashrs WASM on `bashrs-strict-ci-gate`).
+pub fn solution_detail_page(c: &Content, s: &SolutionEntry, bashrs_boot: &str) -> El {
     let url = format!("{}solutions/{}/", c.site.origin, s.slug);
     let title = format!("{} ({}) — {}", s.title, s.solution_id, c.site.site_name);
     let receipt_sha = solution_receipt_sha256(s);
@@ -1149,6 +1293,9 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry) -> El {
         .receipts
         .get(&s.slug)
         .map_or(s.receipt_version.as_str(), |r| r.tool_version.as_str());
+    let is_live_bashrs = s.slug == "bashrs-strict-ci-gate";
+    let boot = is_live_bashrs.then_some(bashrs_boot);
+    let playground = is_live_bashrs.then(|| bashrs_playground(&s.before_code));
 
     let receipt = el("dl")
         .class("meta-grid")
@@ -1187,6 +1334,11 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry) -> El {
             )
             .child(el("h1").text(&s.title))
             .child(el("p").class("lede").text(&s.summary))
+            .child(
+                el("p")
+                    .class("notice")
+                    .text(format!("Measured delta: {}", s.benchmark_delta)),
+            )
             .child(share_menu(&url, &title, "Share this verified solution"))
             .child(
                 el("img")
@@ -1197,7 +1349,10 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry) -> El {
                     .attr("height", "360"),
             )
             .child(receipt)
-            .child(el("h2").text("Runnable Source Code"))
+            .maybe_child(playground)
+            .child(el("h2").text("Before (Failing Anti-Pattern)"))
+            .child(el("pre").class("code-block before").text(&s.before_code))
+            .child(el("h2").text("After (Verified Code)"))
             .child(el("pre").class("code-block").text(&s.source_code))
             .child(el("h2").text("Verification Contract"))
             .child(el("pre").class("code-block").text(&s.contract_yaml))
@@ -1216,7 +1371,7 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry) -> El {
                 ),
             ),
     );
-    shell(c, &url, &title, &s.summary, None, main)
+    shell(c, &url, &title, &s.summary, boot, main)
 }
 
 /// Render `/cheatsheets/index.html` with 0 scripts and collapsible `<details class="group">`.
@@ -1369,6 +1524,154 @@ pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
     shell(c, &url, &title, &s.summary, None, main)
 }
 
+/// Render `/math/index.html` (0 scripts).
+pub fn math_index_page(c: &Content) -> El {
+    let url = format!("{}math/", c.site.origin);
+    let title = format!(
+        "Mathematical Breakthroughs & Live Proofs (3) — {}",
+        c.site.site_name
+    );
+    let intro = "Landmark 2023-2024 mathematical breakthroughs paired with live Rust+WASM visualizations, native Presentation MathML, Lean 4 / Coq formal proof excerpts, and pv contracts.";
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text("CATALOG // 3 FORMAL MATH BREAKTHROUGHS"),
+            )
+            .child(el("h1").text("Mathematical Breakthroughs, Proofs & Live Simulations"))
+            .child(el("p").class("lede").text(intro))
+            .child(share_menu(&url, &title, "Share Math Breakthroughs"))
+            .child(el("h2").text("Flagship 2023-2024 Breakthroughs"))
+            .child(
+                el("div")
+                    .class("grid")
+                    .children(c.math.iter().map(math_card)),
+            ),
+    );
+    shell(c, &url, &title, intro, None, main)
+}
+
+/// Render `/math/<slug>/index.html` with live `math_web` WASM canvas, MathML, formal proof, and `pv` contract.
+pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
+    let url = format!("{}math/{}/", c.site.origin, m.slug);
+    let title = format!("{} ({}) — {}", m.title, m.math_id, c.site.site_name);
+    let poster_src = format!("/posters/math/{}.svg", m.slug);
+
+    let stage = el("div")
+        .attr("data-sim-root", "")
+        .child(
+            el("div")
+                .class("sim-stage")
+                .child(
+                    el("canvas")
+                        .attr("data-sim-canvas", "")
+                        .attr("data-sim-preset", &m.preset)
+                        .attr("width", "960")
+                        .attr("height", "540")
+                        .attr("role", "img")
+                        .attr(
+                            "aria-label",
+                            format!("{} interactive proof visualization", m.title),
+                        ),
+                )
+                .child(
+                    el("div")
+                        .class("sim-poster")
+                        .attr("data-sim-poster", "")
+                        .child(
+                            el("img")
+                                .class("poster-img")
+                                .attr("src", &poster_src)
+                                .attr("alt", format!("{} visual proof poster", m.title))
+                                .attr("width", "640")
+                                .attr("height", "360"),
+                        ),
+                ),
+        )
+        .child(
+            el("div")
+                .class("sim-controls")
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-sim-toggle", "")
+                        .attr("aria-pressed", "true")
+                        .text("Pause"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-sim-reset", "")
+                        .text("Reset"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-sim-step-mode", "")
+                        .text("Step Mode"),
+                ),
+        )
+        .child(
+            el("div")
+                .class("sim-readouts")
+                .attr("aria-live", "polite")
+                .child(
+                    el("p")
+                        .text("Steps: ")
+                        .child(el("span").attr("data-sim-steps", "").text("0")),
+                )
+                .child(
+                    el("p")
+                        .text("Invariant: ")
+                        .child(el("span").attr("data-sim-invariant", "").text("OK")),
+                )
+                .child(
+                    el("p")
+                        .text("Metric: ")
+                        .child(el("span").attr("data-sim-metric", "").text("0.0")),
+                ),
+        );
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("{} // FORMAL PROOF + WASM", m.math_id)),
+            )
+            .child(el("h1").text(&m.title))
+            .child(el("p").class("lede").text(&m.summary))
+            .child(el("p").class("muted").text(&m.citation))
+            .child(share_menu(
+                &url,
+                &title,
+                "Share this mathematical breakthrough",
+            ))
+            .child(stage)
+            .child(el("h2").text("Formal Theorem Statement"))
+            .child(
+                el("div")
+                    .class("math-box")
+                    .child(el("p").class("muted").text(&m.equation_label))
+                    .raw(&m.equation_mathml),
+            )
+            .child(el("h2").text("Formal Proof Excerpt"))
+            .child(el("pre").class("code-block").text(&m.proof_excerpt))
+            .child(el("h2").text("Verification Contract"))
+            .child(el("p").text(&m.contract))
+            .child(
+                el("div").class("actions").child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", "/math/")
+                        .text("All 3 math breakthroughs"),
+                ),
+            ),
+    );
+    shell(c, &url, &title, &m.summary, Some(math_boot), main)
+}
+
 /// Render `/404.html`.
 pub fn not_found_page(c: &Content) -> El {
     let url = format!("{}404.html", c.site.origin);
@@ -1385,7 +1688,8 @@ pub fn not_found_page(c: &Content) -> El {
                     .child(el("a").class("button secondary").attr("href", "/models/").text("Browse .apr Models"))
                     .child(el("a").class("button secondary").attr("href", "/simulations/").text("Browse Simulations"))
                     .child(el("a").class("button secondary").attr("href", "/solutions/").text("Browse Solutions"))
-                    .child(el("a").class("button secondary").attr("href", "/cheatsheets/").text("Browse Cheat Sheets")),
+                    .child(el("a").class("button secondary").attr("href", "/cheatsheets/").text("Browse Cheat Sheets"))
+                    .child(el("a").class("button secondary").attr("href", "/math/").text("Browse Math")),
             ),
     );
     shell(
@@ -1398,9 +1702,14 @@ pub fn not_found_page(c: &Content) -> El {
     )
 }
 
-/// Render `/sitemap.xml` listing all 146 canonical URLs.
+/// Render `/sitemap.xml` listing all 162 canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
-    let cap = 5 + c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
+    let cap = 6
+        + c.models.len()
+        + c.simulations.len()
+        + c.solutions.len()
+        + c.cheatsheets.len()
+        + c.math.len();
     let mut urls = Vec::with_capacity(cap);
     urls.push(c.site.origin.clone());
     urls.push(format!("{}models/", c.site.origin));
@@ -1418,6 +1727,10 @@ pub fn sitemap_xml(c: &Content) -> String {
     urls.push(format!("{}cheatsheets/", c.site.origin));
     for sh in &c.cheatsheets {
         urls.push(format!("{}cheatsheets/{}/", c.site.origin, sh.slug));
+    }
+    urls.push(format!("{}math/", c.site.origin));
+    for m in &c.math {
+        urls.push(format!("{}math/{}/", c.site.origin, m.slug));
     }
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
     for u in urls {

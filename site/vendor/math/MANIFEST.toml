@@ -1,0 +1,7 @@
+# Wave-2 Flagship Math Visual Proofs (crates/math-web)
+aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
+
+[sha256]
+"math_boot.js" = "dae05a48911ceb4ac396bae8dc064cec2c348928d4b8e60bc8a72bf4a25a2ae0"
+"math_web.js" = "a1955571b94837f6cc2031afce81812d5a0f503f691bbf3f44e130c9b8cd4df8"
+"math_web_bg.wasm" = "d73e3bdf2232c145035b9b7716356a5c9d5b97e18e5b62309d366d790aaa2fca"

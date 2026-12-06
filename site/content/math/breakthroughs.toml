@@ -1,0 +1,60 @@
+# Flagship Mathematical Breakthroughs, Formal Proofs & Live Visualizations (3 breakthroughs)
+
+[[math]]
+slug = "aperiodic-monotile"
+math_id = "MATH-001"
+title = "Aperiodic Monotile — The Hat & Spectre Tile (2023)"
+citation = "Smith, Myers, Kaplan & Goodman-Strauss (2023), An aperiodic monotile"
+bundle = "math"
+preset = "aperiodic_monotile"
+seed = 7001
+featured = true
+summary = "Interactive substitution tiling of the 13-sided Hat monotile covering the Euclidean plane without translational periodicity."
+equation_label = "Zero-Period Translational Invariance Exclusion"
+equation_mathml = "<math display=\"block\"><mrow><mo>∀</mo><mi>v</mi><mo>∈</mo><msup><mi>ℝ</mi><mn>2</mn></msup><mo>∖</mo><mo>{</mo><mn>0</mn><mo>}</mo><mo>:</mo><mspace width=\"0.4em\"/><mi>T</mi><mo>+</mo><mi>v</mi><mo>≠</mo><mi>T</mi></mrow></math>"
+proof_excerpt = """Theorem (Hat Aperiodicity, 2023):
+1. Every valid Hat tiling decomposes uniquely into H, T, P, F metatiles.
+2. Metatile inflation produces a substitution system with irrational scale ratio phi^2.
+3. Uniqueness of supertile hierarchy excludes any non-zero translation period v != 0."""
+contract = "pv contract MATH-001: zero overlapping polygons, zero uncovered interior gaps, and verified zero translational period across all inflation depths."
+
+[[math]]
+slug = "pfr-lean4"
+math_id = "MATH-002"
+title = "Polynomial Freiman-Ruzsa Conjecture in Lean 4 (2023)"
+citation = "Gowers, Green, Manners & Tao (2023); Tao et al. Lean 4 formalization"
+bundle = "math"
+preset = "pfr_lean4"
+seed = 7002
+featured = true
+summary = "Visual entropic Ruzsa-distance descent over F_2^n demonstrating polynomial coset covering for sets with bounded doubling constant K = |A+A|/|A|."
+equation_label = "Polynomial Freiman-Ruzsa Coset Bound"
+equation_mathml = "<math display=\"block\"><mrow><mi>K</mi><mo>=</mo><mfrac><mrow><mo>|</mo><mi>A</mi><mo>+</mo><mi>A</mi><mo>|</mo></mrow><mrow><mo>|</mo><mi>A</mi><mo>|</mo></mrow></mfrac><mo>⇒</mo><mo>∃</mo><mi>H</mi><mo>≤</mo><msubsup><mi>𝔽</mi><mn>2</mn><mi>n</mi></msubsup><mo>,</mo><mspace width=\"0.3em\"/><mo>|</mo><mi>A</mi><mo>∩</mo><mo>(</mo><mi>x</mi><mo>+</mo><mi>H</mi><mo>)</mo><mo>|</mo><mo>≥</mo><msup><mi>K</mi><mrow><mo>-</mo><mn>12</mn></mrow></msup><mo>|</mo><mi>A</mi><mo>|</mo></mrow></math>"
+proof_excerpt = '''-- Lean 4 PFR entropic descent tactic skeleton
+theorem pfr_conjecture {G : Type*} [AddCommGroup G] [ElementaryAddCommGroup G 2]
+    (A : Set G) (hK : Nat.card (A + A) <= K * Nat.card A) :
+    exists H : AddSubgroup G, exists c : Set G,
+      Nat.card c <= 2 * K ^ 12 /\ A subset c + H := by
+  exact entropic_ruzsa_minimizer_descends hK'''
+contract = "pv contract MATH-002: Ruzsa entropic distance d[X;Y] >= 0 is strictly non-increasing along fibring steps and terminates at a subgroup H <= F_2^n."
+
+[[math]]
+slug = "busy-beaver-5"
+math_id = "MATH-003"
+title = "Busy Beaver BB(5) = 47,176,870 Certified in Coq (2024)"
+citation = "bbchallenge Collaboration (2024), Determination of the fifth Busy Beaver number"
+bundle = "math"
+preset = "busy_beaver_5"
+seed = 7003
+featured = true
+summary = "Live deterministic Turing-machine tape & Collatz-like macro-step explorer for the 5-state 2-symbol Marxen-Buntrock champion halting at exactly 47,176,870 steps."
+equation_label = "Fifth Busy Beaver Halting Champion"
+equation_mathml = "<math display=\"block\"><mrow><mi>BB</mi><mo>(</mo><mn>5</mn><mo>)</mo><mo>=</mo><munder><mo>max</mo><mrow><mi>M</mi><mo>∈</mo><msub><mi>TM</mi><mn>5</mn></msub></mrow></munder><mi>steps</mi><mo>(</mo><mi>M</mi><mo>)</mo><mo>=</mo><mn>47</mn><mo>,</mo><mn>176</mn><mo>,</mo><mn>870</mn></mrow></math>"
+proof_excerpt = """(* Coq bbchallenge decider certification skeleton *)
+Theorem BB5_exact :
+  forall M : TM5, Halts M -> steps M <= 47176870.
+Proof.
+  intros M Hhalt.
+  apply bbchallenge_all_deciders_complete; assumption.
+Qed."""
+contract = "pv contract MATH-003: deterministic 5-state transition table writes exactly 4,098 ones and halts at step 47,176,870 with zero non-determinism."

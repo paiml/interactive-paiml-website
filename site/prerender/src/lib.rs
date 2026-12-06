@@ -31,6 +31,11 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let agents_bundle = vendor::load(site_dir, &vendor::AGENTS)?;
     let cloud_bundle = vendor::load(site_dir, &vendor::CLOUD)?;
     let apr_rt_bundle = vendor::load(site_dir, &vendor::APR_RT)?;
+    let bashrs_bundle = vendor::load(site_dir, &vendor::BASHRS)?;
+    let math_bundle = vendor::load(site_dir, &vendor::MATH)?;
+    let energy_bundle = vendor::load(site_dir, &vendor::ENERGY)?;
+    let bio_bundle = vendor::load(site_dir, &vendor::BIO)?;
+    let aero_bundle = vendor::load(site_dir, &vendor::AERO)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
 
     let boots = page::BootScripts {
@@ -39,6 +44,11 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         agents: agents_bundle.boot,
         cloud: cloud_bundle.boot,
         apr_rt: apr_rt_bundle.boot,
+        bashrs: bashrs_bundle.boot,
+        math: math_bundle.boot,
+        energy: energy_bundle.boot,
+        bio: bio_bundle.boot,
+        aero: aero_bundle.boot,
     };
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
@@ -50,6 +60,11 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(agents_bundle.files);
     files.extend(cloud_bundle.files);
     files.extend(apr_rt_bundle.files);
+    files.extend(bashrs_bundle.files);
+    files.extend(math_bundle.files);
+    files.extend(energy_bundle.files);
+    files.extend(bio_bundle.files);
+    files.extend(aero_bundle.files);
     files.extend(apr_assets.files);
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
     files.insert("site.css".into(), style::render_css(&c.tokens).into_bytes());
@@ -115,7 +130,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         );
         files.insert(
             format!("solutions/{}/index.html", sol.slug),
-            html::render_doc(&page::solution_detail_page(&c, sol)).into_bytes(),
+            html::render_doc(&page::solution_detail_page(&c, sol, &boots.bashrs)).into_bytes(),
         );
     }
 
@@ -132,6 +147,21 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         files.insert(
             format!("cheatsheets/{}/index.html", sh.slug),
             html::render_doc(&page::cheatsheet_detail_page(&c, sh)).into_bytes(),
+        );
+    }
+
+    files.insert(
+        "math/index.html".into(),
+        html::render_doc(&page::math_index_page(&c)).into_bytes(),
+    );
+    for m in &c.math {
+        files.insert(
+            format!("posters/math/{}.svg", m.slug),
+            poster::math_poster(m, &c.tokens).into_bytes(),
+        );
+        files.insert(
+            format!("math/{}/index.html", m.slug),
+            html::render_doc(&page::math_detail_page(&c, m, &boots.math)).into_bytes(),
         );
     }
 
@@ -275,10 +305,20 @@ mod tests {
         assert!(out_a
             .join("simulations/aws-load-balancer-3d/index.html")
             .exists());
+        assert!(out_a
+            .join("simulations/nuclear-reactor/index.html")
+            .exists());
+        assert!(out_a
+            .join("simulations/dna-sequence-alignment/index.html")
+            .exists());
+        assert!(out_a
+            .join("simulations/rocket-ascent-3d/index.html")
+            .exists());
+        assert!(out_a.join("math/aperiodic-monotile/index.html").exists());
         assert!(out_a.join("apr/ols-regression.apr").exists());
         assert!(out_a.join("apr/SHA256SUMS").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
-        assert_eq!(count, 141);
+        assert_eq!(count, 156);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
         build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");

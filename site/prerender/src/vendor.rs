@@ -53,6 +53,41 @@ pub const APR_RT: Spec<'static> = Spec {
     prefix: "apr_rt",
 };
 
+/// Live `bashrs` shell lint-breaker playground bundle (`site/vendor/bashrs` -> `bashrs/`).
+pub const BASHRS: Spec<'static> = Spec {
+    dir: "bashrs",
+    out_dir: "bashrs",
+    prefix: "bashrs",
+};
+
+/// Flagship Math visual proofs bundle (`site/vendor/math` -> `math/`).
+pub const MATH: Spec<'static> = Spec {
+    dir: "math",
+    out_dir: "math",
+    prefix: "math",
+};
+
+/// 6-simulation Energy & Power Systems bundle (`site/vendor/energy` -> `energy/`).
+pub const ENERGY: Spec<'static> = Spec {
+    dir: "energy",
+    out_dir: "energy",
+    prefix: "energy",
+};
+
+/// 3-simulation Bioinformatics & Drug Discovery bundle (`site/vendor/bio` -> `bio/`).
+pub const BIO: Spec<'static> = Spec {
+    dir: "bio",
+    out_dir: "bio",
+    prefix: "bio",
+};
+
+/// 3-simulation Aerospace, Swarms & Fluid Dynamics bundle (`site/vendor/aero` -> `aero/`).
+pub const AERO: Spec<'static> = Spec {
+    dir: "aero",
+    out_dir: "aero",
+    prefix: "aero",
+};
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -227,8 +262,13 @@ mod tests {
             (&AGENTS, "agents/agents_boot."),
             (&CLOUD, "cloud/cloud_boot."),
             (&APR_RT, "apr_rt/apr_rt_boot."),
+            (&BASHRS, "bashrs/bashrs_boot."),
+            (&MATH, "math/math_boot."),
+            (&ENERGY, "energy/energy_boot."),
+            (&BIO, "bio/bio_boot."),
+            (&AERO, "aero/aero_boot."),
         ] {
-            let b = load(&site, spec).expect("wave1 bundle loads");
+            let b = load(&site, spec).expect("bundle loads");
             assert_eq!(b.files.len(), 3);
             assert!(b.boot.starts_with(prefix) && b.boot.ends_with(".js"));
         }

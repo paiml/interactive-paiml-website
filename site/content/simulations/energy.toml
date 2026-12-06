@@ -1,0 +1,97 @@
+# Energy & Power Systems Simulations (6 live Canvas2D WASM simulations)
+
+[[simulation]]
+slug = "nuclear-reactor"
+experiment_id = "SIM-ENR-001"
+title = "Nuclear Reactor Point Kinetics (Effective Delayed Group)"
+domain = "energy"
+bundle = "energy"
+preset = "nuclear_reactor"
+seed = 8001
+featured = false
+summary = "Effective delayed-neutron group point kinetics with Doppler fuel temperature feedback and SCRAM control-rod insertion."
+emc_ref = "EMC-ENR-001 (Effective delayed-neutron group kinetics & Doppler negative reactivity)"
+contract = "Neutron population n(t) >= 0; SCRAM insertion drives reactivity rho < 0 and decays thermal power strictly."
+falsification = "Falsified if negative Doppler feedback allows runaway power under SCRAM."
+equation_label = "Point Kinetics Equation"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mi>d</mi><mi>n</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><mfrac><mrow><mi>ρ</mi><mo>-</mo><mi>β</mi></mrow><mi>Λ</mi></mfrac><mi>n</mi><mo>+</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mn>6</mn></munderover><msub><mi>λ</mi><mi>i</mi></msub><msub><mi>C</mi><mi>i</mi></msub></mrow></math>"
+
+[[simulation]]
+slug = "photosynthesis-fvcb"
+experiment_id = "SIM-ENR-002"
+title = "Photosynthesis FvCB Carbon Assimilation"
+domain = "energy"
+bundle = "energy"
+preset = "photosynthesis"
+seed = 8002
+featured = false
+summary = "Farquhar-von Caemmerer-Berry C3 leaf biochemistry balancing Rubisco carboxylation A_c, RuBP regeneration A_j, and daytime respiration."
+emc_ref = "EMC-ENR-002 (Farquhar-von Caemmerer-Berry 1980 C3 model)"
+contract = "Net assimilation A_n = min(A_c, A_j) - R_d remains bounded and saturates monotonically with irradiance."
+falsification = "Falsified if net assimilation exceeds both Rubisco and electron-transport limits."
+equation_label = "FvCB Assimilation Rate"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>A</mi><mi>n</mi></msub><mo>=</mo><mo>min</mo><mo>(</mo><msub><mi>A</mi><mi>c</mi></msub><mo>,</mo><mspace width=\"0.3em\"/><msub><mi>A</mi><mi>j</mi></msub><mo>)</mo><mo>-</mo><msub><mi>R</mi><mi>d</mi></msub></mrow></math>"
+
+[[simulation]]
+slug = "solar-battery-microgrid"
+experiment_id = "SIM-ENR-003"
+title = "Solar PV + Battery Microgrid Dispatch"
+domain = "energy"
+bundle = "energy"
+preset = "solar_battery"
+seed = 8003
+featured = false
+summary = "Diurnal solar irradiance curve coupled with LiFePO4 battery state-of-charge conservation and cloud-transient grid shedding."
+emc_ref = "EMC-ENR-003 (Microgrid energy conservation & SoC bounds)"
+contract = "Battery SoC stays strictly within [0.10, 0.95] and power balance P_pv + P_batt + P_grid = P_load holds at every step."
+falsification = "Falsified if battery discharges below minimum SoC or violates instantaneous power balance."
+equation_label = "Battery State-of-Charge Dynamics"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mi>d</mi><mi>SoC</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><mfrac><mrow><msub><mi>η</mi><mi>c</mi></msub><msub><mi>P</mi><mi>chg</mi></msub><mo>-</mo><msub><mi>P</mi><mi>dis</mi></msub><mo>/</mo><msub><mi>η</mi><mi>d</mi></msub></mrow><msub><mi>E</mi><mi>cap</mi></msub></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "ic-engine-otto"
+experiment_id = "SIM-ENR-004"
+title = "4-Stroke Otto IC Engine P-V Cycle"
+domain = "energy"
+bundle = "energy"
+preset = "ic_engine"
+seed = 8004
+featured = false
+summary = "Thermodynamic P-V indicator diagram for an ideal air-standard Otto cycle verifying thermal efficiency eta = 1 - r^(1-gamma)."
+emc_ref = "EMC-ENR-004 (Air-standard Otto cycle First Law balance)"
+contract = "Cycle thermal efficiency matches 1 - r^(1-gamma) and stays strictly below Carnot bound 1 - T_min/T_max."
+falsification = "Falsified if computed Otto efficiency exceeds Carnot limit or net work is negative under positive heat input."
+equation_label = "Otto Thermal Efficiency"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>η</mi><mi>Otto</mi></msub><mo>=</mo><mn>1</mn><mo>-</mo><mfrac><mn>1</mn><msup><mi>r</mi><mrow><mi>γ</mi><mo>-</mo><mn>1</mn></mrow></msup></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "phev-powertrain"
+experiment_id = "SIM-ENR-005"
+title = "PHEV Parallel Hybrid Powertrain"
+domain = "energy"
+bundle = "energy"
+preset = "phev_powertrain"
+seed = 8005
+featured = false
+summary = "Plug-in hybrid torque-split controller coordinating electric drive, regenerative braking, and ICE charge-sustaining mode."
+emc_ref = "EMC-ENR-005 (Powertrain torque balance & regenerative capture)"
+contract = "Wheel torque equals T_motor + T_ice at every timestep; regenerative energy never exceeds kinetic energy change."
+falsification = "Falsified if regenerative braking creates net energy > 100% of braking kinetic loss."
+equation_label = "Parallel Torque Split"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>T</mi><mi>wheel</mi></msub><mo>=</mo><msub><mi>g</mi><mi>e</mi></msub><msub><mi>T</mi><mi>motor</mi></msub><mo>+</mo><msub><mi>g</mi><mi>i</mi></msub><msub><mi>T</mi><mi>ice</mi></msub></mrow></math>"
+
+[[simulation]]
+slug = "stirling-engine"
+experiment_id = "SIM-ENR-006"
+title = "Regenerative Stirling Heat Engine"
+domain = "energy"
+bundle = "energy"
+preset = "stirling_engine"
+seed = 8006
+featured = false
+summary = "Schmidt isothermal Stirling cycle with 90-degree displacer phase lead demonstrating regenerative heat recovery toward the Carnot limit."
+emc_ref = "EMC-ENR-006 (Schmidt isothermal Stirling cycle bound)"
+contract = "Working-gas mass conserved across hot/cold volumes; efficiency strictly bounded by Carnot 1 - T_c / T_h."
+falsification = "Falsified if Stirling efficiency exceeds Carnot limit or ideal gas mass drifts."
+equation_label = "Carnot Efficiency Ceiling"
+equation_mathml = "<math display=\"block\"><mrow><mi>η</mi><mo>≤</mo><msub><mi>η</mi><mi>Carnot</mi></msub><mo>=</mo><mn>1</mn><mo>-</mo><mfrac><msub><mi>T</mi><mi>c</mi></msub><msub><mi>T</mi><mi>h</mi></msub></mfrac></mrow></math>"

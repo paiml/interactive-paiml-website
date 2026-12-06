@@ -1,0 +1,49 @@
+# Aerospace, Swarms & Fluid Dynamics Simulations (3 live WebGL2/Canvas2D WASM simulations)
+
+[[simulation]]
+slug = "rocket-ascent-3d"
+experiment_id = "SIM-AER-001"
+title = "Rocket Ascent 3D (Tsiolkovsky + Gravity Turn)"
+domain = "aero"
+bundle = "aero"
+preset = "rocket_ascent_3d"
+seed = 10001
+featured = false
+summary = "Two-stage orbital launch trajectory integrating Tsiolkovsky mass depletion, exponential atmospheric drag, and Max-Q aerodynamic pressure."
+emc_ref = "EMC-AER-001 (Tsiolkovsky rocket equation & Max-Q bound)"
+contract = "Vehicle mass m(t) >= m_dry strictly; vacuum delta-v matches I_sp * g_0 * ln(m_0 / m_f) within 0.5%."
+falsification = "Falsified if propellant mass goes negative or delta-v violates Tsiolkovsky conservation."
+equation_label = "Tsiolkovsky Rocket Equation"
+equation_mathml = "<math display=\"block\"><mrow><mi>Δ</mi><mi>v</mi><mo>=</mo><msub><mi>I</mi><mi>sp</mi></msub><msub><mi>g</mi><mn>0</mn></msub><mo>ln</mo><mrow><mo>(</mo><mfrac><msub><mi>m</mi><mn>0</mn></msub><msub><mi>m</mi><mi>f</mi></msub></mfrac><mo>)</mo></mrow></mrow></math>"
+
+[[simulation]]
+slug = "boids-swarm-3d"
+experiment_id = "SIM-AER-002"
+title = "Boids Swarm 3D (Reynolds Flocking + Predator)"
+domain = "aero"
+bundle = "aero"
+preset = "boids_swarm_3d"
+seed = 10002
+featured = false
+summary = "Deterministic 3D Reynolds flocking simulation balancing separation, alignment, cohesion, and predator avoidance in WebGL2."
+emc_ref = "EMC-AER-002 (Reynolds 1987 bounded velocity & polarization)"
+contract = "Every boid speed satisfies v_min <= ||v_i|| <= v_max and polarization order parameter stays in [0, 1]."
+falsification = "Falsified if any boid velocity exceeds v_max or NaN coordinates occur."
+equation_label = "Swarm Polarization Order Parameter"
+equation_mathml = "<math display=\"block\"><mrow><mi>Φ</mi><mo>=</mo><mfrac><mn>1</mn><mi>N</mi></mfrac><mrow><mo>‖</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></munderover><mfrac><msub><mi>v</mi><mi>i</mi></msub><mrow><mo>‖</mo><msub><mi>v</mi><mi>i</mi></msub><mo>‖</mo></mrow></mfrac><mo>‖</mo></mrow><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></mrow></math>"
+
+[[simulation]]
+slug = "fluid-vortex-2d"
+experiment_id = "SIM-AER-003"
+title = "Fluid Vortex 2D (128x128 Navier-Stokes)"
+domain = "aero"
+bundle = "aero"
+preset = "fluid_vortex_2d"
+seed = 10003
+featured = false
+summary = "Real-time 128x128 semi-Lagrangian incompressible Navier-Stokes solver visualizing von Karman vortex shedding and enstrophy."
+emc_ref = "EMC-AER-003 (Stam 1999 divergence-free projection)"
+contract = "Projected velocity field satisfies |div(u)| < 1e-3 and finite kinetic energy across all timesteps."
+falsification = "Falsified if divergence projection blows up or kinetic energy becomes NaN."
+equation_label = "Incompressible Navier-Stokes"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mo>∂</mo><mi>u</mi></mrow><mrow><mo>∂</mo><mi>t</mi></mrow></mfrac><mo>+</mo><mo>(</mo><mi>u</mi><mo>·</mo><mo>∇</mo><mo>)</mo><mi>u</mi><mo>=</mo><mo>-</mo><mo>∇</mo><mi>p</mi><mo>+</mo><mi>ν</mi><msup><mo>∇</mo><mn>2</mn></msup><mi>u</mi><mo>,</mo><mspace width=\"0.5em\"/><mo>∇</mo><mo>·</mo><mi>u</mi><mo>=</mo><mn>0</mn></mrow></math>"

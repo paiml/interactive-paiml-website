@@ -1,0 +1,49 @@
+# Bioinformatics & Drug Discovery Simulations (3 live Canvas2D WASM simulations)
+
+[[simulation]]
+slug = "dna-sequence-alignment"
+experiment_id = "SIM-BIO-001"
+title = "DNA Sequence Alignment (Needleman-Wunsch DP)"
+domain = "bio"
+bundle = "bio"
+preset = "dna_alignment"
+seed = 9001
+featured = false
+summary = "Educational in-silico model — not medical advice. Global Needleman-Wunsch dynamic programming alignment with affine gap penalties and optimal traceback (Needleman & Wunsch, 1970)."
+emc_ref = "EMC-BIO-001 (Needleman-Wunsch 1970 DP optimality)"
+contract = "Traceback alignment score equals bottom-right DP matrix cell H(m, n) identically."
+falsification = "Falsified if reconstructed traceback score disagrees with H(m, n) or drops any input base."
+equation_label = "Needleman-Wunsch Recurrence"
+equation_mathml = "<math display=\"block\"><mrow><mi>H</mi><mo>(</mo><mi>i</mi><mo>,</mo><mi>j</mi><mo>)</mo><mo>=</mo><mo>max</mo><mo>{</mo><mi>H</mi><mo>(</mo><mi>i</mi><mo>-</mo><mn>1</mn><mo>,</mo><mi>j</mi><mo>-</mo><mn>1</mn><mo>)</mo><mo>+</mo><mi>s</mi><mo>(</mo><msub><mi>a</mi><mi>i</mi></msub><mo>,</mo><msub><mi>b</mi><mi>j</mi></msub><mo>)</mo><mo>,</mo><mspace width=\"0.2em\"/><mi>H</mi><mo>(</mo><mi>i</mi><mo>-</mo><mn>1</mn><mo>,</mo><mi>j</mi><mo>)</mo><mo>-</mo><mi>d</mi><mo>,</mo><mspace width=\"0.2em\"/><mi>H</mi><mo>(</mo><mi>i</mi><mo>,</mo><mi>j</mi><mo>-</mo><mn>1</mn><mo>)</mo><mo>-</mo><mi>d</mi><mo>}</mo></mrow></math>"
+
+[[simulation]]
+slug = "pkpd-drug-dosing"
+experiment_id = "SIM-BIO-002"
+title = "PK/PD Two-Compartment Drug Dosing"
+domain = "bio"
+bundle = "bio"
+preset = "pkpd_dosing"
+seed = 9002
+featured = false
+summary = "Educational in-silico model — not medical advice. Oral two-compartment pharmacokinetic absorption and Hill Emax pharmacodynamic therapeutic window explorer (Rowland & Tozer)."
+emc_ref = "EMC-BIO-002 (Two-compartment mass conservation & Hill Emax)"
+contract = "Plasma concentration C(t) >= 0 everywhere; mass balance A_gut + A_central + A_elim equals cumulative dose."
+falsification = "Falsified if concentration becomes negative or mass balance drifts beyond 1e-6."
+equation_label = "Hill Emax Pharmacodynamics"
+equation_mathml = "<math display=\"block\"><mrow><mi>E</mi><mo>(</mo><mi>C</mi><mo>)</mo><mo>=</mo><mfrac><mrow><msub><mi>E</mi><mi>max</mi></msub><msup><mi>C</mi><mi>n</mi></msup></mrow><mrow><msubsup><mi>EC</mi><mn>50</mn><mi>n</mi></msubsup><mo>+</mo><msup><mi>C</mi><mi>n</mi></msup></mrow></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "enzyme-inhibition-kinetics"
+experiment_id = "SIM-BIO-003"
+title = "Enzyme Inhibition Kinetics (Michaelis-Menten)"
+domain = "bio"
+bundle = "bio"
+preset = "enzyme_kinetics"
+seed = 9003
+featured = false
+summary = "Educational in-silico model — not medical advice. Interactive Michaelis-Menten and Lineweaver-Burk kinetics comparing competitive, non-competitive, and uncompetitive inhibitors (Michaelis & Menten, 1913)."
+emc_ref = "EMC-BIO-003 (Michaelis-Menten 1913 saturation bound)"
+contract = "Reaction velocity v([S]) stays strictly in [0, V_max) and approaches V_max asymptotically as [S] -> inf."
+falsification = "Falsified if v([S]) exceeds V_max or competitive inhibition alters V_max instead of apparent K_m."
+equation_label = "Competitive Michaelis-Menten Rate"
+equation_mathml = "<math display=\"block\"><mrow><mi>v</mi><mo>=</mo><mfrac><mrow><msub><mi>V</mi><mi>max</mi></msub><mo>[</mo><mi>S</mi><mo>]</mo></mrow><mrow><msub><mi>K</mi><mi>m</mi></msub><mo>(</mo><mn>1</mn><mo>+</mo><mo>[</mo><mi>I</mi><mo>]</mo><mo>/</mo><msub><mi>K</mi><mi>i</mi></msub><mo>)</mo><mo>+</mo><mo>[</mo><mi>S</mi><mo>]</mo></mrow></mfrac></mrow></math>"

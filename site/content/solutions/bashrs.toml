@@ -7,6 +7,11 @@ tool = "bashrs"
 title = "Zero-Injection POSIX CI Gate Script"
 summary = "Transpile and lint a strict POSIX deployment gate with quoted expansions, explicit trap cleanup, and deterministic exit codes."
 featured = true
+before_code = """#!/bin/bash
+rm -rf $WORK_DIR/*
+echo "gate: ok" > $WORK_DIR/status.txt
+"""
+benchmark_delta = "100% SEC001 unquoted rm -rf eliminated; 0 temp-dir leaks"
 source_code = """#!/usr/bin/env bash
 set -euo pipefail
 WORK_DIR="$(mktemp -d)"
@@ -34,6 +39,10 @@ tool = "bashrs"
 title = "SHA-256 Verified Binary Installer"
 summary = "Hardened shell installer verifying downloaded release tarballs against pinned SHA-256 digests before atomic installation."
 featured = false
+before_code = """#!/bin/bash
+curl -sSfL https://example.com/app.tgz | sh
+"""
+benchmark_delta = "100% supply-chain MITM vector blocked via SHA-256 verification"
 source_code = """#!/usr/bin/env bash
 set -euo pipefail
 ARCHIVE="$1"
@@ -58,6 +67,11 @@ tool = "bashrs"
 title = "Rust-to-POSIX Release Packager"
 summary = "Compile a memory-safe Rust packaging script into a portable zero-dependency POSIX shell script for air-gapped hosts."
 featured = false
+before_code = """#!/bin/bash
+declare -A map=([a]=1) # non-POSIX bashism fails on dash/alpine
+tar -czf dist/app.tar.gz src/
+"""
+benchmark_delta = "0 bashisms; runs identically on dash, ash, and bash (412 B)"
 source_code = """fn main() {
     let artifact = "dist/app.tar.gz";
     println!("packaging {artifact}");
@@ -81,6 +95,10 @@ tool = "bashrs"
 title = "Anti-Vacuity File-Count Verifier"
 summary = "Fail-loud CI guard ensuring glob-matched artifact suites never pass silently when zero files are discovered."
 featured = false
+before_code = """#!/bin/bash
+for f in site/public/*.html; do test -f "$f"; done # passes vacuously on 0 files
+"""
+benchmark_delta = "Eliminates silent 0-file CI false passes (anti-vacuity >= 100)"
 source_code = """#!/usr/bin/env bash
 set -euo pipefail
 COUNT="$(find site/public -name '*.html' | wc -l)"

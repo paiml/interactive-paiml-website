@@ -1,0 +1,7 @@
+# Machine-generated Bioinformatics & Drug Discovery Canvas2D WASM bundle.
+aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
+
+[sha256]
+"bio_boot.js" = "c934c02c91507d74967638f9d05b3f88bb759e7ca018d46321a3d136ebebcaa1"
+"bio_web.js" = "17817cd4bb988a27550d0ab113c1daf5da32d569ed004493b5bcfba27b3a37f2"
+"bio_web_bg.wasm" = "5e80e5731604e499bac9fe8f8602c737279cfaf3e31be76c9dd484ee46184425"

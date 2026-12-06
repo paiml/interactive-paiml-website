@@ -87,7 +87,12 @@ fn check_page_budget(
 
 fn expected_canonical_urls(c: &Content) -> Vec<String> {
     let o = &c.site.origin;
-    let cap = 5 + c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
+    let cap = 6
+        + c.models.len()
+        + c.simulations.len()
+        + c.solutions.len()
+        + c.cheatsheets.len()
+        + c.math.len();
     let mut urls = Vec::with_capacity(cap);
     urls.push(o.clone());
     urls.push(format!("{o}models/"));
@@ -110,6 +115,8 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
             .iter()
             .map(|s| format!("{o}cheatsheets/{}/", s.slug)),
     );
+    urls.push(format!("{o}math/"));
+    urls.extend(c.math.iter().map(|m| format!("{o}math/{}/", m.slug)));
     urls
 }
 
@@ -204,6 +211,7 @@ fn verify_top_pages(
         ("simulations/index.html", true),
         ("solutions/index.html", true),
         ("cheatsheets/index.html", true),
+        ("math/index.html", true),
         ("404.html", false),
     ] {
         let html = read_text(&built_dir.join(rel))?;
@@ -294,6 +302,11 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     let agents_wasm_gz = find_single_wasm_gz(&built_dir.join("agents"), "agents", &mut findings);
     let cloud_wasm_gz = find_single_wasm_gz(&built_dir.join("cloud"), "cloud", &mut findings);
     let apr_rt_wasm_gz = find_single_wasm_gz(&built_dir.join("apr_rt"), "apr_rt", &mut findings);
+    let bashrs_wasm_gz = find_single_wasm_gz(&built_dir.join("bashrs"), "bashrs", &mut findings);
+    let math_wasm_gz = find_single_wasm_gz(&built_dir.join("math"), "math", &mut findings);
+    let energy_wasm_gz = find_single_wasm_gz(&built_dir.join("energy"), "energy", &mut findings);
+    let bio_wasm_gz = find_single_wasm_gz(&built_dir.join("bio"), "bio", &mut findings);
+    let aero_wasm_gz = find_single_wasm_gz(&built_dir.join("aero"), "aero", &mut findings);
     let apr_assets = site_prerender::vendor::load_apr_assets(site_dir)?;
 
     verify_top_pages(built_dir, shared_gz, &mut findings)?;
@@ -330,6 +343,9 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
             "demos" => (ScriptPolicy::DemosBoot, demos_wasm_gz),
             "agents" => (ScriptPolicy::AgentsBoot, agents_wasm_gz),
             "cloud" => (ScriptPolicy::CloudBoot, cloud_wasm_gz),
+            "energy" => (ScriptPolicy::EnergyBoot, energy_wasm_gz),
+            "bio" => (ScriptPolicy::BioBoot, bio_wasm_gz),
+            "aero" => (ScriptPolicy::AeroBoot, aero_wasm_gz),
             _ => (ScriptPolicy::Zero, 0),
         };
         findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
@@ -362,18 +378,17 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
         let rel = format!("solutions/{}/index.html", sol.slug);
         let html = read_text(&built_dir.join(&rel))?;
-        findings.extend(check_html_page(
-            &html,
-            &rel,
-            ScriptPolicy::Zero,
-            true,
-            built_dir,
-        ));
+        let (policy, extra) = if sol.slug == "bashrs-strict-ci-gate" {
+            (ScriptPolicy::BashrsBoot, bashrs_wasm_gz)
+        } else {
+            (ScriptPolicy::Zero, 0)
+        };
+        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
         check_page_budget(
             &rel,
             html.as_bytes(),
             shared_gz,
-            gz_len(svg.as_bytes()),
+            gz_len(svg.as_bytes()) + extra,
             &mut findings,
         );
     }
@@ -409,9 +424,34 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         );
     }
 
+    for m in &c.math {
+        let svg_rel = format!("posters/math/{}.svg", m.slug);
+        let svg = read_text(&built_dir.join(&svg_rel))?;
+        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
+        let rel = format!("math/{}/index.html", m.slug);
+        let html = read_text(&built_dir.join(&rel))?;
+        findings.extend(check_html_page(
+            &html,
+            &rel,
+            ScriptPolicy::MathBoot,
+            true,
+            built_dir,
+        ));
+        check_page_budget(
+            &rel,
+            html.as_bytes(),
+            shared_gz,
+            gz_len(svg.as_bytes()) + math_wasm_gz,
+            &mut findings,
+        );
+    }
+
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
-    let expected_feed =
-        c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
+    let expected_feed = c.models.len()
+        + c.simulations.len()
+        + c.solutions.len()
+        + c.cheatsheets.len()
+        + c.math.len();
     findings.extend(check_marketing_feed(&feed_raw, expected_feed));
 
     check_sitemap(built_dir, &c, &mut findings)?;

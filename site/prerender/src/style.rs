@@ -65,6 +65,9 @@ pub fn render_css(t: &Tokens) -> String {
          details.group[open] > summary {{ margin-bottom: 16px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 10px; }}\n\
          .poster-img {{ width: 100%; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-ground); }}\n\
          .code-block {{ background: var(--bg-elev); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 14px 16px; overflow-x: auto; color: var(--green); font-size: 0.88rem; margin: 12px 0; }}\n\
+         .code-block.before {{ color: var(--coral); border-color: var(--coral); }}\n\
+         .playground-textarea {{ width: 100%; min-height: 160px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 12px; font-family: inherit; font-size: 0.88rem; }}\n\
+         .notice {{ background: var(--bg-elev); border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 4px; color: var(--text-secondary); font-size: 0.86rem; margin: 12px 0; }}\n\
          .math-box {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 18px; overflow-x: auto; margin: 16px 0; color: var(--blue); }}\n\
          .meta-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 16px 0; }}\n\
          .meta-item {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 14px; }}\n\

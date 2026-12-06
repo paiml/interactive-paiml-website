@@ -1,0 +1,7 @@
+# Machine-generated 3D Rocket Ascent, 3D Boids Swarm & 2D 128x128 Fluid Vortex WASM bundle.
+aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
+
+[sha256]
+"aero_boot.js" = "f255ae2e1abafe16c4b21aa7e0d1707298810b098a0d303ae6b3d97d7e94adbc"
+"aero_web.js" = "beca1881934aabb7fd2c1c4ce48463f0558a4c7de75ce8985db346966b8c0cb5"
+"aero_web_bg.wasm" = "d36c968b228673fec9a6b10708787052fcd561ce9a4ee9ec775c6872e8e5714b"

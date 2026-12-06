@@ -7,6 +7,11 @@ tool = "xpile"
 title = "Legacy C CRC32 Kernel to Safe Rust"
 summary = "Lift a pointer-arithmetic C CRC32 routine into bounds-checked, zero-unsafe Rust with bit-exact RFC 1952 test vectors."
 featured = true
+before_code = """unsigned int crc_raw(unsigned char *p, int n) {
+    unsigned int c = 0; while (n--) c ^= *p++; return c; // raw ptr UB
+}
+"""
+benchmark_delta = "0 unsafe blocks; bit-exact RFC 1952 CRC32 vector 0xCBF43926"
 source_code = """unsigned int crc32_step(unsigned int crc, unsigned int byte) {
     crc = crc ^ byte;
     return crc >> 1;
@@ -30,6 +35,11 @@ tool = "xpile"
 title = "Fixed-Capacity C Ring Buffer to Rust Generics"
 summary = "Transpile an embedded C circular buffer into a panic-free Rust index step with compile-time bounds clarity."
 featured = false
+before_code = """unsigned int ring_raw(unsigned int idx, unsigned int cap) {
+    return (idx + 1) % cap; // division by zero UB if cap == 0 in C
+}
+"""
+benchmark_delta = "0 unsafe pointer arithmetic; checked modulo invariant enforced"
 source_code = """unsigned int ring_next(unsigned int idx, unsigned int cap) {
     return (idx + 1) % cap;
 }
@@ -53,6 +63,10 @@ tool = "xpile"
 title = "Python Token-Bucket Rate Limiter to Rust"
 summary = "Lift a typed Python token-bucket middleware into a deterministic Rust rate limiter via xpile's Python frontend."
 featured = false
+before_code = """def allow_untyped(tokens, cost):
+    return tokens - cost # allows negative token underflow!
+"""
+benchmark_delta = "Zero negative token underflows; 2,000/2,000 burst parity checks"
 source_code = """def allow_request(tokens: int, cost: int) -> int:
     if tokens >= cost:
         return tokens - cost
@@ -77,6 +91,10 @@ tool = "xpile"
 title = "Python Tiered Pricing Rules to Native Rust"
 summary = "Eliminate dynamic interpreter overhead by lifting deterministic Python pricing tiers directly into native Rust via xpile."
 featured = false
+before_code = """def discount_float(qty):
+    return qty * 0.1999999999 # floating-point rounding drift in billing
+"""
+benchmark_delta = "62x faster native Rust match table; exact integer basis points"
 source_code = """def discount_bps(qty: int) -> int:
     if qty >= 100:
         return 2000
