@@ -38,6 +38,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let bio_bundle = vendor::load(site_dir, &vendor::BIO)?;
     let aero_bundle = vendor::load(site_dir, &vendor::AERO)?;
     let tierb_bundle = vendor::load(site_dir, &vendor::TIERB)?;
+    let chaos_bundle = vendor::load(site_dir, &vendor::CHAOS)?;
+    let quant_bundle = vendor::load(site_dir, &vendor::QUANT)?;
+    let opt_bundle = vendor::load(site_dir, &vendor::OPT)?;
+    let labs_bundle = vendor::load(site_dir, &vendor::LABS)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
 
     let boots = page::BootScripts {
@@ -53,6 +57,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         bio: bio_bundle.boot,
         aero: aero_bundle.boot,
         tierb: tierb_bundle.boot,
+        chaos: chaos_bundle.boot,
+        quant: quant_bundle.boot,
+        opt: opt_bundle.boot,
+        labs: labs_bundle.boot,
     };
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
@@ -71,6 +79,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(bio_bundle.files);
     files.extend(aero_bundle.files);
     files.extend(tierb_bundle.files);
+    files.extend(chaos_bundle.files);
+    files.extend(quant_bundle.files);
+    files.extend(opt_bundle.files);
+    files.extend(labs_bundle.files);
     files.extend(apr_assets.files);
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
     files.insert("site.css".into(), style::render_css(&c.tokens).into_bytes());

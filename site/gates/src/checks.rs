@@ -43,6 +43,10 @@ pub enum ScriptPolicy {
     BioBoot,
     AeroBoot,
     TierbBoot,
+    ChaosBoot,
+    QuantBoot,
+    OptBoot,
+    LabsBoot,
 }
 
 const REQUIRED_FOOTER_LINKS: &[&str] = &[
@@ -106,6 +110,10 @@ fn check_live_sim_dom(
             | ScriptPolicy::BioBoot
             | ScriptPolicy::AeroBoot
             | ScriptPolicy::TierbBoot
+            | ScriptPolicy::ChaosBoot
+            | ScriptPolicy::QuantBoot
+            | ScriptPolicy::OptBoot
+            | ScriptPolicy::LabsBoot
     );
     if is_wave {
         for marker in [
@@ -131,6 +139,10 @@ fn check_live_sim_dom(
             | ScriptPolicy::BioBoot
             | ScriptPolicy::AeroBoot
             | ScriptPolicy::TierbBoot
+            | ScriptPolicy::ChaosBoot
+            | ScriptPolicy::QuantBoot
+            | ScriptPolicy::OptBoot
+            | ScriptPolicy::LabsBoot
     ) && doc
         .select(&sel("button[data-sim-scenario]"))
         .next()
@@ -281,6 +293,10 @@ fn check_scripts(
         ScriptPolicy::BioBoot => r"^/bio/bio_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::AeroBoot => r"^/aero/aero_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::TierbBoot => r"^/tierb/tierb_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::ChaosBoot => r"^/chaos/chaos_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::QuantBoot => r"^/quant/quant_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::OptBoot => r"^/opt/opt_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::LabsBoot => r"^/labs/labs_boot\.[0-9a-f]{16}\.js$",
     };
 
     match policy {
