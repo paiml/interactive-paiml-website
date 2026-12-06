@@ -620,6 +620,7 @@ dependencies = [
  "regex",
  "scraper",
  "serde_json",
+ "sha2",
  "site-prerender",
 ]
 

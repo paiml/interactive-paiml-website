@@ -3,7 +3,9 @@
 use flate2::{write::GzEncoder, Compression};
 use regex::Regex;
 use scraper::{Html, Selector};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
+use std::fs;
 use std::io::Write;
 use std::path::Path;
 
@@ -31,6 +33,9 @@ pub enum ScriptPolicy {
     Zero,
     SimBoot,
     DemosBoot,
+    AgentsBoot,
+    CloudBoot,
+    AprRtBoot,
 }
 
 const REQUIRED_FOOTER_LINKS: &[&str] = &[
@@ -80,6 +85,53 @@ fn check_live_sim_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
     }
 }
 
+fn check_apr_dom_and_blob(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Finding>) {
+    for marker in [
+        "[data-apr-poster]",
+        "[data-apr-status]",
+        "[data-apr-metric]",
+        "[data-apr-reset]",
+    ] {
+        if doc.select(&sel(marker)).next().is_none() {
+            out.push(Finding::new(
+                "live-apr",
+                path,
+                format!("live .apr page missing {marker}"),
+            ));
+        }
+    }
+    let Some(canvas) = doc.select(&sel("canvas[data-apr-model]")).next() else {
+        out.push(Finding::new(
+            "live-apr",
+            path,
+            "missing canvas[data-apr-model]",
+        ));
+        return;
+    };
+    let url = canvas.value().attr("data-apr-url").unwrap_or("");
+    let sha = canvas.value().attr("data-apr-sha256").unwrap_or("");
+    let blob_path = built_dir.join(url.trim_start_matches('/'));
+    let Ok(bytes) = fs::read(&blob_path) else {
+        out.push(Finding::new(
+            "live-apr",
+            path,
+            format!("missing .apr blob '{url}' on disk"),
+        ));
+        return;
+    };
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if actual != sha {
+        out.push(Finding::new(
+            "live-apr",
+            path,
+            format!("data-apr-sha256 mismatch for '{url}' (disk {actual})"),
+        ));
+    }
+}
+
 fn check_scripts(
     doc: &Html,
     path: &str,
@@ -97,9 +149,16 @@ fn check_scripts(
         }
         ScriptPolicy::SimBoot => r"^/sim/sim_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::DemosBoot => r"^/demos/demos_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::AgentsBoot => r"^/agents/agents_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::CloudBoot => r"^/cloud/cloud_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::AprRtBoot => r"^/apr_rt/apr_rt_boot\.[0-9a-f]{16}\.js$",
     };
 
-    check_live_sim_dom(doc, path, out);
+    if policy == ScriptPolicy::AprRtBoot {
+        check_apr_dom_and_blob(doc, path, built_dir, out);
+    } else {
+        check_live_sim_dom(doc, path, out);
+    }
     if scripts.len() != 1 {
         out.push(Finding::new(
             "zero-js",
@@ -466,6 +525,28 @@ mod tests {
             <body><h1>Hi</h1></body></html>";
         let f4 = check_html_page(bad_script, "demo.html", ScriptPolicy::DemosBoot, false, dir);
         assert!(f4.iter().any(|x| x.rule == "zero-js"));
+
+        let bad_apr = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1></body></html>";
+        let f5 = check_html_page(bad_apr, "m.html", ScriptPolicy::AprRtBoot, false, dir);
+        assert!(f5.iter().any(|x| x.rule == "live-apr"));
+
+        let missing_blob = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <canvas data-apr-model=\"x\" data-apr-url=\"/apr/missing.apr\" data-apr-sha256=\"0\"></canvas>\
+            <div data-apr-poster></div><span data-apr-status></span>\
+            <span data-apr-metric></span><button data-apr-reset></button></body></html>";
+        let f6 = check_html_page(missing_blob, "m.html", ScriptPolicy::AprRtBoot, false, dir);
+        assert!(f6.iter().any(|x| x.message.contains("missing .apr blob")));
+
+        let tmp = std::env::temp_dir().join(format!("ipaiml-apr-chk-{}", std::process::id()));
+        let _ = fs::create_dir_all(tmp.join("apr"));
+        fs::write(tmp.join("apr/bad.apr"), b"bytes").unwrap();
+        let bad_sha = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <canvas data-apr-model=\"x\" data-apr-url=\"/apr/bad.apr\" data-apr-sha256=\"0\"></canvas>\
+            <div data-apr-poster></div><span data-apr-status></span>\
+            <span data-apr-metric></span><button data-apr-reset></button></body></html>";
+        let f7 = check_html_page(bad_sha, "m.html", ScriptPolicy::AprRtBoot, false, &tmp);
+        assert!(f7.iter().any(|x| x.message.contains("mismatch")));
+        let _ = fs::remove_dir_all(&tmp);
 
         let allowed: BTreeSet<String> = ["#0a0a0a".into()].into_iter().collect();
         let big_svg = format!(

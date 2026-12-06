@@ -9,6 +9,15 @@ use crate::html::{el, escape_text, url_encode, El};
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
+/// Content-hashed boot script paths for all 5 vendored WASM bundles.
+pub struct BootScripts {
+    pub sim: String,
+    pub demos: String,
+    pub agents: String,
+    pub cloud: String,
+    pub apr_rt: String,
+}
+
 const ORBITAL_PRESETS: &[(&str, &str)] = &[
     ("earth_sun", "Earth-Sun"),
     ("inner_planets", "Inner planets"),
@@ -104,7 +113,7 @@ fn header(c: &Content) -> El {
                         .child(
                             el("a")
                                 .attr("href", "/simulations/")
-                                .text("Simulations (50)"),
+                                .text("Simulations (52)"),
                         )
                         .child(el("a").attr("href", "/solutions/").text("Solutions (24)"))
                         .child(
@@ -281,7 +290,7 @@ fn sim_card(s: &SimulationEntry) -> El {
         "badge live"
     };
     let badge_lbl = match s.bundle.as_str() {
-        "sim" => "LIVE WEBGL2",
+        "sim" | "agents" | "cloud" => "LIVE WEBGL2",
         "demos" => "LIVE WASM",
         _ => "CONTRACT + POSTER",
     };
@@ -422,7 +431,7 @@ pub fn home_page(c: &Content) -> El {
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("Browse 50 Simulations"),
+                        .text("Browse 52 Simulations"),
                 ),
         );
 
@@ -455,7 +464,7 @@ pub fn home_page(c: &Content) -> El {
                 el("a")
                     .class("button")
                     .attr("href", "/simulations/")
-                    .text("View all 50 simulations"),
+                    .text("View all 52 simulations"),
             ),
         );
 
@@ -587,11 +596,88 @@ pub fn models_index_page(c: &Content) -> El {
     shell(c, &url, &title, &c.site.models_intro, None, main)
 }
 
-/// Render `/models/<slug>/index.html` (0 scripts).
-pub fn model_detail_page(c: &Content, m: &ModelEntry) -> El {
+fn apr_inference_stage(m: &ModelEntry, sha256: &str) -> El {
+    let poster_src = format!("/posters/models/{}.svg", m.slug);
+    let apr_url = format!("/apr/{}.apr", m.slug);
+    el("div")
+        .attr("data-apr-root", "")
+        .child(
+            el("div")
+                .class("sim-stage")
+                .child(
+                    el("canvas")
+                        .attr("data-apr-model", &m.slug)
+                        .attr("data-apr-url", apr_url)
+                        .attr("data-apr-sha256", sha256)
+                        .attr("width", "960")
+                        .attr("height", "540")
+                        .attr("role", "img")
+                        .attr(
+                            "aria-label",
+                            format!("{} live .apr WASM inference", m.title),
+                        ),
+                )
+                .child(
+                    el("div")
+                        .class("sim-poster")
+                        .attr("data-apr-poster", "")
+                        .child(
+                            el("img")
+                                .class("poster-img")
+                                .attr("src", poster_src)
+                                .attr("alt", format!("{} architecture poster", m.title))
+                                .attr("width", "640")
+                                .attr("height", "360"),
+                        ),
+                ),
+        )
+        .child(
+            el("div").class("sim-controls").child(
+                el("button")
+                    .attr("type", "button")
+                    .attr("data-apr-reset", "")
+                    .text("Reset Query"),
+            ),
+        )
+        .child(
+            el("div")
+                .class("sim-readouts")
+                .attr("aria-live", "polite")
+                .child(
+                    el("p").text("Runtime: ").child(
+                        el("span")
+                            .attr("data-apr-status", "")
+                            .text("Loading .apr..."),
+                    ),
+                )
+                .child(
+                    el("p")
+                        .text("Inference: ")
+                        .child(el("span").attr("data-apr-metric", "").text("--")),
+                ),
+        )
+}
+
+/// Render `/models/<slug>/index.html` (live `.apr` WASM stage when `apr_sha` is `Some`, 0 scripts otherwise).
+pub fn model_detail_page(
+    c: &Content,
+    m: &ModelEntry,
+    apr_sha: Option<&str>,
+    apr_rt_boot: &str,
+) -> El {
     let url = format!("{}models/{}/", c.site.origin, m.slug);
     let title = format!("{} ({}) — {}", m.title, m.model_id, c.site.site_name);
     let inspect_cmd = format!("apr inspect {}.apr --verify-sha256", m.slug);
+    let boot = apr_sha.map(|_| apr_rt_boot);
+    let visual = match apr_sha {
+        Some(sha) => apr_inference_stage(m, sha),
+        None => el("img")
+            .class("poster-img")
+            .attr("src", format!("/posters/models/{}.svg", m.slug))
+            .attr("alt", format!("{} architecture poster", m.title))
+            .attr("width", "640")
+            .attr("height", "360"),
+    };
 
     let meta = el("dl")
         .class("meta-grid")
@@ -624,14 +710,7 @@ pub fn model_detail_page(c: &Content, m: &ModelEntry) -> El {
             .child(el("h1").text(&m.title))
             .child(el("p").class("lede").text(&m.summary))
             .child(share_menu(&url, &title, "Share this .apr model"))
-            .child(
-                el("img")
-                    .class("poster-img")
-                    .attr("src", format!("/posters/models/{}.svg", m.slug))
-                    .attr("alt", format!("{} architecture poster", m.title))
-                    .attr("width", "640")
-                    .attr("height", "360"),
-            )
+            .child(visual)
             .child(meta)
             .child(el("h2").text("CLI Execution & Inspection"))
             .child(
@@ -657,13 +736,13 @@ pub fn model_detail_page(c: &Content, m: &ModelEntry) -> El {
                 ),
             ),
     );
-    shell(c, &url, &title, &m.summary, None, main)
+    shell(c, &url, &title, &m.summary, boot, main)
 }
 
 /// Render `/simulations/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn simulations_index_page(c: &Content) -> El {
     let url = format!("{}simulations/", c.site.origin);
-    let title = format!("Reproducible Simulations (50) — {}", c.site.site_name);
+    let title = format!("Reproducible Simulations (52) — {}", c.site.site_name);
     let pills = el("div")
         .class("pills")
         .children(SIM_DOMAINS.iter().map(|(key, label)| {
@@ -704,7 +783,7 @@ pub fn simulations_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 50 REPRODUCIBLE SIMULATIONS"),
+                    .text("CATALOG // 52 REPRODUCIBLE SIMULATIONS"),
             )
             .child(el("h1").text("Reproducible Simulations"))
             .child(el("p").class("lede").text(&c.site.sims_intro))
@@ -825,24 +904,88 @@ fn live_readouts(s: &SimulationEntry) -> El {
         )
 }
 
+fn wave1_controls(s: &SimulationEntry) -> El {
+    let action_btn = if s.bundle == "agents" {
+        el("button")
+            .attr("type", "button")
+            .attr("data-sim-inject-fail", "")
+            .text("Inject Hydrogen Finding")
+    } else {
+        el("button")
+            .attr("type", "button")
+            .attr("data-sim-failover", "")
+            .text("Trip AZ-1c Failover")
+    };
+    el("div")
+        .class("sim-controls")
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-toggle", "")
+                .attr("aria-pressed", "true")
+                .text("Pause"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-reset", "")
+                .text("Reset"),
+        )
+        .child(action_btn)
+}
+
+fn wave1_readouts(s: &SimulationEntry) -> El {
+    el("div")
+        .class("sim-readouts")
+        .attr("aria-live", "polite")
+        .child(
+            el("p")
+                .text("Steps: ")
+                .child(el("span").attr("data-sim-steps", "").text("0")),
+        )
+        .child(
+            el("p")
+                .text("Invariant: ")
+                .child(el("span").attr("data-sim-invariant", "").text("OK")),
+        )
+        .child(
+            el("p")
+                .text("Metric: ")
+                .child(el("span").attr("data-sim-metric", "").text("0.0")),
+        )
+        .child(
+            el("p")
+                .text("Seed: ")
+                .child(el("span").text(s.seed.to_string())),
+        )
+}
+
 /// Render `/simulations/<slug>/index.html`.
-pub fn simulation_detail_page(
-    c: &Content,
-    s: &SimulationEntry,
-    sim_boot: &str,
-    demos_boot: &str,
-) -> El {
+pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScripts) -> El {
     let url = format!("{}simulations/{}/", c.site.origin, s.slug);
     let title = format!("{} ({}) — {}", s.title, s.experiment_id, c.site.site_name);
     let poster_src = format!("/posters/simulations/{}.svg", s.slug);
 
     let boot = match s.bundle.as_str() {
-        "sim" => Some(sim_boot),
-        "demos" => Some(demos_boot),
+        "sim" => Some(boots.sim.as_str()),
+        "demos" => Some(boots.demos.as_str()),
+        "agents" => Some(boots.agents.as_str()),
+        "cloud" => Some(boots.cloud.as_str()),
         _ => None,
     };
 
     let stage_block = if boot.is_some() {
+        let is_wave1 = matches!(s.bundle.as_str(), "agents" | "cloud");
+        let controls = if is_wave1 {
+            wave1_controls(s)
+        } else {
+            live_controls(s)
+        };
+        let readouts = if is_wave1 {
+            wave1_readouts(s)
+        } else {
+            live_readouts(s)
+        };
         el("div")
             .attr("data-sim-root", "")
             .child(
@@ -871,8 +1014,8 @@ pub fn simulation_detail_page(
                             ),
                     ),
             )
-            .child(live_controls(s))
-            .child(live_readouts(s))
+            .child(controls)
+            .child(readouts)
     } else {
         el("img")
             .class("poster-img")
@@ -930,7 +1073,7 @@ pub fn simulation_detail_page(
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("All 50 simulations"),
+                        .text("All 52 simulations"),
                 ),
             ),
     );
@@ -1255,7 +1398,7 @@ pub fn not_found_page(c: &Content) -> El {
     )
 }
 
-/// Render `/sitemap.xml` listing all 144 canonical URLs.
+/// Render `/sitemap.xml` listing all 146 canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
     let cap = 5 + c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
     let mut urls = Vec::with_capacity(cap);

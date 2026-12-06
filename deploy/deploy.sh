@@ -57,6 +57,13 @@ validate_public_dir() {
     require_glob "${dir}" "sim/sim_*.wasm"
     require_glob "${dir}" "demos/demos_*.js"
     require_glob "${dir}" "demos/demos_*.wasm"
+    require_glob "${dir}" "agents/agents_*.js"
+    require_glob "${dir}" "agents/agents_*.wasm"
+    require_glob "${dir}" "cloud/cloud_*.js"
+    require_glob "${dir}" "cloud/cloud_*.wasm"
+    require_glob "${dir}" "apr_rt/apr_rt_*.js"
+    require_glob "${dir}" "apr_rt/apr_rt_*.wasm"
+    require_glob "${dir}" "apr/*.apr"
     local html_count
     html_count="$(find "${dir}" -name '*.html' | wc -l | tr -d ' ')"
     if [ "${html_count}" -lt 100 ]; then
@@ -127,6 +134,9 @@ deploy_site() {
         --exclude "*" \
         --include "sim/sim_*.js" \
         --include "demos/demos_*.js" \
+        --include "agents/agents_*.js" \
+        --include "cloud/cloud_*.js" \
+        --include "apr_rt/apr_rt_*.js" \
         --content-type "text/javascript" \
         --cache-control "public, max-age=31536000, immutable"
 
@@ -135,8 +145,18 @@ deploy_site() {
         --exclude "*" \
         --include "sim/sim_*.wasm" \
         --include "demos/demos_*.wasm" \
+        --include "agents/agents_*.wasm" \
+        --include "cloud/cloud_*.wasm" \
+        --include "apr_rt/apr_rt_*.wasm" \
         --content-type "application/wasm" \
         --cache-control "public, max-age=31536000, immutable"
+
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
+        --exclude "*" \
+        --include "apr/*.apr" \
+        --content-type "application/octet-stream" \
+        --cache-control "public, max-age=86400"
 
     # 3. Upload 3-line service-worker unregister kill-switch directly to S3 (not in site/public/)
     local sw_file
@@ -168,7 +188,8 @@ self_test() {
         die "self-test failed: missing dir accepted"
     fi
     # 2. Missing index.html / robots.txt refused
-    mkdir -p "${work}/empty/img" "${work}/empty/sim" "${work}/empty/demos"
+    mkdir -p "${work}/empty/img" "${work}/empty/sim" "${work}/empty/demos" \
+        "${work}/empty/agents" "${work}/empty/cloud" "${work}/empty/apr_rt" "${work}/empty/apr"
     printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/index.html"
     printf '<urlset/>\n' > "${work}/empty/sitemap.xml"
     printf '{"items":[]}\n' > "${work}/empty/marketing-feed.json"
@@ -188,6 +209,13 @@ self_test() {
     printf 'wasm' > "${work}/empty/sim/sim_web_bg.0123456789abcdef.wasm"
     printf 'export default 0;\n' > "${work}/empty/demos/demos_boot.0123456789abcdef.js"
     printf 'wasm' > "${work}/empty/demos/demos_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/agents/agents_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/agents/agents_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/cloud/cloud_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/cloud/cloud_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/apr_rt/apr_rt_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/apr_rt/apr_rt_web_bg.0123456789abcdef.wasm"
+    printf 'APR1' > "${work}/empty/apr/ols-regression.apr"
     if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
         die "self-test failed: vacuous build accepted"
     fi

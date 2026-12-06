@@ -3,8 +3,8 @@
 ## Non-Negotiable Rules
 1. **Zero Hand-Written JavaScript**:
    - No `.js` files may be authored in this repository.
-   - Only vendored, SHA-256-verified, Rust-generated WASM boot loaders (`/sim/sim_boot.<16hex>.js` and `/demos/demos_boot.<16hex>.js`) are permitted on live simulation pages.
-   - All other pages (`/`, `/models/`, 55 `/models/<slug>/`, `/simulations/`, static `/simulations/<slug>/`, `/solutions/`, 24 `/solutions/<slug>/`, `/cheatsheets/`, 10 `/cheatsheets/<slug>/`, `404.html`) MUST emit `0` `<script>` elements.
+   - Only vendored, SHA-256-verified, Rust-generated WASM boot loaders (`/sim/sim_boot.<16hex>.js`, `/demos/demos_boot.<16hex>.js`, `/agents/agents_boot.<16hex>.js`, `/cloud/cloud_boot.<16hex>.js`, `/apr_rt/apr_rt_boot.<16hex>.js`) are permitted on live simulation and `.apr` inference pages.
+   - All other pages (`/`, `/models/`, 52 static `/models/<slug>/`, `/simulations/`, 38 static `/simulations/<slug>/`, `/solutions/`, 24 `/solutions/<slug>/`, `/cheatsheets/`, 10 `/cheatsheets/<slug>/`, `404.html`) MUST emit `0` `<script>` elements.
    - Zero `on*` inline handlers and zero `javascript:` URLs anywhere.
 2. **100.00% Line Coverage**:
    - Every line of `site/prerender/src/` and `site/gates/src/` MUST be covered by automated tests (`cargo llvm-cov --workspace --fail-under-lines 100`).
@@ -12,7 +12,7 @@
    - `bg_ground = "#0a0a0a"`, `bg_surface = "#101010"`, `bg_elev = "#161616"`, `border_subtle = "#2e2b24"`
    - `text_primary = "#ebe7dd"`, `text_secondary = "#c4bfb3"`, `text_muted = "#9a958a"`
    - `accent = "#ffb000"`, `accent_ink = "#0a0a0a"`, `green = "#6bd968"`, `blue = "#7cc4ff"`, `coral = "#ff5d3b"`
-   - Every hex color in `site.css`, `favicon.svg`, and all 139 SVG posters (55 models + 50 simulations + 24 solutions + 10 cheat sheets) MUST come from `tokens.toml`.
+   - Every hex color in `site.css`, `favicon.svg`, and all 141 SVG posters (55 models + 52 simulations + 24 solutions + 10 cheat sheets) MUST come from `tokens.toml`.
 4. **Enforced 6-Element Content Marketing Share Template**:
    - Every canonical page MUST render `<footer class="share-brand" data-share-template="v1">` containing:
      1. PAIML logo (`/img/paiml-logo.svg`)
@@ -25,5 +25,5 @@
 5. **Accessibility, Budgets & Complexity**:
    - Strict heading hierarchy (`h1 -> h2 -> h3`, `levelJump <= 1`; `<h2>` outside `<summary>`).
    - `>= 44px` tap targets, non-empty `img[alt]`, labelled `<select>`/`<input>`.
-   - `<= 800 KB` gzipped page transfer, `<= 65 KB` gzipped WASM, `<= 4,000 B` SVG posters, `139` canonical catalog items, `144` sitemap URLs, verified `receipts.lock.toml` (34 entries), and validated `marketing-feed.json`.
+   - `<= 800 KB` gzipped page transfer, `<= 65 KB` gzipped WASM, `<= 4,000 B` SVG posters, `141` canonical catalog items, `146` sitemap URLs, verified `receipts.lock.toml` (34 entries), verified `.apr` model binaries, and validated `marketing-feed.json`.
    - PMAT complexity: Cyclomatic <= 30, Cognitive <= 25, 0 SATD.

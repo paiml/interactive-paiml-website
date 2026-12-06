@@ -1,0 +1,7 @@
+# Machine-generated 3D AWS Load Balancer & Little's Law WebGL2 WASM bundle.
+aprender_rev = "983f9e7afb13e5fc9b8e07879b74cca5f3af4ed6"
+
+[sha256]
+"cloud_boot.js" = "dca0d69aa8a6a98a8f5d06568a5ec03f643abc27dd5a68cf82310f1518e67a1b"
+"cloud_web.js" = "8103c12b07d0a56af3b57531107bb0f230fb1142c80d1b079255feb623d0e031"
+"cloud_web_bg.wasm" = "ceefb632a55c0bd2cde2b5fc6400eb06daaf46d9e05b98eb5ee3c4357e865de4"
