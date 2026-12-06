@@ -579,12 +579,17 @@ mod tests {
 
             assert_eq!(ctrl.scenario_label(), "Human / AI (AI)");
             let out = ctrl.handle_key(" ", "Space", true);
+            let _ = ctrl.handle_key(" ", "Space", false);
             assert!(out.is_game_key);
             assert!(ctrl.is_human_mode());
             assert_eq!(ctrl.scenario_label(), "Human / AI (Human)");
             ctrl.advance_frame(1.0 / 60.0);
             ctrl.toggle_human_mode();
             assert!(!ctrl.is_human_mode());
+            let _ = ctrl.handle_key("r", "KeyR", true);
+            ctrl.toggle_human_mode();
+            assert!(ctrl.is_human_mode());
+            ctrl.toggle_human_mode();
             ctrl.clear_input();
 
             assert!(ctrl.invariant_readout().is_ascii());

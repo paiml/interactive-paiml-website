@@ -821,6 +821,7 @@ mod tests {
     fn css_palette_parses_hex_rgb_and_rejects_bad_inputs() {
         let mut p = Palette::default();
         assert!(p.apply_css_slot(0, "#0c1224"));
+        assert!(p.apply_css_slot(0, "#0C122F"));
         assert!(p.apply_css_slot(1, "#abc"));
         assert!(p.apply_css_slot(2, "#ffb000ff"));
         assert!(p.apply_css_slot(3, "rgb(107, 217, 104)"));

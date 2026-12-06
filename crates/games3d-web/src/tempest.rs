@@ -557,6 +557,18 @@ mod tests {
             flip_cd: 0.0,
             phase: 0.0,
         });
+        sim.lives = 2;
+        sim.step(0.05, TempestInput::default());
+        assert!(!sim.game_over);
+        sim.enemies.push(TempestEnemy {
+            lane: sim.player_lane,
+            z: 0.005,
+            prev_z: 0.01,
+            speed: 1.0,
+            kind: 1,
+            flip_cd: 0.0,
+            phase: 0.0,
+        });
         sim.lives = 1;
         sim.step(0.05, TempestInput::default());
         assert!(sim.game_over);
@@ -570,7 +582,13 @@ mod tests {
             },
         );
         assert!(!sim.game_over);
+    }
 
+    #[test]
+    fn tempest_flipper_ai_zapper_and_auto_reset() {
+        let mut sim = TempestSim::new(8102);
+        let mut batch = SceneBatch::new();
+        let pal = Palette::default();
         sim.human_mode = false;
         // Exercise AI superzapper danger, flipper lane flips (both dirs), and HUD states.
         for lvl in 1..=4 {
@@ -608,6 +626,8 @@ mod tests {
         assert_eq!(sim.superzapper_uses, 1);
         sim.game_over = true;
         sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
+        sim.step(0.05, TempestInput::default());
+        assert!(sim.game_over);
         sim.end_timer = 1.98;
         sim.step(0.05, TempestInput::default());
         assert!(!sim.game_over);

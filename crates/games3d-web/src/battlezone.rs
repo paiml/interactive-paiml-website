@@ -1174,6 +1174,8 @@ mod tests {
             ttl: 1.0,
         });
         sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
+        sim.step(0.05, BattlezoneInput::default());
+        assert!(sim.game_over);
         sim.end_timer = 1.98;
         sim.step(0.05, BattlezoneInput::default());
         assert!(!sim.game_over);
