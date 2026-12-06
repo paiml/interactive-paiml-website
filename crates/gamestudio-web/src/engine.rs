@@ -1518,9 +1518,12 @@ mod tests {
         // Collect 1 relic with Relic mutant ON, then toggle Relic mutant OFF (covers !active loop skip)
         th.relics[0].active = false;
         assert!(th.toggle_mutant(MutantKind::Relic));
-        th.relics[1].x = th.px;
-        th.relics[1].z = th.pz;
+        assert!(th.relics[2].active);
+        th.relics[2].x = th.px;
+        th.relics[2].z = th.pz;
+        let before_coll = th.relics_collected;
         th.step(InputState::default());
+        assert_eq!(th.relics_collected, before_coll);
         assert!(th.toggle_mutant(MutantKind::Relic));
         for r in &mut th.relics {
             r.x = th.px;
