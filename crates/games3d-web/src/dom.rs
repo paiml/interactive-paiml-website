@@ -1,0 +1,634 @@
+//! Browser DOM host for `games3d-web` (`wasm32` only).
+//!
+//! Handles dynamic `getComputedStyle` palette resolution, scoped keyboard focus on `[data-sim-root]`,
+//! `Escape`/`blur`/`visibilitychange` input clearing, `prefers-reduced-motion`, `IntersectionObserver`,
+//! `webglcontextlost`/`webglcontextrestored`, and `is_connected()`-bounded RAF.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::{
+    Document, Element, Event, HtmlCanvasElement, HtmlElement, IntersectionObserver,
+    IntersectionObserverEntry, IntersectionObserverInit, KeyboardEvent, WebGlContextEvent, Window,
+};
+
+use crate::webgl::WebGl2Renderer;
+use crate::{Games3dController, Games3dPreset, Palette};
+
+type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
+
+struct Games3dMount {
+    window: Window,
+    document: Document,
+    root: Element,
+    canvas: HtmlCanvasElement,
+    controller: Games3dController,
+    renderer: Option<WebGl2Renderer>,
+    last_tick_ms: Option<f64>,
+    paused_by_context_loss: bool,
+    raf_running: bool,
+    needs_poster_hide: bool,
+    raf_gen: u32,
+}
+
+fn read_css_prop(window: &Window, el: Option<&Element>, prop: &str) -> Option<String> {
+    let target = el?;
+    let style = window.get_computed_style(target).ok().flatten()?;
+    let val = style.get_property_value(prop).ok()?;
+    let trimmed = val.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn resolve_palette(window: &Window, document: &Document, root: &Element) -> Palette {
+    let doc_el = document.document_element();
+    let slots: [(usize, &[&str]); 7] = [
+        (0, &["--bg-ground"]),
+        (1, &["--border-subtle"]),
+        (2, &["--accent"]),
+        (3, &["--green", "--stripe-green"]),
+        (4, &["--blue", "--stripe-blue"]),
+        (5, &["--coral", "--stripe-orange"]),
+        (6, &["--text-primary"]),
+    ];
+    let mut pal = Palette::default();
+    for (slot, props) in slots {
+        for prop in props {
+            let val = read_css_prop(window, Some(root), prop)
+                .or_else(|| read_css_prop(window, doc_el.as_ref(), prop));
+            if let Some(raw) = val {
+                if pal.apply_css_slot(slot, &raw) {
+                    break;
+                }
+            }
+        }
+    }
+    pal
+}
+
+impl Games3dMount {
+    fn now_ms(&self) -> f64 {
+        self.window.performance().map_or(f64::NAN, |p| p.now())
+    }
+
+    fn set_poster_visible(&self, visible: bool) {
+        if let Ok(Some(poster)) = self.root.query_selector("[data-sim-poster]") {
+            if let Ok(el) = poster.dyn_into::<HtmlElement>() {
+                let _ = el
+                    .style()
+                    .set_property("display", if visible { "" } else { "none" });
+            }
+        }
+        let _ = self
+            .canvas
+            .style()
+            .set_property("visibility", if visible { "hidden" } else { "visible" });
+    }
+
+    fn sync_toggle_button(&self) {
+        if let Ok(Some(btn)) = self.root.query_selector("[data-sim-toggle]") {
+            let playing = self.controller.is_playing();
+            let _ = btn.set_attribute("aria-pressed", if playing { "true" } else { "false" });
+            btn.set_text_content(Some(if playing { "Pause" } else { "Play" }));
+        }
+    }
+
+    fn sync_scenario_button(&self) {
+        if let Ok(Some(btn)) = self.root.query_selector("button[data-sim-scenario]") {
+            let label = self.controller.scenario_label();
+            let _ = btn.set_attribute("aria-label", label);
+            let _ = btn.set_attribute("title", label);
+            btn.set_text_content(Some(label));
+        }
+    }
+
+    fn set_text(&self, selector: &str, value: &str) {
+        if let Ok(Some(el)) = self.root.query_selector(selector) {
+            el.set_text_content(Some(value));
+        }
+    }
+
+    fn update_readouts(&self) {
+        self.set_text("[data-sim-steps]", &self.controller.steps().to_string());
+        self.set_text("[data-sim-invariant]", &self.controller.invariant_readout());
+        self.set_text("[data-sim-metric]", &self.controller.metric_readout());
+    }
+
+    fn render_current_frame(&mut self) -> bool {
+        let dpr = self.window.device_pixel_ratio();
+        let Some(gl) = self.renderer.as_ref() else {
+            return false;
+        };
+        let (aspect, scale) = gl.sync_viewport(&self.canvas, dpr);
+        let pal = *self.controller.palette();
+        let batch = self.controller.prepare_scene(aspect);
+        if gl.render(&pal, scale, batch) {
+            self.controller.mark_frame_rendered();
+            if self.needs_poster_hide {
+                self.needs_poster_hide = false;
+                self.set_poster_visible(false);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn init_renderer(&mut self) {
+        if self.renderer.is_some() {
+            return;
+        }
+        let pal = resolve_palette(&self.window, &self.document, &self.root);
+        self.controller.set_palette(pal);
+        if let Ok(renderer) = WebGl2Renderer::new(&self.canvas) {
+            self.renderer = Some(renderer);
+            self.needs_poster_hide = true;
+            self.controller.mark_dirty();
+            if self.paused_by_context_loss && !self.controller.is_reduced_motion() {
+                self.controller.play();
+            }
+            self.paused_by_context_loss = false;
+            self.render_current_frame();
+            self.sync_toggle_button();
+            self.sync_scenario_button();
+            self.update_readouts();
+        } else {
+            self.controller.pause();
+            self.needs_poster_hide = true;
+            self.set_poster_visible(true);
+            self.sync_toggle_button();
+        }
+    }
+
+    fn clear_input_state(&mut self) {
+        self.controller.clear_input();
+        self.last_tick_ms = None;
+    }
+
+    fn tick(&mut self) -> bool {
+        if !self.canvas.is_connected() {
+            self.renderer = None;
+            self.raf_running = false;
+            return false;
+        }
+        if self.renderer.is_none() {
+            self.raf_running = false;
+            return false;
+        }
+
+        let now = self.now_ms();
+        let dt_sec = if now.is_finite() {
+            let dt = self
+                .last_tick_ms
+                .map_or(1.0 / 60.0, |prev| ((now - prev) * 0.001).clamp(0.0, 0.05));
+            self.last_tick_ms = Some(now);
+            dt
+        } else {
+            1.0 / 60.0
+        };
+
+        self.controller.advance_frame(dt_sec as f32);
+        if self.controller.should_render_frame() {
+            self.render_current_frame();
+        }
+        if self.controller.should_update_readout(now) {
+            self.update_readouts();
+            self.sync_toggle_button();
+            self.sync_scenario_button();
+        }
+        true
+    }
+}
+
+/// Automatically executed when `games3d_boot.js` calls `init()`.
+#[wasm_bindgen(start)]
+pub fn start() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+
+    if document.ready_state() == "loading" {
+        let doc_cb = document.clone();
+        let on_ready = Closure::once(move |_ev: Event| {
+            mount_all(&window, &doc_cb);
+        });
+        let _ = document.add_event_listener_with_callback(
+            "DOMContentLoaded",
+            on_ready.as_ref().unchecked_ref(),
+        );
+        on_ready.forget();
+    } else {
+        mount_all(&window, &document);
+    }
+}
+
+fn mount_all(window: &Window, document: &Document) {
+    let selector = concat!(
+        "canvas[data-sim-preset=\"battlezone_3d\"], ",
+        "canvas[data-sim-preset=\"battlezone-3d\"], ",
+        "canvas[data-sim-preset=\"tempest_3d\"], ",
+        "canvas[data-sim-preset=\"tempest-3d\"], ",
+        "canvas[data-sim-preset=\"star_raiders_3d\"], ",
+        "canvas[data-sim-preset=\"star-raiders-3d\"]"
+    );
+    let Ok(nodes) = document.query_selector_all(selector) else {
+        return;
+    };
+
+    let reduced = window
+        .match_media("(prefers-reduced-motion: reduce)")
+        .ok()
+        .flatten()
+        .is_some_and(|mql| mql.matches());
+
+    for i in 0..nodes.length() {
+        let Some(canvas) = nodes
+            .item(i)
+            .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
+        else {
+            continue;
+        };
+        let Some(preset) = canvas
+            .get_attribute("data-sim-preset")
+            .and_then(|s| Games3dPreset::from_attr(&s))
+        else {
+            continue;
+        };
+        mount_canvas(window, document, &canvas, preset, reduced);
+    }
+}
+
+fn mount_canvas(
+    window: &Window,
+    document: &Document,
+    canvas: &HtmlCanvasElement,
+    preset: Games3dPreset,
+    reduced_motion: bool,
+) {
+    if canvas.get_attribute("data-games-mounted").as_deref() == Some("1") {
+        return;
+    }
+    let _ = canvas.set_attribute("data-games-mounted", "1");
+    let _ = canvas.set_attribute("role", "img");
+    let _ = canvas.remove_attribute("tabindex");
+    if canvas.get_attribute("aria-label").is_none()
+        && canvas.get_attribute("aria-labelledby").is_none()
+    {
+        let _ = canvas.set_attribute("aria-label", preset.aria_label());
+    }
+
+    let root = canvas
+        .closest("[data-sim-root]")
+        .ok()
+        .flatten()
+        .or_else(|| canvas.parent_element())
+        .unwrap_or_else(|| canvas.clone().into());
+
+    let mut controller = Games3dController::new(preset, reduced_motion);
+    controller.set_palette(resolve_palette(window, document, &root));
+
+    let mount = Rc::new(RefCell::new(Games3dMount {
+        window: window.clone(),
+        document: document.clone(),
+        root: root.clone(),
+        canvas: canvas.clone(),
+        controller,
+        renderer: None,
+        last_tick_ms: None,
+        paused_by_context_loss: false,
+        raf_running: false,
+        needs_poster_hide: true,
+        raf_gen: 0,
+    }));
+
+    if let Ok(m) = mount.try_borrow() {
+        m.sync_toggle_button();
+        m.sync_scenario_button();
+        m.update_readouts();
+    }
+
+    wire_reduced_motion(window, &mount);
+    wire_context_events(canvas, &mount);
+    wire_focus_and_keys(window, document, &root, canvas, &mount);
+    wire_controls(&root, &mount);
+    observe_intersection(canvas, &mount);
+}
+
+fn wire_reduced_motion(window: &Window, mount: &Rc<RefCell<Games3dMount>>) {
+    let Ok(Some(mql)) = window.match_media("(prefers-reduced-motion: reduce)") else {
+        return;
+    };
+    let mql_cb = mql.clone();
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m.try_borrow_mut() {
+            inner.controller.set_reduced_motion(mql_cb.matches());
+            inner.sync_toggle_button();
+        }
+    });
+    let _ = mql.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn wire_context_events(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<Games3dMount>>) {
+    let m_lost = Rc::clone(mount);
+    let on_lost = Closure::<dyn FnMut(WebGlContextEvent)>::new(move |ev: WebGlContextEvent| {
+        ev.prevent_default();
+        if let Ok(mut inner) = m_lost.try_borrow_mut() {
+            inner.paused_by_context_loss |= inner.controller.is_playing();
+            inner.controller.pause();
+            inner.clear_input_state();
+            if let Some(ref mut r) = inner.renderer {
+                r.mark_context_lost();
+            }
+            inner.renderer = None;
+            inner.raf_running = false;
+            inner.raf_gen = inner.raf_gen.wrapping_add(1);
+            inner.needs_poster_hide = true;
+            inner.set_poster_visible(true);
+            inner.sync_toggle_button();
+        }
+    });
+    let _ = canvas
+        .add_event_listener_with_callback("webglcontextlost", on_lost.as_ref().unchecked_ref());
+    on_lost.forget();
+
+    let m_rest = Rc::clone(mount);
+    let on_rest = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m_rest.try_borrow_mut() {
+            inner.needs_poster_hide = true;
+            inner.init_renderer();
+        }
+        start_raf_loop(&m_rest);
+    });
+    let _ = canvas
+        .add_event_listener_with_callback("webglcontextrestored", on_rest.as_ref().unchecked_ref());
+    on_rest.forget();
+}
+
+fn is_interactive_target(ev: &KeyboardEvent) -> bool {
+    let Some(target) = ev.target() else {
+        return false;
+    };
+    let Ok(el) = target.dyn_into::<Element>() else {
+        return false;
+    };
+    el.closest("button, input, textarea, select, a, summary")
+        .ok()
+        .flatten()
+        .is_some()
+}
+
+fn root_owns_focus(document: &Document, root: &Element) -> bool {
+    document
+        .active_element()
+        .is_some_and(|active| active == *root)
+}
+
+fn attach_key_listener(
+    root: &Element,
+    mount: &Rc<RefCell<Games3dMount>>,
+    ev_name: &str,
+    pressed: bool,
+) {
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
+        if ev.ctrl_key() || ev.meta_key() || ev.alt_key() || is_interactive_target(&ev) {
+            return;
+        }
+        let key = ev.key();
+        let code = ev.code();
+        if let Ok(mut inner) = m.try_borrow_mut() {
+            let owns = root_owns_focus(&inner.document, &inner.root);
+            let out = inner.controller.handle_key(&key, &code, pressed);
+            if pressed && out.is_escape {
+                inner.clear_input_state();
+                if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
+                    let _ = el.blur();
+                }
+                return;
+            }
+            if pressed && owns && out.should_prevent_default {
+                ev.prevent_default();
+            }
+            if out.is_game_key {
+                inner.sync_scenario_button();
+            }
+        }
+    });
+    let _ = root.add_event_listener_with_callback(ev_name, cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn attach_clear_listener(
+    target: &web_sys::EventTarget,
+    mount: &Rc<RefCell<Games3dMount>>,
+    ev_name: &str,
+) {
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m.try_borrow_mut() {
+            inner.clear_input_state();
+        }
+    });
+    let _ = target.add_event_listener_with_callback(ev_name, cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn attach_canvas_focus_listener(
+    canvas: &HtmlCanvasElement,
+    mount: &Rc<RefCell<Games3dMount>>,
+    ev_name: &str,
+) {
+    let m_click = Rc::clone(mount);
+    let on_focus = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(inner) = m_click.try_borrow() {
+            if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
+                let _ = el.focus();
+            }
+        }
+    });
+    let _ = canvas.add_event_listener_with_callback(ev_name, on_focus.as_ref().unchecked_ref());
+    on_focus.forget();
+}
+
+fn wire_focus_and_keys(
+    window: &Window,
+    document: &Document,
+    root: &Element,
+    canvas: &HtmlCanvasElement,
+    mount: &Rc<RefCell<Games3dMount>>,
+) {
+    // Clicking <canvas> programmatically focuses [data-sim-root] (<canvas> itself stays non-focusable).
+    attach_canvas_focus_listener(canvas, mount, "pointerdown");
+    attach_canvas_focus_listener(canvas, mount, "click");
+
+    let m_resize = Rc::clone(mount);
+    let on_resize = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m_resize.try_borrow_mut() {
+            if inner.canvas.is_connected() {
+                inner.render_current_frame();
+            }
+        }
+    });
+    let _ = window.add_event_listener_with_callback("resize", on_resize.as_ref().unchecked_ref());
+    on_resize.forget();
+
+    attach_key_listener(root, mount, "keydown", true);
+    attach_key_listener(root, mount, "keyup", false);
+
+    // Clear held_keys on blur of both [data-sim-root] and window, and visibilitychange on document.
+    attach_clear_listener(root.as_ref(), mount, "blur");
+    attach_clear_listener(window.as_ref(), mount, "blur");
+    attach_clear_listener(document.as_ref(), mount, "visibilitychange");
+}
+
+fn wire_controls(root: &Element, mount: &Rc<RefCell<Games3dMount>>) {
+    if let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") {
+        let m = Rc::clone(mount);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+            if let Ok(mut inner) = m.try_borrow_mut() {
+                inner.controller.toggle_play();
+                inner.last_tick_ms = None;
+                inner.sync_toggle_button();
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+
+    if let Ok(Some(btn)) = root.query_selector("[data-sim-reset]") {
+        let m = Rc::clone(mount);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+            if let Ok(mut inner) = m.try_borrow_mut() {
+                inner.controller.reset();
+                inner.last_tick_ms = None;
+                inner.render_current_frame();
+                inner.sync_toggle_button();
+                inner.sync_scenario_button();
+                inner.update_readouts();
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+
+    if let Ok(Some(btn)) = root.query_selector("button[data-sim-scenario]") {
+        let m = Rc::clone(mount);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+            if let Ok(mut inner) = m.try_borrow_mut() {
+                inner.controller.toggle_human_mode();
+                inner.render_current_frame();
+                inner.sync_scenario_button();
+                inner.update_readouts();
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+}
+
+fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<Games3dMount>>) {
+    let options = IntersectionObserverInit::new();
+    options.set_root_margin("200px");
+
+    let m_cb = Rc::clone(mount);
+    let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
+        move |entries: js_sys::Array, observer: IntersectionObserver| {
+            let mut hit = false;
+            for idx in 0..entries.length() {
+                if let Ok(entry) = entries.get(idx).dyn_into::<IntersectionObserverEntry>() {
+                    if entry.is_intersecting() {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if hit {
+                observer.disconnect();
+                if let Ok(mut inner) = m_cb.try_borrow_mut() {
+                    inner.init_renderer();
+                }
+                start_raf_loop(&m_cb);
+            }
+        },
+    );
+
+    if let Ok(observer) =
+        IntersectionObserver::new_with_options(callback.as_ref().unchecked_ref(), &options)
+    {
+        observer.observe(canvas);
+        callback.forget();
+    } else {
+        if let Ok(mut inner) = mount.try_borrow_mut() {
+            inner.init_renderer();
+        }
+        start_raf_loop(mount);
+    }
+}
+
+fn schedule_raf(mount: &Rc<RefCell<Games3dMount>>, slot: &RafSlot) {
+    let Ok(m) = mount.try_borrow() else {
+        return;
+    };
+    let Ok(cb_ref) = slot.try_borrow() else {
+        return;
+    };
+    if let Some(cb) = cb_ref.as_ref() {
+        let _ = m
+            .window
+            .request_animation_frame(cb.as_ref().unchecked_ref());
+    }
+}
+
+fn raf_step(mount: &Rc<RefCell<Games3dMount>>, slot: &RafSlot, epoch: u32) {
+    let keep_going = match mount.try_borrow_mut() {
+        Ok(mut m) => m.raf_gen == epoch && m.tick(),
+        Err(_) => true,
+    };
+    if !keep_going {
+        if let Ok(mut m) = mount.try_borrow_mut() {
+            if m.raf_gen == epoch {
+                m.raf_running = false;
+            }
+        }
+        if let Ok(mut s) = slot.try_borrow_mut() {
+            *s = None;
+        }
+        return;
+    }
+    schedule_raf(mount, slot);
+}
+
+fn start_raf_loop(mount: &Rc<RefCell<Games3dMount>>) {
+    let epoch = {
+        let Ok(mut m) = mount.try_borrow_mut() else {
+            return;
+        };
+        if m.raf_running || m.renderer.is_none() || !m.canvas.is_connected() {
+            return;
+        }
+        m.raf_running = true;
+        m.raf_gen = m.raf_gen.wrapping_add(1);
+        m.raf_gen
+    };
+
+    let slot: RafSlot = Rc::new(RefCell::new(None));
+    let slot_inner = Rc::clone(&slot);
+    let mount_inner = Rc::clone(mount);
+
+    if let Ok(mut guard) = slot.try_borrow_mut() {
+        *guard = Some(Closure::new(move || {
+            raf_step(&mount_inner, &slot_inner, epoch);
+        }));
+    }
+    schedule_raf(mount, &slot);
+}

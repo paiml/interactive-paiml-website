@@ -1,0 +1,636 @@
+//! Tempest (Atari, 1981) — Cyclic lane graph `Z_16`, depth z in [0.0, 1.0],
+//! swept-interval lane collision, and `superzapper_uses` <= 1 per level.
+
+use crate::math3d::{Mat4, Palette, SceneBatch, Vec3, Xorshift64};
+
+pub const N_LANES: u8 = 16;
+const NEAR_PLANE: f32 = 0.35;
+const SHOT_SPEED: f32 = 2.6;
+const AUTO_RESET_SECS: f32 = 2.0;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TempestInput {
+    pub step_dir: i8,
+    pub hold_dir: i8,
+    pub fire: bool,
+    pub superzapper: bool,
+    pub replay: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TempestEnemy {
+    pub lane: u8,
+    pub z: f32,
+    pub prev_z: f32,
+    pub speed: f32,
+    pub kind: u8,
+    pub flip_cd: f32,
+    pub phase: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TempestShot {
+    pub lane: u8,
+    pub z: f32,
+    pub prev_z: f32,
+}
+
+/// Cyclic modular step on $\mathbb{Z}_{16}$.
+#[must_use]
+pub fn cyclic_step(lane: u8, delta: i8) -> u8 {
+    let base = i16::from(lane % N_LANES);
+    let n = i16::from(N_LANES);
+    ((base + i16::from(delta)).rem_euclid(n)) as u8
+}
+
+/// Shortest signed cyclic offset in `[-8, 7]` from `from_lane` to `to_lane` on $\mathbb{Z}_{16}$.
+#[must_use]
+pub fn cyclic_delta(from_lane: u8, to_lane: u8) -> i8 {
+    let mut d = i16::from(to_lane % N_LANES) - i16::from(from_lane % N_LANES);
+    if d > 8 {
+        d -= 16;
+    } else if d < -8 {
+        d += 16;
+    }
+    d as i8
+}
+
+/// Exact swept-interval collision check on matching lane (`z_shot_prev <= z_enemy_prev && z_shot_curr >= z_enemy_curr`).
+#[must_use]
+pub fn swept_lane_hit(
+    z_shot_prev: f32,
+    z_shot_curr: f32,
+    z_enemy_prev: f32,
+    z_enemy_curr: f32,
+) -> bool {
+    let s_lo = z_shot_prev.min(z_shot_curr);
+    let s_hi = z_shot_prev.max(z_shot_curr);
+    let e_lo = z_enemy_curr.min(z_enemy_prev);
+    let e_hi = z_enemy_curr.max(z_enemy_prev);
+    s_lo <= e_hi && s_hi >= e_lo
+}
+
+/// Tube vertex position for vertex index `v in 0..16` and depth `z in [0.0, 1.0]`.
+#[must_use]
+pub fn tube_vertex(v: u8, z: f32, level: u32) -> Vec3 {
+    let zc = z.clamp(0.0, 1.0);
+    let ang = f32::from(v % N_LANES) * std::f32::consts::TAU / f32::from(N_LANES);
+    let shape_kind = (level.saturating_sub(1)) % 4;
+    let mod_r = match shape_kind {
+        1 => 1.0 + 0.18 * (4.0 * ang).cos(),
+        2 => 1.0 + 0.28 * (4.0 * ang).cos(),
+        3 => 1.0 + 0.22 * (2.0 * ang).cos(),
+        _ => 1.0,
+    };
+    let rim_r = 2.65 * mod_r;
+    let pit_r = 0.58 * mod_r;
+    let r = rim_r + (pit_r - rim_r) * zc;
+    let world_z = -2.2 - zc * 13.5;
+    Vec3::new(ang.cos() * r, ang.sin() * r, world_z)
+}
+
+/// Center point of `lane in 0..16` at depth `z in [0.0, 1.0]`.
+#[must_use]
+pub fn lane_center(lane: u8, z: f32, level: u32) -> Vec3 {
+    let a = tube_vertex(lane, z, level);
+    let b = tube_vertex(cyclic_step(lane, 1), z, level);
+    a.vadd(b).scale(0.5)
+}
+
+/// Tempest 3D arcade game simulation.
+pub struct TempestSim {
+    pub player_lane: u8,
+    pub lives: u8,
+    pub score: u32,
+    pub high_score: u32,
+    pub level: u32,
+    pub superzapper_uses: u8,
+    pub max_superzapper_seen: u8,
+    pub game_over: bool,
+    pub end_timer: f32,
+    pub human_mode: bool,
+    pub steps: u64,
+    pub swept_hits: u32,
+    step_cd: f32,
+    fire_cd: f32,
+    spawn_cd: f32,
+    zap_flash: f32,
+    wave_remaining: u32,
+    rng: Xorshift64,
+    enemies: Vec<TempestEnemy>,
+    shots: Vec<TempestShot>,
+}
+
+impl TempestSim {
+    #[must_use]
+    pub fn new(seed: u64) -> Self {
+        let mut sim = Self {
+            player_lane: 4,
+            lives: 3,
+            score: 0,
+            high_score: 0,
+            level: 1,
+            superzapper_uses: 0,
+            max_superzapper_seen: 0,
+            game_over: false,
+            end_timer: 0.0,
+            human_mode: false,
+            steps: 0,
+            swept_hits: 0,
+            step_cd: 0.0,
+            fire_cd: 0.0,
+            spawn_cd: 0.25,
+            zap_flash: 0.0,
+            wave_remaining: 10,
+            rng: Xorshift64::new(seed),
+            enemies: Vec::new(),
+            shots: Vec::new(),
+        };
+        sim.spawn_enemy();
+        sim.spawn_enemy();
+        sim
+    }
+
+    pub fn reset(&mut self) {
+        self.player_lane = 4;
+        self.lives = 3;
+        self.score = 0;
+        self.level = 1;
+        self.superzapper_uses = 0;
+        self.game_over = false;
+        self.end_timer = 0.0;
+        self.step_cd = 0.0;
+        self.fire_cd = 0.0;
+        self.spawn_cd = 0.25;
+        self.zap_flash = 0.0;
+        self.wave_remaining = 10;
+        self.enemies.clear();
+        self.shots.clear();
+        self.spawn_enemy();
+        self.spawn_enemy();
+    }
+
+    #[must_use]
+    pub fn enemies(&self) -> &[TempestEnemy] {
+        &self.enemies
+    }
+
+    #[must_use]
+    pub fn shots(&self) -> &[TempestShot] {
+        &self.shots
+    }
+
+    fn spawn_enemy(&mut self) {
+        let lane = (self.rng.next_u64() % u64::from(N_LANES)) as u8;
+        let kind = u8::from(self.level >= 2 && self.rng.next_f32() < 0.35);
+        let speed = 0.20 + (self.level as f32 - 1.0) * 0.03 + self.rng.range_f32(0.0, 0.08);
+        self.enemies.push(TempestEnemy {
+            lane,
+            z: 1.0,
+            prev_z: 1.0,
+            speed: speed.min(0.45),
+            kind,
+            flip_cd: self.rng.range_f32(1.1, 2.2),
+            phase: self.rng.range_f32(0.0, std::f32::consts::TAU),
+        });
+    }
+
+    /// Activate Superzapper at most once per level (`superzapper_uses <= 1`).
+    pub fn trigger_superzapper(&mut self) -> bool {
+        if self.superzapper_uses >= 1 || self.game_over {
+            return false;
+        }
+        self.superzapper_uses += 1;
+        self.max_superzapper_seen = self.max_superzapper_seen.max(self.superzapper_uses);
+        self.zap_flash = 0.45;
+        let cleared = self.enemies.len() as u32;
+        self.enemies.clear();
+        self.score += cleared * 150;
+        self.high_score = self.high_score.max(self.score);
+        self.swept_hits += cleared;
+        true
+    }
+
+    fn compute_ai_input(&self) -> TempestInput {
+        let mut danger = false;
+        let Some(target) = self.enemies.iter().min_by(|a, b| a.z.total_cmp(&b.z)) else {
+            return TempestInput::default();
+        };
+        if target.z < 0.12 && self.superzapper_uses == 0 {
+            danger = true;
+        }
+        let d = cyclic_delta(self.player_lane, target.lane);
+        let hold_dir = d.signum();
+        TempestInput {
+            step_dir: 0,
+            hold_dir,
+            fire: d.abs() <= 1,
+            superzapper: danger,
+            replay: false,
+        }
+    }
+
+    fn resolve_collisions(&mut self) {
+        let mut dead_enemies = vec![false; self.enemies.len()];
+        let mut kept_shots = Vec::with_capacity(self.shots.len());
+        for sh in self.shots.drain(..) {
+            let mut hit = false;
+            for (ei, e) in self.enemies.iter().enumerate() {
+                if !dead_enemies[ei]
+                    && sh.lane == e.lane
+                    && swept_lane_hit(sh.prev_z, sh.z, e.prev_z, e.z)
+                {
+                    dead_enemies[ei] = true;
+                    hit = true;
+                    self.swept_hits += 1;
+                    self.score += if e.kind == 1 { 250 } else { 150 };
+                    self.high_score = self.high_score.max(self.score);
+                    break;
+                }
+            }
+            if !hit && sh.z < 1.0 {
+                kept_shots.push(sh);
+            }
+        }
+        self.shots = kept_shots;
+        let mut idx = 0usize;
+        self.enemies.retain(|_| {
+            let alive = !dead_enemies[idx];
+            idx += 1;
+            alive
+        });
+    }
+
+    fn advance_enemies(&mut self, dt: f32) {
+        let mut breached = false;
+        for e in &mut self.enemies {
+            e.prev_z = e.z;
+            e.z = (e.z - e.speed * dt).clamp(0.0, 1.0);
+            e.phase += dt * 5.0;
+            e.flip_cd -= dt;
+            if e.kind == 1 && e.flip_cd <= 0.0 && e.z > 0.12 {
+                e.flip_cd = 1.3;
+                let dir = if (self.rng.next_u64() & 1) == 0 {
+                    1
+                } else {
+                    -1
+                };
+                e.lane = cyclic_step(e.lane, dir);
+            }
+            if e.z <= 0.0 && e.lane == self.player_lane {
+                breached = true;
+            }
+        }
+        self.enemies.retain(|e| e.z > 0.0);
+        if breached {
+            self.lives = self.lives.saturating_sub(1);
+            self.enemies.clear();
+            self.shots.clear();
+            if self.lives == 0 {
+                self.game_over = true;
+                self.end_timer = 0.0;
+            }
+        }
+    }
+
+    fn step_game_over(&mut self, dt: f32, replay: bool) {
+        if self.human_mode {
+            if replay {
+                self.reset();
+            }
+        } else {
+            self.end_timer += dt;
+            if self.end_timer >= AUTO_RESET_SECS {
+                self.reset();
+            }
+        }
+    }
+
+    fn apply_controls(&mut self, dt: f32, ctrl: TempestInput) {
+        self.step_cd = (self.step_cd - dt).max(0.0);
+        if ctrl.step_dir != 0 {
+            self.player_lane = cyclic_step(self.player_lane, ctrl.step_dir.signum());
+            self.step_cd = 0.11;
+        } else if ctrl.hold_dir != 0 && self.step_cd <= 0.0 {
+            self.player_lane = cyclic_step(self.player_lane, ctrl.hold_dir.signum());
+            self.step_cd = 0.095;
+        }
+        if ctrl.superzapper {
+            self.trigger_superzapper();
+        }
+        self.fire_cd = (self.fire_cd - dt).max(0.0);
+        if ctrl.fire && self.fire_cd <= 0.0 && self.shots.len() < 8 {
+            self.fire_cd = 0.13;
+            self.shots.push(TempestShot {
+                lane: self.player_lane,
+                z: 0.0,
+                prev_z: 0.0,
+            });
+        }
+    }
+
+    /// Advance Tempest simulation by `dt` seconds.
+    pub fn step(&mut self, dt: f32, input: TempestInput) {
+        if !dt.is_finite() || dt <= 0.0 {
+            return;
+        }
+        let dt = dt.clamp(0.0, 0.05);
+        self.steps += 1;
+        self.zap_flash = (self.zap_flash - dt).max(0.0);
+
+        if self.game_over {
+            self.step_game_over(dt, input.replay);
+            return;
+        }
+
+        let ctrl = if self.human_mode {
+            input
+        } else {
+            self.compute_ai_input()
+        };
+        self.apply_controls(dt, ctrl);
+
+        for sh in &mut self.shots {
+            sh.prev_z = sh.z;
+            sh.z = (sh.z + SHOT_SPEED * dt).clamp(0.0, 1.0);
+        }
+        self.advance_enemies(dt);
+        self.resolve_collisions();
+
+        self.spawn_cd -= dt;
+        if self.spawn_cd <= 0.0 && self.wave_remaining > 0 && self.enemies.len() < 6 {
+            self.spawn_cd = (1.1 - (self.level as f32 * 0.07)).max(0.45);
+            self.wave_remaining -= 1;
+            self.spawn_enemy();
+        }
+
+        if self.wave_remaining == 0 && self.enemies.is_empty() {
+            self.level += 1;
+            self.superzapper_uses = 0;
+            self.wave_remaining = 8 + self.level * 2;
+            self.spawn_enemy();
+        }
+    }
+
+    fn draw_web(&self, vp: &Mat4, pal: &Palette, batch: &mut SceneBatch) {
+        let rim_col = if self.zap_flash > 0.0 {
+            pal.ink
+        } else {
+            pal.blue
+        };
+        for v in 0..N_LANES {
+            let p_rim = tube_vertex(v, 0.0, self.level);
+            let p_pit = tube_vertex(v, 1.0, self.level);
+            let active = v == self.player_lane || v == cyclic_step(self.player_lane, 1);
+            let rail_col = if active { pal.accent } else { rim_col };
+            let alpha = if active { 1.0 } else { 0.65 };
+            batch.push_world_line(vp, p_rim, p_pit, rail_col, alpha, active);
+        }
+        for ring_z in [0.0_f32, 0.25, 0.5, 0.75, 1.0] {
+            let col = if ring_z == 0.0 { pal.accent } else { pal.grid };
+            let alpha = if ring_z == 0.0 { 0.95 } else { 0.65 };
+            for v in 0..N_LANES {
+                let a = tube_vertex(v, ring_z, self.level);
+                let b = tube_vertex(cyclic_step(v, 1), ring_z, self.level);
+                batch.push_world_line(vp, a, b, col, alpha, ring_z == 0.0);
+            }
+        }
+    }
+
+    fn draw_player_claw(&self, vp: &Mat4, pal: &Palette, batch: &mut SceneBatch) {
+        let a = tube_vertex(self.player_lane, 0.0, self.level);
+        let b = tube_vertex(cyclic_step(self.player_lane, 1), 0.0, self.level);
+        let mid = a.vadd(b).scale(0.5);
+        let rim_in = mid.scale(0.76);
+        let nose = Vec3::new(rim_in.x, rim_in.y, rim_in.z - 0.35);
+        let tip_a = a.vadd(b.vsub(a).scale(0.15));
+        let tip_b = a.vadd(b.vsub(a).scale(0.85));
+        batch.push_world_line(vp, tip_a, nose, pal.accent, 1.0, true);
+        batch.push_world_line(vp, tip_b, nose, pal.accent, 1.0, true);
+        batch.push_world_line(vp, tip_a, rim_in, pal.ink, 0.95, true);
+        batch.push_world_line(vp, tip_b, rim_in, pal.ink, 0.95, true);
+    }
+
+    fn draw_enemies_and_shots(&self, vp: &Mat4, pal: &Palette, batch: &mut SceneBatch) {
+        for e in &self.enemies {
+            let a = tube_vertex(e.lane, e.z, self.level);
+            let b = tube_vertex(cyclic_step(e.lane, 1), e.z, self.level);
+            let c = a.vadd(b).scale(0.5);
+            let span = b.vsub(a).scale(0.32);
+            let up = Vec3::new(0.0, 0.0, 0.28);
+            let col = if e.kind == 1 { pal.green } else { pal.coral };
+            let p0 = c.vsub(span).vadd(up);
+            let p1 = c.vadd(span).vsub(up);
+            let p2 = c.vadd(span).vadd(up);
+            let p3 = c.vsub(span).vsub(up);
+            batch.push_world_line(vp, p0, p1, col, 1.0, true);
+            batch.push_world_line(vp, p2, p3, col, 1.0, true);
+            batch.push_world_line(vp, p0, p3, col, 0.9, true);
+            batch.push_world_line(vp, p1, p2, col, 0.9, true);
+        }
+        for sh in &self.shots {
+            let p0 = lane_center(sh.lane, (sh.z - 0.06).max(0.0), self.level);
+            let p1 = lane_center(sh.lane, sh.z, self.level);
+            batch.push_world_line(vp, p0, p1, pal.ink, 1.0, true);
+            batch.push_world_point(vp, p1, pal.accent, 1.0);
+        }
+    }
+
+    /// Build the WebGL2 wireframe scene batch for Tempest.
+    pub fn build_scene(&self, pal: &Palette, aspect: f32, batch: &mut SceneBatch) {
+        batch.clear(aspect);
+        let proj = Mat4::perspective(56.0_f32.to_radians(), aspect, NEAR_PLANE, 60.0);
+        let view = Mat4::from_basis(
+            Vec3::new(0.0, 0.0, 2.3),
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(0.0, 0.0, -1.0),
+        );
+        let vp = proj.mmul(view);
+
+        self.draw_web(&vp, pal, batch);
+        self.draw_player_claw(&vp, pal, batch);
+        self.draw_enemies_and_shots(&vp, pal, batch);
+
+        // HUD: score, level, lives, superzapper ready bar.
+        batch.push_hud_number([-0.88, 0.78, 0.026, 0.055], self.score, pal.accent, 0.95);
+        batch.push_hud_number([0.76, 0.78, 0.024, 0.05], self.level, pal.blue, 0.95);
+        for l in 0..self.lives {
+            let lx = -0.88 + f32::from(l) * 0.06;
+            batch.push_hud_line(lx, -0.86, lx + 0.02, -0.81, pal.accent, 0.9);
+            batch.push_hud_line(lx + 0.02, -0.81, lx + 0.04, -0.86, pal.accent, 0.9);
+        }
+        let zap_col = if self.superzapper_uses == 0 {
+            pal.green
+        } else {
+            pal.grid
+        };
+        batch.push_hud_rect(0.72, -0.86, 0.16, 0.04, zap_col, 0.95);
+        if self.game_over {
+            batch.push_hud_rect(-0.32, -0.10, 0.64, 0.20, pal.coral, 0.95);
+        }
+    }
+
+    #[must_use]
+    pub fn invariant_readout(&self) -> String {
+        format!(
+            "Z_16 lane={} z_range=[0,1] zap={}/1 hits={}",
+            self.player_lane, self.superzapper_uses, self.swept_hits
+        )
+    }
+
+    #[must_use]
+    pub fn metric_readout(&self) -> String {
+        format!(
+            "score={} hi={} lvl={} lives={}",
+            self.score, self.high_score, self.level, self.lives
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cyclic_z16_and_swept_interval_invariants_hold() {
+        assert_eq!(cyclic_step(0, -1), 15);
+        assert_eq!(cyclic_step(15, 1), 0);
+        assert_eq!(cyclic_delta(15, 1), 2);
+        assert_eq!(cyclic_delta(1, 15), -2);
+        assert!(swept_lane_hit(0.2, 0.6, 0.5, 0.4));
+        assert!(swept_lane_hit(0.4, 0.5, 0.5, 0.5));
+        assert!(!swept_lane_hit(0.1, 0.3, 0.6, 0.5));
+    }
+
+    #[test]
+    fn superzapper_capped_at_one_per_level_and_gameplay_runs() {
+        let mut sim = TempestSim::new(8102);
+        assert!(sim.trigger_superzapper());
+        assert_eq!(sim.superzapper_uses, 1);
+        assert!(!sim.trigger_superzapper());
+        assert_eq!(sim.superzapper_uses, 1);
+
+        // Attract mode plays across levels while respecting invariants.
+        let mut batch = SceneBatch::new();
+        let pal = Palette::default();
+        for _ in 0..900 {
+            sim.step(1.0 / 60.0, TempestInput::default());
+            assert!(sim.player_lane < N_LANES);
+            assert!(sim.superzapper_uses <= 1);
+            assert!(sim.max_superzapper_seen <= 1);
+            for e in sim.enemies() {
+                assert!(e.lane < N_LANES);
+                assert!((0.0..=1.0).contains(&e.z));
+            }
+            for s in sim.shots() {
+                assert!(s.lane < N_LANES);
+                assert!((0.0..=1.0).contains(&s.z));
+            }
+        }
+        sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
+        assert_ne!(batch.lines, [] as [f32; 0]);
+        assert!(sim.invariant_readout().is_ascii());
+        assert_ne!(sim.metric_readout(), "");
+
+        // Human mode, breach, game over & replay.
+        sim.human_mode = true;
+        sim.reset();
+        sim.step(
+            0.05,
+            TempestInput {
+                step_dir: 1,
+                hold_dir: 0,
+                fire: true,
+                superzapper: true,
+                replay: false,
+            },
+        );
+        assert_eq!(sim.superzapper_uses, 1);
+
+        sim.enemies.push(TempestEnemy {
+            lane: sim.player_lane,
+            z: 0.005,
+            prev_z: 0.01,
+            speed: 1.0,
+            kind: 1,
+            flip_cd: 0.0,
+            phase: 0.0,
+        });
+        sim.lives = 2;
+        sim.step(0.05, TempestInput::default());
+        assert!(!sim.game_over);
+        sim.enemies.push(TempestEnemy {
+            lane: sim.player_lane,
+            z: 0.005,
+            prev_z: 0.01,
+            speed: 1.0,
+            kind: 1,
+            flip_cd: 0.0,
+            phase: 0.0,
+        });
+        sim.lives = 1;
+        sim.step(0.05, TempestInput::default());
+        assert!(sim.game_over);
+        sim.step(0.05, TempestInput::default());
+        assert!(sim.game_over);
+        sim.step(
+            0.05,
+            TempestInput {
+                replay: true,
+                ..TempestInput::default()
+            },
+        );
+        assert!(!sim.game_over);
+    }
+
+    #[test]
+    fn tempest_flipper_ai_zapper_and_auto_reset() {
+        let mut sim = TempestSim::new(8102);
+        let mut batch = SceneBatch::new();
+        let pal = Palette::default();
+        sim.human_mode = false;
+        // Exercise AI superzapper danger, flipper lane flips (both dirs), and HUD states.
+        for lvl in 1..=4 {
+            let _ = tube_vertex(0, 0.5, lvl);
+        }
+        sim.human_mode = true;
+        sim.reset();
+        sim.level = 4;
+        sim.enemies.clear();
+        sim.enemies.push(TempestEnemy {
+            lane: cyclic_step(sim.player_lane, 4),
+            z: 0.7,
+            prev_z: 0.72,
+            speed: 0.05,
+            kind: 1,
+            flip_cd: 0.0,
+            phase: 0.0,
+        });
+        for _ in 0..16 {
+            sim.enemies[0].flip_cd = 0.0;
+            sim.step(0.02, TempestInput::default());
+        }
+        sim.human_mode = false;
+        sim.enemies.push(TempestEnemy {
+            lane: sim.player_lane,
+            z: 0.08,
+            prev_z: 0.10,
+            speed: 0.05,
+            kind: 0,
+            flip_cd: 1.0,
+            phase: 0.0,
+        });
+        sim.superzapper_uses = 0;
+        sim.step(0.02, TempestInput::default());
+        assert_eq!(sim.superzapper_uses, 1);
+        sim.game_over = true;
+        sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
+        sim.step(0.05, TempestInput::default());
+        assert!(sim.game_over);
+        sim.end_timer = 1.98;
+        sim.step(0.05, TempestInput::default());
+        assert!(!sim.game_over);
+        sim.step(-1.0, TempestInput::default());
+    }
+}

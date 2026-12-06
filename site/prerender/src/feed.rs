@@ -216,6 +216,7 @@ fn game_item(origin: &str, g: &GameEntry) -> FeedItem {
     let url = format!("{origin}games/{}/", g.slug);
     let (share_x_url, share_linkedin_url) = share_urls(&g.title, &url);
     let seed = g.seed.to_string();
+    let ref_tag = if g.is_3d() { &g.era } else { &g.emc_ref };
     FeedItem {
         kind: "game".into(),
         id: g.game_id.clone(),
@@ -225,7 +226,7 @@ fn game_item(origin: &str, g: &GameEntry) -> FeedItem {
         poster_url: format!("{origin}posters/games/{}.svg", g.slug),
         url,
         contract: g.contract.clone(),
-        receipt_sha256: sha256_hex(&[&g.game_id, &g.emc_ref, &seed, &g.contract]),
+        receipt_sha256: sha256_hex(&[&g.game_id, ref_tag, &seed, &g.contract]),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -482,10 +483,11 @@ mod tests {
         assert_eq!(a, b);
         let v: serde_json::Value = serde_json::from_str(&a).expect("valid json");
         assert_eq!(v["schema_version"], "1.0");
-        assert_eq!(v["items"].as_array().unwrap().len(), 170);
+        let expected = 163 + c.games.len();
+        assert_eq!(v["items"].as_array().unwrap().len(), expected);
 
         let drafts = render_marketing_drafts(&a, "2026-12-06").expect("drafts build");
-        assert_eq!(drafts.len(), 170);
+        assert_eq!(drafts.len(), expected);
         for (path, md) in &drafts {
             assert!(path.starts_with("2026-12-06/"));
             assert!(md.contains("## LinkedIn"));

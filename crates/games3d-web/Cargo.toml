@@ -1,0 +1,73 @@
+[package]
+name = "games3d-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Interactive 3D WebGL2 wireframe arcade classics (Battlezone, Tempest, Star Raiders) in pure Rust+WASM"
+
+# Standalone workspace so isolated builds on gx10 and local tests stay self-contained.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Zero native dependencies for ultra-compact wasm32 bundle (SIM_ENVELOPE <= 65,000 B gz).
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "CssStyleDeclaration",
+    "Document",
+    "DomRect",
+    "Element",
+    "Event",
+    "EventTarget",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "IntersectionObserver",
+    "IntersectionObserverEntry",
+    "IntersectionObserverInit",
+    "KeyboardEvent",
+    "MediaQueryList",
+    "Node",
+    "NodeList",
+    "Performance",
+    "WebGl2RenderingContext",
+    "WebGlBuffer",
+    "WebGlContextEvent",
+    "WebGlProgram",
+    "WebGlShader",
+    "WebGlUniformLocation",
+    "WebGlVertexArrayObject",
+    "Window",
+] }
+
+[[example]]
+name = "games3d_boot"
+path = "examples/games3d_boot.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cast_precision_loss = { level = "allow", priority = 1 }
+cast_possible_truncation = { level = "allow", priority = 1 }
+cast_possible_wrap = { level = "allow", priority = 1 }
+cast_sign_loss = { level = "allow", priority = 1 }
+module_name_repetitions = { level = "allow", priority = 1 }
+missing_errors_doc = { level = "allow", priority = 1 }
+missing_panics_doc = { level = "allow", priority = 1 }
+missing_const_for_fn = { level = "allow", priority = 1 }
+suboptimal_flops = { level = "allow", priority = 1 }
