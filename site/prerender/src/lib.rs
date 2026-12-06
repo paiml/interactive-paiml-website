@@ -37,6 +37,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let energy_bundle = vendor::load(site_dir, &vendor::ENERGY)?;
     let bio_bundle = vendor::load(site_dir, &vendor::BIO)?;
     let aero_bundle = vendor::load(site_dir, &vendor::AERO)?;
+    let tierb_bundle = vendor::load(site_dir, &vendor::TIERB)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
 
     let boots = page::BootScripts {
@@ -51,6 +52,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         energy: energy_bundle.boot,
         bio: bio_bundle.boot,
         aero: aero_bundle.boot,
+        tierb: tierb_bundle.boot,
     };
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
@@ -68,6 +70,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(energy_bundle.files);
     files.extend(bio_bundle.files);
     files.extend(aero_bundle.files);
+    files.extend(tierb_bundle.files);
     files.extend(apr_assets.files);
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
     files.insert("site.css".into(), style::render_css(&c.tokens).into_bytes());
@@ -325,6 +328,16 @@ mod tests {
         assert!(out_a
             .join("simulations/rocket-ascent-3d/index.html")
             .exists());
+        assert!(out_a
+            .join("simulations/ligand-docking-3d/index.html")
+            .exists());
+        assert!(out_a
+            .join("simulations/krebs-cycle-flux/index.html")
+            .exists());
+        assert!(out_a.join("simulations/verlet-fur-2d/index.html").exists());
+        assert!(out_a
+            .join("simulations/bouncing-ball-3d/index.html")
+            .exists());
         assert!(out_a.join("math/aperiodic-monotile/index.html").exists());
         assert!(out_a.join("math/e8-sphere-packing/index.html").exists());
         assert!(out_a.join("math/alphatensor-4x4/index.html").exists());
@@ -332,7 +345,7 @@ mod tests {
         assert!(out_a.join("apr/ols-regression.apr").exists());
         assert!(out_a.join("apr/SHA256SUMS").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
-        assert_eq!(count, 159);
+        assert_eq!(count, 163);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
         build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");

@@ -47,3 +47,35 @@ contract = "Reaction velocity v([S]) stays strictly in [0, V_max) and approaches
 falsification = "Falsified if v([S]) exceeds V_max or competitive inhibition alters V_max instead of apparent K_m."
 equation_label = "Competitive Michaelis-Menten Rate"
 equation_mathml = "<math display=\"block\"><mrow><mi>v</mi><mo>=</mo><mfrac><mrow><msub><mi>V</mi><mi>max</mi></msub><mo>[</mo><mi>S</mi><mo>]</mo></mrow><mrow><msub><mi>K</mi><mi>m</mi></msub><mo>(</mo><mn>1</mn><mo>+</mo><mo>[</mo><mi>I</mi><mo>]</mo><mo>/</mo><msub><mi>K</mi><mi>i</mi></msub><mo>)</mo><mo>+</mo><mo>[</mo><mi>S</mi><mo>]</mo></mrow></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "ligand-docking-3d"
+experiment_id = "SIM-BIO-004"
+title = "3D Ligand-Pocket Docking (LJ 12-6 + Electrostatics)"
+domain = "bio"
+bundle = "tierb"
+preset = "ligand_docking_3d"
+seed = 9004
+featured = false
+summary = "Educational in-silico model — not medical advice. 3D WebGL2 rigid-body ligand-pocket docking integrating Lennard-Jones 12-6 van der Waals potentials and Debye-Huckel electrostatics (Trott & Olson, 2010)."
+emc_ref = "EMC-BIO-004 (Lennard-Jones 1924 & Trott-Olson 2010 scoring)"
+contract = "Native complementary pose docks into a negative energy well (E < -5 kcal/mol, RMSD < 1.0 A) outperforming electrostatic clash and steric bulky analogs."
+falsification = "Falsified if repulsive steric clash or inverted partial charges score lower free energy than the complementary native pose."
+equation_label = "Lennard-Jones 12-6 + Screened Electrostatics"
+equation_mathml = "<math display=\"block\"><mrow><mi>E</mi><mo>(</mo><mi>r</mi><mo>)</mo><mo>=</mo><munder><mo>∑</mo><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></munder><mrow><mo>(</mo><mn>4</mn><msub><mi>ε</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mrow><mo>[</mo><msup><mrow><mo>(</mo><mfrac><msub><mi>σ</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>r</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mfrac><mo>)</mo></mrow><mn>12</mn></msup><mo>-</mo><msup><mrow><mo>(</mo><mfrac><msub><mi>σ</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>r</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mfrac><mo>)</mo></mrow><mn>6</mn></msup><mo>]</mo></mrow><mo>+</mo><mfrac><mrow><mi>k</mi><msub><mi>q</mi><mi>i</mi></msub><msub><mi>q</mi><mi>j</mi></msub></mrow><msub><mi>r</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mfrac><msup><mi>e</mi><mrow><mo>-</mo><mi>κ</mi><msub><mi>r</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mrow></msup><mo>)</mo></mrow></mrow></math>"
+
+[[simulation]]
+slug = "krebs-cycle-flux"
+experiment_id = "SIM-BIO-005"
+title = "Krebs / TCA Cycle Metabolic Flux (Cortassa 2003)"
+domain = "bio"
+bundle = "tierb"
+preset = "krebs_cycle"
+seed = 9005
+featured = false
+summary = "Educational in-silico model — not medical advice. RK4 ODE model of the 8-step mitochondrial TCA cycle coupled to conserved NADH, FADH2, and ATP cofactor pools (Cortassa et al., 2003)."
+emc_ref = "EMC-BIO-005 (Cortassa 2003 TCA & cofactor pool conservation)"
+contract = "All 14 species stay non-negative and NAD+/NADH, FAD/FADH2, ATP/ADP, and TCA carbon sums remain conserved to < 1e-12."
+falsification = "Falsified if any cofactor pool sum drifts beyond 1e-11 or hypoxia fails to accumulate NADH."
+equation_label = "TCA Cofactor Pool Conservation"
+equation_mathml = "<math display=\"block\"><mrow><mo>[</mo><msup><mi>NAD</mi><mo>+</mo></msup><mo>]</mo><mo>+</mo><mo>[</mo><mi>NADH</mi><mo>]</mo><mo>=</mo><msub><mi>C</mi><mi>NAD</mi></msub><mo>,</mo><mspace width=\"0.4em\"/><mo>[</mo><mi>FAD</mi><mo>]</mo><mo>+</mo><mo>[</mo><msub><mi>FADH</mi><mn>2</mn></msub><mo>]</mo><mo>=</mo><msub><mi>C</mi><mi>FAD</mi></msub><mo>,</mo><mspace width=\"0.4em\"/><mo>[</mo><mi>ATP</mi><mo>]</mo><mo>+</mo><mo>[</mo><mi>ADP</mi><mo>]</mo><mo>=</mo><msub><mi>C</mi><mi>A</mi></msub></mrow></math>"

@@ -345,7 +345,7 @@ fn validate_one_simulation(s: &SimulationEntry) -> Result<(), String> {
     }
     if !matches!(
         s.bundle.as_str(),
-        "sim" | "demos" | "agents" | "cloud" | "energy" | "bio" | "aero" | "static"
+        "sim" | "demos" | "agents" | "cloud" | "energy" | "bio" | "aero" | "tierb" | "static"
     ) {
         return Err(format!("{}: invalid bundle '{}'", s.slug, s.bundle));
     }
@@ -575,7 +575,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&root).expect("real content loads");
         assert_eq!(c.models.len(), 55);
-        assert_eq!(c.simulations.len(), 64);
+        assert_eq!(c.simulations.len(), 68);
         assert_eq!(c.solutions.len(), 24);
         assert_eq!(c.cheatsheets.len(), 10);
         assert_eq!(c.math.len(), 6);

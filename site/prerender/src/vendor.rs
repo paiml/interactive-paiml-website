@@ -95,6 +95,13 @@ pub const AERO: Spec<'static> = Spec {
     prefix: "aero",
 };
 
+/// 4-simulation Tier-B bundle (`site/vendor/tierb` -> `tierb/`).
+pub const TIERB: Spec<'static> = Spec {
+    dir: "tierb",
+    out_dir: "tierb",
+    prefix: "tierb",
+};
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -275,6 +282,7 @@ mod tests {
             (&ENERGY, "energy/energy_boot."),
             (&BIO, "bio/bio_boot."),
             (&AERO, "aero/aero_boot."),
+            (&TIERB, "tierb/tierb_boot."),
         ] {
             let b = load(&site, spec).expect("bundle loads");
             assert_eq!(b.files.len(), 3);

@@ -75,6 +75,8 @@ validate_public_dir() {
     require_glob "${dir}" "bio/bio_*.wasm"
     require_glob "${dir}" "aero/aero_*.js"
     require_glob "${dir}" "aero/aero_*.wasm"
+    require_glob "${dir}" "tierb/tierb_*.js"
+    require_glob "${dir}" "tierb/tierb_*.wasm"
     require_glob "${dir}" "apr/*.apr"
     local html_count
     html_count="$(find "${dir}" -name '*.html' | wc -l | tr -d ' ')"
@@ -155,6 +157,7 @@ deploy_site() {
         --include "energy/energy_*.js" \
         --include "bio/bio_*.js" \
         --include "aero/aero_*.js" \
+        --include "tierb/tierb_*.js" \
         --content-type "text/javascript" \
         --cache-control "public, max-age=31536000, immutable"
 
@@ -172,6 +175,7 @@ deploy_site() {
         --include "energy/energy_*.wasm" \
         --include "bio/bio_*.wasm" \
         --include "aero/aero_*.wasm" \
+        --include "tierb/tierb_*.wasm" \
         --content-type "application/wasm" \
         --cache-control "public, max-age=31536000, immutable"
 
@@ -215,7 +219,7 @@ self_test() {
     mkdir -p "${work}/empty/img" "${work}/empty/sim" "${work}/empty/demos" \
         "${work}/empty/agents" "${work}/empty/cloud" "${work}/empty/apr_rt" \
         "${work}/empty/bashrs" "${work}/empty/math" "${work}/empty/math2" "${work}/empty/energy" \
-        "${work}/empty/bio" "${work}/empty/aero" "${work}/empty/apr"
+        "${work}/empty/bio" "${work}/empty/aero" "${work}/empty/tierb" "${work}/empty/apr"
     printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/index.html"
     printf '<urlset/>\n' > "${work}/empty/sitemap.xml"
     printf '{"items":[]}\n' > "${work}/empty/marketing-feed.json"
@@ -253,6 +257,8 @@ self_test() {
     printf 'wasm' > "${work}/empty/bio/bio_web_bg.0123456789abcdef.wasm"
     printf 'export default 0;\n' > "${work}/empty/aero/aero_boot.0123456789abcdef.js"
     printf 'wasm' > "${work}/empty/aero/aero_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/tierb/tierb_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/tierb/tierb_web_bg.0123456789abcdef.wasm"
     printf 'APR1' > "${work}/empty/apr/ols-regression.apr"
     if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
         die "self-test failed: vacuous build accepted"

@@ -1,0 +1,7 @@
+# Machine-generated Tier-B 4-Simulation WASM bundle (Ligand Docking 3D, Krebs Cycle, Verlet Fur 2D, Bouncing Ball 3D).
+aprender_rev = "73e9921e83ff450b26107831809cdb0c920903a9"
+
+[sha256]
+"tierb_boot.js" = "687ccbd648a362837719d9374d4bc860bebf7695ef4969645b7e514bdb914c58"
+"tierb_web.js" = "3815752b90341ab0d94857eff0133a9be032591b72ffa39b8b79be9a6bc7e9c1"
+"tierb_web_bg.wasm" = "fcfef8d0f954dd13c6261a66e59334b757f92a461ce79cce7c642ae6969aa4bb"

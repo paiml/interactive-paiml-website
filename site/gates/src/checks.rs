@@ -42,6 +42,7 @@ pub enum ScriptPolicy {
     EnergyBoot,
     BioBoot,
     AeroBoot,
+    TierbBoot,
 }
 
 const REQUIRED_FOOTER_LINKS: &[&str] = &[
@@ -104,6 +105,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::EnergyBoot
             | ScriptPolicy::BioBoot
             | ScriptPolicy::AeroBoot
+            | ScriptPolicy::TierbBoot
     );
     if is_wave {
         for marker in [
@@ -128,6 +130,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::EnergyBoot
             | ScriptPolicy::BioBoot
             | ScriptPolicy::AeroBoot
+            | ScriptPolicy::TierbBoot
     ) && doc
         .select(&sel("button[data-sim-scenario]"))
         .next()
@@ -167,7 +170,10 @@ fn check_live_sim_dom(
             "missing button[data-sim-step-mode]",
         ));
     }
-    if policy == ScriptPolicy::BioBoot && !html.contains("Educational in-silico model") {
+    let needs_edu = policy == ScriptPolicy::BioBoot
+        || (policy == ScriptPolicy::TierbBoot
+            && (path.contains("ligand-docking-3d") || path.contains("krebs-cycle-flux")));
+    if needs_edu && !html.contains("Educational in-silico model") {
         out.push(Finding::new(
             "live-sim",
             path,
@@ -274,6 +280,7 @@ fn check_scripts(
         ScriptPolicy::EnergyBoot => r"^/energy/energy_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::BioBoot => r"^/bio/bio_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::AeroBoot => r"^/aero/aero_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::TierbBoot => r"^/tierb/tierb_boot\.[0-9a-f]{16}\.js$",
     };
 
     match policy {
@@ -656,6 +663,17 @@ mod tests {
         let f_bio = check_html_page(bad_apr, "bio.html", ScriptPolicy::BioBoot, false, dir);
         assert!(f_bio.iter().any(|x| x.message.contains("Educational")));
         assert!(f_bio
+            .iter()
+            .any(|x| x.message.contains("data-sim-scenario")));
+        let f_tierb = check_html_page(
+            bad_apr,
+            "simulations/ligand-docking-3d/index.html",
+            ScriptPolicy::TierbBoot,
+            false,
+            dir,
+        );
+        assert!(f_tierb.iter().any(|x| x.message.contains("Educational")));
+        assert!(f_tierb
             .iter()
             .any(|x| x.message.contains("data-sim-scenario")));
         let f_math = check_html_page(bad_apr, "math.html", ScriptPolicy::MathBoot, false, dir);
