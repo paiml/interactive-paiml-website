@@ -2,7 +2,7 @@
 //! Every color is drawn exclusively from `Tokens`; zero active SVG content.
 
 use crate::content::{
-    CheatSheetEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry, Tokens,
+    CheatSheetEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry, Tokens,
 };
 use crate::html::escape_text;
 
@@ -370,6 +370,115 @@ pub fn cheatsheet_poster(s: &CheatSheetEntry, receipt_sha: &str, t: &Tokens) -> 
     wrap_poster(t, &badge, &s.title, &footer, &body)
 }
 
+fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
+    let mut b = format!(
+        "<rect x=\"54\" y=\"72\" width=\"532\" height=\"212\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>",
+        t.bg_ground, t.border_subtle
+    );
+    let extra = match g.preset.as_str() {
+        "pong" => format!(
+            "<line x1=\"320\" y1=\"80\" x2=\"320\" y2=\"276\" stroke=\"{bdr}\" stroke-dasharray=\"6 6\"/>\
+             <rect x=\"84\" y=\"122\" width=\"12\" height=\"64\" fill=\"{acc}\"/>\
+             <rect x=\"544\" y=\"158\" width=\"12\" height=\"64\" fill=\"{grn}\"/>\
+             <polyline points=\"96,154 320,104 544,190\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"1.5\" stroke-dasharray=\"4 4\"/>\
+             <circle cx=\"384\" cy=\"130\" r=\"7\" fill=\"{acc}\"/>",
+            bdr = t.border_subtle,
+            acc = t.accent,
+            grn = t.green,
+            blu = t.blue
+        ),
+        "breakout" => format!(
+            "<rect x=\"80\" y=\"92\" width=\"76\" height=\"16\" fill=\"{cor}\"/>\
+             <rect x=\"164\" y=\"92\" width=\"76\" height=\"16\" fill=\"{cor}\"/>\
+             <rect x=\"332\" y=\"92\" width=\"76\" height=\"16\" fill=\"{acc}\"/>\
+             <rect x=\"416\" y=\"92\" width=\"76\" height=\"16\" fill=\"{acc}\"/>\
+             <rect x=\"80\" y=\"116\" width=\"76\" height=\"16\" fill=\"{grn}\"/>\
+             <rect x=\"248\" y=\"116\" width=\"76\" height=\"16\" fill=\"{blu}\"/>\
+             <rect x=\"416\" y=\"116\" width=\"76\" height=\"16\" fill=\"{grn}\"/>\
+             <rect x=\"264\" y=\"254\" width=\"112\" height=\"10\" rx=\"3\" fill=\"{acc}\"/>\
+             <circle cx=\"294\" cy=\"178\" r=\"6\" fill=\"{pri}\"/>",
+            cor = t.coral,
+            acc = t.accent,
+            grn = t.green,
+            blu = t.blue,
+            pri = t.text_primary
+        ),
+        "lunar_lander" => format!(
+            "<polyline points=\"54,248 140,224 210,248 390,248 470,214 586,242\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\
+             <line x1=\"244\" y1=\"248\" x2=\"356\" y2=\"248\" stroke=\"{grn}\" stroke-width=\"4\"/>\
+             <polygon points=\"300,126 286,162 314,162\" fill=\"none\" stroke=\"{pri}\" stroke-width=\"2.5\"/>\
+             <polyline points=\"292,164 300,192 308,164\" fill=\"none\" stroke=\"{cor}\" stroke-width=\"2\"/>",
+            acc = t.accent,
+            grn = t.green,
+            pri = t.text_primary,
+            cor = t.coral
+        ),
+        "asteroids" => format!(
+            "<polygon points=\"146,110 186,120 198,154 162,174 128,152\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\
+             <polygon points=\"466,112 518,128 504,178 450,164\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <polygon points=\"430,214 456,222 446,246 418,238\" fill=\"none\" stroke=\"{cor}\" stroke-width=\"2\"/>\
+             <polygon points=\"320,164 308,194 320,188 332,194\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"2.5\"/>\
+             <circle cx=\"320\" cy=\"138\" r=\"3\" fill=\"{pri}\"/>",
+            acc = t.accent,
+            blu = t.blue,
+            cor = t.coral,
+            grn = t.green,
+            pri = t.text_primary
+        ),
+        "space_invaders" => format!(
+            "<rect x=\"118\" y=\"96\" width=\"24\" height=\"16\" fill=\"{cor}\"/>\
+             <rect x=\"178\" y=\"96\" width=\"24\" height=\"16\" fill=\"{cor}\"/>\
+             <rect x=\"238\" y=\"96\" width=\"24\" height=\"16\" fill=\"{cor}\"/>\
+             <rect x=\"298\" y=\"96\" width=\"24\" height=\"16\" fill=\"{acc}\"/>\
+             <rect x=\"358\" y=\"96\" width=\"24\" height=\"16\" fill=\"{acc}\"/>\
+             <rect x=\"148\" y=\"130\" width=\"24\" height=\"16\" fill=\"{blu}\"/>\
+             <rect x=\"208\" y=\"130\" width=\"24\" height=\"16\" fill=\"{blu}\"/>\
+             <rect x=\"328\" y=\"130\" width=\"24\" height=\"16\" fill=\"{blu}\"/>\
+             <rect x=\"164\" y=\"218\" width=\"48\" height=\"16\" fill=\"{grn}\"/>\
+             <rect x=\"428\" y=\"218\" width=\"48\" height=\"16\" fill=\"{grn}\"/>\
+             <rect x=\"296\" y=\"252\" width=\"48\" height=\"12\" fill=\"{acc}\"/>",
+            cor = t.coral,
+            acc = t.accent,
+            blu = t.blue,
+            grn = t.green
+        ),
+        "snake" => format!(
+            "<polyline points=\"128,176 224,176 224,128 368,128 368,208 432,208\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"16\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"/>\
+             <rect x=\"424\" y=\"200\" width=\"18\" height=\"18\" fill=\"{acc}\"/>\
+             <circle cx=\"512\" cy=\"144\" r=\"9\" fill=\"{cor}\"/>",
+            grn = t.green,
+            acc = t.accent,
+            cor = t.coral
+        ),
+        _ => format!(
+            "<rect x=\"214\" y=\"82\" width=\"212\" height=\"194\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\
+             <rect x=\"240\" y=\"246\" width=\"26\" height=\"24\" fill=\"{blu}\"/>\
+             <rect x=\"268\" y=\"246\" width=\"26\" height=\"24\" fill=\"{blu}\"/>\
+             <rect x=\"296\" y=\"246\" width=\"26\" height=\"24\" fill=\"{grn}\"/>\
+             <rect x=\"296\" y=\"220\" width=\"26\" height=\"24\" fill=\"{grn}\"/>\
+             <rect x=\"352\" y=\"246\" width=\"26\" height=\"24\" fill=\"{cor}\"/>\
+             <rect x=\"296\" y=\"122\" width=\"26\" height=\"24\" fill=\"{acc}\"/>\
+             <rect x=\"268\" y=\"148\" width=\"26\" height=\"24\" fill=\"{acc}\"/>\
+             <rect x=\"296\" y=\"148\" width=\"26\" height=\"24\" fill=\"{acc}\"/>\
+             <rect x=\"324\" y=\"148\" width=\"26\" height=\"24\" fill=\"{acc}\"/>",
+            acc = t.accent,
+            blu = t.blue,
+            grn = t.green,
+            cor = t.coral
+        ),
+    };
+    b.push_str(&extra);
+    b
+}
+
+/// Generate a deterministic SVG poster for a Classic 2D Arcade game (`<= 4,000 B`).
+pub fn game_poster(g: &GameEntry, t: &Tokens) -> String {
+    let body = game_graphic(g, t);
+    let badge = format!("{} // ARCADE WASM", g.game_id);
+    let footer = format!("preset: {} | seed: {}", g.preset, g.seed);
+    wrap_poster(t, &badge, &g.title, &footer, &body)
+}
+
 /// Generate `favicon.svg` using strictly design-token colors.
 pub fn favicon(t: &Tokens) -> String {
     format!(
@@ -418,6 +527,11 @@ mod tests {
             let svg = math_poster(m, &c.tokens);
             assert!(svg.len() <= 4_000, "{} poster too large", m.slug);
             assert_eq!(svg, math_poster(m, &c.tokens));
+        }
+        for g in &c.games {
+            let svg = game_poster(g, &c.tokens);
+            assert!(svg.len() <= 4_000, "{} poster too large", g.slug);
+            assert_eq!(svg, game_poster(g, &c.tokens));
         }
         let fav = favicon(&c.tokens);
         assert!(fav.contains(&c.tokens.accent));

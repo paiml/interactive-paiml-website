@@ -1,0 +1,275 @@
+# Classic 2D Arcade Games (7 Canvas2D Rust+WASM builds)
+
+[[game]]
+slug = "pong"
+game_id = "GAME-2D-001"
+title = "Pong Elastic Billiards"
+category = "games2d"
+bundle = "games2d"
+preset = "pong"
+seed = 8001
+featured = true
+summary = "Two-paddle arcade billiards with deterministic seeded AI attract mode, constant-speed velocity renormalization, minimum horizontal bounce clamping, and continuous swept-AABB reflections."
+emc_ref = "EMC-GAME-001 (Constant-speed elastic billiard & swept-AABB contract)"
+contract = "Constant speed ||v|| == v0 within 1e-6 after every reflection, minimum horizontal speed |vx| >= vx_min, continuous swept-AABB keeping y in [r, H-r], and score+reset on x < 0 || x > W."
+falsification = "Falsified if post-bounce speed drifts past 1e-6, ball stalls vertically with |vx| < vx_min, or ball escapes horizontal floor/ceiling."
+equation_label = "Constant-Speed Reflection & Horizontal Clamp"
+equation_mathml = "<math display=\"block\"><mrow><mo>‖</mo><mi>v</mi><mo>‖</mo><mo>=</mo><msub><mi>v</mi><mn>0</mn></msub><mo>,</mo><mspace width=\"0.5em\"/><mo>|</mo><msub><mi>v</mi><mi>x</mi></msub><mo>|</mo><mo>≥</mo><msub><mi>v</mi><mrow><mi>x</mi><mo>,</mo><mi>min</mi></mrow></msub><mo>,</mo><mspace width=\"0.5em\"/><mi>y</mi><mo>∈</mo><mo>[</mo><mi>r</mi><mo>,</mo><mi>H</mi><mo>-</mo><mi>r</mi><mo>]</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "W / S or Up / Down"
+action = "Move paddle"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset match"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "breakout"
+game_id = "GAME-2D-002"
+title = "Breakout Swept-AABB Brick Breaker"
+category = "games2d"
+bundle = "games2d"
+preset = "breakout"
+seed = 8002
+featured = true
+summary = "Multi-wave brick breaker using substepped continuous swept-AABB collision with dual-axis corner tie flips and strict wave-scoped brick conservation."
+emc_ref = "EMC-GAME-002 (Bounded swept-AABB & brick conservation contract)"
+contract = "Substep travel < min_brick_dim / 2 with residual (1 - toi)*dt up to MAX_SUB_BOUNCES = 4, dual-axis flip on |tx - ty| < eps, and bricks_left + bricks_cleared == wave_bricks."
+falsification = "Falsified if high-speed ball tunnels through a brick corner or total wave brick count diverges."
+equation_label = "Swept Substep Bound & Wave Conservation"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>N</mi><mi>left</mi></msub><mo>+</mo><msub><mi>N</mi><mi>cleared</mi></msub><mo>=</mo><msub><mi>N</mi><mi>wave</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mo>Δ</mo><mi>s</mi><mo>&lt;</mo><mfrac><msub><mi>d</mi><mi>min</mi></msub><mn>2</mn></mfrac></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Left / Right or A / D"
+action = "Move paddle"
+
+[[game.controls]]
+key = "Space"
+action = "Launch ball or replay"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset game"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game]]
+slug = "lunar-lander"
+game_id = "GAME-2D-003"
+title = "Lunar Lander Variable-Mass Descent"
+category = "games2d"
+bundle = "games2d"
+preset = "lunar_lander"
+seed = 8003
+featured = true
+summary = "Variable-mass rocket descent integrated with split RK2 midpoint mechanics verifying zero-g Tsiolkovsky delta-v, ballistic coast energy conservation, and 4-axis soft touchdown criteria."
+emc_ref = "EMC-GAME-003 (Tsiolkovsky rocket equation & ballistic energy contract)"
+contract = "Variable mass m(t) = dry_mass + fuel(t) with fuel >= 0; zero-g burn matches v_e * ln(m0/mf); coast throttle == 0 conserves 0.5*||v||^2 + g*y; soft landing checks vy, vx, theta, and pad bounds."
+falsification = "Falsified if coast specific energy drifts or an over-velocity/tilted touchdown registers as safe."
+equation_label = "Tsiolkovsky Rocket Equation & Specific Energy"
+equation_mathml = "<math display=\"block\"><mrow><mo>Δ</mo><mi>v</mi><mo>=</mo><msub><mi>v</mi><mi>e</mi></msub><mo>ln</mo><mfrac><msub><mi>m</mi><mn>0</mn></msub><msub><mi>m</mi><mi>f</mi></msub></mfrac><mo>,</mo><mspace width=\"0.5em\"/><mi>E</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mrow><mo>‖</mo><mi>v</mi><mo>‖</mo></mrow><mn>2</mn></msup><mo>+</mo><mi>g</mi><mi>y</mi></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Up / W"
+action = "Fire thruster"
+
+[[game.controls]]
+key = "Left / Right"
+action = "Rotate lander"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset descent"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game]]
+slug = "asteroids"
+game_id = "GAME-2D-004"
+title = "Asteroids Flat-Torus Vector Field"
+category = "games2d"
+bundle = "games2d"
+preset = "asteroids"
+seed = 8004
+featured = true
+summary = "Classic flat-torus vector space shooter with IEEE-754 wrap guards, nearest-image periodic Separating Axis Theorem collision detection, and mass-equivalent split conservation."
+emc_ref = "EMC-GAME-004 (Flat-torus periodic SAT & mass conservation contract)"
+contract = "Exact wrap in [0, L) guarding (-1e-17).rem_euclid(L) == L, periodic SAT across {-W,0,+W} x {-H,0,+H}, and wave conservation 4*large + 2*medium + small + destroyed_units == 4*initial_large."
+falsification = "Falsified if wrapping emits x == L, seam-crossing polygons miss SAT collision, or asteroid splitting breaks 4L + 2M + S + destroyed conservation."
+equation_label = "Torus Mass-Equivalent Conservation"
+equation_mathml = "<math display=\"block\"><mrow><mn>4</mn><mi>L</mi><mo>+</mo><mn>2</mn><mi>M</mi><mo>+</mo><mi>S</mi><mo>+</mo><msub><mi>D</mi><mi>units</mi></msub><mo>=</mo><mn>4</mn><msub><mi>L</mi><mn>0</mn></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Left / Right"
+action = "Rotate ship"
+
+[[game.controls]]
+key = "Up / W"
+action = "Main thrust"
+
+[[game.controls]]
+key = "Space"
+action = "Fire pulse"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset wave"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game]]
+slug = "space-invaders"
+game_id = "GAME-2D-005"
+title = "Space Invaders Bounding Lattice"
+category = "games2d"
+bundle = "games2d"
+preset = "space_invaders"
+seed = 8005
+featured = false
+summary = "Marching alien formation governed by alive-lattice horizontal bounds, strict step-down-iff-wall-contact kinematics, wave conservation, and monotone hit scoring."
+emc_ref = "EMC-GAME-005 (Bounding lattice & step-down-iff-contact contract)"
+contract = "Wave conservation alive + destroyed == wave_formation, all alive aliens strictly inside [margin, W - margin], step-down occurs iff wall contact triggers, and score strictly increases on every hit."
+falsification = "Falsified if any alive alien steps outside [margin, W - margin], formation steps down without wall contact, or hit fails to raise score."
+equation_label = "Formation Conservation & Lattice Bound"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>N</mi><mi>alive</mi></msub><mo>+</mo><msub><mi>N</mi><mi>destroyed</mi></msub><mo>=</mo><msub><mi>N</mi><mi>wave</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mi>x</mi><mo>∈</mo><mo>[</mo><mi>m</mi><mo>,</mo><mi>W</mi><mo>-</mo><mi>m</mi><mo>]</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Left / Right or A / D"
+action = "Move cannon"
+
+[[game.controls]]
+key = "Space"
+action = "Fire shot"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset wave"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game]]
+slug = "snake"
+game_id = "GAME-2D-006"
+title = "Snake Contiguous Grid Hamiltonian"
+category = "games2d"
+bundle = "games2d"
+preset = "snake"
+seed = 8006
+featured = false
+summary = "Grid-locked arcade snake enforcing unit-Manhattan path contiguity, zero duplicate cells, tail-vacating legal transitions, and an explicit full-board victory state."
+emc_ref = "EMC-GAME-006 (Contiguous lattice path & tail-vacating invariant)"
+contract = "Contiguous path manhattan(body[i], body[i+1]) == 1, zero duplicate cells, body.len() == init_len + food_eaten, tail-vacating legal step when not growing, food on free cell, and safe Victory when free.is_empty()."
+falsification = "Falsified if body segments split, snake dies chasing its own vacating tail, food spawns on occupied cell, or full board panics."
+equation_label = "Contiguity & Length Invariant"
+equation_mathml = "<math display=\"block\"><mrow><msub><mrow><mo>‖</mo><msub><mi>b</mi><mi>i</mi></msub><mo>-</mo><msub><mi>b</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>‖</mo></mrow><mn>1</mn></msub><mo>=</mo><mn>1</mn><mo>,</mo><mspace width=\"0.5em\"/><mo>|</mo><mi>B</mi><mo>|</mo><mo>=</mo><msub><mi>L</mi><mn>0</mn></msub><mo>+</mo><msub><mi>N</mi><mi>food</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Steer snake"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset grid"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game]]
+slug = "tetris"
+game_id = "GAME-2D-007"
+title = "Tetris Dihedral Group Well"
+category = "games2d"
+bundle = "games2d"
+preset = "tetris"
+seed = 8007
+featured = false
+summary = "Ten-column tetromino stacker executing exact D4 cyclic rotations, deterministic 7-bag randomization, and exact locked-cell conservation across single and multi-line clears."
+emc_ref = "EMC-GAME-007 (D4 dihedral group & W=10 locked-cell conservation)"
+contract = "Dihedral rotation satisfies R^4 == I on orientation state, exact W=10 conservation total_locked + 10*lines_cleared == 4*pieces_locked, and active_cells == 4 whenever Active."
+falsification = "Falsified if four rotations fail to return initial shape or locked cells plus 10*lines_cleared diverges from 4*pieces_locked."
+equation_label = "Dihedral Order & Locked-Cell Conservation"
+equation_mathml = "<math display=\"block\"><mrow><msup><mi>R</mi><mn>4</mn></msup><mo>=</mo><mi>I</mi><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>C</mi><mi>locked</mi></msub><mo>+</mo><mn>10</mn><msub><mi>L</mi><mi>cleared</mi></msub><mo>=</mo><mn>4</mn><msub><mi>P</mi><mi>locked</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Left / Right"
+action = "Shift piece"
+
+[[game.controls]]
+key = "Up / Z"
+action = "Rotate CW / CCW"
+
+[[game.controls]]
+key = "Down"
+action = "Soft drop"
+
+[[game.controls]]
+key = "Space"
+action = "Hard drop"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset well"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"

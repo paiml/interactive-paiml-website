@@ -47,6 +47,7 @@ pub enum ScriptPolicy {
     QuantBoot,
     OptBoot,
     LabsBoot,
+    Games2dBoot,
 }
 
 const REQUIRED_FOOTER_LINKS: &[&str] = &[
@@ -114,6 +115,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::QuantBoot
             | ScriptPolicy::OptBoot
             | ScriptPolicy::LabsBoot
+            | ScriptPolicy::Games2dBoot
     );
     if is_wave {
         for marker in [
@@ -143,6 +145,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::QuantBoot
             | ScriptPolicy::OptBoot
             | ScriptPolicy::LabsBoot
+            | ScriptPolicy::Games2dBoot
     ) && doc
         .select(&sel("button[data-sim-scenario]"))
         .next()
@@ -190,6 +193,54 @@ fn check_live_sim_dom(
             "live-sim",
             path,
             "bio simulation missing 'Educational in-silico model' notice",
+        ));
+    }
+    if policy == ScriptPolicy::Games2dBoot {
+        check_games2d_dom(doc, path, out);
+    }
+}
+
+fn check_games2d_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    if doc
+        .select(&sel(
+            "section#sim [data-sim-root][tabindex=\"0\"][role=\"region\"][aria-label]",
+        ))
+        .next()
+        .is_none()
+    {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "game page missing scoped [data-sim-root][tabindex=0][role=region][aria-label] inside section#sim",
+        ));
+    }
+    if doc
+        .select(&sel("canvas[data-sim-canvas][tabindex]"))
+        .next()
+        .is_some()
+        || doc
+            .select(&sel("canvas[data-sim-canvas][role=\"img\"]"))
+            .next()
+            .is_none()
+    {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "game canvas must have role=img and no tabindex",
+        ));
+    }
+    if doc.select(&sel(".kbd-legend kbd")).next().is_none() {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "game page missing .kbd-legend kbd",
+        ));
+    }
+    if doc.select(&sel("math")).next().is_none() {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "game page missing native <math>",
         ));
     }
 }
@@ -297,6 +348,7 @@ fn check_scripts(
         ScriptPolicy::QuantBoot => r"^/quant/quant_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::OptBoot => r"^/opt/opt_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::LabsBoot => r"^/labs/labs_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::Games2dBoot => r"^/games2d/games2d_boot\.[0-9a-f]{16}\.js$",
     };
 
     match policy {
@@ -702,6 +754,13 @@ mod tests {
         assert!(f_math2
             .iter()
             .any(|x| x.message.contains("data-sim-scenario")));
+        let bad_g2d = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <canvas data-sim-canvas tabindex=\"0\"></canvas></body></html>";
+        let f_g2d = check_html_page(bad_g2d, "game.html", ScriptPolicy::Games2dBoot, false, dir);
+        assert!(f_g2d.iter().any(|x| x.message.contains("section#sim")));
+        assert!(f_g2d.iter().any(|x| x.message.contains("no tabindex")));
+        assert!(f_g2d.iter().any(|x| x.message.contains(".kbd-legend")));
+        assert!(f_g2d.iter().any(|x| x.message.contains("<math>")));
 
         let missing_blob = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-apr-model=\"x\" data-apr-url=\"/apr/missing.apr\" data-apr-sha256=\"0\"></canvas>\

@@ -21,6 +21,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy, llvm-tools-preview
+          targets: wasm32-unknown-unknown
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
       - name: Shell syntax, shellcheck & self-tests
@@ -46,3 +47,11 @@ jobs:
       - name: Coverage (100% lines)
         working-directory: site
         run: cargo llvm-cov --workspace --show-missing-lines --fail-under-lines 100
+      - name: Games2D Crate Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/games2d-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test
+          cargo llvm-cov --show-missing-lines --fail-under-lines 100
