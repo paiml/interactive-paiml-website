@@ -1,0 +1,7 @@
+# Wave-2 Math Visual Proofs (crates/math2-web)
+aprender_rev = "73e9921e83ff450b26107831809cdb0c920903a9"
+
+[sha256]
+"math2_boot.js" = "32113ccb72d61b5de07a0ac99a96fe56fd1c967427df21ffad2b6cdfd1ecfaf2"
+"math2_web.js" = "33a7e36eb0c847cf3f67f045b362de2641769db742b1824267c9447ecf409bdc"
+"math2_web_bg.wasm" = "5ddc5b73a425531c666b1d77c3878844a237f86b539d2526e8e1d375e670a836"

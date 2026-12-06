@@ -67,6 +67,13 @@ pub const MATH: Spec<'static> = Spec {
     prefix: "math",
 };
 
+/// Wave-2 Math visual proofs bundle (`site/vendor/math2` -> `math2/`).
+pub const MATH2: Spec<'static> = Spec {
+    dir: "math2",
+    out_dir: "math2",
+    prefix: "math2",
+};
+
 /// 6-simulation Energy & Power Systems bundle (`site/vendor/energy` -> `energy/`).
 pub const ENERGY: Spec<'static> = Spec {
     dir: "energy",
@@ -264,6 +271,7 @@ mod tests {
             (&APR_RT, "apr_rt/apr_rt_boot."),
             (&BASHRS, "bashrs/bashrs_boot."),
             (&MATH, "math/math_boot."),
+            (&MATH2, "math2/math2_boot."),
             (&ENERGY, "energy/energy_boot."),
             (&BIO, "bio/bio_boot."),
             (&AERO, "aero/aero_boot."),

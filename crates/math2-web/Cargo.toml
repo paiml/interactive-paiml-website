@@ -1,0 +1,80 @@
+[package]
+name = "math2-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Interactive 3D WebGL2 WASM visual proofs for E8 Sphere Packing, AlphaTensor 4x4 Rank-47, and Score-Based Diffusion SDE + Wasserstein-2 OT"
+
+# Standalone workspace so isolated builds on gx10 and local tests stay self-contained.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Zero native dependencies for ultra-compact wasm32 bundle (<= 50 KB gz).
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "CssStyleDeclaration",
+    "Document",
+    "DomRect",
+    "Element",
+    "Event",
+    "EventTarget",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "IntersectionObserver",
+    "IntersectionObserverEntry",
+    "IntersectionObserverInit",
+    "MediaQueryList",
+    "MouseEvent",
+    "Node",
+    "NodeList",
+    "Performance",
+    "PointerEvent",
+    "UiEvent",
+    "WebGl2RenderingContext",
+    "WebGlBuffer",
+    "WebGlContextEvent",
+    "WebGlProgram",
+    "WebGlShader",
+    "WebGlUniformLocation",
+    "WebGlVertexArrayObject",
+    "WheelEvent",
+    "Window",
+] }
+
+[[example]]
+name = "math2_boot"
+path = "examples/math2_boot.rs"
+
+[[example]]
+name = "math2_verify"
+path = "examples/math2_verify.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cast_precision_loss = { level = "allow", priority = 1 }
+cast_possible_truncation = { level = "allow", priority = 1 }
+cast_possible_wrap = { level = "allow", priority = 1 }
+cast_sign_loss = { level = "allow", priority = 1 }
+module_name_repetitions = { level = "allow", priority = 1 }
+missing_errors_doc = { level = "allow", priority = 1 }
+missing_panics_doc = { level = "allow", priority = 1 }
+missing_const_for_fn = { level = "allow", priority = 1 }
+suboptimal_flops = { level = "allow", priority = 1 }

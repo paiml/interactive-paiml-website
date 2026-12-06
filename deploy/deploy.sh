@@ -67,6 +67,8 @@ validate_public_dir() {
     require_glob "${dir}" "bashrs/bashrs_*.wasm"
     require_glob "${dir}" "math/math_*.js"
     require_glob "${dir}" "math/math_*.wasm"
+    require_glob "${dir}" "math2/math2_*.js"
+    require_glob "${dir}" "math2/math2_*.wasm"
     require_glob "${dir}" "energy/energy_*.js"
     require_glob "${dir}" "energy/energy_*.wasm"
     require_glob "${dir}" "bio/bio_*.js"
@@ -149,6 +151,7 @@ deploy_site() {
         --include "apr_rt/apr_rt_*.js" \
         --include "bashrs/bashrs_*.js" \
         --include "math/math_*.js" \
+        --include "math2/math2_*.js" \
         --include "energy/energy_*.js" \
         --include "bio/bio_*.js" \
         --include "aero/aero_*.js" \
@@ -165,6 +168,7 @@ deploy_site() {
         --include "apr_rt/apr_rt_*.wasm" \
         --include "bashrs/bashrs_*.wasm" \
         --include "math/math_*.wasm" \
+        --include "math2/math2_*.wasm" \
         --include "energy/energy_*.wasm" \
         --include "bio/bio_*.wasm" \
         --include "aero/aero_*.wasm" \
@@ -210,7 +214,7 @@ self_test() {
     # 2. Missing index.html / robots.txt refused
     mkdir -p "${work}/empty/img" "${work}/empty/sim" "${work}/empty/demos" \
         "${work}/empty/agents" "${work}/empty/cloud" "${work}/empty/apr_rt" \
-        "${work}/empty/bashrs" "${work}/empty/math" "${work}/empty/energy" \
+        "${work}/empty/bashrs" "${work}/empty/math" "${work}/empty/math2" "${work}/empty/energy" \
         "${work}/empty/bio" "${work}/empty/aero" "${work}/empty/apr"
     printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/index.html"
     printf '<urlset/>\n' > "${work}/empty/sitemap.xml"
@@ -241,6 +245,8 @@ self_test() {
     printf 'wasm' > "${work}/empty/bashrs/bashrs_web_bg.0123456789abcdef.wasm"
     printf 'export default 0;\n' > "${work}/empty/math/math_boot.0123456789abcdef.js"
     printf 'wasm' > "${work}/empty/math/math_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/math2/math2_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/math2/math2_web_bg.0123456789abcdef.wasm"
     printf 'export default 0;\n' > "${work}/empty/energy/energy_boot.0123456789abcdef.js"
     printf 'wasm' > "${work}/empty/energy/energy_web_bg.0123456789abcdef.wasm"
     printf 'export default 0;\n' > "${work}/empty/bio/bio_boot.0123456789abcdef.js"

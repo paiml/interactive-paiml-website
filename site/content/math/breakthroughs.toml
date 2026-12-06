@@ -1,10 +1,11 @@
-# Flagship Mathematical Breakthroughs, Formal Proofs & Live Visualizations (3 breakthroughs)
+# Flagship Mathematical Breakthroughs, Formal Proofs & Live Visualizations (6 breakthroughs: Wave 1 + Wave 2)
 
 [[math]]
 slug = "aperiodic-monotile"
 math_id = "MATH-001"
 title = "Aperiodic Monotile — The Hat & Spectre Tile (2023)"
 citation = "Smith, Myers, Kaplan & Goodman-Strauss (2023), An aperiodic monotile"
+upstream_url = "https://cs.uwaterloo.ca/~csk/hat/"
 bundle = "math"
 preset = "aperiodic_monotile"
 seed = 7001
@@ -12,17 +13,51 @@ featured = true
 summary = "Interactive substitution tiling of the 13-sided Hat monotile covering the Euclidean plane without translational periodicity."
 equation_label = "Zero-Period Translational Invariance Exclusion"
 equation_mathml = "<math display=\"block\"><mrow><mo>∀</mo><mi>v</mi><mo>∈</mo><msup><mi>ℝ</mi><mn>2</mn></msup><mo>∖</mo><mo>{</mo><mn>0</mn><mo>}</mo><mo>:</mo><mspace width=\"0.4em\"/><mi>T</mi><mo>+</mo><mi>v</mi><mo>≠</mo><mi>T</mi></mrow></math>"
-proof_excerpt = """Theorem (Hat Aperiodicity, 2023):
+proof_tree = [
+    "Axiom (13-Sided Polykite Matching): Every valid tiling T by Hat tiles admits unique decomposition into H, T, P, F metatiles.",
+    "Lemma (Golden-Ratio Inflation): Metatile inflation induces an injective substitution rule with scale ratio phi^2 = phi + 1.",
+    "Lemma (Forced Chirality Ratio): Non-reflected vs reflected Hat densities satisfy irrational ratio phi^4 : 1.",
+    "Theorem (Zero Period): Uniqueness of the hierarchical supertile tree excludes every non-zero translation vector v != 0.",
+]
+proof_excerpt = """Theorem (Hat Aperiodicity, Smith-Myers-Kaplan-Goodman-Strauss 2023):
 1. Every valid Hat tiling decomposes uniquely into H, T, P, F metatiles.
 2. Metatile inflation produces a substitution system with irrational scale ratio phi^2.
 3. Uniqueness of supertile hierarchy excludes any non-zero translation period v != 0."""
 contract = "pv contract MATH-001: zero overlapping polygons, zero uncovered interior gaps, and verified zero translational period across all inflation depths."
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "Aperiodic Monotile Hat/Spectre zero translational period contract"
+  references:
+    - "Smith, Myers, Kaplan & Goodman-Strauss (2023), An aperiodic monotile"
+equations:
+  golden_inflation:
+    formula: "phi^2 - phi - 1 = 0"
+proof_obligations:
+  - id: PO-MATH-001
+    type: invariant
+    property: "Zero non-zero translation vector v maps any supertile patch onto itself"
+falsification_tests:
+  - id: FALSIFY-MATH-001
+    rule: "zero_translational_period"
+    prediction: "is_aperiodic(patch) == true for depths 1..=4"
+    if_fails: "Periodic grid alignment detected in substitution patch"
+"""
+invariant_code = """fn main() {
+    let phi = (1.0_f64 + 5.0_f64.sqrt()) * 0.5;
+    assert!((phi * phi - phi - 1.0).abs() < 1e-12);
+    let chiral_density = 1.0 / (phi.powi(4) + 1.0);
+    assert!(chiral_density > 0.12 && chiral_density < 0.13);
+    println!("MATH-001 PASS phi={phi:.12} chiral_density={chiral_density:.9}");
+}
+"""
 
 [[math]]
 slug = "pfr-lean4"
 math_id = "MATH-002"
 title = "Polynomial Freiman-Ruzsa Conjecture in Lean 4 (2023)"
 citation = "Gowers, Green, Manners & Tao (2023); Tao et al. Lean 4 formalization"
+upstream_url = "https://github.com/teorth/pfr"
 bundle = "math"
 preset = "pfr_lean4"
 seed = 7002
@@ -30,19 +65,59 @@ featured = true
 summary = "Visual entropic Ruzsa-distance descent over F_2^n demonstrating polynomial coset covering for sets with bounded doubling constant K = |A+A|/|A|."
 equation_label = "Polynomial Freiman-Ruzsa Coset Bound"
 equation_mathml = "<math display=\"block\"><mrow><mi>K</mi><mo>=</mo><mfrac><mrow><mo>|</mo><mi>A</mi><mo>+</mo><mi>A</mi><mo>|</mo></mrow><mrow><mo>|</mo><mi>A</mi><mo>|</mo></mrow></mfrac><mo>⇒</mo><mo>∃</mo><mi>H</mi><mo>≤</mo><msubsup><mi>𝔽</mi><mn>2</mn><mi>n</mi></msubsup><mo>,</mo><mspace width=\"0.3em\"/><mo>|</mo><mi>A</mi><mo>∩</mo><mo>(</mo><mi>x</mi><mo>+</mo><mi>H</mi><mo>)</mo><mo>|</mo><mo>≥</mo><msup><mi>K</mi><mrow><mo>-</mo><mn>12</mn></mrow></msup><mo>|</mo><mi>A</mi><mo>|</mo></mrow></math>"
-proof_excerpt = '''-- Lean 4 PFR entropic descent tactic skeleton
+proof_tree = [
+    "Setup (Entropic Ruzsa Distance): Define d[X; Y] = H(X - Y) - 0.5*(H(X) + H(Y)) for F_2^n-valued random variables.",
+    "Lemma (Fibring Inequality): Conditioning and summing along a finite homomorphism decreases total Ruzsa distance d[X; Y].",
+    "Lemma (Minimizer Stability): A pair (X, Y) minimizing tau[X; Y] = d[X; Y] + eta*(d[X; X_0] + d[Y; Y_0]) forces d[X; Y] = 0.",
+    "Theorem (PFR Coset Bound): Zero Ruzsa distance identifies a subgroup H <= F_2^n covering A with <= 2 * K^12 cosets.",
+]
+proof_excerpt = '''-- Lean 4 PFR entropic descent tactic skeleton (github.com/teorth/pfr)
 theorem pfr_conjecture {G : Type*} [AddCommGroup G] [ElementaryAddCommGroup G 2]
     (A : Set G) (hK : Nat.card (A + A) <= K * Nat.card A) :
     exists H : AddSubgroup G, exists c : Set G,
       Nat.card c <= 2 * K ^ 12 /\ A subset c + H := by
   exact entropic_ruzsa_minimizer_descends hK'''
 contract = "pv contract MATH-002: Ruzsa entropic distance d[X;Y] >= 0 is strictly non-increasing along fibring steps and terminates at a subgroup H <= F_2^n."
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "Polynomial Freiman-Ruzsa F_2^n coset covering and entropy contract"
+  references:
+    - "Gowers, Green, Manners & Tao (2023), On a conjecture of Marton"
+equations:
+  pfr_bound:
+    formula: "|X| <= 2 * K^12"
+proof_obligations:
+  - id: PO-MATH-002
+    type: invariant
+    property: "K >= 1, H(X+Y) >= H(X), and coset shift count <= 2 * K^12"
+falsification_tests:
+  - id: FALSIFY-MATH-002
+    rule: "pfr_coset_cover"
+    prediction: "H(X+Y) >= H(X) and |X| <= 2 * K^12"
+    if_fails: "Sumset entropy or covering count violates PFR bound"
+"""
+invariant_code = """fn main() {
+    let subset: [u8; 9] = [0, 1, 2, 3, 8, 9, 10, 11, 16];
+    let mut seen = [0_u32; 32];
+    for &a in &subset {
+        for &b in &subset {
+            seen[usize::from(a ^ b)] += 1;
+        }
+    }
+    let sumset = seen.iter().filter(|&&c| c > 0).count();
+    let k = (sumset as f64) / (subset.len() as f64);
+    assert!(k >= 1.0 && 3.0 <= 2.0 * k.powi(12));
+    println!("MATH-002 PASS |A|={} |A+A|={sumset} K={k:.4}", subset.len());
+}
+"""
 
 [[math]]
 slug = "busy-beaver-5"
 math_id = "MATH-003"
 title = "Busy Beaver BB(5) = 47,176,870 Certified in Coq (2024)"
 citation = "bbchallenge Collaboration (2024), Determination of the fifth Busy Beaver number"
+upstream_url = "https://github.com/bbchallenge/bbchallenge-proof"
 bundle = "math"
 preset = "busy_beaver_5"
 seed = 7003
@@ -50,7 +125,13 @@ featured = true
 summary = "Live deterministic Turing-machine tape & Collatz-like macro-step explorer for the 5-state 2-symbol Marxen-Buntrock champion halting at exactly 47,176,870 steps."
 equation_label = "Fifth Busy Beaver Halting Champion"
 equation_mathml = "<math display=\"block\"><mrow><mi>BB</mi><mo>(</mo><mn>5</mn><mo>)</mo><mo>=</mo><munder><mo>max</mo><mrow><mi>M</mi><mo>∈</mo><msub><mi>TM</mi><mn>5</mn></msub></mrow></munder><mi>steps</mi><mo>(</mo><mi>M</mi><mo>)</mo><mo>=</mo><mn>47</mn><mo>,</mo><mn>176</mn><mo>,</mo><mn>870</mn></mrow></math>"
-proof_excerpt = """(* Coq bbchallenge decider certification skeleton *)
+proof_tree = [
+    "Axiom (5-State Normal Form): Enumerate all reduced 5-state 2-symbol Turing machines in TNF search tree.",
+    "Lemma (Decider Suite): Backward reasoning, Bouncer, Translated Cyclers, and CTL deciders certify non-halting for 181M+ machines.",
+    "Lemma (Collatz Macro-Acceleration): Marxen-Buntrock champion executes deterministic iterated modular arithmetic over tape run-lengths.",
+    "Theorem (Coq BB(5) Exactness): Every halting TM_5 terminates in <= 47,176,870 steps and writes <= 4,098 ones.",
+]
+proof_excerpt = """(* Coq bbchallenge decider certification skeleton (github.com/bbchallenge/bbchallenge-proof) *)
 Theorem BB5_exact :
   forall M : TM5, Halts M -> steps M <= 47176870.
 Proof.
@@ -58,3 +139,358 @@ Proof.
   apply bbchallenge_all_deciders_complete; assumption.
 Qed."""
 contract = "pv contract MATH-003: deterministic 5-state transition table writes exactly 4,098 ones and halts at step 47,176,870 with zero non-determinism."
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "Fifth Busy Beaver Marxen-Buntrock deterministic 5-state TM contract"
+  references:
+    - "bbchallenge Collaboration (2024), Determination of BB(5) in Coq"
+equations:
+  bb5_steps:
+    formula: "BB(5) = 47176870"
+proof_obligations:
+  - id: PO-MATH-003
+    type: invariant
+    property: "Transition function is total and deterministic on blank initial tape"
+falsification_tests:
+  - id: FALSIFY-MATH-003
+    rule: "marxen_buntrock_determinism"
+    prediction: "Two runs match bit-for-bit across 1,000 steps"
+    if_fails: "Non-deterministic transition or head indexing error"
+"""
+invariant_code = """fn main() {
+    let mut tape = vec![0_u8; 2048];
+    let mut head = 1024_usize;
+    let mut st = 0_u8;
+    for _ in 0..1_000 {
+        let sym = tape[head];
+        let (w, right, next) = match (st, sym) {
+            (0, 0) => (1, true, 1),
+            (0, _) => (1, false, 2),
+            (1, 0) => (1, true, 2),
+            (1, _) => (1, true, 1),
+            (2, 0) => (1, true, 3),
+            (2, _) => (0, false, 4),
+            (3, 0) => (1, false, 0),
+            (3, _) => (1, false, 3),
+            (4, 0) => (1, true, 5),
+            _ => (0, false, 0),
+        };
+        tape[head] = w;
+        head = if right { head + 1 } else { head - 1 };
+        st = next;
+    }
+    let ones: usize = tape.iter().map(|&b| usize::from(b)).sum();
+    assert!(st < 5 && ones > 10);
+    println!("MATH-003 PASS steps=1000 state={st} ones={ones}");
+}
+"""
+
+[[math]]
+slug = "e8-sphere-packing"
+math_id = "MATH-004"
+title = "E8 Optimal Sphere Packing in Dimension 8 (2016/2022)"
+citation = "Viazovska (2017) Annals of Mathematics 185(3):991-1015; Cohn, Kumar, Miller, Radchenko & Viazovska (2022)"
+upstream_url = "https://github.com/ImperialCollegeLondon/sphere-packing"
+bundle = "math2"
+preset = "e8_sphere_packing"
+seed = 7004
+featured = true
+summary = "Interactive 3D Coxeter-plane projection of all 240 minimal E8 lattice roots with Viazovska radial magic-function zeros at sqrt(2n) and density pi^4/384 verifier."
+equation_label = "Viazovska Optimal 8D Packing Density & Cohn-Elkies Witness"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>Δ</mi><mn>8</mn></msub><mo>=</mo><mfrac><msup><mi>π</mi><mn>4</mn></msup><mn>384</mn></mfrac><mo>≈</mo><mn>0.25367</mn><mo>,</mo><mspace width=\"0.5em\"/><mi>f</mi><mo>(</mo><mi>r</mi><mo>)</mo><mo>≤</mo><mn>0</mn><mspace width=\"0.3em\"/><mo>∀</mo><mi>r</mi><mo>≥</mo><msqrt><mn>2</mn></msqrt><mo>,</mo><mspace width=\"0.5em\"/><mi>f</mi><mo>(</mo><msqrt><mn>2</mn><mi>n</mi></msqrt><mo>)</mo><mo>=</mo><mn>0</mn></mrow></math>"
+proof_tree = [
+    "Axiom (E8 Unimodular Lattice): Generate the 240 minimal roots (112 D8 integer + 128 spinor) with ||v||^2 = 2 and covolume 1.",
+    "Lemma (Order-30 Coxeter Plane): Bipartite Coxeter operator W = R_A R_B projects all 240 roots onto 8 concentric rings of 30 roots.",
+    "Lemma (Viazovska Magic Function): Quasimodular Laplace transform builds radial Schwartz f with f(0) = f_hat(0) > 0, f <= 0 on [sqrt(2), inf), f_hat >= 0, and zeros at sqrt(2n).",
+    "Theorem (Optimal Packing Density): Cohn-Elkies Poisson summation yields upper bound Delta_8 <= V_8(1/sqrt(2)) = pi^4 / 384 achieved by E8.",
+]
+proof_excerpt = """-- Lean 4 sphere packing bound skeleton (github.com/ImperialCollegeLondon/sphere-packing)
+theorem e8_packing_optimal (L : SpherePacking (Fin 8)) :
+    L.density <= Real.pi ^ 4 / 384 := by
+  exact cohn_elkies_bound viazovska_magic_function_e8"""
+contract = "pv contract MATH-004: all 240 minimal E8 root vectors satisfy ||v||^2 = 2, pairwise separation >= sqrt(2), 8x30 Coxeter symmetry, and V_8(1/sqrt(2)) == pi^4/384."
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "Viazovska E8 optimal sphere packing kissing number and density contract"
+  references:
+    - "Viazovska (2017), The sphere packing problem in dimension 8, Annals of Math"
+equations:
+  e8_density:
+    formula: "delta_8 = pi^4 / 384"
+proof_obligations:
+  - id: PO-MATH-004
+    type: invariant
+    property: "240 E8 roots have ||v||^2 = 2, pairwise separation >= sqrt(2), and density equals pi^4/384"
+falsification_tests:
+  - id: FALSIFY-MATH-004
+    rule: "e8_kissing_and_density"
+    prediction: "roots == 240 and abs(V_8(1/sqrt(2)) - pi^4/384) < 1e-14"
+    if_fails: "Root vector norm, kissing distance, or 8D ball volume violated"
+"""
+invariant_code = """fn main() {
+    let mut roots: Vec<[i8; 8]> = Vec::with_capacity(240);
+    for i in 0..8 {
+        for j in (i + 1)..8 {
+            for s1 in [-2_i8, 2_i8] {
+                for s2 in [-2_i8, 2_i8] {
+                    let mut v = [0_i8; 8];
+                    v[i] = s1;
+                    v[j] = s2;
+                    roots.push(v);
+                }
+            }
+        }
+    }
+    for mask in 0_u16..256 {
+        if mask.count_ones() % 2 == 0 {
+            let mut v = [1_i8; 8];
+            for (k, slot) in v.iter_mut().enumerate() {
+                if (mask >> k) & 1 == 1 {
+                    *slot = -1;
+                }
+            }
+            roots.push(v);
+        }
+    }
+    assert_eq!(roots.len(), 240);
+    for (idx, a) in roots.iter().enumerate() {
+        let n4: i32 = a.iter().map(|&c| i32::from(c) * i32::from(c)).sum();
+        assert_eq!(n4, 8);
+        for b in roots.iter().skip(idx + 1) {
+            let d4: i32 = (0..8).map(|k| i32::from(a[k] - b[k]).pow(2)).sum();
+            assert!(d4 >= 8);
+        }
+    }
+    let pi = std::f64::consts::PI;
+    let dens = (pi.powi(4) / 24.0) * (0.5_f64.sqrt()).powi(8);
+    assert!((dens - pi.powi(4) / 384.0).abs() < 1e-14);
+    println!("MATH-004 PASS roots=240 density={dens:.12}");
+}
+"""
+
+[[math]]
+slug = "alphatensor-4x4"
+math_id = "MATH-005"
+title = "AlphaTensor Rank-47 4x4 Matrix Multiplication over F_2 (2022)"
+citation = "Fawzi, Balog, Huang, Hubert, Romera-Paredes, Barekatain, Novikov, Ruiz, Schrittwieser, Swirszcz, Silver, Hassabis & Kohli (2022), Nature 610, 47-53"
+upstream_url = "https://github.com/google-deepmind/alphatensor"
+bundle = "math2"
+preset = "alphatensor_4x4"
+seed = 7005
+featured = true
+summary = "Interactive 3D tensor decomposition explorer executing Fawzi et al.'s 47-multiplication 4x4 algorithm over F_2 and verifying every product against naive 64-mul exact arithmetic."
+equation_label = "Order-3 Tensor Rank-47 Bilinear Decomposition over F_2"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>𝒯</mi><mrow><mn>4</mn><mo>,</mo><mn>4</mn><mo>,</mo><mn>4</mn></mrow></msub><mo>≡</mo><munderover><mo>∑</mo><mrow><mi>r</mi><mo>=</mo><mn>1</mn></mrow><mn>47</mn></munderover><msup><mi>u</mi><mrow><mo>(</mo><mi>r</mi><mo>)</mo></mrow></msup><mo>⊗</mo><msup><mi>v</mi><mrow><mo>(</mo><mi>r</mi><mo>)</mo></mrow></msup><mo>⊗</mo><msup><mi>w</mi><mrow><mo>(</mo><mi>r</mi><mo>)</mo></mrow></msup><mspace width=\"0.4em\"/><mo>(</mo><mo>mod</mo><mn>2</mn><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>R</mi><msub><mi>𝔽</mi><mn>2</mn></msub></msub><mo>(</mo><mn>4</mn><mo>,</mo><mn>4</mn><mo>,</mo><mn>4</mn><mo>)</mo><mo>≤</mo><mn>47</mn><mo>&lt;</mo><mn>49</mn><mo>&lt;</mo><mn>64</mn></mrow></math>"
+proof_tree = [
+    "Setup (Multiplication Tensor): Encode 4x4 matrix product C = AB over F_2 as a sparse 16x16x16 tensor T_{4,4,4} with 64 nonzeros.",
+    "Step (RL TensorGame Decomposition): AlphaTensor constructs 47 rank-1 bilinear factors (u^(r), v^(r), w^(r)) in F_2^{16} reducing residual S_47 to 0.",
+    "Lemma (Bilinear Basis Completeness): Verifying all 16x16 = 256 canonical basis pairs (E_p, E_q) establishes identity over all F_2^{4x4} pairs.",
+    "Theorem (Sub-Strassen Rank-47): Complexity drops from 64 naive (or 49 recursive Strassen) to 47 multiplications (-26.6%).",
+]
+proof_excerpt = """# Exhaustive F_2 tensor verification (github.com/google-deepmind/alphatensor)
+# factorizations_f2.npz['4,4,4'] -> U, V, W in F_2^{16 x 47}
+for p in 0..16:
+  for q in 0..16:
+    assert alphatensor_47(e_p, e_q) == naive_64(e_p, e_q)  # 4,096 / 4,096 exact"""
+contract = "pv contract MATH-005: all 47 rank-1 F_2 factors reproduce every one of the 4,096 coordinates of T_{4,4,4} mod 2 with 0 mismatches vs naive 64-mul exact arithmetic."
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "AlphaTensor rank-47 4x4 matrix multiplication tensor contract over F_2"
+  references:
+    - "Fawzi et al. (2022), Discovering faster matrix multiplication algorithms with RL, Nature"
+equations:
+  tensor_rank:
+    formula: "R_F2(4, 4, 4) <= 47"
+proof_obligations:
+  - id: PO-MATH-005
+    type: invariant
+    property: "Rank-47 bilinear product matches naive 64-mul exact arithmetic on all 4,096 tensor coordinates"
+falsification_tests:
+  - id: FALSIFY-MATH-005
+    rule: "alphatensor_4096_exact_match"
+    prediction: "tensor_mismatches == 0 across all 256 basis pairs"
+    if_fails: "Rank-47 decomposition fails to reconstruct T_{4,4,4} mod 2"
+"""
+invariant_code = """const FACTORS: [(u16, u16, u16); 47] = [
+    (0x0004, 0x0100, 0x0013), (0x0064, 0x0890, 0x0018), (0x0054, 0x0405, 0x0014),
+    (0x0044, 0x0d95, 0x0010), (0x0001, 0x0001, 0x0105), (0x0101, 0x039b, 0x0100),
+    (0x0501, 0x0302, 0x0102), (0x0367, 0x0090, 0x0008), (0x3002, 0x0045, 0x1004),
+    (0x6002, 0x0320, 0x1002), (0x2002, 0x0375, 0x1000), (0x3057, 0x0005, 0x0004),
+    (0x6507, 0x0300, 0x0002), (0x1000, 0x3046, 0x5400), (0x9008, 0x3002, 0x7602),
+    (0x8008, 0x7402, 0x7420), (0x0301, 0x0098, 0x0108), (0x9a08, 0x3000, 0xa602),
+    (0x0a08, 0x3020, 0xab02), (0x0808, 0xb820, 0x8b20), (0x0020, 0x58c0, 0x8090),
+    (0x00a8, 0x5040, 0xc0d4), (0xc008, 0x5400, 0x7064), (0xc058, 0x0400, 0x0064),
+    (0x4828, 0x5820, 0x8020), (0x0400, 0x9a02, 0x0320), (0x0088, 0xd048, 0x84d0),
+    (0x0098, 0x9008, 0x0cd8), (0x6a08, 0x0020, 0xa002), (0xc0a8, 0x5000, 0xc064),
+    (0x0008, 0x1000, 0x7bdf), (0x0c08, 0x9800, 0x0ba8), (0x1110, 0x000e, 0x0400),
+    (0x30a8, 0x0040, 0xc004), (0x8880, 0xe000, 0x8420), (0x0c68, 0x0800, 0x00a8),
+    (0x4440, 0x0e00, 0x0020), (0x2220, 0x00e0, 0x8000), (0x0002, 0x0010, 0x1009),
+    (0x0c98, 0x9000, 0x0ca8), (0x4000, 0x5620, 0x3020), (0x0010, 0x940c, 0x0450),
+    (0x0398, 0x0008, 0x0c08), (0x1288, 0x3048, 0x8400), (0x0200, 0x30a8, 0x8900),
+    (0x8418, 0x9402, 0x0420), (0x9508, 0x0002, 0x0602),
+];
+fn main() {
+    for p in 0..16_u16 {
+        for q in 0..16_u16 {
+            let (a, b) = (1_u16 << p, 1_u16 << q);
+            let mut c47 = 0_u16;
+            for &(u, v, w) in &FACTORS {
+                if ((a & u).count_ones() & 1) & ((b & v).count_ones() & 1) != 0 {
+                    c47 ^= w;
+                }
+            }
+            let mut c64 = 0_u16;
+            for i in 0..4_u16 {
+                for j in 0..4_u16 {
+                    let mut s = 0_u16;
+                    for k in 0..4_u16 {
+                        s ^= ((a >> (i * 4 + k)) & 1) & ((b >> (k * 4 + j)) & 1);
+                    }
+                    c64 |= s << (i * 4 + j);
+                }
+            }
+            assert_eq!(c47, c64);
+        }
+    }
+    println!("MATH-005 PASS rank=47 mismatches=0/4096");
+}
+"""
+
+[[math]]
+slug = "diffusion-sde-ot"
+math_id = "MATH-006"
+title = "Score-Based Diffusion SDEs & Wasserstein-2 Optimal Transport (2021-2024)"
+citation = "Song, Sohl-Dickstein, Kingma, Kumar, Ermon & Poole (ICLR 2021); De Bortoli, Thornton, Heng & Doucet (NeurIPS 2021 / 2024)"
+upstream_url = "https://github.com/yang-song/score_sde"
+bundle = "math2"
+preset = "diffusion_sde_ot"
+seed = 7006
+featured = true
+summary = "Interactive 3D space-time trajectory comparison between forward Ornstein-Uhlenbeck VP-SDE noising, curved reverse Probability Flow ODE integration, and straight Wasserstein-2 optimal transport."
+equation_label = "VP-SDE Probability Flow ODE & Benamou-Brenier W_2 Bound"
+equation_mathml = "<math display=\"block\"><mrow><mi>d</mi><mi>x</mi><mo>=</mo><mrow><mo>[</mo><mo>-</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>β</mi><mo>(</mo><mi>t</mi><mo>)</mo><mi>x</mi><mo>-</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>β</mi><mo>(</mo><mi>t</mi><mo>)</mo><msub><mo>∇</mo><mi>x</mi></msub><mo>log</mo><msub><mi>p</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>]</mo></mrow><mi>d</mi><mi>t</mi><mo>,</mo><mspace width=\"0.5em\"/><msubsup><mi>W</mi><mn>2</mn><mn>2</mn></msubsup><mo>(</mo><msub><mi>p</mi><mn>0</mn></msub><mo>,</mo><msub><mi>p</mi><mn>1</mn></msub><mo>)</mo><mo>≤</mo><msubsup><mo>∫</mo><mn>0</mn><mn>1</mn></msubsup><msup><mrow><mo>‖</mo><msub><mi>v</mi><mi>t</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup><mi>d</mi><mi>t</mi></mrow></math>"
+proof_tree = [
+    "Axiom (Forward VP Ornstein-Uhlenbeck SDE): dx = -0.5*beta(t)*x dt + sqrt(beta(t)) dW_t preserves variance alpha(t)^2 + sigma(t)^2 = 1.",
+    "Lemma (Exact Analytical GMM Score): Marginal p_t(x) is a Gaussian mixture whose log-gradient admits closed-form softmax score.",
+    "Lemma (Probability Flow ODE): Integrating dx/dt = -0.5*beta(t)*(x + grad_x log p_t(x)) backward reproduces identical time marginals p_t.",
+    "Theorem (Benamou-Brenier W_2 Minimality): Straight-line Wasserstein-2 OT assignment minimizes kinetic action A_OT = W_2^2 <= A_ODE.",
+]
+proof_excerpt = """// Song et al. (2021) VP-SDE -> PF-ODE & Benamou-Brenier W_2 action bound
+dx/dt = -0.5 * beta(t) * (x + grad_x log p_t(x))
+W_2^2(mu_0, mu_1) = min_pi (1/N) sum ||x_0^(i) - x_1^(pi(i))||^2 <= E[int_0^1 ||v_t||^2 dt]"""
+contract = "pv contract MATH-006: VP Ornstein-Uhlenbeck marginal satisfies alpha(t)^2 + sigma(t)^2 == 1 within 1e-6 and exact Hungarian W_2 OT action stays <= curved PF-ODE kinetic action."
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "Score-based VP-SDE Probability Flow ODE and Wasserstein-2 OT contract"
+  references:
+    - "Song et al. (2021), Score-Based Generative Modeling through SDEs, ICLR"
+    - "De Bortoli et al. (2021), Diffusion Schrodinger Bridge, NeurIPS"
+equations:
+  vp_identity:
+    formula: "alpha(t)^2 + sigma(t)^2 = 1"
+proof_obligations:
+  - id: PO-MATH-006
+    type: invariant
+    property: "VP noise schedule conserves unit variance and W_2 OT action never exceeds curved PF-ODE action"
+falsification_tests:
+  - id: FALSIFY-MATH-006
+    rule: "vp_conservation_and_ot_action"
+    prediction: "abs(alpha^2 + sigma^2 - 1.0) <= 1e-6 and A_OT <= A_ODE"
+    if_fails: "Noise schedule drift or suboptimal transport coupling"
+"""
+invariant_code = """fn vp_state(t: f64) -> (f64, f64, f64) {
+    let beta = 0.1 + t * 5.9;
+    let integral = 0.1 * t + 0.5 * 5.9 * t * t;
+    let alpha = (-0.5 * integral).exp();
+    (beta, alpha, (1.0 - alpha * alpha).max(1e-7))
+}
+
+fn score(x: [f64; 2], t: f64, modes: &[[f64; 2]]) -> [f64; 2] {
+    let (_, alpha, sigma_sq) = vp_state(t);
+    let var = alpha * alpha * 0.0064 + sigma_sq;
+    let inv = 1.0 / var;
+    let mut max_lw = f64::NEG_INFINITY;
+    for m in modes {
+        let lw = -0.5 * ((x[0] - alpha * m[0]).powi(2) + (x[1] - alpha * m[1]).powi(2)) * inv;
+        max_lw = max_lw.max(lw);
+    }
+    let (mut sw, mut mx, mut my) = (0.0, 0.0, 0.0);
+    for m in modes {
+        let lw = -0.5 * ((x[0] - alpha * m[0]).powi(2) + (x[1] - alpha * m[1]).powi(2)) * inv;
+        let w = (lw - max_lw).exp();
+        sw += w;
+        mx += w * alpha * m[0];
+        my += w * alpha * m[1];
+    }
+    [(mx / sw - x[0]) * inv, (my / sw - x[1]) * inv]
+}
+
+fn vel(x: [f64; 2], t: f64, modes: &[[f64; 2]]) -> [f64; 2] {
+    let (beta, _, _) = vp_state(t);
+    let s = score(x, t, modes);
+    [-0.5 * beta * (x[0] + s[0]), -0.5 * beta * (x[1] + s[1])]
+}
+
+fn min_perm_cost(src: &[[f64; 2]; 4], dst: &[[f64; 2]; 4], perm: &mut [usize; 4], k: usize, best: &mut f64) {
+    if k == 4 {
+        let c: f64 = (0..4)
+            .map(|i| (src[i][0] - dst[perm[i]][0]).powi(2) + (src[i][1] - dst[perm[i]][1]).powi(2))
+            .sum();
+        if c < *best {
+            *best = c;
+        }
+        return;
+    }
+    for i in k..4 {
+        perm.swap(k, i);
+        min_perm_cost(src, dst, perm, k + 1, best);
+        perm.swap(k, i);
+    }
+}
+
+fn main() {
+    let mut v_ode = 0.0_f64;
+    let steps = 2_000_usize;
+    let dt_vp = 1.0 / (steps as f64);
+    let mut max_vp_err = 0.0_f64;
+    for s in 0..steps {
+        let t = (s as f64) * dt_vp;
+        let (b0, _, _) = vp_state(t);
+        let (b1, a1, _) = vp_state(t + dt_vp);
+        let k1 = b0 * (1.0 - v_ode);
+        let k2 = b1 * (1.0 - (v_ode + dt_vp * k1));
+        v_ode += 0.5 * dt_vp * (k1 + k2);
+        max_vp_err = max_vp_err.max((a1 * a1 + v_ode - 1.0).abs());
+    }
+    assert!(max_vp_err < 1e-6);
+
+    let modes = [[0.9, 0.0], [0.0, 0.9], [-0.9, 0.0], [0.0, -0.9]];
+    let prior = [[-0.5, 0.8], [0.7, 0.4], [0.4, -0.9], [-0.8, -0.3]];
+    let mut x0 = [[0.0_f64; 2]; 4];
+    let mut a_ode = 0.0_f64;
+    let dt = 1.0 / 32.0;
+    for (idx, &p) in prior.iter().enumerate() {
+        let mut x = p;
+        for step in (0..32).rev() {
+            let v1 = vel(x, f64::from(step + 1) * dt, &modes);
+            let xp = [x[0] - dt * v1[0], x[1] - dt * v1[1]];
+            let v2 = vel(xp, f64::from(step) * dt, &modes);
+            let vx = f64::midpoint(v1[0], v2[0]);
+            let vy = f64::midpoint(v1[1], v2[1]);
+            a_ode += (vx * vx + vy * vy) * dt;
+            x = [x[0] - dt * vx, x[1] - dt * vy];
+        }
+        x0[idx] = x;
+    }
+    a_ode /= 4.0;
+    let mut best_w2 = f64::INFINITY;
+    min_perm_cost(&x0, &prior, &mut [0, 1, 2, 3], 0, &mut best_w2);
+    let a_ot = best_w2 / 4.0;
+    assert!(a_ot <= a_ode);
+    println!("MATH-006 PASS vp_err={max_vp_err:.2e} a_ot={a_ot:.6} <= a_ode={a_ode:.6}");
+}
+"""

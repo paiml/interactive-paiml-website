@@ -38,6 +38,7 @@ pub enum ScriptPolicy {
     AprRtBoot,
     BashrsBoot,
     MathBoot,
+    Math2Boot,
     EnergyBoot,
     BioBoot,
     AeroBoot,
@@ -99,6 +100,7 @@ fn check_live_sim_dom(
         ScriptPolicy::AgentsBoot
             | ScriptPolicy::CloudBoot
             | ScriptPolicy::MathBoot
+            | ScriptPolicy::Math2Boot
             | ScriptPolicy::EnergyBoot
             | ScriptPolicy::BioBoot
             | ScriptPolicy::AeroBoot
@@ -122,7 +124,10 @@ fn check_live_sim_dom(
     }
     if matches!(
         policy,
-        ScriptPolicy::EnergyBoot | ScriptPolicy::BioBoot | ScriptPolicy::AeroBoot
+        ScriptPolicy::Math2Boot
+            | ScriptPolicy::EnergyBoot
+            | ScriptPolicy::BioBoot
+            | ScriptPolicy::AeroBoot
     ) && doc
         .select(&sel("button[data-sim-scenario]"))
         .next()
@@ -133,6 +138,22 @@ fn check_live_sim_dom(
             path,
             "missing button[data-sim-scenario]",
         ));
+    }
+    if matches!(policy, ScriptPolicy::MathBoot | ScriptPolicy::Math2Boot) {
+        if doc.select(&sel("math")).next().is_none() {
+            out.push(Finding::new(
+                "live-sim",
+                path,
+                "math page missing native <math>",
+            ));
+        }
+        if doc.select(&sel(".proof-tree li")).next().is_none() {
+            out.push(Finding::new(
+                "live-sim",
+                path,
+                "math page missing .proof-tree",
+            ));
+        }
     }
     if policy == ScriptPolicy::MathBoot
         && doc
@@ -249,6 +270,7 @@ fn check_scripts(
         ScriptPolicy::AprRtBoot => r"^/apr_rt/apr_rt_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::BashrsBoot => r"^/bashrs/bashrs_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::MathBoot => r"^/math/math_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::Math2Boot => r"^/math2/math2_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::EnergyBoot => r"^/energy/energy_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::BioBoot => r"^/bio/bio_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::AeroBoot => r"^/aero/aero_boot\.[0-9a-f]{16}\.js$",
@@ -640,6 +662,12 @@ mod tests {
         assert!(f_math
             .iter()
             .any(|x| x.message.contains("data-sim-step-mode")));
+        assert!(f_math.iter().any(|x| x.message.contains("<math>")));
+        assert!(f_math.iter().any(|x| x.message.contains(".proof-tree")));
+        let f_math2 = check_html_page(bad_apr, "math2.html", ScriptPolicy::Math2Boot, false, dir);
+        assert!(f_math2
+            .iter()
+            .any(|x| x.message.contains("data-sim-scenario")));
 
         let missing_blob = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-apr-model=\"x\" data-apr-url=\"/apr/missing.apr\" data-apr-sha256=\"0\"></canvas>\

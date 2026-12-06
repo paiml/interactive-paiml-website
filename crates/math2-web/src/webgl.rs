@@ -1,0 +1,217 @@
+//! Compact WebGL2 renderer for Wave-2 `/math/` proofs (`wasm32` only).
+//!
+//! Deletes shader objects immediately after linking, guards context loss, and
+//! frees VBO, VAO, and program resources cleanly on `Drop`.
+
+use wasm_bindgen::JsCast;
+use web_sys::{
+    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlProgram, WebGlShader,
+    WebGlUniformLocation, WebGlVertexArrayObject,
+};
+
+use crate::math3d::{bounded_canvas_dims, Camera3D, SceneBatch, OBSIDIAN, VERTEX_FLOATS};
+use crate::shaders::{FRAGMENT_SHADER, VERTEX_SHADER};
+
+/// WebGL2 renderer owning a single unified program, VAO, and dynamic VBO.
+pub struct WebGl2Renderer {
+    gl: Gl,
+    program: WebGlProgram,
+    vao: WebGlVertexArrayObject,
+    vbo: WebGlBuffer,
+    u_vp: Option<WebGlUniformLocation>,
+    u_point_size: Option<WebGlUniformLocation>,
+    u_point_mode: Option<WebGlUniformLocation>,
+}
+
+impl WebGl2Renderer {
+    /// Acquire WebGL2 context and compile/link the unified 3D shader program.
+    pub fn new(canvas: &HtmlCanvasElement) -> Result<Self, String> {
+        let ctx = canvas
+            .get_context("webgl2")
+            .map_err(|_| "getContext('webgl2') failed".to_string())?
+            .ok_or_else(|| "WebGL2 context unavailable".to_string())?;
+        let gl = ctx
+            .dyn_into::<Gl>()
+            .map_err(|_| "context is not WebGl2RenderingContext".to_string())?;
+
+        if gl.is_context_lost() {
+            return Err("WebGL2 context lost".to_string());
+        }
+
+        let program = link_program(&gl, VERTEX_SHADER, FRAGMENT_SHADER)?;
+        let u_vp = gl.get_uniform_location(&program, "u_vp");
+        let u_point_size = gl.get_uniform_location(&program, "u_point_size");
+        let u_point_mode = gl.get_uniform_location(&program, "u_point_mode");
+
+        let Some(vao) = gl.create_vertex_array() else {
+            gl.delete_program(Some(&program));
+            return Err("create_vertex_array failed".to_string());
+        };
+        let Some(vbo) = gl.create_buffer() else {
+            gl.delete_vertex_array(Some(&vao));
+            gl.delete_program(Some(&program));
+            return Err("create_buffer failed".to_string());
+        };
+
+        gl.bind_vertex_array(Some(&vao));
+        gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&vbo));
+
+        let stride = (VERTEX_FLOATS * 4) as i32;
+        gl.enable_vertex_attrib_array(0);
+        gl.vertex_attrib_pointer_with_i32(0, 3, Gl::FLOAT, false, stride, 0);
+        gl.enable_vertex_attrib_array(1);
+        gl.vertex_attrib_pointer_with_i32(1, 4, Gl::FLOAT, false, stride, 12);
+        gl.bind_vertex_array(None);
+
+        gl.enable(Gl::DEPTH_TEST);
+        gl.depth_func(Gl::LEQUAL);
+        gl.enable(Gl::BLEND);
+        gl.blend_func(Gl::SRC_ALPHA, Gl::ONE_MINUS_SRC_ALPHA);
+
+        Ok(Self {
+            gl,
+            program,
+            vao,
+            vbo,
+            u_vp,
+            u_point_size,
+            u_point_mode,
+        })
+    }
+
+    fn sync_viewport(&self, canvas: &HtmlCanvasElement, dpr: f64) -> (f32, f32) {
+        let rect = canvas.get_bounding_client_rect();
+        let (w, h, scale) = bounded_canvas_dims(rect.width(), rect.height(), dpr);
+        if canvas.width() != w {
+            canvas.set_width(w);
+        }
+        if canvas.height() != h {
+            canvas.set_height(h);
+        }
+        self.gl.viewport(0, 0, w as i32, h as i32);
+        ((w as f32) / (h as f32), scale as f32)
+    }
+
+    /// Render a `SceneBatch` with `HiDPI` DPR scaling.
+    pub fn render(
+        &self,
+        canvas: &HtmlCanvasElement,
+        dpr: f64,
+        camera: &Camera3D,
+        batch: &SceneBatch,
+    ) -> bool {
+        if self.gl.is_context_lost() {
+            return false;
+        }
+        let (aspect, scale) = self.sync_viewport(canvas, dpr);
+        let vp = camera.view_proj_matrix(aspect);
+
+        self.gl
+            .clear_color(OBSIDIAN[0], OBSIDIAN[1], OBSIDIAN[2], 1.0);
+        self.gl.clear(Gl::COLOR_BUFFER_BIT | Gl::DEPTH_BUFFER_BIT);
+
+        self.gl.use_program(Some(&self.program));
+        self.gl
+            .uniform_matrix4fv_with_f32_array(self.u_vp.as_ref(), false, &vp);
+        self.gl.bind_vertex_array(Some(&self.vao));
+        self.gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&self.vbo));
+
+        self.draw_slice(&batch.triangles, Gl::TRIANGLES, 1.0, 0.0, true);
+        self.draw_slice(&batch.lines, Gl::LINES, 1.0, 0.0, false);
+        self.draw_slice(
+            &batch.points,
+            Gl::POINTS,
+            (batch.point_size * scale).clamp(2.0, 24.0),
+            1.0,
+            false,
+        );
+
+        self.gl.depth_mask(true);
+        self.gl.bind_vertex_array(None);
+        true
+    }
+
+    fn draw_slice(
+        &self,
+        data: &[f32],
+        mode: u32,
+        point_size: f32,
+        point_mode: f32,
+        depth_write: bool,
+    ) {
+        let verts = (data.len() / VERTEX_FLOATS) as i32;
+        if verts <= 0 {
+            return;
+        }
+        self.gl.depth_mask(depth_write);
+        self.gl.uniform1f(self.u_point_size.as_ref(), point_size);
+        self.gl.uniform1f(self.u_point_mode.as_ref(), point_mode);
+        let arr = js_sys::Float32Array::from(data);
+        self.gl
+            .buffer_data_with_array_buffer_view(Gl::ARRAY_BUFFER, &arr, Gl::DYNAMIC_DRAW);
+        self.gl.draw_arrays(mode, 0, verts);
+    }
+}
+
+impl Drop for WebGl2Renderer {
+    fn drop(&mut self) {
+        if !self.gl.is_context_lost() {
+            self.gl.delete_buffer(Some(&self.vbo));
+            self.gl.delete_vertex_array(Some(&self.vao));
+            self.gl.delete_program(Some(&self.program));
+        }
+    }
+}
+
+fn compile_shader(gl: &Gl, kind: u32, source: &str) -> Result<WebGlShader, String> {
+    let shader = gl
+        .create_shader(kind)
+        .ok_or_else(|| "create_shader failed".to_string())?;
+    gl.shader_source(&shader, source);
+    gl.compile_shader(&shader);
+    let ok = gl
+        .get_shader_parameter(&shader, Gl::COMPILE_STATUS)
+        .as_bool()
+        .unwrap_or(false);
+    if ok {
+        Ok(shader)
+    } else {
+        gl.delete_shader(Some(&shader));
+        Err("shader compile failed".to_string())
+    }
+}
+
+fn link_program(gl: &Gl, vert_src: &str, frag_src: &str) -> Result<WebGlProgram, String> {
+    let vs = compile_shader(gl, Gl::VERTEX_SHADER, vert_src)?;
+    let fs = match compile_shader(gl, Gl::FRAGMENT_SHADER, frag_src) {
+        Ok(s) => s,
+        Err(e) => {
+            gl.delete_shader(Some(&vs));
+            return Err(e);
+        }
+    };
+    let Some(program) = gl.create_program() else {
+        gl.delete_shader(Some(&vs));
+        gl.delete_shader(Some(&fs));
+        return Err("create_program failed".to_string());
+    };
+    gl.attach_shader(&program, &vs);
+    gl.attach_shader(&program, &fs);
+    gl.link_program(&program);
+
+    gl.detach_shader(&program, &vs);
+    gl.detach_shader(&program, &fs);
+    gl.delete_shader(Some(&vs));
+    gl.delete_shader(Some(&fs));
+
+    let ok = gl
+        .get_program_parameter(&program, Gl::LINK_STATUS)
+        .as_bool()
+        .unwrap_or(false);
+    if ok {
+        Ok(program)
+    } else {
+        gl.delete_program(Some(&program));
+        Err("program link failed".to_string())
+    }
+}

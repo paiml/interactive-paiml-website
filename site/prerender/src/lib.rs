@@ -33,6 +33,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let apr_rt_bundle = vendor::load(site_dir, &vendor::APR_RT)?;
     let bashrs_bundle = vendor::load(site_dir, &vendor::BASHRS)?;
     let math_bundle = vendor::load(site_dir, &vendor::MATH)?;
+    let math2_bundle = vendor::load(site_dir, &vendor::MATH2)?;
     let energy_bundle = vendor::load(site_dir, &vendor::ENERGY)?;
     let bio_bundle = vendor::load(site_dir, &vendor::BIO)?;
     let aero_bundle = vendor::load(site_dir, &vendor::AERO)?;
@@ -46,6 +47,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         apr_rt: apr_rt_bundle.boot,
         bashrs: bashrs_bundle.boot,
         math: math_bundle.boot,
+        math2: math2_bundle.boot,
         energy: energy_bundle.boot,
         bio: bio_bundle.boot,
         aero: aero_bundle.boot,
@@ -62,6 +64,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(apr_rt_bundle.files);
     files.extend(bashrs_bundle.files);
     files.extend(math_bundle.files);
+    files.extend(math2_bundle.files);
     files.extend(energy_bundle.files);
     files.extend(bio_bundle.files);
     files.extend(aero_bundle.files);
@@ -159,9 +162,14 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
             format!("posters/math/{}.svg", m.slug),
             poster::math_poster(m, &c.tokens).into_bytes(),
         );
+        let boot = if m.bundle == "math2" {
+            &boots.math2
+        } else {
+            &boots.math
+        };
         files.insert(
             format!("math/{}/index.html", m.slug),
-            html::render_doc(&page::math_detail_page(&c, m, &boots.math)).into_bytes(),
+            html::render_doc(&page::math_detail_page(&c, m, boot)).into_bytes(),
         );
     }
 
@@ -221,9 +229,23 @@ fn cheatsheet_tool(slug: &str) -> &'static str {
     }
 }
 
+fn write_verify_pair(
+    work_dir: &Path,
+    meta: (&str, &str, &str, &str),
+    files: (&str, &str),
+    tsv: &mut String,
+) -> Result<(), String> {
+    let (kind, slug, tool, sha) = meta;
+    let (code, contract) = files;
+    write_file(work_dir, &format!("{slug}.code"), code.as_bytes())?;
+    write_file(work_dir, &format!("{slug}.contract"), contract.as_bytes())?;
+    tsv.push_str(&format!("{kind}\t{slug}\t{tool}\t{sha}\n"));
+    Ok(())
+}
+
 /// Export materialized code/contract files + `manifest.tsv` for `scripts/verify-solutions.sh`.
 pub fn export_verify_artifacts(site_dir: &Path, work_dir: &Path) -> Result<usize, String> {
-    let c = content::load(&site_dir.join("content"))?;
+    let c = content::load_catalog(&site_dir.join("content"))?;
     if work_dir.exists() {
         check_io(work_dir, fs::remove_dir_all(work_dir))?;
     }
@@ -235,35 +257,24 @@ pub fn export_verify_artifacts(site_dir: &Path, work_dir: &Path) -> Result<usize
         } else {
             s.tool.as_str()
         };
-        write_file(
-            work_dir,
-            &format!("{}.code", s.slug),
-            s.source_code.as_bytes(),
-        )?;
-        write_file(
-            work_dir,
-            &format!("{}.contract", s.slug),
-            s.contract_yaml.as_bytes(),
-        )?;
-        tsv.push_str(&format!("solution\t{}\t{tool}\t{sha}\n", s.slug));
+        let meta = ("solution", s.slug.as_str(), tool, sha.as_str());
+        write_verify_pair(work_dir, meta, (&s.source_code, &s.contract_yaml), &mut tsv)?;
     }
     for sh in &c.cheatsheets {
         let sha = feed::cheatsheet_receipt_sha256(sh);
         let tool = cheatsheet_tool(&sh.slug);
-        write_file(
-            work_dir,
-            &format!("{}.code", sh.slug),
-            sh.verified_code.as_bytes(),
-        )?;
-        write_file(
-            work_dir,
-            &format!("{}.contract", sh.slug),
-            sh.contract_toml.as_bytes(),
-        )?;
-        tsv.push_str(&format!("cheatsheet\t{}\t{tool}\t{sha}\n", sh.slug));
+        let meta = ("cheatsheet", sh.slug.as_str(), tool, sha.as_str());
+        let files = (sh.verified_code.as_str(), sh.contract_toml.as_str());
+        write_verify_pair(work_dir, meta, files, &mut tsv)?;
+    }
+    for m in &c.math {
+        let sha = feed::math_receipt_sha256(m);
+        let meta = ("math", m.slug.as_str(), "pv", sha.as_str());
+        let files = (m.invariant_code.as_str(), m.contract_yaml.as_str());
+        write_verify_pair(work_dir, meta, files, &mut tsv)?;
     }
     write_file(work_dir, "manifest.tsv", tsv.as_bytes())?;
-    Ok(c.solutions.len() + c.cheatsheets.len())
+    Ok(c.solutions.len() + c.cheatsheets.len() + c.math.len())
 }
 
 #[cfg(test)]
@@ -315,10 +326,13 @@ mod tests {
             .join("simulations/rocket-ascent-3d/index.html")
             .exists());
         assert!(out_a.join("math/aperiodic-monotile/index.html").exists());
+        assert!(out_a.join("math/e8-sphere-packing/index.html").exists());
+        assert!(out_a.join("math/alphatensor-4x4/index.html").exists());
+        assert!(out_a.join("math/diffusion-sde-ot/index.html").exists());
         assert!(out_a.join("apr/ols-regression.apr").exists());
         assert!(out_a.join("apr/SHA256SUMS").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
-        assert_eq!(count, 156);
+        assert_eq!(count, 159);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
         build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");
@@ -328,8 +342,8 @@ mod tests {
         let picked_next = build_daily_marketing_pick(&site, &qdir, "2026-12-07").expect("pick 2");
         assert!(qdir.join(&picked_next).exists());
         let vdir = std::env::temp_dir().join(format!("ipaiml-vexp-{}", std::process::id()));
-        assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 1"), 34);
-        assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 2"), 34);
+        assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 1"), 40);
+        assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 2"), 40);
         assert!(vdir.join("manifest.tsv").exists());
         let _ = fs::remove_dir_all(&vdir);
         let _ = fs::remove_dir_all(&qdir);
