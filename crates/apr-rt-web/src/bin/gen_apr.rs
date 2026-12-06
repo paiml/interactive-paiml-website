@@ -1,6 +1,8 @@
 //! Deterministic generator for all 55 Model Zoo `.apr` (`APR1`) binary blobs + `SHA256SUMS`.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::env;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use std::process::ExitCode;
 
