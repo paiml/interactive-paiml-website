@@ -1078,6 +1078,112 @@ fn live_readouts(s: &SimulationEntry) -> El {
         )
 }
 
+fn fullscreen_button() -> El {
+    el("button")
+        .attr("type", "button")
+        .attr("data-sim-fullscreen", "")
+        .attr("aria-pressed", "false")
+        .text("Fullscreen")
+}
+
+fn touch_key_button(class_name: &str, key: &str, label: &str, symbol: &str) -> El {
+    el("button")
+        .attr("type", "button")
+        .class(class_name)
+        .attr("data-touch-key", key)
+        .attr("aria-label", label)
+        .text(symbol)
+}
+
+fn touch_arcade_pad() -> El {
+    el("div")
+        .class("touch-pad")
+        .attr("data-touch-pad", "")
+        .attr("role", "group")
+        .attr("aria-label", "Touch controls")
+        .child(
+            el("div")
+                .class("touch-dpad")
+                .child(touch_key_button("touch-up", "ArrowUp", "Move up", "^"))
+                .child(touch_key_button(
+                    "touch-left",
+                    "ArrowLeft",
+                    "Move left",
+                    "<",
+                ))
+                .child(touch_key_button(
+                    "touch-down",
+                    "ArrowDown",
+                    "Move down",
+                    "v",
+                ))
+                .child(touch_key_button(
+                    "touch-right",
+                    "ArrowRight",
+                    "Move right",
+                    ">",
+                )),
+        )
+        .child(el("div").class("touch-actions").child(touch_key_button(
+            "touch-fire",
+            "Space",
+            "Hop or action",
+            "HOP",
+        )))
+}
+
+fn default_apr_spec(preset: &str) -> &'static str {
+    match preset {
+        "frogger_2d" => "lane_speed=2.20\nmin_safe_gap=2.40\nhop_cooldown=0.12\nlives=3",
+        "coupled_oscillators_2d" => "k=4.000\nkc=0.350\nm=1.000\nc=0.000\ne0=2.175",
+        _ => "",
+    }
+}
+
+fn apr_editor(spec: &str, fix_label: &str) -> El {
+    el("details")
+        .class("apr-editor")
+        .attr("data-apr-editor", "")
+        .child(el("summary").text("Editable APR Contract (key=value)"))
+        .child(
+            el("div")
+                .class("apr-editor-body")
+                .child(
+                    el("label")
+                        .attr("for", "apr-spec")
+                        .text("Model Parameters (key=value)"),
+                )
+                .child(
+                    el("textarea")
+                        .attr("id", "apr-spec")
+                        .attr("data-apr-spec", "")
+                        .attr("rows", "5")
+                        .text(spec),
+                )
+                .child(
+                    el("div").class("apr-editor-actions").child(
+                        el("button")
+                            .attr("type", "button")
+                            .attr("data-apr-fix", "")
+                            .text(fix_label),
+                    ),
+                )
+                .child(
+                    el("label")
+                        .attr("for", "apr-share-url")
+                        .text("Shareable Parameter Hash (#p=...)"),
+                )
+                .child(
+                    el("input")
+                        .attr("id", "apr-share-url")
+                        .attr("type", "text")
+                        .attr("readonly", "")
+                        .attr("data-apr-share-url", "")
+                        .attr("value", ""),
+                ),
+        )
+}
+
 fn wave1_controls(s: &SimulationEntry) -> El {
     let action_btn = match s.bundle.as_str() {
         "agents" => el("button")
@@ -1147,8 +1253,14 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
 
     let stage_block = if boot.is_some() {
         let is_wave = !matches!(s.bundle.as_str(), "sim" | "demos");
+        let is_sim_pack = s.bundle.starts_with("sim-pack-") || s.bundle.starts_with("sim3d-pack-");
         let controls = if is_wave {
-            wave1_controls(s)
+            let base = wave1_controls(s);
+            if is_sim_pack {
+                base.child(fullscreen_button())
+            } else {
+                base
+            }
         } else {
             live_controls(s)
         };
@@ -1157,8 +1269,11 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
         } else {
             live_readouts(s)
         };
-        el("div")
-            .attr("data-sim-root", "")
+        let mut root = el("div").attr("data-sim-root", "");
+        if is_sim_pack {
+            root = root.class("sim-stage-wrap");
+        }
+        root = root
             .child(
                 el("div")
                     .class("sim-stage")
@@ -1166,6 +1281,7 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
                         el("canvas")
                             .attr("data-sim-canvas", "")
                             .attr("data-sim-preset", &s.preset)
+                            .attr("data-sim-seed", s.seed.to_string())
                             .attr("width", "960")
                             .attr("height", "540")
                             .attr("role", "img")
@@ -1186,7 +1302,14 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
                     ),
             )
             .child(controls)
-            .child(readouts)
+            .child(readouts);
+        if is_sim_pack {
+            root = root.child(apr_editor(
+                default_apr_spec(&s.preset),
+                "Project to Verified Manifold",
+            ));
+        }
+        root
     } else {
         el("img")
             .class("poster-img")
@@ -1887,7 +2010,34 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
     let title = format!("{} ({}) — {}", g.title, g.game_id, c.site.site_name);
     let poster_src = format!("/posters/games/{}.svg", g.slug);
 
-    let stage = el("div")
+    let is_arcade_pack =
+        g.bundle.starts_with("arcade-pack-") || g.bundle.starts_with("arcade3d-pack-");
+    let mut controls = el("div")
+        .class("sim-controls")
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-toggle", "")
+                .attr("aria-pressed", "true")
+                .text("Pause"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-reset", "")
+                .text("Reset"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-scenario", "")
+                .text("Human / AI"),
+        );
+    if is_arcade_pack {
+        controls = controls.child(fullscreen_button());
+    }
+
+    let mut stage = el("div")
         .class("sim-stage-wrap")
         .attr("data-sim-root", "")
         .attr("tabindex", "0")
@@ -1923,29 +2073,11 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                         ),
                 ),
         )
-        .child(
-            el("div")
-                .class("sim-controls")
-                .child(
-                    el("button")
-                        .attr("type", "button")
-                        .attr("data-sim-toggle", "")
-                        .attr("aria-pressed", "true")
-                        .text("Pause"),
-                )
-                .child(
-                    el("button")
-                        .attr("type", "button")
-                        .attr("data-sim-reset", "")
-                        .text("Reset"),
-                )
-                .child(
-                    el("button")
-                        .attr("type", "button")
-                        .attr("data-sim-scenario", "")
-                        .text("Human / AI"),
-                ),
-        )
+        .child(controls);
+    if is_arcade_pack {
+        stage = stage.child(touch_arcade_pad());
+    }
+    stage = stage
         .child(
             el("div")
                 .class("kbd-legend")
@@ -1976,6 +2108,12 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                         .child(el("span").attr("data-sim-metric", "").text("0.0")),
                 ),
         );
+    if is_arcade_pack {
+        stage = stage.child(apr_editor(
+            default_apr_spec(&g.preset),
+            "Project to Verified Manifold",
+        ));
+    }
 
     let (primary_dt, primary_dd, secondary_dt, secondary_dd, eyebrow) = if g.is_3d() {
         (
@@ -2666,5 +2804,8 @@ mod tests {
         assert!(
             g2_html.contains("og:image\" content=\"https://interactive.paiml.com/posters/games/")
         );
+        assert!(default_apr_spec("frogger_2d").contains("min_safe_gap"));
+        assert!(default_apr_spec("coupled_oscillators_2d").contains("e0="));
+        assert_eq!(default_apr_spec("unknown"), "");
     }
 }

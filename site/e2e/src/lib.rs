@@ -1,7 +1,11 @@
 //! Loopback static server and isolated headless Chrome helpers for `interactive.paiml.com` E2E tests.
 
 use chromiumoxide::browser::{Browser as CdpBrowser, BrowserConfig as CdpConfig};
-use chromiumoxide::cdp::browser_protocol::page::CaptureScreenshotFormat;
+use chromiumoxide::cdp::browser_protocol::emulation::SetDeviceMetricsOverrideParams;
+use chromiumoxide::cdp::browser_protocol::input::{
+    DispatchKeyEventParams, DispatchKeyEventType, InsertTextParams,
+};
+use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, GetLayoutMetricsParams};
 use chromiumoxide::cdp::js_protocol::runtime::{
     ConsoleApiCalledType, EventConsoleApiCalled, EventExceptionThrown,
 };
@@ -490,37 +494,52 @@ pub async fn click_element(page: &CdpPage, route: &str, selector: &str) {
         .unwrap_or_else(|e| panic!("{route}: click '{selector}': {e}"));
 }
 
+struct ViewportBox {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    client_w: f64,
+}
+
 fn crop_canvas_from_viewport(
     viewport_png: &[u8],
-    bx: f64,
-    by: f64,
-    bw: f64,
-    bh: f64,
+    vbox: ViewportBox,
     route: &str,
     selector: &str,
 ) -> image::DynamicImage {
     let img = image::load_from_memory(viewport_png)
         .unwrap_or_else(|e| panic!("{route} {selector}: invalid viewport PNG: {e}"));
     let (iw, ih) = img.dimensions();
-    let x0 = ((bx.round().max(0.0) as u32) + 2).min(iw.saturating_sub(1));
-    let y0 = ((by.round().max(0.0) as u32) + 2).min(ih.saturating_sub(1));
-    let x1 = ((bx + bw).round().max(0.0) as u32)
+    let dpr = (iw as f64) / vbox.client_w.max(1.0);
+    let sx = vbox.x * dpr;
+    let sy = vbox.y * dpr;
+    let sw = vbox.w * dpr;
+    let sh = vbox.h * dpr;
+    let x0 = ((sx.round().max(0.0) as u32) + 2).min(iw.saturating_sub(1));
+    let y0 = ((sy.round().max(0.0) as u32) + 2).min(ih.saturating_sub(1));
+    let x1 = ((sx + sw).round().max(0.0) as u32)
         .saturating_sub(2)
         .min(iw);
-    let y1 = ((by + bh).round().max(0.0) as u32)
+    let y1 = ((sy + sh).round().max(0.0) as u32)
         .saturating_sub(2)
         .min(ih);
     let w = x1.saturating_sub(x0);
     let h = y1.saturating_sub(y0);
     assert!(
         w > 100 && h > 50,
-        "{route} {selector}: cropped canvas {w}x{h} out of viewport {iw}x{ih}"
+        "{route} {selector}: cropped canvas {w}x{h} out of viewport {iw}x{ih} (vx={:.1}, vy={:.1}, dpr={dpr:.2})",
+        vbox.x,
+        vbox.y
     );
     img.crop_imm(x0, y0, w, h)
 }
 
-/// Capture viewport PNG, crop the canvas element's exact viewport box (2px inset), and verify pixel diversity.
-pub async fn assert_canvas_non_blank(page: &CdpPage, selector: &str, route: &str) {
+async fn capture_cropped_canvas(
+    page: &CdpPage,
+    selector: &str,
+    route: &str,
+) -> image::DynamicImage {
     let el = page
         .find_element(selector)
         .await
@@ -532,26 +551,39 @@ pub async fn assert_canvas_non_blank(page: &CdpPage, selector: &str, route: &str
         .bounding_box()
         .await
         .unwrap_or_else(|e| panic!("{route}: bounding_box '{selector}': {e}"));
+    let metrics = page
+        .execute(GetLayoutMetricsParams::default())
+        .await
+        .unwrap_or_else(|e| panic!("{route}: getLayoutMetrics failed: {e}"));
+    let vp = &metrics.css_layout_viewport;
+    let png = page
+        .screenshot(
+            ScreenshotParams::builder()
+                .format(CaptureScreenshotFormat::Png)
+                .build(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{route}: viewport screenshot for '{selector}': {e}"));
+    crop_canvas_from_viewport(
+        &png,
+        ViewportBox {
+            x: bbox.x,
+            y: bbox.y,
+            w: bbox.width,
+            h: bbox.height,
+            client_w: (vp.client_width as f64).max(1.0),
+        },
+        route,
+        selector,
+    )
+}
+
+/// Capture viewport PNG, crop the canvas element's exact viewport box (2px inset), and verify pixel diversity.
+pub async fn assert_canvas_non_blank(page: &CdpPage, selector: &str, route: &str) {
     let start = Instant::now();
     let mut last_err = String::new();
     while start.elapsed() < Duration::from_secs(2) {
-        let png = page
-            .screenshot(
-                ScreenshotParams::builder()
-                    .format(CaptureScreenshotFormat::Png)
-                    .build(),
-            )
-            .await
-            .unwrap_or_else(|e| panic!("{route}: viewport screenshot for '{selector}': {e}"));
-        let cropped = crop_canvas_from_viewport(
-            &png,
-            bbox.x,
-            bbox.y,
-            bbox.width,
-            bbox.height,
-            route,
-            selector,
-        );
+        let cropped = capture_cropped_canvas(page, selector, route).await;
         match image_has_diversity(&cropped, route, selector) {
             Ok(()) => return,
             Err(msg) => last_err = msg,
@@ -614,4 +646,139 @@ pub fn assert_png_non_blank(png_bytes: &[u8], route: &str, selector: &str) {
     if let Err(msg) = image_has_diversity(&img, route, selector) {
         panic!("{msg}");
     }
+}
+
+/// Set CDP emulated viewport dimensions and mobile flag.
+pub async fn set_viewport(page: &CdpPage, width: i64, height: i64, mobile: bool) {
+    let params = SetDeviceMetricsOverrideParams::builder()
+        .width(width)
+        .height(height)
+        .device_scale_factor(if mobile { 2.0 } else { 1.0 })
+        .mobile(mobile)
+        .build()
+        .expect("valid viewport metrics");
+    page.execute(params)
+        .await
+        .expect("set CDP viewport override");
+}
+
+/// Assert document CSS content width fits cleanly inside `max_width` (zero horizontal overflow).
+pub async fn assert_no_horizontal_overflow(page: &CdpPage, max_width: f64, route: &str) {
+    let metrics = page
+        .execute(GetLayoutMetricsParams::default())
+        .await
+        .unwrap_or_else(|e| panic!("{route}: getLayoutMetrics failed: {e}"));
+    let content_w = metrics.css_content_size.width;
+    assert!(
+        content_w <= max_width + 1.0,
+        "{route}: horizontal overflow {content_w} > {max_width}"
+    );
+}
+
+/// Capture two canvas screenshots 250ms apart and assert live pixel animation.
+pub async fn assert_canvas_animates(page: &CdpPage, selector: &str, route: &str) {
+    let crop_a = capture_cropped_canvas(page, selector, route).await;
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let crop_b = capture_cropped_canvas(page, selector, route).await;
+    assert!(
+        crop_a.to_rgba8().into_raw() != crop_b.to_rgba8().into_raw(),
+        "{route} {selector}: canvas pixels stayed static across 260ms"
+    );
+}
+
+/// Verify `[data-touch-pad]` fits within `0..=max_right` and all `[data-touch-key]` buttons are >= 48x48 px.
+pub async fn assert_touch_pad_geometry(page: &CdpPage, max_right: f64, route: &str) {
+    let pad = page
+        .find_element("[data-touch-pad]")
+        .await
+        .unwrap_or_else(|e| panic!("{route}: missing [data-touch-pad]: {e}"));
+    pad.scroll_into_view()
+        .await
+        .unwrap_or_else(|e| panic!("{route}: scroll [data-touch-pad]: {e}"));
+    let pad_box = pad
+        .bounding_box()
+        .await
+        .unwrap_or_else(|e| panic!("{route}: bbox [data-touch-pad]: {e}"));
+    assert!(
+        pad_box.x >= -1.0 && pad_box.x + pad_box.width <= max_right + 1.0,
+        "{route}: [data-touch-pad] overflows viewport (x={}, right={}, max={max_right})",
+        pad_box.x,
+        pad_box.x + pad_box.width
+    );
+    let btns = page
+        .find_elements("[data-touch-pad] [data-touch-key]")
+        .await
+        .unwrap_or_else(|e| panic!("{route}: query [data-touch-key]: {e}"));
+    assert!(!btns.is_empty(), "{route}: no [data-touch-key] buttons");
+    for btn in btns {
+        let key_name = btn
+            .attribute("data-touch-key")
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let b = btn
+            .bounding_box()
+            .await
+            .unwrap_or_else(|e| panic!("{route}: bbox for '{key_name}': {e}"));
+        assert!(
+            b.width >= 48.0 && b.height >= 48.0,
+            "{route}: touch key '{key_name}' too small: {}x{} (< 48x48)",
+            b.width,
+            b.height
+        );
+    }
+}
+
+/// Focus `<textarea>` matching `selector`, select all, delete, and insert `new_text` via CDP Input events.
+pub async fn replace_textarea_text(page: &CdpPage, route: &str, selector: &str, new_text: &str) {
+    let ta = page
+        .find_element(selector)
+        .await
+        .unwrap_or_else(|e| panic!("{route}: missing textarea '{selector}': {e}"));
+    ta.scroll_into_view()
+        .await
+        .unwrap_or_else(|e| panic!("{route}: scroll '{selector}': {e}"));
+    ta.click()
+        .await
+        .unwrap_or_else(|e| panic!("{route}: click '{selector}': {e}"));
+    tokio::time::sleep(Duration::from_millis(40)).await;
+
+    let ctrl_a_down = DispatchKeyEventParams::builder()
+        .r#type(DispatchKeyEventType::RawKeyDown)
+        .modifiers(2)
+        .windows_virtual_key_code(65)
+        .code("KeyA")
+        .key("a")
+        .build()
+        .expect("ctrl+a down");
+    let ctrl_a_up = DispatchKeyEventParams::builder()
+        .r#type(DispatchKeyEventType::KeyUp)
+        .modifiers(2)
+        .windows_virtual_key_code(65)
+        .code("KeyA")
+        .key("a")
+        .build()
+        .expect("ctrl+a up");
+    page.execute(ctrl_a_down).await.expect("send ctrl+a down");
+    page.execute(ctrl_a_up).await.expect("send ctrl+a up");
+    ta.press_key("Backspace")
+        .await
+        .unwrap_or_else(|e| panic!("{route}: clear '{selector}': {e}"));
+    page.execute(InsertTextParams::new(new_text))
+        .await
+        .unwrap_or_else(|e| panic!("{route}: insert text in '{selector}': {e}"));
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let current = ta
+        .property("value")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(ToString::to_string))
+        .unwrap_or_default();
+    assert_eq!(
+        current.trim(),
+        new_text.trim(),
+        "{route}: textarea '{selector}' value did not update via CDP Input"
+    );
 }

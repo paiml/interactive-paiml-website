@@ -2,12 +2,14 @@
 
 use chromiumoxide::page::Page as CdpPage;
 use site_e2e::{
-    assert_canvas_non_blank, assert_no_network_or_console_errors, assert_zero_js_dir,
-    click_element, open_and_check_clean, parse_positive_f64, scroll_into_view, wait_element_attr,
-    wait_element_text, wait_poster_hidden, CdpErrorLog, HeadlessSession, StaticSiteServer,
+    assert_canvas_animates, assert_canvas_non_blank, assert_no_horizontal_overflow,
+    assert_no_network_or_console_errors, assert_touch_pad_geometry, assert_zero_js_dir,
+    click_element, open_and_check_clean, parse_positive_f64, replace_textarea_text,
+    scroll_into_view, set_viewport, wait_element_attr, wait_element_text, wait_poster_hidden,
+    CdpErrorLog, HeadlessSession, StaticSiteServer,
 };
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn public_dir() -> PathBuf {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public");
@@ -225,5 +227,323 @@ async fn verifies_static_indexes_and_live_wasm_canvases() {
     )
     .await;
 
+    verify_hour1_viewport(&page, &log, &srv, 1440, 900, false).await;
+    verify_hour1_viewport(&page, &log, &srv, 375, 812, true).await;
+
     session.close().await;
+}
+
+async fn ensure_apr_editor_open(page: &CdpPage, route: &str) {
+    let details = page
+        .find_element("details.apr-editor[data-apr-editor]")
+        .await
+        .unwrap_or_else(|e| panic!("{route}: missing details.apr-editor: {e}"));
+    if details.attribute("open").await.ok().flatten().is_none() {
+        click_element(page, route, "details.apr-editor[data-apr-editor] > summary").await;
+        wait_element_attr(
+            page,
+            route,
+            "details.apr-editor[data-apr-editor]",
+            "open",
+            "",
+            Duration::from_secs(3),
+        )
+        .await;
+    }
+}
+
+async fn verify_apr_editor_roundtrip(
+    page: &CdpPage,
+    srv: &StaticSiteServer,
+    route: &str,
+    bad_spec: &str,
+    expected_falsified_sub: &str,
+    expected_projected_sub: &str,
+    mounted_attr: (&str, &str, &str),
+) {
+    ensure_apr_editor_open(page, route).await;
+
+    replace_textarea_text(page, route, "textarea[data-apr-spec]", bad_spec).await;
+    let falsified = wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("FALSIFIED:"),
+    )
+    .await;
+    assert!(
+        falsified.contains(expected_falsified_sub),
+        "{route}: unexpected FALSIFIED telemetry '{falsified}'"
+    );
+
+    let url = page.url().await.ok().flatten().unwrap_or_default();
+    assert!(
+        url.contains("#p="),
+        "{route}: URL hash did not update to #p=..., got '{url}'"
+    );
+    click_element(page, route, "button[data-apr-fix]").await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK:"),
+    )
+    .await;
+
+    let projected_spec = page
+        .find_element("textarea[data-apr-spec]")
+        .await
+        .unwrap_or_else(|e| panic!("{route}: missing textarea after fix: {e}"))
+        .property("value")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(ToString::to_string))
+        .unwrap_or_default();
+    assert!(
+        projected_spec.contains(expected_projected_sub),
+        "{route}: projected spec '{projected_spec}' missing '{expected_projected_sub}'"
+    );
+
+    let share_val = page
+        .find_element("input[data-apr-share-url]")
+        .await
+        .unwrap_or_else(|e| panic!("{route}: missing input[data-apr-share-url]: {e}"))
+        .property("value")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(ToString::to_string))
+        .unwrap_or_default();
+    assert!(
+        share_val.contains("#p="),
+        "{route}: share URL input missing #p=..., got '{share_val}'"
+    );
+
+    // Regression: navigating fresh to projected #p= share URL restores spec and OK: manifold state.
+    let (_hash_part, share_hash) = share_val
+        .split_once('#')
+        .expect("share_val must contain #p=");
+    let share_route = format!("{route}#{share_hash}");
+    page.goto("about:blank").await.expect("clear page state");
+    page.goto(&srv.url(&share_route))
+        .await
+        .unwrap_or_else(|e| panic!("navigate share URL {share_route}: {e}"));
+    wait_element_attr(
+        page,
+        &share_route,
+        mounted_attr.0,
+        mounted_attr.1,
+        mounted_attr.2,
+        Duration::from_secs(10),
+    )
+    .await;
+    wait_element_text(
+        page,
+        &share_route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK:"),
+    )
+    .await;
+    let reloaded_spec = page
+        .find_element("textarea[data-apr-spec]")
+        .await
+        .expect("reloaded textarea")
+        .property("value")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(ToString::to_string))
+        .unwrap_or_default();
+    assert_eq!(
+        reloaded_spec.trim(),
+        projected_spec.trim(),
+        "{share_route}: shared #p= spec did not match projected spec"
+    );
+
+    // Regression: invalid spec followed by Reset clears FALSIFIED: parse error and restores OK:.
+    ensure_apr_editor_open(page, &share_route).await;
+    replace_textarea_text(page, route, "textarea[data-apr-spec]", "not_a_kv").await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("FALSIFIED:"),
+    )
+    .await;
+    click_element(page, route, "button[data-sim-reset]").await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK:"),
+    )
+    .await;
+}
+
+async fn wait_fullscreen_class(page: &CdpPage, route: &str, expected_active: bool) {
+    let start = Instant::now();
+    loop {
+        if let Ok(root) = page.find_element("[data-sim-root]").await {
+            let cls = root
+                .attribute("class")
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let has_fs = cls.split_whitespace().any(|c| c == "is-fullscreen");
+            if has_fs == expected_active {
+                return;
+            }
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "{route}: timed out waiting for .is-fullscreen={expected_active}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn verify_fullscreen_toggle(page: &CdpPage, route: &str) {
+    click_element(page, route, "button[data-sim-fullscreen]").await;
+    wait_element_attr(
+        page,
+        route,
+        "button[data-sim-fullscreen]",
+        "aria-pressed",
+        "true",
+        Duration::from_secs(3),
+    )
+    .await;
+    wait_fullscreen_class(page, route, true).await;
+
+    let root = page
+        .find_element("[data-sim-root]")
+        .await
+        .expect("find [data-sim-root]");
+    root.press_key("Escape")
+        .await
+        .unwrap_or_else(|e| panic!("{route}: Escape from fullscreen: {e}"));
+    wait_element_attr(
+        page,
+        route,
+        "button[data-sim-fullscreen]",
+        "aria-pressed",
+        "false",
+        Duration::from_secs(3),
+    )
+    .await;
+    wait_fullscreen_class(page, route, false).await;
+}
+
+async fn verify_hour1_viewport(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+    height: i64,
+    mobile: bool,
+) {
+    set_viewport(page, width, height, mobile).await;
+
+    // 1. Arcade Pack 01: Frogger Crossing
+    let frogger_route = "/games/frogger-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route: frogger_route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-games-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        frogger_route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK:"),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, frogger_route).await;
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", frogger_route).await;
+    assert_touch_pad_geometry(page, width as f64, frogger_route).await;
+    click_element(page, frogger_route, "[data-touch-key=\"ArrowUp\"]").await;
+    wait_element_text(
+        page,
+        frogger_route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Human"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, frogger_route).await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        frogger_route,
+        "lane_speed=3.42\nmin_safe_gap=1.00\nhop_cooldown=0.31\nlives=3",
+        "safe",
+        "min_safe_gap=2.07",
+        ("canvas[data-sim-canvas]", "data-games-mounted", "1"),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, frogger_route);
+
+    // 2. Sim Pack 01: Coupled Oscillators (no [data-touch-pad] rendered)
+    let osc_route = "/simulations/coupled-oscillators-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route: osc_route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-sim-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        osc_route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK:"),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, osc_route).await;
+    let touch_pads = page
+        .find_elements("[data-touch-pad]")
+        .await
+        .expect("query touch-pad on sim");
+    assert!(
+        touch_pads.is_empty(),
+        "{osc_route}: math/ODE simulation must not render [data-touch-pad]"
+    );
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", osc_route).await;
+    verify_fullscreen_toggle(page, osc_route).await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        osc_route,
+        "k=8.000\nkc=0.500\nm=1.000\nc=0.500\ne0=5.000",
+        "c=",
+        "e0=5.000",
+        ("canvas[data-sim-canvas]", "data-sim-mounted", "1"),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, osc_route);
 }

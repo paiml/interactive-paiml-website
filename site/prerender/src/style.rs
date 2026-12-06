@@ -126,7 +126,24 @@ pub fn render_css(t: &Tokens) -> String {
          .apr-editor-actions {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}\n\
          button[data-apr-fix] {{ min-height: 44px; min-width: 44px; padding: 10px 16px; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 6px; font-family: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }}\n\
          input[data-apr-share-url] {{ width: 100%; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
-         details.apr-editor > summary:focus-visible, textarea[data-apr-spec]:focus-visible, button[data-apr-fix]:focus-visible, input[data-apr-share-url]:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n",
+         details.apr-editor > summary:focus-visible, textarea[data-apr-spec]:focus-visible, button[data-apr-fix]:focus-visible, input[data-apr-share-url]:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
+         .touch-pad {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin: 12px 0; }}\n\
+         .touch-dpad {{ display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 56px); gap: 8px; }}\n\
+         .touch-up {{ grid-column: 2; grid-row: 1; }}\n\
+         .touch-left {{ grid-column: 1; grid-row: 2; }}\n\
+         .touch-down {{ grid-column: 2; grid-row: 2; }}\n\
+         .touch-right {{ grid-column: 3; grid-row: 2; }}\n\
+         .touch-actions {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}\n\
+         .touch-pad button {{ min-width: 48px; min-height: 48px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 8px; font-family: inherit; font-size: 0.92rem; font-weight: 700; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }}\n\
+         .touch-pad button.touch-fire {{ min-width: 68px; border-color: var(--accent); color: var(--accent); }}\n\
+         .touch-pad button.is-active, .touch-pad button:active {{ background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }}\n\
+         .touch-pad button:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
+         .sim-stage-wrap:fullscreen, .sim-stage-wrap.is-fullscreen {{ position: fixed; inset: 0; z-index: 9999; width: 100%; height: 100%; margin: 0; padding: 12px; background: var(--bg-ground); display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; border-radius: 0; }}\n\
+         .sim-stage-wrap:fullscreen .sim-stage, .sim-stage-wrap.is-fullscreen .sim-stage {{ flex: 1 1 auto; min-height: 0; margin: 0 0 10px; display: flex; align-items: center; justify-content: center; }}\n\
+         .sim-stage-wrap:fullscreen .sim-stage canvas, .sim-stage-wrap.is-fullscreen .sim-stage canvas {{ width: 100%; height: 100%; max-height: 100%; object-fit: contain; }}\n\
+         .sim-stage-wrap:fullscreen .sim-controls, .sim-stage-wrap.is-fullscreen .sim-controls {{ margin: 6px 0; }}\n\
+         .sim-stage-wrap:fullscreen .touch-pad, .sim-stage-wrap.is-fullscreen .touch-pad {{ margin: 6px 0; }}\n\
+         .sim-stage-wrap:fullscreen .kbd-legend, .sim-stage-wrap.is-fullscreen .kbd-legend, .sim-stage-wrap:fullscreen details.apr-editor, .sim-stage-wrap.is-fullscreen details.apr-editor {{ display: none; }}\n",
         bg_ground = t.bg_ground,
         bg_surface = t.bg_surface,
         bg_elev = t.bg_elev,
@@ -163,5 +180,10 @@ mod tests {
         assert!(css.contains("textarea[data-apr-spec]"));
         assert!(css.contains("button[data-apr-fix]"));
         assert!(css.contains("input[data-apr-share-url]"));
+        assert!(css.contains(".touch-pad button"));
+        assert!(css.contains("min-width: 48px; min-height: 48px;"));
+        assert!(css.contains("touch-action: none;"));
+        assert!(css.contains(".sim-stage-wrap:fullscreen"));
+        assert!(css.contains(".sim-stage-wrap.is-fullscreen"));
     }
 }

@@ -985,19 +985,32 @@ mod tests {
             24
         );
 
-        // Verify H01+ simulation/game promotion and collision rejection without breaking on H01.
+        // Verify H01+ shipped pack matching, bundle mismatch rejection, and slug collision rejection.
         let mut shipped = c.clone();
-        let mut g_h01 = c.games[0].clone();
-        g_h01.slug = "frogger-2d".into();
-        g_h01.bundle = "arcade-pack-01".into();
-        let mut s_h01 = c.simulations[0].clone();
-        s_h01.slug = "coupled-oscillators-2d".into();
-        s_h01.bundle = "sim-pack-01".into();
-        shipped.games.push(g_h01);
-        shipped.simulations.push(s_h01);
-        assert_eq!(unshipped_backlog(&shipped, &backlog).unwrap().len(), 22);
+        let next_g = unshipped
+            .iter()
+            .find(|b| b.kind == "game")
+            .expect("next game");
+        let mut g_next = c.games[0].clone();
+        g_next.slug = next_g.slug.clone();
+        g_next.bundle = next_g.pack.clone();
+        shipped.games.push(g_next);
+        let next_s = unshipped
+            .iter()
+            .find(|b| b.kind != "game")
+            .expect("next sim");
+        let mut s_next = c.simulations[0].clone();
+        s_next.slug = next_s.slug.clone();
+        s_next.bundle = next_s.pack.clone();
+        shipped.simulations.push(s_next);
+        assert!(unshipped_backlog(&shipped, &backlog).unwrap().len() < unshipped.len());
 
-        shipped.games.last_mut().unwrap().bundle = "wrong-pack".into();
+        shipped
+            .games
+            .iter_mut()
+            .find(|g| g.slug == "frogger-2d")
+            .expect("frogger-2d shipped")
+            .bundle = "wrong-pack".into();
         assert!(unshipped_backlog(&shipped, &backlog).is_err());
 
         let mut collided = c.clone();

@@ -450,6 +450,22 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             acc = t.accent,
             cor = t.coral
         ),
+        "frogger_2d" => format!(
+            "<rect x=\"120\" y=\"68\" width=\"400\" height=\"24\" rx=\"4\" fill=\"{grn}\" fill-opacity=\"0.28\" stroke=\"{grn}\" stroke-width=\"1.5\"/>\
+             <circle cx=\"200\" cy=\"80\" r=\"7\" fill=\"{grn}\"/><circle cx=\"320\" cy=\"80\" r=\"7\" fill=\"{grn}\"/><circle cx=\"440\" cy=\"80\" r=\"7\" fill=\"{grn}\"/>\
+             <rect x=\"144\" y=\"104\" width=\"84\" height=\"18\" rx=\"4\" fill=\"{acc}\" fill-opacity=\"0.85\"/>\
+             <rect x=\"352\" y=\"104\" width=\"96\" height=\"18\" rx=\"4\" fill=\"{acc}\" fill-opacity=\"0.85\"/>\
+             <rect x=\"216\" y=\"132\" width=\"104\" height=\"18\" rx=\"4\" fill=\"{acc}\" fill-opacity=\"0.65\"/>\
+             <rect x=\"120\" y=\"162\" width=\"400\" height=\"20\" rx=\"3\" fill=\"{grn}\" fill-opacity=\"0.22\" stroke=\"{grn}\" stroke-width=\"1\"/>\
+             <line x1=\"130\" y1=\"220\" x2=\"510\" y2=\"220\" stroke=\"{acc}\" stroke-width=\"1.5\" stroke-dasharray=\"12 10\" stroke-opacity=\"0.45\"/>\
+             <rect x=\"162\" y=\"192\" width=\"54\" height=\"18\" rx=\"4\" fill=\"{cor}\"/>\
+             <rect x=\"388\" y=\"192\" width=\"58\" height=\"18\" rx=\"4\" fill=\"{cor}\"/>\
+             <rect x=\"244\" y=\"228\" width=\"62\" height=\"18\" rx=\"4\" fill=\"{cor}\" fill-opacity=\"0.85\"/>\
+             <rect x=\"310\" y=\"256\" width=\"20\" height=\"20\" rx=\"5\" fill=\"{grn}\" stroke=\"{acc}\" stroke-width=\"2\"/>",
+            grn = t.green,
+            acc = t.accent,
+            cor = t.coral
+        ),
         _ => format!(
             "<rect x=\"214\" y=\"82\" width=\"212\" height=\"194\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\
              <rect x=\"240\" y=\"246\" width=\"26\" height=\"24\" fill=\"{blu}\"/>\

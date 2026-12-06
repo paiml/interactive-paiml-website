@@ -1,4 +1,4 @@
-# Classic 2D Arcade Games (7 Canvas2D Rust+WASM builds)
+# Classic 2D Arcade Games (8 Canvas2D Rust+WASM builds)
 
 [[game]]
 slug = "pong"
@@ -269,6 +269,44 @@ action = "Pause or resume"
 [[game.controls]]
 key = "R"
 action = "Reset well"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game]]
+slug = "frogger-2d"
+game_id = "GAME-2D-008"
+title = "Frogger Crossing"
+category = "games2d"
+bundle = "arcade-pack-01"
+preset = "frogger_2d"
+seed = 8008
+featured = true
+summary = "Grid-lane river and highway crossing arcade classic with deterministic safe-gap corridor verification, AI attract lookahead, mobile touch D-pad, and client-side contract projection."
+emc_ref = "EMC-GAME-008 (Lane-occupancy exclusion & solvable safe-gap corridor)"
+contract = "Pairwise obstacle gaps >= min_safe_gap >= 1.50, crossing window min_safe_gap - lane_speed*hop_cooldown >= 1.00, zero vehicle overlap while Playing, and bounded frog coordinates."
+falsification = "Falsified if lane_speed or min_safe_gap collapses safe_window below 1.00, road gaps shrink below min_safe_gap, or river lane loses log occupancy."
+equation_label = "Solvable Crossing Window & Safe-Gap Bound"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>g</mi><mi>min</mi></msub><mo>-</mo><msub><mi>v</mi><mi>lane</mi></msub><mo>&#x22C5;</mo><msub><mi>&#x3C4;</mi><mi>hop</mi></msub><mo>&#x2265;</mo><mn>1.0</mn><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>g</mi><mi>min</mi></msub><mo>&#x2265;</mo><mn>1.5</mn></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Hop across lanes"
+
+[[game.controls]]
+key = "Space"
+action = "Replay after finish"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset crossing"
 
 [[game.controls]]
 key = "M"

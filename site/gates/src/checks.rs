@@ -257,11 +257,41 @@ fn check_live_sim_dom(
     }
     check_ascii_telemetry(doc, path, out);
     check_apr_editor_dom(doc, path, out);
-    if pack == "games2d"
-        || pack == "games3d"
-        || pack.starts_with("arcade-pack-")
-        || pack.starts_with("arcade3d-pack-")
+    let is_arcade_pack = pack.starts_with("arcade-pack-") || pack.starts_with("arcade3d-pack-");
+    let is_sim_pack = pack.starts_with("sim-pack-") || pack.starts_with("sim3d-pack-");
+    if is_arcade_pack || is_sim_pack {
+        require_sim_markers(
+            doc,
+            path,
+            &[
+                ".sim-stage-wrap[data-sim-root]",
+                "button[data-sim-fullscreen]",
+                "details.apr-editor[data-apr-editor]",
+            ],
+            "pack page missing",
+            out,
+        );
+    }
+    if is_arcade_pack
+        && doc
+            .select(&sel("[data-touch-pad] [data-touch-key]"))
+            .next()
+            .is_none()
     {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "arcade pack missing [data-touch-pad] [data-touch-key] controls",
+        ));
+    }
+    if is_sim_pack && doc.select(&sel("[data-touch-pad]")).next().is_some() {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "sim pack must not render [data-touch-pad]",
+        ));
+    }
+    if pack == "games2d" || pack == "games3d" || is_arcade_pack {
         check_game_dom(doc, path, html, out);
     }
 }
@@ -804,6 +834,28 @@ pub fn check_palette_colors(text: &str, path: &str, allowed: &BTreeSet<String>) 
     out
 }
 
+/// Validate mobile touch D-pad and fullscreen CSS rules in `site.css`.
+pub fn check_mobile_game_css(css: &str, path: &str) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for req in [
+        ".touch-pad button",
+        "min-width: 48px",
+        "min-height: 48px",
+        "touch-action: none",
+        ".sim-stage-wrap:fullscreen",
+        ".sim-stage-wrap.is-fullscreen",
+    ] {
+        if !css.contains(req) {
+            out.push(Finding::new(
+                "s-a11y",
+                path,
+                format!("CSS missing mobile/fullscreen rule '{req}'"),
+            ));
+        }
+    }
+    out
+}
+
 /// Validate an SVG poster (size <= 4,000 B, zero active SVG content, palette-only colors).
 pub fn check_svg_poster(svg: &str, path: &str, allowed: &BTreeSet<String>) -> Vec<Finding> {
     let mut out = check_palette_colors(svg, path, allowed);
@@ -1098,10 +1150,11 @@ mod tests {
              <meta property=\"og:image\" content=\"/apr/og.svg\">\
              <script type=\"module\" src=\"/arcade-pack-01/arcade_pack_01_boot.0123456789abcdef.js\"></script>\
              </head><body><h1>Game</h1><section id=\"sim\"><h2>Stage</h2>\
-             <div data-sim-root tabindex=\"0\" role=\"region\" aria-label=\"Stage\">\
+             <div class=\"sim-stage-wrap\" data-sim-root tabindex=\"0\" role=\"region\" aria-label=\"Stage\">\
              <canvas data-sim-canvas data-sim-preset=\"pac\" data-apr-url=\"/apr/bad.apr\" data-apr-sha256=\"{valid_sha}\" role=\"img\"></canvas>\
              <div data-sim-poster></div>\
-             <button data-sim-toggle></button><button data-sim-reset></button><button data-sim-scenario></button>\
+             <button data-sim-toggle></button><button data-sim-reset></button><button data-sim-scenario></button><button type=\"button\" data-sim-fullscreen>Fullscreen</button>\
+             <div data-touch-pad><button type=\"button\" data-touch-key=\"ArrowUp\">^</button></div>\
              <span data-sim-steps>0</span><span data-sim-invariant>OK: valid</span><span data-sim-metric>score=0</span>\
              <div class=\"kbd-legend\"><kbd>Space</kbd></div>\
              <details class=\"apr-editor\" data-apr-editor><summary>Edit Spec</summary>\
@@ -1177,6 +1230,45 @@ mod tests {
         assert!(f_ed
             .iter()
             .any(|x| x.message.contains("OK:/FALSIFIED: telemetry")));
+        assert!(f_ed.iter().any(|x| x
+            .message
+            .contains("pack page missing button[data-sim-fullscreen]")));
+
+        let bad_arcade_html = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <section id=\"sim\"><div data-sim-root tabindex=\"0\" role=\"region\" aria-label=\"x\">\
+            <canvas data-sim-canvas data-sim-preset=\"x\" role=\"img\"></canvas>\
+            <div data-sim-poster></div><div class=\"kbd-legend\"><kbd>W</kbd></div>\
+            </div></section><math></math></body></html>";
+        let f_arc = check_html_page(
+            bad_arcade_html,
+            "arc-bad.html",
+            ScriptPolicy::Pack("arcade-pack-01"),
+            false,
+            &tmp,
+        );
+        assert!(f_arc
+            .iter()
+            .any(|x| x.message.contains("[data-touch-pad] [data-touch-key]")));
+
+        let bad_sim_touch = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <div class=\"sim-stage-wrap\" data-sim-root><canvas data-sim-canvas data-sim-preset=\"x\"></canvas>\
+            <div data-sim-poster></div><button data-sim-fullscreen>FS</button><div data-touch-pad></div></div></body></html>";
+        let f_st = check_html_page(
+            bad_sim_touch,
+            "sim-touch.html",
+            ScriptPolicy::Pack("sim-pack-01"),
+            false,
+            &tmp,
+        );
+        assert!(f_st
+            .iter()
+            .any(|x| x.message.contains("must not render [data-touch-pad]")));
+
+        assert!(check_mobile_game_css(
+            ".touch-pad button { min-width: 48px; min-height: 48px; touch-action: none; } .sim-stage-wrap:fullscreen .sim-stage-wrap.is-fullscreen",
+            "site.css"
+        ).is_empty());
+        assert_eq!(check_mobile_game_css("", "site.css").len(), 6);
 
         let bare_editor_html = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <div data-sim-root><canvas data-sim-canvas data-sim-preset=\"x\"></canvas>\

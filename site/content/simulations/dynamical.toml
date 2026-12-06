@@ -1,4 +1,4 @@
-# Dynamical Systems & Physics Simulations (8 simulations)
+# Dynamical Systems & Physics Simulations (11 simulations)
 
 [[simulation]]
 slug = "sir-epidemic"
@@ -159,3 +159,19 @@ contract = "Total mechanical energy K_trans + K_rot + U_g satisfies monotone dec
 falsification = "Falsified if wall/floor restitution injects spurious mechanical energy or ball escapes arena bounds."
 equation_label = "Mechanical Energy & Magnus Lift"
 equation_mathml = "<math display=\"block\"><mrow><mi>E</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>m</mi><msup><mrow><mo>‖</mo><mi>v</mi><mo>‖</mo></mrow><mn>2</mn></msup><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>I</mi><msup><mrow><mo>‖</mo><mi>ω</mi><mo>‖</mo></mrow><mn>2</mn></msup><mo>+</mo><mi>m</mi><mi>g</mi><mo>(</mo><mi>y</mi><mo>-</mo><mi>R</mi><mo>)</mo><mo>,</mo><mspace width=\"0.4em\"/><msub><mi>a</mi><mi>M</mi></msub><mo>=</mo><msub><mi>c</mi><mi>M</mi></msub><mo>(</mo><mi>ω</mi><mo>×</mo><mi>v</mi><mo>)</mo></mrow></math>"
+
+[[simulation]]
+slug = "coupled-oscillators-2d"
+experiment_id = "SIM-DYN-011"
+title = "Coupled Oscillators"
+domain = "dynamical"
+bundle = "sim-pack-01"
+preset = "coupled_oscillators_2d"
+seed = 5011
+featured = true
+summary = "Two coupled harmonic oscillators integrated analytically in normal-mode coordinates demonstrating beating energy transfer and exact modal energy conservation E1 + E2 == E0."
+emc_ref = "EMC-DYN-011 (Normal-mode Hamiltonian & modal energy conservation)"
+contract = "Exact modal decomposition E1 + E2 == E0 conserved within 1e-4*max(E0,1) with zero damping c == 0."
+falsification = "Falsified if damping c > 0 dissipates modal energy or E1 + E2 drifts from E0; project_and_recover resets c = 0 and rescales velocities to restore E == E0."
+equation_label = "Normal-Mode Energy Conservation"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>E</mi><mn>1</mn></msub><mo>+</mo><msub><mi>E</mi><mn>2</mn></msub><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>m</mi><mo>(</mo><msubsup><mi>v</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>v</mi><mn>2</mn><mn>2</mn></msubsup><mo>)</mo><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>k</mi><mo>(</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>)</mo><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msub><mi>k</mi><mi>c</mi></msub><msup><mrow><mo>(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>-</mo><msub><mi>x</mi><mn>2</mn></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>=</mo><msub><mi>E</mi><mn>0</mn></msub></mrow></math>"

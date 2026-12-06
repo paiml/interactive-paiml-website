@@ -26,7 +26,7 @@ machine:
 
     simulations_index:
       id: "simulations_index"
-      description: "68 interactive physics, ODE, quantum, and optimization simulations catalog"
+      description: "69 interactive physics, ODE, quantum, and optimization simulations catalog"
       invariants:
         - description: "Zero scripts on /simulations/ index"
           condition: "script_count == 0"
@@ -101,7 +101,7 @@ machine:
 
     games_index:
       id: "games_index"
-      description: "10 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
+      description: "11 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
       invariants:
         - description: "Zero scripts on /games/ index"
           condition: "script_count == 0"
@@ -112,6 +112,22 @@ machine:
       description: "Live Pong WASM arcade canvas (/games/pong/) running attract mode with non-blank pixels"
       invariants:
         - description: "Pong attract mode steps > 0 with poster dismissed and non-blank canvas"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_frogger_stage:
+      id: "game_frogger_stage"
+      description: "Live Frogger Crossing WASM stage (/games/frogger-2d/) with >=48px touch D-pad, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Frogger Crossing runs live canvas, >=48px touch D-pad, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_coupled_oscillators_stage:
+      id: "sim_coupled_oscillators_stage"
+      description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
+      invariants:
+        - description: "Coupled Oscillators conserves modal energy and supports apr-editor falsification/recovery"
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -147,8 +163,17 @@ machine:
       assertions:
         - type: element_exists
           selector: "canvas[data-sim-canvas]"
-    - id: "sim_to_solutions"
+    - id: "simulation_to_coupled_oscillators"
       from: "simulation_stage"
+      to: "sim_coupled_oscillators_stage"
+      event: "open_coupled_oscillators_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"coupled_oscillators_2d\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "sim_to_solutions"
+      from: "sim_coupled_oscillators_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -210,8 +235,19 @@ machine:
       assertions:
         - type: element_exists
           selector: "canvas[data-sim-canvas]"
-    - id: "pong_to_battlezone"
+    - id: "pong_to_frogger"
       from: "game_pong_stage"
+      to: "game_frogger_stage"
+      event: "open_frogger_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"frogger_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"ArrowUp\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "frogger_to_battlezone"
+      from: "game_frogger_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:
