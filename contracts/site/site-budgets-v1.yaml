@@ -1,0 +1,59 @@
+entity:
+  type: wasm-bundle
+  ref: "site/public"
+  properties:
+    bundle_count: 19
+    max_wasm_gz_bytes: 66560
+    max_poster_bytes: 4000
+
+metadata:
+  version: "1.0.0"
+  description: "Byte-size budgets for HTML pages, WASM bundles, and SVG posters."
+  references:
+    - "CLAUDE.md"
+    - "site/gates/src/lib.rs"
+  kind: pattern
+
+equations:
+  page_byte_budget:
+    formula: "pageBytes(p) <= 819200"
+    domain: "p in Page"
+    invariants:
+      - "Every built HTML document fits within 800 KB uncompressed"
+  wasm_bundle_budget:
+    formula: "wasmGzBytes(b) <= 66560"
+    domain: "b in WasmBundle"
+    invariants:
+      - "All 19 WASM bundles fit within 65 KB gzipped"
+      - "Compact bundles fit within 50 KB gzipped (51200 B)"
+      - "games2d WASM fits within 55 KB gzipped and total .js+.wasm fits within 65000 B"
+      - "games3d WASM fits within 57 KB gzipped and total .js+.wasm fits within 65000 B"
+  poster_svg_budget:
+    formula: "posterBytes(s) <= 4000"
+    domain: "s in PosterSvg"
+    invariants:
+      - "All 174 catalog SVG posters fit within 4,000 B with single viewBox and zero script"
+
+proof_obligations:
+  - id: PO-SITE-BUDGETS-001
+    type: bound
+    property: "HTML pages stay under 800 KB"
+    formal: "∀p ∈ Page: pageBytes(p) <= 819200"
+  - id: PO-SITE-BUDGETS-002
+    type: bound
+    property: "WASM gzipped bundles respect 65 KB / 50 KB / 55 KB tier ceilings"
+    formal: "∀b ∈ WasmBundle: wasmGzBytes(b) <= 66560 ∧ (b ∈ CompactWasmBundle → wasmGzBytes(b) <= 51200)"
+  - id: PO-SITE-BUDGETS-003
+    type: bound
+    property: "Catalog poster SVGs remain compact and deterministic under 4,000 B"
+    formal: "∀s ∈ PosterSvg: posterBytes(s) <= 4000"
+
+falsification_tests:
+  - id: FALSIFY-SITE-BUDGETS-001
+    rule: "wasm_ceiling"
+    prediction: "Oversized WASM payload triggers SHACL and site-gates violation"
+    if_fails: "Gzipped WASM bundle exceeded tier ceiling"
+  - id: FALSIFY-SITE-BUDGETS-002
+    rule: "poster_svg_ceiling"
+    prediction: "Bloated or scripted poster SVG > 4,000 B fails gate"
+    if_fails: "Poster SVG exceeded 4,000 B or embedded script/foreignObject"

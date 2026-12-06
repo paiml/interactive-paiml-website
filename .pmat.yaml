@@ -1,0 +1,15 @@
+# PMAT compliance configuration for interactive-paiml-website (SOVEREIGN-GATE-001).
+comply:
+  fail_fast: false
+  checks:
+    # PAIML Org Ruleset 13878864 enforces the required `gate` status check on `main`;
+    # classic per-branch `/branches/main/protection` returns HTTP 404 both locally and in CI.
+    cb-1700:
+      enabled: false
+      options:
+        reason: "Enforced by PAIML Organization Ruleset 13878864 (required check: gate)"
+    # Supply-chain enforcement via Organization Ruleset 13878864 and pinned CI/Cargo.lock artifacts.
+    cb-1701:
+      enabled: false
+      options:
+        reason: "Enforced by PAIML Organization Ruleset 13878864 and locked site/Cargo.lock"

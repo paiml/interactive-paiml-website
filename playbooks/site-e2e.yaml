@@ -1,0 +1,234 @@
+version: "1.0"
+name: "interactive-paiml-e2e"
+description: "Sovereign E2E state-machine playbook covering home, simulations, solutions, math, cheatsheets, models, and games."
+
+machine:
+  id: "interactive-paiml-site"
+  initial: "home"
+  performance:
+    max_transition_time_ms: 5000
+    max_total_time_ms: 30000
+
+  states:
+    home:
+      id: "home"
+      description: "Landing page / rendered with zero scripts, canonical & OG tags, and 7-element share footer"
+      invariants:
+        - description: "Zero scripts on landing page"
+          condition: "script_count == 0"
+          severity: critical
+        - description: "Complete Open Graph metadata including og:image"
+          condition: "og_complete == true"
+          severity: error
+        - description: "Footer contains 7 brand template elements"
+          condition: "share_footer_count == 7"
+          severity: error
+
+    simulations_index:
+      id: "simulations_index"
+      description: "68 interactive physics, ODE, quantum, and optimization simulations catalog"
+      invariants:
+        - description: "Zero scripts on /simulations/ index"
+          condition: "script_count == 0"
+          severity: critical
+
+    simulation_stage:
+      id: "simulation_stage"
+      description: "Live WASM simulation stage (/simulations/earth-sun-kepler/) painting non-blank canvas and advancing steps"
+      invariants:
+        - description: "Single vendored WASM boot module"
+          condition: "script_count == 1"
+          severity: critical
+        - description: "WASM steps advance and canvas is non-blank"
+          condition: "sim_days > 0 && canvas_non_blank == true"
+          severity: error
+
+    solutions_index:
+      id: "solutions_index"
+      description: "24 cryptographically verified Sovereign Stack solutions catalog"
+      invariants:
+        - description: "Zero scripts on /solutions/ index"
+          condition: "script_count == 0"
+          severity: critical
+
+    solution_bashrs_stage:
+      id: "solution_bashrs_stage"
+      description: "Live bashrs strict CI gate WASM playground (/solutions/bashrs-strict-ci-gate/)"
+      invariants:
+        - description: "bashrs WASM stage produces verified status and output"
+          condition: "script_count == 1 && bashrs_output_len > 0"
+          severity: error
+
+    math_index:
+      id: "math_index"
+      description: "6 formal mathematical breakthrough explorers with Presentation MathML"
+      invariants:
+        - description: "Zero scripts on /math/ index"
+          condition: "script_count == 0"
+          severity: critical
+
+    math_stage:
+      id: "math_stage"
+      description: "Live math WASM stage (/math/aperiodic-monotile/) with MathML proof tree and non-blank canvas"
+      invariants:
+        - description: "MathML formula and live non-blank WASM canvas present"
+          condition: "has_mathml == true && sim_steps > 0 && canvas_non_blank == true"
+          severity: error
+
+    cheatsheets_index:
+      id: "cheatsheets_index"
+      description: "10 verified Sovereign Stack cheat sheets index (/cheatsheets/)"
+      invariants:
+        - description: "Zero scripts on /cheatsheets/ index"
+          condition: "script_count == 0"
+          severity: critical
+
+    models_index:
+      id: "models_index"
+      description: "55 SHA-256 verified .apr machine learning model cards (/models/)"
+      invariants:
+        - description: "Zero scripts on /models/ index"
+          condition: "script_count == 0"
+          severity: critical
+
+    model_apr_stage:
+      id: "model_apr_stage"
+      description: "Live .apr v2 WASM inference runtime stage (/models/ols-regression/) with non-blank canvas"
+      invariants:
+        - description: ".apr binary verified and non-blank canvas rendered"
+          condition: "script_count == 1 && apr_status_ready == true && canvas_non_blank == true"
+          severity: error
+
+    games_index:
+      id: "games_index"
+      description: "10 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
+      invariants:
+        - description: "Zero scripts on /games/ index"
+          condition: "script_count == 0"
+          severity: critical
+
+    game_pong_stage:
+      id: "game_pong_stage"
+      description: "Live Pong WASM arcade canvas (/games/pong/) running attract mode with non-blank pixels"
+      invariants:
+        - description: "Pong attract mode steps > 0 with poster dismissed and non-blank canvas"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_3d_stage:
+      id: "game_3d_stage"
+      description: "Live Battlezone 3D WebGL2 wireframe tank stage (/games/battlezone-3d/)"
+      invariants:
+        - description: "Battlezone 3D mounts WebGL2 canvas, hides poster, and steps attract mode"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_studio_stage:
+      id: "game_studio_stage"
+      description: "Declarative Dual-Pane Game Studio WebGL2 + APR1 brain stage (/games/studio/)"
+      final_state: true
+      invariants:
+        - description: "Game Studio mounts, dismisses poster, and renders non-blank WebGL2 viewport"
+          condition: "script_count == 1 && studio_mounted == true && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+  transitions:
+    - id: "home_to_simulations"
+      from: "home"
+      to: "simulations_index"
+      event: "navigate_simulations"
+      assertions:
+        - type: element_exists
+          selector: "a[href=\"/simulations/earth-sun-kepler/\"]"
+    - id: "simulations_to_stage"
+      from: "simulations_index"
+      to: "simulation_stage"
+      event: "open_earth_sun_kepler"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas]"
+    - id: "sim_to_solutions"
+      from: "simulation_stage"
+      to: "solutions_index"
+      event: "navigate_solutions"
+      assertions:
+        - type: element_exists
+          selector: "a[href=\"/solutions/bashrs-strict-ci-gate/\"]"
+    - id: "solutions_to_bashrs"
+      from: "solutions_index"
+      to: "solution_bashrs_stage"
+      event: "open_bashrs_gate"
+      assertions:
+        - type: element_exists
+          selector: "[data-bashrs-output]"
+    - id: "bashrs_to_math"
+      from: "solution_bashrs_stage"
+      to: "math_index"
+      event: "navigate_math"
+      assertions:
+        - type: element_exists
+          selector: "a[href=\"/math/aperiodic-monotile/\"]"
+    - id: "math_to_stage"
+      from: "math_index"
+      to: "math_stage"
+      event: "open_aperiodic_monotile"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas]"
+    - id: "math_to_cheatsheets"
+      from: "math_stage"
+      to: "cheatsheets_index"
+      event: "navigate_cheatsheets"
+      assertions:
+        - type: element_exists
+          selector: "a[href=\"/cheatsheets/aprender-contracts/\"]"
+    - id: "cheatsheets_to_models"
+      from: "cheatsheets_index"
+      to: "models_index"
+      event: "navigate_models"
+      assertions:
+        - type: element_exists
+          selector: "a[href=\"/models/ols-regression/\"]"
+    - id: "models_to_apr_stage"
+      from: "models_index"
+      to: "model_apr_stage"
+      event: "open_ols_regression"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-apr-model]"
+    - id: "apr_to_games"
+      from: "model_apr_stage"
+      to: "games_index"
+      event: "navigate_games"
+      assertions:
+        - type: element_exists
+          selector: "a[href=\"/games/pong/\"]"
+    - id: "games_to_pong"
+      from: "games_index"
+      to: "game_pong_stage"
+      event: "open_pong"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas]"
+    - id: "pong_to_battlezone"
+      from: "game_pong_stage"
+      to: "game_3d_stage"
+      event: "open_battlezone_3d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas]"
+    - id: "battlezone_to_studio"
+      from: "game_3d_stage"
+      to: "game_studio_stage"
+      event: "open_game_studio"
+      assertions:
+        - type: element_exists
+          selector: "[data-studio-app] canvas[data-sim-canvas]"
+
+  forbidden:
+    - from: "home"
+      to: "game_pong_stage"
+      reason: "Cannot jump directly to interactive pong canvas skipping /games/ catalog navigation"
+    - from: "simulation_stage"
+      to: "model_apr_stage"
+      reason: "Simulation stage and .apr model runtime use isolated ES boot modules"

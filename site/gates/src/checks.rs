@@ -417,6 +417,19 @@ fn check_scripts(
     policy: ScriptPolicy,
     built_dir: &Path,
     out: &mut Vec<Finding>,
+) -> usize {
+    let before = out.len();
+    check_scripts_inner(doc, html, path, policy, built_dir, out);
+    out.len() - before
+}
+
+fn check_scripts_inner(
+    doc: &Html,
+    html: &str,
+    path: &str,
+    policy: ScriptPolicy,
+    built_dir: &Path,
+    out: &mut Vec<Finding>,
 ) {
     let scripts: Vec<_> = doc.select(&sel("script")).collect();
     let pattern = match policy {
@@ -481,7 +494,8 @@ fn check_scripts(
     }
 }
 
-fn check_inline_handlers(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+fn check_inline_handlers(doc: &Html, path: &str, out: &mut Vec<Finding>) -> usize {
+    let mut count = 0usize;
     for node in doc.select(&sel("*")) {
         for (k, v) in node.value().attrs() {
             let kl = k.to_ascii_lowercase();
@@ -490,6 +504,7 @@ fn check_inline_handlers(doc: &Html, path: &str, out: &mut Vec<Finding>) {
                 || vl.starts_with("javascript:")
                 || vl.starts_with("data:text/html")
             {
+                count += 1;
                 out.push(Finding::new(
                     "zero-js",
                     path,
@@ -498,6 +513,7 @@ fn check_inline_handlers(doc: &Html, path: &str, out: &mut Vec<Finding>) {
             }
         }
     }
+    count
 }
 
 fn check_a11y(doc: &Html, path: &str, out: &mut Vec<Finding>) {
@@ -553,7 +569,12 @@ fn check_a11y(doc: &Html, path: &str, out: &mut Vec<Finding>) {
     }
 }
 
-fn check_share_template(doc: &Html, path: &str, check_share_menu: bool, out: &mut Vec<Finding>) {
+fn check_share_template(
+    doc: &Html,
+    path: &str,
+    check_share_menu: bool,
+    out: &mut Vec<Finding>,
+) -> usize {
     let Some(footer) = doc
         .select(&sel("footer.share-brand[data-share-template=\"v1\"]"))
         .next()
@@ -563,7 +584,7 @@ fn check_share_template(doc: &Html, path: &str, check_share_menu: bool, out: &mu
             path,
             "missing <footer class=\"share-brand\" data-share-template=\"v1\">",
         ));
-        return;
+        return 0;
     };
 
     let has_logo = footer
@@ -582,8 +603,11 @@ fn check_share_template(doc: &Html, path: &str, check_share_menu: bool, out: &mu
         .select(&sel("a[href]"))
         .filter_map(|a| a.value().attr("href"))
         .collect();
+    let mut link_hits = 0usize;
     for req in REQUIRED_FOOTER_LINKS {
-        if !hrefs.contains(req) {
+        if hrefs.contains(req) {
+            link_hits += 1;
+        } else {
             out.push(Finding::new(
                 "share-template",
                 path,
@@ -605,6 +629,115 @@ fn check_share_template(doc: &Html, path: &str, check_share_menu: bool, out: &mu
             ));
         }
     }
+    usize::from(has_logo) + link_hits
+}
+
+fn meta_content<'a>(doc: &'a Html, prop: &str) -> Option<&'a str> {
+    let q = format!("meta[property=\"{prop}\"]");
+    doc.select(&sel(&q))
+        .next()
+        .and_then(|m| m.value().attr("content"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn check_og_metadata(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Finding>) -> bool {
+    let before = out.len();
+    let canonical = doc
+        .select(&sel("link[rel=\"canonical\"]"))
+        .next()
+        .and_then(|l| l.value().attr("href"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if canonical.is_none() {
+        out.push(Finding::new("og-integrity", path, "missing canonical link"));
+    }
+    for prop in ["og:site_name", "og:title", "og:description"] {
+        if meta_content(doc, prop).is_none() {
+            out.push(Finding::new(
+                "og-integrity",
+                path,
+                format!("missing {prop}"),
+            ));
+        }
+    }
+    let og_url = meta_content(doc, "og:url");
+    if og_url.is_none() || (canonical.is_some() && og_url != canonical) {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            "missing or mismatched og:url vs canonical",
+        ));
+    }
+    let og_img = meta_content(doc, "og:image");
+    match og_img {
+        None => out.push(Finding::new("og-integrity", path, "missing og:image")),
+        Some(url) => {
+            let rel = url
+                .strip_prefix("https://interactive.paiml.com/")
+                .or_else(|| url.strip_prefix('/'))
+                .unwrap_or("");
+            if rel.is_empty() || !built_dir.join(rel).is_file() {
+                out.push(Finding::new(
+                    "og-integrity",
+                    path,
+                    format!("og:image target missing on disk: {url}"),
+                ));
+            }
+        }
+    }
+    out.len() == before
+}
+
+/// Metrics returned for SHACL graph export on one inspected HTML page.
+pub struct PageInspection {
+    pub doc: Html,
+    pub script_count: usize,
+    pub forbidden_script_count: usize,
+    pub inline_handler_count: usize,
+    pub proven_literal_count: usize,
+    pub og_complete: bool,
+    pub a11y_valid: bool,
+    pub share_footer_count: usize,
+}
+
+/// Validate a single HTML page against zero-JS, S-A11Y, OG, live-sim DOM, and share rules.
+pub fn inspect_html_page(
+    html: &str,
+    path: &str,
+    policy: ScriptPolicy,
+    require_share_menu: bool,
+    built_dir: &Path,
+) -> (PageInspection, Vec<Finding>) {
+    let doc = Html::parse_document(html);
+    let mut out = Vec::new();
+    let script_count = doc.select(&sel("script")).count();
+    let forbidden_script_count = check_scripts(&doc, html, path, policy, built_dir, &mut out);
+    let inline_handler_count = check_inline_handlers(&doc, path, &mut out);
+    let a11y_before = out.len();
+    check_a11y(&doc, path, &mut out);
+    let a11y_valid = !out[a11y_before..].iter().any(|f| f.rule == "s-a11y");
+    let share_footer_count = check_share_template(&doc, path, require_share_menu, &mut out);
+    let og_complete = check_og_metadata(&doc, path, built_dir, &mut out);
+    let proven_literal_count = usize::from(html.to_ascii_lowercase().contains("proven"));
+    if proven_literal_count > 0 {
+        out.push(Finding::new(
+            "proof-first",
+            path,
+            "page copy contains forbidden word 'proven'",
+        ));
+    }
+    let metrics = PageInspection {
+        doc,
+        script_count,
+        forbidden_script_count,
+        inline_handler_count,
+        proven_literal_count,
+        og_complete,
+        a11y_valid,
+        share_footer_count,
+    };
+    (metrics, out)
 }
 
 /// Validate a single HTML page against zero-JS, S-A11Y, live-sim DOM, and 6-element share rules.
@@ -615,20 +748,7 @@ pub fn check_html_page(
     require_share_menu: bool,
     built_dir: &Path,
 ) -> Vec<Finding> {
-    let doc = Html::parse_document(html);
-    let mut out = Vec::new();
-    check_scripts(&doc, html, path, policy, built_dir, &mut out);
-    check_inline_handlers(&doc, path, &mut out);
-    check_a11y(&doc, path, &mut out);
-    check_share_template(&doc, path, require_share_menu, &mut out);
-    if html.to_ascii_lowercase().contains("proven") {
-        out.push(Finding::new(
-            "proof-first",
-            path,
-            "page copy contains forbidden word 'proven'",
-        ));
-    }
-    out
+    inspect_html_page(html, path, policy, require_share_menu, built_dir).1
 }
 
 /// Validate hex colors in CSS or SVG against the design-token palette.
@@ -746,7 +866,8 @@ fn check_feed_item(
 }
 
 /// Validate `marketing-feed.json` schema, item count, uniqueness, 64-hex receipts, and 6 CTA links.
-pub fn check_marketing_feed(raw: &str, expected_count: usize) -> Vec<Finding> {
+/// Returns the parsed `items.len()` (0 on parse/schema failure) alongside findings.
+pub fn check_marketing_feed(raw: &str, expected_count: usize) -> (usize, Vec<Finding>) {
     let mut out = Vec::new();
     let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
         out.push(Finding::new(
@@ -754,7 +875,7 @@ pub fn check_marketing_feed(raw: &str, expected_count: usize) -> Vec<Finding> {
             "marketing-feed.json",
             "invalid JSON",
         ));
-        return out;
+        return (0, out);
     };
     let Some(items) = v["items"].as_array() else {
         out.push(Finding::new(
@@ -762,7 +883,7 @@ pub fn check_marketing_feed(raw: &str, expected_count: usize) -> Vec<Finding> {
             "marketing-feed.json",
             "missing items array",
         ));
-        return out;
+        return (0, out);
     };
     if items.len() != expected_count {
         out.push(Finding::new(
@@ -776,7 +897,7 @@ pub fn check_marketing_feed(raw: &str, expected_count: usize) -> Vec<Finding> {
     for (idx, item) in items.iter().enumerate() {
         check_feed_item(item, idx, &mut seen_slugs, &mut seen_urls, &mut out);
     }
-    out
+    (items.len(), out)
 }
 
 #[cfg(test)]
@@ -795,6 +916,18 @@ mod tests {
         assert!(f.iter().any(|x| x.rule == "s-a11y"));
         assert!(f.iter().any(|x| x.rule == "share-template"));
         assert!(f.iter().any(|x| x.rule == "proof-first"));
+        let skip_h = "<!DOCTYPE html><html><head></head><body><h1>A</h1><h3>B</h3></body></html>";
+        assert!(
+            !inspect_html_page(skip_h, "skip.html", ScriptPolicy::Zero, false, dir)
+                .0
+                .a11y_valid
+        );
+        let ok_h = "<!DOCTYPE html><html><head></head><body><h1>A</h1><h2>B</h2></body></html>";
+        assert!(
+            inspect_html_page(ok_h, "ok.html", ScriptPolicy::Zero, false, dir)
+                .0
+                .a11y_valid
+        );
 
         let bad_sim = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <footer class=\"share-brand\" data-share-template=\"v1\"></footer></body></html>";
@@ -911,11 +1044,28 @@ mod tests {
         assert!(fs.iter().any(|x| x.rule == "svg-active"));
         assert!(gz_len(b"hello world") > 0);
 
-        assert!(!check_marketing_feed("{bad", 1).is_empty());
-        assert!(!check_marketing_feed("{}", 1).is_empty());
+        let (n0, f0) = check_marketing_feed("{bad", 1);
+        assert_eq!(n0, 0);
+        assert!(!f0.is_empty());
+        let (n1, f1) = check_marketing_feed("{}", 1);
+        assert_eq!(n1, 0);
+        assert!(!f1.is_empty());
         let bad_feed = r#"{"items":[{"slug":"a","url":"https://x/a","title":"proven","receipt_sha256":"short","cta_links":{}},{"slug":"a","url":"https://x/a","title":"ok","receipt_sha256":"short","cta_links":{}}]}"#;
-        let mf = check_marketing_feed(bad_feed, 3);
+        let (n2, mf) = check_marketing_feed(bad_feed, 3);
+        assert_eq!(n2, 2);
         assert!(mf.iter().any(|x| x.rule == "marketing-feed"));
         assert!(mf.iter().any(|x| x.rule == "proof-first"));
+
+        let bad_og = "<!DOCTYPE html><html><head><link rel=\"canonical\" href=\"https://interactive.paiml.com/a/\"><meta property=\"og:url\" content=\"https://interactive.paiml.com/b/\"><meta property=\"og:image\" content=\"https://interactive.paiml.com/missing.svg\"></head><body><h1>Hi</h1></body></html>";
+        let f_og = check_html_page(bad_og, "og.html", ScriptPolicy::Zero, false, dir);
+        assert!(f_og
+            .iter()
+            .any(|x| x.rule == "og-integrity" && x.message.contains("og:image target missing")));
+
+        let bad_og_rel = "<!DOCTYPE html><html><head><link rel=\"canonical\" href=\"https://interactive.paiml.com/a/\"><meta property=\"og:url\" content=\"https://interactive.paiml.com/a/\"><meta property=\"og:image\" content=\"/also-missing.svg\"></head><body><h1>Hi</h1></body></html>";
+        let f_og_rel = check_html_page(bad_og_rel, "og2.html", ScriptPolicy::Zero, false, dir);
+        assert!(f_og_rel
+            .iter()
+            .any(|x| x.rule == "og-integrity" && x.message.contains("also-missing.svg")));
     }
 }

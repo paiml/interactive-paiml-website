@@ -1,0 +1,42 @@
+{
+  "schema": "ont-tbox-report/v1",
+  "advisory": true,
+  "method": "told-closure",
+  "precondition": {
+    "holds": true,
+    "admitted_axiom_kinds": [
+      "Declaration(Class)",
+      "Declaration(ObjectProperty)",
+      "SubClassOf(atomic, atomic)",
+      "ObjectPropertyDomain",
+      "ObjectPropertyRange",
+      "SymmetricObjectProperty"
+    ],
+    "refused": []
+  },
+  "consistent": true,
+  "classes": 13,
+  "entailed_subsumptions": [
+    [
+      "CompactWasmBundle",
+      "WasmBundle"
+    ],
+    [
+      "Games2dBundle",
+      "WasmBundle"
+    ],
+    [
+      "Games3dBundle",
+      "WasmBundle"
+    ],
+    [
+      "ScriptedPage",
+      "Page"
+    ],
+    [
+      "StaticPage",
+      "Page"
+    ]
+  ],
+  "unintended_subsumptions": []
+}

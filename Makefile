@@ -1,29 +1,76 @@
-.PHONY: build gate marketing-queue test clean
+.SUFFIXES:
+.DELETE_ON_ERROR:
+.ONESHELL:
+.SHELLFLAGS := -eu -c
+
+.PHONY: build gate site-contracts e2e-probar bashrs-lint comply coverage marketing-queue test sovereign-gate clean
 
 MANIFEST := site/Cargo.toml
+E2E_MANIFEST := site/e2e/Cargo.toml
+G2D_MANIFEST := crates/games2d-web/Cargo.toml
+G3D_MANIFEST := crates/games3d-web/Cargo.toml
+GS_MANIFEST := crates/gamestudio-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
+SITE_NT ?= /tmp/interactive-paiml-site.nt
+export PROPTEST_CASES ?= 64
+export RUST_MIN_STACK ?= 8388608
 
 build:
-	cargo run --manifest-path $(MANIFEST) -p site-prerender -- site site/public
+	cargo run --locked --manifest-path $(MANIFEST) -p site-prerender -- site site/public
 
 gate: build
-	cargo run --manifest-path $(MANIFEST) -p site-gates -- site site/public
+	cargo run --locked --manifest-path $(MANIFEST) -p site-gates -- site site/public
+
+site-contracts: build
+	pv validate contracts/site
+	pv lint --gate sigma contracts/site
+	pv extract --check contracts/site
+	cargo run --locked --manifest-path $(MANIFEST) -p site-gates -- --emit-nt "$(SITE_NT)" site site/public
+	pv shape-validate --shapes site/gates/shapes.yaml "$(SITE_NT)"
+	rm -f "$(SITE_NT)"
+
+e2e-probar: build
+	probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o target/probar/playbooks
+	cargo fmt --manifest-path $(E2E_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(E2E_MANIFEST) --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(E2E_MANIFEST)
+
+bashrs-lint:
+	bash -n deploy/deploy.sh scripts/verify-solutions.sh
+	shellcheck -S error deploy/deploy.sh scripts/verify-solutions.sh
+	bashrs lint --level warning --fail-on warning deploy/deploy.sh scripts/verify-solutions.sh Makefile
+	bash deploy/deploy.sh --self-test
+	bash scripts/verify-solutions.sh --self-test
+
+coverage:
+	cargo llvm-cov --locked --manifest-path $(MANIFEST) --workspace --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --manifest-path $(G2D_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --manifest-path $(G3D_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --manifest-path $(GS_MANIFEST) --lib --show-missing-lines --fail-under-lines 100
+
+comply:
+	pmat comply check
 
 marketing-queue:
-	cargo run --manifest-path $(MANIFEST) -p site-prerender -- --queue site marketing-queue $(QUEUE_DATE)
+	cargo run --locked --manifest-path $(MANIFEST) -p site-prerender -- --queue site marketing-queue $(QUEUE_DATE)
 
-test:
+test: build gate
 	cargo fmt --manifest-path $(MANIFEST) --all -- --check
-	cargo clippy --manifest-path $(MANIFEST) --workspace --all-targets -- -D warnings
-	cargo test --manifest-path $(MANIFEST) --workspace
-	cargo fmt --manifest-path crates/games2d-web/Cargo.toml -- --check
-	cargo clippy --manifest-path crates/games2d-web/Cargo.toml --all-targets -- -D warnings
-	cargo test --manifest-path crates/games2d-web/Cargo.toml
-	cargo fmt --manifest-path crates/games3d-web/Cargo.toml -- --check
-	cargo clippy --manifest-path crates/games3d-web/Cargo.toml --all-targets -- -D warnings
-	cargo clippy --manifest-path crates/games3d-web/Cargo.toml --target wasm32-unknown-unknown --all-targets -- -D warnings
-	cargo test --manifest-path crates/games3d-web/Cargo.toml
-	$(MAKE) gate
+	cargo clippy --locked --manifest-path $(MANIFEST) --workspace --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(MANIFEST) --workspace
+	cargo fmt --manifest-path $(G2D_MANIFEST) -- --check
+	cargo clippy --manifest-path $(G2D_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(G2D_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(G2D_MANIFEST)
+	cargo fmt --manifest-path $(G3D_MANIFEST) -- --check
+	cargo clippy --manifest-path $(G3D_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(G3D_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(G3D_MANIFEST)
+	cargo fmt --manifest-path $(GS_MANIFEST) -- --check
+	cargo clippy --manifest-path $(GS_MANIFEST) --all-targets -- -D warnings
+	cargo test --manifest-path $(GS_MANIFEST)
+
+sovereign-gate: bashrs-lint test site-contracts e2e-probar coverage comply
 
 clean:
-	rm -rf site/public site/target
+	rm -rf site/public site/target site/e2e/target target/probar
