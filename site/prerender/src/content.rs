@@ -346,6 +346,20 @@ struct MathFile {
     math: Vec<MathEntry>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameStudioEntry {
+    pub studio_id: String,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub equation_label: String,
+    pub equation_mathml: String,
+    pub contract: String,
+    pub contract_yaml: String,
+    pub seed: u64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Content {
     pub tokens: Tokens,
@@ -356,6 +370,7 @@ pub struct Content {
     pub cheatsheets: Vec<CheatSheetEntry>,
     pub math: Vec<MathEntry>,
     pub games: Vec<GameEntry>,
+    pub game_studio: GameStudioEntry,
     pub receipts: BTreeMap<String, ReceiptLockEntry>,
 }
 
@@ -638,6 +653,20 @@ fn validate_games(entries: &[GameEntry]) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_game_studio(g: &GameStudioEntry) -> Result<(), String> {
+    validate_slug(&g.slug, &g.studio_id)?;
+    validate_mathml(&g.equation_mathml, &g.studio_id)?;
+    if g.title.trim().is_empty()
+        || g.summary.trim().is_empty()
+        || g.contract.trim().is_empty()
+        || g.contract_yaml.trim().is_empty()
+        || g.seed == 0
+    {
+        return Err(format!("{}: invalid game studio entry metadata", g.slug));
+    }
+    Ok(())
+}
+
 /// Load and validate all content TOML catalogs without validating `receipts.lock.toml`.
 pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     let tokens: Tokens = read_toml(&content_dir.join("tokens.toml"))?;
@@ -682,6 +711,8 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         games.extend(file.game);
     }
     validate_games(&games)?;
+    let game_studio: GameStudioEntry = read_toml(&content_dir.join("games/studio.toml"))?;
+    validate_game_studio(&game_studio)?;
     Ok(Content {
         tokens,
         site,
@@ -691,6 +722,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         cheatsheets,
         math: math_file.math,
         games,
+        game_studio,
         receipts: BTreeMap::new(),
     })
 }
@@ -834,5 +866,8 @@ mod tests {
         let mut bad_course = c.games.clone();
         bad_course[0].course_url = "https://example.com".into();
         assert!(validate_games(&bad_course).is_err());
+        let mut bad_gs = c.game_studio.clone();
+        bad_gs.seed = 0;
+        assert!(validate_game_studio(&bad_gs).is_err());
     }
 }

@@ -127,7 +127,7 @@ fn check_game_bundle_gz(
 
 fn expected_canonical_urls(c: &Content) -> Vec<String> {
     let o = &c.site.origin;
-    let cap = 7
+    let cap = 8
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
@@ -160,6 +160,7 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
     urls.extend(c.math.iter().map(|m| format!("{o}math/{}/", m.slug)));
     urls.push(format!("{o}games/"));
     urls.extend(c.games.iter().map(|g| format!("{o}games/{}/", g.slug)));
+    urls.push(format!("{o}games/studio/"));
     urls
 }
 
@@ -385,6 +386,8 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         MAX_GAMES3D_WASM_GZ,
         &mut findings,
     );
+    let gamestudio_wasm_gz =
+        find_single_wasm_gz(&built_dir.join("gamestudio"), "gamestudio", &mut findings);
     for (name, gz) in [
         ("math2", math2_wasm_gz),
         ("apr_rt", apr_rt_wasm_gz),
@@ -564,13 +567,34 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         );
     }
 
+    let gs_svg_rel = "posters/games/studio.svg";
+    let gs_svg = read_text(&built_dir.join(gs_svg_rel))?;
+    findings.extend(check_svg_poster(&gs_svg, gs_svg_rel, &allowed));
+    let gs_rel = "games/studio/index.html";
+    let gs_html = read_text(&built_dir.join(gs_rel))?;
+    findings.extend(check_html_page(
+        &gs_html,
+        gs_rel,
+        ScriptPolicy::GameStudioBoot,
+        true,
+        built_dir,
+    ));
+    check_page_budget(
+        gs_rel,
+        gs_html.as_bytes(),
+        shared_gz,
+        gz_len(gs_svg.as_bytes()) + gamestudio_wasm_gz,
+        &mut findings,
+    );
+
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
     let expected_feed = c.models.len()
         + c.simulations.len()
         + c.solutions.len()
         + c.cheatsheets.len()
         + c.math.len()
-        + c.games.len();
+        + c.games.len()
+        + 1;
     findings.extend(check_marketing_feed(&feed_raw, expected_feed));
 
     check_sitemap(built_dir, &c, &mut findings)?;

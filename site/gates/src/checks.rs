@@ -49,6 +49,7 @@ pub enum ScriptPolicy {
     LabsBoot,
     Games2dBoot,
     Games3dBoot,
+    GameStudioBoot,
 }
 
 const REQUIRED_FOOTER_LINKS: &[&str] = &[
@@ -267,6 +268,36 @@ fn check_game_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
     }
 }
 
+fn verify_apr_blob_sha(
+    built_dir: &Path,
+    url: &str,
+    expected_sha: &str,
+    rule: &'static str,
+    path: &str,
+    out: &mut Vec<Finding>,
+) {
+    let blob_path = built_dir.join(url.trim_start_matches('/'));
+    let Ok(bytes) = fs::read(&blob_path) else {
+        out.push(Finding::new(
+            rule,
+            path,
+            format!("missing .apr blob '{url}' on disk"),
+        ));
+        return;
+    };
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if actual != expected_sha {
+        out.push(Finding::new(
+            rule,
+            path,
+            format!("data-sha256 mismatch for '{url}' (disk {actual})"),
+        ));
+    }
+}
+
 fn check_apr_dom_and_blob(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Finding>) {
     for marker in [
         "[data-apr-poster]",
@@ -292,24 +323,65 @@ fn check_apr_dom_and_blob(doc: &Html, path: &str, built_dir: &Path, out: &mut Ve
     };
     let url = canvas.value().attr("data-apr-url").unwrap_or("");
     let sha = canvas.value().attr("data-apr-sha256").unwrap_or("");
-    let blob_path = built_dir.join(url.trim_start_matches('/'));
-    let Ok(bytes) = fs::read(&blob_path) else {
+    verify_apr_blob_sha(built_dir, url, sha, "live-apr", path, out);
+}
+
+fn check_gamestudio_dom(
+    doc: &Html,
+    path: &str,
+    html: &str,
+    built_dir: &Path,
+    out: &mut Vec<Finding>,
+) {
+    check_live_sim_dom(doc, path, ScriptPolicy::GameStudioBoot, html, out);
+    for marker in [
+        "[data-studio-app]",
+        "[data-studio-template]",
+        "[data-studio-proj]",
+        "[data-studio-topo]",
+        "[data-studio-phys]",
+        "[data-studio-brain]",
+        "[data-studio-train]",
+        "[data-studio-imitate]",
+        "[data-studio-export-spec]",
+        "[data-studio-export-contract]",
+        "[data-studio-export-apr]",
+        "button[data-studio-mutant=\"bounds\"]",
+        "button[data-studio-mutant=\"los\"]",
+        "[data-sim-toggle]",
+        "[data-sim-reset]",
+        "button[data-sim-scenario]",
+        "[data-sim-steps]",
+        "[data-sim-invariant]",
+        "[data-sim-metric]",
+    ] {
+        if doc.select(&sel(marker)).next().is_none() {
+            out.push(Finding::new(
+                "live-sim",
+                path,
+                format!("game studio page missing {marker}"),
+            ));
+        }
+    }
+    if doc.select(&sel("[data-studio-mounted]")).next().is_some() {
         out.push(Finding::new(
-            "live-apr",
+            "live-sim",
             path,
-            format!("missing .apr blob '{url}' on disk"),
+            "static HTML must not pre-set data-studio-mounted",
         ));
-        return;
-    };
-    let actual: String = Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if actual != sha {
+    }
+    let mut opt_count = 0usize;
+    for opt in doc.select(&sel("select[data-studio-brain] option[data-apr-url]")) {
+        opt_count += 1;
+        let url = opt.value().attr("data-apr-url").unwrap_or("");
+        let sha = opt.value().attr("data-sha256").unwrap_or("");
+        verify_apr_blob_sha(built_dir, url, sha, "live-sim", path, out);
+    }
+    if opt_count == 0 {
         out.push(Finding::new(
-            "live-apr",
+            "live-sim",
             path,
-            format!("data-apr-sha256 mismatch for '{url}' (disk {actual})"),
+            "game studio missing pre-trained .apr brain options",
         ));
     }
 }
@@ -372,11 +444,13 @@ fn check_scripts(
         ScriptPolicy::LabsBoot => r"^/labs/labs_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::Games2dBoot => r"^/games2d/games2d_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::Games3dBoot => r"^/games3d/games3d_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::GameStudioBoot => r"^/gamestudio/gamestudio_boot\.[0-9a-f]{16}\.js$",
     };
 
     match policy {
         ScriptPolicy::AprRtBoot => check_apr_dom_and_blob(doc, path, built_dir, out),
         ScriptPolicy::BashrsBoot => check_bashrs_dom(doc, path, out),
+        ScriptPolicy::GameStudioBoot => check_gamestudio_dom(doc, path, html, built_dir, out),
         _ => check_live_sim_dom(doc, path, policy, html, out),
     }
     if scripts.len() != 1 {
@@ -808,6 +882,22 @@ mod tests {
             <span data-apr-metric></span><button data-apr-reset></button></body></html>";
         let f7 = check_html_page(bad_sha, "m.html", ScriptPolicy::AprRtBoot, false, &tmp);
         assert!(f7.iter().any(|x| x.message.contains("mismatch")));
+
+        let bad_gs = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <div data-studio-mounted=\"1\"><select data-studio-brain>\
+            <option value=\"x\" data-apr-url=\"/apr/bad.apr\" data-sha256=\"0\">x</option>\
+            </select></div></body></html>";
+        let f8 = check_html_page(bad_gs, "gs.html", ScriptPolicy::GameStudioBoot, false, &tmp);
+        assert!(f8.iter().any(|x| x.message.contains("data-studio-mounted")));
+        assert!(f8.iter().any(|x| x.message.contains("mismatch")));
+        let f9 = check_html_page(
+            bad_apr,
+            "gs2.html",
+            ScriptPolicy::GameStudioBoot,
+            false,
+            &tmp,
+        );
+        assert!(f9.iter().any(|x| x.message.contains("brain options")));
         let _ = fs::remove_dir_all(&tmp);
 
         let allowed: BTreeSet<String> = ["#0a0a0a".into()].into_iter().collect();

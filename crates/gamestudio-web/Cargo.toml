@@ -1,0 +1,75 @@
+[package]
+name = "gamestudio-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Declarative Dual-Pane Game Studio with unified WebGL2 renderer, APR1 PolicyMlp brains, and non-vacuous contracts"
+
+[workspace]
+
+[lib]
+name = "gamestudio_web"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
+js-sys = "0.3.95"
+web-sys = { version = "0.3.95", features = [
+    "AddEventListenerOptions",
+    "Blob",
+    "BlobPropertyBag",
+    "CanvasRenderingContext2d",
+    "CssStyleDeclaration",
+    "Document",
+    "DomRect",
+    "Element",
+    "Event",
+    "EventTarget",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlSelectElement",
+    "KeyboardEvent",
+    "MediaQueryList",
+    "Node",
+    "NodeList",
+    "Performance",
+    "PointerEvent",
+    "Response",
+    "Url",
+    "WebGl2RenderingContext",
+    "WebGlBuffer",
+    "WebGlContextEvent",
+    "WebGlProgram",
+    "WebGlShader",
+    "WebGlVertexArrayObject",
+    "WheelEvent",
+    "Window",
+] }
+
+[[example]]
+name = "gamestudio_boot"
+path = "examples/gamestudio_boot.rs"
+
+[[example]]
+name = "gen_games_apr"
+path = "examples/gen_games_apr.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

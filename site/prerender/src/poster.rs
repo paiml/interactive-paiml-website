@@ -528,6 +528,42 @@ pub fn game_poster(g: &GameEntry, t: &Tokens) -> String {
     wrap_poster(t, &badge, &g.title, &footer, &body)
 }
 
+/// Generate a deterministic SVG poster for Declarative Game Studio (`posters/games/studio.svg`, `<= 4,000 B`).
+pub fn studio_poster(g: &crate::content::GameStudioEntry, t: &Tokens) -> String {
+    let body = format!(
+        "<rect x=\"72\" y=\"84\" width=\"210\" height=\"186\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+         <rect x=\"88\" y=\"102\" width=\"178\" height=\"18\" rx=\"3\" fill=\"{}\" stroke=\"{}\"/>\
+         <rect x=\"88\" y=\"132\" width=\"130\" height=\"12\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"88\" y=\"154\" width=\"160\" height=\"12\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"88\" y=\"176\" width=\"144\" height=\"12\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"88\" y=\"204\" width=\"96\" height=\"22\" rx=\"4\" fill=\"{}\"/>\
+         <rect x=\"308\" y=\"84\" width=\"260\" height=\"186\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"376,220 438,142 500,220\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.5\"/>\
+         <line x1=\"332\" y1=\"238\" x2=\"544\" y2=\"238\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+         <circle cx=\"438\" cy=\"142\" r=\"9\" fill=\"{}\"/>\
+         <circle cx=\"376\" cy=\"220\" r=\"7\" fill=\"{}\"/>\
+         <circle cx=\"500\" cy=\"220\" r=\"7\" fill=\"{}\"/>",
+        t.bg_elev,
+        t.border_subtle,
+        t.bg_surface,
+        t.accent,
+        t.text_secondary,
+        t.green,
+        t.blue,
+        t.accent,
+        t.bg_ground,
+        t.accent,
+        t.green,
+        t.border_subtle,
+        t.coral,
+        t.green,
+        t.accent,
+    );
+    let badge = format!("{} // 2D+3D WEBGL2 + APR1", g.studio_id);
+    let footer = format!("contract: {} | seed: {}", g.contract, g.seed);
+    wrap_poster(t, &badge, &g.title, &footer, &body)
+}
+
 /// Generate `favicon.svg` using strictly design-token colors.
 pub fn favicon(t: &Tokens) -> String {
     format!(
@@ -584,5 +620,8 @@ mod tests {
         }
         let fav = favicon(&c.tokens);
         assert!(fav.contains(&c.tokens.accent));
+        let st = studio_poster(&c.game_studio, &c.tokens);
+        assert!(st.len() <= 4_000, "studio poster too large: {}", st.len());
+        assert_eq!(st, studio_poster(&c.game_studio, &c.tokens));
     }
 }

@@ -61,3 +61,11 @@ jobs:
           cargo clippy --manifest-path crates/games3d-web/Cargo.toml --all-targets -- -D warnings
           cargo clippy --manifest-path crates/games3d-web/Cargo.toml --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo llvm-cov --manifest-path crates/games3d-web/Cargo.toml --show-missing-lines --fail-under-lines 100
+      - name: GameStudio Format Check
+        run: cargo fmt --manifest-path crates/gamestudio-web/Cargo.toml -- --check
+      - name: GameStudio Clippy
+        run: cargo clippy --manifest-path crates/gamestudio-web/Cargo.toml --all-targets -- -D warnings
+      - name: GameStudio Tests
+        run: cargo test --manifest-path crates/gamestudio-web/Cargo.toml
+      - name: GameStudio Coverage (100% lines)
+        run: cargo llvm-cov --manifest-path crates/gamestudio-web/Cargo.toml --lib --show-missing-lines --fail-under-lines 100
