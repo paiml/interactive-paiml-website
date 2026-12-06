@@ -12,12 +12,16 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {
+    res.map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     let dest = root.join(rel);
     if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        check_io(parent, fs::create_dir_all(parent))?;
     }
-    fs::write(&dest, bytes).map_err(|e| format!("{}: {e}", dest.display()))
+    check_io(&dest, fs::write(&dest, bytes))
 }
 
 /// Build the complete deterministic `interactive.paiml.com` output into `out_dir`.
@@ -27,7 +31,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let demos_bundle = vendor::load(site_dir, &vendor::DEMOS)?;
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
-    let logo_bytes = fs::read(&logo_src).map_err(|e| format!("{}: {e}", logo_src.display()))?;
+    let logo_bytes = check_io(&logo_src, fs::read(&logo_src))?;
 
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     files.extend(sim_bundle.files);
@@ -106,7 +110,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     }
 
     if out_dir.exists() {
-        fs::remove_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+        check_io(out_dir, fs::remove_dir_all(out_dir))?;
     }
     for (rel, bytes) in &files {
         write_file(out_dir, rel, bytes)?;
@@ -145,6 +149,7 @@ mod tests {
             .join("solutions/bashrs-strict-ci-gate/index.html")
             .exists());
         assert!(out_a.join("marketing-feed.json").exists());
+        assert!(check_io::<()>(Path::new("x"), Err(std::io::Error::other("io"))).is_err());
 
         let _ = fs::remove_dir_all(&out_a);
         let _ = fs::remove_dir_all(&out_b);

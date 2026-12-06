@@ -165,6 +165,7 @@ mod tests {
     #[test]
     fn rejects_bad_manifest_archive_and_rename_errors() {
         assert!(rename_once(b"zzz", "a", "b", "f").is_err());
+        assert!(rename_once(&[0xff], "a", "b", "f").is_err());
         assert!(take(&mut BTreeMap::new(), "missing").is_err());
 
         let tmp = std::env::temp_dir().join(format!("ipaiml-vendor-test-{}", std::process::id()));

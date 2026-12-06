@@ -197,9 +197,13 @@ pub struct Content {
     pub solutions: Vec<SolutionEntry>,
 }
 
+fn fmt_err<T, E: std::fmt::Display>(path: &Path, res: Result<T, E>) -> Result<T, String> {
+    res.map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn read_toml<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+    let text = fmt_err(path, fs::read_to_string(path))?;
+    fmt_err(path, toml::from_str(&text))
 }
 
 fn validate_slug(slug: &str, ctx: &str) -> Result<(), String> {
