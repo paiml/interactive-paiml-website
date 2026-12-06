@@ -76,7 +76,12 @@ pub fn render_css(t: &Tokens) -> String {
          .meta-item dt {{ color: var(--accent); font-size: 0.78rem; font-weight: 700; text-transform: uppercase; margin-bottom: 6px; }}\n\
          .meta-item dd {{ margin: 0; color: var(--text-secondary); font-size: 0.9rem; overflow-wrap: anywhere; }}\n\
          .sim-stage {{ position: relative; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; margin: 16px 0; }}\n\
+         .sim-stage-wrap {{ outline: none; border-radius: 8px; }}\n\
+         .sim-stage-wrap:focus-visible, [data-sim-root]:focus-visible, .sim-controls button:focus-visible, .sim-controls select:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .sim-stage canvas {{ width: 100%; aspect-ratio: 16 / 9; background: var(--bg-ground); }}\n\
+         .kbd-legend {{ display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 12px 0 0; padding: 10px 14px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; font-size: 0.84rem; color: var(--text-secondary); }}\n\
+         .kbd-legend span {{ display: inline-flex; align-items: center; gap: 6px; }}\n\
+         kbd {{ display: inline-block; padding: 2px 7px; background: var(--bg-elev); border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--text-primary); font-family: inherit; font-size: 0.8rem; font-weight: 700; }}\n\
          .sim-poster {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-ground); }}\n\
          .sim-controls {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }}\n\
          .sim-controls button, .sim-controls select {{ min-height: 44px; padding: 8px 14px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; cursor: pointer; }}\n\
@@ -124,5 +129,7 @@ mod tests {
         assert!(css.contains("min-height: 44px;"));
         assert!(css.contains(&c.tokens.bg_ground));
         assert!(css.contains(&c.tokens.accent));
+        assert!(css.contains("[data-sim-root]:focus-visible"));
+        assert!(css.contains(".kbd-legend"));
     }
 }

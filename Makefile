@@ -16,6 +16,9 @@ test:
 	cargo fmt --manifest-path $(MANIFEST) -- --check
 	cargo clippy --manifest-path $(MANIFEST) --workspace --all-targets -- -D warnings
 	cargo test --manifest-path $(MANIFEST) --workspace
+	cargo fmt --manifest-path crates/games2d-web/Cargo.toml -- --check
+	cargo clippy --manifest-path crates/games2d-web/Cargo.toml --all-targets -- -D warnings
+	cargo test --manifest-path crates/games2d-web/Cargo.toml
 	$(MAKE) gate
 
 clean:

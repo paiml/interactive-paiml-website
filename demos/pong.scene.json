@@ -1,0 +1,52 @@
+{
+  "url": "https://interactive.paiml.com/games/pong/",
+  "duration_ms": 10000,
+  "initial_time_ms": 1796582400000,
+  "random_seed": 8001,
+  "typing_seed": 8001,
+  "actions": [
+    {
+      "do": "highlight",
+      "at_ms": 500,
+      "until_ms": 2000,
+      "css": "[data-sim-root]",
+      "label": "Pong Elastic Billiards Canvas"
+    },
+    {
+      "do": "click",
+      "at_ms": 2200,
+      "css": "[data-sim-scenario]",
+      "label": "Switch to Human Mode"
+    },
+    {
+      "do": "click",
+      "at_ms": 2600,
+      "css": "[data-sim-root]",
+      "label": "Focus Pong Controls"
+    },
+    {
+      "do": "key",
+      "at_ms": 3000,
+      "key": "ArrowUp",
+      "code": 38
+    },
+    {
+      "do": "key",
+      "at_ms": 3500,
+      "key": "ArrowDown",
+      "code": 40
+    },
+    {
+      "do": "click",
+      "at_ms": 5500,
+      "css": "[data-sim-scenario]",
+      "label": "Resume AI Attract Mode"
+    },
+    {
+      "do": "click",
+      "at_ms": 7500,
+      "css": "[data-sim-reset]",
+      "label": "Reset Pong Match"
+    }
+  ]
+}

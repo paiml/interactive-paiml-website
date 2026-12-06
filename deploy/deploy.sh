@@ -85,6 +85,8 @@ validate_public_dir() {
     require_glob "${dir}" "opt/opt_*.wasm"
     require_glob "${dir}" "labs/labs_*.js"
     require_glob "${dir}" "labs/labs_*.wasm"
+    require_glob "${dir}" "games2d/games2d_*.js"
+    require_glob "${dir}" "games2d/games2d_*.wasm"
     require_glob "${dir}" "apr/*.apr"
     local html_count
     html_count="$(find "${dir}" -name '*.html' | wc -l | tr -d ' ')"
@@ -170,6 +172,7 @@ deploy_site() {
         --include "quant/quant_*.js" \
         --include "opt/opt_*.js" \
         --include "labs/labs_*.js" \
+        --include "games2d/games2d_*.js" \
         --content-type "text/javascript" \
         --cache-control "public, max-age=31536000, immutable"
 
@@ -192,6 +195,7 @@ deploy_site() {
         --include "quant/quant_*.wasm" \
         --include "opt/opt_*.wasm" \
         --include "labs/labs_*.wasm" \
+        --include "games2d/games2d_*.wasm" \
         --content-type "application/wasm" \
         --cache-control "public, max-age=31536000, immutable"
 
@@ -236,7 +240,8 @@ self_test() {
         "${work}/empty/agents" "${work}/empty/cloud" "${work}/empty/apr_rt" \
         "${work}/empty/bashrs" "${work}/empty/math" "${work}/empty/math2" "${work}/empty/energy" \
         "${work}/empty/bio" "${work}/empty/aero" "${work}/empty/tierb" "${work}/empty/chaos" \
-        "${work}/empty/quant" "${work}/empty/opt" "${work}/empty/labs" "${work}/empty/apr"
+        "${work}/empty/quant" "${work}/empty/opt" "${work}/empty/labs" \
+        "${work}/empty/games2d" "${work}/empty/apr"
     printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/index.html"
     printf '<urlset/>\n' > "${work}/empty/sitemap.xml"
     printf '{"items":[]}\n' > "${work}/empty/marketing-feed.json"
@@ -284,6 +289,8 @@ self_test() {
     printf 'wasm' > "${work}/empty/opt/opt_web_bg.0123456789abcdef.wasm"
     printf 'export default 0;\n' > "${work}/empty/labs/labs_boot.0123456789abcdef.js"
     printf 'wasm' > "${work}/empty/labs/labs_web_bg.0123456789abcdef.wasm"
+    printf 'export default 0;\n' > "${work}/empty/games2d/games2d_boot.0123456789abcdef.js"
+    printf 'wasm' > "${work}/empty/games2d/games2d_web_bg.0123456789abcdef.wasm"
     printf 'APR1' > "${work}/empty/apr/ols-regression.apr"
     if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
         die "self-test failed: vacuous build accepted"
