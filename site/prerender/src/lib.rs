@@ -18,9 +18,8 @@ fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String>
 
 fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     let dest = root.join(rel);
-    if let Some(parent) = dest.parent() {
-        check_io(parent, fs::create_dir_all(parent))?;
-    }
+    let parent = dest.parent().unwrap_or(root);
+    check_io(parent, fs::create_dir_all(parent))?;
     check_io(&dest, fs::write(&dest, bytes))
 }
 
