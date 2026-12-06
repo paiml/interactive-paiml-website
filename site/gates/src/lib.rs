@@ -15,12 +15,16 @@ use std::path::Path;
 const MAX_PAGE_GZ: usize = 800 * 1024;
 const MAX_WASM_GZ: usize = 65 * 1024;
 
+fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {
+    res.map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn read_text(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+    check_io(path, fs::read_to_string(path))
 }
 
 fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+    check_io(path, fs::read(path))
 }
 
 fn find_single_wasm_gz(dir: &Path, prefix: &str, findings: &mut Vec<Finding>) -> usize {
@@ -134,9 +138,8 @@ fn collect_tree(
     cur: &Path,
     out: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<(), String> {
-    let entries = fs::read_dir(cur).map_err(|e| format!("{}: {e}", cur.display()))?;
-    for entry in entries {
-        let path = entry.map_err(|e| format!("{}: {e}", cur.display()))?.path();
+    for entry in check_io(cur, fs::read_dir(cur))? {
+        let path = check_io(cur, entry)?.path();
         if path.is_dir() {
             collect_tree(root, &path, out)?;
         } else {
@@ -313,6 +316,7 @@ mod tests {
         assert!(det.is_empty(), "determinism findings: {det:?}");
 
         // Exercise failure paths cleanly.
+        assert!(read_text(&out.join("missing.html")).is_err());
         let mut f = Vec::new();
         find_single_wasm_gz(&out.join("nonexistent"), "missing", &mut f);
         assert_eq!(f.len(), 1);
