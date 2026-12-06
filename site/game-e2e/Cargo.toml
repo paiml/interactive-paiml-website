@@ -1,0 +1,17 @@
+[package]
+name = "game-e2e"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Headless Chrome E2E game mechanics harness and SHACL verifier for interactive.paiml.com"
+
+[dependencies]
+base64 = "0.22"
+png = "0.17"
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.145"
+sha2 = "=0.10.9"
+site-prerender = { path = "../prerender" }
+toml = "=0.9.8"
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+wasmparser = { version = "0.244", default-features = false, features = ["std", "validate", "features"] }

@@ -1,0 +1,91 @@
+entity:
+  type: game-played
+  ref: "site/content/games"
+  properties:
+    required_coverage_ratio: 1.0
+    max_console_errors: 0
+    max_http_errors: 0
+
+metadata:
+  version: "1.0.0"
+  description: "Formal E2E playability, WebAssembly validity, live rendering, and full-coverage invariants for all deployed games."
+  references:
+    - "CLAUDE.md"
+    - "site/content/games/"
+    - "site/game-e2e/src/runner.rs"
+  kind: pattern
+
+equations:
+  wasm_clean_boot:
+    formula: "wasmCompiled(g) == true && consoleErrorCount(g) == 0 && httpErrorCount(g) == 0"
+    domain: "g in GameRun"
+    invariants:
+      - "Every deployed game route compiles and initializes its WASM runtime with zero console errors and zero HTTP >= 400 responses"
+  canvas_live_rendering:
+    formula: "posterHidden(g) == true && canvasNonBlank(g) == true && canvasAnimated(g) == true"
+    domain: "g in GameRun"
+    invariants:
+      - "Static SVG fallback poster hides after first rendered frame"
+      - "Rendered canvas pixel crop contains >= 6 distinct non-background colors across > 100x50 pixels"
+      - "frameHashBefore != frameHashAfter across live simulation ticks and user input"
+  gameplay_mechanics:
+    formula: "stepsAdvanced(g) == true && inputResponded(g) == true && invariantOk(g) == true"
+    domain: "g in GameRun"
+    invariants:
+      - "Simulation steps strictly advance across active frames"
+      - "Human/AI toggle, directional/action keys, Pause, Resume, and Reset all execute cleanly"
+      - "Invariant readout reports healthy non-failing telemetry"
+  full_game_coverage:
+    formula: "testedGameCount(s) == deployedGameCount(s) && testedGameCount(s) >= 1"
+    domain: "s in GameSuite"
+    invariants:
+      - "Every game declared under site/content/games/ is discovered dynamically and verified end-to-end"
+  wasm_binary_validity:
+    formula: "wasmValid(w) == true && validatedWasmCount(s) == wasmBinaryCount(s)"
+    domain: "w in WasmModule"
+    invariants:
+      - "Every vendored .wasm module passes WebAssembly binary validation before browser execution"
+
+proof_obligations:
+  - id: PO-GAME-PLAYED-001
+    type: invariant
+    property: "Zero-error WebAssembly compilation and clean HTTP asset delivery for every game"
+    formal: "∀g ∈ GameRun: wasmCompiled(g) == true ∧ consoleErrorCount(g) == 0 ∧ httpErrorCount(g) == 0"
+  - id: PO-GAME-PLAYED-002
+    type: invariant
+    property: "Poster hidden, non-blank canvas, and pixel-hash animation across gameplay"
+    formal: "∀g ∈ GameRun: posterHidden(g) == true ∧ canvasNonBlank(g) == true ∧ canvasAnimated(g) == true ∧ frameHashBefore(g) != frameHashAfter(g)"
+  - id: PO-GAME-PLAYED-003
+    type: invariant
+    property: "Real interactive gameplay mechanics and invariant preservation"
+    formal: "∀g ∈ GameRun: stepsAdvanced(g) == true ∧ inputResponded(g) == true ∧ humanAiToggled(g) == true ∧ keyActionResponded(g) == true ∧ pauseFrozeSteps(g) == true ∧ resumeAdvancedSteps(g) == true ∧ resetClean(g) == true ∧ invariantOk(g) == true"
+  - id: PO-GAME-PLAYED-004
+    type: invariant
+    property: "100% non-vacuous coverage over all deployed games and vendored .wasm modules"
+    formal: "∀s ∈ GameSuite: testedGameCount(s) == deployedGameCount(s) ∧ testedGameCount(s) >= 1 ∧ validatedWasmCount(s) == wasmBinaryCount(s) ∧ wasmBinaryCount(s) >= 1"
+  - id: PO-GAME-PLAYED-005
+    type: invariant
+    property: "All deployed WebAssembly binaries pass structural and type validation"
+    formal: "∀w ∈ WasmModule: wasmValid(w) == true"
+
+falsification_tests:
+  - id: FALSIFY-GAME-PLAYED-001
+    rule: "wasm_binary_validity"
+    prediction: "Mutating a vendored .wasm binary with invalid value type 0x1 fails wasmparser validation and --self-test"
+    if_fails: "Corrupt or feature-incompatible WASM bytecode silently passed verification"
+  - id: FALSIFY-GAME-PLAYED-002
+    rule: "canvas_live_rendering"
+    prediction: "Injecting a frozen frame (frameHashBefore == frameHashAfter) fails canvasAnimated SHACL constraint"
+    if_fails: "Static or stalled canvas passed as animated live game"
+  - id: FALSIFY-GAME-PLAYED-003
+    rule: "wasm_clean_boot"
+    prediction: "Injecting consoleErrorCount > 0 or httpErrorCount > 0 fails pv shape-validate exit 1"
+    if_fails: "Runtime exceptions or 404 assets ignored during E2E run"
+  - id: FALSIFY-GAME-PLAYED-004
+    rule: "full_game_coverage"
+    prediction: "Omitting one deployed game (testedGameCount < deployedGameCount) fails game-suite SHACL equality check"
+    if_fails: "Partial or vacuous test suite accepted below 100% game coverage"
+  - id: FALSIFY-GAME-PLAYED-005
+    rule: "gameplay_mechanics"
+    prediction: "Setting inputResponded == false or invariantOk == false fails pv shape-validate"
+    if_fails: "Non-interactive or invariant-violating game accepted"

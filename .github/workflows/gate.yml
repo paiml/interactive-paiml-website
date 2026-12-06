@@ -31,7 +31,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@e84908970a1382fc59610f774352e02d2a3bd167 # cargo-llvm-cov
-      - name: Install Sovereign Gate Tools (bashrs, pv, probador, pmat)
+      - name: Install Sovereign Gate Tools (bashrs, pv, probador, pmat) & Ensure Headless Chrome
         run: |
           set -euo pipefail
           bin_dir="${HOME}/.local/bin"
@@ -66,8 +66,9 @@ jobs:
           "${bin_dir}/pv" --version
           "${bin_dir}/probador" --version
           "${bin_dir}/pmat" --version
-          CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          CHROME_BIN="$(command -v chrome-headless-shell || command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
           [ -n "${CHROME_BIN}" ] || { echo "Chrome/Chromium missing on runner" >&2; exit 1; }
+          echo "CHROME_PATH=${CHROME_BIN}" >> "${GITHUB_ENV}"
           "${CHROME_BIN}" --version
       - name: Unconditional Shell Syntax, shellcheck, bashrs lint & Self-Tests
         run: |
@@ -81,6 +82,9 @@ jobs:
           pv validate contracts/site
           pv lint --gate sigma contracts/site
           pv extract --check contracts/site
+          pv validate contracts/games/game-played-v1.yaml
+          pv lint contracts/games/game-played-v1.yaml
+          pv lint --gate sigma contracts/games
       - name: Format Check
         working-directory: site
         run: cargo fmt --all -- --check
@@ -97,6 +101,12 @@ jobs:
           cargo run --locked -p site-gates -- --emit-nt /tmp/site.nt . public
           pv shape-validate --shapes gates/shapes.yaml /tmp/site.nt
           rm -f /tmp/site.nt
+      - name: Live Headless-Chrome Game E2E & SHACL Verification (100% Deployed Games)
+        working-directory: site
+        run: |
+          cargo run --locked -p game-e2e -- --self-test
+          mkdir -p target
+          cargo run --locked -p game-e2e -- --site . --public public --shapes ../contracts/games/game-played.shapes.yaml --out-nt target/game-played.nt
       - name: Coverage (100% lines)
         working-directory: site
         run: cargo llvm-cov --locked --workspace --show-missing-lines --fail-under-lines 100

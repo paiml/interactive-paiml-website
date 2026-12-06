@@ -3,7 +3,7 @@
 .ONESHELL:
 .SHELLFLAGS := -eu -c
 
-.PHONY: build gate site-contracts e2e-probar bashrs-lint comply coverage marketing-queue test sovereign-gate clean
+.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue test sovereign-gate clean
 
 MANIFEST := site/Cargo.toml
 E2E_MANIFEST := site/e2e/Cargo.toml
@@ -56,6 +56,14 @@ comply:
 marketing-queue:
 	cargo run --locked --manifest-path $(MANIFEST) -p site-prerender -- --queue site marketing-queue $(QUEUE_DATE)
 
+e2e-games: build
+	pv validate contracts/games/game-played-v1.yaml
+	pv lint contracts/games/game-played-v1.yaml
+	pv lint --gate sigma contracts/games
+	cargo run --locked --manifest-path $(MANIFEST) -p game-e2e -- --self-test
+	mkdir -p site/target
+	cargo run --locked --manifest-path $(MANIFEST) -p game-e2e -- --site site --public site/public --shapes contracts/games/game-played.shapes.yaml --out-nt site/target/game-played.nt
+
 test: build gate
 	cargo fmt --manifest-path $(MANIFEST) --all -- --check
 	cargo clippy --locked --manifest-path $(MANIFEST) --workspace --all-targets -- -D warnings
@@ -76,7 +84,7 @@ test: build gate
 	cargo clippy --manifest-path $(GS_MANIFEST) --all-targets -- -D warnings
 	cargo test --manifest-path $(GS_MANIFEST)
 
-sovereign-gate: bashrs-lint test site-contracts e2e-probar coverage comply
+sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 
 clean:
 	rm -rf site/public site/target site/e2e/target target/probar
