@@ -42,6 +42,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let quant_bundle = vendor::load(site_dir, &vendor::QUANT)?;
     let opt_bundle = vendor::load(site_dir, &vendor::OPT)?;
     let labs_bundle = vendor::load(site_dir, &vendor::LABS)?;
+    let games3d_bundle = vendor::load(site_dir, &vendor::GAMES3D)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
 
     let boots = page::BootScripts {
@@ -61,6 +62,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         quant: quant_bundle.boot,
         opt: opt_bundle.boot,
         labs: labs_bundle.boot,
+        games3d: games3d_bundle.boot,
     };
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
@@ -83,6 +85,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(quant_bundle.files);
     files.extend(opt_bundle.files);
     files.extend(labs_bundle.files);
+    files.extend(games3d_bundle.files);
     files.extend(apr_assets.files);
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
     files.insert("site.css".into(), style::render_css(&c.tokens).into_bytes());
@@ -185,6 +188,21 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         files.insert(
             format!("math/{}/index.html", m.slug),
             html::render_doc(&page::math_detail_page(&c, m, boot)).into_bytes(),
+        );
+    }
+
+    files.insert(
+        "games/index.html".into(),
+        html::render_doc(&page::games_index_page(&c)).into_bytes(),
+    );
+    for g in &c.games {
+        files.insert(
+            format!("posters/games/{}.svg", g.slug),
+            poster::game_poster(g, &c.tokens).into_bytes(),
+        );
+        files.insert(
+            format!("games/{}/index.html", g.slug),
+            html::render_doc(&page::game_detail_page(&c, g, &boots)).into_bytes(),
         );
     }
 
@@ -354,10 +372,15 @@ mod tests {
         assert!(out_a.join("math/e8-sphere-packing/index.html").exists());
         assert!(out_a.join("math/alphatensor-4x4/index.html").exists());
         assert!(out_a.join("math/diffusion-sde-ot/index.html").exists());
+        assert!(out_a.join("games/index.html").exists());
+        assert!(out_a.join("games/battlezone-3d/index.html").exists());
+        assert!(out_a.join("games/tempest-3d/index.html").exists());
+        assert!(out_a.join("games/star-raiders-3d/index.html").exists());
         assert!(out_a.join("apr/ols-regression.apr").exists());
         assert!(out_a.join("apr/SHA256SUMS").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
-        assert_eq!(count, 163);
+        let loaded = content::load(&site.join("content")).unwrap();
+        assert_eq!(count, 163 + loaded.games.len());
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
         build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");

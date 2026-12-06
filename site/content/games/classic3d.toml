@@ -1,0 +1,77 @@
+# Classic 3D WebGL2 Wireframe Arcade Games (1979-1984)
+
+[[game]]
+slug = "battlezone-3d"
+game_id = "GAME-3D-01"
+title = "Battlezone Three-Dimensional Vector Tank"
+era = "Atari 1980"
+genre = "Vector Tank Combat"
+bundle = "games3d"
+preset = "battlezone_3d"
+seed = 8101
+featured = true
+summary = "First-person phosphor wireframe tank combat across an SE(2) obstacle arena with analytical ray-cylinder ballistics, radar scope, and deterministic AI attract mode."
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+contract = "game-battlezone-v1: SE(2) rigid tank pose enforces obstacle exclusion dist_xz >= r_tank + r_obs, clips all 3D lines to clip-space near plane z_cam <= -near before NDC division, and solves shell intercepts analytically via ray-cylinder intersection with lateral residual < 1e-5."
+falsification = "Falsified if any tank center penetrates within r_tank + r_obs of an obstacle, if behind-camera segments wrap across NDC, or if ray-cylinder hit residual reaches 1e-5."
+equation_label = "SE(2) Obstacle Exclusion & Analytical Ray-Cylinder Intercept"
+equation_mathml = "<math display=\"block\"><mrow><msub><mrow><mo>&#x2225;</mo><msub><mi>p</mi><mrow><mi>x</mi><mi>z</mi></mrow></msub><mo>-</mo><msub><mi>o</mi><mrow><mi>x</mi><mi>z</mi></mrow></msub><mo>&#x2225;</mo></mrow><mn>2</mn></msub><mo>&#x2265;</mo><msub><mi>r</mi><mtext>tank</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>obs</mtext></msub><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>z</mi><mtext>cam</mtext></msub><mo>&#x2264;</mo><mo>-</mo><msub><mi>z</mi><mtext>near</mtext></msub></mrow></math>"
+controls = [
+  { key = "W / S", action = "Drive forward / reverse" },
+  { key = "A / D", action = "Turn turret & hull" },
+  { key = "Space", action = "Fire cannon" },
+  { key = "R", action = "Replay match" },
+  { key = "Escape", action = "Release focus" },
+]
+
+[[game]]
+slug = "tempest-3d"
+game_id = "GAME-3D-02"
+title = "Tempest Tube Vector Shooter"
+era = "Atari 1981"
+genre = "Cyclic Tube Shooter"
+bundle = "games3d"
+preset = "tempest_3d"
+seed = 8102
+featured = true
+summary = "Perspective wireframe tube shooter over cyclic lane graph Z_16 with swept-interval projectile collision, morphing web topologies, and bounded single-use Superzapper."
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+contract = "game-tempest-v1: Player and enemy state stay bounded on cyclic lane graph Z_16 (lane in 0..16) and depth z in [0.0, 1.0]; swept-interval collision triggers iff z_shot_prev <= z_enemy_prev && z_shot_curr >= z_enemy_curr on matching lane; superzapper_uses <= 1 per level."
+falsification = "Falsified if lane index escapes 0..16, depth leaves [0.0, 1.0], fast shots tunnel past enemies, or superzapper_uses exceeds 1 in any level."
+equation_label = "Cyclic Z_16 Swept-Interval Collision & Superzapper Cap"
+equation_mathml = "<math display=\"block\"><mrow><mo>(</mo><msub><mi>l</mi><mtext>shot</mtext></msub><mo>&#x2261;</mo><msub><mi>l</mi><mtext>enemy</mtext></msub><mspace width=\"0.3em\"/><mo>mod</mo><mn>16</mn><mo>)</mo><mo>&#x2227;</mo><mo>(</mo><msub><mi>z</mi><mrow><mi>s</mi><mo>,</mo><mn>0</mn></mrow></msub><mo>&#x2264;</mo><msub><mi>z</mi><mrow><mi>e</mi><mo>,</mo><mn>0</mn></mrow></msub><mo>&#x2227;</mo><msub><mi>z</mi><mrow><mi>s</mi><mo>,</mo><mn>1</mn></mrow></msub><mo>&#x2265;</mo><msub><mi>z</mi><mrow><mi>e</mi><mo>,</mo><mn>1</mn></mrow></msub><mo>)</mo></mrow></math>"
+controls = [
+  { key = "Left / Right", action = "Step cyclic rim lane" },
+  { key = "Space", action = "Fire blaster" },
+  { key = "Z", action = "Trigger Superzapper" },
+  { key = "R", action = "Replay match" },
+  { key = "Escape", action = "Release focus" },
+]
+
+[[game]]
+slug = "star-raiders-3d"
+game_id = "GAME-3D-03"
+title = "Star Raiders Vector Space Combat"
+era = "Atari 1979"
+genre = "Three-Dimensional Space Combat"
+bundle = "games3d"
+preset = "star_raiders_3d"
+seed = 8103
+featured = true
+summary = "Cockpit vector space combat driven by incremental SO(3) quaternion integration q * exp(0.5 * omega * dt) supporting continuous loops without gimbal lock and clip-space starfield streaks."
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+contract = "game-starraiders-v1: Attitude updates via q * exp(0.5 * omega * dt) record pre-renormalization drift < 1e-4 while maintaining R^T R == I and det(R) == 1 across continuous +-90 degree pitch/roll; all streaks and Zylons clip against clip-space near plane before NDC division."
+falsification = "Falsified if quaternion norm drift exceeds 1e-4, orthogonality error |R^T R - I| exceeds 1e-4 across full pitch loops, or behind-camera stars wrap across NDC."
+equation_label = "Incremental SO(3) Quaternion Integration"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>q</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mfrac><mrow><msub><mi>q</mi><mi>k</mi></msub><mo>&#x2297;</mo><mo>exp</mo><mo>(</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>&#x3C9;</mi><mi>&#x394;</mi><mi>t</mi><mo>)</mo></mrow><mrow><mo>&#x2225;</mo><msub><mi>q</mi><mi>k</mi></msub><mo>&#x2297;</mo><mo>exp</mo><mo>(</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>&#x3C9;</mi><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mo>&#x2225;</mo></mrow></mfrac><mo>,</mo><mspace width=\"0.5em\"/><msup><mi>R</mi><mi>T</mi></msup><mi>R</mi><mo>=</mo><mi>I</mi></mrow></math>"
+controls = [
+  { key = "Up / Down", action = "Pitch nose" },
+  { key = "Left / Right", action = "Roll ship" },
+  { key = "W / S", action = "Adjust throttle" },
+  { key = "Space", action = "Fire twin lasers" },
+  { key = "R", action = "Replay match" },
+  { key = "Escape", action = "Release focus" },
+]

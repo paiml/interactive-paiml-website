@@ -58,6 +58,9 @@ pub const CHEATSHEET_CATEGORIES: &[(&str, &str)] = &[
     ("sovereign-stack", "Sovereign AI Stack"),
 ];
 
+pub const GAME_CATALOGS: &[(&str, &str)] =
+    &[("classic3d", "Three-Dimensional WebGL2 Vector Classics")];
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tokens {
@@ -270,6 +273,69 @@ struct MathFile {
     math: Vec<MathEntry>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameControl {
+    pub key: String,
+    pub action: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameEntry {
+    pub slug: String,
+    pub game_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub era: String,
+    #[serde(default)]
+    pub genre: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub emc_ref: String,
+    pub bundle: String,
+    pub preset: String,
+    pub seed: u64,
+    pub featured: bool,
+    pub summary: String,
+    pub course_url: String,
+    pub course_label: String,
+    pub contract: String,
+    pub falsification: String,
+    pub equation_label: String,
+    pub equation_mathml: String,
+    pub controls: Vec<GameControl>,
+}
+
+impl GameEntry {
+    pub fn is_3d(&self) -> bool {
+        self.bundle == "games3d"
+    }
+
+    pub fn era_label(&self) -> &str {
+        if self.era.is_empty() {
+            "Classic 2D Vector"
+        } else {
+            &self.era
+        }
+    }
+
+    pub fn genre_label(&self) -> &str {
+        if self.genre.is_empty() {
+            &self.category
+        } else {
+            &self.genre
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GamesFile {
+    game: Vec<GameEntry>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Content {
     pub tokens: Tokens,
@@ -279,6 +345,7 @@ pub struct Content {
     pub solutions: Vec<SolutionEntry>,
     pub cheatsheets: Vec<CheatSheetEntry>,
     pub math: Vec<MathEntry>,
+    pub games: Vec<GameEntry>,
     pub receipts: BTreeMap<String, ReceiptLockEntry>,
 }
 
@@ -518,6 +585,38 @@ fn validate_math(entries: &[MathEntry]) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_one_game(g: &GameEntry) -> Result<(), String> {
+    validate_slug(&g.slug, &g.game_id)?;
+    validate_mathml(&g.equation_mathml, &g.game_id)?;
+    let valid_bundle = g.bundle == "games2d" || g.bundle == "games3d";
+    let valid_controls = !g.controls.is_empty()
+        && g.controls
+            .iter()
+            .all(|c| !c.key.trim().is_empty() && !c.action.trim().is_empty());
+    if !valid_bundle || g.seed == 0 || !valid_controls || !g.course_url.starts_with("https://") {
+        return Err(format!("{}: invalid game metadata", g.slug));
+    }
+    Ok(())
+}
+
+fn validate_games(entries: &[GameEntry]) -> Result<(), String> {
+    if entries.len() < 3 {
+        return Err(format!(
+            "games catalog has {} entries, need >= 3",
+            entries.len()
+        ));
+    }
+    let mut slugs = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for g in entries {
+        validate_one_game(g)?;
+        if !slugs.insert(&g.slug) || !ids.insert(&g.game_id) {
+            return Err(format!("duplicate game slug or id: {}", g.slug));
+        }
+    }
+    Ok(())
+}
+
 /// Load and validate all content TOML catalogs without validating `receipts.lock.toml`.
 pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     let tokens: Tokens = read_toml(&content_dir.join("tokens.toml"))?;
@@ -556,6 +655,21 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     validate_cheatsheets(&cheatsheets)?;
     let math_file: MathFile = read_toml(&content_dir.join("math/breakthroughs.toml"))?;
     validate_math(&math_file.math)?;
+    let mut games = Vec::new();
+    let games_dir = content_dir.join("games");
+    let mut game_paths = Vec::new();
+    for entry in fmt_err(&games_dir, fs::read_dir(&games_dir))? {
+        let p = fmt_err(&games_dir, entry)?.path();
+        if p.extension().and_then(|e| e.to_str()) == Some("toml") {
+            game_paths.push(p);
+        }
+    }
+    game_paths.sort();
+    for p in game_paths {
+        let file: GamesFile = read_toml(&p)?;
+        games.extend(file.game);
+    }
+    validate_games(&games)?;
     Ok(Content {
         tokens,
         site,
@@ -564,6 +678,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         solutions,
         cheatsheets,
         math: math_file.math,
+        games,
         receipts: BTreeMap::new(),
     })
 }
@@ -590,6 +705,15 @@ mod tests {
         assert_eq!(c.solutions.len(), 24);
         assert_eq!(c.cheatsheets.len(), 10);
         assert_eq!(c.math.len(), 6);
+        assert!(c.games.len() >= 3);
+        let mut g2d = c.games[0].clone();
+        g2d.bundle = "games2d".into();
+        g2d.era.clear();
+        g2d.genre.clear();
+        g2d.category = "games2d".into();
+        assert!(!g2d.is_3d());
+        assert_eq!(g2d.era_label(), "Classic 2D Vector");
+        assert_eq!(g2d.genre_label(), "games2d");
         assert_eq!(c.receipts.len(), 40);
         assert_eq!(c.tokens.palette().len(), 12);
         assert_eq!(c.site.project.len(), 4);
@@ -675,5 +799,16 @@ mod tests {
         let mut empty_tree = c.math.clone();
         empty_tree[0].proof_tree.clear();
         assert!(validate_math(&empty_tree).is_err());
+
+        assert!(validate_games(&c.games[..1]).is_err());
+        let mut dup_game = c.games.clone();
+        dup_game[1].slug = dup_game[0].slug.clone();
+        assert!(validate_games(&dup_game).is_err());
+        let mut bad_game = c.games.clone();
+        bad_game[0].bundle = "other".into();
+        assert!(validate_games(&bad_game).is_err());
+        let mut zero_game_seed = c.games.clone();
+        zero_game_seed[0].seed = 0;
+        assert!(validate_games(&zero_game_seed).is_err());
     }
 }

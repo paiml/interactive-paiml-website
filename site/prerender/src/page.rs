@@ -1,7 +1,7 @@
 //! Pure-Rust HTML, sitemap, and robots.txt page renderers for interactive.paiml.com.
 
 use crate::content::{
-    CheatSheetEntry, Content, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
+    CheatSheetEntry, Content, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
     CHEATSHEET_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
 };
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
@@ -27,6 +27,7 @@ pub struct BootScripts {
     pub quant: String,
     pub opt: String,
     pub labs: String,
+    pub games3d: String,
 }
 
 const ORBITAL_PRESETS: &[(&str, &str)] = &[
@@ -136,6 +137,11 @@ fn header(c: &Content) -> El {
                             el("a")
                                 .attr("href", "/math/")
                                 .text(format!("Math ({})", c.math.len())),
+                        )
+                        .child(
+                            el("a")
+                                .attr("href", "/games/")
+                                .text(format!("Games ({})", c.games.len())),
                         )
                         .child(
                             el("a")
@@ -298,6 +304,33 @@ fn model_card(m: &ModelEntry) -> El {
         .child(el("p").class("muted").text(&m.summary))
 }
 
+fn game_card(g: &GameEntry) -> El {
+    let href = format!("/games/{}/", g.slug);
+    el("article")
+        .class("card")
+        .child(
+            el("img")
+                .class("poster-img")
+                .attr("src", format!("/posters/games/{}.svg", g.slug))
+                .attr("alt", format!("{} arcade poster", g.title))
+                .attr("width", "640")
+                .attr("height", "360")
+                .attr("loading", "lazy"),
+        )
+        .child(
+            el("div")
+                .class("card-meta")
+                .child(el("span").class("badge").text(&g.game_id))
+                .child(el("span").class("badge live").text(if g.is_3d() {
+                    "LIVE WEBGL2"
+                } else {
+                    "LIVE CANVAS2D"
+                })),
+        )
+        .child(el("h3").child(el("a").attr("href", &href).text(&g.title)))
+        .child(el("p").class("muted").text(&g.summary))
+}
+
 fn sim_card(s: &SimulationEntry) -> El {
     let href = format!("/simulations/{}/", s.slug);
     let badge_cls = if s.bundle == "static" {
@@ -442,6 +475,12 @@ pub fn home_page(c: &Content) -> El {
         .filter(|m| m.featured)
         .map(math_card)
         .collect();
+    let featured_games: Vec<El> = c
+        .games
+        .iter()
+        .filter(|g| g.featured)
+        .map(game_card)
+        .collect();
     let project_cards: Vec<El> = c
         .site
         .project
@@ -572,6 +611,23 @@ pub fn home_page(c: &Content) -> El {
             ),
         );
 
+    let games_sec = el("section")
+        .attr("id", "featured-games")
+        .child(el("h2").text("Classic Arcade Games (Rust + WASM)"))
+        .child(el("p").class("lede").text(format!(
+            "{} mathematically verified classic arcade games built in zero-JS Rust+WASM with deterministic AI attract mode, scoped keyboard focus, and falsifiable geometry & dynamics contracts.",
+            c.games.len()
+        )))
+        .child(el("div").class("grid").children(featured_games))
+        .child(
+            el("div").class("actions").child(
+                el("a")
+                    .class("button")
+                    .attr("href", "/games/")
+                    .text(format!("Play all {} arcade games", c.games.len())),
+            ),
+        );
+
     let ecosystem = el("section")
         .attr("id", "ecosystem")
         .child(el("h2").text("Related Learning & Research Hubs"))
@@ -604,6 +660,7 @@ pub fn home_page(c: &Content) -> El {
         .child(sols_sec)
         .child(sheets_sec)
         .child(math_sec)
+        .child(games_sec)
         .child(ecosystem);
 
     shell(
@@ -1757,6 +1814,221 @@ pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
     shell(c, &url, &title, &m.summary, Some(math_boot), main)
 }
 
+/// Render `/games/index.html` (`ScriptPolicy::Zero`).
+pub fn games_index_page(c: &Content) -> El {
+    let url = format!("{}games/", c.site.origin);
+    let count = c.games.len();
+    let title = format!("Classic Arcade Games ({count}) — {}", c.site.site_name);
+    let intro = "Mathematically verified classic arcade games implemented in pure Rust+WASM with live AI attract mode, dynamic CSS token palettes, and crisp HiDPI phosphor-vector rendering.";
+    let games_2d: Vec<&GameEntry> = c.games.iter().filter(|g| !g.is_3d()).collect();
+    let games_3d: Vec<&GameEntry> = c.games.iter().filter(|g| g.is_3d()).collect();
+    let mut section = el("section")
+        .child(
+            el("p")
+                .class("eyebrow")
+                .text(format!("CATALOG // {count} CLASSIC ARCADE GAMES")),
+        )
+        .child(el("h1").text("Classic Arcade Games in Rust & WASM"))
+        .child(el("p").class("lede").text(intro))
+        .child(share_menu(&url, &title, "Share Arcade Games"));
+    for (heading, items) in [
+        ("Classic Two-Dimensional Arcade Games", games_2d),
+        ("Three-Dimensional WebGL2 Vector Classics", games_3d),
+    ] {
+        if !items.is_empty() {
+            section = section.child(el("h2").text(heading)).child(
+                el("div")
+                    .class("grid")
+                    .children(items.into_iter().map(game_card)),
+            );
+        }
+    }
+    let main = el("main").attr("id", "main").class("wrap").child(section);
+    shell(c, &url, &title, intro, None, main)
+}
+
+/// Render `/games/<slug>/index.html` with WebGL2 canvas, scoped `[data-sim-root]` focus, and `<kbd>` legend.
+pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
+    let url = format!("{}games/{}/", c.site.origin, g.slug);
+    let title = format!("{} ({}) — {}", g.title, g.game_id, c.site.site_name);
+    let poster_src = format!("/posters/games/{}.svg", g.slug);
+
+    let kbd_items = g.controls.iter().map(|ctrl| {
+        el("span")
+            .child(el("kbd").text(&ctrl.key))
+            .text(format!(" {}", ctrl.action))
+    });
+
+    let stage_wrap = el("div")
+        .class("sim-stage-wrap")
+        .attr("data-sim-root", "")
+        .attr("tabindex", "0")
+        .attr("role", "region")
+        .attr("aria-label", format!("{} controls", g.title))
+        .child(
+            el("div")
+                .class("sim-stage")
+                .child(
+                    el("canvas")
+                        .attr("data-sim-canvas", "")
+                        .attr("data-sim-preset", &g.preset)
+                        .attr("width", "960")
+                        .attr("height", "540")
+                        .attr("role", "img")
+                        .attr("aria-label", format!("{} interactive canvas", g.title)),
+                )
+                .child(
+                    el("div")
+                        .class("sim-poster")
+                        .attr("data-sim-poster", "")
+                        .child(
+                            el("img")
+                                .class("poster-img")
+                                .attr("src", &poster_src)
+                                .attr("alt", format!("{} poster preview", g.title))
+                                .attr("width", "640")
+                                .attr("height", "360"),
+                        ),
+                ),
+        )
+        .child(
+            el("div")
+                .class("sim-controls")
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-sim-toggle", "")
+                        .attr("aria-pressed", "true")
+                        .text("Pause"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-sim-reset", "")
+                        .text("Reset"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-sim-scenario", "")
+                        .text("Human / AI"),
+                ),
+        )
+        .child(
+            el("div")
+                .class("sim-readouts")
+                .attr("aria-live", "polite")
+                .child(
+                    el("p")
+                        .text("Steps: ")
+                        .child(el("span").attr("data-sim-steps", "").text("0")),
+                )
+                .child(
+                    el("p")
+                        .text("Invariant: ")
+                        .child(el("span").attr("data-sim-invariant", "").text("OK")),
+                )
+                .child(
+                    el("p")
+                        .text("Telemetry: ")
+                        .child(el("span").attr("data-sim-metric", "").text("0.0")),
+                )
+                .child(
+                    el("p")
+                        .text("Seed: ")
+                        .child(el("span").text(g.seed.to_string())),
+                ),
+        )
+        .child(
+            el("div")
+                .class("kbd-legend")
+                .child(el("span").text("Controls:"))
+                .children(kbd_items),
+        );
+
+    let meta = el("dl")
+        .class("meta-grid")
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Arcade Era"))
+                .child(el("dd").text(g.era_label())),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Genre"))
+                .child(el("dd").text(g.genre_label())),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Deterministic Seed"))
+                .child(el("dd").text(g.seed.to_string())),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Runtime Bundle"))
+                .child(el("dd").text(&g.bundle)),
+        );
+
+    let main = el("main")
+        .attr("id", "main")
+        .class("wrap")
+        .child(
+            el("section")
+                .child(el("p").class("eyebrow").text(format!(
+                    "{} // {} // {}",
+                    g.game_id,
+                    g.era_label(),
+                    g.genre_label()
+                )))
+                .child(el("h1").text(&g.title))
+                .child(el("p").class("lede").text(&g.summary))
+                .child(share_menu(&url, &title, "Share this arcade game")),
+        )
+        .child(
+            el("section")
+                .attr("id", "sim")
+                .child(el("h2").text("Interactive Arcade Stage"))
+                .child(stage_wrap),
+        )
+        .child(
+            el("section")
+                .child(meta)
+                .child(el("h2").text("Governing Invariant & Equation"))
+                .child(
+                    el("div")
+                        .class("math-box")
+                        .child(el("p").class("muted").text(&g.equation_label))
+                        .raw(&g.equation_mathml),
+                )
+                .child(el("h2").text("Verification Contract & Falsification"))
+                .child(el("p").text(&g.contract))
+                .child(el("p").class("muted").text(&g.falsification))
+                .child(
+                    el("div")
+                        .class("actions")
+                        .child(
+                            el("a")
+                                .class("button")
+                                .attr("href", &g.course_url)
+                                .attr("rel", "noopener")
+                                .text(&g.course_label),
+                        )
+                        .child(
+                            el("a")
+                                .class("button secondary")
+                                .attr("href", "/games/")
+                                .text(format!("All {} arcade games", c.games.len())),
+                        ),
+                ),
+        );
+    let boot = g.is_3d().then_some(boots.games3d.as_str());
+    shell(c, &url, &title, &g.summary, boot, main)
+}
+
 /// Render `/404.html`.
 pub fn not_found_page(c: &Content) -> El {
     let url = format!("{}404.html", c.site.origin);
@@ -1774,7 +2046,8 @@ pub fn not_found_page(c: &Content) -> El {
                     .child(el("a").class("button secondary").attr("href", "/simulations/").text("Browse Simulations"))
                     .child(el("a").class("button secondary").attr("href", "/solutions/").text("Browse Solutions"))
                     .child(el("a").class("button secondary").attr("href", "/cheatsheets/").text("Browse Cheat Sheets"))
-                    .child(el("a").class("button secondary").attr("href", "/math/").text("Browse Math")),
+                    .child(el("a").class("button secondary").attr("href", "/math/").text("Browse Math"))
+                    .child(el("a").class("button secondary").attr("href", "/games/").text("Browse Games")),
             ),
     );
     shell(
@@ -1787,14 +2060,15 @@ pub fn not_found_page(c: &Content) -> El {
     )
 }
 
-/// Render `/sitemap.xml` listing all 169 canonical URLs.
+/// Render `/sitemap.xml` listing all canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
-    let cap = 6
+    let cap = 7
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
         + c.cheatsheets.len()
-        + c.math.len();
+        + c.math.len()
+        + c.games.len();
     let mut urls = Vec::with_capacity(cap);
     urls.push(c.site.origin.clone());
     urls.push(format!("{}models/", c.site.origin));
@@ -1816,6 +2090,10 @@ pub fn sitemap_xml(c: &Content) -> String {
     urls.push(format!("{}math/", c.site.origin));
     for m in &c.math {
         urls.push(format!("{}math/{}/", c.site.origin, m.slug));
+    }
+    urls.push(format!("{}games/", c.site.origin));
+    for g in &c.games {
+        urls.push(format!("{}games/{}/", c.site.origin, g.slug));
     }
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
     for u in urls {
@@ -1864,10 +2142,26 @@ mod tests {
             quant: "q".into(),
             opt: "p".into(),
             labs: "l".into(),
+            games3d: "g3".into(),
         };
         let card = crate::html::render_doc(&el("div").child(sim_card(&s)));
         assert!(card.contains("CONTRACT + POSTER"));
         let page_html = crate::html::render_doc(&simulation_detail_page(&c, &s, &boots));
         assert!(page_html.contains("posters/simulations/"));
+        let games_idx = crate::html::render_doc(&games_index_page(&c));
+        assert!(games_idx.contains("Classic Arcade Games"));
+        let game_html = crate::html::render_doc(&game_detail_page(&c, &c.games[0], &boots));
+        assert!(game_html.contains("data-sim-root"));
+        let mut c2 = c.clone();
+        let mut g2d = c.games[0].clone();
+        g2d.bundle = "games2d".into();
+        g2d.era.clear();
+        g2d.genre.clear();
+        g2d.category = "games2d".into();
+        c2.games.push(g2d.clone());
+        let mixed_idx = crate::html::render_doc(&games_index_page(&c2));
+        assert!(mixed_idx.contains("LIVE CANVAS2D"));
+        let g2_html = crate::html::render_doc(&game_detail_page(&c2, &g2d, &boots));
+        assert!(g2_html.contains("Classic 2D Vector"));
     }
 }

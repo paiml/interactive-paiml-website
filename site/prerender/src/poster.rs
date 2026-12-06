@@ -2,7 +2,7 @@
 //! Every color is drawn exclusively from `Tokens`; zero active SVG content.
 
 use crate::content::{
-    CheatSheetEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry, Tokens,
+    CheatSheetEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry, Tokens,
 };
 use crate::html::escape_text;
 
@@ -370,6 +370,53 @@ pub fn cheatsheet_poster(s: &CheatSheetEntry, receipt_sha: &str, t: &Tokens) -> 
     wrap_poster(t, &badge, &s.title, &footer, &body)
 }
 
+/// Generate a deterministic SVG poster for a classic arcade game (`<= 4,000 B`).
+pub fn game_poster(g: &GameEntry, t: &Tokens) -> String {
+    let body = match g.slug.as_str() {
+        "battlezone-3d" => format!(
+            "<polyline fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\" points=\"40,175 110,120 175,155 245,98 315,150 390,108 465,160 535,118 600,175\"/>\
+             <line x1=\"40\" y1=\"175\" x2=\"600\" y2=\"175\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <polygon points=\"240,235 280,195 360,195 400,235\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <rect x=\"292\" y=\"174\" width=\"56\" height=\"21\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"348\" y1=\"184\" x2=\"420\" y2=\"178\" stroke=\"{}\" stroke-width=\"2.5\"/>\
+             <circle cx=\"320\" cy=\"115\" r=\"20\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\"/>",
+            t.accent, t.border_subtle, t.bg_elev, t.green, t.bg_elev, t.accent, t.text_primary, t.coral
+        ),
+        "tempest-3d" => format!(
+            "<polygon points=\"200,90 440,90 500,175 440,260 200,260 140,175\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <polygon points=\"275,142 365,142 390,175 365,208 275,208 250,175\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"200\" y1=\"90\" x2=\"275\" y2=\"142\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"440\" y1=\"90\" x2=\"365\" y2=\"142\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"500\" y1=\"175\" x2=\"390\" y2=\"175\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"440\" y1=\"260\" x2=\"365\" y2=\"208\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"200\" y1=\"260\" x2=\"275\" y2=\"208\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"140\" y1=\"175\" x2=\"250\" y2=\"175\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <circle cx=\"320\" cy=\"175\" r=\"10\" fill=\"{}\"/>",
+            t.accent, t.blue, t.blue, t.blue, t.accent, t.blue, t.blue, t.blue, t.coral
+        ),
+        "star-raiders-3d" => format!(
+            "<rect x=\"280\" y=\"135\" width=\"80\" height=\"80\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"180\" y1=\"130\" x2=\"220\" y2=\"220\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"460\" y1=\"130\" x2=\"420\" y2=\"220\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"180\" y1=\"130\" x2=\"320\" y2=\"175\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"460\" y1=\"130\" x2=\"320\" y2=\"175\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"220\" y1=\"220\" x2=\"320\" y2=\"175\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"420\" y1=\"220\" x2=\"320\" y2=\"175\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <circle cx=\"320\" cy=\"175\" r=\"8\" fill=\"{}\"/>\
+             <circle cx=\"120\" cy=\"105\" r=\"3\" fill=\"{}\"/><circle cx=\"510\" cy=\"112\" r=\"3\" fill=\"{}\"/>",
+            t.blue, t.coral, t.coral, t.text_primary, t.text_primary, t.green, t.green, t.accent, t.blue, t.blue
+        ),
+        _ => format!(
+            "<rect x=\"140\" y=\"96\" width=\"360\" height=\"158\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <circle cx=\"320\" cy=\"175\" r=\"16\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>",
+            t.accent, t.green
+        ),
+    };
+    let badge = format!("{} // {}", g.game_id, g.bundle.to_ascii_uppercase());
+    let footer = format!("era: {} | seed: {}", g.era_label(), g.seed);
+    wrap_poster(t, &badge, &g.title, &footer, &body)
+}
+
 /// Generate `favicon.svg` using strictly design-token colors.
 pub fn favicon(t: &Tokens) -> String {
     format!(
@@ -419,6 +466,15 @@ mod tests {
             assert!(svg.len() <= 4_000, "{} poster too large", m.slug);
             assert_eq!(svg, math_poster(m, &c.tokens));
         }
+        for g in &c.games {
+            let svg = game_poster(g, &c.tokens);
+            assert!(svg.len() <= 4_000, "{} poster too large", g.slug);
+            assert_eq!(svg, game_poster(g, &c.tokens));
+        }
+        let mut g2d = c.games[0].clone();
+        g2d.slug = "pong".into();
+        g2d.bundle = "games2d".into();
+        assert!(game_poster(&g2d, &c.tokens).len() <= 4_000);
         let fav = favicon(&c.tokens);
         assert!(fav.contains(&c.tokens.accent));
     }

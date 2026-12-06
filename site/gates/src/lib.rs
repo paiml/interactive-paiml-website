@@ -90,12 +90,13 @@ fn check_page_budget(
 
 fn expected_canonical_urls(c: &Content) -> Vec<String> {
     let o = &c.site.origin;
-    let cap = 6
+    let cap = 7
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
         + c.cheatsheets.len()
-        + c.math.len();
+        + c.math.len()
+        + c.games.len();
     let mut urls = Vec::with_capacity(cap);
     urls.push(o.clone());
     urls.push(format!("{o}models/"));
@@ -120,6 +121,8 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
     );
     urls.push(format!("{o}math/"));
     urls.extend(c.math.iter().map(|m| format!("{o}math/{}/", m.slug)));
+    urls.push(format!("{o}games/"));
+    urls.extend(c.games.iter().map(|g| format!("{o}games/{}/", g.slug)));
     urls
 }
 
@@ -215,6 +218,7 @@ fn verify_top_pages(
         ("solutions/index.html", true),
         ("cheatsheets/index.html", true),
         ("math/index.html", true),
+        ("games/index.html", true),
         ("404.html", false),
     ] {
         let html = read_text(&built_dir.join(rel))?;
@@ -242,6 +246,14 @@ fn expected_sheet_tool(slug: &str) -> &'static str {
         "xpile-polyglot-transpile" => "xpile",
         "forjar-iac-converge" => "forjar",
         _ => "pv",
+    }
+}
+
+fn game_gate_spec(bundle: &str, games3d_wasm_gz: usize) -> (ScriptPolicy, usize) {
+    if bundle == "games3d" {
+        (ScriptPolicy::Games3dBoot, games3d_wasm_gz)
+    } else {
+        (ScriptPolicy::Zero, 0)
     }
 }
 
@@ -316,6 +328,7 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     let quant_wasm_gz = find_single_wasm_gz(&built_dir.join("quant"), "quant", &mut findings);
     let opt_wasm_gz = find_single_wasm_gz(&built_dir.join("opt"), "opt", &mut findings);
     let labs_wasm_gz = find_single_wasm_gz(&built_dir.join("labs"), "labs", &mut findings);
+    let games3d_wasm_gz = find_single_wasm_gz(&built_dir.join("games3d"), "games3d", &mut findings);
     for (name, gz) in [
         ("math2", math2_wasm_gz),
         ("apr_rt", apr_rt_wasm_gz),
@@ -478,12 +491,30 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         );
     }
 
+    for g in &c.games {
+        let svg_rel = format!("posters/games/{}.svg", g.slug);
+        let svg = read_text(&built_dir.join(&svg_rel))?;
+        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
+        let rel = format!("games/{}/index.html", g.slug);
+        let html = read_text(&built_dir.join(&rel))?;
+        let (policy, extra) = game_gate_spec(&g.bundle, games3d_wasm_gz);
+        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
+        check_page_budget(
+            &rel,
+            html.as_bytes(),
+            shared_gz,
+            gz_len(svg.as_bytes()) + extra,
+            &mut findings,
+        );
+    }
+
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
     let expected_feed = c.models.len()
         + c.simulations.len()
         + c.solutions.len()
         + c.cheatsheets.len()
-        + c.math.len();
+        + c.math.len()
+        + c.games.len();
     findings.extend(check_marketing_feed(&feed_raw, expected_feed));
 
     check_sitemap(built_dir, &c, &mut findings)?;
@@ -566,6 +597,7 @@ mod tests {
         assert!(bad.iter().any(|x| x.rule == "sitemap"));
         assert!(bad.iter().any(|x| x.path == "math2"));
 
+        assert_eq!(game_gate_spec("games2d", 100), (ScriptPolicy::Zero, 0));
         let _ = fs::remove_dir_all(&out);
     }
 }

@@ -126,6 +126,13 @@ pub const LABS: Spec<'static> = Spec {
     prefix: "labs",
 };
 
+/// Classic 3D WebGL2 wireframe arcade games (`site/vendor/games3d` -> `games3d/`).
+pub const GAMES3D: Spec<'static> = Spec {
+    dir: "games3d",
+    out_dir: "games3d",
+    prefix: "games3d",
+};
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -311,6 +318,7 @@ mod tests {
             (&QUANT, "quant/quant_boot."),
             (&OPT, "opt/opt_boot."),
             (&LABS, "labs/labs_boot."),
+            (&GAMES3D, "games3d/games3d_boot."),
         ] {
             let b = load(&site, spec).expect("bundle loads");
             assert_eq!(b.files.len(), 3);

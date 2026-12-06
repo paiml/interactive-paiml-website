@@ -47,6 +47,7 @@ pub enum ScriptPolicy {
     QuantBoot,
     OptBoot,
     LabsBoot,
+    Games3dBoot,
 }
 
 const REQUIRED_FOOTER_LINKS: &[&str] = &[
@@ -114,6 +115,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::QuantBoot
             | ScriptPolicy::OptBoot
             | ScriptPolicy::LabsBoot
+            | ScriptPolicy::Games3dBoot
     );
     if is_wave {
         for marker in [
@@ -143,6 +145,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::QuantBoot
             | ScriptPolicy::OptBoot
             | ScriptPolicy::LabsBoot
+            | ScriptPolicy::Games3dBoot
     ) && doc
         .select(&sel("button[data-sim-scenario]"))
         .next()
@@ -191,6 +194,76 @@ fn check_live_sim_dom(
             path,
             "bio simulation missing 'Educational in-silico model' notice",
         ));
+    }
+    if policy == ScriptPolicy::Games3dBoot {
+        check_games3d_dom(doc, path, html, out);
+    }
+}
+
+fn check_games3d_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
+    if doc
+        .select(&sel(
+            "section#sim [data-sim-root][tabindex=\"0\"][role=\"region\"][aria-label]",
+        ))
+        .next()
+        .is_none()
+    {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "games3d page missing section#sim [data-sim-root][tabindex=\"0\"][role=\"region\"][aria-label]",
+        ));
+    }
+    if doc
+        .select(&sel("section#sim canvas[data-sim-canvas][role=\"img\"]"))
+        .next()
+        .is_none()
+    {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "games3d page missing section#sim canvas[data-sim-canvas][role=\"img\"]",
+        ));
+    }
+    if doc.select(&sel("math")).next().is_none() {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "games3d page missing <math> equation",
+        ));
+    }
+    if doc.select(&sel("canvas[tabindex]")).next().is_some() {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "games3d canvas must not be focusable (no tabindex)",
+        ));
+    }
+    if doc.select(&sel("kbd")).next().is_none() {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "games3d page missing <kbd> legend",
+        ));
+    }
+    if html.contains("data-games-mounted") {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "static HTML must not emit runtime data-games-mounted",
+        ));
+    }
+    for marker in ["[data-sim-invariant]", "[data-sim-metric]"] {
+        if let Some(node) = doc.select(&sel(marker)).next() {
+            let text: String = node.text().collect();
+            if !text.is_ascii() {
+                out.push(Finding::new(
+                    "live-sim",
+                    path,
+                    format!("{marker} telemetry must be ASCII-only"),
+                ));
+            }
+        }
     }
 }
 
@@ -297,6 +370,7 @@ fn check_scripts(
         ScriptPolicy::QuantBoot => r"^/quant/quant_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::OptBoot => r"^/opt/opt_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::LabsBoot => r"^/labs/labs_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::Games3dBoot => r"^/games3d/games3d_boot\.[0-9a-f]{16}\.js$",
     };
 
     match policy {
@@ -702,6 +776,25 @@ mod tests {
         assert!(f_math2
             .iter()
             .any(|x| x.message.contains("data-sim-scenario")));
+        let bad_games = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <canvas data-games-mounted=\"1\" tabindex=\"0\"></canvas>\
+            <span data-sim-invariant>≤</span></body></html>";
+        let f_g = check_html_page(
+            bad_games,
+            "game.html",
+            ScriptPolicy::Games3dBoot,
+            false,
+            dir,
+        );
+        assert!(f_g
+            .iter()
+            .any(|x| x.message.contains("section#sim [data-sim-root]")));
+        assert!(f_g.iter().any(|x| x.message.contains("role=\"img\"")));
+        assert!(f_g.iter().any(|x| x.message.contains("<math>")));
+        assert!(f_g.iter().any(|x| x.message.contains("not be focusable")));
+        assert!(f_g.iter().any(|x| x.message.contains("<kbd>")));
+        assert!(f_g.iter().any(|x| x.message.contains("data-games-mounted")));
+        assert!(f_g.iter().any(|x| x.message.contains("ASCII-only")));
 
         let missing_blob = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-apr-model=\"x\" data-apr-url=\"/apr/missing.apr\" data-apr-sha256=\"0\"></canvas>\
