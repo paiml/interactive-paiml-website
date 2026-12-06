@@ -1,0 +1,5 @@
+# Sovereign Quality Gate thresholds and ratchet baselines for interactive-paiml-website.
+
+[tdg]
+# Pre-existing below-A functions on origin/main (3b320bd, including games3d-web + gamestudio-web) held flat as a strict non-regression ratchet.
+baseline = 246

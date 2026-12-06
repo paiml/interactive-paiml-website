@@ -117,7 +117,7 @@ slug = "busy-beaver-5"
 math_id = "MATH-003"
 title = "Busy Beaver BB(5) = 47,176,870 Certified in Coq (2024)"
 citation = "bbchallenge Collaboration (2024), Determination of the fifth Busy Beaver number"
-upstream_url = "https://github.com/bbchallenge/bbchallenge-proof"
+upstream_url = "https://github.com/bbchallenge/bbchallenge-proofs"
 bundle = "math"
 preset = "busy_beaver_5"
 seed = 7003
@@ -131,7 +131,7 @@ proof_tree = [
     "Lemma (Collatz Macro-Acceleration): Marxen-Buntrock champion executes deterministic iterated modular arithmetic over tape run-lengths.",
     "Theorem (Coq BB(5) Exactness): Every halting TM_5 terminates in <= 47,176,870 steps and writes <= 4,098 ones.",
 ]
-proof_excerpt = """(* Coq bbchallenge decider certification skeleton (github.com/bbchallenge/bbchallenge-proof) *)
+proof_excerpt = """(* Coq bbchallenge decider certification skeleton (github.com/bbchallenge/bbchallenge-proofs) *)
 Theorem BB5_exact :
   forall M : TM5, Halts M -> steps M <= 47176870.
 Proof.
@@ -191,7 +191,7 @@ slug = "e8-sphere-packing"
 math_id = "MATH-004"
 title = "E8 Optimal Sphere Packing in Dimension 8 (2016/2022)"
 citation = "Viazovska (2017) Annals of Mathematics 185(3):991-1015; Cohn, Kumar, Miller, Radchenko & Viazovska (2022)"
-upstream_url = "https://github.com/ImperialCollegeLondon/sphere-packing"
+upstream_url = "https://github.com/thefundamentaltheor3m/Sphere-Packing-Lean"
 bundle = "math2"
 preset = "e8_sphere_packing"
 seed = 7004
@@ -205,7 +205,7 @@ proof_tree = [
     "Lemma (Viazovska Magic Function): Quasimodular Laplace transform builds radial Schwartz f with f(0) = f_hat(0) > 0, f <= 0 on [sqrt(2), inf), f_hat >= 0, and zeros at sqrt(2n).",
     "Theorem (Optimal Packing Density): Cohn-Elkies Poisson summation yields upper bound Delta_8 <= V_8(1/sqrt(2)) = pi^4 / 384 achieved by E8.",
 ]
-proof_excerpt = """-- Lean 4 sphere packing bound skeleton (github.com/ImperialCollegeLondon/sphere-packing)
+proof_excerpt = """-- Lean 4 sphere packing bound skeleton (github.com/thefundamentaltheor3m/Sphere-Packing-Lean)
 theorem e8_packing_optimal (L : SpherePacking (Fin 8)) :
     L.density <= Real.pi ^ 4 / 384 := by
   exact cohn_elkies_bound viazovska_magic_function_e8"""

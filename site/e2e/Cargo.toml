@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "site-e2e"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Headless Chrome + jugar-probar E2E verification for interactive.paiml.com"
+
+[dependencies]
+aprender-test-lib = { version = "=0.76.0", default-features = false, features = ["browser", "media"] }
+chromiumoxide = { version = "0.8", default-features = false, features = ["tokio-runtime"] }
+futures = "0.3"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time", "io-util"] }

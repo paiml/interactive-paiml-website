@@ -14,6 +14,17 @@ fn cli_covers_exit_0_1_and_2() {
     let bad_args = Command::new(bin).status().expect("bad args");
     assert_eq!(bad_args.code(), Some(2));
 
+    let nt = out.join("site.nt");
+    let emit = Command::new(bin)
+        .arg("--emit-nt")
+        .arg(&nt)
+        .arg(&site)
+        .arg(&out)
+        .status()
+        .expect("emit nt");
+    assert!(emit.success());
+    assert!(nt.is_file());
+
     std::fs::write(out.join("sitemap.xml"), "<urlset/>").unwrap();
     let refused = Command::new(bin)
         .arg(&site)

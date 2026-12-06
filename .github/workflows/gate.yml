@@ -12,41 +12,94 @@ concurrency:
   group: gate-${{ github.head_ref || github.sha }}
   cancel-in-progress: true
 
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+  RUST_MIN_STACK: 8388608
+  PROPTEST_CASES: 64
+
 jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: rustfmt, clippy, llvm-tools-preview
           targets: wasm32-unknown-unknown
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cargo-llvm-cov
-      - name: Shell syntax, shellcheck & self-tests
+        uses: taiki-e/install-action@e84908970a1382fc59610f774352e02d2a3bd167 # cargo-llvm-cov
+      - name: Install Sovereign Gate Tools (bashrs, pv, probador, pmat)
+        run: |
+          set -euo pipefail
+          bin_dir="${HOME}/.local/bin"
+          mkdir -p "${bin_dir}" /tmp/sovereign-tools
+          cd /tmp/sovereign-tools
+
+          curl -fsSL -o bashrs.tar.gz "https://github.com/paiml/bashrs/releases/download/v7.5.0/bashrs-v7.5.0-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o pv.tar.gz "https://github.com/paiml/aprender/releases/download/v0.76.0/pv-v0.76.0-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o probador.tar.gz "https://github.com/paiml/aprender/releases/download/v0.76.0/aprender-test-cli-v0.76.0-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL -o pmat.tar.gz "https://github.com/paiml/paiml-mcp-agent-toolkit/releases/download/v3.46.0/pmat-v3.46.0-x86_64-unknown-linux-musl.tar.gz"
+
+          sha256sum -c - <<'EOF'
+          092a6c1fab8529045cd6077a4f19577d2b0206335d39878ed661588b795603a6  bashrs.tar.gz
+          25311e13efa0113cd5d633414c70c335ff1a30c1f9077fb4deeb5fb835558ab6  pv.tar.gz
+          cf69886bf32bfe3cd8fcd30f52f52a1136286da75b6529d839348d10c18396ff  probador.tar.gz
+          59bf1cd4b8ea51f9f2a600ac918e03494d4a918ced4ca7333f5b5e1ff426c7c3  pmat.tar.gz
+          EOF
+
+          tar -xzf bashrs.tar.gz
+          tar -xzf pv.tar.gz
+          tar -xzf probador.tar.gz
+          tar -xzf pmat.tar.gz
+
+          install -m 0755 bashrs-v7.5.0-x86_64-unknown-linux-musl/bashrs "${bin_dir}/bashrs"
+          install -m 0755 pv-v0.76.0-x86_64-unknown-linux-musl/pv "${bin_dir}/pv"
+          install -m 0755 aprender-test-cli-v0.76.0-x86_64-unknown-linux-gnu/aprender-test-cli "${bin_dir}/probador"
+          install -m 0755 pmat-v3.46.0-x86_64-unknown-linux-musl/pmat "${bin_dir}/pmat"
+          rm -rf /tmp/sovereign-tools
+
+          echo "${bin_dir}" >> "${GITHUB_PATH}"
+          "${bin_dir}/bashrs" --version
+          "${bin_dir}/pv" --version
+          "${bin_dir}/probador" --version
+          "${bin_dir}/pmat" --version
+          CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          [ -n "${CHROME_BIN}" ] || { echo "Chrome/Chromium missing on runner" >&2; exit 1; }
+          "${CHROME_BIN}" --version
+      - name: Unconditional Shell Syntax, shellcheck, bashrs lint & Self-Tests
         run: |
           bash -n deploy/deploy.sh scripts/verify-solutions.sh
           shellcheck -S error deploy/deploy.sh scripts/verify-solutions.sh
+          bashrs lint --level warning --fail-on warning deploy/deploy.sh scripts/verify-solutions.sh Makefile
           bash deploy/deploy.sh --self-test
           bash scripts/verify-solutions.sh --self-test
-      - name: Format check
+      - name: Provable-Contracts Validate, Sigma Lint & RDF Extract Check
+        run: |
+          pv validate contracts/site
+          pv lint --gate sigma contracts/site
+          pv extract --check contracts/site
+      - name: Format Check
         working-directory: site
         run: cargo fmt --all -- --check
       - name: Clippy
         working-directory: site
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Unit & Integration Tests
         working-directory: site
-        run: cargo test --workspace
-      - name: Build & Conformance Gate
+        run: cargo test --locked --workspace
+      - name: Build, Conformance & SHACL Gate
         working-directory: site
         run: |
-          cargo run -p site-prerender -- . public
-          cargo run -p site-gates -- . public
+          cargo run --locked -p site-prerender -- . public
+          cargo run --locked -p site-gates -- --emit-nt /tmp/site.nt . public
+          pv shape-validate --shapes gates/shapes.yaml /tmp/site.nt
+          rm -f /tmp/site.nt
       - name: Coverage (100% lines)
         working-directory: site
-        run: cargo llvm-cov --workspace --show-missing-lines --fail-under-lines 100
+        run: cargo llvm-cov --locked --workspace --show-missing-lines --fail-under-lines 100
       - name: Games2D Crate Check, Clippy, Tests & Coverage (100% lines)
         working-directory: crates/games2d-web
         run: |
@@ -69,3 +122,12 @@ jobs:
         run: cargo test --manifest-path crates/gamestudio-web/Cargo.toml
       - name: GameStudio Coverage (100% lines)
         run: cargo llvm-cov --manifest-path crates/gamestudio-web/Cargo.toml --lib --show-missing-lines --fail-under-lines 100
+      - name: E2E Playbook & Headless Chrome Probar Gate
+        run: |
+          probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out
+          cd site/e2e
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: PMAT Compliance Gate
+        run: pmat comply check

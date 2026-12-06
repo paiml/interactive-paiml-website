@@ -1,0 +1,62 @@
+entity:
+  type: site-page
+  ref: "site/public"
+  properties:
+    max_forbidden_scripts: 0
+    max_inline_handlers: 0
+    share_footer_elements: 7
+
+metadata:
+  version: "1.0.0"
+  description: "Zero-JS, zero-'proven', accessibility, and brand-footer invariants for rendered HTML pages."
+  references:
+    - "CLAUDE.md"
+    - "site/gates/src/checks.rs"
+  kind: pattern
+
+equations:
+  zero_handwritten_js:
+    formula: "scriptCount(p) <= 1 && forbiddenScriptCount(p) == 0 && inlineHandlerCount(p) == 0"
+    domain: "p in Page"
+    invariants:
+      - "Every StaticPage has scriptCount(p) == 0"
+      - "Every ScriptedPage has exactly 1 module script under allowed prefix"
+      - "No inline script body, inline on* handler, eval(), or document.write()"
+  zero_proven_claims:
+    formula: "provenLiteralCount(p) == 0"
+    domain: "p in Page"
+    invariants:
+      - "Forbidden case-insensitive word 'proven' does not appear outside verifiable code samples or exclusions"
+  brand_and_a11y:
+    formula: "a11yValid(p) == true && shareFooterCount(p) == 7"
+    domain: "p in Page"
+    invariants:
+      - "Every page has lang='en', viewport meta, 1 h1, main#main, accessible labels, and exact 7-element footer[data-share-template='v1'] (logo + 6 links)"
+
+proof_obligations:
+  - id: PO-SITE-PAGES-001
+    type: invariant
+    property: "Zero hand-written JavaScript or inline event handlers across all 182 HTML pages"
+    formal: "∀p ∈ Page: forbiddenScriptCount(p) == 0 ∧ inlineHandlerCount(p) == 0"
+  - id: PO-SITE-PAGES-002
+    type: invariant
+    property: "Zero prohibited 'proven' claims in rendered HTML"
+    formal: "∀p ∈ Page: provenLiteralCount(p) == 0"
+  - id: PO-SITE-PAGES-003
+    type: invariant
+    property: "Accessibility landmarks and 7-element share footer on all HTML pages"
+    formal: "∀p ∈ Page: a11yValid(p) == true ∧ shareFooterCount(p) == 7"
+
+falsification_tests:
+  - id: FALSIFY-SITE-PAGES-001
+    rule: "no_handwritten_js"
+    prediction: "Injecting an inline <script> or onclick= handler fails site-gates with ScriptPolicy finding"
+    if_fails: "Rendered HTML contains disallowed or inline script execution vector"
+  - id: FALSIFY-SITE-PAGES-002
+    rule: "no_proven_claims"
+    prediction: "Injecting the word 'proven' into visible page copy fails site-gates"
+    if_fails: "Marketing claim word 'proven' leaked into built HTML"
+  - id: FALSIFY-SITE-PAGES-003
+    rule: "footer_six_elements"
+    prediction: "Modifying footer link count from 6 triggers ShareTemplate failure"
+    if_fails: "Share brand footer drifted from v1 7-element template"
