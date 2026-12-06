@@ -4,19 +4,21 @@
 //! `Escape`/`blur`/`visibilitychange` input clearing, `prefers-reduced-motion`, `IntersectionObserver`,
 //! `webglcontextlost`/`webglcontextrestored`, and `is_connected()`-bounded RAF.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use js_sys::{Function, Promise, Reflect};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{
     Document, Element, Event, HtmlCanvasElement, HtmlElement, IntersectionObserver,
-    IntersectionObserverEntry, IntersectionObserverInit, KeyboardEvent, WebGlContextEvent, Window,
+    IntersectionObserverEntry, IntersectionObserverInit, KeyboardEvent, PointerEvent,
+    WebGlContextEvent, Window,
 };
 
 use crate::webgl::WebGl2Renderer;
-use crate::{Games3dController, Games3dPreset, Palette};
+use crate::{DragDirs, DragTracker, Games3dController, Games3dPreset, Palette};
 
 type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
 
@@ -27,6 +29,8 @@ struct Games3dMount {
     canvas: HtmlCanvasElement,
     controller: Games3dController,
     renderer: Option<WebGl2Renderer>,
+    drag: DragTracker,
+    touch_btns: Vec<(Element, Rc<Cell<Option<i32>>>)>,
     last_tick_ms: Option<f64>,
     paused_by_context_loss: bool,
     raf_running: bool,
@@ -167,7 +171,11 @@ impl Games3dMount {
 
     fn clear_input_state(&mut self) {
         self.controller.clear_input();
+        if let Some(id) = self.drag.clear() {
+            release_ptr_capture(&self.canvas, id);
+        }
         self.last_tick_ms = None;
+        clear_touch_active(&self.touch_btns);
     }
 
     fn tick(&mut self) -> bool {
@@ -302,6 +310,8 @@ fn mount_canvas(
         canvas: canvas.clone(),
         controller,
         renderer: None,
+        drag: DragTracker::default(),
+        touch_btns: Vec::new(),
         last_tick_ms: None,
         paused_by_context_loss: false,
         raf_running: false,
@@ -318,7 +328,7 @@ fn mount_canvas(
     wire_reduced_motion(window, &mount);
     wire_context_events(canvas, &mount);
     wire_focus_and_keys(window, document, &root, canvas, &mount);
-    wire_controls(&root, &mount);
+    wire_controls(document, &root, &mount);
     observe_intersection(canvas, &mount);
 }
 
@@ -393,6 +403,20 @@ fn root_owns_focus(document: &Document, root: &Element) -> bool {
         .is_some_and(|active| active == *root)
 }
 
+fn handle_escape_key(inner: &mut Games3dMount) {
+    if inner.document.fullscreen_element().is_none()
+        && inner.root.class_list().contains("is-fullscreen")
+    {
+        let _ = inner.root.class_list().remove_1("is-fullscreen");
+        sync_fullscreen_ui(&inner.document, &inner.root);
+        inner.render_current_frame();
+    }
+    inner.clear_input_state();
+    if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
+        let _ = el.blur();
+    }
+}
+
 fn attach_key_listener(
     root: &Element,
     mount: &Rc<RefCell<Games3dMount>>,
@@ -410,10 +434,7 @@ fn attach_key_listener(
             let owns = root_owns_focus(&inner.document, &inner.root);
             let out = inner.controller.handle_key(&key, &code, pressed);
             if pressed && out.is_escape {
-                inner.clear_input_state();
-                if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
-                    let _ = el.blur();
-                }
+                handle_escape_key(&mut inner);
                 return;
             }
             if pressed && owns && out.should_prevent_default {
@@ -460,6 +481,78 @@ fn attach_canvas_focus_listener(
     on_focus.forget();
 }
 
+fn handle_canvas_ptr_down(inner: &mut Games3dMount, root: &Element, ev: &PointerEvent) {
+    if ev.pointer_type() == "touch" {
+        ev.prevent_default();
+    }
+    if let Ok(el) = root.clone().dyn_into::<HtmlElement>() {
+        let _ = el.focus();
+    }
+    let id = ev.pointer_id();
+    if inner
+        .drag
+        .begin(id, f64::from(ev.client_x()), f64::from(ev.client_y()))
+    {
+        let _ = inner.canvas.set_pointer_capture(id);
+    }
+}
+
+fn handle_canvas_ptr_move(inner: &mut Games3dMount, ev: &PointerEvent) {
+    let axes = inner.controller.preset().drag_axes();
+    if let Some(dirs) = inner.drag.update(
+        ev.pointer_id(),
+        f64::from(ev.client_x()),
+        f64::from(ev.client_y()),
+        axes,
+    ) {
+        ev.prevent_default();
+        inner.controller.apply_drag_dirs(dirs);
+        inner.sync_scenario_button();
+    }
+}
+
+fn handle_canvas_ptr_up(inner: &mut Games3dMount, ev: &PointerEvent) {
+    let id = ev.pointer_id();
+    release_ptr_capture(&inner.canvas, id);
+    if inner.drag.end(id) {
+        inner.controller.apply_drag_dirs(DragDirs::default());
+    }
+}
+
+fn wire_canvas_drag(root: &Element, canvas: &HtmlCanvasElement, mount: &Rc<RefCell<Games3dMount>>) {
+    let m_down = Rc::clone(mount);
+    let root_down = root.clone();
+    let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        if let Ok(mut inner) = m_down.try_borrow_mut() {
+            handle_canvas_ptr_down(&mut inner, &root_down, &ev);
+        }
+    });
+    let _ =
+        canvas.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
+    on_down.forget();
+
+    let m_move = Rc::clone(mount);
+    let on_move = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        if let Ok(mut inner) = m_move.try_borrow_mut() {
+            handle_canvas_ptr_move(&mut inner, &ev);
+        }
+    });
+    let _ =
+        canvas.add_event_listener_with_callback("pointermove", on_move.as_ref().unchecked_ref());
+    on_move.forget();
+
+    for ev_name in ["pointerup", "pointercancel"] {
+        let m_up = Rc::clone(mount);
+        let on_up = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+            if let Ok(mut inner) = m_up.try_borrow_mut() {
+                handle_canvas_ptr_up(&mut inner, &ev);
+            }
+        });
+        let _ = canvas.add_event_listener_with_callback(ev_name, on_up.as_ref().unchecked_ref());
+        on_up.forget();
+    }
+}
+
 fn wire_focus_and_keys(
     window: &Window,
     document: &Document,
@@ -468,7 +561,7 @@ fn wire_focus_and_keys(
     mount: &Rc<RefCell<Games3dMount>>,
 ) {
     // Clicking <canvas> programmatically focuses [data-sim-root] (<canvas> itself stays non-focusable).
-    attach_canvas_focus_listener(canvas, mount, "pointerdown");
+    wire_canvas_drag(root, canvas, mount);
     attach_canvas_focus_listener(canvas, mount, "click");
 
     let m_resize = Rc::clone(mount);
@@ -491,7 +584,204 @@ fn wire_focus_and_keys(
     attach_clear_listener(document.as_ref(), mount, "visibilitychange");
 }
 
-fn wire_controls(root: &Element, mount: &Rc<RefCell<Games3dMount>>) {
+fn release_ptr_capture(el: &Element, id: i32) {
+    if el.has_pointer_capture(id) {
+        let _ = el.release_pointer_capture(id);
+    }
+}
+
+fn clear_touch_active(btns: &[(Element, Rc<Cell<Option<i32>>>)]) {
+    for (el, ptr) in btns {
+        if let Some(id) = ptr.take() {
+            release_ptr_capture(el, id);
+        }
+        let _ = el.class_list().remove_1("is-active");
+    }
+}
+
+fn invoke_async_void(target: &JsValue, method: &str, noop_cb: &Closure<dyn FnMut(JsValue)>) {
+    if let Ok(val) = Reflect::get(target, &JsValue::from_str(method)) {
+        if let Ok(func) = val.dyn_into::<Function>() {
+            if let Ok(res) = func.call0(target) {
+                if let Ok(prom) = res.dyn_into::<Promise>() {
+                    let _ = prom.then2(noop_cb, noop_cb);
+                }
+            }
+        }
+    }
+}
+
+fn is_fullscreen_active(doc: &Document, root: &Element) -> bool {
+    doc.fullscreen_element().is_some_and(|el| el == *root)
+        || root.class_list().contains("is-fullscreen")
+}
+
+fn sync_fullscreen_ui(doc: &Document, root: &Element) {
+    let active = is_fullscreen_active(doc, root);
+    if let Ok(Some(btn)) = root.query_selector("[data-sim-fullscreen]") {
+        let _ = btn.set_attribute("aria-pressed", if active { "true" } else { "false" });
+        btn.set_text_content(Some(if active {
+            "Exit Fullscreen"
+        } else {
+            "Fullscreen"
+        }));
+    }
+}
+
+fn wire_touch_button(
+    btn: &Element,
+    key_name: String,
+    mount: &Rc<RefCell<Games3dMount>>,
+) -> Rc<Cell<Option<i32>>> {
+    let active_ptr = Rc::new(Cell::new(None::<i32>));
+
+    let m_down = Rc::clone(mount);
+    let btn_down = btn.clone();
+    let ptr_down = Rc::clone(&active_ptr);
+    let key_down = key_name.clone();
+    let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        ev.prevent_default();
+        if ptr_down.get().is_some() {
+            return;
+        }
+        let id = ev.pointer_id();
+        ptr_down.set(Some(id));
+        let _ = btn_down.set_pointer_capture(id);
+        let _ = btn_down.class_list().add_1("is-active");
+        if let Ok(mut inner) = m_down.try_borrow_mut() {
+            let out = inner.controller.handle_key(&key_down, &key_down, true);
+            if out.is_game_key {
+                inner.sync_scenario_button();
+            }
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
+    on_down.forget();
+
+    let m_rel = Rc::clone(mount);
+    let btn_rel = btn.clone();
+    let ptr_rel = Rc::clone(&active_ptr);
+    let on_rel = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        let id = ev.pointer_id();
+        if ptr_rel.get() == Some(id) {
+            ev.prevent_default();
+            ptr_rel.set(None);
+            release_ptr_capture(&btn_rel, id);
+            let _ = btn_rel.class_list().remove_1("is-active");
+            if let Ok(mut inner) = m_rel.try_borrow_mut() {
+                let _ = inner.controller.handle_key(&key_name, &key_name, false);
+            }
+        }
+    });
+    for ev_name in ["pointerup", "pointercancel", "pointerleave"] {
+        let _ = btn.add_event_listener_with_callback(ev_name, on_rel.as_ref().unchecked_ref());
+    }
+    on_rel.forget();
+    active_ptr
+}
+
+fn wire_touch_pad(
+    root: &Element,
+    mount: &Rc<RefCell<Games3dMount>>,
+) -> Vec<(Element, Rc<Cell<Option<i32>>>)> {
+    let mut tracked = Vec::new();
+    let Ok(nodes) = root.query_selector_all("[data-touch-key]") else {
+        return tracked;
+    };
+    for i in 0..nodes.length() {
+        let Some(btn) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) else {
+            continue;
+        };
+        let Some(key_name) = btn.get_attribute("data-touch-key") else {
+            continue;
+        };
+        if !key_name.is_empty() {
+            let ptr = wire_touch_button(&btn, key_name, mount);
+            tracked.push((btn, ptr));
+        }
+    }
+    tracked
+}
+
+fn wire_fullscreen_escape(document: &Document, mount: &Rc<RefCell<Games3dMount>>) {
+    let m_esc = Rc::clone(mount);
+    let on_esc = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
+        if ev.key() == "Escape" || ev.code() == "Escape" {
+            if let Ok(mut inner) = m_esc.try_borrow_mut() {
+                if inner.document.fullscreen_element().is_none()
+                    && inner.root.class_list().contains("is-fullscreen")
+                {
+                    handle_escape_key(&mut inner);
+                }
+            }
+        }
+    });
+    let _ = document.add_event_listener_with_callback("keydown", on_esc.as_ref().unchecked_ref());
+    on_esc.forget();
+}
+
+fn toggle_fullscreen_state(inner: &mut Games3dMount, noop_cb: &Closure<dyn FnMut(JsValue)>) {
+    if is_fullscreen_active(&inner.document, &inner.root) {
+        let _ = inner.root.class_list().remove_1("is-fullscreen");
+        if inner.document.fullscreen_element().is_some() {
+            invoke_async_void(inner.document.as_ref(), "exitFullscreen", noop_cb);
+        }
+    } else {
+        let _ = inner.root.class_list().add_1("is-fullscreen");
+        if inner.document.fullscreen_enabled() {
+            invoke_async_void(inner.root.as_ref(), "requestFullscreen", noop_cb);
+        }
+    }
+    sync_fullscreen_ui(&inner.document, &inner.root);
+    inner.render_current_frame();
+}
+
+fn handle_fullscreen_change(inner: &mut Games3dMount) {
+    if inner
+        .document
+        .fullscreen_element()
+        .is_some_and(|el| el == inner.root)
+    {
+        let _ = inner.root.class_list().add_1("is-fullscreen");
+    } else if inner.document.fullscreen_element().is_none() {
+        let _ = inner.root.class_list().remove_1("is-fullscreen");
+    }
+    sync_fullscreen_ui(&inner.document, &inner.root);
+    inner.render_current_frame();
+}
+
+fn wire_fullscreen(document: &Document, root: &Element, mount: &Rc<RefCell<Games3dMount>>) {
+    let noop_cb = Closure::<dyn FnMut(JsValue)>::new(|_: JsValue| {});
+
+    if let Ok(Some(btn)) = root.query_selector("[data-sim-fullscreen]") {
+        let m = Rc::clone(mount);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+            if let Ok(mut inner) = m.try_borrow_mut() {
+                toggle_fullscreen_state(&mut inner, &noop_cb);
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+
+    let m_fs = Rc::clone(mount);
+    let on_fs = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m_fs.try_borrow_mut() {
+            handle_fullscreen_change(&mut inner);
+        }
+    });
+    let _ = document
+        .add_event_listener_with_callback("fullscreenchange", on_fs.as_ref().unchecked_ref());
+    on_fs.forget();
+    wire_fullscreen_escape(document, mount);
+}
+
+fn wire_controls(document: &Document, root: &Element, mount: &Rc<RefCell<Games3dMount>>) {
+    let touch_btns = wire_touch_pad(root, mount);
+    if let Ok(mut inner) = mount.try_borrow_mut() {
+        inner.touch_btns = touch_btns;
+    }
+    wire_fullscreen(document, root, mount);
     if let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") {
         let m = Rc::clone(mount);
         let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {

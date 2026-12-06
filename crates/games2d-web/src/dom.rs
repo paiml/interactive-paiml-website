@@ -1,16 +1,17 @@
 //! Browser DOM, getComputedStyle palette, scoped focus/keyboard lifecycle, and RAF host (`wasm32`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use js_sys::{Function, Promise, Reflect};
 use wasm_bindgen::closure::Closure;
-use wasm_bindgen::JsCast;
+use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     Document, Element, Event, HtmlCanvasElement, HtmlElement, IntersectionObserver,
-    IntersectionObserverEntry, KeyboardEvent, Window,
+    IntersectionObserverEntry, KeyboardEvent, PointerEvent, Window,
 };
 
-use crate::common::{parse_css_color, GamePreset, Palette};
+use crate::common::{parse_css_color, DragDirs, DragTracker, GamePreset, Palette};
 use crate::render::Canvas2dRenderer;
 use crate::sim::GamesController;
 
@@ -18,12 +19,17 @@ type RafCb = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
 
 struct MountedSim {
     window: Window,
+    doc: Document,
+    scope: Element,
     canvas: HtmlCanvasElement,
     ctrl: GamesController,
     renderer: Canvas2dRenderer,
+    drag: DragTracker,
+    touch_btns: Vec<(Element, Rc<Cell<Option<i32>>>)>,
     poster_el: Option<Element>,
     toggle_btn: Option<Element>,
     scenario_btn: Option<Element>,
+    fullscreen_btn: Option<Element>,
     steps_el: Option<Element>,
     inv_el: Option<Element>,
     metric_el: Option<Element>,
@@ -183,12 +189,17 @@ fn mount_one(
     };
     let mut mounted = MountedSim {
         window: window.clone(),
+        doc: doc.clone(),
+        scope: scope.clone(),
         poster_el: find_poster(&canvas, &scope),
         canvas: canvas.clone(),
         ctrl: GamesController::new(preset, reduced),
         renderer,
+        drag: DragTracker::default(),
+        touch_btns: Vec::new(),
         toggle_btn: q_sel(&scope, "[data-sim-toggle]"),
         scenario_btn: q_sel(&scope, "[data-sim-scenario]"),
+        fullscreen_btn: q_sel(&scope, "[data-sim-fullscreen]"),
         steps_el: q_sel(&scope, "[data-sim-steps]"),
         inv_el: q_sel(&scope, "[data-sim-invariant]"),
         metric_el: q_sel(&scope, "[data-sim-metric]"),
@@ -200,6 +211,11 @@ fn mount_one(
 
     let state = Rc::new(RefCell::new(mounted));
     bind_buttons(&scope, &state);
+    let touch_btns = wire_touch_pad(&scope, &state);
+    if let Ok(mut m) = state.try_borrow_mut() {
+        m.touch_btns = touch_btns;
+    }
+    wire_fullscreen(doc, &scope, &state);
     bind_keyboard_and_lifecycle(window, doc, &scope, &canvas, &state);
     observe_visibility(&canvas, &state);
     start_raf(state);
@@ -244,15 +260,289 @@ fn bind_buttons(scope: &Element, state: &Rc<RefCell<MountedSim>>) {
     }
 }
 
-fn bind_canvas_focus(scope: &Element, canvas: &HtmlCanvasElement) {
+fn release_ptr_capture(el: &Element, id: i32) {
+    if el.has_pointer_capture(id) {
+        let _ = el.release_pointer_capture(id);
+    }
+}
+
+fn clear_touch_active(btns: &[(Element, Rc<Cell<Option<i32>>>)]) {
+    for (el, ptr) in btns {
+        if let Some(id) = ptr.take() {
+            release_ptr_capture(el, id);
+        }
+        let _ = el.class_list().remove_1("is-active");
+    }
+}
+
+fn clear_all_inputs(m: &mut MountedSim) {
+    if let Some(id) = m.drag.clear() {
+        release_ptr_capture(&m.canvas, id);
+    }
+    clear_touch_active(&m.touch_btns);
+    m.ctrl.release_capture();
+}
+
+fn wire_touch_button(
+    btn: &Element,
+    key_name: String,
+    state: &Rc<RefCell<MountedSim>>,
+) -> Rc<Cell<Option<i32>>> {
+    let active_ptr = Rc::new(Cell::new(None::<i32>));
+
+    let st_down = Rc::clone(state);
+    let btn_down = btn.clone();
+    let ptr_down = Rc::clone(&active_ptr);
+    let key_down = key_name.clone();
+    let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        ev.prevent_default();
+        if ptr_down.get().is_some() {
+            return;
+        }
+        let id = ev.pointer_id();
+        ptr_down.set(Some(id));
+        let _ = btn_down.set_pointer_capture(id);
+        let _ = btn_down.class_list().add_1("is-active");
+        if let Ok(mut m) = st_down.try_borrow_mut() {
+            m.ctrl.handle_key_down(&key_down);
+            m.render();
+            m.sync_ui(true, 0.0);
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
+    on_down.forget();
+
+    let st_rel = Rc::clone(state);
+    let btn_rel = btn.clone();
+    let ptr_rel = Rc::clone(&active_ptr);
+    let on_rel = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        let id = ev.pointer_id();
+        if ptr_rel.get() == Some(id) {
+            ev.prevent_default();
+            ptr_rel.set(None);
+            release_ptr_capture(&btn_rel, id);
+            let _ = btn_rel.class_list().remove_1("is-active");
+            if let Ok(mut m) = st_rel.try_borrow_mut() {
+                m.ctrl.handle_key_up(&key_name);
+            }
+        }
+    });
+    for ev_name in ["pointerup", "pointercancel", "pointerleave"] {
+        let _ = btn.add_event_listener_with_callback(ev_name, on_rel.as_ref().unchecked_ref());
+    }
+    on_rel.forget();
+    active_ptr
+}
+
+fn wire_touch_pad(
+    scope: &Element,
+    state: &Rc<RefCell<MountedSim>>,
+) -> Vec<(Element, Rc<Cell<Option<i32>>>)> {
+    let mut tracked = Vec::new();
+    let Ok(nodes) = scope.query_selector_all("[data-touch-key]") else {
+        return tracked;
+    };
+    for i in 0..nodes.length() {
+        let Some(btn) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) else {
+            continue;
+        };
+        let Some(key_name) = btn.get_attribute("data-touch-key") else {
+            continue;
+        };
+        if !key_name.is_empty() {
+            let ptr = wire_touch_button(&btn, key_name, state);
+            tracked.push((btn, ptr));
+        }
+    }
+    tracked
+}
+
+fn invoke_async_void(target: &JsValue, method: &str, noop_cb: &Closure<dyn FnMut(JsValue)>) {
+    if let Ok(val) = Reflect::get(target, &JsValue::from_str(method)) {
+        if let Ok(func) = val.dyn_into::<Function>() {
+            if let Ok(res) = func.call0(target) {
+                if let Ok(prom) = res.dyn_into::<Promise>() {
+                    let _ = prom.then2(noop_cb, noop_cb);
+                }
+            }
+        }
+    }
+}
+
+fn is_fullscreen_active(doc: &Document, scope: &Element) -> bool {
+    doc.fullscreen_element().is_some_and(|el| el == *scope)
+        || scope.class_list().contains("is-fullscreen")
+}
+
+fn sync_fullscreen_ui(doc: &Document, scope: &Element, btn: Option<&Element>) {
+    let active = is_fullscreen_active(doc, scope);
+    if let Some(el) = btn {
+        let _ = el.set_attribute("aria-pressed", if active { "true" } else { "false" });
+        el.set_text_content(Some(if active {
+            "Exit Fullscreen"
+        } else {
+            "Fullscreen"
+        }));
+    }
+}
+
+fn exit_fullscreen_now(doc: &Document, scope: &Element, noop_cb: &Closure<dyn FnMut(JsValue)>) {
+    let _ = scope.class_list().remove_1("is-fullscreen");
+    if doc.fullscreen_element().is_some() {
+        invoke_async_void(doc.as_ref(), "exitFullscreen", noop_cb);
+    }
+}
+
+fn toggle_fullscreen_state(m: &mut MountedSim, noop_cb: &Closure<dyn FnMut(JsValue)>) {
+    if is_fullscreen_active(&m.doc, &m.scope) {
+        exit_fullscreen_now(&m.doc, &m.scope, noop_cb);
+    } else {
+        let _ = m.scope.class_list().add_1("is-fullscreen");
+        if m.doc.fullscreen_enabled() {
+            invoke_async_void(m.scope.as_ref(), "requestFullscreen", noop_cb);
+        }
+    }
+    sync_fullscreen_ui(&m.doc, &m.scope, m.fullscreen_btn.as_ref());
+    m.render();
+}
+
+fn handle_fullscreen_change(m: &mut MountedSim) {
+    if m.doc.fullscreen_element().is_some_and(|el| el == m.scope) {
+        let _ = m.scope.class_list().add_1("is-fullscreen");
+    } else if m.doc.fullscreen_element().is_none() {
+        let _ = m.scope.class_list().remove_1("is-fullscreen");
+    }
+    sync_fullscreen_ui(&m.doc, &m.scope, m.fullscreen_btn.as_ref());
+    m.render();
+}
+
+fn exit_fullscreen_on_escape(m: &mut MountedSim) {
+    if m.doc.fullscreen_element().is_none() && m.scope.class_list().contains("is-fullscreen") {
+        let _ = m.scope.class_list().remove_1("is-fullscreen");
+        sync_fullscreen_ui(&m.doc, &m.scope, m.fullscreen_btn.as_ref());
+        clear_all_inputs(m);
+        m.render();
+        m.sync_ui(true, 0.0);
+    }
+}
+
+fn wire_fullscreen(doc: &Document, scope: &Element, state: &Rc<RefCell<MountedSim>>) {
+    let noop_cb = Closure::<dyn FnMut(JsValue)>::new(|_: JsValue| {});
+
+    if let Some(btn) = q_sel(scope, "[data-sim-fullscreen]") {
+        let st = Rc::clone(state);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
+            if let Ok(mut m) = st.try_borrow_mut() {
+                toggle_fullscreen_state(&mut m, &noop_cb);
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+
+    let st_fs = Rc::clone(state);
+    let on_fs = Closure::<dyn FnMut(Event)>::new(move |_| {
+        if let Ok(mut m) = st_fs.try_borrow_mut() {
+            handle_fullscreen_change(&mut m);
+        }
+    });
+    let _ =
+        doc.add_event_listener_with_callback("fullscreenchange", on_fs.as_ref().unchecked_ref());
+    on_fs.forget();
+
+    let st_esc = Rc::clone(state);
+    let on_esc = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
+        if ev.key() == "Escape" {
+            if let Ok(mut m) = st_esc.try_borrow_mut() {
+                exit_fullscreen_on_escape(&mut m);
+            }
+        }
+    });
+    let _ = doc.add_event_listener_with_callback("keydown", on_esc.as_ref().unchecked_ref());
+    on_esc.forget();
+}
+
+fn handle_canvas_ptr_down(m: &mut MountedSim, root_el: &Element, ev: &PointerEvent) {
+    if ev.pointer_type() == "touch" {
+        ev.prevent_default();
+    }
+    if let Ok(html_el) = root_el.clone().dyn_into::<HtmlElement>() {
+        let _ = html_el.focus();
+    }
+    let id = ev.pointer_id();
+    if m.drag
+        .begin(id, f64::from(ev.client_x()), f64::from(ev.client_y()))
+    {
+        let _ = m.canvas.set_pointer_capture(id);
+    }
+}
+
+fn handle_canvas_ptr_move(m: &mut MountedSim, ev: &PointerEvent) {
+    let axes = m.ctrl.game.preset().drag_axes();
+    if let Some(dirs) = m.drag.update(
+        ev.pointer_id(),
+        f64::from(ev.client_x()),
+        f64::from(ev.client_y()),
+        axes,
+    ) {
+        ev.prevent_default();
+        m.ctrl.apply_drag_dirs(dirs);
+        m.render();
+        m.sync_ui(true, 0.0);
+    }
+}
+
+fn handle_canvas_ptr_up(m: &mut MountedSim, ev: &PointerEvent) {
+    let id = ev.pointer_id();
+    release_ptr_capture(&m.canvas, id);
+    if m.drag.end(id) {
+        m.ctrl.apply_drag_dirs(DragDirs::default());
+        m.render();
+        m.sync_ui(true, 0.0);
+    }
+}
+
+fn wire_canvas_drag(scope: &Element, canvas: &HtmlCanvasElement, state: &Rc<RefCell<MountedSim>>) {
     let root_el = scope.clone();
-    let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
-        if let Ok(html_el) = root_el.clone().dyn_into::<HtmlElement>() {
+    let st_down = Rc::clone(state);
+    let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        if let Ok(mut m) = st_down.try_borrow_mut() {
+            handle_canvas_ptr_down(&mut m, &root_el, &ev);
+        }
+    });
+    let _ =
+        canvas.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
+    on_down.forget();
+
+    let root_click = scope.clone();
+    let on_click = Closure::<dyn FnMut(Event)>::new(move |_| {
+        if let Ok(html_el) = root_click.clone().dyn_into::<HtmlElement>() {
             let _ = html_el.focus();
         }
     });
-    let _ = canvas.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-    cb.forget();
+    let _ = canvas.add_event_listener_with_callback("click", on_click.as_ref().unchecked_ref());
+    on_click.forget();
+
+    let st_move = Rc::clone(state);
+    let on_move = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        if let Ok(mut m) = st_move.try_borrow_mut() {
+            handle_canvas_ptr_move(&mut m, &ev);
+        }
+    });
+    let _ =
+        canvas.add_event_listener_with_callback("pointermove", on_move.as_ref().unchecked_ref());
+    on_move.forget();
+
+    for ev_name in ["pointerup", "pointercancel"] {
+        let st_up = Rc::clone(state);
+        let on_up = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+            if let Ok(mut m) = st_up.try_borrow_mut() {
+                handle_canvas_ptr_up(&mut m, &ev);
+            }
+        });
+        let _ = canvas.add_event_listener_with_callback(ev_name, on_up.as_ref().unchecked_ref());
+        on_up.forget();
+    }
 }
 
 fn handle_keydown(
@@ -276,6 +566,11 @@ fn handle_keydown(
         return;
     }
     if key == "Escape" {
+        if m.doc.fullscreen_element().is_none() && m.scope.class_list().contains("is-fullscreen") {
+            let _ = m.scope.class_list().remove_1("is-fullscreen");
+            sync_fullscreen_ui(&m.doc, &m.scope, m.fullscreen_btn.as_ref());
+        }
+        clear_all_inputs(&mut m);
         if let Ok(html_el) = root.clone().dyn_into::<HtmlElement>() {
             let _ = html_el.blur();
         }
@@ -313,7 +608,7 @@ fn bind_keyboard_and_lifecycle(
     canvas: &HtmlCanvasElement,
     state: &Rc<RefCell<MountedSim>>,
 ) {
-    bind_canvas_focus(scope, canvas);
+    wire_canvas_drag(scope, canvas, state);
     bind_root_keys(doc, scope, state);
 
     for (target, ev_name) in [
@@ -325,7 +620,7 @@ fn bind_keyboard_and_lifecycle(
         let st = Rc::clone(state);
         let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
             if let Ok(mut m) = st.try_borrow_mut() {
-                m.ctrl.release_capture();
+                clear_all_inputs(&mut m);
             }
         });
         let _ = target.add_event_listener_with_callback(ev_name, cb.as_ref().unchecked_ref());
