@@ -108,6 +108,22 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         );
     }
 
+    files.insert(
+        "cheatsheets/index.html".into(),
+        html::render_doc(&page::cheatsheets_index_page(&c)).into_bytes(),
+    );
+    for sh in &c.cheatsheets {
+        let sha = feed::cheatsheet_receipt_sha256(sh);
+        files.insert(
+            format!("posters/cheatsheets/{}.svg", sh.slug),
+            poster::cheatsheet_poster(sh, &sha, &c.tokens).into_bytes(),
+        );
+        files.insert(
+            format!("cheatsheets/{}/index.html", sh.slug),
+            html::render_doc(&page::cheatsheet_detail_page(&c, sh)).into_bytes(),
+        );
+    }
+
     if out_dir.exists() {
         check_io(out_dir, fs::remove_dir_all(out_dir))?;
     }
@@ -115,6 +131,25 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         write_file(out_dir, rel, bytes)?;
     }
     Ok(())
+}
+
+/// Write ready-to-approve Markdown drafts into `<queue_dir>/<YYYY-MM-DD>/<slug>.md`.
+pub fn build_marketing_queue(
+    site_dir: &Path,
+    queue_dir: &Path,
+    date: &str,
+) -> Result<usize, String> {
+    let c = content::load(&site_dir.join("content"))?;
+    let feed_json = feed::render_marketing_feed(&c);
+    let drafts = feed::render_marketing_drafts(&feed_json, date)?;
+    let day_dir = queue_dir.join(date);
+    if day_dir.exists() {
+        check_io(&day_dir, fs::remove_dir_all(&day_dir))?;
+    }
+    for (rel, md) in &drafts {
+        write_file(queue_dir, rel, md.as_bytes())?;
+    }
+    Ok(drafts.len())
 }
 
 #[cfg(test)]
@@ -148,6 +183,15 @@ mod tests {
             .join("solutions/bashrs-strict-ci-gate/index.html")
             .exists());
         assert!(out_a.join("marketing-feed.json").exists());
+        assert!(out_a.join("cheatsheets/claude-code/index.html").exists());
+        let qdir = std::env::temp_dir().join(format!("ipaiml-queue-{}", std::process::id()));
+        let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
+        assert_eq!(count, 135);
+        assert!(qdir.join("2026-12-06/claude-code.md").exists());
+        fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
+        build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");
+        assert!(!qdir.join("2026-12-06/stale.md").exists());
+        let _ = fs::remove_dir_all(&qdir);
         assert!(check_io::<()>(Path::new("x"), Err(std::io::Error::other("io"))).is_err());
 
         let _ = fs::remove_dir_all(&out_a);

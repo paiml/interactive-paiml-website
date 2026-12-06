@@ -268,6 +268,13 @@ pub fn check_html_page(
     check_inline_handlers(&doc, path, &mut out);
     check_a11y(&doc, path, &mut out);
     check_share_template(&doc, path, require_share_menu, &mut out);
+    if html.to_ascii_lowercase().contains("proven") {
+        out.push(Finding::new(
+            "proof-first",
+            path,
+            "page copy contains forbidden word 'proven'",
+        ));
+    }
     out
 }
 
@@ -329,7 +336,43 @@ fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn check_feed_item(item: &serde_json::Value, idx: usize, out: &mut Vec<Finding>) {
+fn check_feed_item(
+    item: &serde_json::Value,
+    idx: usize,
+    seen_slugs: &mut BTreeSet<String>,
+    seen_urls: &mut BTreeSet<String>,
+    out: &mut Vec<Finding>,
+) {
+    let slug = item["slug"].as_str().unwrap_or("");
+    let url = item["url"].as_str().unwrap_or("");
+    if slug.is_empty() || !seen_slugs.insert(slug.to_string()) {
+        out.push(Finding::new(
+            "marketing-feed",
+            "marketing-feed.json",
+            format!("item[{idx}] empty or duplicate slug '{slug}'"),
+        ));
+    }
+    if url.is_empty() || !seen_urls.insert(url.to_string()) {
+        out.push(Finding::new(
+            "marketing-feed",
+            "marketing-feed.json",
+            format!("item[{idx}] empty or duplicate url '{url}'"),
+        ));
+    }
+    for field in ["title", "summary", "contract"] {
+        if item[field]
+            .as_str()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .contains("proven")
+        {
+            out.push(Finding::new(
+                "proof-first",
+                "marketing-feed.json",
+                format!("item[{idx}].{field} contains forbidden word 'proven'"),
+            ));
+        }
+    }
     let sha = item["receipt_sha256"].as_str().unwrap_or("");
     if !is_sha256_hex(sha) {
         out.push(Finding::new(
@@ -349,7 +392,7 @@ fn check_feed_item(item: &serde_json::Value, idx: usize, out: &mut Vec<Finding>)
     }
 }
 
-/// Validate `marketing-feed.json` schema, item count, 64-hex receipts, and 6 CTA links.
+/// Validate `marketing-feed.json` schema, item count, uniqueness, 64-hex receipts, and 6 CTA links.
 pub fn check_marketing_feed(raw: &str, expected_count: usize) -> Vec<Finding> {
     let mut out = Vec::new();
     let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
@@ -375,8 +418,10 @@ pub fn check_marketing_feed(raw: &str, expected_count: usize) -> Vec<Finding> {
             format!("expected {expected_count} items, found {}", items.len()),
         ));
     }
+    let mut seen_slugs = BTreeSet::new();
+    let mut seen_urls = BTreeSet::new();
     for (idx, item) in items.iter().enumerate() {
-        check_feed_item(item, idx, &mut out);
+        check_feed_item(item, idx, &mut seen_slugs, &mut seen_urls, &mut out);
     }
     out
 }
@@ -390,12 +435,13 @@ mod tests {
         let dir = Path::new("/nonexistent-built");
         let bad_html = "<!DOCTYPE html><html><head><script>alert(1)</script></head><body>\
             <h2 onclick=\"x()\">Skip</h2><h4>Jump</h4><summary><h2>Bad</h2></summary>\
-            <img src=\"/x.svg\" alt=\"\"><select id=\"orphan\"></select>\
+            <p>This is proven.</p><img src=\"/x.svg\" alt=\"\"><select id=\"orphan\"></select>\
             <a href=\" javascript:void(0)\">bad</a><a href=\"data:text/html,hi\">bad2</a></body></html>";
         let f = check_html_page(bad_html, "bad.html", ScriptPolicy::Zero, true, dir);
         assert!(f.iter().any(|x| x.rule == "zero-js"));
         assert!(f.iter().any(|x| x.rule == "s-a11y"));
         assert!(f.iter().any(|x| x.rule == "share-template"));
+        assert!(f.iter().any(|x| x.rule == "proof-first"));
 
         let bad_sim = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <footer class=\"share-brand\" data-share-template=\"v1\"></footer></body></html>";
@@ -434,8 +480,9 @@ mod tests {
 
         assert!(!check_marketing_feed("{bad", 1).is_empty());
         assert!(!check_marketing_feed("{}", 1).is_empty());
-        let bad_feed = r#"{"items":[{"receipt_sha256":"short","cta_links":{}}]}"#;
-        let mf = check_marketing_feed(bad_feed, 2);
+        let bad_feed = r#"{"items":[{"slug":"a","url":"https://x/a","title":"proven","receipt_sha256":"short","cta_links":{}},{"slug":"a","url":"https://x/a","title":"ok","receipt_sha256":"short","cta_links":{}}]}"#;
+        let mf = check_marketing_feed(bad_feed, 3);
         assert!(mf.iter().any(|x| x.rule == "marketing-feed"));
+        assert!(mf.iter().any(|x| x.rule == "proof-first"));
     }
 }

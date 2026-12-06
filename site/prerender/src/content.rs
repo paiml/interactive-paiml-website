@@ -49,6 +49,12 @@ pub const SOLUTION_TOOLS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+pub const CHEATSHEET_CATEGORIES: &[(&str, &str)] = &[
+    ("claude-code", "Claude Code Workflows"),
+    ("dbc", "Design by Contract (DbC)"),
+    ("sovereign-stack", "Sovereign AI Stack"),
+];
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tokens {
@@ -188,6 +194,29 @@ struct SolutionsFile {
     solution: Vec<SolutionEntry>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheatSheetEntry {
+    pub slug: String,
+    pub sheet_id: String,
+    pub title: String,
+    pub category: String,
+    pub summary: String,
+    pub featured: bool,
+    pub sheet_url: String,
+    pub contract_toml: String,
+    pub verified_code: String,
+    pub command: String,
+    pub result_output: String,
+    pub receipt_version: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheatSheetsFile {
+    cheatsheet: Vec<CheatSheetEntry>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Content {
     pub tokens: Tokens,
@@ -195,6 +224,7 @@ pub struct Content {
     pub models: Vec<ModelEntry>,
     pub simulations: Vec<SimulationEntry>,
     pub solutions: Vec<SolutionEntry>,
+    pub cheatsheets: Vec<CheatSheetEntry>,
 }
 
 fn fmt_err<T, E: std::fmt::Display>(path: &Path, res: Result<T, E>) -> Result<T, String> {
@@ -314,6 +344,55 @@ fn validate_solutions(sols: &[SolutionEntry]) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_one_cheatsheet(s: &CheatSheetEntry) -> Result<(), String> {
+    validate_slug(&s.slug, &s.sheet_id)?;
+    if !CHEATSHEET_CATEGORIES.iter().any(|(k, _)| *k == s.category) {
+        return Err(format!("{}: unknown category '{}'", s.slug, s.category));
+    }
+    let non_empty = [
+        &s.title,
+        &s.summary,
+        &s.command,
+        &s.result_output,
+        &s.receipt_version,
+        &s.contract_toml,
+        &s.verified_code,
+    ]
+    .iter()
+    .all(|v| !v.trim().is_empty());
+    if !non_empty {
+        return Err(format!("{}: empty required cheatsheet field", s.slug));
+    }
+    if toml::from_str::<toml::Value>(&s.contract_toml).is_err() {
+        return Err(format!("{}: contract_toml is not valid TOML", s.slug));
+    }
+    if !s
+        .sheet_url
+        .starts_with("https://github.com/paiml/cheatsheets/")
+    {
+        return Err(format!("{}: invalid sheet_url '{}'", s.slug, s.sheet_url));
+    }
+    Ok(())
+}
+
+fn validate_cheatsheets(sheets: &[CheatSheetEntry]) -> Result<(), String> {
+    if sheets.len() < 6 {
+        return Err(format!(
+            "cheatsheets catalog has {} entries, need >= 6",
+            sheets.len()
+        ));
+    }
+    let mut slugs = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for s in sheets {
+        validate_one_cheatsheet(s)?;
+        if !slugs.insert(&s.slug) || !ids.insert(&s.sheet_id) {
+            return Err(format!("duplicate cheatsheet slug or id: {}", s.slug));
+        }
+    }
+    Ok(())
+}
+
 /// Load and validate all TOML content files from `content_dir`.
 pub fn load(content_dir: &Path) -> Result<Content, String> {
     let tokens: Tokens = read_toml(&content_dir.join("tokens.toml"))?;
@@ -345,12 +424,20 @@ pub fn load(content_dir: &Path) -> Result<Content, String> {
         solutions.extend(file.solution);
     }
     validate_solutions(&solutions)?;
+    let mut cheatsheets = Vec::new();
+    for (cat, _) in CHEATSHEET_CATEGORIES {
+        let file: CheatSheetsFile =
+            read_toml(&content_dir.join("cheatsheets").join(format!("{cat}.toml")))?;
+        cheatsheets.extend(file.cheatsheet);
+    }
+    validate_cheatsheets(&cheatsheets)?;
     Ok(Content {
         tokens,
         site,
         models,
         simulations,
         solutions,
+        cheatsheets,
     })
 }
 
@@ -365,6 +452,7 @@ mod tests {
         assert_eq!(c.models.len(), 55);
         assert_eq!(c.simulations.len(), 50);
         assert_eq!(c.solutions.len(), 24);
+        assert_eq!(c.cheatsheets.len(), 6);
         assert_eq!(c.tokens.palette().len(), 12);
         assert_eq!(c.site.project.len(), 4);
     }
@@ -414,5 +502,22 @@ mod tests {
         let mut empty_src = c.solutions.clone();
         empty_src[0].source_code = " ".into();
         assert!(validate_solutions(&empty_src).is_err());
+
+        assert!(validate_cheatsheets(&c.cheatsheets[..2]).is_err());
+        let mut dup_sh = c.cheatsheets.clone();
+        dup_sh[1].slug = dup_sh[0].slug.clone();
+        assert!(validate_cheatsheets(&dup_sh).is_err());
+        let mut bad_cat = c.cheatsheets.clone();
+        bad_cat[0].category = "unknown".into();
+        assert!(validate_cheatsheets(&bad_cat).is_err());
+        let mut empty_sh = c.cheatsheets.clone();
+        empty_sh[0].verified_code = " ".into();
+        assert!(validate_cheatsheets(&empty_sh).is_err());
+        let mut bad_toml = c.cheatsheets.clone();
+        bad_toml[0].contract_toml = "not valid toml ===".into();
+        assert!(validate_cheatsheets(&bad_toml).is_err());
+        let mut bad_url = c.cheatsheets.clone();
+        bad_url[0].sheet_url = "https://example.com/other".into();
+        assert!(validate_cheatsheets(&bad_url).is_err());
     }
 }

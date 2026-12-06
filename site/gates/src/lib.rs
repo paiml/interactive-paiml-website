@@ -86,7 +86,8 @@ fn check_page_budget(
 
 fn expected_canonical_urls(c: &Content) -> Vec<String> {
     let o = &c.site.origin;
-    let mut urls = Vec::with_capacity(4 + c.models.len() + c.simulations.len() + c.solutions.len());
+    let cap = 5 + c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
+    let mut urls = Vec::with_capacity(cap);
     urls.push(o.clone());
     urls.push(format!("{o}models/"));
     urls.extend(c.models.iter().map(|m| format!("{o}models/{}/", m.slug)));
@@ -101,6 +102,12 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
         c.solutions
             .iter()
             .map(|s| format!("{o}solutions/{}/", s.slug)),
+    );
+    urls.push(format!("{o}cheatsheets/"));
+    urls.extend(
+        c.cheatsheets
+            .iter()
+            .map(|s| format!("{o}cheatsheets/{}/", s.slug)),
     );
     urls
 }
@@ -195,6 +202,7 @@ fn verify_top_pages(
         ("models/index.html", true),
         ("simulations/index.html", true),
         ("solutions/index.html", true),
+        ("cheatsheets/index.html", true),
         ("404.html", false),
     ] {
         let html = read_text(&built_dir.join(rel))?;
@@ -293,8 +301,31 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         );
     }
 
+    for sh in &c.cheatsheets {
+        let svg_rel = format!("posters/cheatsheets/{}.svg", sh.slug);
+        let svg = read_text(&built_dir.join(&svg_rel))?;
+        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
+        let rel = format!("cheatsheets/{}/index.html", sh.slug);
+        let html = read_text(&built_dir.join(&rel))?;
+        findings.extend(check_html_page(
+            &html,
+            &rel,
+            ScriptPolicy::Zero,
+            true,
+            built_dir,
+        ));
+        check_page_budget(
+            &rel,
+            html.as_bytes(),
+            shared_gz,
+            gz_len(svg.as_bytes()),
+            &mut findings,
+        );
+    }
+
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
-    let expected_feed = c.models.len() + c.simulations.len() + c.solutions.len();
+    let expected_feed =
+        c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
     findings.extend(check_marketing_feed(&feed_raw, expected_feed));
 
     check_sitemap(built_dir, &c, &mut findings)?;
