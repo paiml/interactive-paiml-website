@@ -1,0 +1,7 @@
+# Machine-generated Wave-3 WASM runtime bundle (chaos).
+aprender_rev = "983f9e7afb13e5fc9b8e07879b74cca5f3af4ed6"
+
+[sha256]
+"chaos_boot.js" = "ed415cc876ba028b923ded6c94748052c2c36c1f048770078690e104e1e7f8d3"
+"chaos_web.js" = "259174cd813551193e7372653b569ddac4f7cd4c5b9b083ffb719588d4af8e4b"
+"chaos_web_bg.wasm" = "9a545e6a2832c5f7c45c5de1fdf9babfe5672cc9163ec596f41500c43681a94f"

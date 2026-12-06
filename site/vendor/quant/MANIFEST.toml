@@ -1,0 +1,7 @@
+# Machine-generated Wave-3 WASM runtime bundle (quant).
+aprender_rev = "983f9e7afb13e5fc9b8e07879b74cca5f3af4ed6"
+
+[sha256]
+"quant_boot.js" = "9c06628f468d0a4f09b0d5348965a43005571979b3a4aeecf3d583cddeea2e76"
+"quant_web.js" = "cc081811d3cc64cf2d0cac76d774fdd8f81f1b8f92c7a805f54ed688f0a526cc"
+"quant_web_bg.wasm" = "fe19c9133076ebb600d86d70275fdfd16def90cc1d49d43c5103f40b0d32b504"

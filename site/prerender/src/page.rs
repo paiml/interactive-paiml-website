@@ -9,7 +9,7 @@ use crate::html::{el, escape_text, url_encode, El};
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
-/// Content-hashed boot script paths for all 12 vendored WASM bundles.
+/// Content-hashed boot script paths for all 16 vendored WASM bundles.
 pub struct BootScripts {
     pub sim: String,
     pub demos: String,
@@ -23,6 +23,10 @@ pub struct BootScripts {
     pub bio: String,
     pub aero: String,
     pub tierb: String,
+    pub chaos: String,
+    pub quant: String,
+    pub opt: String,
+    pub labs: String,
 }
 
 const ORBITAL_PRESETS: &[(&str, &str)] = &[
@@ -304,8 +308,11 @@ fn sim_card(s: &SimulationEntry) -> El {
     let badge_lbl = match (s.bundle.as_str(), s.preset.as_str()) {
         ("sim" | "agents" | "cloud", _)
         | ("aero", "rocket_ascent_3d" | "boids_swarm_3d")
-        | ("tierb", "ligand_docking_3d" | "bouncing_ball_3d") => "LIVE WEBGL2",
-        ("demos" | "energy" | "bio" | "aero" | "tierb", _) => "LIVE WASM",
+        | ("tierb", "ligand_docking_3d" | "bouncing_ball_3d")
+        | ("chaos", "keplerian_j2" | "figure_eight" | "lorenz") => "LIVE WEBGL2",
+        ("demos" | "energy" | "bio" | "aero" | "tierb" | "chaos" | "quant" | "opt" | "labs", _) => {
+            "LIVE WASM"
+        }
         _ => "CONTRACT + POSTER",
     };
     el("article")
@@ -1044,13 +1051,26 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
         "bio" => Some(boots.bio.as_str()),
         "aero" => Some(boots.aero.as_str()),
         "tierb" => Some(boots.tierb.as_str()),
+        "chaos" => Some(boots.chaos.as_str()),
+        "quant" => Some(boots.quant.as_str()),
+        "opt" => Some(boots.opt.as_str()),
+        "labs" => Some(boots.labs.as_str()),
         _ => None,
     };
 
     let stage_block = if boot.is_some() {
         let is_wave = matches!(
             s.bundle.as_str(),
-            "agents" | "cloud" | "energy" | "bio" | "aero" | "tierb"
+            "agents"
+                | "cloud"
+                | "energy"
+                | "bio"
+                | "aero"
+                | "tierb"
+                | "chaos"
+                | "quant"
+                | "opt"
+                | "labs"
         );
         let controls = if is_wave {
             wave1_controls(s)
@@ -1813,4 +1833,41 @@ pub fn robots_txt(c: &Content) -> String {
         "User-agent: *\nAllow: /\nSitemap: {}sitemap.xml\n",
         c.site.origin
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn fallback_static_render_paths_remain_sound() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = crate::content::load(&root).expect("real content");
+        let _ = crate::html::render_doc(&model_detail_page(&c, &c.models[0], None, ""));
+        let mut s = c.simulations[0].clone();
+        s.bundle = "static".into();
+        let boots = BootScripts {
+            sim: "s".into(),
+            demos: "d".into(),
+            agents: "a".into(),
+            cloud: "c".into(),
+            apr_rt: "r".into(),
+            bashrs: "b".into(),
+            math: "m".into(),
+            math2: "m2".into(),
+            energy: "e".into(),
+            bio: "i".into(),
+            aero: "o".into(),
+            tierb: "t".into(),
+            chaos: "h".into(),
+            quant: "q".into(),
+            opt: "p".into(),
+            labs: "l".into(),
+        };
+        let card = crate::html::render_doc(&el("div").child(sim_card(&s)));
+        assert!(card.contains("CONTRACT + POSTER"));
+        let page_html = crate::html::render_doc(&simulation_detail_page(&c, &s, &boots));
+        assert!(page_html.contains("posters/simulations/"));
+    }
 }

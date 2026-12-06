@@ -5,13 +5,12 @@ use std::rc::Rc;
 
 use js_sys::Uint8Array;
 use wasm_bindgen::closure::Closure;
-use wasm_bindgen::JsCast;
-use wasm_bindgen_futures::{spawn_local, JsFuture};
+use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     CanvasRenderingContext2d, Document, Element, HtmlCanvasElement, PointerEvent, Response, Window,
 };
 
-use crate::format::{is_valid_sha256_hex, ModelKind};
+use crate::format::{is_valid_sha256_hex, ModelKind, ModelSpec};
 use crate::models::AprModel;
 use crate::render::{render_model, PlotBounds};
 
@@ -60,6 +59,9 @@ fn css_dimensions(canvas: &HtmlCanvasElement) -> (f64, f64) {
 
 impl LiveState {
     fn redraw(&self) {
+        if !self.canvas.is_connected() {
+            return;
+        }
         let dpr = clamped_dpr(&self.window);
         let (css_w, css_h) = css_dimensions(&self.canvas);
         let bw = (css_w * dpr).round().max(1.0) as u32;
@@ -172,7 +174,7 @@ fn mount_one(window: Window, doc: Document, canvas: HtmlCanvasElement) {
         );
         return;
     }
-    let expected_kind = match ModelKind::from_slug(&slug) {
+    let expected_spec = match ModelKind::spec_from_slug(&slug) {
         Ok(k) => k,
         Err(e) => {
             set_text(&targets.status, e.as_str());
@@ -182,35 +184,71 @@ fn mount_one(window: Window, doc: Document, canvas: HtmlCanvasElement) {
 
     let _ = targets.canvas.set_attribute("data-apr-mounted", "1");
     set_text(&targets.status, "Loading APR1...");
-    spawn_local(async move {
-        match fetch_bytes(&window, &url).await {
-            Ok(bytes) => finish_mount(targets, &bytes, &expected_sha, expected_kind),
-            Err(msg) => set_text(&targets.status, &msg),
+    fetch_and_mount(window, url, targets, expected_sha, expected_spec);
+}
+
+fn fetch_and_mount(
+    window: Window,
+    url: String,
+    targets: MountTargets,
+    expected_sha: String,
+    expected_spec: ModelSpec,
+) {
+    let targets = Rc::new(RefCell::new(Some(targets)));
+    let targets_ok = Rc::clone(&targets);
+    let targets_err = Rc::clone(&targets);
+
+    let on_err = Closure::once(move |_: JsValue| {
+        if let Some(t) = targets_err.borrow_mut().take() {
+            set_text(&t.status, "APR1 fetch failed");
         }
     });
+
+    let on_buf = Closure::once(move |buf: JsValue| {
+        if let Some(t) = targets_ok.borrow_mut().take() {
+            let bytes = Uint8Array::new(&buf).to_vec();
+            finish_mount(t, &bytes, &expected_sha, expected_spec);
+        }
+    });
+
+    let targets_resp = Rc::clone(&targets);
+    let on_resp = Closure::once(move |val: JsValue| {
+        let Ok(resp) = val.dyn_into::<Response>() else {
+            if let Some(t) = targets_resp.borrow_mut().take() {
+                set_text(&t.status, "APR1 invalid response");
+            }
+            return;
+        };
+        if !resp.ok() {
+            if let Some(t) = targets_resp.borrow_mut().take() {
+                set_text(&t.status, "APR1 HTTP error");
+            }
+            return;
+        }
+        let Ok(buf_promise) = resp.array_buffer() else {
+            if let Some(t) = targets_resp.borrow_mut().take() {
+                set_text(&t.status, "APR1 array_buffer failed");
+            }
+            return;
+        };
+        let _ = buf_promise.then2(&on_buf, &on_err);
+        on_buf.forget();
+        on_err.forget();
+    });
+
+    let on_fetch_err = Closure::once(move |_: JsValue| {
+        if let Some(t) = targets.borrow_mut().take() {
+            set_text(&t.status, "APR1 fetch failed");
+        }
+    });
+
+    let _ = window.fetch_with_str(&url).then2(&on_resp, &on_fetch_err);
+    on_resp.forget();
+    on_fetch_err.forget();
 }
 
-async fn fetch_bytes(window: &Window, url: &str) -> Result<Vec<u8>, String> {
-    let resp_val = JsFuture::from(window.fetch_with_str(url))
-        .await
-        .map_err(|_| "APR1 fetch failed".to_string())?;
-    let resp: Response = resp_val
-        .dyn_into()
-        .map_err(|_| "APR1 invalid response".to_string())?;
-    if !resp.ok() {
-        return Err(format!("APR1 HTTP {}", resp.status()));
-    }
-    let buf_promise = resp
-        .array_buffer()
-        .map_err(|_| "APR1 array_buffer failed".to_string())?;
-    let buf = JsFuture::from(buf_promise)
-        .await
-        .map_err(|_| "APR1 body read failed".to_string())?;
-    Ok(Uint8Array::new(&buf).to_vec())
-}
-
-fn finish_mount(targets: MountTargets, bytes: &[u8], expected_sha: &str, expected_kind: ModelKind) {
-    let model = match AprModel::from_bytes(bytes, Some(expected_sha), Some(expected_kind)) {
+fn finish_mount(targets: MountTargets, bytes: &[u8], expected_sha: &str, expected_spec: ModelSpec) {
+    let model = match AprModel::from_bytes_spec(bytes, Some(expected_sha), Some(expected_spec)) {
         Ok(m) => m,
         Err(e) => {
             set_text(&targets.status, e.as_str());
@@ -229,6 +267,7 @@ fn finish_mount(targets: MountTargets, bytes: &[u8], expected_sha: &str, expecte
 
     set_text(&targets.status, "APR1 SHA-256 verified");
 
+    let window_ref = targets.window.clone();
     let state = Rc::new(RefCell::new(LiveState {
         window: targets.window,
         model,
@@ -238,9 +277,12 @@ fn finish_mount(targets: MountTargets, bytes: &[u8], expected_sha: &str, expecte
         metric: targets.metric,
         poster: targets.poster,
     }));
-    state.borrow().redraw();
+    if let Ok(st) = state.try_borrow() {
+        st.redraw();
+    }
 
     attach_canvas_click(&targets.canvas, Rc::clone(&state));
+    attach_resize_redraw(&window_ref, Rc::clone(&state));
     if let Some(reset_btn) = targets.reset {
         attach_reset_click(&reset_btn, state);
     }
@@ -254,20 +296,32 @@ fn attach_canvas_click(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>>
         let px = (f64::from(ev.client_x()) - rect.left()) as f32;
         let py = (f64::from(ev.client_y()) - rect.top()) as f32;
 
-        let mut st = state.borrow_mut();
-        let bounds = PlotBounds::for_model(&st.model);
-        st.query = Some(bounds.from_px(px, py, css_w as f32, css_h as f32));
-        st.redraw();
+        if let Ok(mut st) = state.try_borrow_mut() {
+            let bounds = PlotBounds::for_model(&st.model);
+            st.query = Some(bounds.from_px(px, py, css_w as f32, css_h as f32));
+            st.redraw();
+        }
     });
     let _ = canvas.add_event_listener_with_callback("pointerdown", cb.as_ref().unchecked_ref());
     cb.forget();
 }
 
+fn attach_resize_redraw(window: &Window, state: Rc<RefCell<LiveState>>) {
+    let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+        if let Ok(st) = state.try_borrow() {
+            st.redraw();
+        }
+    });
+    let _ = window.add_event_listener_with_callback("resize", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
 fn attach_reset_click(btn: &Element, state: Rc<RefCell<LiveState>>) {
     let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-        let mut st = state.borrow_mut();
-        st.query = None;
-        st.redraw();
+        if let Ok(mut st) = state.try_borrow_mut() {
+            st.query = None;
+            st.redraw();
+        }
     });
     let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
     cb.forget();

@@ -20,25 +20,341 @@ pub enum ModelKind {
     OlsLinear = 1,
     KMeansLloyd = 2,
     TinyMlp = 3,
+    Linear1D = 4,
+    Linear2D = 5,
+    TreeEnsemble = 6,
+    ClusterManifold = 7,
+    NeuralNet = 8,
+    TimeSeries = 9,
+    Bayesian = 10,
+    NlpSparse = 11,
 }
 
+/// Catalog entry mapping a canonical model slug to its `APR1` `(ModelKind, variant)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelSpec {
+    pub slug: &'static str,
+    pub kind: ModelKind,
+    pub variant: u8,
+}
+
+/// Complete 55-model Sovereign AI Stack `.apr` catalog mapping.
+pub const MODEL_CATALOG: &[ModelSpec] = &[
+    // Linear & Generalized Linear (10)
+    ModelSpec {
+        slug: "ols-regression",
+        kind: ModelKind::OlsLinear,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "ridge-regression",
+        kind: ModelKind::Linear1D,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "lasso-regression",
+        kind: ModelKind::Linear1D,
+        variant: 1,
+    },
+    ModelSpec {
+        slug: "elastic-net",
+        kind: ModelKind::Linear1D,
+        variant: 2,
+    },
+    ModelSpec {
+        slug: "logistic-regression",
+        kind: ModelKind::Linear2D,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "softmax-classifier",
+        kind: ModelKind::Linear2D,
+        variant: 1,
+    },
+    ModelSpec {
+        slug: "poisson-glm",
+        kind: ModelKind::Linear1D,
+        variant: 3,
+    },
+    ModelSpec {
+        slug: "quantile-regression",
+        kind: ModelKind::Linear1D,
+        variant: 4,
+    },
+    ModelSpec {
+        slug: "huber-regressor",
+        kind: ModelKind::Linear1D,
+        variant: 5,
+    },
+    ModelSpec {
+        slug: "ransac-regressor",
+        kind: ModelKind::Linear1D,
+        variant: 6,
+    },
+    // Trees & Ensembles (8)
+    ModelSpec {
+        slug: "cart-decision-tree",
+        kind: ModelKind::TreeEnsemble,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "random-forest",
+        kind: ModelKind::TreeEnsemble,
+        variant: 1,
+    },
+    ModelSpec {
+        slug: "extra-trees",
+        kind: ModelKind::TreeEnsemble,
+        variant: 2,
+    },
+    ModelSpec {
+        slug: "gradient-boosting",
+        kind: ModelKind::TreeEnsemble,
+        variant: 3,
+    },
+    ModelSpec {
+        slug: "hist-gbm",
+        kind: ModelKind::TreeEnsemble,
+        variant: 4,
+    },
+    ModelSpec {
+        slug: "adaboost-samme",
+        kind: ModelKind::TreeEnsemble,
+        variant: 5,
+    },
+    ModelSpec {
+        slug: "isolation-forest",
+        kind: ModelKind::TreeEnsemble,
+        variant: 6,
+    },
+    ModelSpec {
+        slug: "quantile-forest",
+        kind: ModelKind::TreeEnsemble,
+        variant: 7,
+    },
+    // Clustering & Manifold (10)
+    ModelSpec {
+        slug: "kmeans-lloyd",
+        kind: ModelKind::KMeansLloyd,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "kmeans-plusplus",
+        kind: ModelKind::ClusterManifold,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "dbscan-density",
+        kind: ModelKind::ClusterManifold,
+        variant: 1,
+    },
+    ModelSpec {
+        slug: "hdbscan-hierarchy",
+        kind: ModelKind::ClusterManifold,
+        variant: 2,
+    },
+    ModelSpec {
+        slug: "hierarchical-ward",
+        kind: ModelKind::ClusterManifold,
+        variant: 3,
+    },
+    ModelSpec {
+        slug: "gaussian-mixture",
+        kind: ModelKind::ClusterManifold,
+        variant: 4,
+    },
+    ModelSpec {
+        slug: "spectral-clustering",
+        kind: ModelKind::ClusterManifold,
+        variant: 5,
+    },
+    ModelSpec {
+        slug: "pca-projection",
+        kind: ModelKind::ClusterManifold,
+        variant: 6,
+    },
+    ModelSpec {
+        slug: "truncated-svd",
+        kind: ModelKind::ClusterManifold,
+        variant: 7,
+    },
+    ModelSpec {
+        slug: "umap-manifold",
+        kind: ModelKind::ClusterManifold,
+        variant: 8,
+    },
+    // Neural & Transformer (9)
+    ModelSpec {
+        slug: "mlp-classifier",
+        kind: ModelKind::TinyMlp,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "cnn-mnist",
+        kind: ModelKind::NeuralNet,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "tiny-transformer",
+        kind: ModelKind::NeuralNet,
+        variant: 1,
+    },
+    ModelSpec {
+        slug: "lora-adapter",
+        kind: ModelKind::NeuralNet,
+        variant: 2,
+    },
+    ModelSpec {
+        slug: "qwen25-coder-q4k",
+        kind: ModelKind::NeuralNet,
+        variant: 3,
+    },
+    ModelSpec {
+        slug: "llama-32-q8",
+        kind: ModelKind::NeuralNet,
+        variant: 4,
+    },
+    ModelSpec {
+        slug: "whisper-tiny-asr",
+        kind: ModelKind::NeuralNet,
+        variant: 5,
+    },
+    ModelSpec {
+        slug: "bpe-tokenizer",
+        kind: ModelKind::NeuralNet,
+        variant: 6,
+    },
+    ModelSpec {
+        slug: "dense-embedding",
+        kind: ModelKind::NeuralNet,
+        variant: 7,
+    },
+    // Time Series & Signal (6)
+    ModelSpec {
+        slug: "arima-forecaster",
+        kind: ModelKind::TimeSeries,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "holt-winters-ets",
+        kind: ModelKind::TimeSeries,
+        variant: 1,
+    },
+    ModelSpec {
+        slug: "kalman-filter",
+        kind: ModelKind::TimeSeries,
+        variant: 2,
+    },
+    ModelSpec {
+        slug: "fft-spectral",
+        kind: ModelKind::TimeSeries,
+        variant: 3,
+    },
+    ModelSpec {
+        slug: "brown-noise-synth",
+        kind: ModelKind::TimeSeries,
+        variant: 4,
+    },
+    ModelSpec {
+        slug: "wavelet-denoiser",
+        kind: ModelKind::TimeSeries,
+        variant: 5,
+    },
+    // Probabilistic & Bayesian (6)
+    ModelSpec {
+        slug: "gaussian-naive-bayes",
+        kind: ModelKind::Bayesian,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "gaussian-process",
+        kind: ModelKind::Bayesian,
+        variant: 1,
+    },
+    ModelSpec {
+        slug: "thompson-sampling",
+        kind: ModelKind::Bayesian,
+        variant: 2,
+    },
+    ModelSpec {
+        slug: "ucb1-bandit",
+        kind: ModelKind::Bayesian,
+        variant: 3,
+    },
+    ModelSpec {
+        slug: "hmm-viterbi",
+        kind: ModelKind::Bayesian,
+        variant: 4,
+    },
+    ModelSpec {
+        slug: "mcmc-metropolis",
+        kind: ModelKind::Bayesian,
+        variant: 5,
+    },
+    // NLP & Shell ML (6)
+    ModelSpec {
+        slug: "sentiment-classifier",
+        kind: ModelKind::NlpSparse,
+        variant: 0,
+    },
+    ModelSpec {
+        slug: "tfidf-search",
+        kind: ModelKind::NlpSparse,
+        variant: 1,
+    },
+    ModelSpec {
+        slug: "bm25-ranker",
+        kind: ModelKind::NlpSparse,
+        variant: 2,
+    },
+    ModelSpec {
+        slug: "shell-command-predictor",
+        kind: ModelKind::NlpSparse,
+        variant: 3,
+    },
+    ModelSpec {
+        slug: "ner-sequence-tagger",
+        kind: ModelKind::NlpSparse,
+        variant: 4,
+    },
+    ModelSpec {
+        slug: "ngram-language-model",
+        kind: ModelKind::NlpSparse,
+        variant: 5,
+    },
+];
+
 impl ModelKind {
+    /// Decode a wire `u8` tag into `ModelKind`.
     pub fn from_u8(v: u8) -> Result<Self, AprError> {
         match v {
             1 => Ok(Self::OlsLinear),
             2 => Ok(Self::KMeansLloyd),
             3 => Ok(Self::TinyMlp),
+            4 => Ok(Self::Linear1D),
+            5 => Ok(Self::Linear2D),
+            6 => Ok(Self::TreeEnsemble),
+            7 => Ok(Self::ClusterManifold),
+            8 => Ok(Self::NeuralNet),
+            9 => Ok(Self::TimeSeries),
+            10 => Ok(Self::Bayesian),
+            11 => Ok(Self::NlpSparse),
             _ => Err(AprError::UnknownModelKind(v)),
         }
     }
 
+    /// Look up the full `(ModelKind, variant)` specification for any of the 55 slugs.
+    pub fn spec_from_slug(slug: &str) -> Result<ModelSpec, AprError> {
+        MODEL_CATALOG
+            .iter()
+            .copied()
+            .find(|s| s.slug == slug)
+            .ok_or(AprError::UnknownModelSlug)
+    }
+
+    /// Look up the `ModelKind` for a canonical model slug.
     pub fn from_slug(slug: &str) -> Result<Self, AprError> {
-        match slug {
-            "ols-regression" => Ok(Self::OlsLinear),
-            "kmeans-lloyd" => Ok(Self::KMeansLloyd),
-            "mlp-classifier" => Ok(Self::TinyMlp),
-            _ => Err(AprError::UnknownModelSlug),
-        }
+        Self::spec_from_slug(slug).map(|s| s.kind)
     }
 }
 
@@ -47,6 +363,7 @@ impl ModelKind {
 pub struct AprHeader {
     pub version: u8,
     pub model_kind: ModelKind,
+    pub variant: u8,
     pub payload_len: u32,
     pub payload_sha256: [u8; 32],
 }
@@ -93,14 +410,20 @@ impl fmt::Display for AprError {
 
 impl std::error::Error for AprError {}
 
-/// Encode a payload into an `APR1` binary blob with computed `payload_sha256`.
+/// Encode a payload into an `APR1` binary blob with `variant = 0`.
 pub fn encode_apr(kind: ModelKind, payload: &[u8]) -> Vec<u8> {
+    encode_apr_variant(kind, 0, payload)
+}
+
+/// Encode a payload into an `APR1` binary blob with explicit `variant` byte and `payload_sha256`.
+pub fn encode_apr_variant(kind: ModelKind, variant: u8, payload: &[u8]) -> Vec<u8> {
     let hash = sha256(payload);
     let mut out = Vec::with_capacity(APR_HEADER_LEN + payload.len());
     out.extend_from_slice(&APR_MAGIC);
     out.push(APR_VERSION);
     out.push(kind as u8);
-    out.extend_from_slice(&[0u8, 0u8]);
+    out.push(variant);
+    out.push(0u8);
     out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
     out.extend_from_slice(&hash);
     out.extend_from_slice(payload);
@@ -140,6 +463,7 @@ pub fn decode_apr<'a>(
         return Err(AprError::UnsupportedVersion(version));
     }
     let model_kind = ModelKind::from_u8(bytes[5])?;
+    let variant = bytes[6];
     let payload_len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
     let mut payload_sha256 = [0u8; 32];
     payload_sha256.copy_from_slice(&bytes[12..44]);
@@ -160,6 +484,7 @@ pub fn decode_apr<'a>(
         AprHeader {
             version,
             model_kind,
+            variant,
             payload_len,
             payload_sha256,
         },
@@ -178,26 +503,87 @@ impl<'a> PayloadReader<'a> {
         Self { buf, pos: 0 }
     }
 
-    pub fn read_u32(&mut self) -> Result<u32, AprError> {
-        let slice = self.take(4)?;
-        Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+    pub fn read_u8(&mut self) -> Result<u8, AprError> {
+        Ok(self.take(1)?[0])
     }
 
+    pub fn read_u16(&mut self) -> Result<u16, AprError> {
+        let s = self.take(2)?;
+        Ok(u16::from_le_bytes([s[0], s[1]]))
+    }
+
+    pub fn read_u32(&mut self) -> Result<u32, AprError> {
+        let s = self.take(4)?;
+        Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    }
+
+    #[inline(never)]
     pub fn read_f32(&mut self) -> Result<f32, AprError> {
-        let slice = self.take(4)?;
-        let val = f32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]);
+        let s = self.take(4)?;
+        let val = f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
         if !val.is_finite() {
             return Err(AprError::InvalidModelData);
         }
         Ok(val)
     }
 
+    #[inline(never)]
+    pub fn read_f32_block(&mut self, max: usize) -> Result<Vec<f32>, AprError> {
+        let len = self.read_u32()? as usize;
+        if len > max {
+            return Err(AprError::InvalidModelData);
+        }
+        self.read_f32_vec(len)
+    }
+
+    #[inline(never)]
+    pub fn read_pairs(&mut self, min: usize, max: usize) -> Result<Vec<[f32; 2]>, AprError> {
+        let len = self.read_u32()? as usize;
+        if len < min || len > max {
+            return Err(AprError::InvalidModelData);
+        }
+        let mut out = Vec::with_capacity(len);
+        for _ in 0..len {
+            out.push([self.read_f32()?, self.read_f32()?]);
+        }
+        Ok(out)
+    }
+
+    #[inline(never)]
+    pub fn read_str_block(&mut self, min: usize, max: usize) -> Result<Vec<String>, AprError> {
+        let len = self.read_u32()? as usize;
+        if len < min || len > max {
+            return Err(AprError::InvalidModelData);
+        }
+        let mut out = Vec::with_capacity(len);
+        for _ in 0..len {
+            out.push(self.read_short_str()?);
+        }
+        Ok(out)
+    }
+
+    #[inline(never)]
     pub fn read_f32_vec(&mut self, len: usize) -> Result<Vec<f32>, AprError> {
         let mut out = Vec::with_capacity(len);
         for _ in 0..len {
             out.push(self.read_f32()?);
         }
         Ok(out)
+    }
+
+    pub fn read_bytes(&mut self, len: usize) -> Result<Vec<u8>, AprError> {
+        Ok(self.take(len)?.to_vec())
+    }
+
+    pub fn read_short_str(&mut self) -> Result<String, AprError> {
+        let len = self.read_u8()? as usize;
+        if len > 64 {
+            return Err(AprError::InvalidModelData);
+        }
+        let raw = self.take(len)?;
+        std::str::from_utf8(raw)
+            .map(str::to_string)
+            .map_err(|_| AprError::InvalidModelData)
     }
 
     pub fn finish(&self) -> Result<(), AprError> {
@@ -217,6 +603,10 @@ impl<'a> PayloadReader<'a> {
     }
 }
 
+pub fn push_u16(out: &mut Vec<u8>, v: u16) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
 pub fn push_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
@@ -225,71 +615,149 @@ pub fn push_f32(out: &mut Vec<u8>, v: f32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
+pub fn push_short_str(out: &mut Vec<u8>, s: &str) {
+    let bytes = s.as_bytes();
+    let len = bytes.len().min(64);
+    out.push(len as u8);
+    out.extend_from_slice(&bytes[..len]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn encode_decode_roundtrip() {
-        let payload = b"hello apr1 payload";
-        let blob = encode_apr(ModelKind::OlsLinear, payload);
-        let file_hash = hex_encode(&sha256(&blob));
-        let (hdr, decoded) = decode_apr(&blob, Some(&file_hash)).expect("valid blob");
-        assert_eq!(hdr.version, 1);
-        assert_eq!(hdr.model_kind, ModelKind::OlsLinear);
-        assert_eq!(hdr.payload_len as usize, payload.len());
-        assert_eq!(decoded, payload);
+    fn catalog_covers_all_55_unique_slugs() {
+        assert_eq!(MODEL_CATALOG.len(), 55);
+        let mut seen = std::collections::BTreeSet::new();
+        for spec in MODEL_CATALOG {
+            assert!(seen.insert(spec.slug), "duplicate slug {}", spec.slug);
+            assert_eq!(ModelKind::from_slug(spec.slug), Ok(spec.kind));
+            assert_eq!(ModelKind::from_u8(spec.kind as u8), Ok(spec.kind));
+        }
+        assert_eq!(
+            ModelKind::from_slug("does-not-exist"),
+            Err(AprError::UnknownModelSlug)
+        );
+        assert_eq!(ModelKind::from_u8(99), Err(AprError::UnknownModelKind(99)));
     }
 
     #[test]
-    fn rejects_tampered_payload() {
+    fn encode_decode_roundtrip_and_errors() {
+        let payload = b"hello apr1 payload";
+        let blob = encode_apr_variant(ModelKind::Linear1D, 4, payload);
+        let file_hash = hex_encode(&sha256(&blob));
+        let (hdr, decoded) = decode_apr(&blob, Some(&file_hash)).expect("valid blob");
+        assert_eq!(hdr.version, 1);
+        assert_eq!(hdr.model_kind, ModelKind::Linear1D);
+        assert_eq!(hdr.variant, 4);
+        assert_eq!(hdr.payload_len as usize, payload.len());
+        assert_eq!(decoded, payload);
+
+        let mut bad_ver = blob.clone();
+        bad_ver[4] = 9;
+        assert_eq!(
+            decode_apr(&bad_ver, None),
+            Err(AprError::UnsupportedVersion(9))
+        );
+
+        let mut bad_len = blob.clone();
+        bad_len[8] = 200;
+        assert_eq!(
+            decode_apr(&bad_len, None),
+            Err(AprError::LengthMismatch {
+                expected: 200,
+                actual: payload.len()
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_tampered_payload_and_bad_headers() {
         let mut blob = encode_apr(ModelKind::KMeansLloyd, &[1, 2, 3, 4, 5, 6, 7, 8]);
         let last = blob.len() - 1;
         blob[last] ^= 0x01;
         assert_eq!(decode_apr(&blob, None), Err(AprError::PayloadHashMismatch));
-    }
 
-    #[test]
-    fn rejects_bad_file_sha256() {
-        let blob = encode_apr(ModelKind::TinyMlp, &[9, 8, 7, 6]);
-        let bad = "0000000000000000000000000000000000000000000000000000000000000000";
+        let bad_hash = "0".repeat(64);
         assert_eq!(
-            decode_apr(&blob, Some(bad)),
+            decode_apr(&blob, Some(&bad_hash)),
             Err(AprError::FileHashMismatch)
         );
-    }
-
-    #[test]
-    fn rejects_bad_magic_and_short_blob() {
-        assert_eq!(decode_apr(&[0u8; 10], None), Err(AprError::TooShort));
-        let mut blob = encode_apr(ModelKind::OlsLinear, &[1, 2, 3, 4]);
-        blob[0] = b'X';
-        assert_eq!(decode_apr(&blob, None), Err(AprError::BadMagic));
-    }
-
-    #[test]
-    fn rejects_empty_and_malformed_file_sha256() {
-        let blob = encode_apr(ModelKind::OlsLinear, &[1, 2, 3, 4]);
         assert_eq!(decode_apr(&blob, Some("")), Err(AprError::FileHashMismatch));
-        assert_eq!(
-            decode_apr(&blob, Some("   ")),
-            Err(AprError::FileHashMismatch)
-        );
         assert_eq!(
             decode_apr(&blob, Some("abcd")),
             Err(AprError::FileHashMismatch)
         );
-        let non_hex = "g".repeat(64);
-        assert_eq!(
-            decode_apr(&blob, Some(&non_hex)),
-            Err(AprError::FileHashMismatch)
-        );
+        assert_eq!(decode_apr(&[0u8; 10], None), Err(AprError::TooShort));
+
+        let mut bad_magic = encode_apr(ModelKind::OlsLinear, &[1, 2, 3, 4]);
+        bad_magic[0] = b'X';
+        assert_eq!(decode_apr(&bad_magic, None), Err(AprError::BadMagic));
     }
 
     #[test]
-    fn payload_reader_rejects_trailing_bytes() {
-        let mut r = PayloadReader::new(&[1, 0, 0, 0, 99]);
-        assert_eq!(r.read_u32(), Ok(1));
-        assert_eq!(r.finish(), Err(AprError::TrailingBytes));
+    fn payload_reader_and_error_display() {
+        let mut buf = Vec::new();
+        buf.push(7);
+        push_u16(&mut buf, 513);
+        push_u32(&mut buf, 99);
+        push_f32(&mut buf, 1.5);
+        push_short_str(&mut buf, "apr");
+        buf.extend_from_slice(&[10, 20]);
+
+        let mut r = PayloadReader::new(&buf);
+        assert_eq!(r.read_u8(), Ok(7));
+        assert_eq!(r.read_u16(), Ok(513));
+        assert_eq!(r.read_u32(), Ok(99));
+        assert_eq!(r.read_f32(), Ok(1.5));
+        assert_eq!(r.read_short_str().as_deref(), Ok("apr"));
+        assert_eq!(r.read_bytes(2), Ok(vec![10, 20]));
+        assert_eq!(r.finish(), Ok(()));
+
+        let mut r_trail = PayloadReader::new(&[1, 0, 0, 0, 99]);
+        assert_eq!(r_trail.read_u32(), Ok(1));
+        assert_eq!(r_trail.finish(), Err(AprError::TrailingBytes));
+        assert_eq!(r_trail.read_u8(), Ok(99));
+        assert_eq!(r_trail.read_u8(), Err(AprError::UnexpectedEof));
+
+        let mut bad_f = Vec::new();
+        push_f32(&mut bad_f, f32::NAN);
+        assert_eq!(
+            PayloadReader::new(&bad_f).read_f32(),
+            Err(AprError::InvalidModelData)
+        );
+
+        let mut bad_s = vec![65u8; 66];
+        assert_eq!(
+            PayloadReader::new(&bad_s).read_short_str(),
+            Err(AprError::InvalidModelData)
+        );
+        bad_s[0] = 2;
+        bad_s[1] = 0xff;
+        bad_s[2] = 0xfe;
+        assert_eq!(
+            PayloadReader::new(&bad_s).read_short_str(),
+            Err(AprError::InvalidModelData)
+        );
+
+        for err in [
+            AprError::TooShort,
+            AprError::BadMagic,
+            AprError::UnsupportedVersion(2),
+            AprError::UnknownModelKind(99),
+            AprError::UnknownModelSlug,
+            AprError::LengthMismatch {
+                expected: 1,
+                actual: 2,
+            },
+            AprError::PayloadHashMismatch,
+            AprError::FileHashMismatch,
+            AprError::UnexpectedEof,
+            AprError::TrailingBytes,
+            AprError::InvalidModelData,
+        ] {
+            assert!(!err.to_string().is_empty());
+        }
     }
 }

@@ -308,18 +308,30 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     let bashrs_wasm_gz = find_single_wasm_gz(&built_dir.join("bashrs"), "bashrs", &mut findings);
     let math_wasm_gz = find_single_wasm_gz(&built_dir.join("math"), "math", &mut findings);
     let math2_wasm_gz = find_single_wasm_gz(&built_dir.join("math2"), "math2", &mut findings);
-    if math2_wasm_gz > MAX_MATH2_WASM_GZ {
-        findings.push(Finding::new(
-            "budget",
-            "math2",
-            format!("math2 WASM gz {math2_wasm_gz} B exceeds {MAX_MATH2_WASM_GZ} B"),
-        ));
-    }
     let energy_wasm_gz = find_single_wasm_gz(&built_dir.join("energy"), "energy", &mut findings);
     let bio_wasm_gz = find_single_wasm_gz(&built_dir.join("bio"), "bio", &mut findings);
     let aero_wasm_gz = find_single_wasm_gz(&built_dir.join("aero"), "aero", &mut findings);
     let tierb_wasm_gz = find_single_wasm_gz(&built_dir.join("tierb"), "tierb", &mut findings);
-    let apr_assets = site_prerender::vendor::load_apr_assets(site_dir)?;
+    let chaos_wasm_gz = find_single_wasm_gz(&built_dir.join("chaos"), "chaos", &mut findings);
+    let quant_wasm_gz = find_single_wasm_gz(&built_dir.join("quant"), "quant", &mut findings);
+    let opt_wasm_gz = find_single_wasm_gz(&built_dir.join("opt"), "opt", &mut findings);
+    let labs_wasm_gz = find_single_wasm_gz(&built_dir.join("labs"), "labs", &mut findings);
+    for (name, gz) in [
+        ("math2", math2_wasm_gz),
+        ("apr_rt", apr_rt_wasm_gz),
+        ("chaos", chaos_wasm_gz),
+        ("quant", quant_wasm_gz),
+        ("opt", opt_wasm_gz),
+        ("labs", labs_wasm_gz),
+    ] {
+        if gz > MAX_MATH2_WASM_GZ {
+            findings.push(Finding::new(
+                "budget",
+                name,
+                format!("{name} WASM gz {gz} B exceeds {MAX_MATH2_WASM_GZ} B"),
+            ));
+        }
+    }
 
     verify_top_pages(built_dir, shared_gz, &mut findings)?;
 
@@ -329,11 +341,7 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
         let rel = format!("models/{}/index.html", m.slug);
         let html = read_text(&built_dir.join(&rel))?;
-        let (policy, extra) = if apr_assets.hashes.contains_key(&m.slug) {
-            (ScriptPolicy::AprRtBoot, apr_rt_wasm_gz)
-        } else {
-            (ScriptPolicy::Zero, 0)
-        };
+        let (policy, extra) = (ScriptPolicy::AprRtBoot, apr_rt_wasm_gz);
         findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
         check_page_budget(
             &rel,
@@ -359,7 +367,10 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
             "bio" => (ScriptPolicy::BioBoot, bio_wasm_gz),
             "aero" => (ScriptPolicy::AeroBoot, aero_wasm_gz),
             "tierb" => (ScriptPolicy::TierbBoot, tierb_wasm_gz),
-            _ => (ScriptPolicy::Zero, 0),
+            "chaos" => (ScriptPolicy::ChaosBoot, chaos_wasm_gz),
+            "quant" => (ScriptPolicy::QuantBoot, quant_wasm_gz),
+            "opt" => (ScriptPolicy::OptBoot, opt_wasm_gz),
+            _ => (ScriptPolicy::LabsBoot, labs_wasm_gz),
         };
         findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
         check_page_budget(

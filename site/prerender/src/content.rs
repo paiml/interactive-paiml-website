@@ -345,7 +345,18 @@ fn validate_one_simulation(s: &SimulationEntry) -> Result<(), String> {
     }
     if !matches!(
         s.bundle.as_str(),
-        "sim" | "demos" | "agents" | "cloud" | "energy" | "bio" | "aero" | "tierb" | "static"
+        "sim"
+            | "demos"
+            | "agents"
+            | "cloud"
+            | "energy"
+            | "bio"
+            | "aero"
+            | "tierb"
+            | "chaos"
+            | "quant"
+            | "opt"
+            | "labs"
     ) {
         return Err(format!("{}: invalid bundle '{}'", s.slug, s.bundle));
     }
