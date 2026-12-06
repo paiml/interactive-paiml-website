@@ -1,0 +1,7 @@
+# Machine-generated Model Zoo live .apr (APR1) WASM inference runtime bundle.
+aprender_rev = "983f9e7afb13e5fc9b8e07879b74cca5f3af4ed6"
+
+[sha256]
+"apr_rt_boot.js" = "c4d2d04fe54bf43b29425cb7573055e2b879f299eb37d4cbbd66f67d73bc3957"
+"apr_rt_web.js" = "8a028f0c7b4492c3f5896a3a0dfb70c1a49a8c0abf860ab780c757f5d594bba7"
+"apr_rt_web_bg.wasm" = "7811ea7fa9b443493bf7beb18dfe675cdb8639fce1ed0b5c3127a14ffbaeae47"

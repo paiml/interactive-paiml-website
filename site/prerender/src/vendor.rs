@@ -32,6 +32,27 @@ pub const DEMOS: Spec<'static> = Spec {
     prefix: "demos",
 };
 
+/// 3D Agentic Coding DAG & Gate FSM WebGL2 bundle (`site/vendor/agents` -> `agents/`).
+pub const AGENTS: Spec<'static> = Spec {
+    dir: "agents",
+    out_dir: "agents",
+    prefix: "agents",
+};
+
+/// 3D AWS Load Balancer & Little's Law WebGL2 bundle (`site/vendor/cloud` -> `cloud/`).
+pub const CLOUD: Spec<'static> = Spec {
+    dir: "cloud",
+    out_dir: "cloud",
+    prefix: "cloud",
+};
+
+/// Live `.apr` (APR1) WASM inference runtime bundle (`site/vendor/apr_rt` -> `apr_rt/`).
+pub const APR_RT: Spec<'static> = Spec {
+    dir: "apr_rt",
+    out_dir: "apr_rt",
+    prefix: "apr_rt",
+};
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -146,6 +167,47 @@ pub fn load(site_dir: &Path, spec: &Spec<'_>) -> Result<Bundle, String> {
     })
 }
 
+/// Verified static `.apr` binary assets and their per-slug SHA-256 digests.
+pub struct AprAssets {
+    pub files: BTreeMap<String, Vec<u8>>,
+    pub hashes: BTreeMap<String, String>,
+}
+
+/// Load and SHA-256-verify `site/assets/apr/SHA256SUMS` and all listed `.apr` binaries.
+pub fn load_apr_assets(site_dir: &Path) -> Result<AprAssets, String> {
+    let dir = site_dir.join("assets/apr");
+    let sums_path = dir.join("SHA256SUMS");
+    let raw = fs::read_to_string(&sums_path).map_err(io_err(&sums_path))?;
+    let mut files = BTreeMap::new();
+    let mut hashes = BTreeMap::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split_ascii_whitespace();
+        let (Some(expected), Some(fname), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(format!("SHA256SUMS: malformed line '{trimmed}'"));
+        };
+        let Some(slug) = fname.strip_suffix(".apr") else {
+            return Err(format!("SHA256SUMS: expected .apr filename, got '{fname}'"));
+        };
+        let blob_path = dir.join(fname);
+        let bytes = fs::read(&blob_path).map_err(io_err(&blob_path))?;
+        let actual = sha256_hex(&bytes);
+        if actual != expected {
+            return Err(format!("{fname}: sha256 mismatch (got {actual})"));
+        }
+        files.insert(format!("apr/{fname}"), bytes);
+        hashes.insert(slug.to_string(), actual);
+    }
+    if hashes.is_empty() {
+        return Err("SHA256SUMS: no .apr entries listed".into());
+    }
+    files.insert("apr/SHA256SUMS".into(), raw.into_bytes());
+    Ok(AprAssets { files, hashes })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +222,51 @@ mod tests {
         let demos = load(&site, &DEMOS).expect("demos bundle loads");
         assert_eq!(demos.files.len(), 3);
         assert!(demos.boot.starts_with("demos/demos_boot.") && demos.boot.ends_with(".js"));
+
+        for (spec, prefix) in [
+            (&AGENTS, "agents/agents_boot."),
+            (&CLOUD, "cloud/cloud_boot."),
+            (&APR_RT, "apr_rt/apr_rt_boot."),
+        ] {
+            let b = load(&site, spec).expect("wave1 bundle loads");
+            assert_eq!(b.files.len(), 3);
+            assert!(b.boot.starts_with(prefix) && b.boot.ends_with(".js"));
+        }
+
+        let apr = load_apr_assets(&site).expect("apr assets load");
+        assert_eq!(apr.hashes.len(), 3);
+        assert!(apr.hashes.contains_key("ols-regression"));
+        assert!(apr.hashes.contains_key("kmeans-lloyd"));
+        assert!(apr.hashes.contains_key("mlp-classifier"));
+    }
+
+    #[test]
+    fn rejects_invalid_apr_assets() {
+        let tmp = std::env::temp_dir().join(format!("ipaiml-apr-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let adir = tmp.join("assets/apr");
+        fs::create_dir_all(&adir).unwrap();
+
+        assert!(load_apr_assets(&tmp).is_err());
+        fs::write(adir.join("SHA256SUMS"), "\n").unwrap();
+        assert!(load_apr_assets(&tmp).is_err());
+        fs::write(adir.join("SHA256SUMS"), "malformed_line\n").unwrap();
+        assert!(load_apr_assets(&tmp).is_err());
+        fs::write(
+            adir.join("SHA256SUMS"),
+            format!("{} foo.bin\n", "0".repeat(64)),
+        )
+        .unwrap();
+        assert!(load_apr_assets(&tmp).is_err());
+        fs::write(
+            adir.join("SHA256SUMS"),
+            format!("{} foo.apr\n", "0".repeat(64)),
+        )
+        .unwrap();
+        assert!(load_apr_assets(&tmp).is_err());
+        fs::write(adir.join("foo.apr"), b"tampered").unwrap();
+        assert!(load_apr_assets(&tmp).is_err());
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

@@ -309,7 +309,10 @@ fn validate_one_simulation(s: &SimulationEntry) -> Result<(), String> {
     if !SIM_DOMAINS.iter().any(|(k, _)| *k == s.domain) {
         return Err(format!("{}: unknown sim domain '{}'", s.slug, s.domain));
     }
-    if !matches!(s.bundle.as_str(), "sim" | "demos" | "static") {
+    if !matches!(
+        s.bundle.as_str(),
+        "sim" | "demos" | "agents" | "cloud" | "static"
+    ) {
         return Err(format!("{}: invalid bundle '{}'", s.slug, s.bundle));
     }
     if s.seed == 0 {
@@ -494,7 +497,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&root).expect("real content loads");
         assert_eq!(c.models.len(), 55);
-        assert_eq!(c.simulations.len(), 50);
+        assert_eq!(c.simulations.len(), 52);
         assert_eq!(c.solutions.len(), 24);
         assert_eq!(c.cheatsheets.len(), 10);
         assert_eq!(c.receipts.len(), 34);

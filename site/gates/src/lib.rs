@@ -291,6 +291,10 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
 
     let sim_wasm_gz = find_single_wasm_gz(&built_dir.join("sim"), "sim", &mut findings);
     let demos_wasm_gz = find_single_wasm_gz(&built_dir.join("demos"), "demos", &mut findings);
+    let agents_wasm_gz = find_single_wasm_gz(&built_dir.join("agents"), "agents", &mut findings);
+    let cloud_wasm_gz = find_single_wasm_gz(&built_dir.join("cloud"), "cloud", &mut findings);
+    let apr_rt_wasm_gz = find_single_wasm_gz(&built_dir.join("apr_rt"), "apr_rt", &mut findings);
+    let apr_assets = site_prerender::vendor::load_apr_assets(site_dir)?;
 
     verify_top_pages(built_dir, shared_gz, &mut findings)?;
 
@@ -300,18 +304,17 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
         let rel = format!("models/{}/index.html", m.slug);
         let html = read_text(&built_dir.join(&rel))?;
-        findings.extend(check_html_page(
-            &html,
-            &rel,
-            ScriptPolicy::Zero,
-            true,
-            built_dir,
-        ));
+        let (policy, extra) = if apr_assets.hashes.contains_key(&m.slug) {
+            (ScriptPolicy::AprRtBoot, apr_rt_wasm_gz)
+        } else {
+            (ScriptPolicy::Zero, 0)
+        };
+        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
         check_page_budget(
             &rel,
             html.as_bytes(),
             shared_gz,
-            gz_len(svg.as_bytes()),
+            gz_len(svg.as_bytes()) + extra,
             &mut findings,
         );
     }
@@ -325,6 +328,8 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         let (policy, wasm_gz) = match s.bundle.as_str() {
             "sim" => (ScriptPolicy::SimBoot, sim_wasm_gz),
             "demos" => (ScriptPolicy::DemosBoot, demos_wasm_gz),
+            "agents" => (ScriptPolicy::AgentsBoot, agents_wasm_gz),
+            "cloud" => (ScriptPolicy::CloudBoot, cloud_wasm_gz),
             _ => (ScriptPolicy::Zero, 0),
         };
         findings.extend(check_html_page(&html, &rel, policy, true, built_dir));

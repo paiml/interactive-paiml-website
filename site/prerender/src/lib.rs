@@ -28,6 +28,18 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let c = content::load(&site_dir.join("content"))?;
     let sim_bundle = vendor::load(site_dir, &vendor::SIM)?;
     let demos_bundle = vendor::load(site_dir, &vendor::DEMOS)?;
+    let agents_bundle = vendor::load(site_dir, &vendor::AGENTS)?;
+    let cloud_bundle = vendor::load(site_dir, &vendor::CLOUD)?;
+    let apr_rt_bundle = vendor::load(site_dir, &vendor::APR_RT)?;
+    let apr_assets = vendor::load_apr_assets(site_dir)?;
+
+    let boots = page::BootScripts {
+        sim: sim_bundle.boot,
+        demos: demos_bundle.boot,
+        agents: agents_bundle.boot,
+        cloud: cloud_bundle.boot,
+        apr_rt: apr_rt_bundle.boot,
+    };
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
     let logo_bytes = check_io(&logo_src, fs::read(&logo_src))?;
@@ -35,6 +47,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     files.extend(sim_bundle.files);
     files.extend(demos_bundle.files);
+    files.extend(agents_bundle.files);
+    files.extend(cloud_bundle.files);
+    files.extend(apr_rt_bundle.files);
+    files.extend(apr_assets.files);
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
     files.insert("site.css".into(), style::render_css(&c.tokens).into_bytes());
     files.insert(
@@ -65,9 +81,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
             format!("posters/models/{}.svg", m.slug),
             poster::model_poster(m, &c.tokens).into_bytes(),
         );
+        let apr_sha = apr_assets.hashes.get(&m.slug).map(String::as_str);
         files.insert(
             format!("models/{}/index.html", m.slug),
-            html::render_doc(&page::model_detail_page(&c, m)).into_bytes(),
+            html::render_doc(&page::model_detail_page(&c, m, apr_sha, &boots.apr_rt)).into_bytes(),
         );
     }
 
@@ -82,13 +99,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         );
         files.insert(
             format!("simulations/{}/index.html", s.slug),
-            html::render_doc(&page::simulation_detail_page(
-                &c,
-                s,
-                &sim_bundle.boot,
-                &demos_bundle.boot,
-            ))
-            .into_bytes(),
+            html::render_doc(&page::simulation_detail_page(&c, s, &boots)).into_bytes(),
         );
     }
 
@@ -258,8 +269,16 @@ mod tests {
         assert!(out_a.join("marketing-feed.json").exists());
         assert!(out_a.join("cheatsheets/claude-code/index.html").exists());
         let qdir = std::env::temp_dir().join(format!("ipaiml-queue-{}", std::process::id()));
+        assert!(out_a
+            .join("simulations/agentic-coding-3d/index.html")
+            .exists());
+        assert!(out_a
+            .join("simulations/aws-load-balancer-3d/index.html")
+            .exists());
+        assert!(out_a.join("apr/ols-regression.apr").exists());
+        assert!(out_a.join("apr/SHA256SUMS").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
-        assert_eq!(count, 139);
+        assert_eq!(count, 141);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
         build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");
