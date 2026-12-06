@@ -1,0 +1,15 @@
+{
+  "url": "https://interactive.paiml.com/games/battlezone-3d/",
+  "duration_ms": 8000,
+  "initial_time_ms": 1792137600000,
+  "random_seed": 8101,
+  "typing_seed": 8102,
+  "actions": [
+    {"do": "click", "at_ms": 1200, "css": "[data-sim-canvas]", "label": "Focus Battlezone 3D vector stage"},
+    {"do": "key", "at_ms": 2000, "key": "d", "code": 68},
+    {"do": "key", "at_ms": 2800, "key": "w", "code": 87},
+    {"do": "key", "at_ms": 3600, "key": " ", "code": 32},
+    {"do": "click", "at_ms": 5200, "css": "button[data-sim-scenario]", "label": "Toggle Human and AI Attract Mode"},
+    {"do": "click", "at_ms": 6800, "css": "button[data-sim-reset]", "label": "Reset Battlezone match"}
+  ]
+}

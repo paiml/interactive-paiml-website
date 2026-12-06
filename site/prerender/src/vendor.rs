@@ -126,10 +126,18 @@ pub const LABS: Spec<'static> = Spec {
     prefix: "labs",
 };
 
+/// Classic 2D Canvas2D arcade games (`site/vendor/games2d` -> `games2d/`).
 pub const GAMES2D: Spec<'static> = Spec {
     dir: "games2d",
     out_dir: "games2d",
     prefix: "games2d",
+};
+
+/// Classic 3D WebGL2 wireframe arcade games (`site/vendor/games3d` -> `games3d/`).
+pub const GAMES3D: Spec<'static> = Spec {
+    dir: "games3d",
+    out_dir: "games3d",
+    prefix: "games3d",
 };
 
 /// Declarative Dual-Pane 2D+3D Game Studio WASM bundle (`site/vendor/gamestudio` -> `gamestudio/`).
@@ -333,6 +341,7 @@ mod tests {
             (&OPT, "opt/opt_boot."),
             (&LABS, "labs/labs_boot."),
             (&GAMES2D, "games2d/games2d_boot."),
+            (&GAMES3D, "games3d/games3d_boot."),
         ] {
             let b = load(&site, spec).expect("bundle loads");
             assert_eq!(b.files.len(), 3);

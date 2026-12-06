@@ -48,6 +48,7 @@ pub enum ScriptPolicy {
     OptBoot,
     LabsBoot,
     Games2dBoot,
+    Games3dBoot,
     GameStudioBoot,
 }
 
@@ -117,6 +118,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::OptBoot
             | ScriptPolicy::LabsBoot
             | ScriptPolicy::Games2dBoot
+            | ScriptPolicy::Games3dBoot
     );
     if is_wave {
         for marker in [
@@ -147,6 +149,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::OptBoot
             | ScriptPolicy::LabsBoot
             | ScriptPolicy::Games2dBoot
+            | ScriptPolicy::Games3dBoot
     ) && doc
         .select(&sel("button[data-sim-scenario]"))
         .next()
@@ -196,12 +199,15 @@ fn check_live_sim_dom(
             "bio simulation missing 'Educational in-silico model' notice",
         ));
     }
-    if policy == ScriptPolicy::Games2dBoot {
-        check_games2d_dom(doc, path, out);
+    if matches!(
+        policy,
+        ScriptPolicy::Games2dBoot | ScriptPolicy::Games3dBoot
+    ) {
+        check_game_dom(doc, path, html, out);
     }
 }
 
-fn check_games2d_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+fn check_game_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
     if doc
         .select(&sel(
             "section#sim [data-sim-root][tabindex=\"0\"][role=\"region\"][aria-label]",
@@ -212,22 +218,19 @@ fn check_games2d_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
         out.push(Finding::new(
             "live-sim",
             path,
-            "game page missing scoped [data-sim-root][tabindex=0][role=region][aria-label] inside section#sim",
+            "game page missing section#sim [data-sim-root][tabindex=\"0\"][role=\"region\"][aria-label]",
         ));
     }
-    if doc
-        .select(&sel("canvas[data-sim-canvas][tabindex]"))
-        .next()
-        .is_some()
+    if doc.select(&sel("canvas[tabindex]")).next().is_some()
         || doc
-            .select(&sel("canvas[data-sim-canvas][role=\"img\"]"))
+            .select(&sel("section#sim canvas[data-sim-canvas][role=\"img\"]"))
             .next()
             .is_none()
     {
         out.push(Finding::new(
             "live-sim",
             path,
-            "game canvas must have role=img and no tabindex",
+            "game canvas must have section#sim role=\"img\" and no tabindex",
         ));
     }
     if doc.select(&sel(".kbd-legend kbd")).next().is_none() {
@@ -241,8 +244,27 @@ fn check_games2d_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
         out.push(Finding::new(
             "live-sim",
             path,
-            "game page missing native <math>",
+            "game page missing native <math> equation",
         ));
+    }
+    if html.contains("data-games-mounted") {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "static HTML must not emit runtime data-games-mounted",
+        ));
+    }
+    for marker in ["[data-sim-invariant]", "[data-sim-metric]"] {
+        if let Some(node) = doc.select(&sel(marker)).next() {
+            let text: String = node.text().collect();
+            if !text.is_ascii() {
+                out.push(Finding::new(
+                    "live-sim",
+                    path,
+                    format!("{marker} telemetry must be ASCII-only"),
+                ));
+            }
+        }
     }
 }
 
@@ -421,6 +443,7 @@ fn check_scripts(
         ScriptPolicy::OptBoot => r"^/opt/opt_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::LabsBoot => r"^/labs/labs_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::Games2dBoot => r"^/games2d/games2d_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::Games3dBoot => r"^/games3d/games3d_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::GameStudioBoot => r"^/gamestudio/gamestudio_boot\.[0-9a-f]{16}\.js$",
     };
 
@@ -828,13 +851,20 @@ mod tests {
         assert!(f_math2
             .iter()
             .any(|x| x.message.contains("data-sim-scenario")));
-        let bad_g2d = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
-            <canvas data-sim-canvas tabindex=\"0\"></canvas></body></html>";
-        let f_g2d = check_html_page(bad_g2d, "game.html", ScriptPolicy::Games2dBoot, false, dir);
-        assert!(f_g2d.iter().any(|x| x.message.contains("section#sim")));
-        assert!(f_g2d.iter().any(|x| x.message.contains("no tabindex")));
-        assert!(f_g2d.iter().any(|x| x.message.contains(".kbd-legend")));
-        assert!(f_g2d.iter().any(|x| x.message.contains("<math>")));
+        let bad_games = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <canvas data-games-mounted=\"1\" tabindex=\"0\"></canvas>\
+            <span data-sim-invariant>≤</span></body></html>";
+        for policy in [ScriptPolicy::Games2dBoot, ScriptPolicy::Games3dBoot] {
+            let f_g = check_html_page(bad_games, "game.html", policy, false, dir);
+            assert!(f_g
+                .iter()
+                .any(|x| x.message.contains("section#sim [data-sim-root]")));
+            assert!(f_g.iter().any(|x| x.message.contains("no tabindex")));
+            assert!(f_g.iter().any(|x| x.message.contains(".kbd-legend")));
+            assert!(f_g.iter().any(|x| x.message.contains("<math>")));
+            assert!(f_g.iter().any(|x| x.message.contains("data-games-mounted")));
+            assert!(f_g.iter().any(|x| x.message.contains("ASCII-only")));
+        }
 
         let missing_blob = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-apr-model=\"x\" data-apr-url=\"/apr/missing.apr\" data-apr-sha256=\"0\"></canvas>\
