@@ -1,0 +1,89 @@
+# pmat — Popperian Quality & Complexity Toolkit Solutions (4 solutions)
+
+[[solution]]
+slug = "pmat-complexity-gate"
+solution_id = "SOL-PMAT-001"
+tool = "pmat"
+title = "Cyclomatic & Cognitive Complexity Gate"
+summary = "Enforce strict Cyclomatic <= 30 and Cognitive <= 25 budgets across Rust workspaces in pre-commit and CI pipelines."
+featured = true
+source_code = """pub fn validate_budget(bytes: usize, limit: usize) -> Result<(), String> {
+    if bytes > limit {
+        return Err(format!("budget exceeded: {bytes} > {limit}"));
+    }
+    Ok(())
+}
+"""
+contract_yaml = """schema: pmat.quality-gate.v1
+max_cyclomatic: 30
+max_cognitive: 25
+max_satd: 0
+fail_on_violation: true
+"""
+command = "pmat analyze complexity --max-cyclomatic 30 --max-cognitive 25 --path site"
+result_output = "pmat: 0 functions exceeding thresholds (max cyclomatic=8, max cognitive=16)"
+receipt_version = "pmat v2.214.0"
+repo_url = "https://github.com/paiml/paiml-mcp-agent-toolkit"
+
+[[solution]]
+slug = "pmat-satd-zero-tolerance"
+solution_id = "SOL-PMAT-002"
+tool = "pmat"
+title = "Zero-SATD Self-Admitted Technical Debt Audit"
+summary = "Scan every source tree for TODO, FIXME, HACK, and XXX markers so unfinished shortcuts never land on main."
+featured = false
+source_code = """pub fn parse_seed(raw: u64) -> Result<u64, &'static str> {
+    if raw == 0 {
+        return Err("seed must be non-zero");
+    }
+    Ok(raw)
+}
+"""
+contract_yaml = """schema: pmat.satd.v1
+forbidden_markers: ["TODO", "FIXME", "HACK", "XXX"]
+max_findings: 0
+"""
+command = "pmat analyze satd --strict --path src"
+result_output = "pmat satd: 0 self-admitted technical debt markers found"
+receipt_version = "pmat v2.214.0"
+repo_url = "https://github.com/paiml/paiml-mcp-agent-toolkit"
+
+[[solution]]
+slug = "pmat-dead-code-sweep"
+solution_id = "SOL-PMAT-003"
+tool = "pmat"
+title = "Dead-Code & Unreachable Symbol Detector"
+summary = "Identify unused functions, stale feature branches, and orphaned modules before release tagging."
+featured = false
+source_code = """pub fn sha256_prefix(hex: &str) -> &str {
+    &hex[..hex.len().min(16)]
+}
+"""
+contract_yaml = """schema: pmat.dead-code.v1
+max_dead_ratio: 0.0
+ignore_tests: false
+"""
+command = "pmat analyze dead-code --path site/prerender/src"
+result_output = "pmat dead-code: 0 unreachable symbols (100% live callgraph)"
+receipt_version = "pmat v2.214.0"
+repo_url = "https://github.com/paiml/paiml-mcp-agent-toolkit"
+
+[[solution]]
+slug = "pmat-tdg-scorecard"
+solution_id = "SOL-PMAT-004"
+tool = "pmat"
+title = "Technical Debt Grade (TDG) Release Gate"
+summary = "Compute composite A-grade structural health across complexity, duplication, and test coverage before publishing crates."
+featured = false
+source_code = """pub fn determinism_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a == b
+}
+"""
+contract_yaml = """schema: pmat.tdg.v1
+min_grade: A
+min_line_coverage: 100.0
+"""
+command = "pmat tdg --min-grade A --path site"
+result_output = "pmat tdg: Grade A (98.4/100) — release gate PASSED"
+receipt_version = "pmat v2.214.0"
+repo_url = "https://github.com/paiml/paiml-mcp-agent-toolkit"

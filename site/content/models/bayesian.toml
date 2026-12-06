@@ -1,0 +1,85 @@
+# Probabilistic & Bayesian .apr Models (6 models)
+
+[[model]]
+slug = "gaussian-naive-bayes"
+model_id = "APR-BAY-001"
+title = "Gaussian Naive Bayes"
+family = "bayesian"
+format = "apr-v2-f32"
+params = "2K mean/var pairs"
+featured = false
+summary = "Closed-form generative classifier computing log-likelihood ratios under conditionally independent Gaussian features."
+cli_run = "apr run gaussian-naive-bayes --input features.json"
+contract = "Log-posterior normalization guarantees finite probabilities with zero underflow across 1024 features."
+equation_label = "MAP Classification Rule"
+equation_mathml = "<math display=\"block\"><mrow><mover><mi>y</mi><mo>^</mo></mover><mo>=</mo><munder><mo>arg max</mo><mi>k</mi></munder><mrow><mo>(</mo><mo>log</mo><mi>P</mi><mo>(</mo><msub><mi>C</mi><mi>k</mi></msub><mo>)</mo><mo>+</mo><munder><mo>∑</mo><mi>i</mi></munder><mo>log</mo><mi>P</mi><mo>(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>∣</mo><msub><mi>C</mi><mi>k</mi></msub><mo>)</mo><mo>)</mo></mrow></mrow></math>"
+
+[[model]]
+slug = "gaussian-process"
+model_id = "APR-BAY-002"
+title = "Gaussian Process Regressor (RBF)"
+family = "bayesian"
+format = "apr-v2-f32"
+params = "Cholesky Gram factor"
+featured = false
+summary = "Non-parametric kernel Bayesian regressor returning closed-form posterior predictive mean and epistemic uncertainty."
+cli_run = "apr run gaussian-process --length-scale 1.2 --input observations.json"
+contract = "Posterior variance sigma^2(x_*) >= 0 everywhere and collapses to observation noise at training points."
+equation_label = "GP Posterior Mean"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>μ</mi><mo>*</mo></msub><mo>=</mo><msubsup><mi>k</mi><mo>*</mo><mo>⊤</mo></msubsup><msup><mrow><mo>(</mo><mi>K</mi><mo>+</mo><msubsup><mi>σ</mi><mi>n</mi><mn>2</mn></msubsup><mi>I</mi><mo>)</mo></mrow><mrow><mo>-</mo><mn>1</mn></mrow></msup><mi>y</mi></mrow></math>"
+
+[[model]]
+slug = "thompson-sampling"
+model_id = "APR-BAY-003"
+title = "Beta-Bernoulli Thompson Sampling"
+family = "bayesian"
+format = "apr-v2-f32"
+params = "32 Beta(a,b) arms"
+featured = false
+summary = "Conjugate Bayesian multi-armed bandit balancing exploration and exploitation via posterior probability matching."
+cli_run = "apr run thompson-sampling --seed 99 --rounds 1000"
+contract = "Cumulative regret bounded by O(sqrt(KT log T)) with deterministic ChaCha20 posterior draws."
+equation_label = "Conjugate Beta Posterior"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>θ</mi><mi>a</mi></msub><mo>∼</mo><mi>Beta</mi><mo>(</mo><msub><mi>α</mi><mn>0</mn></msub><mo>+</mo><msub><mi>S</mi><mi>a</mi></msub><mo>,</mo><mspace width=\"0.3em\"/><msub><mi>β</mi><mn>0</mn></msub><mo>+</mo><msub><mi>F</mi><mi>a</mi></msub><mo>)</mo></mrow></math>"
+
+[[model]]
+slug = "ucb1-bandit"
+model_id = "APR-BAY-004"
+title = "UCB1 Confidence-Bound Bandit"
+family = "bayesian"
+format = "apr-v2-f32"
+params = "32 arm counters"
+featured = false
+summary = "Deterministic upper-confidence-bound arm selector achieving logarithmic finite-time regret without random sampling."
+cli_run = "apr run ucb1-bandit --rounds 1000 --arms rewards.json"
+contract = "Every arm pulled at least once in first K rounds; zero variance across repeated runs."
+equation_label = "UCB1 Selection Index"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>A</mi><mi>t</mi></msub><mo>=</mo><munder><mo>arg max</mo><mi>a</mi></munder><mrow><mo>(</mo><msub><mover><mi>μ</mi><mo>^</mo></mover><mi>a</mi></msub><mo>+</mo><msqrt><mfrac><mrow><mn>2</mn><mo>ln</mo><mi>t</mi></mrow><msub><mi>N</mi><mi>a</mi></msub></mfrac></msqrt><mo>)</mo></mrow></mrow></math>"
+
+[[model]]
+slug = "hmm-viterbi"
+model_id = "APR-BAY-005"
+title = "Hidden Markov Model (Viterbi)"
+family = "bayesian"
+format = "apr-v2-f32"
+params = "16x16 transition + emissions"
+featured = false
+summary = "Log-space Viterbi dynamic programming decoder recovering the exact maximum-a-posteriori latent state path."
+cli_run = "apr run hmm-viterbi --input observations.json"
+contract = "Row-stochastic transition matrix |sum_j A_{ij} - 1.0| <= 1e-6; exact optimal path verified vs brute force for T <= 8."
+equation_label = "Viterbi Log Recursion"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>v</mi><mi>t</mi></msub><mo>(</mo><mi>j</mi><mo>)</mo><mo>=</mo><munder><mo>max</mo><mi>i</mi></munder><mrow><mo>(</mo><msub><mi>v</mi><mrow><mi>t</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>(</mo><mi>i</mi><mo>)</mo><mo>+</mo><mo>log</mo><msub><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>)</mo></mrow><mo>+</mo><mo>log</mo><msub><mi>B</mi><mi>j</mi></msub><mo>(</mo><msub><mi>o</mi><mi>t</mi></msub><mo>)</mo></mrow></math>"
+
+[[model]]
+slug = "mcmc-metropolis"
+model_id = "APR-BAY-006"
+title = "Metropolis-Hastings MCMC Sampler"
+family = "bayesian"
+format = "apr-v2-f32"
+params = "8-dim target posterior"
+featured = false
+summary = "Seeded random-walk Metropolis-Hastings Markov chain sampler with Gelman-Rubin R-hat convergence diagnostics."
+cli_run = "apr run mcmc-metropolis --chains 4 --draws 10000 --seed 42"
+contract = "Multi-chain R-hat <= 1.01 and effective sample size ESS >= 1000 on reference bimodal benchmark."
+equation_label = "Acceptance Probability"
+equation_mathml = "<math display=\"block\"><mrow><mi>α</mi><mo>(</mo><mi>x</mi><mo>,</mo><msup><mi>x</mi><mo>′</mo></msup><mo>)</mo><mo>=</mo><mo>min</mo><mrow><mo>(</mo><mn>1</mn><mo>,</mo><mfrac><mrow><mi>π</mi><mo>(</mo><msup><mi>x</mi><mo>′</mo></msup><mo>)</mo><mi>q</mi><mo>(</mo><mi>x</mi><mo>∣</mo><msup><mi>x</mi><mo>′</mo></msup><mo>)</mo></mrow><mrow><mi>π</mi><mo>(</mo><mi>x</mi><mo>)</mo><mi>q</mi><mo>(</mo><msup><mi>x</mi><mo>′</mo></msup><mo>∣</mo><mi>x</mi><mo>)</mo></mrow></mfrac><mo>)</mo></mrow></mrow></math>"

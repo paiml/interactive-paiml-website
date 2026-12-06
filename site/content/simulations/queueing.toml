@@ -1,0 +1,129 @@
+# Queueing & Operations Research Simulations (8 simulations)
+
+[[simulation]]
+slug = "mm1-queue"
+experiment_id = "SIM-QUE-001"
+title = "M/M/1 Single-Server Queue"
+domain = "queueing"
+bundle = "demos"
+preset = "queueing"
+seed = 2001
+featured = true
+summary = "Discrete-event Markovian single-server queue verifying Little's Law L = lambda * W and exponential waiting-time blowup as rho -> 1."
+emc_ref = "EMC-QUE-001 (Erlang/Little M/M/1 exact steady state)"
+contract = "Simulated mean queue length L_q within 2% of rho^2 / (1 - rho) for utilization rho in [0.1, 0.9]."
+falsification = "Falsified if steady-state Little's Law |L - lambda*W| / L > 0.02 after 100k arrivals."
+equation_label = "M/M/1 Mean Waiting Time"
+equation_mathml = "<math display=\"block\"><mrow><mi>W</mi><mo>=</mo><mfrac><mn>1</mn><mrow><mi>μ</mi><mo>-</mo><mi>λ</mi></mrow></mfrac><mo>,</mo><mspace width=\"0.5em\"/><mi>L</mi><mo>=</mo><mi>λ</mi><mi>W</mi></mrow></math>"
+
+[[simulation]]
+slug = "mmc-multi-server"
+experiment_id = "SIM-QUE-002"
+title = "M/M/c Multi-Server Erlang-C"
+domain = "queueing"
+bundle = "static"
+preset = "mmc"
+seed = 2002
+featured = false
+summary = "Parallel c-server queueing pool modeling inference worker threads and verifying Erlang-C queueing probability."
+emc_ref = "EMC-QUE-002 (Erlang-C delay formula)"
+contract = "Empirical delay probability P(wait > 0) matches analytical Erlang-C C(c, a) within +/- 0.015."
+falsification = "Falsified if pooling c servers yields worse mean latency than c isolated M/M/1 queues."
+equation_label = "Server Pool Utilization"
+equation_mathml = "<math display=\"block\"><mrow><mi>ρ</mi><mo>=</mo><mfrac><mi>λ</mi><mrow><mi>c</mi><mi>μ</mi></mrow></mfrac><mo>&lt;</mo><mn>1</mn></mrow></math>"
+
+[[simulation]]
+slug = "kingman-hockey-stick"
+experiment_id = "SIM-QUE-003"
+title = "Kingman's VUT Hockey Stick"
+domain = "queueing"
+bundle = "static"
+preset = "kingman"
+seed = 2003
+featured = false
+summary = "G/G/1 heavy-traffic approximation demonstrating non-linear latency explosion from arrival and service variance."
+emc_ref = "EMC-QUE-003 (Kingman 1961 VUT equation)"
+contract = "Mean waiting time grows super-linearly as rho/(1 - rho) scaled by (c_a^2 + c_s^2)/2."
+falsification = "Falsified if halving service variance c_s^2 fails to reduce mean queue wait time."
+equation_label = "Kingman's VUT Approximation"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>W</mi><mi>q</mi></msub><mo>≈</mo><mrow><mo>(</mo><mfrac><mi>ρ</mi><mrow><mn>1</mn><mo>-</mo><mi>ρ</mi></mrow></mfrac><mo>)</mo></mrow><mrow><mo>(</mo><mfrac><mrow><msubsup><mi>c</mi><mi>a</mi><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>c</mi><mi>s</mi><mn>2</mn></msubsup></mrow><mn>2</mn></mfrac><mo>)</mo></mrow><mi>τ</mi></mrow></math>"
+
+[[simulation]]
+slug = "littles-law-factory"
+experiment_id = "SIM-QUE-004"
+title = "Little's Law Toyota Production Line"
+domain = "queueing"
+bundle = "static"
+preset = "littles_law"
+seed = 2004
+featured = false
+summary = "Distribution-free verification of WIP = Throughput x Lead Time across multi-stage build and CI/CD pipelines."
+emc_ref = "EMC-QUE-004 (Little 1961 distribution-free theorem)"
+contract = "Time-averaged WIP equals lambda * W within 1% regardless of arrival/service distribution."
+falsification = "Falsified if non-Markovian Pareto arrivals break L = lambda * W under finite mean."
+equation_label = "Little's Law"
+equation_mathml = "<math display=\"block\"><mrow><mi>WIP</mi><mo>=</mo><mi>TH</mi><mo>·</mo><mi>CT</mi></mrow></math>"
+
+[[simulation]]
+slug = "jackson-open-network"
+experiment_id = "SIM-QUE-005"
+title = "Jackson Open Queueing Network"
+domain = "queueing"
+bundle = "static"
+preset = "jackson_net"
+seed = 2005
+featured = false
+summary = "Multi-node probabilistic routing network verifying product-form stationary joint queue-length distributions."
+emc_ref = "EMC-QUE-005 (Jackson 1957 product-form theorem)"
+contract = "Effective arrival rates satisfy traffic equations lambda_i = gamma_i + sum_j lambda_j P_{ji}."
+falsification = "Falsified if any node utilization rho_i >= 1 fails to trigger unbounded backlog detection."
+equation_label = "Jackson Traffic Equations"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><msub><mi>γ</mi><mi>i</mi></msub><mo>+</mo><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>M</mi></munderover><msub><mi>λ</mi><mi>j</mi></msub><msub><mi>P</mi><mrow><mi>j</mi><mi>i</mi></mrow></msub></mrow></math>"
+
+[[simulation]]
+slug = "kanban-wip-control"
+experiment_id = "SIM-QUE-006"
+title = "Kanban Pull-System WIP Cap"
+domain = "queueing"
+bundle = "static"
+preset = "kanban"
+seed = 2006
+featured = false
+summary = "Closed-loop Toyota Way pull line bounding Work-In-Progress via fixed kanban card tokens to stabilize cycle time."
+emc_ref = "EMC-QUE-006 (CONWIP / Kanban bounded-WIP invariant)"
+contract = "Active in-flight items never exceed card limit K; p99 cycle time strictly bounded."
+falsification = "Falsified if WIP exceeds K at any discrete event timestamp."
+equation_label = "CONWIP Throughput Bound"
+equation_mathml = "<math display=\"block\"><mrow><mi>TH</mi><mo>(</mo><mi>w</mi><mo>)</mo><mo>≤</mo><mo>min</mo><mrow><mo>(</mo><mfrac><mi>w</mi><msub><mi>T</mi><mn>0</mn></msub></mfrac><mo>,</mo><mspace width=\"0.3em\"/><msub><mi>r</mi><mi>b</mi></msub><mo>)</mo></mrow></mrow></math>"
+
+[[simulation]]
+slug = "priority-queue-mm1pr"
+experiment_id = "SIM-QUE-007"
+title = "Non-Preemptive Priority M/M/1"
+domain = "queueing"
+bundle = "static"
+preset = "priority_mm1"
+seed = 2007
+featured = false
+summary = "Two-class priority scheduler verifying Cobham's formula and Kleinrock's work-conservation law."
+emc_ref = "EMC-QUE-007 (Kleinrock conservation law)"
+contract = "Weighted mean waiting time sum_k rho_k W_k invariant across all work-conserving disciplines."
+falsification = "Falsified if high-priority latency improvement violates Kleinrock conservation invariant."
+equation_label = "Kleinrock Conservation Law"
+equation_mathml = "<math display=\"block\"><mrow><munder><mo>∑</mo><mi>k</mi></munder><msub><mi>ρ</mi><mi>k</mi></msub><msub><mi>W</mi><mi>k</mi></msub><mo>=</mo><mfrac><mrow><mi>ρ</mi><msub><mi>W</mi><mn>0</mn></msub></mrow><mrow><mn>1</mn><mo>-</mo><mi>ρ</mi></mrow></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "tandem-assembly-line"
+experiment_id = "SIM-QUE-008"
+title = "Finite-Buffer Tandem Blocking Line"
+domain = "queueing"
+bundle = "static"
+preset = "tandem_blocking"
+seed = 2008
+featured = false
+summary = "Four-station serial line with finite inter-station buffers quantifying manufacturing blocking and starvation losses."
+emc_ref = "EMC-QUE-008 (Finite-buffer serial line balance)"
+contract = "Station throughput strictly equal across all stations at steady state; zero buffer overflow."
+falsification = "Falsified if buffer occupancy exceeds capacity B or downstream exceeds upstream throughput."
+equation_label = "Flow Balance Invariant"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>TH</mi><mn>1</mn></msub><mo>=</mo><msub><mi>TH</mi><mn>2</mn></msub><mo>=</mo><mo>⋯</mo><mo>=</mo><msub><mi>TH</mi><mi>M</mi></msub></mrow></math>"

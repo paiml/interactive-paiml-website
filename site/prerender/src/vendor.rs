@@ -1,0 +1,234 @@
+//! Vendored Rust+WASM bundles (`site/vendor/<name>/bundle.tar.gz` + `MANIFEST.toml`).
+//! Every shipped file is verified against its SHA-256 in `MANIFEST.toml`, then content-hashed.
+
+use flate2::read::GzDecoder;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::path::Path;
+
+const ARCHIVE: &str = "bundle.tar.gz";
+
+/// Specification of one vendored WASM bundle.
+pub struct Spec<'a> {
+    pub dir: &'a str,
+    pub out_dir: &'a str,
+    pub prefix: &'a str,
+}
+
+/// Orbital WebGL2 simulation bundle (`site/vendor/sim` -> `sim/`).
+pub const SIM: Spec<'static> = Spec {
+    dir: "sim",
+    out_dir: "sim",
+    prefix: "sim",
+};
+
+/// 4-domain interactive demos bundle (`site/vendor/demos` -> `demos/`).
+pub const DEMOS: Spec<'static> = Spec {
+    dir: "demos",
+    out_dir: "demos",
+    prefix: "demos",
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    aprender_rev: String,
+    sha256: BTreeMap<String, String>,
+}
+
+/// Verified, content-hashed output files for a vendored WASM bundle.
+pub struct Bundle {
+    pub files: BTreeMap<String, Vec<u8>>,
+    pub boot: String,
+}
+
+fn io_err(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
+    move |e| format!("{}: {e}", path.display())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn hashed_name(stem: &str, ext: &str, bytes: &[u8]) -> String {
+    format!("{stem}.{}.{ext}", &sha256_hex(bytes)[..16])
+}
+
+fn take(files: &mut BTreeMap<String, Vec<u8>>, name: &str) -> Result<Vec<u8>, String> {
+    files
+        .remove(name)
+        .ok_or_else(|| format!("vendor bundle missing {name}"))
+}
+
+fn rename_once(bytes: &[u8], from: &str, to: &str, file: &str) -> Result<Vec<u8>, String> {
+    let text = std::str::from_utf8(bytes).map_err(|e| format!("{file}: {e}"))?;
+    let count = text.matches(from).count();
+    if count != 1 {
+        return Err(format!("{file} mentions {from} {count} times, expected 1"));
+    }
+    Ok(text.replace(from, to).into_bytes())
+}
+
+fn unpack(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let err = io_err(path);
+    let file = fs::File::open(path).map_err(&err)?;
+    let mut archive = tar::Archive::new(GzDecoder::new(file));
+    let mut files = BTreeMap::new();
+    for entry in archive.entries().map_err(&err)? {
+        let mut entry = entry.map_err(&err)?;
+        let name = entry.path().map_err(&err)?.display().to_string();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).map_err(&err)?;
+        files.insert(name, bytes);
+    }
+    Ok(files)
+}
+
+fn verify_manifest(manifest: &Manifest, files: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+    let rev = &manifest.aprender_rev;
+    if rev.len() != 40 || !rev.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("MANIFEST.toml: aprender_rev must be a 40-hex commit hash".into());
+    }
+    if files.len() != manifest.sha256.len() {
+        return Err("vendor bundle file count does not match MANIFEST.toml".into());
+    }
+    for (name, expected) in &manifest.sha256 {
+        let Some(bytes) = files.get(name) else {
+            return Err(format!("MANIFEST.toml lists missing file {name}"));
+        };
+        let actual = sha256_hex(bytes);
+        if &actual != expected {
+            return Err(format!("{name}: sha256 mismatch (got {actual})"));
+        }
+    }
+    Ok(())
+}
+
+/// Load, SHA-256 verify, and content-hash a vendored WASM bundle.
+pub fn load(site_dir: &Path, spec: &Spec<'_>) -> Result<Bundle, String> {
+    let dir = site_dir.join("vendor").join(spec.dir);
+    let manifest_path = dir.join("MANIFEST.toml");
+    let raw = fs::read_to_string(&manifest_path).map_err(io_err(&manifest_path))?;
+    let manifest: Manifest =
+        toml::from_str(&raw).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    let mut files = unpack(&dir.join(ARCHIVE))?;
+    verify_manifest(&manifest, &files)?;
+
+    let p = spec.prefix;
+    let (wasm_src, web_src, boot_src) = (
+        format!("{p}_web_bg.wasm"),
+        format!("{p}_web.js"),
+        format!("{p}_boot.js"),
+    );
+
+    let wasm = take(&mut files, &wasm_src)?;
+    let wasm_out = hashed_name(&format!("{p}_web_bg"), "wasm", &wasm);
+    let web_raw = take(&mut files, &web_src)?;
+    let web = rename_once(&web_raw, &wasm_src, &wasm_out, &web_src)?;
+    let web_out = hashed_name(&format!("{p}_web"), "js", &web);
+    let boot_raw = take(&mut files, &boot_src)?;
+    let boot = rename_once(&boot_raw, &web_src, &web_out, &boot_src)?;
+    let boot_out = hashed_name(&format!("{p}_boot"), "js", &boot);
+
+    let mut out = BTreeMap::new();
+    out.insert(format!("{}/{wasm_out}", spec.out_dir), wasm);
+    out.insert(format!("{}/{web_out}", spec.out_dir), web);
+    out.insert(format!("{}/{boot_out}", spec.out_dir), boot);
+    Ok(Bundle {
+        files: out,
+        boot: format!("{}/{boot_out}", spec.out_dir),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_real_sim_and_demos_bundles() {
+        let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let sim = load(&site, &SIM).expect("sim bundle loads");
+        assert_eq!(sim.files.len(), 3);
+        assert!(sim.boot.starts_with("sim/sim_boot.") && sim.boot.ends_with(".js"));
+
+        let demos = load(&site, &DEMOS).expect("demos bundle loads");
+        assert_eq!(demos.files.len(), 3);
+        assert!(demos.boot.starts_with("demos/demos_boot.") && demos.boot.ends_with(".js"));
+    }
+
+    #[test]
+    fn rejects_bad_manifest_archive_and_rename_errors() {
+        assert!(rename_once(b"zzz", "a", "b", "f").is_err());
+        assert!(take(&mut BTreeMap::new(), "missing").is_err());
+
+        let tmp = std::env::temp_dir().join(format!("ipaiml-vendor-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let vdir = tmp.join("vendor/sim");
+        fs::create_dir_all(&vdir).unwrap();
+
+        // Missing MANIFEST.toml
+        assert!(load(&tmp, &SIM).is_err());
+
+        // Malformed MANIFEST.toml
+        fs::write(vdir.join("MANIFEST.toml"), "not valid toml ===").unwrap();
+        assert!(load(&tmp, &SIM).is_err());
+
+        let rev = "145c97a3340632e8d98782e8d7fc9ea3e8b3220a";
+        let non_hex = "g".repeat(40);
+        // Corrupt bundle.tar.gz
+        fs::write(
+            vdir.join("MANIFEST.toml"),
+            format!("aprender_rev = \"{rev}\"\n[sha256]\n"),
+        )
+        .unwrap();
+        fs::write(vdir.join("bundle.tar.gz"), b"not a gzip archive").unwrap();
+        assert!(load(&tmp, &SIM).is_err());
+
+        // Copy real archive for manifest verification error tests
+        let real_tgz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor/sim/bundle.tar.gz");
+        fs::copy(&real_tgz, vdir.join("bundle.tar.gz")).unwrap();
+
+        // 40-char non-hex revision
+        fs::write(
+            vdir.join("MANIFEST.toml"),
+            format!("aprender_rev = \"{non_hex}\"\n[sha256]\n"),
+        )
+        .unwrap();
+        assert!(load(&tmp, &SIM).is_err());
+
+        // File count mismatch
+        fs::write(
+            vdir.join("MANIFEST.toml"),
+            format!("aprender_rev = \"{rev}\"\n[sha256]\n\"a\" = \"0\"\n"),
+        )
+        .unwrap();
+        assert!(load(&tmp, &SIM).is_err());
+
+        // SHA-256 mismatch
+        fs::write(
+            vdir.join("MANIFEST.toml"),
+            format!(
+                "aprender_rev = \"{rev}\"\n[sha256]\n\"sim_boot.js\" = \"0\"\n\"sim_web.js\" = \"0\"\n\"sim_web_bg.wasm\" = \"0\"\n"
+            ),
+        )
+        .unwrap();
+        assert!(load(&tmp, &SIM).is_err());
+
+        // Missing listed file name
+        fs::write(
+            vdir.join("MANIFEST.toml"),
+            format!(
+                "aprender_rev = \"{rev}\"\n[sha256]\n\"x\" = \"0\"\n\"y\" = \"0\"\n\"z\" = \"0\"\n"
+            ),
+        )
+        .unwrap();
+        assert!(load(&tmp, &SIM).is_err());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

@@ -1,0 +1,129 @@
+# Dynamical Systems & Physics Simulations (8 simulations)
+
+[[simulation]]
+slug = "sir-epidemic"
+experiment_id = "SIM-DYN-001"
+title = "SIR Compartmental Epidemic Model"
+domain = "dynamical"
+bundle = "demos"
+preset = "sir_epidemic"
+seed = 5001
+featured = true
+summary = "Kermack-McKendrick Susceptible-Infectious-Recovered ODE system demonstrating herd-immunity threshold 1 - 1/R_0 and population conservation."
+emc_ref = "EMC-DYN-001 (Kermack-McKendrick 1927 population invariant)"
+contract = "Total population S(t) + I(t) + R(t) = N conserved to < 1e-12; all compartments remain non-negative."
+falsification = "Falsified if epidemic grows when R_0 = beta/gamma < 1 or any compartment goes negative."
+equation_label = "Basic Reproduction Number"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>R</mi><mn>0</mn></msub><mo>=</mo><mfrac><mi>β</mi><mi>γ</mi></mfrac><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mrow><mi>d</mi><mi>I</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><mfrac><mrow><mi>β</mi><mi>S</mi><mi>I</mi></mrow><mi>N</mi></mfrac><mo>-</mo><mi>γ</mi><mi>I</mi></mrow></math>"
+
+[[simulation]]
+slug = "seir-incubation"
+experiment_id = "SIM-DYN-002"
+title = "SEIR Latent-Incubation Epidemic"
+domain = "dynamical"
+bundle = "static"
+preset = "seir"
+seed = 5002
+featured = false
+summary = "Four-compartment ODE adding exposed latent delay 1/sigma, shifting peak timing while preserving final epidemic size."
+emc_ref = "EMC-DYN-002 (SEIR final-size relation)"
+contract = "S + E + I + R = N conserved to < 1e-12; latent delay lowers peak I_max relative to SIR at equal R_0."
+falsification = "Falsified if SEIR peak exceeds SIR peak for identical R_0 and initial conditions."
+equation_label = "Exposed Compartment Flow"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><mfrac><mrow><mi>β</mi><mi>S</mi><mi>I</mi></mrow><mi>N</mi></mfrac><mo>-</mo><mi>σ</mi><mi>E</mi></mrow></math>"
+
+[[simulation]]
+slug = "lotka-volterra"
+experiment_id = "SIM-DYN-003"
+title = "Lotka-Volterra Predator-Prey Cycles"
+domain = "dynamical"
+bundle = "static"
+preset = "lotka_volterra"
+seed = 5003
+featured = false
+summary = "Nonlinear ecological oscillator integrated with symplectic midpoint rule preserving closed phase-space orbits."
+emc_ref = "EMC-DYN-003 (Lotka-Volterra first integral V(x,y))"
+contract = "First integral V = delta*x - gamma*ln(x) + beta*y - alpha*ln(y) stays bounded with zero spiral drift."
+falsification = "Falsified if closed orbit spirals outward under explicit Euler vs symplectic solver."
+equation_label = "Conserved First Integral"
+equation_mathml = "<math display=\"block\"><mrow><mi>V</mi><mo>(</mo><mi>x</mi><mo>,</mo><mi>y</mi><mo>)</mo><mo>=</mo><mi>δ</mi><mi>x</mi><mo>-</mo><mi>γ</mi><mo>ln</mo><mi>x</mi><mo>+</mo><mi>β</mi><mi>y</mi><mo>-</mo><mi>α</mi><mo>ln</mo><mi>y</mi></mrow></math>"
+
+[[simulation]]
+slug = "lorenz-attractor"
+experiment_id = "SIM-DYN-004"
+title = "Lorenz Strange Attractor (sigma=10, rho=28)"
+domain = "dynamical"
+bundle = "static"
+preset = "lorenz"
+seed = 5004
+featured = false
+summary = "Deterministic chaotic convection system illustrating sensitive dependence on initial conditions and positive maximal Lyapunov exponent."
+emc_ref = "EMC-DYN-004 (Lorenz 1963 phase-volume contraction)"
+contract = "Phase-space divergence div(F) = -(sigma + 1 + beta) = -13.6667; maximal Lyapunov exponent lambda_1 ~ 0.906."
+falsification = "Falsified if two trajectories separated by 1e-9 fail to diverge exponentially within t = 25."
+equation_label = "Lorenz System"
+equation_mathml = "<math display=\"block\"><mrow><mover><mi>x</mi><mo>˙</mo></mover><mo>=</mo><mi>σ</mi><mo>(</mo><mi>y</mi><mo>-</mo><mi>x</mi><mo>)</mo><mo>,</mo><mspace width=\"0.4em\"/><mover><mi>y</mi><mo>˙</mo></mover><mo>=</mo><mi>x</mi><mo>(</mo><mi>ρ</mi><mo>-</mo><mi>z</mi><mo>)</mo><mo>-</mo><mi>y</mi><mo>,</mo><mspace width=\"0.4em\"/><mover><mi>z</mi><mo>˙</mo></mover><mo>=</mo><mi>x</mi><mi>y</mi><mo>-</mo><mi>β</mi><mi>z</mi></mrow></math>"
+
+[[simulation]]
+slug = "double-pendulum"
+experiment_id = "SIM-DYN-005"
+title = "Chaotic Double Pendulum"
+domain = "dynamical"
+bundle = "static"
+preset = "double_pendulum"
+seed = 5005
+featured = false
+summary = "Two-link Lagrangian articulated pendulum transitioning from quasi-periodic small oscillations to high-energy chaotic tumbling."
+emc_ref = "EMC-DYN-005 (Lagrangian energy conservation)"
+contract = "Total mechanical energy T + V conserved within 1e-7 across 100 seconds of chaotic flips."
+falsification = "Falsified if total mechanical energy drifts > 1e-5 or violates symmetry under theta -> -theta."
+equation_label = "Euler-Lagrange Equation"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mi>d</mi><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mrow><mo>(</mo><mfrac><mrow><mo>∂</mo><mi>L</mi></mrow><mrow><mo>∂</mo><msub><mover><mi>θ</mi><mo>˙</mo></mover><mi>i</mi></msub></mrow></mfrac><mo>)</mo></mrow><mo>-</mo><mfrac><mrow><mo>∂</mo><mi>L</mi></mrow><mrow><mo>∂</mo><msub><mi>θ</mi><mi>i</mi></msub></mrow></mfrac><mo>=</mo><mn>0</mn></mrow></math>"
+
+[[simulation]]
+slug = "harmonic-oscillator"
+experiment_id = "SIM-DYN-006"
+title = "Damped & Driven Harmonic Oscillator"
+domain = "dynamical"
+bundle = "static"
+preset = "harmonic"
+seed = 5006
+featured = false
+summary = "Canonical underdamped, critically damped, and overdamped linear oscillator verifying resonance quality factor Q."
+emc_ref = "EMC-DYN-006 (Undamped symplectic energy invariance)"
+contract = "At zero damping (zeta = 0), phase-space ellipse area and energy E = (p^2 + w^2 q^2)/2 invariant to 1e-11."
+falsification = "Falsified if undamped amplitude grows secularly or critical damping zeta = 1 overshoots zero."
+equation_label = "Damped Oscillator ODE"
+equation_mathml = "<math display=\"block\"><mrow><mover><mi>x</mi><mo>¨</mo></mover><mo>+</mo><mn>2</mn><mi>ζ</mi><msub><mi>ω</mi><mn>0</mn></msub><mover><mi>x</mi><mo>˙</mo></mover><mo>+</mo><msubsup><mi>ω</mi><mn>0</mn><mn>2</mn></msubsup><mi>x</mi><mo>=</mo><msub><mi>F</mi><mn>0</mn></msub><mo>cos</mo><mo>(</mo><mi>ω</mi><mi>t</mi><mo>)</mo></mrow></math>"
+
+[[simulation]]
+slug = "wave-equation-1d"
+experiment_id = "SIM-DYN-007"
+title = "1D Wave Equation (CFL Finite-Difference)"
+domain = "dynamical"
+bundle = "static"
+preset = "wave_1d"
+seed = 5007
+featured = false
+summary = "Explicit leapfrog finite-difference wave solver enforcing the Courant-Friedrichs-Lewy stability condition c * dt / dx <= 1."
+emc_ref = "EMC-DYN-007 (Courant-Friedrichs-Lewy stability criterion)"
+contract = "Discrete wave energy stays bounded for CFL <= 1.0 and reflects cleanly at fixed Dirichlet boundaries."
+falsification = "Falsified if CFL <= 1.0 blows up or standing-wave fundamental frequency deviates > 0.5% from c/(2L)."
+equation_label = "1D D'Alembert Wave Equation"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><msup><mo>∂</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>∂</mo><msup><mi>t</mi><mn>2</mn></msup></mrow></mfrac><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup><mfrac><mrow><msup><mo>∂</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>∂</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "heat-diffusion-1d"
+experiment_id = "SIM-DYN-008"
+title = "1D Heat Diffusion (Crank-Nicolson)"
+domain = "dynamical"
+bundle = "static"
+preset = "heat_1d"
+seed = 5008
+featured = false
+summary = "Unconditionally stable tridiagonal Crank-Nicolson parabolic PDE solver verifying discrete maximum principle and thermal equilibrium."
+emc_ref = "EMC-DYN-008 (Parabolic maximum principle & Fourier decay)"
+contract = "Temperature stays bounded in [T_min(0), T_max(0)] and converges to steady linear profile."
+falsification = "Falsified if interior temperature ever exceeds initial/boundary extrema or violates thermal mass balance."
+equation_label = "1D Heat Equation"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mo>∂</mo><mi>u</mi></mrow><mrow><mo>∂</mo><mi>t</mi></mrow></mfrac><mo>=</mo><mi>α</mi><mfrac><mrow><msup><mo>∂</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>∂</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac></mrow></math>"

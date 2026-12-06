@@ -1,0 +1,414 @@
+//! Content model and TOML loader for interactive.paiml.com.
+
+use serde::Deserialize;
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+pub const MODEL_FAMILIES: &[(&str, &str)] = &[
+    ("linear", "Linear & Generalized Models"),
+    ("trees", "Trees & Ensembles"),
+    ("clustering", "Clustering & Manifold"),
+    ("neural", "Neural & Transformer"),
+    ("timeseries", "Time Series & Signal"),
+    ("bayesian", "Probabilistic & Bayesian"),
+    ("nlp", "NLP & Shell ML"),
+];
+
+pub const SIM_DOMAINS: &[(&str, &str)] = &[
+    ("orbital", "Orbital & Astrodynamics"),
+    ("queueing", "Queueing & Operations Research"),
+    ("optimization", "Combinatorial Optimization"),
+    ("montecarlo", "Monte Carlo & Quantitative Finance"),
+    ("dynamical", "Dynamical Systems & Physics"),
+    ("labs", "Sovereign Stack Interactive Labs"),
+];
+
+pub const SOLUTION_TOOLS: &[(&str, &str, &str)] = &[
+    (
+        "bashrs",
+        "bashrs",
+        "bashrs — POSIX Shell Transpiler & Linter",
+    ),
+    ("pmat", "pmat", "pmat — Popperian Quality & Complexity"),
+    (
+        "pv",
+        "aprender-contracts",
+        "pv (aprender-contracts) — Provable Contracts & SHACL",
+    ),
+    ("depyler", "depyler", "depyler — Python-to-Rust Transpiler"),
+    (
+        "xpile",
+        "xpile",
+        "xpile — Multi-Language Verified Lift to Rust",
+    ),
+    (
+        "forjar",
+        "forjar",
+        "forjar — Declarative Sovereign Stack Fabric",
+    ),
+];
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tokens {
+    pub bg_ground: String,
+    pub bg_surface: String,
+    pub bg_elev: String,
+    pub border_subtle: String,
+    pub text_primary: String,
+    pub text_secondary: String,
+    pub text_muted: String,
+    pub accent: String,
+    pub accent_ink: String,
+    pub green: String,
+    pub blue: String,
+    pub coral: String,
+}
+
+impl Tokens {
+    /// Return all 12 allowed hex palette values in lowercase.
+    pub fn palette(&self) -> Vec<String> {
+        vec![
+            self.bg_ground.to_ascii_lowercase(),
+            self.bg_surface.to_ascii_lowercase(),
+            self.bg_elev.to_ascii_lowercase(),
+            self.border_subtle.to_ascii_lowercase(),
+            self.text_primary.to_ascii_lowercase(),
+            self.text_secondary.to_ascii_lowercase(),
+            self.text_muted.to_ascii_lowercase(),
+            self.accent.to_ascii_lowercase(),
+            self.accent_ink.to_ascii_lowercase(),
+            self.green.to_ascii_lowercase(),
+            self.blue.to_ascii_lowercase(),
+            self.coral.to_ascii_lowercase(),
+        ]
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectEntry {
+    pub slug: String,
+    pub name: String,
+    pub tagline: String,
+    pub url: String,
+    pub summary: String,
+    pub badge: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SiteMeta {
+    pub origin: String,
+    pub site_name: String,
+    pub title: String,
+    pub description: String,
+    pub hero_eyebrow: String,
+    pub hero_heading: String,
+    pub hero_lede: String,
+    pub models_intro: String,
+    pub sims_intro: String,
+    pub crosslink_courses_url: String,
+    pub crosslink_courses_label: String,
+    pub crosslink_sims_url: String,
+    pub crosslink_sims_label: String,
+    pub github_org_url: String,
+    pub project: Vec<ProjectEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelEntry {
+    pub slug: String,
+    pub model_id: String,
+    pub title: String,
+    pub family: String,
+    pub format: String,
+    pub params: String,
+    pub featured: bool,
+    pub summary: String,
+    pub cli_run: String,
+    pub contract: String,
+    pub equation_label: String,
+    pub equation_mathml: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModelsFile {
+    model: Vec<ModelEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SimulationEntry {
+    pub slug: String,
+    pub experiment_id: String,
+    pub title: String,
+    pub domain: String,
+    pub bundle: String,
+    pub preset: String,
+    pub seed: u64,
+    pub featured: bool,
+    pub summary: String,
+    pub emc_ref: String,
+    pub contract: String,
+    pub falsification: String,
+    pub equation_label: String,
+    pub equation_mathml: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SimulationsFile {
+    simulation: Vec<SimulationEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SolutionEntry {
+    pub slug: String,
+    pub solution_id: String,
+    pub tool: String,
+    pub title: String,
+    pub summary: String,
+    pub featured: bool,
+    pub source_code: String,
+    pub contract_yaml: String,
+    pub command: String,
+    pub result_output: String,
+    pub receipt_version: String,
+    pub repo_url: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolutionsFile {
+    solution: Vec<SolutionEntry>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Content {
+    pub tokens: Tokens,
+    pub site: SiteMeta,
+    pub models: Vec<ModelEntry>,
+    pub simulations: Vec<SimulationEntry>,
+    pub solutions: Vec<SolutionEntry>,
+}
+
+fn read_toml<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn validate_slug(slug: &str, ctx: &str) -> Result<(), String> {
+    let ok = !slug.is_empty()
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !ok {
+        return Err(format!("{ctx}: invalid slug '{slug}'"));
+    }
+    Ok(())
+}
+
+fn validate_mathml(mathml: &str, ctx: &str) -> Result<(), String> {
+    let trimmed = mathml.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let wrapped = lower.starts_with("<math") && lower.ends_with("</math>");
+    let forbidden = ["<script", "<iframe", "<style"]
+        .iter()
+        .any(|tag| lower.contains(tag));
+    if !wrapped || forbidden {
+        return Err(format!("{ctx}: invalid equation_mathml"));
+    }
+    Ok(())
+}
+
+fn validate_models(models: &[ModelEntry]) -> Result<(), String> {
+    if models.len() < 55 {
+        return Err(format!(
+            "models catalog has {} entries, need >= 55",
+            models.len()
+        ));
+    }
+    let mut slugs = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for m in models {
+        validate_slug(&m.slug, &m.model_id)?;
+        validate_mathml(&m.equation_mathml, &m.model_id)?;
+        if !slugs.insert(&m.slug) || !ids.insert(&m.model_id) {
+            return Err(format!("duplicate model slug or id: {}", m.slug));
+        }
+        if !MODEL_FAMILIES.iter().any(|(k, _)| *k == m.family) {
+            return Err(format!("{}: unknown model family '{}'", m.slug, m.family));
+        }
+    }
+    Ok(())
+}
+
+fn validate_one_simulation(s: &SimulationEntry) -> Result<(), String> {
+    validate_slug(&s.slug, &s.experiment_id)?;
+    validate_mathml(&s.equation_mathml, &s.experiment_id)?;
+    if !SIM_DOMAINS.iter().any(|(k, _)| *k == s.domain) {
+        return Err(format!("{}: unknown sim domain '{}'", s.slug, s.domain));
+    }
+    if !matches!(s.bundle.as_str(), "sim" | "demos" | "static") {
+        return Err(format!("{}: invalid bundle '{}'", s.slug, s.bundle));
+    }
+    if s.seed == 0 {
+        return Err(format!("{}: seed must be > 0", s.slug));
+    }
+    Ok(())
+}
+
+fn validate_simulations(sims: &[SimulationEntry]) -> Result<(), String> {
+    if sims.len() < 50 {
+        return Err(format!(
+            "simulations catalog has {} entries, need >= 50",
+            sims.len()
+        ));
+    }
+    let mut slugs = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for s in sims {
+        validate_one_simulation(s)?;
+        if !slugs.insert(&s.slug) || !ids.insert(&s.experiment_id) {
+            return Err(format!("duplicate simulation slug or id: {}", s.slug));
+        }
+    }
+    Ok(())
+}
+
+fn validate_one_solution(s: &SolutionEntry) -> Result<(), String> {
+    validate_slug(&s.slug, &s.solution_id)?;
+    if !SOLUTION_TOOLS.iter().any(|(_, tool, _)| *tool == s.tool) {
+        return Err(format!("{}: unknown solution tool '{}'", s.slug, s.tool));
+    }
+    if s.source_code.trim().is_empty() || s.contract_yaml.trim().is_empty() {
+        return Err(format!("{}: empty source_code or contract_yaml", s.slug));
+    }
+    Ok(())
+}
+
+fn validate_solutions(sols: &[SolutionEntry]) -> Result<(), String> {
+    if sols.len() < 24 {
+        return Err(format!(
+            "solutions catalog has {} entries, need >= 24",
+            sols.len()
+        ));
+    }
+    let mut slugs = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for s in sols {
+        validate_one_solution(s)?;
+        if !slugs.insert(&s.slug) || !ids.insert(&s.solution_id) {
+            return Err(format!("duplicate solution slug or id: {}", s.slug));
+        }
+    }
+    Ok(())
+}
+
+/// Load and validate all TOML content files from `content_dir`.
+pub fn load(content_dir: &Path) -> Result<Content, String> {
+    let tokens: Tokens = read_toml(&content_dir.join("tokens.toml"))?;
+    let site: SiteMeta = read_toml(&content_dir.join("site.toml"))?;
+    let mut models = Vec::new();
+    for (family, _) in MODEL_FAMILIES {
+        let file: ModelsFile =
+            read_toml(&content_dir.join("models").join(format!("{family}.toml")))?;
+        models.extend(file.model);
+    }
+    validate_models(&models)?;
+    let mut simulations = Vec::new();
+    for (domain, _) in SIM_DOMAINS {
+        let file: SimulationsFile = read_toml(
+            &content_dir
+                .join("simulations")
+                .join(format!("{domain}.toml")),
+        )?;
+        simulations.extend(file.simulation);
+    }
+    validate_simulations(&simulations)?;
+    let mut solutions = Vec::new();
+    for (file_stem, _, _) in SOLUTION_TOOLS {
+        let file: SolutionsFile = read_toml(
+            &content_dir
+                .join("solutions")
+                .join(format!("{file_stem}.toml")),
+        )?;
+        solutions.extend(file.solution);
+    }
+    validate_solutions(&solutions)?;
+    Ok(Content {
+        tokens,
+        site,
+        models,
+        simulations,
+        solutions,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_real_catalog() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = load(&root).expect("real content loads");
+        assert_eq!(c.models.len(), 55);
+        assert_eq!(c.simulations.len(), 50);
+        assert_eq!(c.solutions.len(), 24);
+        assert_eq!(c.tokens.palette().len(), 12);
+        assert_eq!(c.site.project.len(), 4);
+    }
+
+    #[test]
+    fn rejects_invalid_models_and_simulations() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = load(&root).expect("loads");
+        assert!(read_toml::<Tokens>(&root.join("missing.toml")).is_err());
+        assert!(validate_slug("Bad_Slug", "x").is_err());
+        assert!(validate_mathml("<div>no</div>", "x").is_err());
+        assert!(validate_mathml("<math><script>x</script></math>", "x").is_err());
+        assert!(validate_models(&c.models[..10]).is_err());
+        assert!(validate_simulations(&c.simulations[..10]).is_err());
+
+        let mut dup_m = c.models.clone();
+        dup_m[1].slug = dup_m[0].slug.clone();
+        assert!(validate_models(&dup_m).is_err());
+
+        let mut bad_fam = c.models.clone();
+        bad_fam[0].family = "unknown".into();
+        assert!(validate_models(&bad_fam).is_err());
+
+        let mut dup_s = c.simulations.clone();
+        dup_s[1].slug = dup_s[0].slug.clone();
+        assert!(validate_simulations(&dup_s).is_err());
+
+        let mut bad_dom = c.simulations.clone();
+        bad_dom[0].domain = "unknown".into();
+        assert!(validate_simulations(&bad_dom).is_err());
+
+        let mut bad_bun = c.simulations.clone();
+        bad_bun[0].bundle = "other".into();
+        assert!(validate_simulations(&bad_bun).is_err());
+
+        let mut zero_seed = c.simulations.clone();
+        zero_seed[0].seed = 0;
+        assert!(validate_simulations(&zero_seed).is_err());
+
+        assert!(validate_solutions(&c.solutions[..5]).is_err());
+        let mut dup_sol = c.solutions.clone();
+        dup_sol[1].slug = dup_sol[0].slug.clone();
+        assert!(validate_solutions(&dup_sol).is_err());
+        let mut bad_tool = c.solutions.clone();
+        bad_tool[0].tool = "unknown".into();
+        assert!(validate_solutions(&bad_tool).is_err());
+        let mut empty_src = c.solutions.clone();
+        empty_src[0].source_code = " ".into();
+        assert!(validate_solutions(&empty_src).is_err());
+    }
+}

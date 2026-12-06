@@ -1,0 +1,129 @@
+# Combinatorial Optimization Simulations (8 simulations)
+
+[[simulation]]
+slug = "tsp-grasp-2opt"
+experiment_id = "SIM-OPT-001"
+title = "TSP GRASP + 2-Opt Local Search"
+domain = "optimization"
+bundle = "demos"
+preset = "tsp_grasp"
+seed = 3001
+featured = true
+summary = "Greedy Randomized Adaptive Search Procedure coupled with 2-opt edge-swap local search converging toward Euclidean TSP optima."
+emc_ref = "EMC-OPT-001 (2-opt monotonicity & triangle inequality)"
+contract = "Every accepted 2-opt swap strictly decreases tour length; final tour is a valid Hamiltonian cycle."
+falsification = "Falsified if tour visits any city != 1 time or accepted move increases tour length."
+equation_label = "2-Opt Swap Gain"
+equation_mathml = "<math display=\"block\"><mrow><mi>Δ</mi><mo>=</mo><mi>d</mi><mo>(</mo><mi>i</mi><mo>,</mo><mi>j</mi><mo>)</mo><mo>+</mo><mi>d</mi><mo>(</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn><mo>)</mo><mo>-</mo><mi>d</mi><mo>(</mo><mi>i</mi><mo>,</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo>)</mo><mo>-</mo><mi>d</mi><mo>(</mo><mi>j</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn><mo>)</mo><mo>&lt;</mo><mn>0</mn></mrow></math>"
+
+[[simulation]]
+slug = "simulated-annealing"
+experiment_id = "SIM-OPT-002"
+title = "Simulated Annealing Cooling Schedule"
+domain = "optimization"
+bundle = "static"
+preset = "sim_anneal"
+seed = 3002
+featured = false
+summary = "Metropolis-Boltzmann stochastic optimizer escaping rugged local minima under geometric cooling T_k = alpha^k T_0."
+emc_ref = "EMC-OPT-002 (Kirkpatrick 1983 Boltzmann acceptance)"
+contract = "All improving moves accepted with probability 1; uphill acceptance decays monotonically with T."
+falsification = "Falsified if best-so-far incumbent energy increases at any iteration."
+equation_label = "Boltzmann Acceptance Probability"
+equation_mathml = "<math display=\"block\"><mrow><mi>P</mi><mo>(</mo><mi>Δ</mi><mi>E</mi><mo>)</mo><mo>=</mo><mo>exp</mo><mrow><mo>(</mo><mo>-</mo><mfrac><mrow><mi>Δ</mi><mi>E</mi></mrow><msub><mi>T</mi><mi>k</mi></msub></mfrac><mo>)</mo></mrow></mrow></math>"
+
+[[simulation]]
+slug = "ant-colony-routing"
+experiment_id = "SIM-OPT-003"
+title = "Ant Colony Pheromone Routing"
+domain = "optimization"
+bundle = "static"
+preset = "aco"
+seed = 3003
+featured = false
+summary = "Swarm metaheuristic balancing pheromone trail reinforcement and evaporation across weighted routing graphs."
+emc_ref = "EMC-OPT-003 (Dorigo Ant System transition rule)"
+contract = "Transition probabilities sum to 1.0 over unvisited neighbors; pheromone floor tau_min > 0 prevents stagnation."
+falsification = "Falsified if pheromone matrix contains NaN or negative concentration."
+equation_label = "ACO Edge Transition Probability"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>p</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mfrac><mrow><msubsup><mi>τ</mi><mrow><mi>i</mi><mi>j</mi></mrow><mi>α</mi></msubsup><msubsup><mi>η</mi><mrow><mi>i</mi><mi>j</mi></mrow><mi>β</mi></msubsup></mrow><mrow><munder><mo>∑</mo><mrow><mi>l</mi><mo>∈</mo><mi>N</mi></mrow></munder><msubsup><mi>τ</mi><mrow><mi>i</mi><mi>l</mi></mrow><mi>α</mi></msubsup><msubsup><mi>η</mi><mrow><mi>i</mi><mi>l</mi></mrow><mi>β</mi></msubsup></mrow></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "knapsack-dp"
+experiment_id = "SIM-OPT-004"
+title = "0/1 Knapsack Dynamic Programming"
+domain = "optimization"
+bundle = "static"
+preset = "knapsack"
+seed = 3004
+featured = false
+summary = "Exact pseudo-polynomial Bellman dynamic programmer computing optimal value-to-weight item packing."
+emc_ref = "EMC-OPT-004 (Bellman principle of optimality)"
+contract = "Selected items sum weight <= capacity W and attain exact global optimum."
+falsification = "Falsified if brute-force enumeration on n <= 18 finds any feasible higher-value subset."
+equation_label = "Bellman Knapsack Recurrence"
+equation_mathml = "<math display=\"block\"><mrow><mi>V</mi><mo>(</mo><mi>i</mi><mo>,</mo><mi>w</mi><mo>)</mo><mo>=</mo><mo>max</mo><mo>(</mo><mi>V</mi><mo>(</mo><mi>i</mi><mo>-</mo><mn>1</mn><mo>,</mo><mi>w</mi><mo>)</mo><mo>,</mo><mspace width=\"0.3em\"/><msub><mi>v</mi><mi>i</mi></msub><mo>+</mo><mi>V</mi><mo>(</mo><mi>i</mi><mo>-</mo><mn>1</mn><mo>,</mo><mi>w</mi><mo>-</mo><msub><mi>w</mi><mi>i</mi></msub><mo>)</mo><mo>)</mo></mrow></math>"
+
+[[simulation]]
+slug = "graph-coloring-dsatur"
+experiment_id = "SIM-OPT-005"
+title = "DSATUR Graph Register Coloring"
+domain = "optimization"
+bundle = "static"
+preset = "dsatur"
+seed = 3005
+featured = false
+summary = "Degree-of-saturation greedy graph colorer modeling compiler register allocation and conflict-free scheduling."
+emc_ref = "EMC-OPT-005 (Brelaz DSATUR conflict-free invariant)"
+contract = "Zero adjacent vertices share a color: c(u) != c(v) for every edge (u, v) in E."
+falsification = "Falsified if any edge has identical endpoint colors or color count exceeds Delta(G) + 1."
+equation_label = "Proper Coloring Invariant"
+equation_mathml = "<math display=\"block\"><mrow><mo>∀</mo><mo>(</mo><mi>u</mi><mo>,</mo><mi>v</mi><mo>)</mo><mo>∈</mo><mi>E</mi><mo>:</mo><mspace width=\"0.4em\"/><mi>c</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>≠</mo><mi>c</mi><mo>(</mo><mi>v</mi><mo>)</mo></mrow></math>"
+
+[[simulation]]
+slug = "max-flow-edmonds-karp"
+experiment_id = "SIM-OPT-006"
+title = "Edmonds-Karp Max-Flow Min-Cut"
+domain = "optimization"
+bundle = "static"
+preset = "maxflow"
+seed = 3006
+featured = false
+summary = "Shortest-augmenting-path network flow solver certifying optimality via the Ford-Fulkerson Max-Flow Min-Cut duality."
+emc_ref = "EMC-OPT-006 (Max-Flow Min-Cut strong duality)"
+contract = "Total flow |f| equals minimum s-t cut capacity c(S, T) and obeys flow conservation at every interior node."
+falsification = "Falsified if |f| != c(S, T) or any edge flow exceeds capacity."
+equation_label = "Max-Flow Min-Cut Duality"
+equation_mathml = "<math display=\"block\"><mrow><munder><mo>max</mo><mi>f</mi></munder><mo>|</mo><mi>f</mi><mo>|</mo><mo>=</mo><munder><mo>min</mo><mrow><mo>(</mo><mi>S</mi><mo>,</mo><mi>T</mi><mo>)</mo></mrow></munder><mi>c</mi><mo>(</mo><mi>S</mi><mo>,</mo><mi>T</mi><mo>)</mo></mrow></math>"
+
+[[simulation]]
+slug = "genetic-job-scheduling"
+experiment_id = "SIM-OPT-007"
+title = "Elitist Genetic Job-Shop Scheduler"
+domain = "optimization"
+bundle = "static"
+preset = "ga_schedule"
+seed = 3007
+featured = false
+summary = "Order-crossover elitist evolutionary optimizer minimizing makespan C_max across parallel heterogeneous machines."
+emc_ref = "EMC-OPT-007 (Elitist makespan monotonicity)"
+contract = "Best-generation makespan C_max is non-increasing across generations; all precedence constraints satisfied."
+falsification = "Falsified if any job overlaps on the same machine or elitist fitness regresses."
+equation_label = "Makespan Objective"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>C</mi><mi>max</mi></msub><mo>=</mo><munder><mo>max</mo><mrow><mi>j</mi><mo>∈</mo><mi>J</mi></mrow></munder><msub><mi>C</mi><mi>j</mi></msub></mrow></math>"
+
+[[simulation]]
+slug = "branch-bound-facility"
+experiment_id = "SIM-OPT-008"
+title = "Branch-and-Bound Facility Location"
+domain = "optimization"
+bundle = "static"
+preset = "branch_bound"
+seed = 3008
+featured = false
+summary = "Exact tree-search uncapacitated facility location solver using LP-relaxation lower bounds to prune suboptimal subtrees."
+emc_ref = "EMC-OPT-008 (Admissible lower-bound pruning)"
+contract = "Pruned node lower bound strictly exceeds incumbent upper bound; termination guarantees optimality gap = 0."
+falsification = "Falsified if any pruned branch contains a strictly better feasible integer solution."
+equation_label = "Facility Location Cost"
+equation_mathml = "<math display=\"block\"><mrow><mo>min</mo><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>f</mi><mi>i</mi></msub><msub><mi>y</mi><mi>i</mi></msub><mo>+</mo><munder><mo>∑</mo><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></munder><msub><mi>c</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>x</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mrow></math>"

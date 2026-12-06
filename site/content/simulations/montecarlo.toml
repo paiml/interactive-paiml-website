@@ -1,0 +1,129 @@
+# Monte Carlo & Quantitative Finance Simulations (8 simulations)
+
+[[simulation]]
+slug = "monte-carlo-pi"
+experiment_id = "SIM-MCR-001"
+title = "Monte Carlo Pi + Antithetic Variates"
+domain = "montecarlo"
+bundle = "demos"
+preset = "monte_carlo_pi"
+seed = 4001
+featured = true
+summary = "Quarter-circle hit-or-miss estimator demonstrating O(1/sqrt(N)) convergence and variance reduction via antithetic pairs (U, 1-U)."
+emc_ref = "EMC-MCR-001 (Central Limit Theorem O(N^-1/2) convergence)"
+contract = "Estimate falls within 3 sigma of pi = 3.14159265; antithetic variance strictly less than crude MC."
+falsification = "Falsified if doubling sample count fails to reduce standard error by ~sqrt(2)."
+equation_label = "Antithetic Estimator"
+equation_mathml = "<math display=\"block\"><mrow><msub><mover><mi>π</mi><mo>^</mo></mover><mi>N</mi></msub><mo>=</mo><mfrac><mn>4</mn><mi>N</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></munderover><mn>1</mn><mo>[</mo><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>y</mi><mi>i</mi><mn>2</mn></msubsup><mo>≤</mo><mn>1</mn><mo>]</mo></mrow></math>"
+
+[[simulation]]
+slug = "sp500-gbm-paths"
+experiment_id = "SIM-MCR-002"
+title = "S&P 500 Geometric Brownian Motion"
+domain = "montecarlo"
+bundle = "static"
+preset = "gbm_sp500"
+seed = 4002
+featured = false
+summary = "Log-normal equity path simulator integrating Ito's lemma drift correction (mu - sigma^2/2) across 10,000 seeded trajectories."
+emc_ref = "EMC-MCR-002 (Ito log-normal martingale identity)"
+contract = "Sample mean E[S_T] converges to S_0 * exp(mu * T) within 1%; prices remain strictly positive."
+falsification = "Falsified if any simulated price S_t <= 0 or Ito convexity term -sigma^2/2 is omitted."
+equation_label = "Exact GBM Solution"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>S</mi><mi>t</mi></msub><mo>=</mo><msub><mi>S</mi><mn>0</mn></msub><mo>exp</mo><mrow><mo>(</mo><mo>(</mo><mi>μ</mi><mo>-</mo><mfrac><msup><mi>σ</mi><mn>2</mn></msup><mn>2</mn></mfrac><mo>)</mo><mi>t</mi><mo>+</mo><mi>σ</mi><msub><mi>W</mi><mi>t</mi></msub><mo>)</mo></mrow></mrow></math>"
+
+[[simulation]]
+slug = "black-scholes-greeks"
+experiment_id = "SIM-MCR-003"
+title = "Black-Scholes Option Surface & Greeks"
+domain = "montecarlo"
+bundle = "static"
+preset = "bs_greeks"
+seed = 4003
+featured = false
+summary = "Risk-neutral European option pricer cross-checking Monte Carlo payoffs against closed-form Black-Scholes-Merton PDE and Delta/Gamma/Vega."
+emc_ref = "EMC-MCR-003 (Put-Call parity & BSM exact benchmark)"
+contract = "Put-Call parity |C - P - (S - K e^(-rT))| < 1e-10; MC price within 2 SE of analytical formula."
+falsification = "Falsified if put-call parity breaks or call Delta falls outside [0, 1]."
+equation_label = "Put-Call Parity"
+equation_mathml = "<math display=\"block\"><mrow><mi>C</mi><mo>-</mo><mi>P</mi><mo>=</mo><mi>S</mi><mo>-</mo><mi>K</mi><msup><mi>e</mi><mrow><mo>-</mo><mi>r</mi><mi>T</mi></mrow></msup></mrow></math>"
+
+[[simulation]]
+slug = "importance-sampling-tail"
+experiment_id = "SIM-MCR-004"
+title = "Importance Sampling Rare-Event Tail"
+domain = "montecarlo"
+bundle = "static"
+preset = "imp_sampling"
+seed = 4004
+featured = false
+summary = "Exponentially tilted proposal sampler estimating 5-sigma tail failure probabilities with 1000x lower variance than naive MC."
+emc_ref = "EMC-MCR-004 (Radon-Nikodym unbiased likelihood ratio)"
+contract = "Unbiased tail estimate matches exact erfc(z/sqrt(2))/2 within 1% using 10^4 tilted draws."
+falsification = "Falsified if likelihood-ratio weights fail to normalize to E_q[w] = 1 +/- 0.02."
+equation_label = "Likelihood-Ratio Estimator"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>E</mi><mi>p</mi></msub><mo>[</mo><mi>h</mi><mo>(</mo><mi>X</mi><mo>)</mo><mo>]</mo><mo>=</mo><msub><mi>E</mi><mi>q</mi></msub><mrow><mo>[</mo><mi>h</mi><mo>(</mo><mi>X</mi><mo>)</mo><mfrac><mrow><mi>p</mi><mo>(</mo><mi>X</mi><mo>)</mo></mrow><mrow><mi>q</mi><mo>(</mo><mi>X</mi><mo>)</mo></mrow></mfrac><mo>]</mo></mrow></mrow></math>"
+
+[[simulation]]
+slug = "bootstrap-confidence"
+experiment_id = "SIM-MCR-005"
+title = "BCa Bootstrap Confidence Intervals"
+domain = "montecarlo"
+bundle = "static"
+preset = "bootstrap_ci"
+seed = 4005
+featured = false
+summary = "Bias-corrected and accelerated non-parametric bootstrap quantifying uncertainty on skewed latency and Sharpe-ratio estimators."
+emc_ref = "EMC-MCR-005 (Efron 1987 BCa second-order accuracy)"
+contract = "Empirical 95% interval coverage lies in [0.93, 0.97] across 1,000 synthetic skewed trials."
+falsification = "Falsified if lower CI bound exceeds point estimate or upper CI bound."
+equation_label = "Bootstrap Standard Error"
+equation_mathml = "<math display=\"block\"><mrow><msub><mover><mi>se</mi><mo>^</mo></mover><mi>B</mi></msub><mo>=</mo><msqrt><mrow><mfrac><mn>1</mn><mrow><mi>B</mi><mo>-</mo><mn>1</mn></mrow></mfrac><munderover><mo>∑</mo><mrow><mi>b</mi><mo>=</mo><mn>1</mn></mrow><mi>B</mi></munderover><msup><mrow><mo>(</mo><msubsup><mover><mi>θ</mi><mo>^</mo></mover><mi>b</mi><mo>*</mo></msubsup><mo>-</mo><msup><mover><mi>θ</mi><mo>¯</mo></mover><mo>*</mo></msup><mo>)</mo></mrow><mn>2</mn></msup></mrow></msqrt></mrow></math>"
+
+[[simulation]]
+slug = "quasi-mc-sobol"
+experiment_id = "SIM-MCR-006"
+title = "Quasi-Monte Carlo Sobol Sequence"
+domain = "montecarlo"
+bundle = "static"
+preset = "sobol_qmc"
+seed = 4006
+featured = false
+summary = "Low-discrepancy Gray-code Sobol sequence achieving near-O((log N)^d / N) integration error in multi-dimensional quadratures."
+emc_ref = "EMC-MCR-006 (Koksma-Hlawka low-discrepancy bound)"
+contract = "Integration error at N = 4096 is at least 10x smaller than pseudo-random MC on smooth 4D integrand."
+falsification = "Falsified if Sobol points fall outside [0, 1)^d or fail uniformity chi-square test."
+equation_label = "Koksma-Hlawka Inequality"
+equation_mathml = "<math display=\"block\"><mrow><mo>|</mo><msub><mi>I</mi><mi>N</mi></msub><mo>-</mo><mi>I</mi><mo>|</mo><mo>≤</mo><mi>V</mi><mo>(</mo><mi>f</mi><mo>)</mo><mo>·</mo><msubsup><mi>D</mi><mi>N</mi><mo>*</mo></msubsup></mrow></math>"
+
+[[simulation]]
+slug = "var-expected-shortfall"
+experiment_id = "SIM-MCR-007"
+title = "Portfolio VaR & Expected Shortfall"
+domain = "montecarlo"
+bundle = "static"
+preset = "var_cvar"
+seed = 4007
+featured = false
+summary = "Cholesky-correlated multi-asset portfolio risk engine computing Value-at-Risk and coherent Conditional Value-at-Risk (CVaR)."
+emc_ref = "EMC-MCR-007 (Artzner coherent subadditivity)"
+contract = "Expected Shortfall ES_alpha >= VaR_alpha strictly and satisfies subadditivity ES(X+Y) <= ES(X) + ES(Y)."
+falsification = "Falsified if ES_99 < VaR_99 or correlation matrix is non-positive-definite."
+equation_label = "Expected Shortfall (CVaR)"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>ES</mi><mi>α</mi></msub><mo>=</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>-</mo><mi>α</mi></mrow></mfrac><msubsup><mo>∫</mo><mi>α</mi><mn>1</mn></msubsup><msub><mi>VaR</mi><mi>u</mi></msub><mo>(</mo><mi>L</mi><mo>)</mo><mspace width=\"0.2em\"/><mi>d</mi><mi>u</mi></mrow></math>"
+
+[[simulation]]
+slug = "barrier-option-bridge"
+experiment_id = "SIM-MCR-008"
+title = "Knock-Out Barrier Option (Brownian Bridge)"
+domain = "montecarlo"
+bundle = "static"
+preset = "barrier_bridge"
+seed = 4008
+featured = false
+summary = "Path-dependent down-and-out call pricer eliminating discrete-monitoring bias via exact Brownian-bridge crossing probabilities."
+emc_ref = "EMC-MCR-008 (Brownian bridge continuous monitoring)"
+contract = "Bridge-corrected knock-out price <= vanilla call price and converges to analytical Reiner-Rubinstein value."
+falsification = "Falsified if knock-out price exceeds vanilla Black-Scholes call or produces negative price."
+equation_label = "Bridge Crossing Probability"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>P</mi><mi>cross</mi></msub><mo>=</mo><mo>exp</mo><mrow><mo>(</mo><mo>-</mo><mfrac><mrow><mn>2</mn><mo>ln</mo><mo>(</mo><msub><mi>S</mi><mi>i</mi></msub><mo>/</mo><mi>B</mi><mo>)</mo><mo>ln</mo><mo>(</mo><msub><mi>S</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>/</mo><mi>B</mi><mo>)</mo></mrow><mrow><msup><mi>σ</mi><mn>2</mn></msup><mi>Δ</mi><mi>t</mi></mrow></mfrac><mo>)</mo></mrow></mrow></math>"

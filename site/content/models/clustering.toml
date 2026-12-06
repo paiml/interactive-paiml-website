@@ -1,0 +1,141 @@
+# Clustering & Manifold .apr Models (10 models)
+
+[[model]]
+slug = "kmeans-lloyd"
+model_id = "APR-CLU-001"
+title = "K-Means (Lloyd's Algorithm)"
+family = "clustering"
+format = "apr-v2-f32"
+params = "8 centroids x 64d"
+featured = false
+summary = "SIMD-accelerated Euclidean vector quantizer minimizing within-cluster sum of squares with deterministic convergence."
+cli_run = "apr run kmeans-lloyd --k 8 --input vectors.json"
+contract = "WCSS inertia monotonically non-increasing across every Lloyd assignment/update iteration."
+equation_label = "Within-Cluster Sum of Squares"
+equation_mathml = "<math display=\"block\"><mrow><mi>J</mi><mo>=</mo><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><munder><mo>∑</mo><mrow><mi>x</mi><mo>∈</mo><msub><mi>C</mi><mi>k</mi></msub></mrow></munder><msubsup><mrow><mo>‖</mo><mi>x</mi><mo>-</mo><msub><mi>μ</mi><mi>k</mi></msub><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup></mrow></math>"
+
+[[model]]
+slug = "kmeans-plusplus"
+model_id = "APR-CLU-002"
+title = "K-Means++ D2-Seeded"
+family = "clustering"
+format = "apr-v2-f32"
+params = "16 centroids x 128d"
+featured = false
+summary = "D^2-weighted centroid initializer guaranteeing O(log k) expected approximation ratio before Lloyd refinement."
+cli_run = "apr run kmeans-plusplus --k 16 --seed 7 --input vectors.json"
+contract = "Expected inertia <= 8(ln k + 2) * OPT; reproducible centroid IDs for fixed ChaCha20 seed."
+equation_label = "D-Squared Sampling Probability"
+equation_mathml = "<math display=\"block\"><mrow><mi>P</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mfrac><mrow><mi>D</mi><msup><mrow><mo>(</mo><mi>x</mi><mo>)</mo></mrow><mn>2</mn></msup></mrow><mrow><munder><mo>∑</mo><msup><mi>x</mi><mo>′</mo></msup></munder><mi>D</mi><msup><mrow><mo>(</mo><msup><mi>x</mi><mo>′</mo></msup><mo>)</mo></mrow><mn>2</mn></msup></mrow></mfrac></mrow></math>"
+
+[[model]]
+slug = "dbscan-density"
+model_id = "APR-CLU-003"
+title = "DBSCAN Density Clustering"
+family = "clustering"
+format = "apr-v2-f32"
+params = "KD-Tree index"
+featured = false
+summary = "Density-based spatial clusterer discovering arbitrary non-convex manifolds and labeling sparse noise points (-1)."
+cli_run = "apr run dbscan-density --eps 0.35 --min-pts 5 --input points.json"
+contract = "Core-point assignments invariant to input row permutation; noise label strictly -1."
+equation_label = "Epsilon Neighborhood"
+equation_mathml = "<math display=\"block\"><mrow><mo>|</mo><msub><mi>N</mi><mi>ϵ</mi></msub><mo>(</mo><mi>p</mi><mo>)</mo><mo>|</mo><mo>≥</mo><mi>MinPts</mi></mrow></math>"
+
+[[model]]
+slug = "hdbscan-hierarchy"
+model_id = "APR-CLU-004"
+title = "HDBSCAN Hierarchical Density"
+family = "clustering"
+format = "apr-v2-f32"
+params = "MST + condensed tree"
+featured = false
+summary = "Mutual-reachability minimum spanning tree clusterer extracting variable-density clusters via excess-of-mass stability."
+cli_run = "apr run hdbscan-hierarchy --min-cluster 12 --input points.json"
+contract = "Selected cluster set is a valid antichain of the condensed hierarchy maximizing total stability."
+equation_label = "Mutual Reachability Distance"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>d</mi><mi>mreach</mi></msub><mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>)</mo><mo>=</mo><mo>max</mo><mo>{</mo><msub><mi>core</mi><mi>k</mi></msub><mo>(</mo><mi>a</mi><mo>)</mo><mo>,</mo><msub><mi>core</mi><mi>k</mi></msub><mo>(</mo><mi>b</mi><mo>)</mo><mo>,</mo><mi>d</mi><mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>)</mo><mo>}</mo></mrow></math>"
+
+[[model]]
+slug = "hierarchical-ward"
+model_id = "APR-CLU-005"
+title = "Hierarchical Ward Agglomerative"
+family = "clustering"
+format = "apr-v2-f32"
+params = "Dendrogram linkage"
+featured = false
+summary = "Bottom-up minimum-variance agglomerative clusterer emitting a complete Lance-Williams dendrogram."
+cli_run = "apr run hierarchical-ward --clusters 6 --input matrix.json"
+contract = "Merge heights non-decreasing (no dendrogram inversions) under Euclidean Ward metric."
+equation_label = "Ward Merge Cost"
+equation_mathml = "<math display=\"block\"><mrow><mi>Δ</mi><mo>(</mo><mi>A</mi><mo>,</mo><mi>B</mi><mo>)</mo><mo>=</mo><mfrac><mrow><mo>|</mo><mi>A</mi><mo>|</mo><mo>|</mo><mi>B</mi><mo>|</mo></mrow><mrow><mo>|</mo><mi>A</mi><mo>|</mo><mo>+</mo><mo>|</mo><mi>B</mi><mo>|</mo></mrow></mfrac><msubsup><mrow><mo>‖</mo><msub><mi>μ</mi><mi>A</mi></msub><mo>-</mo><msub><mi>μ</mi><mi>B</mi></msub><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup></mrow></math>"
+
+[[model]]
+slug = "gaussian-mixture"
+model_id = "APR-CLU-006"
+title = "Gaussian Mixture Model (EM)"
+family = "clustering"
+format = "apr-v2-f32"
+params = "8 components (full cov)"
+featured = false
+summary = "Soft probabilistic mixture model fitted via Expectation-Maximization with diagonal covariance jitter."
+cli_run = "apr run gaussian-mixture --components 8 --input vectors.json"
+contract = "Observed data log-likelihood non-decreasing per EM step; responsibilities sum to 1.0 +/- 1e-6."
+equation_label = "Mixture Density"
+equation_mathml = "<math display=\"block\"><mrow><mi>p</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><msub><mi>π</mi><mi>k</mi></msub><mi>𝒩</mi><mo>(</mo><mi>x</mi><mo>∣</mo><msub><mi>μ</mi><mi>k</mi></msub><mo>,</mo><msub><mi>Σ</mi><mi>k</mi></msub><mo>)</mo></mrow></math>"
+
+[[model]]
+slug = "spectral-clustering"
+model_id = "APR-CLU-007"
+title = "Normalized Spectral Clustering"
+family = "clustering"
+format = "apr-v2-f32"
+params = "Laplacian k-eigenvectors"
+featured = false
+summary = "Graph-Laplacian eigenvector embedding followed by K-Means for non-linearly separable affinity graphs."
+cli_run = "apr run spectral-clustering --k 4 --input affinity.json"
+contract = "Normalized Laplacian eigenvalues lambda_i in [0, 2]; symmetric affinity matrix enforced."
+equation_label = "Normalized Graph Laplacian"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>L</mi><mi>sym</mi></msub><mo>=</mo><mi>I</mi><mo>-</mo><msup><mi>D</mi><mrow><mo>-</mo><mn>1</mn><mo>/</mo><mn>2</mn></mrow></msup><mi>W</mi><msup><mi>D</mi><mrow><mo>-</mo><mn>1</mn><mo>/</mo><mn>2</mn></mrow></msup></mrow></math>"
+
+[[model]]
+slug = "pca-projection"
+model_id = "APR-CLU-008"
+title = "Principal Component Analysis (PCA)"
+family = "clustering"
+format = "apr-v2-f32"
+params = "32 components x 512d"
+featured = true
+summary = "Orthonormal variance-maximizing linear projection computed via deterministic thin SVD with explained-variance ratios."
+cli_run = "apr run pca-projection --components 32 --input embeddings.json"
+contract = "Orthonormality ||V^T V - I||_F <= 1e-5; explained variance ratios sorted descending and sum <= 1.0."
+equation_label = "Covariance Eigendecomposition"
+equation_mathml = "<math display=\"block\"><mrow><mi>Z</mi><mo>=</mo><mo>(</mo><mi>X</mi><mo>-</mo><mi>μ</mi><mo>)</mo><msub><mi>V</mi><mi>k</mi></msub></mrow></math>"
+
+[[model]]
+slug = "truncated-svd"
+model_id = "APR-CLU-009"
+title = "Randomized Truncated SVD"
+family = "clustering"
+format = "apr-v2-f32"
+params = "64 singular vectors"
+featured = false
+summary = "Halko-Martinsson-Tropp randomized subspace SVD for sparse TF-IDF and collaborative filtering matrices."
+cli_run = "apr run truncated-svd --rank 64 --input sparse.json"
+contract = "Eckart-Young reconstruction error within 1.02x optimal rank-k spectral norm bound."
+equation_label = "Low-Rank Factorization"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>X</mi><mi>k</mi></msub><mo>=</mo><msub><mi>U</mi><mi>k</mi></msub><msub><mi>Σ</mi><mi>k</mi></msub><msubsup><mi>V</mi><mi>k</mi><mo>⊤</mo></msubsup></mrow></math>"
+
+[[model]]
+slug = "umap-manifold"
+model_id = "APR-CLU-010"
+title = "UMAP Fuzzy Simplicial Manifold"
+family = "clustering"
+format = "apr-v2-f32"
+params = "2D layout / 15-NN graph"
+featured = false
+summary = "Riemannian fuzzy simplicial set embedding preserving both local neighborhoods and global manifold topology."
+cli_run = "apr run umap-manifold --neighbors 15 --seed 42 --input embeddings.json"
+contract = "k-NN trustworthiness >= 0.92 on reference benchmark; deterministic layout for fixed seed."
+equation_label = "Fuzzy Cross-Entropy"
+equation_mathml = "<math display=\"block\"><mrow><mi>C</mi><mo>=</mo><munder><mo>∑</mo><mi>e</mi></munder><mrow><mo>(</mo><msub><mi>w</mi><mi>h</mi></msub><mo>log</mo><mfrac><msub><mi>w</mi><mi>h</mi></msub><msub><mi>w</mi><mi>l</mi></msub></mfrac><mo>+</mo><mo>(</mo><mn>1</mn><mo>-</mo><msub><mi>w</mi><mi>h</mi></msub><mo>)</mo><mo>log</mo><mfrac><mrow><mn>1</mn><mo>-</mo><msub><mi>w</mi><mi>h</mi></msub></mrow><mrow><mn>1</mn><mo>-</mo><msub><mi>w</mi><mi>l</mi></msub></mrow></mfrac><mo>)</mo></mrow></mrow></math>"

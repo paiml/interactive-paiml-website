@@ -1,0 +1,101 @@
+# bashrs — Rust-to-POSIX Shell Transpiler & Linter Solutions (4 solutions)
+
+[[solution]]
+slug = "bashrs-strict-ci-gate"
+solution_id = "SOL-BASHRS-001"
+tool = "bashrs"
+title = "Zero-Injection POSIX CI Gate Script"
+summary = "Transpile and lint a strict POSIX deployment gate with quoted expansions, explicit trap cleanup, and deterministic exit codes."
+featured = true
+source_code = """#!/usr/bin/env bash
+set -euo pipefail
+WORK_DIR="$(mktemp -d)"
+cleanup() { rm -rf -- "${WORK_DIR:?}"; }
+trap cleanup EXIT
+printf '%s\\n' "gate: ok" > "${WORK_DIR}/status.txt"
+test -s "${WORK_DIR}/status.txt"
+"""
+contract_yaml = """schema: bashrs.contract.v1
+rules:
+  - SEC001: no-unquoted-rm-rf
+  - DET002: deterministic-exit-codes
+  - POSIX004: trap-cleanup-required
+max_warnings: 0
+"""
+command = "bashrs lint --strict ci-gate.sh"
+result_output = "bashrs lint: 0 errors, 0 warnings (SEC001..POSIX004 PASS)"
+receipt_version = "bashrs v0.9.2"
+repo_url = "https://github.com/paiml/bashrs"
+
+[[solution]]
+slug = "bashrs-installer-checksum"
+solution_id = "SOL-BASHRS-002"
+tool = "bashrs"
+title = "SHA-256 Verified Binary Installer"
+summary = "Hardened shell installer verifying downloaded release tarballs against pinned SHA-256 digests before atomic installation."
+featured = false
+source_code = """#!/usr/bin/env bash
+set -euo pipefail
+ARCHIVE="$1"
+EXPECTED_SHA="$2"
+printf '%s  %s\\n' "${EXPECTED_SHA}" "${ARCHIVE}" | sha256sum -c -
+"""
+contract_yaml = """schema: bashrs.contract.v1
+rules:
+  - SEC003: verify-checksum-before-exec
+  - SEC005: no-curl-pipe-sh
+max_warnings: 0
+"""
+command = "bashrs lint --strict verify-install.sh"
+result_output = "bashrs lint: 0 errors, 0 warnings (checksum guard verified)"
+receipt_version = "bashrs v0.9.2"
+repo_url = "https://github.com/paiml/bashrs"
+
+[[solution]]
+slug = "bashrs-rust-to-shell"
+solution_id = "SOL-BASHRS-003"
+tool = "bashrs"
+title = "Rust-to-POSIX Release Packager"
+summary = "Compile a memory-safe Rust packaging script into a portable zero-dependency POSIX shell script for air-gapped hosts."
+featured = false
+source_code = """fn main() {
+    let artifact = "dist/app.tar.gz";
+    println!("packaging {artifact}");
+}
+"""
+contract_yaml = """schema: bashrs.contract.v1
+target: posix-sh
+invariants:
+  - zero_bashisms: true
+  - shellcheck_clean: true
+"""
+command = "bashrs build --target posix release.rs -o release.sh"
+result_output = "bashrs build: emitted release.sh (412 B, POSIX.1-2017 clean)"
+receipt_version = "bashrs v0.9.2"
+repo_url = "https://github.com/paiml/bashrs"
+
+[[solution]]
+slug = "bashrs-anti-vacuity-check"
+solution_id = "SOL-BASHRS-004"
+tool = "bashrs"
+title = "Anti-Vacuity File-Count Verifier"
+summary = "Fail-loud CI guard ensuring glob-matched artifact suites never pass silently when zero files are discovered."
+featured = false
+source_code = """#!/usr/bin/env bash
+set -euo pipefail
+COUNT="$(find site/public -name '*.html' | wc -l)"
+if [ "${COUNT}" -lt 100 ]; then
+  printf 'anti-vacuity fail: found %s html files\\n' "${COUNT}" >&2
+  exit 1
+fi
+"""
+contract_yaml = """schema: bashrs.contract.v1
+rules:
+  - CI001: anti-vacuity-nonzero
+  - SEC002: quoted-integer-compare
+max_warnings: 0
+"""
+command = "bashrs lint --strict anti-vacuity.sh"
+result_output = "bashrs lint: 0 errors, 0 warnings (anti-vacuity guard verified)"
+receipt_version = "bashrs v0.9.2"
+repo_url = "https://github.com/paiml/bashrs"

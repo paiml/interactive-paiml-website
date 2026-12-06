@@ -1,0 +1,351 @@
+//! Full-site conformance gate for interactive.paiml.com.
+
+pub mod checks;
+
+use checks::{
+    check_html_page, check_marketing_feed, check_palette_colors, check_svg_poster, gz_len, Finding,
+    ScriptPolicy,
+};
+use regex::Regex;
+use site_prerender::content::{self, Content};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+const MAX_PAGE_GZ: usize = 800 * 1024;
+const MAX_WASM_GZ: usize = 65 * 1024;
+
+fn read_text(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn find_single_wasm_gz(dir: &Path, prefix: &str, findings: &mut Vec<Finding>) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        findings.push(Finding::new("budget", prefix, "missing bundle directory"));
+        return 0;
+    };
+    let boot_re = Regex::new(&format!(r"^{prefix}_boot\.[0-9a-f]{{16}}\.js$")).expect("valid");
+    let web_re = Regex::new(&format!(r"^{prefix}_web\.[0-9a-f]{{16}}\.js$")).expect("valid");
+    let (mut wasm_count, mut raw_len, mut total_gz) = (0usize, 0usize, 0usize);
+    let (mut has_boot, mut has_web) = (false, false);
+
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        has_boot |= boot_re.is_match(&name);
+        has_web |= web_re.is_match(&name);
+        if p.extension().and_then(|e| e.to_str()) == Some("wasm") {
+            let bytes = fs::read(&p).unwrap_or_default();
+            wasm_count += 1;
+            raw_len += bytes.len();
+            let gz = gz_len(&bytes);
+            if gz > MAX_WASM_GZ {
+                findings.push(Finding::new(
+                    "budget",
+                    p.display().to_string(),
+                    format!("WASM gz {gz} B exceeds {MAX_WASM_GZ} B"),
+                ));
+            }
+            total_gz += gz;
+        }
+    }
+    if wasm_count != 1 || raw_len == 0 || !has_boot || !has_web {
+        findings.push(Finding::new(
+            "budget",
+            prefix,
+            format!("bundle incomplete (wasm={wasm_count}, raw={raw_len}, boot={has_boot}, web={has_web})"),
+        ));
+    }
+    total_gz
+}
+
+fn check_page_budget(
+    rel: &str,
+    html_bytes: &[u8],
+    shared_gz: usize,
+    extra_gz: usize,
+    findings: &mut Vec<Finding>,
+) {
+    let total = gz_len(html_bytes) + shared_gz + extra_gz;
+    if total > MAX_PAGE_GZ {
+        findings.push(Finding::new(
+            "budget",
+            rel,
+            format!("page transfer {total} B exceeds {MAX_PAGE_GZ} B"),
+        ));
+    }
+}
+
+fn expected_canonical_urls(c: &Content) -> Vec<String> {
+    let o = &c.site.origin;
+    let mut urls = Vec::with_capacity(4 + c.models.len() + c.simulations.len() + c.solutions.len());
+    urls.push(o.clone());
+    urls.push(format!("{o}models/"));
+    urls.extend(c.models.iter().map(|m| format!("{o}models/{}/", m.slug)));
+    urls.push(format!("{o}simulations/"));
+    urls.extend(
+        c.simulations
+            .iter()
+            .map(|s| format!("{o}simulations/{}/", s.slug)),
+    );
+    urls.push(format!("{o}solutions/"));
+    urls.extend(
+        c.solutions
+            .iter()
+            .map(|s| format!("{o}solutions/{}/", s.slug)),
+    );
+    urls
+}
+
+fn check_sitemap(built_dir: &Path, c: &Content, findings: &mut Vec<Finding>) -> Result<(), String> {
+    let robots = read_text(&built_dir.join("robots.txt"))?;
+    if robots.trim().is_empty() {
+        findings.push(Finding::new("sitemap", "robots.txt", "robots.txt is empty"));
+    }
+    let xml = read_text(&built_dir.join("sitemap.xml"))?;
+    let expected = expected_canonical_urls(c);
+    let locs = xml.matches("<loc>").count();
+    if locs != expected.len() {
+        findings.push(Finding::new(
+            "sitemap",
+            "sitemap.xml",
+            format!("expected {} <loc> entries, found {locs}", expected.len()),
+        ));
+    }
+    for url in &expected {
+        let tag = format!("<loc>{url}</loc>");
+        if !xml.contains(&tag) {
+            findings.push(Finding::new(
+                "sitemap",
+                "sitemap.xml",
+                format!("missing canonical URL {url}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn collect_tree(
+    root: &Path,
+    cur: &Path,
+    out: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    let entries = fs::read_dir(cur).map_err(|e| format!("{}: {e}", cur.display()))?;
+    for entry in entries {
+        let path = entry.map_err(|e| format!("{}: {e}", cur.display()))?.path();
+        if path.is_dir() {
+            collect_tree(root, &path, out)?;
+        } else {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .to_string();
+            out.insert(rel, read_bytes(&path)?);
+        }
+    }
+    Ok(())
+}
+
+fn compare_trees(
+    tree_a: &BTreeMap<String, Vec<u8>>,
+    tree_b: &BTreeMap<String, Vec<u8>>,
+) -> Vec<Finding> {
+    if tree_a == tree_b {
+        Vec::new()
+    } else {
+        vec![Finding::new(
+            "determinism",
+            "site/public",
+            "two clean builds produced non-identical bytes",
+        )]
+    }
+}
+
+/// Verify byte-identical determinism across two independent builds.
+pub fn check_determinism(site_dir: &Path) -> Result<Vec<Finding>, String> {
+    let pid = std::process::id();
+    let dir_a = std::env::temp_dir().join(format!("ipaiml-det-a-{pid}"));
+    let dir_b = std::env::temp_dir().join(format!("ipaiml-det-b-{pid}"));
+    site_prerender::build(site_dir, &dir_a)?;
+    site_prerender::build(site_dir, &dir_b)?;
+    let mut tree_a = BTreeMap::new();
+    let mut tree_b = BTreeMap::new();
+    collect_tree(&dir_a, &dir_a, &mut tree_a)?;
+    collect_tree(&dir_b, &dir_b, &mut tree_b)?;
+    let _ = fs::remove_dir_all(&dir_a);
+    let _ = fs::remove_dir_all(&dir_b);
+    Ok(compare_trees(&tree_a, &tree_b))
+}
+
+fn verify_top_pages(
+    built_dir: &Path,
+    shared_gz: usize,
+    findings: &mut Vec<Finding>,
+) -> Result<(), String> {
+    for (rel, req_share) in [
+        ("index.html", true),
+        ("models/index.html", true),
+        ("simulations/index.html", true),
+        ("solutions/index.html", true),
+        ("404.html", false),
+    ] {
+        let html = read_text(&built_dir.join(rel))?;
+        findings.extend(check_html_page(
+            &html,
+            rel,
+            ScriptPolicy::Zero,
+            req_share,
+            built_dir,
+        ));
+        check_page_budget(rel, html.as_bytes(), shared_gz, 0, findings);
+    }
+    Ok(())
+}
+
+/// Run the complete conformance gate over `built_dir` against `site_dir/content`.
+pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String> {
+    let c = content::load(&site_dir.join("content"))?;
+    let allowed: BTreeSet<String> = c.tokens.palette().into_iter().collect();
+    let mut findings = Vec::new();
+
+    let css = read_text(&built_dir.join("site.css"))?;
+    findings.extend(check_palette_colors(&css, "site.css", &allowed));
+    let fav = read_text(&built_dir.join("favicon.svg"))?;
+    findings.extend(check_svg_poster(&fav, "favicon.svg", &allowed));
+    let logo_gz = gz_len(&read_bytes(&built_dir.join("img/paiml-logo.svg"))?);
+    let shared_gz = gz_len(css.as_bytes()) + logo_gz;
+
+    let sim_wasm_gz = find_single_wasm_gz(&built_dir.join("sim"), "sim", &mut findings);
+    let demos_wasm_gz = find_single_wasm_gz(&built_dir.join("demos"), "demos", &mut findings);
+
+    verify_top_pages(built_dir, shared_gz, &mut findings)?;
+
+    for m in &c.models {
+        let svg_rel = format!("posters/models/{}.svg", m.slug);
+        let svg = read_text(&built_dir.join(&svg_rel))?;
+        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
+        let rel = format!("models/{}/index.html", m.slug);
+        let html = read_text(&built_dir.join(&rel))?;
+        findings.extend(check_html_page(
+            &html,
+            &rel,
+            ScriptPolicy::Zero,
+            true,
+            built_dir,
+        ));
+        check_page_budget(
+            &rel,
+            html.as_bytes(),
+            shared_gz,
+            gz_len(svg.as_bytes()),
+            &mut findings,
+        );
+    }
+
+    for s in &c.simulations {
+        let svg_rel = format!("posters/simulations/{}.svg", s.slug);
+        let svg = read_text(&built_dir.join(&svg_rel))?;
+        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
+        let rel = format!("simulations/{}/index.html", s.slug);
+        let html = read_text(&built_dir.join(&rel))?;
+        let (policy, wasm_gz) = match s.bundle.as_str() {
+            "sim" => (ScriptPolicy::SimBoot, sim_wasm_gz),
+            "demos" => (ScriptPolicy::DemosBoot, demos_wasm_gz),
+            _ => (ScriptPolicy::Zero, 0),
+        };
+        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
+        check_page_budget(
+            &rel,
+            html.as_bytes(),
+            shared_gz,
+            gz_len(svg.as_bytes()) + wasm_gz,
+            &mut findings,
+        );
+    }
+
+    for sol in &c.solutions {
+        let svg_rel = format!("posters/solutions/{}.svg", sol.slug);
+        let svg = read_text(&built_dir.join(&svg_rel))?;
+        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
+        let rel = format!("solutions/{}/index.html", sol.slug);
+        let html = read_text(&built_dir.join(&rel))?;
+        findings.extend(check_html_page(
+            &html,
+            &rel,
+            ScriptPolicy::Zero,
+            true,
+            built_dir,
+        ));
+        check_page_budget(
+            &rel,
+            html.as_bytes(),
+            shared_gz,
+            gz_len(svg.as_bytes()),
+            &mut findings,
+        );
+    }
+
+    let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
+    let expected_feed = c.models.len() + c.simulations.len() + c.solutions.len();
+    findings.extend(check_marketing_feed(&feed_raw, expected_feed));
+
+    check_sitemap(built_dir, &c, &mut findings)?;
+    Ok(findings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_site_passes_all_gates_and_determinism() {
+        let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let out = std::env::temp_dir().join(format!("ipaiml-gate-ok-{}", std::process::id()));
+        site_prerender::build(&site, &out).expect("build succeeds");
+        let findings = verify(&site, &out).expect("verify runs");
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
+        let det = check_determinism(&site).expect("determinism runs");
+        assert!(det.is_empty(), "determinism findings: {det:?}");
+
+        // Exercise failure paths cleanly.
+        let mut f = Vec::new();
+        find_single_wasm_gz(&out.join("nonexistent"), "missing", &mut f);
+        assert_eq!(f.len(), 1);
+        check_page_budget("big.html", b"x", MAX_PAGE_GZ + 1, 0, &mut f);
+        assert_eq!(f.len(), 2);
+
+        let big_wasm_dir = out.join("bigwasm");
+        fs::create_dir_all(&big_wasm_dir).unwrap();
+        let mut state: u64 = 0x1234_5678_9abc_def0;
+        let noisy: Vec<u8> = (0..90_000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect();
+        fs::write(big_wasm_dir.join("huge.wasm"), &noisy).unwrap();
+        find_single_wasm_gz(&big_wasm_dir, "bigwasm", &mut f);
+        assert!(f.len() >= 4); // exceeds MAX_WASM_GZ + missing boot/web
+
+        let mut ta = BTreeMap::new();
+        ta.insert("a".into(), b"1".to_vec());
+        let mut tb = BTreeMap::new();
+        tb.insert("a".into(), b"2".to_vec());
+        assert_eq!(compare_trees(&ta, &tb).len(), 1);
+
+        fs::write(out.join("robots.txt"), " ").unwrap();
+        fs::write(out.join("sitemap.xml"), "<urlset></urlset>").unwrap();
+        let bad = verify(&site, &out).expect("verify runs");
+        assert!(bad.iter().any(|x| x.path == "robots.txt"));
+        assert!(bad.iter().any(|x| x.rule == "sitemap"));
+
+        let _ = fs::remove_dir_all(&out);
+    }
+}

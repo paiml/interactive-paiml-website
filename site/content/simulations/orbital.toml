@@ -1,0 +1,161 @@
+# Orbital & Astrodynamics Simulations (10 simulations; 8 live WebGL2 Yoshida-4 presets)
+
+[[simulation]]
+slug = "earth-sun-kepler"
+experiment_id = "SIM-ORB-001"
+title = "Earth-Sun Keplerian Orbit"
+domain = "orbital"
+bundle = "sim"
+preset = "earth_sun"
+seed = 1001
+featured = true
+summary = "Symplectic 4th-order Yoshida integration of the Earth-Sun two-body problem preserving Hamiltonian energy and angular momentum over multi-century horizons."
+emc_ref = "EMC-ORB-001 (Yoshida 1990 4th-order symplectic composition)"
+contract = "Relative energy drift |dE/E_0| < 1e-9 and angular momentum drift |dL/L_0| < 1e-12 over 100 orbital periods."
+falsification = "Falsified if Euler/RK4 secular energy drift exceeds 1e-8 or perihelion precesses spuriously > 1e-5 rad/orbit."
+equation_label = "Newtonian Two-Body Hamiltonian"
+equation_mathml = "<math display=\"block\"><mrow><mi>H</mi><mo>(</mo><mi>q</mi><mo>,</mo><mi>p</mi><mo>)</mo><mo>=</mo><mfrac><msup><mrow><mo>‖</mo><mi>p</mi><mo>‖</mo></mrow><mn>2</mn></msup><mrow><mn>2</mn><mi>m</mi></mrow></mfrac><mo>-</mo><mfrac><mrow><mi>G</mi><mi>M</mi><mi>m</mi></mrow><mrow><mo>‖</mo><mi>q</mi><mo>‖</mo></mrow></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "inner-solar-system"
+experiment_id = "SIM-ORB-002"
+title = "Inner Solar System (4 Planets)"
+domain = "orbital"
+bundle = "sim"
+preset = "inner_planets"
+seed = 1002
+featured = false
+summary = "Five-body symplectic N-body simulation of the Sun, Mercury, Venus, Earth, and Mars tracking mutual planetary perturbations."
+emc_ref = "EMC-ORB-002 (N-body symplectic Hamiltonian splitting)"
+contract = "Total system energy conserved to |dE/E_0| < 1e-8 across 50 Earth years with zero secular spiral."
+falsification = "Falsified if Mercury's semi-major axis drifts > 1e-4 AU or total linear momentum deviates from 0."
+equation_label = "N-Body Gravitational Acceleration"
+equation_mathml = "<math display=\"block\"><mrow><msub><mover><mi>r</mi><mo>¨</mo></mover><mi>i</mi></msub><mo>=</mo><mo>-</mo><mi>G</mi><munder><mo>∑</mo><mrow><mi>j</mi><mo>≠</mo><mi>i</mi></mrow></munder><msub><mi>m</mi><mi>j</mi></msub><mfrac><mrow><msub><mi>r</mi><mi>i</mi></msub><mo>-</mo><msub><mi>r</mi><mi>j</mi></msub></mrow><msup><mrow><mo>‖</mo><msub><mi>r</mi><mi>i</mi></msub><mo>-</mo><msub><mi>r</mi><mi>j</mi></msub><mo>‖</mo></mrow><mn>3</mn></msup></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "lagrange-l4-l5"
+experiment_id = "SIM-ORB-003"
+title = "Lagrange L4/L5 Equilateral Points"
+domain = "orbital"
+bundle = "sim"
+preset = "lagrange"
+seed = 1003
+featured = true
+summary = "Restricted three-body simulation demonstrating tadpole librations around the linearly stable L4 and L5 triangular equilibrium points."
+emc_ref = "EMC-ORB-003 (Restricted three-body Jacobi invariant)"
+contract = "Jacobi constant C_J conserved to < 1e-9; test particle stays bound within 10 deg of 60 deg lead/trail."
+falsification = "Falsified if mass ratio mu > 0.03852 exhibits stable libration or Jacobi energy drifts secularly."
+equation_label = "Jacobi Integral"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>C</mi><mi>J</mi></msub><mo>=</mo><mn>2</mn><mi>U</mi><mo>(</mo><mi>x</mi><mo>,</mo><mi>y</mi><mo>)</mo><mo>-</mo><mo>(</mo><msup><mover><mi>x</mi><mo>˙</mo></mover><mn>2</mn></msup><mo>+</mo><msup><mover><mi>y</mi><mo>˙</mo></mover><mn>2</mn></msup><mo>)</mo></mrow></math>"
+
+[[simulation]]
+slug = "hohmann-transfer"
+experiment_id = "SIM-ORB-004"
+title = "Hohmann Orbital Transfer"
+domain = "orbital"
+bundle = "sim"
+preset = "hohmann"
+seed = 1004
+featured = false
+summary = "Two-impulse minimum-energy elliptical transfer orbit connecting circular inner and outer coplanar orbits."
+emc_ref = "EMC-ORB-004 (Vis-viva delta-v optimality)"
+contract = "Transfer time matches pi * sqrt(a_t^3 / mu) within 0.01% and apoapsis radius reaches target r_2."
+falsification = "Falsified if spacecraft misses target orbital radius by > 1e-3 AU or violates vis-viva equation."
+equation_label = "Vis-Viva Transfer Velocity"
+equation_mathml = "<math display=\"block\"><mrow><msup><mi>v</mi><mn>2</mn></msup><mo>=</mo><mi>μ</mi><mrow><mo>(</mo><mfrac><mn>2</mn><mi>r</mi></mfrac><mo>-</mo><mfrac><mn>1</mn><mi>a</mi></mfrac><mo>)</mo></mrow></mrow></math>"
+
+[[simulation]]
+slug = "halley-eccentric-comet"
+experiment_id = "SIM-ORB-005"
+title = "Halley-Class Eccentric Comet (e=0.72)"
+domain = "orbital"
+bundle = "sim"
+preset = "halley_comet"
+seed = 1005
+featured = false
+summary = "High-eccentricity (e = 0.72) comet stress-testing symplectic perihelion passage velocity spikes and Kepler's second law."
+emc_ref = "EMC-ORB-005 (High-eccentricity symplectic stress test)"
+contract = "Areal velocity dA/dt = L/(2m) remains constant within 1e-8 through extreme perihelion curvature."
+falsification = "Falsified if perihelion passage injects spurious energy > 1e-6 or ejects the comet on hyperbolic path."
+equation_label = "Kepler's Second Law (Areal Velocity)"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mi>d</mi><mi>A</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><mfrac><mrow><mo>‖</mo><mi>r</mi><mo>×</mo><mi>v</mi><mo>‖</mo></mrow><mn>2</mn></mfrac><mo>=</mo><mi>const</mi></mrow></math>"
+
+[[simulation]]
+slug = "binary-star-barycenter"
+experiment_id = "SIM-ORB-006"
+title = "Binary Star Equal-Mass Barycenter"
+domain = "orbital"
+bundle = "sim"
+preset = "binary_star"
+seed = 1006
+featured = false
+summary = "Equal-mass binary stellar system orbiting a stationary barycenter with a circumbinary test planet."
+emc_ref = "EMC-ORB-006 (Barycentric momentum conservation)"
+contract = "Center-of-mass position |r_cm(t) - r_cm(0)| < 1e-12 AU throughout simulation."
+falsification = "Falsified if barycenter drifts linearly or total angular momentum varies > 1e-11."
+equation_label = "Barycentric Coordinate"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>R</mi><mi>cm</mi></msub><mo>=</mo><mfrac><mrow><msub><mi>m</mi><mn>1</mn></msub><msub><mi>r</mi><mn>1</mn></msub><mo>+</mo><msub><mi>m</mi><mn>2</mn></msub><msub><mi>r</mi><mn>2</mn></msub></mrow><mrow><msub><mi>m</mi><mn>1</mn></msub><mo>+</mo><msub><mi>m</mi><mn>2</mn></msub></mrow></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "earth-moon-system"
+experiment_id = "SIM-ORB-007"
+title = "Earth-Moon-Sun Hierarchical Three-Body"
+domain = "orbital"
+bundle = "sim"
+preset = "earth_moon"
+seed = 1007
+featured = false
+summary = "Scaled hierarchical three-body Earth-Moon-Sun simulation illustrating lunar orbital coupling and Hill-sphere stability in WebGL2."
+emc_ref = "EMC-ORB-007 (Hill sphere stability criterion)"
+contract = "Lunar distance stays strictly inside Earth's Hill radius r_H = a * (m / 3M)^(1/3) over 12 synodic months."
+falsification = "Falsified if Moon escapes Hill sphere or orbital period deviates > 0.5% from 27.32 days."
+equation_label = "Hill Sphere Radius"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>r</mi><mi>H</mi></msub><mo>≈</mo><mi>a</mi><msup><mrow><mo>(</mo><mfrac><mi>m</mi><mrow><mn>3</mn><mi>M</mi></mrow></mfrac><mo>)</mo></mrow><mrow><mn>1</mn><mo>/</mo><mn>3</mn></mrow></msup></mrow></math>"
+
+[[simulation]]
+slug = "trojan-asteroid-swarm"
+experiment_id = "SIM-ORB-008"
+title = "Trojan Asteroid Co-Orbital Swarm"
+domain = "orbital"
+bundle = "sim"
+preset = "trojan_swarm"
+seed = 1008
+featured = false
+summary = "Multi-body co-orbital resonance swarm distributed across Jupiter-like L4 and L5 Trojan clouds."
+emc_ref = "EMC-ORB-008 (1:1 mean-motion resonance)"
+contract = "Co-orbital asteroids maintain 1:1 period ratio within +/- 2% without close-encounter ejection."
+falsification = "Falsified if > 10% of initial L4/L5 swarm particles escape resonance within 20 Jovian orbits."
+equation_label = "Synodic Libration Frequency"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>ω</mi><mi>lib</mi></msub><mo>=</mo><mi>n</mi><msqrt><mrow><mfrac><mn>27</mn><mn>4</mn></mfrac><mi>μ</mi></mrow></msqrt></mrow></math>"
+
+[[simulation]]
+slug = "keplerian-j2-precession"
+experiment_id = "SIM-ORB-009"
+title = "J2 Oblateness Nodal Precession"
+domain = "orbital"
+bundle = "static"
+preset = "keplerian_j2"
+seed = 1009
+featured = false
+summary = "Low-Earth sun-synchronous orbit perturbed by Earth's J2 zonal harmonic causing secular regression of the ascending node."
+emc_ref = "EMC-ORB-009 (Brouwer-Lyddane J2 perturbation)"
+contract = "Nodal precession rate matches -3/2 * n * J2 * (R_E / p)^2 * cos(i) within 0.1%."
+falsification = "Falsified if polar orbit (i = 90 deg) exhibits non-zero nodal regression."
+equation_label = "Secular Nodal Regression Rate"
+equation_mathml = "<math display=\"block\"><mrow><mover><mi>Ω</mi><mo>˙</mo></mover><mo>=</mo><mo>-</mo><mfrac><mn>3</mn><mn>2</mn></mfrac><mi>n</mi><msub><mi>J</mi><mn>2</mn></msub><msup><mrow><mo>(</mo><mfrac><msub><mi>R</mi><mi>E</mi></msub><mi>p</mi></mfrac><mo>)</mo></mrow><mn>2</mn></msup><mo>cos</mo><mi>i</mi></mrow></math>"
+
+[[simulation]]
+slug = "three-body-figure-eight"
+experiment_id = "SIM-ORB-010"
+title = "Choreographic Figure-Eight 3-Body"
+domain = "orbital"
+bundle = "static"
+preset = "figure_eight"
+seed = 1010
+featured = false
+summary = "Chenciner-Montgomery periodic zero-angular-momentum choreography where three equal masses chase along a single figure-eight."
+emc_ref = "EMC-ORB-010 (Chenciner-Montgomery 2000 periodic orbit)"
+contract = "Total angular momentum L = 0 +/- 1e-12; all three bodies return to initial phase space after period T = 6.3259."
+falsification = "Falsified if figure-eight symmetry breaks before 5 full periods under Yoshida-4 dt = 1e-4."
+equation_label = "Zero Angular Momentum Constraint"
+equation_mathml = "<math display=\"block\"><mrow><mi>L</mi><mo>=</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mn>3</mn></munderover><msub><mi>r</mi><mi>i</mi></msub><mo>×</mo><msub><mi>p</mi><mi>i</mi></msub><mo>=</mo><mn>0</mn></mrow></math>"

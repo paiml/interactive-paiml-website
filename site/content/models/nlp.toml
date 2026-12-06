@@ -1,0 +1,85 @@
+# NLP & Shell ML .apr Models (6 models)
+
+[[model]]
+slug = "sentiment-classifier"
+model_id = "APR-NLP-001"
+title = "Sentiment Classifier (.apr)"
+family = "nlp"
+format = "apr-v2-f32"
+params = "32K n-gram weights"
+featured = true
+summary = "Sub-millisecond Rust linear-bag-of-ngrams sentiment classifier with calibrated polarity scores and zero external tokenizer."
+cli_run = "apr run sentiment-classifier \"I love Rust\""
+contract = "F1 >= 0.89 on reference review benchmark; deterministic score in [-1.0, +1.0] with < 50 us latency."
+equation_label = "Calibrated Polarity Score"
+equation_mathml = "<math display=\"block\"><mrow><mi>s</mi><mo>(</mo><mi>d</mi><mo>)</mo><mo>=</mo><mo>tanh</mo><mrow><mo>(</mo><munder><mo>∑</mo><mrow><mi>t</mi><mo>∈</mo><mi>d</mi></mrow></munder><msub><mi>w</mi><mi>t</mi></msub><mo>·</mo><msub><mi>tfidf</mi><mrow><mi>t</mi><mo>,</mo><mi>d</mi></mrow></msub><mo>+</mo><mi>b</mi><mo>)</mo></mrow></mrow></math>"
+
+[[model]]
+slug = "tfidf-search"
+model_id = "APR-NLP-002"
+title = "TF-IDF Cosine Search Index"
+family = "nlp"
+format = "apr-v2-sparse"
+params = "Inverted index (CSR)"
+featured = false
+summary = "Sublinear TF-IDF sparse vector retriever stored in compressed sparse row format inside a single .apr artifact."
+cli_run = "apr run tfidf-search --query \"symplectic integrator\" --top-k 5"
+contract = "Cosine similarity in [0, 1]; exact deterministic tie-breaking by ascending document ID."
+equation_label = "Cosine Similarity"
+equation_mathml = "<math display=\"block\"><mrow><mi>sim</mi><mo>(</mo><mi>q</mi><mo>,</mo><mi>d</mi><mo>)</mo><mo>=</mo><mfrac><mrow><mi>q</mi><mo>·</mo><mi>d</mi></mrow><mrow><msub><mrow><mo>‖</mo><mi>q</mi><mo>‖</mo></mrow><mn>2</mn></msub><msub><mrow><mo>‖</mo><mi>d</mi><mo>‖</mo></mrow><mn>2</mn></msub></mrow></mfrac></mrow></math>"
+
+[[model]]
+slug = "bm25-ranker"
+model_id = "APR-NLP-003"
+title = "Okapi BM25 Lexical Ranker"
+family = "nlp"
+format = "apr-v2-sparse"
+params = "Postings + doc lengths"
+featured = false
+summary = "Probabilistic Okapi BM25 retrieval engine with saturating term frequency and document-length normalization."
+cli_run = "apr run bm25-ranker --k1 1.5 --b 0.75 --query \"apr v2 format\""
+contract = "Monotonic term-frequency saturation; NDCG@10 >= 0.85 on Sovereign Stack documentation corpus."
+equation_label = "Okapi BM25 Score"
+equation_mathml = "<math display=\"block\"><mrow><mi>BM25</mi><mo>=</mo><munder><mo>∑</mo><mrow><mi>t</mi><mo>∈</mo><mi>q</mi></mrow></munder><mi>IDF</mi><mo>(</mo><mi>t</mi><mo>)</mo><mfrac><mrow><mi>f</mi><mo>(</mo><mi>t</mi><mo>,</mo><mi>d</mi><mo>)</mo><mo>(</mo><msub><mi>k</mi><mn>1</mn></msub><mo>+</mo><mn>1</mn><mo>)</mo></mrow><mrow><mi>f</mi><mo>(</mo><mi>t</mi><mo>,</mo><mi>d</mi><mo>)</mo><mo>+</mo><msub><mi>k</mi><mn>1</mn></msub><mo>(</mo><mn>1</mn><mo>-</mo><mi>b</mi><mo>+</mo><mi>b</mi><mfrac><mrow><mo>|</mo><mi>d</mi><mo>|</mo></mrow><mi>avgdl</mi></mfrac><mo>)</mo></mrow></mfrac></mrow></math>"
+
+[[model]]
+slug = "shell-command-predictor"
+model_id = "APR-NLP-004"
+title = "Shell Command Markov Predictor"
+family = "nlp"
+format = "apr-v2-trie"
+params = "18K command n-grams"
+featured = false
+summary = "Privacy-preserving local shell autocomplete model ranking next CLI subcommands from bounded-memory prefix tries."
+cli_run = "apr run shell-command-predictor \"cargo test --\""
+contract = "Top-3 hit rate >= 0.78 on developer history benchmark; zero network egress or telemetry."
+equation_label = "Kneser-Ney Smoothed Prefix"
+equation_mathml = "<math display=\"block\"><mrow><mi>P</mi><mo>(</mo><msub><mi>c</mi><mi>i</mi></msub><mo>∣</mo><msub><mi>c</mi><mrow><mi>i</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>)</mo><mo>=</mo><mfrac><mrow><mo>max</mo><mo>(</mo><mi>count</mi><mo>-</mo><mi>D</mi><mo>,</mo><mn>0</mn><mo>)</mo></mrow><mrow><mi>count</mi><mo>(</mo><msub><mi>c</mi><mrow><mi>i</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>)</mo></mrow></mfrac><mo>+</mo><mi>λ</mi><msub><mi>P</mi><mi>cont</mi></msub><mo>(</mo><msub><mi>c</mi><mi>i</mi></msub><mo>)</mo></mrow></math>"
+
+[[model]]
+slug = "ner-sequence-tagger"
+model_id = "APR-NLP-005"
+title = "Linear-Chain CRF NER Tagger"
+family = "nlp"
+format = "apr-v2-f32"
+params = "48K feature weights"
+featured = false
+summary = "BIO-encoded Conditional Random Field named-entity tagger extracting organizations, symbols, and versions from technical text."
+cli_run = "apr run ner-sequence-tagger \"PAIML released aprender v0.75\""
+contract = "Strictly valid BIO transition paths (no I-X following O or B-Y) enforced by transition mask."
+equation_label = "CRF Sequence Likelihood"
+equation_mathml = "<math display=\"block\"><mrow><mi>P</mi><mo>(</mo><mi>y</mi><mo>∣</mo><mi>x</mi><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mrow><mi>Z</mi><mo>(</mo><mi>x</mi><mo>)</mo></mrow></mfrac><mo>exp</mo><mrow><mo>(</mo><munder><mo>∑</mo><mi>t</mi></munder><msup><mi>w</mi><mo>⊤</mo></msup><mi>ϕ</mi><mo>(</mo><msub><mi>y</mi><mrow><mi>t</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>y</mi><mi>t</mi></msub><mo>,</mo><mi>x</mi><mo>,</mo><mi>t</mi><mo>)</mo><mo>)</mo></mrow></mrow></math>"
+
+[[model]]
+slug = "ngram-language-model"
+model_id = "APR-NLP-006"
+title = "Interpolated 4-Gram Language Model"
+family = "nlp"
+format = "apr-v2-trie"
+params = "240K 4-gram entries"
+featured = false
+summary = "Compact KenLM-inspired interpolated 4-gram language model for fast perplexity scoring and OCR/ASR beam rescoring."
+cli_run = "apr run ngram-language-model --score \"pure rust deterministic builds\""
+contract = "Probability distribution sums to 1.0 over vocabulary; perplexity monotonically improves from 1-gram to 4-gram."
+equation_label = "Chain-Rule Perplexity"
+equation_mathml = "<math display=\"block\"><mrow><mi>PPL</mi><mo>(</mo><mi>W</mi><mo>)</mo><mo>=</mo><mo>exp</mo><mrow><mo>(</mo><mo>-</mo><mfrac><mn>1</mn><mi>N</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></munderover><mo>ln</mo><mi>P</mi><mo>(</mo><msub><mi>w</mi><mi>i</mi></msub><mo>∣</mo><msub><mi>w</mi><mrow><mi>i</mi><mo>-</mo><mn>3</mn></mrow></msub><mo>…</mo><msub><mi>w</mi><mrow><mi>i</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>)</mo><mo>)</mo></mrow></mrow></math>"

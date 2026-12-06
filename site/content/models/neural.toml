@@ -1,0 +1,127 @@
+# Neural & Transformer .apr Models (9 models)
+
+[[model]]
+slug = "mlp-classifier"
+model_id = "APR-NEU-001"
+title = "Multi-Layer Perceptron (MLP)"
+family = "neural"
+format = "apr-v2-f32"
+params = "68K weights"
+featured = false
+summary = "Three-layer GELU feed-forward classifier with LayerNorm and SIMD-fused matrix-vector multiply."
+cli_run = "apr run mlp-classifier --input features.json"
+contract = "Forward pass latency <= 0.25 ms on single CPU core; zero NaN outputs across normalized inputs."
+equation_label = "Feed-Forward Layer"
+equation_mathml = "<math display=\"block\"><mrow><msup><mi>h</mi><mrow><mo>(</mo><mi>l</mi><mo>+</mo><mn>1</mn><mo>)</mo></mrow></msup><mo>=</mo><mi>GELU</mi><mo>(</mo><msup><mi>W</mi><mrow><mo>(</mo><mi>l</mi><mo>)</mo></mrow></msup><msup><mi>h</mi><mrow><mo>(</mo><mi>l</mi><mo>)</mo></mrow></msup><mo>+</mo><msup><mi>b</mi><mrow><mo>(</mo><mi>l</mi><mo>)</mo></mrow></msup><mo>)</mo></mrow></math>"
+
+[[model]]
+slug = "cnn-mnist"
+model_id = "APR-NEU-002"
+title = "ConvNet Digit Classifier (MNIST)"
+family = "neural"
+format = "apr-v2-f32"
+params = "112K weights"
+featured = false
+summary = "Compact 2D convolutional network with im2col GEMM lowering achieving 99.2% test accuracy on 28x28 grayscale digits."
+cli_run = "apr run cnn-mnist --input digit.png"
+contract = "Test accuracy >= 99.0% on MNIST-10K; artifact size <= 460 KB uncompressed."
+equation_label = "2D Discrete Convolution"
+equation_mathml = "<math display=\"block\"><mrow><mo>(</mo><mi>I</mi><mo>*</mo><mi>K</mi><mo>)</mo><mo>[</mo><mi>i</mi><mo>,</mo><mi>j</mi><mo>]</mo><mo>=</mo><munder><mo>∑</mo><mrow><mi>m</mi><mo>,</mo><mi>n</mi></mrow></munder><mi>I</mi><mo>[</mo><mi>i</mi><mo>+</mo><mi>m</mi><mo>,</mo><mi>j</mi><mo>+</mo><mi>n</mi><mo>]</mo><mi>K</mi><mo>[</mo><mi>m</mi><mo>,</mo><mi>n</mi><mo>]</mo></mrow></math>"
+
+[[model]]
+slug = "tiny-transformer"
+model_id = "APR-NEU-003"
+title = "Tiny Decoder Transformer"
+family = "neural"
+format = "apr-v2-f32"
+params = "1.8M weights"
+featured = false
+summary = "4-layer RoPE causal transformer with RMSNorm, SwiGLU MLP, and pre-allocated KV cache for deterministic greedy decoding."
+cli_run = "apr run tiny-transformer --prompt \"fn main()\" --max-tokens 64"
+contract = "KV-cache step output matches full-sequence recomputation within 1e-4 max absolute logit error."
+equation_label = "Scaled Dot-Product Attention"
+equation_mathml = "<math display=\"block\"><mrow><mi>Attn</mi><mo>(</mo><mi>Q</mi><mo>,</mo><mi>K</mi><mo>,</mo><mi>V</mi><mo>)</mo><mo>=</mo><mi>softmax</mi><mrow><mo>(</mo><mfrac><mrow><mi>Q</mi><msup><mi>K</mi><mo>⊤</mo></msup></mrow><msqrt><msub><mi>d</mi><mi>k</mi></msub></msqrt></mfrac><mo>)</mo></mrow><mi>V</mi></mrow></math>"
+
+[[model]]
+slug = "lora-adapter"
+model_id = "APR-NEU-004"
+title = "LoRA Low-Rank Adapter"
+family = "neural"
+format = "apr-v2-f16"
+params = "4.2M adapter weights (r=16)"
+featured = false
+summary = "Rank-16 low-rank delta weights (A, B) merged cleanly onto frozen Sovereign Stack base models in .apr v2."
+cli_run = "apr run lora-adapter --base qwen25-q4k --prompt \"Explain ownership\""
+contract = "Zero-initialized B matrix ensures identity base behavior at step 0 (delta W = 0)."
+equation_label = "Low-Rank Weight Update"
+equation_mathml = "<math display=\"block\"><mrow><msup><mi>W</mi><mo>′</mo></msup><mo>=</mo><msub><mi>W</mi><mn>0</mn></msub><mo>+</mo><mfrac><mi>α</mi><mi>r</mi></mfrac><mi>B</mi><mi>A</mi></mrow></math>"
+
+[[model]]
+slug = "qwen25-coder-q4k"
+model_id = "APR-NEU-005"
+title = "Qwen2.5-Coder 1.5B (Q4_K)"
+family = "neural"
+format = "apr-v2-q4k"
+params = "1.54B weights (4.5 bpw)"
+featured = true
+summary = "4-bit K-quantized code generation transformer running natively on trueno SIMD/CUDA kernels with zero Python runtime."
+cli_run = "apr run qwen25-coder-q4k \"Write a Rust binary search\""
+contract = "Perplexity degradation <= 0.15 vs FP16 baseline; greedy temperature=0 decoding bit-reproducible."
+equation_label = "Super-Block Affine Dequantization"
+equation_mathml = "<math display=\"block\"><mrow><msub><mover><mi>w</mi><mo>^</mo></mover><mi>i</mi></msub><mo>=</mo><msub><mi>d</mi><mi>b</mi></msub><msub><mi>q</mi><mi>i</mi></msub><mo>-</mo><msub><mi>m</mi><mi>b</mi></msub></mrow></math>"
+
+[[model]]
+slug = "llama-32-q8"
+model_id = "APR-NEU-006"
+title = "Llama-3.2 1B Instruct (Q8_0)"
+family = "neural"
+format = "apr-v2-q8_0"
+params = "1.24B weights (8.5 bpw)"
+featured = false
+summary = "Symmetric 8-bit block-quantized instruction model packaged as a single memory-mapped .apr v2 file with SHA-256 manifest."
+cli_run = "apr run llama-32-q8 \"Summarize Little's Law in 2 sentences\""
+contract = "Cosine similarity >= 0.999 between Q8_0 and FP16 final-layer logits on reference prompts."
+equation_label = "Symmetric Block Quantization"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>q</mi><mi>i</mi></msub><mo>=</mo><mi>round</mi><mrow><mo>(</mo><mfrac><msub><mi>w</mi><mi>i</mi></msub><mi>s</mi></mfrac><mo>)</mo></mrow><mo>,</mo><mspace width=\"0.5em\"/><mi>s</mi><mo>=</mo><mfrac><mrow><mo>max</mo><mo>|</mo><mi>w</mi><mo>|</mo></mrow><mn>127</mn></mfrac></mrow></math>"
+
+[[model]]
+slug = "whisper-tiny-asr"
+model_id = "APR-NEU-007"
+title = "Whisper Tiny Speech-to-Text"
+family = "neural"
+format = "apr-v2-f16"
+params = "39M weights"
+featured = false
+summary = "Pure-Rust encoder-decoder ASR model consuming 80-bin log-Mel spectrograms with zero FFmpeg or Python dependencies."
+cli_run = "apr run whisper-tiny-asr --audio sample.wav"
+contract = "WER <= 7.8% on LibriSpeech test-clean; real-time factor RTF < 0.15 on desktop CPU."
+equation_label = "Log-Mel Spectrogram"
+equation_mathml = "<math display=\"block\"><mrow><mi>M</mi><mo>(</mo><mi>t</mi><mo>,</mo><mi>m</mi><mo>)</mo><mo>=</mo><msub><mo>log</mo><mn>10</mn></msub><mrow><mo>(</mo><mo>max</mo><mo>(</mo><msup><mn>10</mn><mrow><mo>-</mo><mn>10</mn></mrow></msup><mo>,</mo><munder><mo>∑</mo><mi>f</mi></munder><msub><mi>F</mi><mrow><mi>m</mi><mo>,</mo><mi>f</mi></mrow></msub><msup><mrow><mo>|</mo><msub><mi>X</mi><mrow><mi>t</mi><mo>,</mo><mi>f</mi></mrow></msub><mo>|</mo></mrow><mn>2</mn></msup><mo>)</mo><mo>)</mo></mrow></mrow></math>"
+
+[[model]]
+slug = "bpe-tokenizer"
+model_id = "APR-NEU-008"
+title = "Byte-Level BPE Tokenizer"
+family = "neural"
+format = "apr-v2-vocab"
+params = "50.3K merge rules"
+featured = false
+summary = "Deterministic UTF-8 byte-pair encoder/decoder compiled into an immutable .apr vocabulary table with O(n log n) merge heap."
+cli_run = "apr run bpe-tokenizer --text \"Sovereign AI Stack\""
+contract = "Lossless round-trip decode(encode(s)) == s for 100% of valid UTF-8 strings."
+equation_label = "Greedy Pair Merge"
+equation_mathml = "<math display=\"block\"><mrow><mo>(</mo><msup><mi>a</mi><mo>*</mo></msup><mo>,</mo><msup><mi>b</mi><mo>*</mo></msup><mo>)</mo><mo>=</mo><munder><mo>arg min</mo><mrow><mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>)</mo></mrow></munder><mi>rank</mi><mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>)</mo></mrow></math>"
+
+[[model]]
+slug = "dense-embedding"
+model_id = "APR-NEU-009"
+title = "Dense Semantic Embedder (384d)"
+family = "neural"
+format = "apr-v2-f16"
+params = "22.7M weights"
+featured = false
+summary = "Mean-pooled bidirectional transformer encoder producing unit-normalized 384-dimensional vectors for local RAG retrieval."
+cli_run = "apr run dense-embedding --text \"symplectic Yoshida integrator\""
+contract = "Unit L2 norm | ||e||_2 - 1.0 | <= 1e-6 for every non-empty input sequence."
+equation_label = "L2-Normalized Mean Pool"
+equation_mathml = "<math display=\"block\"><mrow><mi>e</mi><mo>=</mo><mfrac><mrow><mfrac><mn>1</mn><mi>T</mi></mfrac><msubsup><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mi>T</mi></msubsup><msub><mi>h</mi><mi>t</mi></msub></mrow><msub><mrow><mo>‖</mo><mfrac><mn>1</mn><mi>T</mi></mfrac><msubsup><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mi>T</mi></msubsup><msub><mi>h</mi><mi>t</mi></msub><mo>‖</mo></mrow><mn>2</mn></msub></mfrac></mrow></math>"

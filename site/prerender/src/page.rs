@@ -1,0 +1,1083 @@
+//! Pure-Rust HTML, sitemap, and robots.txt page renderers for interactive.paiml.com.
+
+use crate::content::{
+    Content, ModelEntry, SimulationEntry, SolutionEntry, MODEL_FAMILIES, SIM_DOMAINS,
+    SOLUTION_TOOLS,
+};
+use crate::feed::solution_receipt_sha256;
+use crate::html::{el, escape_text, url_encode, El};
+
+const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
+
+const ORBITAL_PRESETS: &[(&str, &str)] = &[
+    ("earth_sun", "Earth-Sun"),
+    ("inner_planets", "Inner planets"),
+    ("lagrange", "Lagrange L4/L5"),
+    ("hohmann", "Hohmann transfer"),
+    ("halley_comet", "Eccentric comet"),
+    ("binary_star", "Binary star"),
+    ("earth_moon", "Earth-Moon"),
+    ("trojan_swarm", "Trojan swarm"),
+];
+
+const DEMO_PRESETS: &[(&str, &str)] = &[
+    ("queueing", "M/M/1 Queue"),
+    ("tsp_grasp", "TSP GRASP + 2-opt"),
+    ("monte_carlo_pi", "Monte Carlo Pi"),
+    ("sir_epidemic", "SIR Epidemic"),
+];
+
+fn head(c: &Content, url: &str, title: &str, description: &str, boot_script: Option<&str>) -> El {
+    let script_el = boot_script.map(|src| {
+        el("script")
+            .attr("type", "module")
+            .attr("src", format!("/{src}"))
+    });
+    el("head")
+        .child(el("meta").attr("charset", "utf-8"))
+        .child(
+            el("meta")
+                .attr("name", "viewport")
+                .attr("content", "width=device-width, initial-scale=1"),
+        )
+        .child(el("title").text(title))
+        .child(
+            el("meta")
+                .attr("name", "description")
+                .attr("content", description),
+        )
+        .child(el("link").attr("rel", "canonical").attr("href", url))
+        .child(
+            el("link")
+                .attr("rel", "icon")
+                .attr("type", "image/svg+xml")
+                .attr("href", "/favicon.svg"),
+        )
+        .child(
+            el("link")
+                .attr("rel", "stylesheet")
+                .attr("href", "/site.css"),
+        )
+        .child(
+            el("meta")
+                .attr("property", "og:site_name")
+                .attr("content", &c.site.site_name),
+        )
+        .child(
+            el("meta")
+                .attr("property", "og:title")
+                .attr("content", title),
+        )
+        .child(
+            el("meta")
+                .attr("property", "og:description")
+                .attr("content", description),
+        )
+        .child(el("meta").attr("property", "og:url").attr("content", url))
+        .maybe_child(script_el)
+}
+
+fn header(c: &Content) -> El {
+    el("header")
+        .class("site-header")
+        .child(
+            el("a")
+                .class("skip-link")
+                .attr("href", "#main")
+                .text("Skip to main content"),
+        )
+        .child(
+            el("div")
+                .class("wrap nav-bar")
+                .child(
+                    el("a")
+                        .class("brand-link")
+                        .attr("href", "/")
+                        .child(el("span").class("brand-dot").text(">_"))
+                        .text(&c.site.site_name),
+                )
+                .child(
+                    el("nav")
+                        .class("nav-links")
+                        .attr("aria-label", "Primary navigation")
+                        .child(el("a").attr("href", "/models/").text(".apr Models (55)"))
+                        .child(
+                            el("a")
+                                .attr("href", "/simulations/")
+                                .text("Simulations (50)"),
+                        )
+                        .child(el("a").attr("href", "/solutions/").text("Solutions (24)"))
+                        .child(
+                            el("a")
+                                .attr("href", &c.site.crosslink_courses_url)
+                                .attr("rel", "noopener")
+                                .text("Courses"),
+                        )
+                        .child(
+                            el("a")
+                                .attr("href", &c.site.github_org_url)
+                                .attr("rel", "noopener")
+                                .text("GitHub"),
+                        ),
+                ),
+        )
+}
+
+/// Enforced 6-element content marketing share footer rendered on every canonical page.
+fn share_brand_footer() -> El {
+    el("footer")
+        .class("share-brand")
+        .attr("data-share-template", "v1")
+        .child(
+            el("div")
+                .class("wrap share-brand-inner")
+                .child(
+                    el("a")
+                        .class("share-brand-logo")
+                        .attr("href", "https://paiml.com/")
+                        .attr("rel", "noopener")
+                        .child(
+                            el("img")
+                                .attr("src", "/img/paiml-logo.svg")
+                                .attr("alt", "PAIML — Pragmatic AI Labs")
+                                .attr("width", "192")
+                                .attr("height", "32"),
+                        ),
+                )
+                .child(
+                    el("nav")
+                        .class("share-brand-links")
+                        .attr("aria-label", "PAIML Sovereign Stack links")
+                        .child(
+                            el("a")
+                                .attr("href", "https://github.com/paiml/aprender")
+                                .attr("rel", "noopener")
+                                .text("aprender Repo"),
+                        )
+                        .child(
+                            el("a")
+                                .attr("href", "https://noahgift.com/#newsletter")
+                                .attr("rel", "noopener")
+                                .text("Free Newsletter"),
+                        )
+                        .child(
+                            el("a")
+                                .attr("href", "https://noahgift.com/courses/")
+                                .attr("rel", "noopener")
+                                .text("Courses"),
+                        )
+                        .child(
+                            el("a")
+                                .attr("href", "https://interactive.paiml.com/")
+                                .text("interactive.paiml.com"),
+                        )
+                        .child(
+                            el("a")
+                                .attr("href", "https://noahgift.com/")
+                                .attr("rel", "noopener")
+                                .text("noahgift.com"),
+                        )
+                        .child(
+                            el("a")
+                                .attr("href", "https://paiml.com/")
+                                .attr("rel", "noopener")
+                                .text("PAIML"),
+                        ),
+                ),
+        )
+}
+
+fn share_menu(url: &str, title: &str, label: &str) -> El {
+    let tweet_text = format!("{title} — {SHARE_TAGLINE}");
+    let x_href = format!(
+        "https://x.com/intent/tweet?text={}&url={}",
+        url_encode(&tweet_text),
+        url_encode(url)
+    );
+    let li_href = format!(
+        "https://www.linkedin.com/sharing/share-offsite/?url={}",
+        url_encode(url)
+    );
+    let mail_body = format!("{title}\n{url}\n\n{SHARE_TAGLINE}");
+    let mail_href = format!(
+        "mailto:?subject={}&body={}",
+        url_encode(&tweet_text),
+        url_encode(&mail_body)
+    );
+    el("details")
+        .class("share-menu")
+        .child(el("summary").text(label))
+        .child(
+            el("div")
+                .class("share-links")
+                .child(
+                    el("a")
+                        .attr("href", x_href)
+                        .attr("rel", "noopener")
+                        .text("Share on X"),
+                )
+                .child(
+                    el("a")
+                        .attr("href", li_href)
+                        .attr("rel", "noopener")
+                        .text("LinkedIn"),
+                )
+                .child(el("a").attr("href", mail_href).text("Email")),
+        )
+}
+
+fn shell(
+    c: &Content,
+    url: &str,
+    title: &str,
+    description: &str,
+    boot_script: Option<&str>,
+    main: El,
+) -> El {
+    el("html")
+        .attr("lang", "en")
+        .child(head(c, url, title, description, boot_script))
+        .child(
+            el("body")
+                .child(header(c))
+                .child(main)
+                .child(share_brand_footer()),
+        )
+}
+
+fn model_card(m: &ModelEntry) -> El {
+    let href = format!("/models/{}/", m.slug);
+    el("article")
+        .class("card")
+        .child(
+            el("img")
+                .class("poster-img")
+                .attr("src", format!("/posters/models/{}.svg", m.slug))
+                .attr("alt", format!("{} architecture diagram", m.title))
+                .attr("width", "640")
+                .attr("height", "360")
+                .attr("loading", "lazy"),
+        )
+        .child(
+            el("div")
+                .class("card-meta")
+                .child(el("span").class("badge").text(&m.model_id))
+                .child(el("span").class("badge").text(&m.format)),
+        )
+        .child(el("h3").child(el("a").attr("href", &href).text(&m.title)))
+        .child(el("p").class("muted").text(&m.summary))
+}
+
+fn sim_card(s: &SimulationEntry) -> El {
+    let href = format!("/simulations/{}/", s.slug);
+    let badge_cls = if s.bundle == "static" {
+        "badge"
+    } else {
+        "badge live"
+    };
+    let badge_lbl = match s.bundle.as_str() {
+        "sim" => "LIVE WEBGL2",
+        "demos" => "LIVE WASM",
+        _ => "CONTRACT + POSTER",
+    };
+    el("article")
+        .class("card")
+        .child(
+            el("img")
+                .class("poster-img")
+                .attr("src", format!("/posters/simulations/{}.svg", s.slug))
+                .attr("alt", format!("{} simulation poster", s.title))
+                .attr("width", "640")
+                .attr("height", "360")
+                .attr("loading", "lazy"),
+        )
+        .child(
+            el("div")
+                .class("card-meta")
+                .child(el("span").class("badge").text(&s.experiment_id))
+                .child(el("span").class(badge_cls).text(badge_lbl)),
+        )
+        .child(el("h3").child(el("a").attr("href", &href).text(&s.title)))
+        .child(el("p").class("muted").text(&s.summary))
+}
+
+fn solution_card(s: &SolutionEntry) -> El {
+    let href = format!("/solutions/{}/", s.slug);
+    el("article")
+        .class("card")
+        .child(
+            el("img")
+                .class("poster-img")
+                .attr("src", format!("/posters/solutions/{}.svg", s.slug))
+                .attr("alt", format!("{} verified solution poster", s.title))
+                .attr("width", "640")
+                .attr("height", "360")
+                .attr("loading", "lazy"),
+        )
+        .child(
+            el("div")
+                .class("card-meta")
+                .child(el("span").class("badge").text(&s.solution_id))
+                .child(el("span").class("badge live").text(&s.tool)),
+        )
+        .child(el("h3").child(el("a").attr("href", &href).text(&s.title)))
+        .child(el("p").class("muted").text(&s.summary))
+}
+
+/// Render the homepage `/index.html`.
+pub fn home_page(c: &Content) -> El {
+    let featured_models: Vec<El> = c
+        .models
+        .iter()
+        .filter(|m| m.featured)
+        .map(model_card)
+        .collect();
+    let featured_sims: Vec<El> = c
+        .simulations
+        .iter()
+        .filter(|s| s.featured)
+        .map(sim_card)
+        .collect();
+    let featured_solutions: Vec<El> = c
+        .solutions
+        .iter()
+        .filter(|s| s.featured)
+        .map(solution_card)
+        .collect();
+    let project_cards: Vec<El> = c
+        .site
+        .project
+        .iter()
+        .map(|p| {
+            el("article")
+                .class("card")
+                .child(el("span").class("badge").text(&p.badge))
+                .child(
+                    el("h3").child(
+                        el("a")
+                            .attr("href", &p.url)
+                            .attr("rel", "noopener")
+                            .text(&p.name),
+                    ),
+                )
+                .child(el("p").text(&p.tagline))
+                .child(el("p").class("muted").text(&p.summary))
+        })
+        .collect();
+
+    let hero = el("section")
+        .attr("id", "hero")
+        .child(el("p").class("eyebrow").text(&c.site.hero_eyebrow))
+        .child(el("h1").text(&c.site.hero_heading))
+        .child(el("p").class("lede").text(&c.site.hero_lede))
+        .child(share_menu(
+            &c.site.origin,
+            &c.site.title,
+            "Share interactive.paiml.com",
+        ))
+        .child(
+            el("div")
+                .class("actions")
+                .child(
+                    el("a")
+                        .class("button")
+                        .attr("href", "/models/")
+                        .text("Browse 55 .apr Models"),
+                )
+                .child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", "/simulations/")
+                        .text("Browse 50 Simulations"),
+                ),
+        );
+
+    let stack = el("section")
+        .attr("id", "projects")
+        .child(el("h2").text("Sovereign AI Stack Projects"))
+        .child(el("div").class("grid").children(project_cards));
+
+    let models_sec = el("section")
+        .attr("id", "featured-models")
+        .child(el("h2").text("Featured .apr Models"))
+        .child(el("p").class("lede").text(&c.site.models_intro))
+        .child(el("div").class("grid").children(featured_models))
+        .child(
+            el("div").class("actions").child(
+                el("a")
+                    .class("button")
+                    .attr("href", "/models/")
+                    .text("View all 55 .apr models"),
+            ),
+        );
+
+    let sims_sec = el("section")
+        .attr("id", "featured-simulations")
+        .child(el("h2").text("Featured Reproducible Simulations"))
+        .child(el("p").class("lede").text(&c.site.sims_intro))
+        .child(el("div").class("grid").children(featured_sims))
+        .child(
+            el("div").class("actions").child(
+                el("a")
+                    .class("button")
+                    .attr("href", "/simulations/")
+                    .text("View all 50 simulations"),
+            ),
+        );
+
+    let sols_sec = el("section")
+        .attr("id", "featured-solutions")
+        .child(el("h2").text("Verified Open Source Solutions"))
+        .child(el("p").class("lede").text(
+            "24 receipt-backed Sovereign Stack solutions across bashrs, pmat, pv (aprender-contracts), depyler, xpile, and forjar.",
+        ))
+        .child(el("div").class("grid").children(featured_solutions))
+        .child(
+            el("div").class("actions").child(
+                el("a")
+                    .class("button")
+                    .attr("href", "/solutions/")
+                    .text("View all 24 verified solutions"),
+            ),
+        );
+
+    let ecosystem = el("section")
+        .attr("id", "ecosystem")
+        .child(el("h2").text("Related Learning & Research Hubs"))
+        .child(
+            el("div")
+                .class("actions")
+                .child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", &c.site.crosslink_courses_url)
+                        .attr("rel", "noopener")
+                        .text(&c.site.crosslink_courses_label),
+                )
+                .child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", &c.site.crosslink_sims_url)
+                        .attr("rel", "noopener")
+                        .text(&c.site.crosslink_sims_label),
+                ),
+        );
+
+    let main = el("main")
+        .attr("id", "main")
+        .class("wrap")
+        .child(hero)
+        .child(stack)
+        .child(models_sec)
+        .child(sims_sec)
+        .child(sols_sec)
+        .child(ecosystem);
+
+    shell(
+        c,
+        &c.site.origin,
+        &c.site.title,
+        &c.site.description,
+        None,
+        main,
+    )
+}
+
+/// Render `/models/index.html` with 0 scripts and collapsible `<details class="group">`.
+pub fn models_index_page(c: &Content) -> El {
+    let url = format!("{}models/", c.site.origin);
+    let title = format!(".apr Models Catalog (55) — {}", c.site.site_name);
+    let pills = el("div")
+        .class("pills")
+        .children(MODEL_FAMILIES.iter().map(|(key, label)| {
+            let count = c.models.iter().filter(|m| m.family == *key).count();
+            el("a")
+                .attr("href", format!("#family-{key}"))
+                .text(format!("{label} ({count})"))
+        }));
+
+    let groups = MODEL_FAMILIES
+        .iter()
+        .enumerate()
+        .map(|(idx, (key, label))| {
+            let items: Vec<&ModelEntry> = c.models.iter().filter(|m| m.family == *key).collect();
+            let mut details = el("details").class("group");
+            if idx == 0 {
+                details = details.attr("open", "");
+            }
+            el("div")
+                .class("group-block")
+                .attr("id", format!("family-{key}"))
+                .child(el("h2").text(*label))
+                .child(
+                    details
+                        .child(el("summary").text(format!(
+                            "Expand {} {} models",
+                            items.len(),
+                            label
+                        )))
+                        .child(
+                            el("div")
+                                .class("grid")
+                                .children(items.into_iter().map(model_card)),
+                        ),
+                )
+        });
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(el("p").class("eyebrow").text("CATALOG // 55 .APR MODELS"))
+            .child(el("h1").text("Reproducible .apr Models"))
+            .child(el("p").class("lede").text(&c.site.models_intro))
+            .child(share_menu(&url, &title, "Share .apr Models Catalog"))
+            .child(pills)
+            .children(groups),
+    );
+    shell(c, &url, &title, &c.site.models_intro, None, main)
+}
+
+/// Render `/models/<slug>/index.html` (0 scripts).
+pub fn model_detail_page(c: &Content, m: &ModelEntry) -> El {
+    let url = format!("{}models/{}/", c.site.origin, m.slug);
+    let title = format!("{} ({}) — {}", m.title, m.model_id, c.site.site_name);
+    let inspect_cmd = format!("apr inspect {}.apr --verify-sha256", m.slug);
+
+    let meta = el("dl")
+        .class("meta-grid")
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Artifact Format"))
+                .child(el("dd").text(&m.format)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Parameters"))
+                .child(el("dd").text(&m.params)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Family"))
+                .child(el("dd").text(&m.family)),
+        );
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("{} // {}", m.model_id, m.format)),
+            )
+            .child(el("h1").text(&m.title))
+            .child(el("p").class("lede").text(&m.summary))
+            .child(share_menu(&url, &title, "Share this .apr model"))
+            .child(
+                el("img")
+                    .class("poster-img")
+                    .attr("src", format!("/posters/models/{}.svg", m.slug))
+                    .attr("alt", format!("{} architecture poster", m.title))
+                    .attr("width", "640")
+                    .attr("height", "360"),
+            )
+            .child(meta)
+            .child(el("h2").text("CLI Execution & Inspection"))
+            .child(
+                el("pre")
+                    .class("code-block")
+                    .text(format!("$ {}\n$ {}", m.cli_run, inspect_cmd)),
+            )
+            .child(el("h2").text("Mathematical Formulation"))
+            .child(
+                el("div")
+                    .class("math-box")
+                    .child(el("p").class("muted").text(&m.equation_label))
+                    .raw(&m.equation_mathml),
+            )
+            .child(el("h2").text("Numerical Contract"))
+            .child(el("p").text(&m.contract))
+            .child(
+                el("div").class("actions").child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", "/models/")
+                        .text("All 55 .apr models"),
+                ),
+            ),
+    );
+    shell(c, &url, &title, &m.summary, None, main)
+}
+
+/// Render `/simulations/index.html` with 0 scripts and collapsible `<details class="group">`.
+pub fn simulations_index_page(c: &Content) -> El {
+    let url = format!("{}simulations/", c.site.origin);
+    let title = format!("Reproducible Simulations (50) — {}", c.site.site_name);
+    let pills = el("div")
+        .class("pills")
+        .children(SIM_DOMAINS.iter().map(|(key, label)| {
+            let count = c.simulations.iter().filter(|s| s.domain == *key).count();
+            el("a")
+                .attr("href", format!("#domain-{key}"))
+                .text(format!("{label} ({count})"))
+        }));
+
+    let groups = SIM_DOMAINS.iter().enumerate().map(|(idx, (key, label))| {
+        let items: Vec<&SimulationEntry> =
+            c.simulations.iter().filter(|s| s.domain == *key).collect();
+        let mut details = el("details").class("group");
+        if idx == 0 {
+            details = details.attr("open", "");
+        }
+        el("div")
+            .class("group-block")
+            .attr("id", format!("domain-{key}"))
+            .child(el("h2").text(*label))
+            .child(
+                details
+                    .child(el("summary").text(format!(
+                        "Expand {} {} simulations",
+                        items.len(),
+                        label
+                    )))
+                    .child(
+                        el("div")
+                            .class("grid")
+                            .children(items.into_iter().map(sim_card)),
+                    ),
+            )
+    });
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text("CATALOG // 50 REPRODUCIBLE SIMULATIONS"),
+            )
+            .child(el("h1").text("Reproducible Simulations"))
+            .child(el("p").class("lede").text(&c.site.sims_intro))
+            .child(share_menu(&url, &title, "Share Simulations Catalog"))
+            .child(pills)
+            .children(groups),
+    );
+    shell(c, &url, &title, &c.site.sims_intro, None, main)
+}
+
+fn live_controls(s: &SimulationEntry) -> El {
+    let is_sim = s.bundle == "sim";
+    let presets = if is_sim {
+        ORBITAL_PRESETS
+    } else {
+        DEMO_PRESETS
+    };
+    let select_preset = el("select")
+        .attr("id", "sim-preset")
+        .attr("data-sim-action", "preset")
+        .children(presets.iter().map(|(val, lbl)| {
+            let opt = el("option").attr("value", *val).text(*lbl);
+            if *val == s.preset {
+                opt.attr("selected", "")
+            } else {
+                opt
+            }
+        }));
+    let speeds: &[(&str, &str, bool)] = if is_sim {
+        &[
+            ("6", "0.5x", false),
+            ("12", "1x", true),
+            ("24", "2x", false),
+            ("48", "4x", false),
+        ]
+    } else {
+        &[
+            ("1", "0.5x", false),
+            ("2", "1x", true),
+            ("4", "2x", false),
+            ("8", "4x", false),
+            ("12", "6x", false),
+        ]
+    };
+    let select_speed = el("select")
+        .attr("id", "sim-speed")
+        .attr("data-sim-action", "speed")
+        .children(speeds.iter().map(|(val, lbl, sel)| {
+            let opt = el("option").attr("value", *val).text(*lbl);
+            if *sel {
+                opt.attr("selected", "")
+            } else {
+                opt
+            }
+        }));
+    let zoom_in = is_sim.then(|| {
+        el("button")
+            .attr("type", "button")
+            .attr("data-sim-action", "zoom-in")
+            .text("Zoom +")
+    });
+    let zoom_out = is_sim.then(|| {
+        el("button")
+            .attr("type", "button")
+            .attr("data-sim-action", "zoom-out")
+            .text("Zoom -")
+    });
+    el("div")
+        .class("sim-controls")
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-action", "toggle-play")
+                .attr("aria-pressed", "true")
+                .text("Pause"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-action", "reset")
+                .text("Reset"),
+        )
+        .child(el("label").attr("for", "sim-preset").text("Preset"))
+        .child(select_preset)
+        .child(el("label").attr("for", "sim-speed").text("Speed"))
+        .child(select_speed)
+        .maybe_child(zoom_in)
+        .maybe_child(zoom_out)
+}
+
+fn live_readouts(s: &SimulationEntry) -> El {
+    el("div")
+        .class("sim-readouts")
+        .attr("aria-live", "polite")
+        .child(
+            el("p")
+                .text("Step / Days: ")
+                .child(el("span").attr("data-sim-readout", "sim-days").text("0.0")),
+        )
+        .child(
+            el("p").text("Energy drift: ").child(
+                el("span")
+                    .attr("data-sim-readout", "energy-drift")
+                    .text("0.00e0"),
+            ),
+        )
+        .child(
+            el("p").text("Momentum drift: ").child(
+                el("span")
+                    .attr("data-sim-readout", "angular-momentum-drift")
+                    .text("0.00e0"),
+            ),
+        )
+        .child(
+            el("p")
+                .text("Seed: ")
+                .child(el("span").text(s.seed.to_string())),
+        )
+}
+
+/// Render `/simulations/<slug>/index.html`.
+pub fn simulation_detail_page(
+    c: &Content,
+    s: &SimulationEntry,
+    sim_boot: &str,
+    demos_boot: &str,
+) -> El {
+    let url = format!("{}simulations/{}/", c.site.origin, s.slug);
+    let title = format!("{} ({}) — {}", s.title, s.experiment_id, c.site.site_name);
+    let poster_src = format!("/posters/simulations/{}.svg", s.slug);
+
+    let boot = match s.bundle.as_str() {
+        "sim" => Some(sim_boot),
+        "demos" => Some(demos_boot),
+        _ => None,
+    };
+
+    let stage_block = if boot.is_some() {
+        el("div")
+            .attr("data-sim-root", "")
+            .child(
+                el("div")
+                    .class("sim-stage")
+                    .child(
+                        el("canvas")
+                            .attr("data-sim-canvas", "")
+                            .attr("data-sim-preset", &s.preset)
+                            .attr("width", "960")
+                            .attr("height", "540")
+                            .attr("role", "img")
+                            .attr("aria-label", format!("{} interactive canvas", s.title)),
+                    )
+                    .child(
+                        el("div")
+                            .class("sim-poster")
+                            .attr("data-sim-poster", "")
+                            .child(
+                                el("img")
+                                    .class("poster-img")
+                                    .attr("src", &poster_src)
+                                    .attr("alt", format!("{} poster preview", s.title))
+                                    .attr("width", "640")
+                                    .attr("height", "360"),
+                            ),
+                    ),
+            )
+            .child(live_controls(s))
+            .child(live_readouts(s))
+    } else {
+        el("img")
+            .class("poster-img")
+            .attr("src", &poster_src)
+            .attr("alt", format!("{} simulation poster", s.title))
+            .attr("width", "640")
+            .attr("height", "360")
+    };
+
+    let meta = el("dl")
+        .class("meta-grid")
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("EMC Reference"))
+                .child(el("dd").text(&s.emc_ref)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Deterministic Seed"))
+                .child(el("dd").text(s.seed.to_string())),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Runtime Bundle"))
+                .child(el("dd").text(&s.bundle)),
+        );
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("{} // {}", s.experiment_id, s.domain)),
+            )
+            .child(el("h1").text(&s.title))
+            .child(el("p").class("lede").text(&s.summary))
+            .child(share_menu(&url, &title, "Share this simulation"))
+            .child(stage_block)
+            .child(meta)
+            .child(el("h2").text("Governing Equation"))
+            .child(
+                el("div")
+                    .class("math-box")
+                    .child(el("p").class("muted").text(&s.equation_label))
+                    .raw(&s.equation_mathml),
+            )
+            .child(el("h2").text("Verification Contract & Falsification"))
+            .child(el("p").text(&s.contract))
+            .child(el("p").class("muted").text(&s.falsification))
+            .child(
+                el("div").class("actions").child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", "/simulations/")
+                        .text("All 50 simulations"),
+                ),
+            ),
+    );
+    shell(c, &url, &title, &s.summary, boot, main)
+}
+
+/// Render `/solutions/index.html` with 0 scripts and collapsible `<details class="group">`.
+pub fn solutions_index_page(c: &Content) -> El {
+    let url = format!("{}solutions/", c.site.origin);
+    let title = format!("Verified Open Source Solutions (24) — {}", c.site.site_name);
+    let intro = "24 runnable, contract-verified Sovereign Stack solutions with deterministic SHA-256 build receipts across bashrs, pmat, aprender-contracts (pv), depyler, xpile, and forjar.";
+    let pills =
+        el("div")
+            .class("pills")
+            .children(SOLUTION_TOOLS.iter().map(|(stem, tool, label)| {
+                let count = c.solutions.iter().filter(|s| s.tool == *tool).count();
+                el("a")
+                    .attr("href", format!("#tool-{stem}"))
+                    .text(format!("{label} ({count})"))
+            }));
+
+    let groups = SOLUTION_TOOLS
+        .iter()
+        .enumerate()
+        .map(|(idx, (stem, tool, label))| {
+            let items: Vec<&SolutionEntry> =
+                c.solutions.iter().filter(|s| s.tool == *tool).collect();
+            let mut details = el("details").class("group");
+            if idx == 0 {
+                details = details.attr("open", "");
+            }
+            el("div")
+                .class("group-block")
+                .attr("id", format!("tool-{stem}"))
+                .child(el("h2").text(*label))
+                .child(
+                    details
+                        .child(el("summary").text(format!(
+                            "Expand {} {} solutions",
+                            items.len(),
+                            tool
+                        )))
+                        .child(
+                            el("div")
+                                .class("grid")
+                                .children(items.into_iter().map(solution_card)),
+                        ),
+                )
+        });
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text("CATALOG // 24 VERIFIED SOLUTIONS"),
+            )
+            .child(el("h1").text("Open Source Solutions Gallery"))
+            .child(el("p").class("lede").text(intro))
+            .child(share_menu(&url, &title, "Share Solutions Gallery"))
+            .child(pills)
+            .children(groups),
+    );
+    shell(c, &url, &title, intro, None, main)
+}
+
+/// Render `/solutions/<slug>/index.html` (0 scripts) with code, contract, output, and SHA-256 receipt.
+pub fn solution_detail_page(c: &Content, s: &SolutionEntry) -> El {
+    let url = format!("{}solutions/{}/", c.site.origin, s.slug);
+    let title = format!("{} ({}) — {}", s.title, s.solution_id, c.site.site_name);
+    let receipt_sha = solution_receipt_sha256(s);
+
+    let receipt = el("dl")
+        .class("meta-grid")
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Pinned Tool Version"))
+                .child(el("dd").text(&s.receipt_version)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Receipt SHA-256"))
+                .child(el("dd").text(&receipt_sha)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Source Repository"))
+                .child(
+                    el("dd").child(
+                        el("a")
+                            .attr("href", &s.repo_url)
+                            .attr("rel", "noopener")
+                            .text(&s.repo_url),
+                    ),
+                ),
+        );
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("{} // {}", s.solution_id, s.tool)),
+            )
+            .child(el("h1").text(&s.title))
+            .child(el("p").class("lede").text(&s.summary))
+            .child(share_menu(&url, &title, "Share this verified solution"))
+            .child(
+                el("img")
+                    .class("poster-img")
+                    .attr("src", format!("/posters/solutions/{}.svg", s.slug))
+                    .attr("alt", format!("{} receipt poster", s.title))
+                    .attr("width", "640")
+                    .attr("height", "360"),
+            )
+            .child(receipt)
+            .child(el("h2").text("Runnable Source Code"))
+            .child(el("pre").class("code-block").text(&s.source_code))
+            .child(el("h2").text("Verification Contract"))
+            .child(el("pre").class("code-block").text(&s.contract_yaml))
+            .child(el("h2").text("Verified CLI Command & Output"))
+            .child(
+                el("pre")
+                    .class("code-block")
+                    .text(format!("$ {}\n{}", s.command, s.result_output)),
+            )
+            .child(
+                el("div").class("actions").child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", "/solutions/")
+                        .text("All 24 verified solutions"),
+                ),
+            ),
+    );
+    shell(c, &url, &title, &s.summary, None, main)
+}
+
+/// Render `/404.html`.
+pub fn not_found_page(c: &Content) -> El {
+    let url = format!("{}404.html", c.site.origin);
+    let title = format!("404 Not Found — {}", c.site.site_name);
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(el("p").class("eyebrow").text("HTTP 404"))
+            .child(el("h1").text("Resource Not Found"))
+            .child(el("p").class("lede").text("The requested .apr model or simulation route does not exist on interactive.paiml.com."))
+            .child(
+                el("div")
+                    .class("actions")
+                    .child(el("a").class("button").attr("href", "/").text("Back to Home"))
+                    .child(el("a").class("button secondary").attr("href", "/models/").text("Browse .apr Models"))
+                    .child(el("a").class("button secondary").attr("href", "/simulations/").text("Browse Simulations")),
+            ),
+    );
+    shell(
+        c,
+        &url,
+        &title,
+        "Page not found on interactive.paiml.com.",
+        None,
+        main,
+    )
+}
+
+/// Render `/sitemap.xml` listing all 133 canonical URLs.
+pub fn sitemap_xml(c: &Content) -> String {
+    let mut urls = Vec::with_capacity(4 + c.models.len() + c.simulations.len() + c.solutions.len());
+    urls.push(c.site.origin.clone());
+    urls.push(format!("{}models/", c.site.origin));
+    for m in &c.models {
+        urls.push(format!("{}models/{}/", c.site.origin, m.slug));
+    }
+    urls.push(format!("{}simulations/", c.site.origin));
+    for s in &c.simulations {
+        urls.push(format!("{}simulations/{}/", c.site.origin, s.slug));
+    }
+    urls.push(format!("{}solutions/", c.site.origin));
+    for sol in &c.solutions {
+        urls.push(format!("{}solutions/{}/", c.site.origin, sol.slug));
+    }
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
+    for u in urls {
+        out.push_str("  <url><loc>");
+        out.push_str(&escape_text(&u));
+        out.push_str("</loc></url>\n");
+    }
+    out.push_str("</urlset>\n");
+    out
+}
+
+/// Render `/robots.txt`.
+pub fn robots_txt(c: &Content) -> String {
+    format!(
+        "User-agent: *\nAllow: /\nSitemap: {}sitemap.xml\n",
+        c.site.origin
+    )
+}

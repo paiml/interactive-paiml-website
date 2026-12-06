@@ -1,0 +1,441 @@
+//! Individual conformance checks for interactive.paiml.com.
+
+use flate2::{write::GzEncoder, Compression};
+use regex::Regex;
+use scraper::{Html, Selector};
+use std::collections::BTreeSet;
+use std::io::Write;
+use std::path::Path;
+
+/// A single conformance violation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    pub rule: &'static str,
+    pub path: String,
+    pub message: String,
+}
+
+impl Finding {
+    pub fn new(rule: &'static str, path: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            rule,
+            path: path.into(),
+            message: message.into(),
+        }
+    }
+}
+
+/// Expected script policy for an HTML page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptPolicy {
+    Zero,
+    SimBoot,
+    DemosBoot,
+}
+
+const REQUIRED_FOOTER_LINKS: &[&str] = &[
+    "https://github.com/paiml/aprender",
+    "https://noahgift.com/#newsletter",
+    "https://noahgift.com/courses/",
+    "https://interactive.paiml.com/",
+    "https://noahgift.com/",
+    "https://paiml.com/",
+];
+
+const SHARE_ENCODED: &str = "via%20interactive.paiml.com%20%7C%20aprender%20%7C%20paiml.com";
+
+const REQUIRED_FEED_CTAS: &[(&str, &str)] = &[
+    ("aprender", "https://github.com/paiml/aprender"),
+    ("newsletter", "https://noahgift.com/#newsletter"),
+    ("courses", "https://noahgift.com/courses/"),
+    ("noahgift", "https://noahgift.com/"),
+    ("interactive", "https://interactive.paiml.com/"),
+    ("paiml", "https://paiml.com/"),
+];
+
+pub fn gz_len(bytes: &[u8]) -> usize {
+    let mut enc = GzEncoder::new(Vec::new(), Compression::best());
+    let _ = enc.write_all(bytes);
+    enc.finish().map_or(bytes.len(), |v| v.len())
+}
+
+fn sel(css: &str) -> Selector {
+    Selector::parse(css).expect("static selector valid")
+}
+
+fn check_live_sim_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    for marker in [
+        "[data-sim-root]",
+        "[data-sim-canvas]",
+        "[data-sim-preset]",
+        "[data-sim-poster]",
+    ] {
+        if doc.select(&sel(marker)).next().is_none() {
+            out.push(Finding::new(
+                "live-sim",
+                path,
+                format!("live simulation page missing {marker}"),
+            ));
+        }
+    }
+}
+
+fn check_scripts(
+    doc: &Html,
+    path: &str,
+    policy: ScriptPolicy,
+    built_dir: &Path,
+    out: &mut Vec<Finding>,
+) {
+    let scripts: Vec<_> = doc.select(&sel("script")).collect();
+    let pattern = match policy {
+        ScriptPolicy::Zero => {
+            if !scripts.is_empty() {
+                out.push(Finding::new("zero-js", path, "unexpected <script> tag"));
+            }
+            return;
+        }
+        ScriptPolicy::SimBoot => r"^/sim/sim_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::DemosBoot => r"^/demos/demos_boot\.[0-9a-f]{16}\.js$",
+    };
+
+    check_live_sim_dom(doc, path, out);
+    if scripts.len() != 1 {
+        out.push(Finding::new(
+            "zero-js",
+            path,
+            format!("expected 1 module boot script, found {}", scripts.len()),
+        ));
+        return;
+    }
+    let s = scripts[0];
+    let src = s.value().attr("src").unwrap_or("");
+    let kind = s.value().attr("type").unwrap_or("");
+    let inline = s.text().collect::<String>();
+    let re = Regex::new(pattern).expect("valid regex");
+    if kind != "module" || !re.is_match(src) || !inline.trim().is_empty() {
+        out.push(Finding::new(
+            "zero-js",
+            path,
+            format!("disallowed script src='{src}' type='{kind}'"),
+        ));
+    } else if !built_dir.join(src.trim_start_matches('/')).is_file() {
+        out.push(Finding::new(
+            "zero-js",
+            path,
+            format!("referenced boot script '{src}' does not exist on disk"),
+        ));
+    }
+}
+
+fn check_inline_handlers(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    for node in doc.select(&sel("*")) {
+        for (k, v) in node.value().attrs() {
+            let kl = k.to_ascii_lowercase();
+            let vl = v.trim().to_ascii_lowercase();
+            if kl.starts_with("on")
+                || vl.starts_with("javascript:")
+                || vl.starts_with("data:text/html")
+            {
+                out.push(Finding::new(
+                    "zero-js",
+                    path,
+                    format!("forbidden attribute {k}='{v}'"),
+                ));
+            }
+        }
+    }
+}
+
+fn check_a11y(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    let mut prev_level: Option<u8> = None;
+    for h in doc.select(&sel("h1, h2, h3, h4, h5, h6")) {
+        let lvl = h.value().name().as_bytes()[1] - b'0';
+        if let Some(prev) = prev_level {
+            if lvl > prev + 1 {
+                out.push(Finding::new(
+                    "s-a11y",
+                    path,
+                    format!("heading jump h{prev} -> h{lvl}"),
+                ));
+            }
+        } else if lvl != 1 {
+            out.push(Finding::new(
+                "s-a11y",
+                path,
+                format!("first heading is h{lvl}, expected h1"),
+            ));
+        }
+        prev_level = Some(lvl);
+    }
+
+    if doc.select(&sel("summary h2")).next().is_some() {
+        out.push(Finding::new(
+            "s-a11y",
+            path,
+            "<h2> must stay outside <summary>",
+        ));
+    }
+
+    for img in doc.select(&sel("img")) {
+        let alt = img.value().attr("alt").unwrap_or("").trim();
+        if alt.is_empty() {
+            out.push(Finding::new("s-a11y", path, "<img> missing non-empty alt"));
+        }
+    }
+
+    let labels: BTreeSet<&str> = doc
+        .select(&sel("label[for]"))
+        .filter_map(|l| l.value().attr("for"))
+        .collect();
+    for ctrl in doc.select(&sel("select, input")) {
+        let id = ctrl.value().attr("id").unwrap_or("");
+        if id.is_empty() || !labels.contains(id) {
+            out.push(Finding::new(
+                "s-a11y",
+                path,
+                format!("form control id='{id}' missing <label for>"),
+            ));
+        }
+    }
+}
+
+fn check_share_template(doc: &Html, path: &str, check_share_menu: bool, out: &mut Vec<Finding>) {
+    let Some(footer) = doc
+        .select(&sel("footer.share-brand[data-share-template=\"v1\"]"))
+        .next()
+    else {
+        out.push(Finding::new(
+            "share-template",
+            path,
+            "missing <footer class=\"share-brand\" data-share-template=\"v1\">",
+        ));
+        return;
+    };
+
+    let has_logo = footer
+        .select(&sel("img[src=\"/img/paiml-logo.svg\"]"))
+        .next()
+        .is_some();
+    if !has_logo {
+        out.push(Finding::new(
+            "share-template",
+            path,
+            "footer missing /img/paiml-logo.svg",
+        ));
+    }
+
+    let hrefs: BTreeSet<&str> = footer
+        .select(&sel("a[href]"))
+        .filter_map(|a| a.value().attr("href"))
+        .collect();
+    for req in REQUIRED_FOOTER_LINKS {
+        if !hrefs.contains(req) {
+            out.push(Finding::new(
+                "share-template",
+                path,
+                format!("footer missing required link {req}"),
+            ));
+        }
+    }
+
+    if check_share_menu {
+        let has_tag = doc
+            .select(&sel("details.share-menu a[href]"))
+            .filter_map(|a| a.value().attr("href"))
+            .any(|h| h.contains(SHARE_ENCODED));
+        if !has_tag {
+            out.push(Finding::new(
+                "share-template",
+                path,
+                "share menu missing 'via interactive.paiml.com | aprender | paiml.com'",
+            ));
+        }
+    }
+}
+
+/// Validate a single HTML page against zero-JS, S-A11Y, live-sim DOM, and 6-element share rules.
+pub fn check_html_page(
+    html: &str,
+    path: &str,
+    policy: ScriptPolicy,
+    require_share_menu: bool,
+    built_dir: &Path,
+) -> Vec<Finding> {
+    let doc = Html::parse_document(html);
+    let mut out = Vec::new();
+    check_scripts(&doc, path, policy, built_dir, &mut out);
+    check_inline_handlers(&doc, path, &mut out);
+    check_a11y(&doc, path, &mut out);
+    check_share_template(&doc, path, require_share_menu, &mut out);
+    out
+}
+
+/// Validate hex colors in CSS or SVG against the design-token palette.
+pub fn check_palette_colors(text: &str, path: &str, allowed: &BTreeSet<String>) -> Vec<Finding> {
+    let re = Regex::new(r"#[0-9a-fA-F]{3,8}\b").expect("valid hex regex");
+    let mut out = Vec::new();
+    for m in re.find_iter(text) {
+        let hex = m.as_str().to_ascii_lowercase();
+        if !allowed.contains(&hex) {
+            out.push(Finding::new(
+                "tokens",
+                path,
+                format!("color {hex} is not in tokens.toml"),
+            ));
+        }
+    }
+    out
+}
+
+/// Validate an SVG poster (size <= 4,000 B, zero active SVG content, palette-only colors).
+pub fn check_svg_poster(svg: &str, path: &str, allowed: &BTreeSet<String>) -> Vec<Finding> {
+    let mut out = check_palette_colors(svg, path, allowed);
+    if svg.len() > 4_000 {
+        out.push(Finding::new(
+            "svg-budget",
+            path,
+            format!("SVG poster {} B exceeds 4,000 B limit", svg.len()),
+        ));
+    }
+    let lower = svg.to_ascii_lowercase();
+    for bad in [
+        "<script",
+        "javascript:",
+        "<foreignobject",
+        "<animate",
+        "<set",
+    ] {
+        if lower.contains(bad) {
+            out.push(Finding::new(
+                "svg-active",
+                path,
+                format!("active SVG content '{bad}' forbidden"),
+            ));
+        }
+    }
+    let event_re = Regex::new(r"\bon[a-z]+\s*=").expect("valid event regex");
+    if event_re.is_match(&lower) {
+        out.push(Finding::new(
+            "svg-active",
+            path,
+            "SVG event handler attribute forbidden",
+        ));
+    }
+    out
+}
+
+fn is_sha256_hex(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn check_feed_item(item: &serde_json::Value, idx: usize, out: &mut Vec<Finding>) {
+    let sha = item["receipt_sha256"].as_str().unwrap_or("");
+    if !is_sha256_hex(sha) {
+        out.push(Finding::new(
+            "marketing-feed",
+            "marketing-feed.json",
+            format!("item[{idx}] invalid receipt_sha256 '{sha}'"),
+        ));
+    }
+    for (key, expected) in REQUIRED_FEED_CTAS {
+        if item["cta_links"][key].as_str() != Some(*expected) {
+            out.push(Finding::new(
+                "marketing-feed",
+                "marketing-feed.json",
+                format!("item[{idx}] missing/wrong cta_links.{key}"),
+            ));
+        }
+    }
+}
+
+/// Validate `marketing-feed.json` schema, item count, 64-hex receipts, and 6 CTA links.
+pub fn check_marketing_feed(raw: &str, expected_count: usize) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
+        out.push(Finding::new(
+            "marketing-feed",
+            "marketing-feed.json",
+            "invalid JSON",
+        ));
+        return out;
+    };
+    let Some(items) = v["items"].as_array() else {
+        out.push(Finding::new(
+            "marketing-feed",
+            "marketing-feed.json",
+            "missing items array",
+        ));
+        return out;
+    };
+    if items.len() != expected_count {
+        out.push(Finding::new(
+            "marketing-feed",
+            "marketing-feed.json",
+            format!("expected {expected_count} items, found {}", items.len()),
+        ));
+    }
+    for (idx, item) in items.iter().enumerate() {
+        check_feed_item(item, idx, &mut out);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catches_zero_js_a11y_share_svg_and_feed_violations() {
+        let dir = Path::new("/nonexistent-built");
+        let bad_html = "<!DOCTYPE html><html><head><script>alert(1)</script></head><body>\
+            <h2 onclick=\"x()\">Skip</h2><h4>Jump</h4><summary><h2>Bad</h2></summary>\
+            <img src=\"/x.svg\" alt=\"\"><select id=\"orphan\"></select>\
+            <a href=\" javascript:void(0)\">bad</a><a href=\"data:text/html,hi\">bad2</a></body></html>";
+        let f = check_html_page(bad_html, "bad.html", ScriptPolicy::Zero, true, dir);
+        assert!(f.iter().any(|x| x.rule == "zero-js"));
+        assert!(f.iter().any(|x| x.rule == "s-a11y"));
+        assert!(f.iter().any(|x| x.rule == "share-template"));
+
+        let bad_sim = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
+            <footer class=\"share-brand\" data-share-template=\"v1\"></footer></body></html>";
+        let f2 = check_html_page(bad_sim, "sim.html", ScriptPolicy::SimBoot, true, dir);
+        assert!(f2.iter().any(|x| x.rule == "zero-js"));
+        assert!(f2.iter().any(|x| x.rule == "live-sim"));
+        assert!(f2.iter().any(|x| x.rule == "share-template"));
+
+        let missing_disk = "<!DOCTYPE html><html><head>\
+            <script type=\"module\" src=\"/demos/demos_boot.0123456789abcdef.js\"></script>\
+            </head><body><h1>Hi</h1></body></html>";
+        let f3 = check_html_page(
+            missing_disk,
+            "demo.html",
+            ScriptPolicy::DemosBoot,
+            false,
+            dir,
+        );
+        assert!(f3.iter().any(|x| x.message.contains("does not exist")));
+
+        let bad_script = "<!DOCTYPE html><html><head><script src=\"/evil.js\">x</script></head>\
+            <body><h1>Hi</h1></body></html>";
+        let f4 = check_html_page(bad_script, "demo.html", ScriptPolicy::DemosBoot, false, dir);
+        assert!(f4.iter().any(|x| x.rule == "zero-js"));
+
+        let allowed: BTreeSet<String> = ["#0a0a0a".into()].into_iter().collect();
+        let big_svg = format!(
+            "<svg onload=\"x()\"><script>{}</script><animate/><rect fill=\"#ffffff\"/></svg>",
+            "a".repeat(4100)
+        );
+        let fs = check_svg_poster(&big_svg, "p.svg", &allowed);
+        assert!(fs.iter().any(|x| x.rule == "tokens"));
+        assert!(fs.iter().any(|x| x.rule == "svg-budget"));
+        assert!(fs.iter().any(|x| x.rule == "svg-active"));
+        assert!(gz_len(b"hello world") > 0);
+
+        assert!(!check_marketing_feed("{bad", 1).is_empty());
+        assert!(!check_marketing_feed("{}", 1).is_empty());
+        let bad_feed = r#"{"items":[{"receipt_sha256":"short","cta_links":{}}]}"#;
+        let mf = check_marketing_feed(bad_feed, 2);
+        assert!(mf.iter().any(|x| x.rule == "marketing-feed"));
+    }
+}

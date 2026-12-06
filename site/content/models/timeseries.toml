@@ -1,0 +1,85 @@
+# Time Series & Signal .apr Models (6 models)
+
+[[model]]
+slug = "arima-forecaster"
+model_id = "APR-TSR-001"
+title = "ARIMA(p,d,q) Forecaster"
+family = "timeseries"
+format = "apr-v2-f32"
+params = "24 ARMA coefficients"
+featured = false
+summary = "State-space autoregressive integrated moving average model producing multi-step point forecasts and analytic variance bands."
+cli_run = "apr run arima-forecaster --horizon 12 --input series.json"
+contract = "Stationarity roots lie strictly outside unit circle; forecast variance monotonically non-decreasing with horizon."
+equation_label = "ARIMA Operator Form"
+equation_mathml = "<math display=\"block\"><mrow><mi>ϕ</mi><mo>(</mo><mi>B</mi><mo>)</mo><msup><mrow><mo>(</mo><mn>1</mn><mo>-</mo><mi>B</mi><mo>)</mo></mrow><mi>d</mi></msup><msub><mi>y</mi><mi>t</mi></msub><mo>=</mo><mi>θ</mi><mo>(</mo><mi>B</mi><mo>)</mo><msub><mi>ϵ</mi><mi>t</mi></msub></mrow></math>"
+
+[[model]]
+slug = "holt-winters-ets"
+model_id = "APR-TSR-002"
+title = "Holt-Winters Exponential Smoothing"
+family = "timeseries"
+format = "apr-v2-f32"
+params = "Level + Trend + 12 Seasonals"
+featured = false
+summary = "Triple exponential smoothing (ETS) tracking level, linear trend, and seasonal periodicity in O(1) memory per update."
+cli_run = "apr run holt-winters-ets --season 12 --input demand.json"
+contract = "Smoothing constants alpha, beta, gamma strictly in (0, 1); zero drift on constant series."
+equation_label = "Additive Level Update"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>ℓ</mi><mi>t</mi></msub><mo>=</mo><mi>α</mi><mo>(</mo><msub><mi>y</mi><mi>t</mi></msub><mo>-</mo><msub><mi>s</mi><mrow><mi>t</mi><mo>-</mo><mi>m</mi></mrow></msub><mo>)</mo><mo>+</mo><mo>(</mo><mn>1</mn><mo>-</mo><mi>α</mi><mo>)</mo><mo>(</mo><msub><mi>ℓ</mi><mrow><mi>t</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>b</mi><mrow><mi>t</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>)</mo></mrow></math>"
+
+[[model]]
+slug = "kalman-filter"
+model_id = "APR-TSR-003"
+title = "Linear Kalman State Estimator"
+family = "timeseries"
+format = "apr-v2-f32"
+params = "6x6 state matrices"
+featured = true
+summary = "Joseph-form stabilized discrete Kalman filter fusing noisy sensor observations with linear physical state transitions."
+cli_run = "apr run kalman-filter --input imu_trace.json"
+contract = "Posterior covariance P_{k|k} remains symmetric positive-definite (min eigenvalue > 0) at every step."
+equation_label = "Optimal Kalman Gain"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>K</mi><mi>k</mi></msub><mo>=</mo><msub><mi>P</mi><mrow><mi>k</mi><mo>∣</mo><mi>k</mi><mo>-</mo><mn>1</mn></mrow></msub><msup><mi>H</mi><mo>⊤</mo></msup><msup><mrow><mo>(</mo><mi>H</mi><msub><mi>P</mi><mrow><mi>k</mi><mo>∣</mo><mi>k</mi><mo>-</mo><mn>1</mn></mrow></msub><msup><mi>H</mi><mo>⊤</mo></msup><mo>+</mo><mi>R</mi><mo>)</mo></mrow><mrow><mo>-</mo><mn>1</mn></mrow></msup></mrow></math>"
+
+[[model]]
+slug = "fft-spectral"
+model_id = "APR-TSR-004"
+title = "Radix-2 FFT Spectral Analyzer"
+family = "timeseries"
+format = "apr-v2-f32"
+params = "4096 twiddle table"
+featured = false
+summary = "Cooley-Tukey radix-2 Fast Fourier Transform computing power spectral density with Hann windowing."
+cli_run = "apr run fft-spectral --window hann --input waveform.json"
+contract = "Parseval energy conservation |sum |x_n|^2 - (1/N) sum |X_k|^2| <= 1e-5 relative error."
+equation_label = "Discrete Fourier Transform"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>X</mi><mi>k</mi></msub><mo>=</mo><munderover><mo>∑</mo><mrow><mi>n</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>N</mi><mo>-</mo><mn>1</mn></mrow></munderover><msub><mi>x</mi><mi>n</mi></msub><msup><mi>e</mi><mrow><mo>-</mo><mi>i</mi><mn>2</mn><mi>π</mi><mi>k</mi><mi>n</mi><mo>/</mo><mi>N</mi></mrow></msup></mrow></math>"
+
+[[model]]
+slug = "brown-noise-synth"
+model_id = "APR-TSR-005"
+title = "1/f^2 Brown Noise Generator"
+family = "timeseries"
+format = "apr-v2-f32"
+params = "Biquad leaky integrator"
+featured = false
+summary = "Deterministic seeded Wiener-process audio synthesizer with -6 dB/octave power spectral roll-off and DC blocker."
+cli_run = "apr run brown-noise-synth --seed 108 --seconds 30 --out brown.wav"
+contract = "Empirical PSD slope within -6.0 +/- 0.4 dB/octave over 80 Hz..8 kHz; peak amplitude <= 0.98."
+equation_label = "Power Spectral Density"
+equation_mathml = "<math display=\"block\"><mrow><mi>S</mi><mo>(</mo><mi>f</mi><mo>)</mo><mo>∝</mo><mfrac><mn>1</mn><msup><mi>f</mi><mn>2</mn></msup></mfrac></mrow></math>"
+
+[[model]]
+slug = "wavelet-denoiser"
+model_id = "APR-TSR-006"
+title = "Daubechies-4 Wavelet Denoiser"
+family = "timeseries"
+format = "apr-v2-f32"
+params = "8-tap QMF filter bank"
+featured = false
+summary = "Multi-resolution discrete wavelet transform with VisuShrink soft thresholding for non-stationary signal denoising."
+cli_run = "apr run wavelet-denoiser --levels 5 --input ecg.json"
+contract = "Perfect reconstruction ||IDWT(DWT(x)) - x||_inf <= 1e-6 when threshold tau = 0."
+equation_label = "VisuShrink Universal Threshold"
+equation_mathml = "<math display=\"block\"><mrow><mi>λ</mi><mo>=</mo><mover><mi>σ</mi><mo>^</mo></mover><msqrt><mrow><mn>2</mn><mo>ln</mo><mi>N</mi></mrow></msqrt></mrow></math>"

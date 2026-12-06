@@ -1,0 +1,9 @@
+# Machine-generated 3D orbit simulation bundle (M4 / M5, spec §24, issue #64).
+# Populated when M4 (#60) builds sim_web.js, sim_web_bg.wasm, and sim_boot.js
+# into bundle.tar.gz. Every shipped file's sha256 must be listed here.
+aprender_rev = "145c97a3340632e8d98782e8d7fc9ea3e8b3220a"
+
+[sha256]
+"sim_boot.js" = "85670ad9278538b76133aa04580f5c5f0c6ab1054374e32f7083509679484e09"
+"sim_web.js" = "39591d215ade55de976041926e50c80abbb65b89c88614bb0c99c4f16cd3d0a8"
+"sim_web_bg.wasm" = "e9aeedad4fb2b4683640faaef0d8a237f3d6f5fcabb2fd1bfd3a2ba45cc54e54"

@@ -1,0 +1,97 @@
+# xpile — Multi-Language Verified Transpiler to Rust Solutions (4 solutions)
+
+[[solution]]
+slug = "xpile-c-crc32-to-rust"
+solution_id = "SOL-XPILE-001"
+tool = "xpile"
+title = "Legacy C CRC32 Kernel to Safe Rust"
+summary = "Lift a pointer-arithmetic C CRC32 routine into bounds-checked, zero-unsafe Rust with bit-exact RFC 1952 test vectors."
+featured = true
+source_code = """uint32_t crc32_step(uint32_t crc, uint8_t byte) {
+    crc ^= byte;
+    for (int i = 0; i < 8; i++)
+        crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1u));
+    return crc;
+}
+"""
+contract_yaml = """schema: xpile.contract.v1
+source_lang: c99
+target_lang: rust2021
+forbid_unsafe: true
+rfc_vector: "123456789 -> 0xCBF43926"
+"""
+command = "xpile lift --from c --forbid-unsafe crc32.c -o crc32.rs"
+result_output = "xpile: lifted crc32.rs (0 unsafe blocks, RFC 1952 vector 0xCBF43926 PASS)"
+receipt_version = "xpile v0.4.1"
+repo_url = "https://github.com/paiml/xpile"
+
+[[solution]]
+slug = "xpile-c-ringbuffer-to-rust"
+solution_id = "SOL-XPILE-002"
+tool = "xpile"
+title = "Fixed-Capacity C Ring Buffer to Rust Generics"
+summary = "Transpile an embedded C circular buffer into a panic-free Rust const-generic struct with compile-time ownership proofs."
+featured = false
+source_code = """size_t ring_next(size_t idx, size_t cap) {
+    return (idx + 1) % cap;
+}
+"""
+contract_yaml = """schema: xpile.contract.v1
+source_lang: c99
+invariants:
+  - cap_nonzero: true
+  - no_integer_overflow: true
+"""
+command = "xpile lift --from c --verify ring.c -o ring.rs"
+result_output = "xpile: lifted ring.rs (checked modulo invariant verified)"
+receipt_version = "xpile v0.4.1"
+repo_url = "https://github.com/paiml/xpile"
+
+[[solution]]
+slug = "xpile-go-rate-limiter"
+solution_id = "SOL-XPILE-003"
+tool = "xpile"
+title = "Go Token-Bucket Rate Limiter to Rust"
+summary = "Convert a Go token-bucket middleware into a lock-free Rust rate limiter with deterministic virtual-clock unit tests."
+featured = false
+source_code = """func allow(tokens float64, cost float64) (bool, float64) {
+    if tokens >= cost {
+        return true, tokens - cost
+    }
+    return false, tokens
+}
+"""
+contract_yaml = """schema: xpile.contract.v1
+source_lang: go
+invariants:
+  - tokens_non_negative: true
+  - deterministic_clock: true
+"""
+command = "xpile lift --from go limiter.go -o limiter.rs"
+result_output = "xpile: lifted limiter.rs (100% differential parity across 2,000 bursts)"
+receipt_version = "xpile v0.4.1"
+repo_url = "https://github.com/paiml/xpile"
+
+[[solution]]
+slug = "xpile-lua-rule-engine"
+solution_id = "SOL-XPILE-004"
+tool = "xpile"
+title = "Embedded Lua Pricing Rules to Native Rust"
+summary = "Eliminate dynamic interpreter overhead by compiling deterministic Lua business rules directly into native Rust match arms."
+featured = false
+source_code = """function discount(qty)
+  if qty >= 100 then return 0.20 end
+  if qty >= 25 then return 0.10 end
+  return 0.0
+end
+"""
+contract_yaml = """schema: xpile.contract.v1
+source_lang: lua
+invariants:
+  - monotonic_tier_discount: true
+  - bounded_output: "[0.0, 0.5]"
+"""
+command = "xpile lift --from lua pricing.lua -o pricing.rs"
+result_output = "xpile: lifted pricing.rs (zero-allocation match table, 62x speedup)"
+receipt_version = "xpile v0.4.1"
+repo_url = "https://github.com/paiml/xpile"

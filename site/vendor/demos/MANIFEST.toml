@@ -1,0 +1,7 @@
+# Machine-generated 4-domain interactive demos bundle (queueing, tsp_grasp, monte_carlo_pi, sir_epidemic).
+aprender_rev = "145c97a3340632e8d98782e8d7fc9ea3e8b3220a"
+
+[sha256]
+"demos_boot.js" = "812510acd0d1544f1346158c07238314132c6589f69ef0f20df5eadf2ccc6bcf"
+"demos_web.js" = "f19688dcedfa9914ef6dfe7c03423e1a9e481e29709a01d5653e9d3786176a5d"
+"demos_web_bg.wasm" = "1e80afdc006d5f9cfe8b603b6d5df7a90c77da6bf139664d283ddf60a2fd3fdb"

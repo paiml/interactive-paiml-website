@@ -1,0 +1,330 @@
+//! Deterministic SVG architecture/domain posters (<= 4,000 B) and favicon.
+//! Every color is drawn exclusively from `Tokens`; zero active SVG content.
+
+use crate::content::{ModelEntry, SimulationEntry, SolutionEntry, Tokens};
+use crate::html::escape_text;
+
+fn hash_seed(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn family_color<'a>(family: &str, t: &'a Tokens) -> &'a str {
+    match family {
+        "linear" | "orbital" => &t.accent,
+        "trees" | "queueing" => &t.green,
+        "clustering" | "optimization" => &t.blue,
+        "neural" | "montecarlo" => &t.coral,
+        "timeseries" | "dynamical" => &t.blue,
+        "bayesian" | "labs" => &t.green,
+        _ => &t.accent,
+    }
+}
+
+fn model_graphic(m: &ModelEntry, t: &Tokens, accent: &str) -> String {
+    let h = hash_seed(&m.slug);
+    let phase = (h % 7) as i32;
+    match m.family.as_str() {
+        "linear" => format!(
+            "<line x1=\"70\" y1=\"250\" x2=\"570\" y2=\"250\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"70\" y1=\"80\" x2=\"70\" y2=\"250\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <line x1=\"90\" y1=\"{}\" x2=\"550\" y2=\"{}\" stroke=\"{accent}\" stroke-width=\"3\"/>\
+             <circle cx=\"140\" cy=\"{}\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"230\" cy=\"{}\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"330\" cy=\"{}\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"430\" cy=\"{}\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"510\" cy=\"{}\" r=\"5\" fill=\"{}\"/>",
+            t.border_subtle,
+            t.border_subtle,
+            230 - phase * 4,
+            95 + phase * 4,
+            210 - phase * 3,
+            t.blue,
+            188 - phase * 2,
+            t.green,
+            160 + phase * 2,
+            t.blue,
+            135 - phase * 3,
+            t.green,
+            110 + phase * 2,
+            t.coral
+        ),
+        "trees" => format!(
+            "<line x1=\"320\" y1=\"95\" x2=\"200\" y2=\"165\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"320\" y1=\"95\" x2=\"440\" y2=\"165\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"200\" y1=\"165\" x2=\"140\" y2=\"235\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"200\" y1=\"165\" x2=\"260\" y2=\"235\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"440\" y1=\"165\" x2=\"380\" y2=\"235\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"440\" y1=\"165\" x2=\"500\" y2=\"235\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <rect x=\"290\" y=\"80\" width=\"60\" height=\"28\" rx=\"4\" fill=\"{}\" stroke=\"{accent}\"/>\
+             <rect x=\"170\" y=\"151\" width=\"60\" height=\"28\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"410\" y=\"151\" width=\"60\" height=\"28\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <circle cx=\"140\" cy=\"235\" r=\"10\" fill=\"{accent}\"/>\
+             <circle cx=\"260\" cy=\"235\" r=\"10\" fill=\"{}\"/>\
+             <circle cx=\"380\" cy=\"235\" r=\"10\" fill=\"{}\"/>\
+             <circle cx=\"500\" cy=\"235\" r=\"10\" fill=\"{accent}\"/>",
+            t.border_subtle,
+            t.border_subtle,
+            t.border_subtle,
+            t.border_subtle,
+            t.border_subtle,
+            t.border_subtle,
+            t.bg_elev,
+            t.bg_elev,
+            t.blue,
+            t.bg_elev,
+            t.blue,
+            t.blue,
+            t.coral
+        ),
+        "clustering" => format!(
+            "<circle cx=\"190\" cy=\"150\" r=\"46\" fill=\"none\" stroke=\"{accent}\" stroke-dasharray=\"5 4\" stroke-width=\"1.5\"/>\
+             <circle cx=\"340\" cy=\"195\" r=\"44\" fill=\"none\" stroke=\"{}\" stroke-dasharray=\"5 4\" stroke-width=\"1.5\"/>\
+             <circle cx=\"465\" cy=\"135\" r=\"40\" fill=\"none\" stroke=\"{}\" stroke-dasharray=\"5 4\" stroke-width=\"1.5\"/>\
+             <circle cx=\"178\" cy=\"142\" r=\"5\" fill=\"{accent}\"/><circle cx=\"205\" cy=\"160\" r=\"5\" fill=\"{accent}\"/>\
+             <circle cx=\"328\" cy=\"190\" r=\"5\" fill=\"{}\"/><circle cx=\"355\" cy=\"206\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"456\" cy=\"128\" r=\"5\" fill=\"{}\"/><circle cx=\"476\" cy=\"146\" r=\"5\" fill=\"{}\"/>",
+            t.green, t.coral, t.green, t.green, t.coral, t.coral
+        ),
+        "neural" => format!(
+            "<line x1=\"150\" y1=\"115\" x2=\"320\" y2=\"110\" stroke=\"{}\" stroke-width=\"1.2\"/>\
+             <line x1=\"150\" y1=\"115\" x2=\"320\" y2=\"170\" stroke=\"{}\" stroke-width=\"1.2\"/>\
+             <line x1=\"150\" y1=\"215\" x2=\"320\" y2=\"170\" stroke=\"{}\" stroke-width=\"1.2\"/>\
+             <line x1=\"150\" y1=\"215\" x2=\"320\" y2=\"230\" stroke=\"{}\" stroke-width=\"1.2\"/>\
+             <line x1=\"320\" y1=\"110\" x2=\"490\" y2=\"145\" stroke=\"{accent}\" stroke-width=\"1.8\"/>\
+             <line x1=\"320\" y1=\"170\" x2=\"490\" y2=\"145\" stroke=\"{accent}\" stroke-width=\"1.8\"/>\
+             <line x1=\"320\" y1=\"230\" x2=\"490\" y2=\"200\" stroke=\"{}\" stroke-width=\"1.8\"/>\
+             <circle cx=\"150\" cy=\"115\" r=\"11\" fill=\"{}\" stroke=\"{}\"/>\
+             <circle cx=\"150\" cy=\"215\" r=\"11\" fill=\"{}\" stroke=\"{}\"/>\
+             <circle cx=\"320\" cy=\"110\" r=\"11\" fill=\"{}\" stroke=\"{accent}\"/>\
+             <circle cx=\"320\" cy=\"170\" r=\"11\" fill=\"{}\" stroke=\"{accent}\"/>\
+             <circle cx=\"320\" cy=\"230\" r=\"11\" fill=\"{}\" stroke=\"{accent}\"/>\
+             <circle cx=\"490\" cy=\"145\" r=\"12\" fill=\"{accent}\"/>\
+             <circle cx=\"490\" cy=\"200\" r=\"12\" fill=\"{}\"/>",
+            t.border_subtle,
+            t.border_subtle,
+            t.border_subtle,
+            t.border_subtle,
+            t.blue,
+            t.bg_elev,
+            t.blue,
+            t.bg_elev,
+            t.blue,
+            t.bg_elev,
+            t.bg_elev,
+            t.bg_elev,
+            t.green
+        ),
+        "timeseries" => format!(
+            "<polyline fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\" points=\"70,245 570,245\"/>\
+             <polyline fill=\"none\" stroke=\"{accent}\" stroke-width=\"2.5\" points=\"80,190 130,{} 190,{} 250,{} 310,{} 370,{} 430,{} 490,{} 550,120\"/>",
+            t.border_subtle,
+            165 + phase * 3,
+            205 - phase * 2,
+            145 + phase * 2,
+            180 - phase * 3,
+            130 + phase * 2,
+            165 - phase * 2,
+            115 + phase * 2
+        ),
+        "bayesian" => format!(
+            "<path d=\"M 80 245 Q 200 240 280 115 T 480 240 L 560 245\" fill=\"none\" stroke=\"{accent}\" stroke-width=\"2.8\"/>\
+             <path d=\"M 80 245 Q 240 242 350 145 T 530 242\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"6 4\"/>\
+             <line x1=\"80\" y1=\"245\" x2=\"560\" y2=\"245\" stroke=\"{}\" stroke-width=\"1.5\"/>",
+            t.blue, t.border_subtle
+        ),
+        _ => format!(
+            "<rect x=\"90\" y=\"105\" width=\"96\" height=\"36\" rx=\"4\" fill=\"{}\" stroke=\"{accent}\"/>\
+             <rect x=\"210\" y=\"105\" width=\"96\" height=\"36\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"330\" y=\"105\" width=\"96\" height=\"36\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"450\" y=\"105\" width=\"96\" height=\"36\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"150\" y=\"185\" width=\"340\" height=\"42\" rx=\"4\" fill=\"{}\" stroke=\"{accent}\" stroke-width=\"2\"/>",
+            t.bg_elev, t.bg_elev, t.blue, t.bg_elev, t.green, t.bg_elev, t.coral, t.bg_elev
+        ),
+    }
+}
+
+fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
+    let h = hash_seed(&s.slug);
+    let rx = 140 + (h % 45) as i32;
+    let ry = 65 + (h % 25) as i32;
+    match s.domain.as_str() {
+        "orbital" => format!(
+            "<ellipse cx=\"320\" cy=\"175\" rx=\"{rx}\" ry=\"{ry}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/>\
+             <ellipse cx=\"320\" cy=\"175\" rx=\"{}\" ry=\"{}\" fill=\"none\" stroke=\"{accent}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"320\" cy=\"175\" r=\"16\" fill=\"{accent}\"/>\
+             <circle cx=\"{}\" cy=\"175\" r=\"8\" fill=\"{}\"/>\
+             <circle cx=\"320\" cy=\"{}\" r=\"6\" fill=\"{}\"/>",
+            t.border_subtle,
+            rx - 45,
+            ry - 18,
+            320 + rx - 45,
+            t.blue,
+            175 - ry,
+            t.green
+        ),
+        "queueing" => format!(
+            "<line x1=\"80\" y1=\"245\" x2=\"560\" y2=\"245\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <rect x=\"110\" y=\"185\" width=\"52\" height=\"60\" fill=\"{}\"/>\
+             <rect x=\"190\" y=\"155\" width=\"52\" height=\"90\" fill=\"{}\"/>\
+             <rect x=\"270\" y=\"130\" width=\"52\" height=\"115\" fill=\"{accent}\"/>\
+             <rect x=\"350\" y=\"100\" width=\"52\" height=\"145\" fill=\"{}\"/>\
+             <rect x=\"430\" y=\"165\" width=\"52\" height=\"80\" fill=\"{}\"/>",
+            t.border_subtle, t.blue, t.blue, t.coral, t.green
+        ),
+        "optimization" => format!(
+            "<polygon points=\"140,210 220,105 345,125 480,100 510,220 350,235 230,200\" fill=\"none\" stroke=\"{accent}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"140\" cy=\"210\" r=\"6\" fill=\"{}\"/><circle cx=\"220\" cy=\"105\" r=\"6\" fill=\"{}\"/>\
+             <circle cx=\"345\" cy=\"125\" r=\"6\" fill=\"{}\"/><circle cx=\"480\" cy=\"100\" r=\"6\" fill=\"{}\"/>\
+             <circle cx=\"510\" cy=\"220\" r=\"6\" fill=\"{}\"/><circle cx=\"350\" cy=\"235\" r=\"6\" fill=\"{}\"/>",
+            t.green, t.blue, t.coral, t.green, t.blue, t.coral
+        ),
+        "montecarlo" => format!(
+            "<rect x=\"190\" y=\"85\" width=\"170\" height=\"170\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.8\"/>\
+             <path d=\"M 190 85 A 170 170 0 0 1 360 255\" fill=\"none\" stroke=\"{accent}\" stroke-width=\"2.5\"/>\
+             <circle cx=\"230\" cy=\"210\" r=\"5\" fill=\"{}\"/><circle cx=\"275\" cy=\"175\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"310\" cy=\"220\" r=\"5\" fill=\"{}\"/><circle cx=\"345\" cy=\"110\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"430\" cy=\"130\" r=\"5\" fill=\"{}\"/><polyline fill=\"none\" stroke=\"{}\" stroke-width=\"2\" points=\"400,230 440,185 480,160 540,115\"/>",
+            t.border_subtle, t.green, t.green, t.green, t.coral, t.blue, t.blue
+        ),
+        "dynamical" => format!(
+            "<path d=\"M 90 235 C 180 95, 290 95, 380 185 S 510 245, 560 110\" fill=\"none\" stroke=\"{accent}\" stroke-width=\"2.5\"/>\
+             <path d=\"M 90 120 C 190 245, 310 235, 400 140 S 510 100, 560 220\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>",
+            t.coral
+        ),
+        _ => format!(
+            "<rect x=\"90\" y=\"90\" width=\"460\" height=\"155\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"90\" y1=\"120\" x2=\"550\" y2=\"120\" stroke=\"{}\"/>\
+             <circle cx=\"112\" cy=\"105\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"130\" cy=\"105\" r=\"5\" fill=\"{accent}\"/>\
+             <circle cx=\"148\" cy=\"105\" r=\"5\" fill=\"{}\"/>\
+             <rect x=\"115\" y=\"142\" width=\"180\" height=\"12\" rx=\"2\" fill=\"{accent}\"/>\
+             <rect x=\"115\" y=\"168\" width=\"280\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+             <rect x=\"115\" y=\"192\" width=\"220\" height=\"10\" rx=\"2\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.border_subtle, t.coral, t.green, t.blue, t.text_muted
+        ),
+    }
+}
+
+fn wrap_poster(t: &Tokens, badge: &str, title: &str, footer: &str, body: &str) -> String {
+    let badge_esc = escape_text(badge);
+    let title_esc = escape_text(title);
+    let footer_esc = escape_text(footer);
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 360\" width=\"640\" height=\"360\" role=\"img\">\
+         <rect width=\"640\" height=\"360\" fill=\"{bg}\"/>\
+         <rect x=\"16\" y=\"16\" width=\"608\" height=\"328\" rx=\"8\" fill=\"{surf}\" stroke=\"{bdr}\" stroke-width=\"1.5\"/>\
+         <text x=\"36\" y=\"50\" fill=\"{acc}\" font-family=\"monospace\" font-size=\"13\" font-weight=\"700\">{badge_esc}</text>\
+         <text x=\"36\" y=\"312\" fill=\"{pri}\" font-family=\"monospace\" font-size=\"16\" font-weight=\"700\">{title_esc}</text>\
+         <text x=\"36\" y=\"332\" fill=\"{mut}\" font-family=\"monospace\" font-size=\"12\">{footer_esc}</text>\
+         {body}\
+         </svg>\n",
+        bg = t.bg_ground,
+        surf = t.bg_surface,
+        bdr = t.border_subtle,
+        acc = t.accent,
+        pri = t.text_primary,
+        mut = t.text_muted,
+    )
+}
+
+/// Generate a deterministic SVG poster for a `.apr` model (`<= 4,000 B`).
+pub fn model_poster(m: &ModelEntry, t: &Tokens) -> String {
+    let accent = family_color(&m.family, t);
+    let body = model_graphic(m, t, accent);
+    let badge = format!("{} // {}", m.model_id, m.format.to_ascii_uppercase());
+    let footer = format!("family: {} | params: {}", m.family, m.params);
+    wrap_poster(t, &badge, &m.title, &footer, &body)
+}
+
+/// Generate a deterministic SVG poster for a simulation (`<= 4,000 B`).
+pub fn sim_poster(s: &SimulationEntry, t: &Tokens) -> String {
+    let accent = family_color(&s.domain, t);
+    let body = sim_graphic(s, t, accent);
+    let badge = format!("{} // {}", s.experiment_id, s.bundle.to_ascii_uppercase());
+    let footer = format!("domain: {} | seed: {}", s.domain, s.seed);
+    wrap_poster(t, &badge, &s.title, &footer, &body)
+}
+
+/// Generate a deterministic SVG poster for a verified solution (`<= 4,000 B`).
+pub fn solution_poster(s: &SolutionEntry, receipt_sha: &str, t: &Tokens) -> String {
+    let accent = match s.tool.as_str() {
+        "bashrs" | "forjar" => &t.accent,
+        "pmat" | "aprender-contracts" => &t.green,
+        _ => &t.blue,
+    };
+    let short_sha = &receipt_sha[..16];
+    let body = format!(
+        "<rect x=\"64\" y=\"82\" width=\"240\" height=\"168\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+         <rect x=\"336\" y=\"82\" width=\"240\" height=\"168\" rx=\"6\" fill=\"{}\" stroke=\"{accent}\"/>\
+         <line x1=\"304\" y1=\"166\" x2=\"336\" y2=\"166\" stroke=\"{accent}\" stroke-width=\"2.5\"/>\
+         <rect x=\"84\" y=\"108\" width=\"130\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"84\" y=\"132\" width=\"190\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"84\" y=\"156\" width=\"160\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"84\" y=\"180\" width=\"110\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"356\" y=\"108\" width=\"170\" height=\"12\" rx=\"2\" fill=\"{accent}\"/>\
+         <rect x=\"356\" y=\"136\" width=\"195\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"356\" y=\"160\" width=\"150\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <circle cx=\"542\" cy=\"218\" r=\"14\" fill=\"{}\"/>",
+        t.bg_elev,
+        t.border_subtle,
+        t.bg_elev,
+        t.blue,
+        t.text_muted,
+        t.text_muted,
+        t.coral,
+        t.green,
+        t.text_secondary,
+        t.green
+    );
+    let badge = format!("{} // {}", s.solution_id, s.tool.to_ascii_uppercase());
+    let footer = format!("{} | sha256:{}", s.receipt_version, short_sha);
+    wrap_poster(t, &badge, &s.title, &footer, &body)
+}
+
+/// Generate `favicon.svg` using strictly design-token colors.
+pub fn favicon(t: &Tokens) -> String {
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" width=\"64\" height=\"64\">\
+         <rect width=\"64\" height=\"64\" rx=\"12\" fill=\"{}\"/>\
+         <rect x=\"4\" y=\"4\" width=\"56\" height=\"56\" rx=\"9\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
+         <text x=\"32\" y=\"42\" text-anchor=\"middle\" fill=\"{}\" font-family=\"monospace\" font-size=\"26\" font-weight=\"700\">P</text>\
+         </svg>\n",
+        t.bg_ground, t.bg_surface, t.accent, t.accent
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::load;
+    use std::path::Path;
+
+    #[test]
+    fn generates_bounded_deterministic_posters_for_entire_catalog() {
+        let content_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = load(&content_dir).expect("content loads");
+        for m in &c.models {
+            let svg = model_poster(m, &c.tokens);
+            assert!(svg.len() <= 4_000, "{} poster too large", m.slug);
+            assert_eq!(svg, model_poster(m, &c.tokens));
+        }
+        for s in &c.simulations {
+            let svg = sim_poster(s, &c.tokens);
+            assert!(svg.len() <= 4_000, "{} poster too large", s.slug);
+            assert_eq!(svg, sim_poster(s, &c.tokens));
+        }
+        for sol in &c.solutions {
+            let sha = crate::feed::solution_receipt_sha256(sol);
+            let svg = solution_poster(sol, &sha, &c.tokens);
+            assert!(svg.len() <= 4_000, "{} poster too large", sol.slug);
+            assert_eq!(svg, solution_poster(sol, &sha, &c.tokens));
+        }
+        let fav = favicon(&c.tokens);
+        assert!(fav.contains(&c.tokens.accent));
+    }
+}

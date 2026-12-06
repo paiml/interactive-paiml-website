@@ -1,0 +1,129 @@
+# Sovereign Stack Interactive Labs (8 simulations)
+
+[[simulation]]
+slug = "wos-webassembly-os"
+experiment_id = "SIM-LAB-001"
+title = "WOS — WebAssembly Operating System"
+domain = "labs"
+bundle = "static"
+preset = "wos"
+seed = 6001
+featured = false
+summary = "Pure-Rust microkernel operating system teaching virtual memory, cooperative process scheduling, and POSIX syscalls inside a sandboxed WASM VM."
+emc_ref = "EMC-LAB-001 (Deterministic microkernel syscall trace)"
+contract = "Identical syscall input stream yields bit-identical process table and exit codes across hosts."
+falsification = "Falsified if out-of-bounds user pointer corrupts kernel address space or leaks file descriptors."
+equation_label = "Round-Robin Quantum Bound"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>T</mi><mi>resp</mi></msub><mo>≤</mo><mo>(</mo><mi>n</mi><mo>-</mo><mn>1</mn><mo>)</mo><mi>q</mi></mrow></math>"
+
+[[simulation]]
+slug = "ruchy-repl"
+experiment_id = "SIM-LAB-002"
+title = "Ruchy Language Deterministic REPL"
+domain = "labs"
+bundle = "static"
+preset = "ruchy_repl"
+seed = 6002
+featured = false
+summary = "Zero-allocation Rust expression evaluator and type-checked scripting sandbox for interactive numerical experiments."
+emc_ref = "EMC-LAB-002 (Deterministic AST evaluation semantics)"
+contract = "Pure expressions evaluate identically across native CLI and WASM builds with bounded stack depth."
+falsification = "Falsified if evaluation diverges between native and WASM targets or panics on malformed syntax."
+equation_label = "Big-Step Evaluation Judgment"
+equation_mathml = "<math display=\"block\"><mrow><mi>ρ</mi><mo>⊢</mo><mi>e</mi><mo>⇓</mo><mi>v</mi></mrow></math>"
+
+[[simulation]]
+slug = "apr-model-explorer"
+experiment_id = "SIM-LAB-003"
+title = "APR v2 Binary Model Explorer"
+domain = "labs"
+bundle = "static"
+preset = "apr_explorer"
+seed = 6003
+featured = false
+summary = "Interactive inspector visualizing .apr v2 tensor headers, quantization block layouts, SHA-256 digests, and memory footprints."
+emc_ref = "EMC-LAB-003 (APR v2 header & checksum contract)"
+contract = "Every tensor offset/stride validated against file length; corrupted checksum immediately rejected."
+falsification = "Falsified if truncated or bit-flipped .apr payload passes header verification."
+equation_label = "Compression Ratio"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>R</mi><mi>comp</mi></msub><mo>=</mo><mfrac><msub><mi>Size</mi><mi>FP32</mi></msub><msub><mi>Size</mi><mi>APR</mi></msub></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "shell-ml-predictor"
+experiment_id = "SIM-LAB-004"
+title = "Shell ML Command Autocomplete Lab"
+domain = "labs"
+bundle = "static"
+preset = "shell_ml"
+seed = 6004
+featured = false
+summary = "Local-first terminal command prediction workbench comparing Markov prefix tries against BM25 history retrieval."
+emc_ref = "EMC-LAB-004 (Offline zero-egress inference contract)"
+contract = "Top-5 suggestion latency < 1 ms in-memory; zero network requests or external dependencies."
+falsification = "Falsified if suggestion ordering is non-deterministic for tied scores."
+equation_label = "Mean Reciprocal Rank"
+equation_mathml = "<math display=\"block\"><mrow><mi>MRR</mi><mo>=</mo><mfrac><mn>1</mn><mrow><mo>|</mo><mi>Q</mi><mo>|</mo></mrow></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mrow><mo>|</mo><mi>Q</mi><mo>|</mo></mrow></munderover><mfrac><mn>1</mn><msub><mi>rank</mi><mi>i</mi></msub></mfrac></mrow></math>"
+
+[[simulation]]
+slug = "pong-rl-agent"
+experiment_id = "SIM-LAB-005"
+title = "Pong Tabular & Policy-Gradient RL"
+domain = "labs"
+bundle = "static"
+preset = "pong_rl"
+seed = 6005
+featured = false
+summary = "Self-contained reinforcement learning arena training a pure-Rust paddle controller via REINFORCE policy gradients."
+emc_ref = "EMC-LAB-005 (Seeded MDP rollout reproducibility)"
+contract = "Fixed environment + policy seed reproduces identical episode rewards and gradient norms."
+falsification = "Falsified if discount factor gamma in (0, 1) yields unbounded returns or NaN policy logits."
+equation_label = "Policy Gradient Theorem"
+equation_mathml = "<math display=\"block\"><mrow><msub><mo>∇</mo><mi>θ</mi></msub><mi>J</mi><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo><mi>E</mi><mrow><mo>[</mo><msub><mo>∇</mo><mi>θ</mi></msub><mo>log</mo><msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><mi>a</mi><mo>∣</mo><mi>s</mi><mo>)</mo><msub><mi>G</mi><mi>t</mi></msub><mo>]</mo></mrow></mrow></math>"
+
+[[simulation]]
+slug = "brown-noise-lab"
+experiment_id = "SIM-LAB-006"
+title = "Brown Noise Spectral Focus Lab"
+domain = "labs"
+bundle = "static"
+preset = "brown_noise"
+seed = 6006
+featured = false
+summary = "Interactive 1/f^2 acoustic noise bench comparing white, pink (-3 dB/oct), and brown (-6 dB/oct) spectral slopes."
+emc_ref = "EMC-LAB-006 (Acoustic spectral slope tolerance)"
+contract = "Measured octave-band slope within -6.0 +/- 0.4 dB/oct with zero digital clipping (|x_n| <= 1.0)."
+falsification = "Falsified if DC offset drifts > 0.01 or sample magnitude clips past 1.0."
+equation_label = "Leaky Wiener Integrator"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>y</mi><mi>n</mi></msub><mo>=</mo><mi>α</mi><msub><mi>y</mi><mrow><mi>n</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>+</mo><mo>(</mo><mn>1</mn><mo>-</mo><mi>α</mi><mo>)</mo><msub><mi>w</mi><mi>n</mi></msub></mrow></math>"
+
+[[simulation]]
+slug = "deterministic-agents"
+experiment_id = "SIM-LAB-007"
+title = "Deterministic Multi-Agent Gridworld"
+domain = "labs"
+bundle = "static"
+preset = "det_agents"
+seed = 6007
+featured = false
+summary = "Lockstep multi-agent resource-allocation arena enforcing canonical agent-ID tie-breaking and replayable event logs."
+emc_ref = "EMC-LAB-007 (Lockstep replay determinism)"
+contract = "Replaying logged seed + actions reproduces identical final grid state SHA-256 hash."
+falsification = "Falsified if hash-map iteration order alters any agent decision or final world state."
+equation_label = "State Transition Determinism"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mi>T</mi><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"0.3em\"/><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"0.3em\"/><msub><mi>seed</mi><mi>t</mi></msub><mo>)</mo></mrow></math>"
+
+[[simulation]]
+slug = "mc-sp500-retirement-lab"
+experiment_id = "SIM-LAB-008"
+title = "Monte Carlo S&P 500 Horizon Lab"
+domain = "labs"
+bundle = "static"
+preset = "mc_sp500_lab"
+seed = 6008
+featured = false
+summary = "Long-horizon portfolio stress-test simulating inflation-adjusted S&P 500 drawdowns and safe withdrawal survival rates."
+emc_ref = "EMC-LAB-008 (30-year sequence-of-returns stress bound)"
+contract = "Survival probability monotonically decreases with withdrawal rate; seed reproduces exact percentile fan."
+falsification = "Falsified if higher withdrawal rate yields higher survival probability on identical return paths."
+equation_label = "Portfolio Survival Probability"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>P</mi><mi>surv</mi></msub><mo>=</mo><mi>P</mi><mrow><mo>(</mo><munder><mo>min</mo><mrow><mn>0</mn><mo>≤</mo><mi>t</mi><mo>≤</mo><mi>T</mi></mrow></munder><msub><mi>W</mi><mi>t</mi></msub><mo>&gt;</mo><mn>0</mn><mo>)</mo></mrow></mrow></math>"

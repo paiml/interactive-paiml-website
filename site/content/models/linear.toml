@@ -1,0 +1,141 @@
+# Linear & Generalized Linear .apr Models (10 models)
+
+[[model]]
+slug = "ols-regression"
+model_id = "APR-LIN-001"
+title = "Ordinary Least Squares (OLS)"
+family = "linear"
+format = "apr-v2-f32"
+params = "128 weights"
+featured = true
+summary = "Closed-form QR/Cholesky ordinary least squares regressor with deterministic IEEE-754 residuals and zero-allocation SIMD dot products."
+cli_run = "apr run ols-regression --input features.json"
+contract = "Residual orthogonality ||X^T(y - Xw)||_2 <= 1e-6 on well-conditioned design matrices (kappa < 1e4)."
+equation_label = "Normal Equations"
+equation_mathml = "<math display=\"block\"><mrow><mover><mi>w</mi><mo>^</mo></mover><mo>=</mo><msup><mrow><mo>(</mo><msup><mi>X</mi><mo>⊤</mo></msup><mi>X</mi><mo>)</mo></mrow><mrow><mo>-</mo><mn>1</mn></mrow></msup><msup><mi>X</mi><mo>⊤</mo></msup><mi>y</mi></mrow></math>"
+
+[[model]]
+slug = "ridge-regression"
+model_id = "APR-LIN-002"
+title = "Ridge (L2) Regression"
+family = "linear"
+format = "apr-v2-f32"
+params = "256 weights"
+featured = false
+summary = "Tikhonov-regularized linear regressor stabilizing collinear features via strictly convex L2 weight shrinkage."
+cli_run = "apr run ridge-regression --alpha 1.0 --input features.json"
+contract = "Shrinkage monotonicity: ||w(alpha_2)||_2 <= ||w(alpha_1)||_2 for all alpha_2 > alpha_1 >= 0."
+equation_label = "L2 Penalized Objective"
+equation_mathml = "<math display=\"block\"><mrow><munder><mo>min</mo><mi>w</mi></munder><msubsup><mrow><mo>‖</mo><mi>y</mi><mo>-</mo><mi>X</mi><mi>w</mi><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup><mo>+</mo><mi>α</mi><msubsup><mrow><mo>‖</mo><mi>w</mi><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup></mrow></math>"
+
+[[model]]
+slug = "lasso-regression"
+model_id = "APR-LIN-003"
+title = "Lasso (L1) Sparse Regression"
+family = "linear"
+format = "apr-v2-f32"
+params = "256 weights (sparse)"
+featured = false
+summary = "Coordinate-descent L1-penalized regressor performing automatic feature selection via soft-thresholding."
+cli_run = "apr run lasso-regression --alpha 0.1 --input features.json"
+contract = "KKT subgradient optimality max_j |x_j^T r| <= alpha + 1e-5 for all zeroed coordinates."
+equation_label = "L1 Sparse Objective"
+equation_mathml = "<math display=\"block\"><mrow><munder><mo>min</mo><mi>w</mi></munder><mfrac><mn>1</mn><mrow><mn>2</mn><mi>n</mi></mrow></mfrac><msubsup><mrow><mo>‖</mo><mi>y</mi><mo>-</mo><mi>X</mi><mi>w</mi><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup><mo>+</mo><mi>α</mi><msub><mrow><mo>‖</mo><mi>w</mi><mo>‖</mo></mrow><mn>1</mn></msub></mrow></math>"
+
+[[model]]
+slug = "elastic-net"
+model_id = "APR-LIN-004"
+title = "ElasticNet Regression"
+family = "linear"
+format = "apr-v2-f32"
+params = "256 weights"
+featured = false
+summary = "Combined L1+L2 regularized linear model preserving correlated feature groups while enforcing sparsity."
+cli_run = "apr run elastic-net --l1-ratio 0.5 --input features.json"
+contract = "Reduces to Ridge at l1_ratio = 0 and Lasso at l1_ratio = 1 within 1e-6 L_inf tolerance."
+equation_label = "ElasticNet Penalty"
+equation_mathml = "<math display=\"block\"><mrow><mi>α</mi><mi>ρ</mi><msub><mrow><mo>‖</mo><mi>w</mi><mo>‖</mo></mrow><mn>1</mn></msub><mo>+</mo><mfrac><mrow><mi>α</mi><mo>(</mo><mn>1</mn><mo>-</mo><mi>ρ</mi><mo>)</mo></mrow><mn>2</mn></mfrac><msubsup><mrow><mo>‖</mo><mi>w</mi><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup></mrow></math>"
+
+[[model]]
+slug = "logistic-regression"
+model_id = "APR-LIN-005"
+title = "Logistic Binary Classifier"
+family = "linear"
+format = "apr-v2-f32"
+params = "512 weights"
+featured = false
+summary = "L-BFGS binary logistic classifier with calibrated sigmoid probabilities and log-loss convergence guarantee."
+cli_run = "apr run logistic-regression --input sample.json"
+contract = "Predicted probability p in (0, 1) with Brier score <= 0.12 on reference calibration split."
+equation_label = "Logistic Sigmoid"
+equation_mathml = "<math display=\"block\"><mrow><mi>P</mi><mo>(</mo><mi>y</mi><mo>=</mo><mn>1</mn><mo>∣</mo><mi>x</mi><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><msup><mi>e</mi><mrow><mo>-</mo><mo>(</mo><msup><mi>w</mi><mo>⊤</mo></msup><mi>x</mi><mo>+</mo><mi>b</mi><mo>)</mo></mrow></msup></mrow></mfrac></mrow></math>"
+
+[[model]]
+slug = "softmax-classifier"
+model_id = "APR-LIN-006"
+title = "Multinomial Softmax Classifier"
+family = "linear"
+format = "apr-v2-f32"
+params = "4.1K weights"
+featured = false
+summary = "Numerically stable log-sum-exp multinomial classifier for multi-class tabular and embedding inputs."
+cli_run = "apr run softmax-classifier --input classes.json"
+contract = "Probability simplex conservation |sum_k p_k - 1.0| <= 1e-6 for all finite logits."
+equation_label = "Multinomial Softmax"
+equation_mathml = "<math display=\"block\"><mrow><mi>P</mi><mo>(</mo><mi>y</mi><mo>=</mo><mi>k</mi><mo>∣</mo><mi>x</mi><mo>)</mo><mo>=</mo><mfrac><msup><mi>e</mi><msub><mi>z</mi><mi>k</mi></msub></msup><mrow><munder><mo>∑</mo><mi>j</mi></munder><msup><mi>e</mi><msub><mi>z</mi><mi>j</mi></msub></msup></mrow></mfrac></mrow></math>"
+
+[[model]]
+slug = "poisson-glm"
+model_id = "APR-LIN-007"
+title = "Poisson Count GLM"
+family = "linear"
+format = "apr-v2-f32"
+params = "128 weights"
+featured = false
+summary = "Log-link generalized linear model for non-negative event counts, arrival rates, and telemetry frequencies."
+cli_run = "apr run poisson-glm --input rates.json"
+contract = "Strictly positive rate predictions lambda = exp(w^T x) > 0 with zero NaN/Inf across domain."
+equation_label = "Poisson Log-Link"
+equation_mathml = "<math display=\"block\"><mrow><mo>log</mo><mi>E</mi><mo>[</mo><mi>y</mi><mo>∣</mo><mi>x</mi><mo>]</mo><mo>=</mo><msup><mi>w</mi><mo>⊤</mo></msup><mi>x</mi><mo>+</mo><mi>b</mi></mrow></math>"
+
+[[model]]
+slug = "quantile-regression"
+model_id = "APR-LIN-008"
+title = "Quantile (Pinball) Regression"
+family = "linear"
+format = "apr-v2-f32"
+params = "192 weights"
+featured = false
+summary = "Asymmetric pinball-loss regressor estimating conditional p50/p95/p99 latency and SLA prediction intervals."
+cli_run = "apr run quantile-regression --tau 0.95 --input latency.json"
+contract = "Empirical coverage within +/- 0.02 of target quantile tau on held-out calibration set."
+equation_label = "Pinball Loss"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>ρ</mi><mi>τ</mi></msub><mo>(</mo><mi>u</mi><mo>)</mo><mo>=</mo><mi>u</mi><mo>(</mo><mi>τ</mi><mo>-</mo><msub><mn>1</mn><mrow><mi>u</mi><mo>&lt;</mo><mn>0</mn></mrow></msub><mo>)</mo></mrow></math>"
+
+[[model]]
+slug = "huber-regressor"
+model_id = "APR-LIN-009"
+title = "Huber Robust Regressor"
+family = "linear"
+format = "apr-v2-f32"
+params = "128 weights"
+featured = false
+summary = "M-estimator transitioning smoothly from quadratic to linear loss beyond threshold delta to resist sensor outliers."
+cli_run = "apr run huber-regressor --delta 1.35 --input telemetry.json"
+contract = "Bounded influence function |psi(r)| <= delta prevents single-sample corruption."
+equation_label = "Huber Loss"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>L</mi><mi>δ</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo><mo>=</mo><mo>{</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>r</mi><mn>2</mn></msup><mo>,</mo><mspace width=\"0.5em\"/><mi>δ</mi><mo>(</mo><mo>|</mo><mi>r</mi><mo>|</mo><mo>-</mo><mfrac><mi>δ</mi><mn>2</mn></mfrac><mo>)</mo><mo>}</mo></mrow></math>"
+
+[[model]]
+slug = "ransac-regressor"
+model_id = "APR-LIN-010"
+title = "RANSAC Consensus Regressor"
+family = "linear"
+format = "apr-v2-f32"
+params = "64 weights"
+featured = false
+summary = "Deterministic seeded Random Sample Consensus estimator recovering clean linear trends under up to 40% gross outliers."
+cli_run = "apr run ransac-regressor --seed 42 --input noisy.json"
+contract = "Bit-identical inlier mask for identical PRNG seed; breakdown point >= 0.40 on synthetic benchmark."
+equation_label = "Inlier Consensus Score"
+equation_mathml = "<math display=\"block\"><mrow><msup><mi>w</mi><mo>*</mo></msup><mo>=</mo><munder><mo>arg max</mo><mi>w</mi></munder><munder><mo>∑</mo><mi>i</mi></munder><mn>1</mn><mo>[</mo><mo>|</mo><msub><mi>y</mi><mi>i</mi></msub><mo>-</mo><msup><mi>w</mi><mo>⊤</mo></msup><msub><mi>x</mi><mi>i</mi></msub><mo>|</mo><mo>≤</mo><mi>t</mi><mo>]</mo></mrow></math>"
