@@ -1,25 +1,29 @@
-//! Machine-readable Content Marketing Bot Feed (`marketing-feed.json`).
+//! Machine-readable Content Marketing Bot Feed (`marketing-feed.json`)
+//! and human-in-the-loop Markdown draft queue generator (`render_marketing_drafts`).
 
-use crate::content::{Content, ModelEntry, SimulationEntry, SolutionEntry};
+use crate::content::{CheatSheetEntry, Content, ModelEntry, SimulationEntry, SolutionEntry};
 use crate::html::url_encode;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
+const X_MAX_WEIGHTED: usize = 280;
+const X_URL_WEIGHT: usize = 23;
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct CtaLinks {
-    aprender: &'static str,
-    newsletter: &'static str,
-    courses: &'static str,
-    noahgift: &'static str,
-    interactive: &'static str,
-    paiml: &'static str,
+    aprender: String,
+    newsletter: String,
+    courses: String,
+    noahgift: String,
+    interactive: String,
+    paiml: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct FeedItem {
-    kind: &'static str,
+    kind: String,
     id: String,
     slug: String,
     title: String,
@@ -33,10 +37,10 @@ struct FeedItem {
     cta_links: CtaLinks,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct MarketingFeed {
-    schema_version: &'static str,
-    generated_by: &'static str,
+    schema_version: String,
+    generated_by: String,
     items: Vec<FeedItem>,
 }
 
@@ -51,12 +55,12 @@ fn sha256_hex(parts: &[&str]) -> String {
 
 fn ctas() -> CtaLinks {
     CtaLinks {
-        aprender: "https://github.com/paiml/aprender",
-        newsletter: "https://noahgift.com/#newsletter",
-        courses: "https://noahgift.com/courses/",
-        noahgift: "https://noahgift.com/",
-        interactive: "https://interactive.paiml.com/",
-        paiml: "https://paiml.com/",
+        aprender: "https://github.com/paiml/aprender".into(),
+        newsletter: "https://noahgift.com/#newsletter".into(),
+        courses: "https://noahgift.com/courses/".into(),
+        noahgift: "https://noahgift.com/".into(),
+        interactive: "https://interactive.paiml.com/".into(),
+        paiml: "https://paiml.com/".into(),
     }
 }
 
@@ -85,11 +89,22 @@ pub fn solution_receipt_sha256(s: &SolutionEntry) -> String {
     ])
 }
 
+/// Deterministic 64-hex receipt digest for a verified cheat sheet.
+pub fn cheatsheet_receipt_sha256(s: &CheatSheetEntry) -> String {
+    sha256_hex(&[
+        &s.contract_toml,
+        &s.verified_code,
+        &s.command,
+        &s.result_output,
+        &s.receipt_version,
+    ])
+}
+
 fn model_item(origin: &str, m: &ModelEntry) -> FeedItem {
     let url = format!("{origin}models/{}/", m.slug);
     let (share_x_url, share_linkedin_url) = share_urls(&m.title, &url);
     FeedItem {
-        kind: "model",
+        kind: "model".into(),
         id: m.model_id.clone(),
         slug: m.slug.clone(),
         title: m.title.clone(),
@@ -109,7 +124,7 @@ fn sim_item(origin: &str, s: &SimulationEntry) -> FeedItem {
     let (share_x_url, share_linkedin_url) = share_urls(&s.title, &url);
     let seed = s.seed.to_string();
     FeedItem {
-        kind: "simulation",
+        kind: "simulation".into(),
         id: s.experiment_id.clone(),
         slug: s.slug.clone(),
         title: s.title.clone(),
@@ -128,7 +143,7 @@ fn solution_item(origin: &str, s: &SolutionEntry) -> FeedItem {
     let url = format!("{origin}solutions/{}/", s.slug);
     let (share_x_url, share_linkedin_url) = share_urls(&s.title, &url);
     FeedItem {
-        kind: "solution",
+        kind: "solution".into(),
         id: s.solution_id.clone(),
         slug: s.slug.clone(),
         title: s.title.clone(),
@@ -143,10 +158,30 @@ fn solution_item(origin: &str, s: &SolutionEntry) -> FeedItem {
     }
 }
 
-/// Emit deterministic `marketing-feed.json` covering all canonical items.
+fn cheatsheet_item(origin: &str, s: &CheatSheetEntry) -> FeedItem {
+    let url = format!("{origin}cheatsheets/{}/", s.slug);
+    let (share_x_url, share_linkedin_url) = share_urls(&s.title, &url);
+    FeedItem {
+        kind: "cheatsheet".into(),
+        id: s.sheet_id.clone(),
+        slug: s.slug.clone(),
+        title: s.title.clone(),
+        summary: s.summary.clone(),
+        poster_url: format!("{origin}posters/cheatsheets/{}.svg", s.slug),
+        url,
+        contract: s.contract_toml.clone(),
+        receipt_sha256: cheatsheet_receipt_sha256(s),
+        share_x_url,
+        share_linkedin_url,
+        cta_links: ctas(),
+    }
+}
+
+/// Emit deterministic `marketing-feed.json` covering all 135 canonical items.
 pub fn render_marketing_feed(c: &Content) -> String {
     let origin = &c.site.origin;
-    let mut items = Vec::with_capacity(c.models.len() + c.simulations.len() + c.solutions.len());
+    let cap = c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
+    let mut items = Vec::with_capacity(cap);
     for m in &c.models {
         items.push(model_item(origin, m));
     }
@@ -156,14 +191,180 @@ pub fn render_marketing_feed(c: &Content) -> String {
     for sol in &c.solutions {
         items.push(solution_item(origin, sol));
     }
+    for sh in &c.cheatsheets {
+        items.push(cheatsheet_item(origin, sh));
+    }
     let feed = MarketingFeed {
-        schema_version: "1.0",
-        generated_by: "site-prerender",
+        schema_version: "1.0".into(),
+        generated_by: "site-prerender".into(),
         items,
     };
     let mut json = serde_json::to_string_pretty(&feed).expect("feed serializes");
     json.push('\n');
     json
+}
+
+fn days_in_month(year: u32, month: u32) -> u32 {
+    let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        _ => 28,
+    }
+}
+
+fn valid_iso_date(date: &str) -> bool {
+    let parts: Vec<&str> = date.split('-').collect();
+    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
+        return false;
+    }
+    let (Ok(y), Ok(m), Ok(d)) = (
+        parts[0].parse::<u32>(),
+        parts[1].parse::<u32>(),
+        parts[2].parse::<u32>(),
+    ) else {
+        return false;
+    };
+    y >= 2000 && (1..=12).contains(&m) && (1..=days_in_month(y, m)).contains(&d)
+}
+
+fn valid_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn valid_sha256(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Compute X-weighted post length (every `https://...` URL token counts as 23 chars).
+pub fn x_weighted_len(text: &str) -> usize {
+    let tokens: Vec<&str> = text.split_ascii_whitespace().collect();
+    let body: usize = tokens
+        .iter()
+        .map(|t| {
+            if t.starts_with("https://") {
+                X_URL_WEIGHT
+            } else {
+                t.chars().count()
+            }
+        })
+        .sum();
+    body + tokens.len().saturating_sub(1)
+}
+
+fn truncate_summary(summary: &str, max_chars: usize) -> String {
+    if summary.chars().count() <= max_chars {
+        return summary.to_string();
+    }
+    let keep = max_chars.saturating_sub(3);
+    let mut out: String = summary.chars().take(keep).collect();
+    out.push_str("...");
+    out
+}
+
+fn format_x_thread(item: &FeedItem, short_sha: &str) -> (String, String) {
+    let prefix = format!("Post 1/2: {} ({}) —", item.title, item.id);
+    let suffix = format!("sha256:{short_sha} {}", item.url);
+    let fixed = x_weighted_len(&prefix) + 1 + x_weighted_len(&suffix) + 1;
+    let budget = X_MAX_WEIGHTED.saturating_sub(fixed);
+    let summary = truncate_summary(item.summary.trim(), budget);
+    let post1 = format!("{prefix} {summary} {suffix}");
+    let c = &item.cta_links;
+    let post2 = format!(
+        "Post 2/2: Code {} | Newsletter {} | Courses {} | Hub {} | Site {} | {}",
+        c.aprender, c.newsletter, c.courses, c.interactive, c.noahgift, c.paiml
+    );
+    (post1, post2)
+}
+
+fn format_draft(item: &FeedItem, date: &str) -> String {
+    let short_sha = &item.receipt_sha256[..16];
+    let contract_line = item.contract.lines().next().unwrap_or("").trim();
+    let (x1, x2) = format_x_thread(item, short_sha);
+    let c = &item.cta_links;
+    let footer = format!(
+        "- PAIML Brand & Poster: {poster}\n\
+         - Open-source repo (`aprender`): {aprender}\n\
+         - Free Newsletter: {newsletter}\n\
+         - Courses: {courses}\n\
+         - Interactive Hub & Site: {interactive} | {noahgift}\n\
+         - PAIML: {paiml}",
+        poster = item.poster_url,
+        aprender = c.aprender,
+        newsletter = c.newsletter,
+        courses = c.courses,
+        interactive = c.interactive,
+        noahgift = c.noahgift,
+        paiml = c.paiml,
+    );
+    format!(
+        "# Draft ({date}): {title}\n\n\
+         - Kind: `{kind}` | ID: `{id}`\n\
+         - Canonical URL: {url}\n\
+         - Receipt SHA-256: `{sha}`\n\n\
+         ## LinkedIn\n\n\
+         {title} ({id}) is live on interactive.paiml.com.\n\n\
+         {summary}\n\n\
+         Contract check: `{contract_line}` (receipt `sha256:{short_sha}`).\n\n\
+         Explore: {url}\n\n\
+         {footer}\n\n\
+         ## X\n\n\
+         {x1}\n\n\
+         {x2}\n\n\
+         ## Substack\n\n\
+         ### {title}\n\n\
+         {summary}\n\n\
+         Verified contract excerpt:\n\
+         ```text\n\
+         {contract}\n\
+         ```\n\n\
+         Receipt SHA-256: `{sha}`\n\n\
+         {footer}\n",
+        title = item.title,
+        kind = item.kind,
+        id = item.id,
+        url = item.url,
+        sha = item.receipt_sha256,
+        summary = item.summary,
+        contract = item.contract.trim(),
+    )
+}
+
+fn validate_feed_item(item: &FeedItem, seen: &mut BTreeSet<String>) -> Result<(), String> {
+    if !valid_slug(&item.slug) {
+        return Err(format!("invalid feed slug '{}'", item.slug));
+    }
+    if !seen.insert(item.slug.clone()) {
+        return Err(format!("duplicate feed slug '{}'", item.slug));
+    }
+    if !valid_sha256(&item.receipt_sha256) {
+        return Err(format!("invalid receipt_sha256 for '{}'", item.slug));
+    }
+    Ok(())
+}
+
+/// Generate ready-to-approve technical Markdown drafts keyed by `<YYYY-MM-DD>/<slug>.md`.
+pub fn render_marketing_drafts(
+    feed_json: &str,
+    date: &str,
+) -> Result<BTreeMap<String, String>, String> {
+    if !valid_iso_date(date) {
+        return Err(format!("invalid date '{date}': expected YYYY-MM-DD"));
+    }
+    let feed: MarketingFeed =
+        serde_json::from_str(feed_json).map_err(|e| format!("marketing-feed.json: {e}"))?;
+    let mut seen = BTreeSet::new();
+    let mut drafts = BTreeMap::new();
+    for item in &feed.items {
+        validate_feed_item(item, &mut seen)?;
+        let rel = format!("{date}/{}.md", item.slug);
+        drafts.insert(rel, format_draft(item, date));
+    }
+    Ok(drafts)
 }
 
 #[cfg(test)]
@@ -173,7 +374,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn emits_deterministic_129_item_feed() {
+    fn emits_deterministic_135_item_feed_and_bounded_drafts() {
         let content_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&content_dir).expect("loads");
         let a = render_marketing_feed(&c);
@@ -181,6 +382,85 @@ mod tests {
         assert_eq!(a, b);
         let v: serde_json::Value = serde_json::from_str(&a).expect("valid json");
         assert_eq!(v["schema_version"], "1.0");
-        assert_eq!(v["items"].as_array().unwrap().len(), 129);
+        assert_eq!(v["items"].as_array().unwrap().len(), 135);
+
+        let drafts = render_marketing_drafts(&a, "2026-12-06").expect("drafts build");
+        assert_eq!(drafts.len(), 135);
+        for (path, md) in &drafts {
+            assert!(path.starts_with("2026-12-06/"));
+            assert!(md.contains("## LinkedIn"));
+            assert!(md.contains("## X"));
+            assert!(md.contains("## Substack"));
+            assert!(!md.to_ascii_lowercase().contains("proven"));
+            for line in md.lines() {
+                if line.starts_with("Post 1/2:") || line.starts_with("Post 2/2:") {
+                    assert!(x_weighted_len(line) <= X_MAX_WEIGHTED);
+                }
+            }
+        }
+        assert!(render_marketing_drafts(&a, "2024-02-29").is_ok());
+        assert_eq!(truncate_summary(&"x".repeat(400), 40).chars().count(), 40);
+    }
+
+    #[test]
+    fn rejects_invalid_dates_slugs_duplicates_and_receipts() {
+        assert!(!valid_iso_date("bad-date"));
+        assert!(!valid_iso_date("abcd-01-01"));
+        assert!(!valid_iso_date("1999-01-01"));
+        assert!(!valid_iso_date("2026-13-01"));
+        assert!(!valid_iso_date("2026-02-29"));
+        assert!(!valid_iso_date("2026-04-31"));
+        assert!(valid_iso_date("2024-02-29"));
+        assert!(render_marketing_drafts("{}", "2026-02-29").is_err());
+        assert!(render_marketing_drafts("{not json", "2026-12-06").is_err());
+
+        let sha = "a".repeat(64);
+        let make_feed = |slug: &str, rsha: &str, dup: bool| -> String {
+            let item = FeedItem {
+                kind: "model".into(),
+                id: "ID-1".into(),
+                slug: slug.into(),
+                title: "T".into(),
+                summary: "S".into(),
+                url: "https://interactive.paiml.com/".into(),
+                poster_url: "https://interactive.paiml.com/p.svg".into(),
+                contract: "C".into(),
+                receipt_sha256: rsha.into(),
+                share_x_url: "https://x.com/".into(),
+                share_linkedin_url: "https://linkedin.com/".into(),
+                cta_links: ctas(),
+            };
+            let mut items = vec![item];
+            if dup {
+                items.push(FeedItem {
+                    kind: "model".into(),
+                    id: "ID-2".into(),
+                    slug: slug.into(),
+                    title: "T".into(),
+                    summary: "S".into(),
+                    url: "https://interactive.paiml.com/".into(),
+                    poster_url: "https://interactive.paiml.com/p.svg".into(),
+                    contract: "C".into(),
+                    receipt_sha256: rsha.into(),
+                    share_x_url: "https://x.com/".into(),
+                    share_linkedin_url: "https://linkedin.com/".into(),
+                    cta_links: ctas(),
+                });
+            }
+            serde_json::to_string(&MarketingFeed {
+                schema_version: "1.0".into(),
+                generated_by: "t".into(),
+                items,
+            })
+            .unwrap()
+        };
+
+        assert!(
+            render_marketing_drafts(&make_feed("../../escape", &sha, false), "2026-12-06").is_err()
+        );
+        assert!(render_marketing_drafts(&make_feed("dup-slug", &sha, true), "2026-12-06").is_err());
+        assert!(
+            render_marketing_drafts(&make_feed("ok-slug", "short", false), "2026-12-06").is_err()
+        );
     }
 }

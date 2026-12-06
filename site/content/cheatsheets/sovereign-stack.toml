@@ -1,0 +1,48 @@
+# Sovereign AI Stack Verified Cheat Sheets (2 sheets)
+
+[[cheatsheet]]
+slug = "aprender-contracts"
+sheet_id = "SHEET-005"
+title = "aprender-contracts (pv) — Numerical & SHACL Verification"
+category = "sovereign-stack"
+summary = "Quick-reference guide to authoring YAML contracts, running SHACL Core conformance gates, and binding .apr model tolerances."
+featured = true
+sheet_url = "https://github.com/paiml/cheatsheets/tree/main/aprender-contracts"
+contract_toml = """[sheet]
+id = "SHEET-005"
+topic = "aprender-contracts"
+tool = "pv"
+max_tolerance = 1e-6
+"""
+verified_code = """pub fn check_simplex(probs: &[f64]) -> bool {
+    let sum: f64 = probs.iter().sum();
+    probs.iter().all(|&p| (0.0..=1.0).contains(&p)) && (sum - 1.0).abs() <= 1e-6
+}
+"""
+command = "pv verify sheets/aprender-contracts/simplex.yaml"
+result_output = "pv: SHEET-005 CONFORMS (simplex invariant verified <= 1e-6)"
+receipt_version = "cheatsheets v1.2.0"
+
+[[cheatsheet]]
+slug = "bashrs-pmat-workflow"
+sheet_id = "SHEET-006"
+title = "bashrs + pmat — Zero-Debt Rust & POSIX CI Workflow"
+category = "sovereign-stack"
+summary = "End-to-end Sovereign Stack quality-gate sheet combining bashrs strict shell linting, pmat complexity budgets, and 100% llvm-cov."
+featured = false
+sheet_url = "https://github.com/paiml/cheatsheets/tree/main/bashrs-pmat-workflow"
+contract_toml = """[sheet]
+id = "SHEET-006"
+topic = "bashrs-pmat-workflow"
+max_cyclomatic = 30
+max_cognitive = 25
+min_line_coverage = 100.0
+"""
+verified_code = """#!/usr/bin/env bash
+set -euo pipefail
+rustfmt --edition 2021 --check site/prerender/src/*.rs
+pmat analyze complexity --max-cyclomatic 30 --max-cognitive 25 --path site
+"""
+command = "bashrs lint --strict sheets/bashrs-pmat-workflow/gate.sh"
+result_output = "bashrs lint: 0 errors, 0 warnings; pmat complexity: 0 violations (SHEET-006)"
+receipt_version = "cheatsheets v1.2.0"

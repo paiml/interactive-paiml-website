@@ -1,7 +1,7 @@
 //! Deterministic SVG architecture/domain posters (<= 4,000 B) and favicon.
 //! Every color is drawn exclusively from `Tokens`; zero active SVG content.
 
-use crate::content::{ModelEntry, SimulationEntry, SolutionEntry, Tokens};
+use crate::content::{CheatSheetEntry, ModelEntry, SimulationEntry, SolutionEntry, Tokens};
 use crate::html::escape_text;
 
 fn hash_seed(s: &str) -> u64 {
@@ -257,7 +257,7 @@ pub fn solution_poster(s: &SolutionEntry, receipt_sha: &str, t: &Tokens) -> Stri
         "pmat" | "aprender-contracts" => &t.green,
         _ => &t.blue,
     };
-    let short_sha = &receipt_sha[..16];
+    let short_sha: String = receipt_sha.chars().take(16).collect();
     let body = format!(
         "<rect x=\"64\" y=\"82\" width=\"240\" height=\"168\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
          <rect x=\"336\" y=\"82\" width=\"240\" height=\"168\" rx=\"6\" fill=\"{}\" stroke=\"{accent}\"/>\
@@ -282,6 +282,44 @@ pub fn solution_poster(s: &SolutionEntry, receipt_sha: &str, t: &Tokens) -> Stri
         t.green
     );
     let badge = format!("{} // {}", s.solution_id, s.tool.to_ascii_uppercase());
+    let footer = format!("{} | sha256:{}", s.receipt_version, short_sha);
+    wrap_poster(t, &badge, &s.title, &footer, &body)
+}
+
+/// Generate a deterministic SVG poster for a verified cheat sheet (`<= 4,000 B`).
+pub fn cheatsheet_poster(s: &CheatSheetEntry, receipt_sha: &str, t: &Tokens) -> String {
+    let accent = match s.category.as_str() {
+        "claude-code" => &t.accent,
+        "dbc" => &t.green,
+        _ => &t.blue,
+    };
+    let short_sha: String = receipt_sha.chars().take(16).collect();
+    let body = format!(
+        "<rect x=\"64\" y=\"78\" width=\"156\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{accent}\"/>\
+         <rect x=\"242\" y=\"78\" width=\"156\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+         <rect x=\"420\" y=\"78\" width=\"156\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+         <rect x=\"80\" y=\"100\" width=\"96\" height=\"10\" rx=\"2\" fill=\"{accent}\"/>\
+         <rect x=\"80\" y=\"124\" width=\"124\" height=\"8\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"80\" y=\"144\" width=\"112\" height=\"8\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"258\" y=\"100\" width=\"96\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"258\" y=\"124\" width=\"124\" height=\"8\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"436\" y=\"100\" width=\"96\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"436\" y=\"124\" width=\"124\" height=\"8\" rx=\"2\" fill=\"{}\"/>\
+         <circle cx=\"548\" cy=\"232\" r=\"12\" fill=\"{}\"/>",
+        t.bg_elev,
+        t.bg_elev,
+        t.border_subtle,
+        t.bg_elev,
+        t.green,
+        t.text_muted,
+        t.text_secondary,
+        t.blue,
+        t.text_muted,
+        t.green,
+        t.text_secondary,
+        t.green
+    );
+    let badge = format!("{} // {}", s.sheet_id, s.category.to_ascii_uppercase());
     let footer = format!("{} | sha256:{}", s.receipt_version, short_sha);
     wrap_poster(t, &badge, &s.title, &footer, &body)
 }
@@ -323,6 +361,12 @@ mod tests {
             let svg = solution_poster(sol, &sha, &c.tokens);
             assert!(svg.len() <= 4_000, "{} poster too large", sol.slug);
             assert_eq!(svg, solution_poster(sol, &sha, &c.tokens));
+        }
+        for sh in &c.cheatsheets {
+            let sha = crate::feed::cheatsheet_receipt_sha256(sh);
+            let svg = cheatsheet_poster(sh, &sha, &c.tokens);
+            assert!(svg.len() <= 4_000, "{} poster too large", sh.slug);
+            assert_eq!(svg, cheatsheet_poster(sh, &sha, &c.tokens));
         }
         let fav = favicon(&c.tokens);
         assert!(fav.contains(&c.tokens.accent));

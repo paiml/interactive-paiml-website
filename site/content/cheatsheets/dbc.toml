@@ -1,0 +1,48 @@
+# Design by Contract (DbC) Verified Cheat Sheets (2 sheets)
+
+[[cheatsheet]]
+slug = "dbc-start"
+sheet_id = "SHEET-003"
+title = "Design by Contract Start — Preconditions & Postconditions"
+category = "dbc"
+summary = "Foundational Design-by-Contract cheat sheet pairing YAML/TOML invariants with pure-Rust falsifiable assertions and boundary checks."
+featured = true
+sheet_url = "https://github.com/paiml/cheatsheets/tree/main/dbc-start"
+contract_toml = """[sheet]
+id = "SHEET-003"
+topic = "dbc-start"
+invariants = ["precondition-checked", "postcondition-checked", "zero-panics"]
+"""
+verified_code = """pub fn bounded_ratio(num: f64, den: f64) -> Result<f64, &'static str> {
+    if den <= 0.0 { return Err("precondition: den > 0"); }
+    let out = num / den;
+    if !out.is_finite() { return Err("postcondition: finite"); }
+    Ok(out)
+}
+"""
+command = "pv validate sheets/dbc-start/contract.yaml --test"
+result_output = "pv: SHEET-003 CONFORMS (precondition + postcondition invariants verified)"
+receipt_version = "cheatsheets v1.2.0"
+
+[[cheatsheet]]
+slug = "dbc-recap"
+sheet_id = "SHEET-004"
+title = "Design by Contract Recap — Falsification & Jidoka Gates"
+category = "dbc"
+summary = "Rapid reference for Popperian falsification checklists, anti-vacuity assertions, and automated CI stop-the-line Jidoka gates."
+featured = false
+sheet_url = "https://github.com/paiml/cheatsheets/tree/main/dbc-recap"
+contract_toml = """[sheet]
+id = "SHEET-004"
+topic = "dbc-recap"
+anti_vacuity = true
+min_falsification_cases = 3
+"""
+verified_code = """pub fn assert_non_vacuous(count: usize, min: usize) -> Result<(), String> {
+    if count < min { return Err(format!("vacuous: {count} < {min}")); }
+    Ok(())
+}
+"""
+command = "pv validate sheets/dbc-recap/contract.yaml --anti-vacuity"
+result_output = "pv: SHEET-004 CONFORMS (anti-vacuity + 3 falsification tests PASS)"
+receipt_version = "cheatsheets v1.2.0"

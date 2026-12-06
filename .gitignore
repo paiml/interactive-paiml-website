@@ -1,5 +1,6 @@
 /site/target/
 /site/public/
 /site/coverage.json
+/marketing-queue/
 *.profraw
 *.profdata

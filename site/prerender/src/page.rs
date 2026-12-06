@@ -1,10 +1,10 @@
 //! Pure-Rust HTML, sitemap, and robots.txt page renderers for interactive.paiml.com.
 
 use crate::content::{
-    Content, ModelEntry, SimulationEntry, SolutionEntry, MODEL_FAMILIES, SIM_DOMAINS,
-    SOLUTION_TOOLS,
+    CheatSheetEntry, Content, ModelEntry, SimulationEntry, SolutionEntry, CHEATSHEET_CATEGORIES,
+    MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
 };
-use crate::feed::solution_receipt_sha256;
+use crate::feed::{cheatsheet_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
@@ -107,6 +107,11 @@ fn header(c: &Content) -> El {
                                 .text("Simulations (50)"),
                         )
                         .child(el("a").attr("href", "/solutions/").text("Solutions (24)"))
+                        .child(
+                            el("a")
+                                .attr("href", "/cheatsheets/")
+                                .text("Cheat Sheets (6)"),
+                        )
                         .child(
                             el("a")
                                 .attr("href", &c.site.crosslink_courses_url)
@@ -324,6 +329,29 @@ fn solution_card(s: &SolutionEntry) -> El {
         .child(el("p").class("muted").text(&s.summary))
 }
 
+fn cheatsheet_card(s: &CheatSheetEntry) -> El {
+    let href = format!("/cheatsheets/{}/", s.slug);
+    el("article")
+        .class("card")
+        .child(
+            el("img")
+                .class("poster-img")
+                .attr("src", format!("/posters/cheatsheets/{}.svg", s.slug))
+                .attr("alt", format!("{} cheat sheet preview", s.title))
+                .attr("width", "640")
+                .attr("height", "360")
+                .attr("loading", "lazy"),
+        )
+        .child(
+            el("div")
+                .class("card-meta")
+                .child(el("span").class("badge").text(&s.sheet_id))
+                .child(el("span").class("badge live").text(&s.category)),
+        )
+        .child(el("h3").child(el("a").attr("href", &href).text(&s.title)))
+        .child(el("p").class("muted").text(&s.summary))
+}
+
 /// Render the homepage `/index.html`.
 pub fn home_page(c: &Content) -> El {
     let featured_models: Vec<El> = c
@@ -343,6 +371,12 @@ pub fn home_page(c: &Content) -> El {
         .iter()
         .filter(|s| s.featured)
         .map(solution_card)
+        .collect();
+    let featured_sheets: Vec<El> = c
+        .cheatsheets
+        .iter()
+        .filter(|s| s.featured)
+        .map(cheatsheet_card)
         .collect();
     let project_cards: Vec<El> = c
         .site
@@ -441,6 +475,22 @@ pub fn home_page(c: &Content) -> El {
             ),
         );
 
+    let sheets_sec = el("section")
+        .attr("id", "featured-cheatsheets")
+        .child(el("h2").text("Verified Cheat Sheets"))
+        .child(el("p").class("lede").text(
+            "6 contract-backed cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and SHA-256 receipts.",
+        ))
+        .child(el("div").class("grid").children(featured_sheets))
+        .child(
+            el("div").class("actions").child(
+                el("a")
+                    .class("button")
+                    .attr("href", "/cheatsheets/")
+                    .text("View all 6 verified cheat sheets"),
+            ),
+        );
+
     let ecosystem = el("section")
         .attr("id", "ecosystem")
         .child(el("h2").text("Related Learning & Research Hubs"))
@@ -471,6 +521,7 @@ pub fn home_page(c: &Content) -> El {
         .child(models_sec)
         .child(sims_sec)
         .child(sols_sec)
+        .child(sheets_sec)
         .child(ecosystem);
 
     shell(
@@ -1021,6 +1072,152 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry) -> El {
     shell(c, &url, &title, &s.summary, None, main)
 }
 
+/// Render `/cheatsheets/index.html` with 0 scripts and collapsible `<details class="group">`.
+pub fn cheatsheets_index_page(c: &Content) -> El {
+    let url = format!("{}cheatsheets/", c.site.origin);
+    let title = format!("Verified Cheat Sheets (6) — {}", c.site.site_name);
+    let intro = "Contract-verified cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and deterministic SHA-256 build receipts.";
+    let pills = el("div")
+        .class("pills")
+        .children(CHEATSHEET_CATEGORIES.iter().map(|(cat, label)| {
+            let count = c.cheatsheets.iter().filter(|s| s.category == *cat).count();
+            el("a")
+                .attr("href", format!("#cat-{cat}"))
+                .text(format!("{label} ({count})"))
+        }));
+
+    let groups = CHEATSHEET_CATEGORIES
+        .iter()
+        .enumerate()
+        .map(|(idx, (cat, label))| {
+            let items: Vec<&CheatSheetEntry> = c
+                .cheatsheets
+                .iter()
+                .filter(|s| s.category == *cat)
+                .collect();
+            let mut details = el("details").class("group");
+            if idx == 0 {
+                details = details.attr("open", "");
+            }
+            el("div")
+                .class("group-block")
+                .attr("id", format!("cat-{cat}"))
+                .child(el("h2").text(*label))
+                .child(
+                    details
+                        .child(el("summary").text(format!(
+                            "Expand {} {} sheets",
+                            items.len(),
+                            label
+                        )))
+                        .child(
+                            el("div")
+                                .class("grid")
+                                .children(items.into_iter().map(cheatsheet_card)),
+                        ),
+                )
+        });
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text("CATALOG // 6 VERIFIED CHEAT SHEETS"),
+            )
+            .child(el("h1").text("Verified Cheat Sheets Gallery"))
+            .child(el("p").class("lede").text(intro))
+            .child(share_menu(&url, &title, "Share Cheat Sheets Gallery"))
+            .child(pills)
+            .children(groups),
+    );
+    shell(c, &url, &title, intro, None, main)
+}
+
+/// Render `/cheatsheets/<slug>/index.html` (0 scripts) with companion code, contract, and receipt.
+pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
+    let url = format!("{}cheatsheets/{}/", c.site.origin, s.slug);
+    let title = format!("{} ({}) — {}", s.title, s.sheet_id, c.site.site_name);
+    let receipt_sha = cheatsheet_receipt_sha256(s);
+
+    let receipt = el("dl")
+        .class("meta-grid")
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Pinned Release"))
+                .child(el("dd").text(&s.receipt_version)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Receipt SHA-256"))
+                .child(el("dd").text(&receipt_sha)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Cheat Sheet Source"))
+                .child(
+                    el("dd").child(
+                        el("a")
+                            .attr("href", &s.sheet_url)
+                            .attr("rel", "noopener")
+                            .text(&s.sheet_url),
+                    ),
+                ),
+        );
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("{} // {}", s.sheet_id, s.category)),
+            )
+            .child(el("h1").text(&s.title))
+            .child(el("p").class("lede").text(&s.summary))
+            .child(share_menu(&url, &title, "Share this cheat sheet"))
+            .child(
+                el("img")
+                    .class("poster-img")
+                    .attr("src", format!("/posters/cheatsheets/{}.svg", s.slug))
+                    .attr("alt", format!("{} cheat sheet preview", s.title))
+                    .attr("width", "640")
+                    .attr("height", "360"),
+            )
+            .child(receipt)
+            .child(el("h2").text("Verified Companion Code"))
+            .child(el("pre").class("code-block").text(&s.verified_code))
+            .child(el("h2").text("sheet.contract.toml"))
+            .child(el("pre").class("code-block").text(&s.contract_toml))
+            .child(el("h2").text("Verified Output & SHA-256 Receipt"))
+            .child(
+                el("pre")
+                    .class("code-block")
+                    .text(format!("$ {}\n{}", s.command, s.result_output)),
+            )
+            .child(
+                el("div")
+                    .class("actions")
+                    .child(
+                        el("a")
+                            .class("button")
+                            .attr("href", &s.sheet_url)
+                            .attr("rel", "noopener")
+                            .text("Open on GitHub (paiml/cheatsheets)"),
+                    )
+                    .child(
+                        el("a")
+                            .class("button secondary")
+                            .attr("href", "/cheatsheets/")
+                            .text("All 6 verified cheat sheets"),
+                    ),
+            ),
+    );
+    shell(c, &url, &title, &s.summary, None, main)
+}
+
 /// Render `/404.html`.
 pub fn not_found_page(c: &Content) -> El {
     let url = format!("{}404.html", c.site.origin);
@@ -1035,7 +1232,9 @@ pub fn not_found_page(c: &Content) -> El {
                     .class("actions")
                     .child(el("a").class("button").attr("href", "/").text("Back to Home"))
                     .child(el("a").class("button secondary").attr("href", "/models/").text("Browse .apr Models"))
-                    .child(el("a").class("button secondary").attr("href", "/simulations/").text("Browse Simulations")),
+                    .child(el("a").class("button secondary").attr("href", "/simulations/").text("Browse Simulations"))
+                    .child(el("a").class("button secondary").attr("href", "/solutions/").text("Browse Solutions"))
+                    .child(el("a").class("button secondary").attr("href", "/cheatsheets/").text("Browse Cheat Sheets")),
             ),
     );
     shell(
@@ -1048,9 +1247,10 @@ pub fn not_found_page(c: &Content) -> El {
     )
 }
 
-/// Render `/sitemap.xml` listing all 133 canonical URLs.
+/// Render `/sitemap.xml` listing all 140 canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
-    let mut urls = Vec::with_capacity(4 + c.models.len() + c.simulations.len() + c.solutions.len());
+    let cap = 5 + c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
+    let mut urls = Vec::with_capacity(cap);
     urls.push(c.site.origin.clone());
     urls.push(format!("{}models/", c.site.origin));
     for m in &c.models {
@@ -1063,6 +1263,10 @@ pub fn sitemap_xml(c: &Content) -> String {
     urls.push(format!("{}solutions/", c.site.origin));
     for sol in &c.solutions {
         urls.push(format!("{}solutions/{}/", c.site.origin, sol.slug));
+    }
+    urls.push(format!("{}cheatsheets/", c.site.origin));
+    for sh in &c.cheatsheets {
+        urls.push(format!("{}cheatsheets/{}/", c.site.origin, sh.slug));
     }
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
     for u in urls {

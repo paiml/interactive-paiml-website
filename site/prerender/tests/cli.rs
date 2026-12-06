@@ -2,16 +2,28 @@ use std::path::Path;
 use std::process::Command;
 
 #[test]
-fn cli_handles_exit_0_1_and_2() {
+fn cli_handles_build_queue_and_errors() {
     let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let out = std::env::temp_dir().join(format!("ipaiml-cli-pre-{}", std::process::id()));
+    let pid = std::process::id();
+    let out = std::env::temp_dir().join(format!("ipaiml-cli-pre-{pid}"));
+    let qdir = std::env::temp_dir().join(format!("ipaiml-cli-queue-{pid}"));
     let bin = env!("CARGO_BIN_EXE_site-prerender");
 
     let ok = Command::new(bin).arg(&site).arg(&out).status().expect("ok");
     assert_eq!(ok.code(), Some(0));
 
+    let q_ok = Command::new(bin)
+        .args(["--queue"])
+        .arg(&site)
+        .arg(&qdir)
+        .arg("2026-12-06")
+        .status()
+        .expect("queue ok");
+    assert_eq!(q_ok.code(), Some(0));
+    assert!(qdir.join("2026-12-06/claude-code.md").exists());
+
     let bad_args = Command::new(bin).status().expect("bad args");
-    assert_eq!(bad_args.code(), Some(2));
+    assert_eq!(bad_args.code(), Some(1));
 
     let bad_site = Command::new(bin)
         .arg(out.join("missing"))
@@ -21,4 +33,5 @@ fn cli_handles_exit_0_1_and_2() {
     assert_eq!(bad_site.code(), Some(1));
 
     let _ = std::fs::remove_dir_all(&out);
+    let _ = std::fs::remove_dir_all(&qdir);
 }

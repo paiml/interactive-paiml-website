@@ -69,7 +69,7 @@ pub fn render_css(t: &Tokens) -> String {
          .meta-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 16px 0; }}\n\
          .meta-item {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 14px; }}\n\
          .meta-item dt {{ color: var(--accent); font-size: 0.78rem; font-weight: 700; text-transform: uppercase; margin-bottom: 6px; }}\n\
-         .meta-item dd {{ margin: 0; color: var(--text-secondary); font-size: 0.9rem; }}\n\
+         .meta-item dd {{ margin: 0; color: var(--text-secondary); font-size: 0.9rem; overflow-wrap: anywhere; }}\n\
          .sim-stage {{ position: relative; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; margin: 16px 0; }}\n\
          .sim-stage canvas {{ width: 100%; aspect-ratio: 16 / 9; background: var(--bg-ground); }}\n\
          .sim-poster {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-ground); }}\n\

@@ -1,12 +1,16 @@
-.PHONY: build gate test clean
+.PHONY: build gate marketing-queue test clean
 
 MANIFEST := site/Cargo.toml
+QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 
 build:
 	cargo run --manifest-path $(MANIFEST) -p site-prerender -- site site/public
 
 gate: build
 	cargo run --manifest-path $(MANIFEST) -p site-gates -- site site/public
+
+marketing-queue:
+	cargo run --manifest-path $(MANIFEST) -p site-prerender -- --queue site marketing-queue $(QUEUE_DATE)
 
 test:
 	cargo fmt --manifest-path $(MANIFEST) -- --check
