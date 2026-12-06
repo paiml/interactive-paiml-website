@@ -3,7 +3,7 @@ name = "arcade-pack-01-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Hourly Pareto arcade pack 01 (Frogger Crossing) in standalone zero-JS Rust+WASM Canvas2D"
+description = "Hourly Pareto arcade pack 01 (Frogger Crossing, Pac-Maze Ghost AI) in standalone zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 
@@ -37,12 +37,17 @@ web-sys = { version = "0.3.95", features = [
     "Node",
     "NodeList",
     "PointerEvent",
+    "Response",
     "Window",
 ] }
 
 [[example]]
 name = "arcade_pack_01_boot"
 path = "examples/arcade_pack_01_boot.rs"
+
+[[example]]
+name = "gen_pac_maze_apr"
+path = "examples/gen_pac_maze_apr.rs"
 
 [profile.release]
 opt-level = "z"

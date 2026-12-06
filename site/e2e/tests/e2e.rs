@@ -229,6 +229,8 @@ async fn verifies_static_indexes_and_live_wasm_canvases() {
 
     verify_hour1_viewport(&page, &log, &srv, 1440, 900, false).await;
     verify_hour1_viewport(&page, &log, &srv, 375, 812, true).await;
+    verify_hour2_viewport(&page, &log, &srv, 1440, 900, false).await;
+    verify_hour2_viewport(&page, &log, &srv, 375, 812, true).await;
 
     session.close().await;
 }
@@ -546,4 +548,176 @@ async fn verify_hour1_viewport(
     )
     .await;
     assert_no_network_or_console_errors(log, srv, osc_route);
+}
+
+async fn verify_pac_maze_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/games/pac-maze-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-games-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    let canvas = page
+        .find_element("canvas[data-sim-canvas]")
+        .await
+        .expect("find pac-maze canvas");
+    assert_eq!(
+        canvas
+            .attribute("data-apr-url")
+            .await
+            .ok()
+            .flatten()
+            .as_deref(),
+        Some("/games-apr/pac-maze-ghost.apr"),
+        "{route}: missing/wrong data-apr-url"
+    );
+    let sha_attr = canvas
+        .attribute("data-apr-sha256")
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    assert_eq!(
+        sha_attr, "5a0e18c4d3388ddc754096d2f5b357cf1400451113f4185f4f6182121e34b651",
+        "{route}: unexpected data-apr-sha256"
+    );
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: apr1=ok"),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    assert_touch_pad_geometry(page, width as f64, route).await;
+    click_element(page, route, "[data-touch-key=\"ArrowRight\"]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Human"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Fix .apr Policy & Contract",
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "policy_w0=99.00\npolicy_bias=0.25\nastar_weight=1.00\nghost_speed=4.20\nlives=3",
+        "PolicyMlp w[0]=99.00",
+        "policy_w0=6.00",
+        ("canvas[data-sim-canvas]", "data-games-mounted", "1"),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_game_of_life_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/simulations/game-of-life-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-sim-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: B3/S23"),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    let touch_pads = page
+        .find_elements("[data-touch-pad]")
+        .await
+        .expect("query touch-pad on sim");
+    assert!(
+        touch_pads.is_empty(),
+        "{route}: cellular automaton simulation must not render [data-touch-pad]"
+    );
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    click_element(page, route, "button[data-sim-scenario]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("R-Pentomino"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Project to Verified Manifold",
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "born_mask=1024\nsurvive_mask=12\ntick_hz=12\ngrid_w=48\ngrid_h=28",
+        "born_mask",
+        "born_mask=8",
+        ("canvas[data-sim-canvas]", "data-sim-mounted", "1"),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_hour2_viewport(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+    height: i64,
+    mobile: bool,
+) {
+    set_viewport(page, width, height, mobile).await;
+    verify_pac_maze_stage(page, log, srv, width).await;
+    verify_game_of_life_stage(page, log, srv, width).await;
 }

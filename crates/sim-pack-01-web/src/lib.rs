@@ -1,7 +1,8 @@
-//! `sim-pack-01-web` — Coupled Oscillators (`coupled-oscillators-2d`) in zero-JS Rust+WASM Canvas2D.
+//! `sim-pack-01-web` — Coupled Oscillators & Conway's Game of Life in zero-JS Rust+WASM Canvas2D.
 
 pub mod common;
 pub mod coupled_oscillators;
+pub mod game_of_life;
 pub mod sim;
 
 #[cfg(target_arch = "wasm32")]

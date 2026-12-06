@@ -7,12 +7,14 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimPreset {
     CoupledOscillators2d,
+    GameOfLife2d,
 }
 
 impl SimPreset {
     pub fn from_attr(s: &str) -> Option<Self> {
         match s.trim() {
             "coupled_oscillators_2d" => Some(Self::CoupledOscillators2d),
+            "game_of_life_2d" => Some(Self::GameOfLife2d),
             _ => None,
         }
     }
@@ -20,6 +22,7 @@ impl SimPreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::CoupledOscillators2d => "COUPLED OSCILLATORS",
+            Self::GameOfLife2d => "CONWAY GAME OF LIFE",
         }
     }
 }
@@ -74,17 +77,7 @@ pub fn fmt_sci1(val: f64) -> String {
     format!("{}.{}e{exp}", d / 10, d % 10)
 }
 
-/// Parse a finite decimal number without pulling std float parser tables.
-pub fn parse_f64_decimal(raw: &str) -> Option<f64> {
-    let s = raw.trim().as_bytes();
-    if s.is_empty() {
-        return None;
-    }
-    let (sign, rest) = match s[0] {
-        b'-' => (-1.0, &s[1..]),
-        b'+' => (1.0, &s[1..]),
-        _ => (1.0, s),
-    };
+fn parse_mantissa(rest: &[u8]) -> Option<f64> {
     if rest.is_empty() {
         return None;
     }
@@ -95,40 +88,80 @@ pub fn parse_f64_decimal(raw: &str) -> Option<f64> {
     for &b in rest {
         if b == b'.' && !seen_dot {
             seen_dot = true;
-        } else if b.is_ascii_digit() {
-            val = val * 10.0 + f64::from(b - b'0');
-            if seen_dot {
-                frac_div *= 10.0;
-            }
-            digits += 1;
-        } else {
+            continue;
+        }
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        val = val * 10.0 + f64::from(b - b'0');
+        frac_div *= if seen_dot { 10.0 } else { 1.0 };
+        digits += 1;
+    }
+    (digits > 0).then_some(val / frac_div)
+}
+
+/// Parse a finite decimal number without pulling std float parser tables.
+pub fn parse_f64_decimal(raw: &str) -> Option<f64> {
+    let s = raw.trim().as_bytes();
+    let (sign, rest) = match s.first()? {
+        b'-' => (-1.0, &s[1..]),
+        b'+' => (1.0, &s[1..]),
+        _ => (1.0, s),
+    };
+    let out = sign * parse_mantissa(rest)?;
+    out.is_finite().then_some(out)
+}
+
+fn strip_int_sign(s: &[u8]) -> Option<(i64, &[u8])> {
+    match *s.first()? {
+        b'-' => Some((-1, &s[1..])),
+        b'+' => Some((1, &s[1..])),
+        _ => Some((1, s)),
+    }
+}
+
+/// Parse a signed base-10 integer without float rounding.
+pub fn parse_i32_decimal(raw: &str) -> Option<i32> {
+    let (sign, rest) = strip_int_sign(raw.trim().as_bytes())?;
+    if rest.is_empty() || !rest.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let mut val = 0i64;
+    for &b in rest {
+        val = val * 10 + i64::from(b - b'0');
+        if val > i64::from(i32::MAX) + 1 {
             return None;
         }
     }
-    let out = sign * (val / frac_div);
-    (digits > 0 && out.is_finite()).then_some(out)
+    i32::try_from(sign * val).ok()
+}
+
+fn parse_kv_line(idx: usize, line: &str) -> Result<Option<(String, String)>, String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return Ok(None);
+    }
+    let (k, v) = trimmed
+        .split_once('=')
+        .ok_or_else(|| format!("line {}: missing '='", idx + 1))?;
+    let (key, val) = (k.trim(), v.trim());
+    if key.is_empty() || val.is_empty() {
+        return Err(format!("line {}: empty key or value", idx + 1));
+    }
+    Ok(Some((key.to_string(), val.to_string())))
 }
 
 /// Zero-dependency flat `key=value` parser refusing malformed lines or duplicate keys.
 pub fn parse_kv_pairs(raw: &str) -> Result<Vec<(String, String)>, String> {
     let mut out: Vec<(String, String)> = Vec::new();
     for (idx, line) in raw.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
+        let Some((key, val)) = parse_kv_line(idx, line)? else {
             continue;
-        }
-        let Some((k, v)) = trimmed.split_once('=') else {
-            return Err(format!("line {}: missing '='", idx + 1));
         };
-        let key = k.trim();
-        let val = v.trim();
-        if key.is_empty() || val.is_empty() {
-            return Err(format!("line {}: empty key or value", idx + 1));
-        }
-        if out.iter().any(|(ek, _)| ek == key) {
+        if out.iter().any(|(ek, _)| ek == &key) {
             return Err(format!("duplicate key '{key}'"));
         }
-        out.push((key.to_string(), val.to_string()));
+        out.push((key, val));
     }
     Ok(out)
 }
@@ -136,14 +169,7 @@ pub fn parse_kv_pairs(raw: &str) -> Result<Vec<(String, String)>, String> {
 const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 fn b64url_val(b: u8) -> Option<u8> {
-    match b {
-        b'A'..=b'Z' => Some(b - b'A'),
-        b'a'..=b'z' => Some(b - b'a' + 26),
-        b'0'..=b'9' => Some(b - b'0' + 52),
-        b'-' => Some(62),
-        b'_' => Some(63),
-        _ => None,
-    }
+    B64URL.iter().position(|&c| c == b).map(|i| i as u8)
 }
 
 /// Encode bytes using unpadded RFC 4648 base64url.
@@ -328,11 +354,16 @@ mod tests {
             SimPreset::from_attr("coupled_oscillators_2d"),
             Some(SimPreset::CoupledOscillators2d)
         );
+        assert_eq!(
+            SimPreset::from_attr("game_of_life_2d"),
+            Some(SimPreset::GameOfLife2d)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert_eq!(
             SimPreset::CoupledOscillators2d.hud_title(),
             "COUPLED OSCILLATORS"
         );
+        assert_eq!(SimPreset::GameOfLife2d.hud_title(), "CONWAY GAME OF LIFE");
 
         assert_eq!(fmt_fixed3(-0.125), "-0.125");
         assert_eq!(fmt_fixed3(f64::NAN), "NaN");
@@ -352,6 +383,14 @@ mod tests {
         assert_eq!(parse_f64_decimal("-"), None);
         assert_eq!(parse_f64_decimal("."), None);
         assert_eq!(parse_f64_decimal("1..2"), None);
+
+        assert_eq!(parse_i32_decimal("48"), Some(48));
+        assert_eq!(parse_i32_decimal("-12"), Some(-12));
+        assert_eq!(parse_i32_decimal("+8"), Some(8));
+        assert_eq!(parse_i32_decimal(""), None);
+        assert_eq!(parse_i32_decimal("-"), None);
+        assert_eq!(parse_i32_decimal("3.5"), None);
+        assert_eq!(parse_i32_decimal("9999999999999"), None);
 
         let kv = parse_kv_pairs("# hdr\n\nk=4.0\nc=0.0\n").unwrap();
         assert_eq!(kv.len(), 2);

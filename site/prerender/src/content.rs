@@ -301,6 +301,8 @@ pub struct GameEntry {
     pub falsification: String,
     pub equation_label: String,
     pub equation_mathml: String,
+    #[serde(default)]
+    pub apr_blob: Option<String>,
     pub controls: Vec<GameControl>,
 }
 
@@ -656,29 +658,56 @@ fn validate_math(entries: &[MathEntry]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_one_game(g: &GameEntry) -> Result<(), String> {
-    validate_slug(&g.slug, &g.game_id)?;
-    validate_mathml(&g.equation_mathml, &g.game_id)?;
-    let valid_bundle = is_valid_game_bundle(&g.bundle);
-    let valid_cat = if g.is_3d() {
+fn valid_game_category(g: &GameEntry) -> bool {
+    if g.is_3d() {
         !g.era.trim().is_empty() && !g.genre.trim().is_empty()
     } else {
         GAME_CATEGORIES.iter().any(|(c, _)| *c == g.category) && !g.emc_ref.trim().is_empty()
-    };
+    }
+}
+
+fn valid_game_text(g: &GameEntry) -> bool {
+    !g.preset.trim().is_empty()
+        && !g.summary.trim().is_empty()
+        && !g.contract.trim().is_empty()
+        && !g.falsification.trim().is_empty()
+        && !g.course_label.trim().is_empty()
+        && g.course_url.starts_with("https://noahgift.com/courses/")
+}
+
+fn validate_game_fields(g: &GameEntry) -> bool {
     let valid_controls = !g.controls.is_empty()
         && g.controls
             .iter()
             .all(|c| !c.key.trim().is_empty() && !c.action.trim().is_empty());
-    let valid_fields = !g.preset.trim().is_empty()
-        && !g.summary.trim().is_empty()
-        && !g.contract.trim().is_empty()
-        && !g.falsification.trim().is_empty()
-        && g.course_url.starts_with("https://noahgift.com/courses/")
-        && !g.course_label.trim().is_empty();
-    if !valid_cat || !valid_bundle || g.seed == 0 || !valid_controls || !valid_fields {
-        return Err(format!("{}: invalid game entry metadata", g.slug));
+    valid_game_category(g)
+        && is_valid_game_bundle(&g.bundle)
+        && g.seed != 0
+        && valid_controls
+        && valid_game_text(g)
+}
+
+fn validate_game_apr_blob(g: &GameEntry) -> Result<(), String> {
+    if let Some(blob) = &g.apr_blob {
+        let ok = blob.len() > 4
+            && !blob.contains('/')
+            && !blob.contains('\\')
+            && !blob.contains("..")
+            && blob.ends_with(".apr");
+        if !ok {
+            return Err(format!("{}: invalid apr_blob '{blob}'", g.slug));
+        }
     }
     Ok(())
+}
+
+fn validate_one_game(g: &GameEntry) -> Result<(), String> {
+    validate_slug(&g.slug, &g.game_id)?;
+    validate_mathml(&g.equation_mathml, &g.game_id)?;
+    if !validate_game_fields(g) {
+        return Err(format!("{}: invalid game entry metadata", g.slug));
+    }
+    validate_game_apr_blob(g)
 }
 
 fn validate_games(entries: &[GameEntry]) -> Result<(), String> {
@@ -1044,6 +1073,14 @@ mod tests {
         let mut bad_dom = c.simulations.clone();
         bad_dom[0].domain = "unknown".into();
         assert!(validate_simulations(&bad_dom).is_err());
+
+        let mut bad_g = c.games[0].clone();
+        bad_g.apr_blob = Some("../evil.apr".into());
+        assert!(validate_one_game(&bad_g).is_err());
+        bad_g.apr_blob = Some(".apr".into());
+        assert!(validate_one_game(&bad_g).is_err());
+        bad_g.apr_blob = Some("sub\\evil.apr".into());
+        assert!(validate_one_game(&bad_g).is_err());
 
         let mut bad_bun = c.simulations.clone();
         bad_bun[0].bundle = "other".into();

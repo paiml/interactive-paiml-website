@@ -1135,7 +1135,11 @@ fn touch_arcade_pad() -> El {
 fn default_apr_spec(preset: &str) -> &'static str {
     match preset {
         "frogger_2d" => "lane_speed=2.20\nmin_safe_gap=2.40\nhop_cooldown=0.12\nlives=3",
+        "pac_maze_2d" => {
+            "policy_w0=3.20\npolicy_bias=0.25\nastar_weight=1.00\nghost_speed=4.20\nlives=3"
+        }
         "coupled_oscillators_2d" => "k=4.000\nkc=0.350\nm=1.000\nc=0.000\ne0=2.175",
+        "game_of_life_2d" => "born_mask=8\nsurvive_mask=12\ntick_hz=12\ngrid_w=48\ngrid_h=28",
         _ => "",
     }
 }
@@ -2005,7 +2009,12 @@ pub fn games_index_page(c: &Content) -> El {
 }
 
 /// Render `/games/<slug>/index.html` with live WASM arcade stage, scoped keyboard focus, and MathML contract.
-pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
+pub fn game_detail_page(
+    c: &Content,
+    g: &GameEntry,
+    boots: &BootScripts,
+    apr_sha: Option<&str>,
+) -> El {
     let url = format!("{}games/{}/", c.site.origin, g.slug);
     let title = format!("{} ({}) — {}", g.title, g.game_id, c.site.site_name);
     let poster_src = format!("/posters/games/{}.svg", g.slug);
@@ -2037,6 +2046,24 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
         controls = controls.child(fullscreen_button());
     }
 
+    let mut canvas = el("canvas")
+        .attr("data-sim-canvas", "")
+        .attr("data-sim-preset", &g.preset)
+        .attr("data-sim-seed", g.seed.to_string())
+        .attr("width", "960")
+        .attr("height", "540")
+        .attr("role", "img")
+        .attr(
+            "aria-label",
+            format!("{} interactive arcade canvas", g.title),
+        );
+    if let Some(blob) = g.apr_blob.as_deref() {
+        canvas = canvas.attr("data-apr-url", format!("/games-apr/{blob}"));
+    }
+    if let Some(sha) = apr_sha {
+        canvas = canvas.attr("data-apr-sha256", sha);
+    }
+
     let mut stage = el("div")
         .class("sim-stage-wrap")
         .attr("data-sim-root", "")
@@ -2044,34 +2071,19 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
         .attr("role", "region")
         .attr("aria-label", format!("{} controls", g.title))
         .child(
-            el("div")
-                .class("sim-stage")
-                .child(
-                    el("canvas")
-                        .attr("data-sim-canvas", "")
-                        .attr("data-sim-preset", &g.preset)
-                        .attr("data-sim-seed", g.seed.to_string())
-                        .attr("width", "960")
-                        .attr("height", "540")
-                        .attr("role", "img")
-                        .attr(
-                            "aria-label",
-                            format!("{} interactive arcade canvas", g.title),
-                        ),
-                )
-                .child(
-                    el("div")
-                        .class("sim-poster")
-                        .attr("data-sim-poster", "")
-                        .child(
-                            el("img")
-                                .class("poster-img")
-                                .attr("src", &poster_src)
-                                .attr("alt", format!("{} poster preview", g.title))
-                                .attr("width", "640")
-                                .attr("height", "360"),
-                        ),
-                ),
+            el("div").class("sim-stage").child(canvas).child(
+                el("div")
+                    .class("sim-poster")
+                    .attr("data-sim-poster", "")
+                    .child(
+                        el("img")
+                            .class("poster-img")
+                            .attr("src", &poster_src)
+                            .attr("alt", format!("{} poster preview", g.title))
+                            .attr("width", "640")
+                            .attr("height", "360"),
+                    ),
+            ),
         )
         .child(controls);
     if is_arcade_pack {
@@ -2109,10 +2121,12 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                 ),
         );
     if is_arcade_pack {
-        stage = stage.child(apr_editor(
-            default_apr_spec(&g.preset),
-            "Project to Verified Manifold",
-        ));
+        let fix_label = if g.apr_blob.is_some() {
+            "Fix .apr Policy & Contract"
+        } else {
+            "Project to Verified Manifold"
+        };
+        stage = stage.child(apr_editor(default_apr_spec(&g.preset), fix_label));
     }
 
     let (primary_dt, primary_dd, secondary_dt, secondary_dd, eyebrow) = if g.is_3d() {
@@ -2794,18 +2808,30 @@ mod tests {
         assert!(games_idx
             .contains("og:image\" content=\"https://interactive.paiml.com/img/paiml-logo.svg\""));
         let g3d = c.games.iter().find(|g| g.is_3d()).unwrap();
-        let g2d = c.games.iter().find(|g| !g.is_3d()).unwrap();
+        let g2d = c
+            .games
+            .iter()
+            .find(|g| !g.is_3d() && g.apr_blob.is_none())
+            .unwrap();
+        let g_apr = c.games.iter().find(|g| g.apr_blob.is_some()).unwrap();
         assert!(
-            crate::html::render_doc(&game_detail_page(&c, g3d, &boots)).contains("data-sim-root")
+            crate::html::render_doc(&game_detail_page(&c, g3d, &boots, None))
+                .contains("data-sim-root")
         );
-        let g2_html = crate::html::render_doc(&game_detail_page(&c, g2d, &boots));
+        let g2_html = crate::html::render_doc(&game_detail_page(&c, g2d, &boots, None));
         assert!(g2_html.contains("kbd-legend"));
         assert!(g2_html.contains("EMC Reference"));
         assert!(
             g2_html.contains("og:image\" content=\"https://interactive.paiml.com/posters/games/")
         );
+        let gapr_html =
+            crate::html::render_doc(&game_detail_page(&c, g_apr, &boots, Some(&"a".repeat(64))));
+        assert!(gapr_html.contains("Fix .apr Policy &amp; Contract"));
+        assert!(gapr_html.contains("data-apr-url=\"/games-apr/pac-maze-ghost.apr\""));
         assert!(default_apr_spec("frogger_2d").contains("min_safe_gap"));
+        assert!(default_apr_spec("pac_maze_2d").contains("policy_w0="));
         assert!(default_apr_spec("coupled_oscillators_2d").contains("e0="));
+        assert!(default_apr_spec("game_of_life_2d").contains("born_mask="));
         assert_eq!(default_apr_spec("unknown"), "");
     }
 }

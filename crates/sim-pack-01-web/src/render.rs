@@ -1,4 +1,4 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for Coupled Oscillators.
+//! HiDPI Canvas2D renderer (`wasm32` only) for Coupled Oscillators & Conway's Game of Life.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
@@ -6,7 +6,8 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use crate::common::{bounded_canvas_dims, fmt_fixed3, Palette, Rgb, ARENA_H, ARENA_W};
 use crate::coupled_oscillators::{CoupledOscillatorsSim, HISTORY_LEN};
-use crate::sim::SimPack01Controller;
+use crate::game_of_life::{GameOfLifeSim, HISTORY_LEN as LIFE_HIST_LEN, MAX_W};
+use crate::sim::{SimKind, SimPack01Controller};
 
 pub struct Canvas2dRenderer {
     ctx: CanvasRenderingContext2d,
@@ -24,7 +25,7 @@ impl Canvas2dRenderer {
         Ok(Self { ctx, pal })
     }
 
-    pub fn render(&self, canvas: &HtmlCanvasElement, dpr: f64, ctrl: &SimPack01Controller) {
+    fn prepare_canvas(&self, canvas: &HtmlCanvasElement, dpr: f64) {
         let rect = canvas.get_bounding_client_rect();
         let css_w = if rect.width() >= 32.0 {
             rect.width()
@@ -43,26 +44,38 @@ impl Canvas2dRenderer {
         if canvas.height() != ph {
             canvas.set_height(ph);
         }
-
         let ctx = &self.ctx;
         let _ = ctx.set_transform(scale, 0.0, 0.0, scale, 0.0, 0.0);
         ctx.set_line_cap("round");
         ctx.set_line_join("round");
         ctx.set_fill_style_str(&self.pal.bg_ground.css_rgb());
         ctx.fill_rect(0.0, 0.0, css_w, css_h);
+        let _ = ctx.set_transform(
+            scale * (css_w / ARENA_W),
+            0.0,
+            0.0,
+            scale * (css_h / ARENA_H),
+            0.0,
+            0.0,
+        );
+    }
 
-        let sx = css_w / ARENA_W;
-        let sy = css_h / ARENA_H;
-        let _ = ctx.set_transform(scale * sx, 0.0, 0.0, scale * sy, 0.0, 0.0);
-
+    pub fn render(&self, canvas: &HtmlCanvasElement, dpr: f64, ctrl: &SimPack01Controller) {
+        self.prepare_canvas(canvas, dpr);
+        let ctx = &self.ctx;
         ctx.set_fill_style_str(&self.pal.bg_surface.css_rgba(0.6));
         ctx.fill_rect(8.0, 8.0, ARENA_W - 16.0, ARENA_H - 16.0);
         ctx.set_stroke_style_str(&self.pal.border_subtle.css_rgb());
         ctx.set_line_width(1.2);
         ctx.stroke_rect(8.0, 8.0, ARENA_W - 16.0, ARENA_H - 16.0);
 
-        draw_springs_and_masses(ctx, &self.pal, &ctrl.sim);
-        draw_energy_and_trace(ctx, &self.pal, &ctrl.sim);
+        match &ctrl.sim {
+            SimKind::CoupledOscillators(sim) => {
+                draw_springs_and_masses(ctx, &self.pal, sim);
+                draw_energy_and_trace(ctx, &self.pal, sim);
+            }
+            SimKind::GameOfLife(sim) => draw_game_of_life(ctx, &self.pal, sim),
+        }
         draw_hud(ctx, &self.pal, ctrl);
     }
 }
@@ -157,7 +170,6 @@ fn draw_energy_and_trace(
     let right_x = 24.0 + left_w + 14.0;
     let right_w = ARENA_W - right_x - 24.0;
 
-    // Modal energy panel
     ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.55));
     ctx.fill_rect(24.0, top, left_w, h);
     ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
@@ -189,7 +201,6 @@ fn draw_energy_and_trace(
         ctx.fill_rect(34.0, y + 6.0, (left_w - 20.0) * frac, 12.0);
     }
 
-    // Displacement & energy trace panel
     ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.55));
     ctx.fill_rect(right_x, top, right_w, h);
     ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
@@ -245,6 +256,105 @@ fn draw_energy_and_trace(
     ctx.fill();
 }
 
+fn draw_game_of_life(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &GameOfLifeSim) {
+    let (gw, gh) = (sim.active_w(), sim.active_h());
+    let (px, py, pw, ph) = (24.0, 42.0, ARENA_W - 48.0, 252.0);
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.65));
+    ctx.fill_rect(px, py, pw, ph);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(px, py, pw, ph);
+
+    let cell_sz = (pw / gw as f64).min(ph / gh as f64);
+    let ox = px + (pw - cell_sz * gw as f64) * 0.5;
+    let oy = py + (ph - cell_sz * gh as f64) * 0.5;
+    let ok = sim.invariant_ok();
+    draw_life_grid_lines(ctx, pal, (ox, oy), cell_sz, (gw, gh));
+    draw_life_cells(ctx, pal, sim, (ox, oy), cell_sz, (gw, gh), ok);
+    draw_life_sparkline(ctx, pal, sim, (px, pw), ok);
+}
+
+fn draw_life_grid_lines(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    origin: (f64, f64),
+    cell_sz: f64,
+    dims: (usize, usize),
+) {
+    let (ox, oy) = origin;
+    let (gw, gh) = dims;
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgba(0.38));
+    ctx.set_line_width(0.6);
+    ctx.begin_path();
+    for x in 0..=gw {
+        let px = ox + x as f64 * cell_sz;
+        ctx.move_to(px, oy);
+        ctx.line_to(px, oy + gh as f64 * cell_sz);
+    }
+    for y in 0..=gh {
+        let py = oy + y as f64 * cell_sz;
+        ctx.move_to(ox, py);
+        ctx.line_to(ox + gw as f64 * cell_sz, py);
+    }
+    ctx.stroke();
+}
+
+fn draw_life_cells(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &GameOfLifeSim,
+    origin: (f64, f64),
+    cell_sz: f64,
+    dims: (usize, usize),
+    ok: bool,
+) {
+    let (ox, oy) = origin;
+    let (gw, gh) = dims;
+    let side = (cell_sz - 1.6).max(1.5);
+    ctx.set_fill_style_str(&if ok { pal.accent } else { pal.coral }.css_rgb());
+    for y in 0..gh {
+        for x in 0..gw {
+            if sim.cells[y * MAX_W + x] > 0 {
+                ctx.fill_rect(
+                    ox + x as f64 * cell_sz + 0.8,
+                    oy + y as f64 * cell_sz + 0.8,
+                    side,
+                    side,
+                );
+            }
+        }
+    }
+}
+
+fn draw_life_sparkline(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &GameOfLifeSim,
+    x_span: (f64, f64),
+    ok: bool,
+) {
+    let (panel_x, panel_w) = x_span;
+    let (strip_y, strip_h) = (304.0, 36.0);
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.55));
+    ctx.fill_rect(panel_x, strip_y, panel_w, strip_h);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(panel_x, strip_y, panel_w, strip_h);
+
+    ctx.begin_path();
+    for i in 0..LIFE_HIST_LEN {
+        let idx = (sim.hist_head + i) % LIFE_HIST_LEN;
+        let px = panel_x + 6.0 + (i as f64 / (LIFE_HIST_LEN - 1) as f64) * (panel_w - 12.0);
+        let py = strip_y + strip_h - 5.0 - f64::from(sim.hist_live[idx]) * (strip_h - 10.0);
+        if i == 0 {
+            ctx.move_to(px, py);
+        } else {
+            ctx.line_to(px, py);
+        }
+    }
+    ctx.set_stroke_style_str(&if ok { pal.green } else { pal.coral }.css_rgb());
+    ctx.set_line_width(1.8);
+    ctx.stroke();
+}
+
 struct TraceArea {
     x0: f64,
     w: f64,
@@ -285,9 +395,13 @@ fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &SimPack01Contr
     let inv = ctrl.invariant_text();
     let ok = inv.starts_with("OK:");
     ctx.set_fill_style_str(&if ok { pal.green } else { pal.coral }.css_rgb());
+    let ok_label = match ctrl.preset {
+        crate::common::SimPreset::CoupledOscillators2d => "CONSERVED",
+        crate::common::SimPreset::GameOfLife2d => "BOUNDED B/S",
+    };
     let tag = if ok {
         if ctrl.is_playing() {
-            "CONSERVED"
+            ok_label
         } else {
             "PAUSED"
         }

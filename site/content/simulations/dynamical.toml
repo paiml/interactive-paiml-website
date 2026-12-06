@@ -1,4 +1,4 @@
-# Dynamical Systems & Physics Simulations (11 simulations)
+# Dynamical Systems & Physics Simulations (12 simulations)
 
 [[simulation]]
 slug = "sir-epidemic"
@@ -175,3 +175,19 @@ contract = "Exact modal decomposition E1 + E2 == E0 conserved within 1e-4*max(E0
 falsification = "Falsified if damping c > 0 dissipates modal energy or E1 + E2 drifts from E0; project_and_recover resets c = 0 and rescales velocities to restore E == E0."
 equation_label = "Normal-Mode Energy Conservation"
 equation_mathml = "<math display=\"block\"><mrow><msub><mi>E</mi><mn>1</mn></msub><mo>+</mo><msub><mi>E</mi><mn>2</mn></msub><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>m</mi><mo>(</mo><msubsup><mi>v</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>v</mi><mn>2</mn><mn>2</mn></msubsup><mo>)</mo><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>k</mi><mo>(</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>)</mo><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msub><mi>k</mi><mi>c</mi></msub><msup><mrow><mo>(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>-</mo><msub><mi>x</mi><mn>2</mn></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>=</mo><msub><mi>E</mi><mn>0</mn></msub></mrow></math>"
+
+[[simulation]]
+slug = "game-of-life-2d"
+experiment_id = "SIM-DYN-012"
+title = "Conway's Game of Life"
+domain = "dynamical"
+bundle = "sim-pack-01"
+preset = "game_of_life_2d"
+seed = 5012
+featured = true
+summary = "Deterministic 2D Moore-neighborhood cellular automaton featuring Gosper Glider Gun, R-Pentomino, and Pulsar scenarios with editable B/S rule bitmasks and finite grid bounds."
+emc_ref = "EMC-DYN-012 (Moore 8-neighborhood B/S rule & finite grid bounds)"
+contract = "Born bitmask lies in 2..=510 (no B0 vacuum flash), Survive bitmask lies in 1..=511, grid bounds stay within [16..=64] x [16..=36], and all cell states remain strictly binary in {0, 1}."
+falsification = "Falsified if born_mask or survive_mask sets bits >= 9 or B0, or grid dimensions escape finite bounds; project_and_recover snaps masks and sanitizes grid."
+equation_label = "Moore 8-Neighborhood Transition Rule"
+equation_mathml = "<math display=\"block\"><mrow><msubsup><mi>s</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><msub><mi>1</mi><mi>B</mi></msub><mo>(</mo><msub><mi>n</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>)</mo><mo>(</mo><mn>1</mn><mo>-</mo><msubsup><mi>s</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>t</mi></msubsup><mo>)</mo><mo>+</mo><msub><mi>1</mi><mi>S</mi></msub><mo>(</mo><msub><mi>n</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>)</mo><msubsup><mi>s</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>t</mi></msubsup></mrow></math>"

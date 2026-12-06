@@ -75,15 +75,20 @@ impl Drop for StaticSiteServer {
 }
 
 fn content_type(path: &StdPath) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js" | "mjs") => "application/javascript; charset=utf-8",
-        Some("wasm") => "application/wasm",
-        Some("css") => "text/css; charset=utf-8",
-        Some("svg") => "image/svg+xml",
-        Some("json") => "application/json; charset=utf-8",
-        _ => "application/octet-stream",
-    }
+    const MIME_TABLE: &[(&str, &str)] = &[
+        ("html", "text/html; charset=utf-8"),
+        ("js", "application/javascript; charset=utf-8"),
+        ("mjs", "application/javascript; charset=utf-8"),
+        ("wasm", "application/wasm"),
+        ("css", "text/css; charset=utf-8"),
+        ("svg", "image/svg+xml"),
+        ("json", "application/json; charset=utf-8"),
+    ];
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    MIME_TABLE
+        .iter()
+        .find_map(|&(k, v)| (k == ext).then_some(v))
+        .unwrap_or("application/octet-stream")
 }
 
 fn safe_resolve(root: &StdPath, raw_target: &str) -> Option<PathBuf> {

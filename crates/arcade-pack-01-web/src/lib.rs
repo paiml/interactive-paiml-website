@@ -1,7 +1,9 @@
-//! `arcade-pack-01-web` — Frogger Crossing (`frogger-2d`) in zero-JS Rust+WASM Canvas2D.
+//! `arcade-pack-01-web` — Frogger Crossing & Pac-Maze Ghost AI in zero-JS Rust+WASM Canvas2D.
 
+pub mod apr;
 pub mod common;
 pub mod frogger;
+pub mod pac_maze;
 pub mod sim;
 
 #[cfg(target_arch = "wasm32")]

@@ -3,13 +3,13 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use js_sys::{Function, Promise, Reflect};
+use js_sys::{Function, Promise, Reflect, Uint8Array};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     Document, Element, Event, HtmlCanvasElement, HtmlElement, HtmlInputElement,
     HtmlTextAreaElement, IntersectionObserver, IntersectionObserverEntry, KeyboardEvent,
-    PointerEvent, Window,
+    PointerEvent, Response, Window,
 };
 
 use crate::common::{parse_css_color, DragDirs, DragTracker, GamePreset, Palette};
@@ -45,22 +45,14 @@ impl MountedSim {
         if !force && !self.ctrl.should_update_readout(now_ms) {
             return;
         }
-        if let Some(el) = &self.steps_el {
-            el.set_text_content(Some(&self.ctrl.game.steps.to_string()));
-        }
-        if let Some(el) = &self.inv_el {
-            el.set_text_content(Some(&self.ctrl.invariant_text()));
-        }
-        if let Some(el) = &self.metric_el {
-            el.set_text_content(Some(&self.ctrl.game.metric_text(self.ctrl.ai_mode)));
-        }
+        set_opt_text(&self.steps_el, &self.ctrl.steps().to_string());
+        set_opt_text(&self.inv_el, &self.ctrl.invariant_text());
+        set_opt_text(&self.metric_el, &self.ctrl.metric_text());
+        set_opt_text(&self.scenario_btn, self.ctrl.scenario_label());
         if let Some(btn) = &self.toggle_btn {
             let playing = self.ctrl.is_playing();
             btn.set_text_content(Some(if playing { "Pause" } else { "Play" }));
             let _ = btn.set_attribute("aria-pressed", if playing { "true" } else { "false" });
-        }
-        if let Some(btn) = &self.scenario_btn {
-            btn.set_text_content(Some(self.ctrl.scenario_label()));
         }
     }
 
@@ -123,7 +115,7 @@ pub fn mount_all() {
     let Some(doc) = window.document() else {
         return;
     };
-    let Ok(nodes) = doc.query_selector_all("canvas[data-sim-preset=\"frogger_2d\"]") else {
+    let Ok(nodes) = doc.query_selector_all("canvas[data-sim-preset]") else {
         return;
     };
     let reduced = window
@@ -236,6 +228,7 @@ fn mount_one(
     mounted.sync_ui(true, 0.0);
 
     let state = Rc::new(RefCell::new(mounted));
+    fetch_apr_policy_if_present(window, &canvas, &state);
     bind_buttons(&scope, &state);
     bind_apr_editor(&scope, &state);
     let touch_btns = wire_touch_pad(&scope, &state);
@@ -246,6 +239,98 @@ fn mount_one(
     bind_keyboard_and_lifecycle(window, doc, &scope, &canvas, &state);
     observe_visibility(&canvas, &state);
     start_raf(state);
+}
+
+type CbPair = Rc<
+    RefCell<(
+        Option<Closure<dyn FnMut(JsValue)>>,
+        Option<Closure<dyn FnMut(JsValue)>>,
+    )>,
+>;
+
+fn set_opt_text(el: &Option<Element>, text: &str) {
+    if let Some(node) = el {
+        node.set_text_content(Some(text));
+    }
+}
+
+fn finish_apr_load(state: &Rc<RefCell<MountedSim>>, res: Result<Vec<u8>, &'static str>, sha: &str) {
+    if let Ok(mut m) = state.try_borrow_mut() {
+        match res {
+            Ok(bytes) => m.ctrl.apply_apr_bytes(&bytes, sha),
+            Err(msg) => m.ctrl.apply_apr_error(msg),
+        }
+        m.render();
+        m.sync_ui(true, 0.0);
+    }
+}
+
+fn attach_promise_handlers(
+    prom: &Promise,
+    mut on_ok: impl FnMut(JsValue) + 'static,
+    mut on_err: impl FnMut(JsValue) + 'static,
+) {
+    let pair: CbPair = Rc::new(RefCell::new((None, None)));
+    let p_ok = Rc::clone(&pair);
+    let c_ok = Closure::new(move |val: JsValue| {
+        p_ok.borrow_mut().1 = None;
+        on_ok(val);
+        p_ok.borrow_mut().0 = None;
+    });
+    let p_err = Rc::clone(&pair);
+    let c_err = Closure::new(move |val: JsValue| {
+        p_err.borrow_mut().0 = None;
+        on_err(val);
+        p_err.borrow_mut().1 = None;
+    });
+    let _ = prom.then2(&c_ok, &c_err);
+    *pair.borrow_mut() = (Some(c_ok), Some(c_err));
+}
+
+fn handle_apr_response(val: JsValue, state: &Rc<RefCell<MountedSim>>, sha: &str) {
+    let Ok(resp) = val.dyn_into::<Response>() else {
+        finish_apr_load(state, Err("APR1 invalid response"), sha);
+        return;
+    };
+    if !resp.ok() {
+        finish_apr_load(state, Err("APR1 HTTP error"), sha);
+        return;
+    }
+    let Ok(prom) = resp.array_buffer() else {
+        finish_apr_load(state, Err("APR1 buffer error"), sha);
+        return;
+    };
+    let (st_ok, st_err) = (Rc::clone(state), Rc::clone(state));
+    let (sha_ok, sha_err) = (sha.to_string(), sha.to_string());
+    attach_promise_handlers(
+        &prom,
+        move |buf| finish_apr_load(&st_ok, Ok(Uint8Array::new(&buf).to_vec()), &sha_ok),
+        move |_| finish_apr_load(&st_err, Err("APR1 fetch failed"), &sha_err),
+    );
+}
+
+fn fetch_apr_policy_if_present(
+    window: &Window,
+    canvas: &HtmlCanvasElement,
+    state: &Rc<RefCell<MountedSim>>,
+) {
+    let Some(url) = canvas.get_attribute("data-apr-url") else {
+        return;
+    };
+    let Some(sha) = canvas.get_attribute("data-apr-sha256") else {
+        return;
+    };
+    if url.trim().is_empty() || sha.trim().is_empty() {
+        return;
+    }
+    let (st_ok, st_fe) = (Rc::clone(state), Rc::clone(state));
+    let (sha_ok, sha_fe) = (sha.clone(), sha);
+    let prom = window.fetch_with_str(&url);
+    attach_promise_handlers(
+        &prom,
+        move |val| handle_apr_response(val, &st_ok, &sha_ok),
+        move |_| finish_apr_load(&st_fe, Err("APR1 network error"), &sha_fe),
+    );
 }
 
 fn init_spec_from_url_or_dom(m: &mut MountedSim) -> String {
@@ -313,48 +398,42 @@ fn bind_apr_editor(scope: &Element, state: &Rc<RefCell<MountedSim>>) {
     }
 }
 
+fn bind_click_action(
+    scope: &Element,
+    sel: &str,
+    state: &Rc<RefCell<MountedSim>>,
+    action: fn(&mut MountedSim),
+) {
+    let Some(btn) = q_sel(scope, sel) else {
+        return;
+    };
+    let st = Rc::clone(state);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
+        if let Ok(mut m) = st.try_borrow_mut() {
+            action(&mut m);
+            m.render();
+            m.sync_ui(true, 0.0);
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
 fn bind_buttons(scope: &Element, state: &Rc<RefCell<MountedSim>>) {
-    if let Some(btn) = q_sel(scope, "[data-sim-toggle]") {
-        let st = Rc::clone(state);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
-            if let Ok(mut m) = st.try_borrow_mut() {
-                m.ctrl.toggle_play();
-                m.render();
-                m.sync_ui(true, 0.0);
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
-    }
-    if let Some(btn) = q_sel(scope, "[data-sim-reset]") {
-        let st = Rc::clone(state);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
-            if let Ok(mut m) = st.try_borrow_mut() {
-                m.ctrl.reset();
-                let spec = m.ctrl.spec_text();
-                if let Some(ta) = &m.spec_el {
-                    ta.set_value(&spec);
-                }
-                m.sync_share_url(&spec);
-                m.render();
-                m.sync_ui(true, 0.0);
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
-    }
-    if let Some(btn) = q_sel(scope, "[data-sim-scenario]") {
-        let st = Rc::clone(state);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
-            if let Ok(mut m) = st.try_borrow_mut() {
-                m.ctrl.toggle_mode();
-                m.render();
-                m.sync_ui(true, 0.0);
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
-    }
+    bind_click_action(scope, "[data-sim-toggle]", state, |m| {
+        m.ctrl.toggle_play();
+    });
+    bind_click_action(scope, "[data-sim-reset]", state, |m| {
+        m.ctrl.reset();
+        let spec = m.ctrl.spec_text();
+        if let Some(ta) = &m.spec_el {
+            ta.set_value(&spec);
+        }
+        m.sync_share_url(&spec);
+    });
+    bind_click_action(scope, "[data-sim-scenario]", state, |m| {
+        m.ctrl.toggle_mode();
+    });
 }
 
 fn release_ptr_capture(el: &Element, id: i32) {
@@ -561,23 +640,27 @@ fn wire_fullscreen(doc: &Document, scope: &Element, state: &Rc<RefCell<MountedSi
     on_esc.forget();
 }
 
+fn on_canvas_pointer_down(ev: &PointerEvent, root_el: &Element, m: &mut MountedSim) {
+    if ev.pointer_type() == "touch" {
+        ev.prevent_default();
+    }
+    if let Ok(html_el) = root_el.clone().dyn_into::<HtmlElement>() {
+        let _ = html_el.focus();
+    }
+    let id = ev.pointer_id();
+    if m.drag
+        .begin(id, f64::from(ev.client_x()), f64::from(ev.client_y()))
+    {
+        let _ = m.canvas.set_pointer_capture(id);
+    }
+}
+
 fn wire_canvas_drag(scope: &Element, canvas: &HtmlCanvasElement, state: &Rc<RefCell<MountedSim>>) {
     let root_el = scope.clone();
     let st_down = Rc::clone(state);
     let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
-        if ev.pointer_type() == "touch" {
-            ev.prevent_default();
-        }
-        if let Ok(html_el) = root_el.clone().dyn_into::<HtmlElement>() {
-            let _ = html_el.focus();
-        }
         if let Ok(mut m) = st_down.try_borrow_mut() {
-            let id = ev.pointer_id();
-            if m.drag
-                .begin(id, f64::from(ev.client_x()), f64::from(ev.client_y()))
-            {
-                let _ = m.canvas.set_pointer_capture(id);
-            }
+            on_canvas_pointer_down(&ev, &root_el, &mut m);
         }
     });
     let _ =
@@ -730,6 +813,25 @@ fn observe_visibility(canvas: &HtmlCanvasElement, state: &Rc<RefCell<MountedSim>
     cb.forget();
 }
 
+fn tick_raf_frame(state: &Rc<RefCell<MountedSim>>, ts: f64) -> Option<bool> {
+    let Ok(mut m) = state.try_borrow_mut() else {
+        return None;
+    };
+    if !m.canvas.is_connected() {
+        return Some(false);
+    }
+    let dt = m.last_ts.map_or(0.016, |p| (ts - p) * 0.001);
+    m.last_ts = Some(ts);
+    if m.visible && m.ctrl.is_playing() {
+        m.ctrl.advance_frame(dt);
+    }
+    if m.ctrl.should_render() {
+        m.render();
+        m.sync_ui(false, ts);
+    }
+    Some(true)
+}
+
 fn start_raf(state: Rc<RefCell<MountedSim>>) {
     let win = state.borrow().window.clone();
     let f: RafCb = Rc::new(RefCell::new(None));
@@ -737,34 +839,10 @@ fn start_raf(state: Rc<RefCell<MountedSim>>) {
     let win_inner = win.clone();
 
     *g.borrow_mut() = Some(Closure::new(move |ts: f64| {
-        let keep = {
-            let Ok(mut m) = state.try_borrow_mut() else {
-                if let Some(cb) = f.borrow().as_ref() {
-                    let _ = win_inner.request_animation_frame(cb.as_ref().unchecked_ref());
-                }
-                return;
-            };
-            if !m.canvas.is_connected() {
-                false
-            } else {
-                let dt = m.last_ts.map_or(0.016, |p| (ts - p) * 0.001);
-                m.last_ts = Some(ts);
-                if m.visible && m.ctrl.is_playing() {
-                    m.ctrl.advance_frame(dt);
-                }
-                if m.ctrl.should_render() {
-                    m.render();
-                    m.sync_ui(false, ts);
-                }
-                true
-            }
-        };
-        if keep {
-            if let Some(cb) = f.borrow().as_ref() {
-                let _ = win_inner.request_animation_frame(cb.as_ref().unchecked_ref());
-            }
-        } else {
+        if tick_raf_frame(&state, ts) == Some(false) {
             f.borrow_mut().take();
+        } else if let Some(cb) = f.borrow().as_ref() {
+            let _ = win_inner.request_animation_frame(cb.as_ref().unchecked_ref());
         }
     }));
 

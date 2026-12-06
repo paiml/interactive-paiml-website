@@ -1,15 +1,129 @@
-//! Unified controller for `sim-pack-01-web` managing simulation lifecycle and apr-editor recovery.
+//! Unified controller for `sim-pack-01-web` managing Coupled Oscillators, Conway's Game of Life, and apr-editor recovery.
 
 use crate::common::{base64url_decode, base64url_encode, SimPreset};
 use crate::coupled_oscillators::{
-    project_and_recover, CoupledOscillatorsSim, CoupledParams, CoupledScenario,
+    project_and_recover as fix_coupled, CoupledOscillatorsSim, CoupledParams, CoupledScenario,
+};
+use crate::game_of_life::{
+    project_and_recover as fix_life, GameOfLifeSim, LifeParams, LifeScenario,
 };
 
 pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 
+#[derive(Clone, Debug)]
+pub enum SimKind {
+    CoupledOscillators(Box<CoupledOscillatorsSim>),
+    GameOfLife(Box<GameOfLifeSim>),
+}
+
+impl SimKind {
+    pub fn new(preset: SimPreset) -> Self {
+        match preset {
+            SimPreset::CoupledOscillators2d => Self::CoupledOscillators(Box::new(
+                CoupledOscillatorsSim::new(CoupledScenario::Beating),
+            )),
+            SimPreset::GameOfLife2d => {
+                Self::GameOfLife(Box::new(GameOfLifeSim::new(LifeScenario::GliderGun)))
+            }
+        }
+    }
+
+    pub fn reset(&mut self) {
+        match self {
+            Self::CoupledOscillators(s) => s.reset(),
+            Self::GameOfLife(s) => s.reset(),
+        }
+    }
+
+    pub fn cycle_scenario(&mut self) {
+        match self {
+            Self::CoupledOscillators(s) => s.cycle_scenario(),
+            Self::GameOfLife(s) => s.cycle_scenario(),
+        }
+    }
+
+    pub fn scenario_label(&self) -> &'static str {
+        match self {
+            Self::CoupledOscillators(s) => s.scenario.label(),
+            Self::GameOfLife(s) => s.scenario.label(),
+        }
+    }
+
+    pub fn apply_spec_str(&mut self, raw: &str) -> Result<(), String> {
+        match self {
+            Self::CoupledOscillators(s) => CoupledParams::from_spec(raw).map(|p| s.apply_params(p)),
+            Self::GameOfLife(s) => LifeParams::from_spec(raw).map(|p| s.apply_params(p)),
+        }
+    }
+
+    pub fn bounds_valid(&self) -> bool {
+        match self {
+            Self::CoupledOscillators(s) => s.params.bounds_valid(),
+            Self::GameOfLife(s) => s.params.bounds_valid(),
+        }
+    }
+
+    pub fn invariant_ok(&self) -> bool {
+        match self {
+            Self::CoupledOscillators(s) => s.invariant_ok(),
+            Self::GameOfLife(s) => s.invariant_ok(),
+        }
+    }
+
+    pub fn fix_and_recover(&mut self) -> String {
+        match self {
+            Self::CoupledOscillators(s) => {
+                let mut p = s.params;
+                fix_coupled(&mut p, s);
+                p.to_spec()
+            }
+            Self::GameOfLife(s) => {
+                let mut p = s.params;
+                fix_life(&mut p, s);
+                p.to_spec()
+            }
+        }
+    }
+
+    pub fn spec_text(&self) -> String {
+        match self {
+            Self::CoupledOscillators(s) => s.params.to_spec(),
+            Self::GameOfLife(s) => s.params.to_spec(),
+        }
+    }
+
+    pub fn invariant_text(&self) -> String {
+        match self {
+            Self::CoupledOscillators(s) => s.invariant_text(),
+            Self::GameOfLife(s) => s.invariant_text(),
+        }
+    }
+
+    pub fn metric_text(&self) -> String {
+        match self {
+            Self::CoupledOscillators(s) => s.metric_text(),
+            Self::GameOfLife(s) => s.metric_text(),
+        }
+    }
+
+    pub fn steps(&self) -> u64 {
+        match self {
+            Self::CoupledOscillators(s) => s.steps,
+            Self::GameOfLife(s) => s.steps,
+        }
+    }
+
+    pub fn step(&mut self, dt_sec: f64) {
+        match self {
+            Self::CoupledOscillators(s) => s.step(dt_sec),
+            Self::GameOfLife(s) => s.step(dt_sec),
+        }
+    }
+}
+
 pub struct SimPack01Controller {
     pub preset: SimPreset,
-    pub sim: CoupledOscillatorsSim,
+    pub sim: SimKind,
     pub spec_error: Option<String>,
     playing: bool,
     reduced_motion: bool,
@@ -21,7 +135,7 @@ impl SimPack01Controller {
     pub fn new(preset: SimPreset, reduced_motion: bool) -> Self {
         Self {
             preset,
-            sim: CoupledOscillatorsSim::new(CoupledScenario::Beating),
+            sim: SimKind::new(preset),
             spec_error: None,
             playing: !reduced_motion,
             reduced_motion,
@@ -64,28 +178,22 @@ impl SimPack01Controller {
     }
 
     pub fn scenario_label(&self) -> &'static str {
-        self.sim.scenario.label()
+        self.sim.scenario_label()
     }
 
     pub fn apply_spec_str(&mut self, raw: &str) {
-        match CoupledParams::from_spec(raw) {
-            Ok(params) => {
-                self.spec_error = None;
-                self.sim.apply_params(params);
-            }
-            Err(err) => {
-                self.spec_error = Some(err);
-            }
+        match self.sim.apply_spec_str(raw) {
+            Ok(()) => self.spec_error = None,
+            Err(err) => self.spec_error = Some(err),
         }
         self.dirty = true;
     }
 
-    /// Apply a URL-shared `#p=` spec: initialize the dynamical state on the `E == E0` manifold when bounds are valid.
+    /// Apply a URL-shared `#p=` spec: initialize the dynamical state on the verified manifold when bounds are valid.
     pub fn apply_shared_spec(&mut self, raw: &str) -> bool {
         self.apply_spec_str(raw);
-        if self.spec_error.is_none() && self.sim.params.bounds_valid() && !self.sim.invariant_ok() {
-            let mut params = self.sim.params;
-            project_and_recover(&mut params, &mut self.sim);
+        if self.spec_error.is_none() && self.sim.bounds_valid() && !self.sim.invariant_ok() {
+            let _ = self.sim.fix_and_recover();
             self.dirty = true;
             return true;
         }
@@ -93,15 +201,14 @@ impl SimPack01Controller {
     }
 
     pub fn fix_and_recover(&mut self) -> String {
-        let mut params = self.sim.params;
-        project_and_recover(&mut params, &mut self.sim);
+        let fixed = self.sim.fix_and_recover();
         self.spec_error = None;
         self.dirty = true;
-        params.to_spec()
+        fixed
     }
 
     pub fn spec_text(&self) -> String {
-        self.sim.params.to_spec()
+        self.sim.spec_text()
     }
 
     pub fn encode_share_hash(spec: &str) -> String {
@@ -126,6 +233,10 @@ impl SimPack01Controller {
 
     pub fn metric_text(&self) -> String {
         self.sim.metric_text()
+    }
+
+    pub fn steps(&self) -> u64 {
+        self.sim.steps()
     }
 
     pub fn advance_frame(&mut self, dt_sec: f64) {
@@ -195,7 +306,7 @@ mod tests {
         for _ in 0..30 {
             ctrl.advance_frame(1.0 / 60.0);
         }
-        assert!(ctrl.sim.steps == 30);
+        assert_eq!(ctrl.steps(), 30);
         assert!(ctrl.should_render());
         ctrl.mark_rendered();
         assert!(!ctrl.should_render());
@@ -215,5 +326,29 @@ mod tests {
         assert!(ctrl.should_update_readout(0.0));
         assert!(!ctrl.should_update_readout(10.0));
         assert!(!ctrl.should_update_readout(f64::NAN));
+    }
+
+    #[test]
+    fn game_of_life_controller_live_edit_and_recovery_work() {
+        let mut ctrl = SimPack01Controller::new(SimPreset::GameOfLife2d, false);
+        assert!(ctrl.spec_text().contains("born_mask=8"));
+        assert!(ctrl.invariant_text().starts_with("OK: B3/S23"));
+        assert!(ctrl.sim.bounds_valid());
+        assert!(ctrl.sim.invariant_ok());
+
+        ctrl.apply_spec_str("born_mask=1024\nsurvive_mask=12\ntick_hz=12\ngrid_w=48\ngrid_h=28");
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("born_mask=8"));
+        assert!(ctrl.invariant_text().starts_with("OK: B3/S23"));
+
+        for _ in 0..20 {
+            ctrl.advance_frame(0.05);
+        }
+        assert!(ctrl.steps() > 0);
+        assert!(ctrl.metric_text().contains("GEN"));
+        ctrl.cycle_scenario();
+        assert_eq!(ctrl.scenario_label(), "Scenario: R-Pentomino");
+        ctrl.reset();
     }
 }

@@ -38,39 +38,35 @@ impl CoupledParams {
     }
 
     pub fn from_spec(raw: &str) -> Result<Self, String> {
-        let pairs = parse_kv_pairs(raw)?;
-        let (mut k, mut kc, mut m, mut c, mut e0) = (None, None, None, None, None);
-        for (key, val) in pairs {
-            match key.as_str() {
-                "k" => k = parse_f64_decimal(&val),
-                "kc" => kc = parse_f64_decimal(&val),
-                "m" => m = parse_f64_decimal(&val),
-                "c" => c = parse_f64_decimal(&val),
-                "e0" => e0 = parse_f64_decimal(&val),
-                other => return Err(format!("unknown key '{other}'")),
-            }
+        const KEYS: [&str; 5] = ["k", "kc", "m", "c", "e0"];
+        let mut slots = [None; 5];
+        for (key, val) in parse_kv_pairs(raw)? {
+            let idx = KEYS
+                .iter()
+                .position(|&k| k == key)
+                .ok_or_else(|| format!("unknown key '{key}'"))?;
+            slots[idx] = parse_f64_decimal(&val);
         }
         Ok(Self {
-            k: k.ok_or("missing/invalid k")?,
-            kc: kc.ok_or("missing/invalid kc")?,
-            m: m.ok_or("missing/invalid m")?,
-            c: c.ok_or("missing/invalid c")?,
-            e0: e0.ok_or("missing/invalid e0")?,
+            k: slots[0].ok_or("missing/invalid k")?,
+            kc: slots[1].ok_or("missing/invalid kc")?,
+            m: slots[2].ok_or("missing/invalid m")?,
+            c: slots[3].ok_or("missing/invalid c")?,
+            e0: slots[4].ok_or("missing/invalid e0")?,
         })
     }
 
     pub fn bounds_valid(&self) -> bool {
-        self.k.is_finite()
-            && (0.5..=25.0).contains(&self.k)
-            && self.kc.is_finite()
-            && (0.05..=15.0).contains(&self.kc)
-            && self.m.is_finite()
-            && (0.2..=10.0).contains(&self.m)
-            && self.e0.is_finite()
-            && (0.1..=100.0).contains(&self.e0)
-            && self.c.is_finite()
-            && self.c >= 0.0
-            && self.c <= 1e-9
+        let checks = [
+            (self.k, 0.5, 25.0),
+            (self.kc, 0.05, 15.0),
+            (self.m, 0.2, 10.0),
+            (self.e0, 0.1, 100.0),
+            (self.c, 0.0, 1e-9),
+        ];
+        checks
+            .into_iter()
+            .all(|(v, lo, hi)| v.is_finite() && (lo..=hi).contains(&v))
     }
 }
 
@@ -253,6 +249,18 @@ impl CoupledOscillatorsSim {
         [self.x1, self.x2, self.v1, self.v2] = s;
     }
 
+    fn step_physics(&mut self, dt: f64) {
+        let p = &self.params;
+        if !(p.k > 0.0 && p.kc >= 0.0 && p.m > 0.0 && p.c.is_finite()) {
+            return;
+        }
+        if p.c.abs() <= 1e-9 {
+            self.step_conservative(dt);
+        } else {
+            self.step_damped_rk4(dt);
+        }
+    }
+
     pub fn step(&mut self, dt: f64) {
         if !dt.is_finite() || dt <= 0.0 {
             return;
@@ -260,37 +268,28 @@ impl CoupledOscillatorsSim {
         let dt = dt.clamp(0.0, 0.05);
         self.steps += 1;
         self.t += dt;
-        let p = &self.params;
-        let params_valid = p.k.is_finite()
-            && p.kc.is_finite()
-            && p.m.is_finite()
-            && p.k > 0.0
-            && p.kc >= 0.0
-            && p.m > 0.0;
-        if params_valid {
-            if p.c.is_finite() && p.c.abs() <= 1e-9 {
-                self.step_conservative(dt);
-            } else if p.c.is_finite() {
-                self.step_damped_rk4(dt);
-            }
-        }
+        self.step_physics(dt);
         self.record_history();
+    }
+
+    fn check_param(name: &str, val: f64, lo: f64, hi: f64) -> Result<(), String> {
+        if !val.is_finite() || !(lo..=hi).contains(&val) {
+            return Err(format!(
+                "{name}={} out of [{}, {}]",
+                fmt_fixed3(val),
+                fmt_fixed3(lo),
+                fmt_fixed3(hi)
+            ));
+        }
+        Ok(())
     }
 
     pub fn contract_error(&self) -> Result<(), String> {
         let p = &self.params;
-        if !p.k.is_finite() || !(0.5..=25.0).contains(&p.k) {
-            return Err(format!("k={} out of [0.500, 25.000]", fmt_fixed3(p.k)));
-        }
-        if !p.kc.is_finite() || !(0.05..=15.0).contains(&p.kc) {
-            return Err(format!("kc={} out of [0.050, 15.000]", fmt_fixed3(p.kc)));
-        }
-        if !p.m.is_finite() || !(0.2..=10.0).contains(&p.m) {
-            return Err(format!("m={} out of [0.200, 10.000]", fmt_fixed3(p.m)));
-        }
-        if !p.e0.is_finite() || !(0.1..=100.0).contains(&p.e0) {
-            return Err(format!("e0={} out of [0.100, 100.000]", fmt_fixed3(p.e0)));
-        }
+        Self::check_param("k", p.k, 0.5, 25.0)?;
+        Self::check_param("kc", p.kc, 0.05, 15.0)?;
+        Self::check_param("m", p.m, 0.2, 10.0)?;
+        Self::check_param("e0", p.e0, 0.1, 100.0)?;
         if !p.c.is_finite() || p.c < 0.0 || p.c > 1e-9 {
             return Err(format!(
                 "damping c={} != 0 violates E1+E2==E0",

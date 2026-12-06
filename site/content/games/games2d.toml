@@ -1,4 +1,4 @@
-# Classic 2D Arcade Games (8 Canvas2D Rust+WASM builds)
+# Classic 2D Arcade Games (9 Canvas2D Rust+WASM builds)
 
 [[game]]
 slug = "pong"
@@ -311,3 +311,46 @@ action = "Reset crossing"
 [[game.controls]]
 key = "M"
 action = "Toggle Human or AI"
+
+[[game]]
+slug = "pac-maze-2d"
+game_id = "GAME-2D-009"
+title = "Pac-Maze Ghost AI"
+category = "games2d"
+bundle = "arcade-pack-01"
+preset = "pac_maze_2d"
+seed = 8009
+featured = true
+apr_blob = "pac-maze-ghost.apr"
+summary = "Tile-corridor maze chase powered by BFS shortest-path attraction, admissible A* ghost interception, pellet conservation, and a SHA-256-verified 412 B APR1 PolicyMlp ghost brain."
+emc_ref = "EMC-GAME-009 (BFS/A* graph connectivity + APR1 PolicyMlp steering)"
+contract = "All walkable maze tiles form a single connected BFS component from spawn, pellets_remaining + pellets_eaten == 101, APR1 PolicyMlp weights stay finite in [-6, 6], and admissible A* weight satisfies 0.25 <= w <= 1.00."
+falsification = "Falsified if PolicyMlp weights exceed [-6, 6], astar_weight violates admissibility, maze connectivity breaks, or pellet conservation drifts."
+equation_label = "Admissible A* Priority & APR1 PolicyMlp"
+equation_mathml = "<math display=\"block\"><mrow><mi>f</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>=</mo><mi>g</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>+</mo><mi>w</mi><mo>&#x22C5;</mo><mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mi>y</mi><mo>=</mo><mi>&#x3C3;</mi><mo>(</mo><msub><mi>W</mi><mn>2</mn></msub><mi>tanh</mi><mo>(</mo><msub><mi>W</mi><mn>1</mn></msub><mi>x</mi><mo>+</mo><msub><mi>b</mi><mn>1</mn></msub><mo>)</mo><mo>+</mo><msub><mi>b</mi><mn>2</mn></msub><mo>)</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Steer through maze"
+
+[[game.controls]]
+key = "Space"
+action = "Replay after finish"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset maze"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"

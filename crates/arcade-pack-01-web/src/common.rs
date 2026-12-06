@@ -7,6 +7,7 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GamePreset {
     Frogger2d,
+    PacMaze2d,
 }
 
 impl GamePreset {
@@ -14,6 +15,7 @@ impl GamePreset {
     pub fn from_attr(s: &str) -> Option<Self> {
         match s.trim() {
             "frogger_2d" => Some(Self::Frogger2d),
+            "pac_maze_2d" => Some(Self::PacMaze2d),
             _ => None,
         }
     }
@@ -22,6 +24,7 @@ impl GamePreset {
     pub fn default_seed(self) -> u64 {
         match self {
             Self::Frogger2d => 8008,
+            Self::PacMaze2d => 8009,
         }
     }
 
@@ -29,13 +32,14 @@ impl GamePreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::Frogger2d => "FROGGER CROSSING",
+            Self::PacMaze2d => "PAC-MAZE GHOST AI",
         }
     }
 
     /// Direct canvas drag axes supported on touch devices.
     pub fn drag_axes(self) -> DragAxes {
         match self {
-            Self::Frogger2d => DragAxes::Cardinal2D,
+            Self::Frogger2d | Self::PacMaze2d => DragAxes::Cardinal2D,
         }
     }
 }
@@ -184,14 +188,26 @@ impl Key {
 
     /// Map a `KeyboardEvent.key` string into a logical game input.
     pub fn from_dom_key(key: &str) -> Option<Self> {
-        match key {
-            "ArrowUp" | "w" | "W" => Some(Self::Up),
-            "ArrowDown" | "s" | "S" => Some(Self::Down),
-            "ArrowLeft" | "a" | "A" => Some(Self::Left),
-            "ArrowRight" | "d" | "D" => Some(Self::Right),
-            " " | "Spacebar" | "Space" => Some(Self::Action),
-            _ => None,
-        }
+        const KEY_MAP: &[(&str, Key)] = &[
+            ("ArrowUp", Key::Up),
+            ("w", Key::Up),
+            ("W", Key::Up),
+            ("ArrowDown", Key::Down),
+            ("s", Key::Down),
+            ("S", Key::Down),
+            ("ArrowLeft", Key::Left),
+            ("a", Key::Left),
+            ("A", Key::Left),
+            ("ArrowRight", Key::Right),
+            ("d", Key::Right),
+            ("D", Key::Right),
+            (" ", Key::Action),
+            ("Spacebar", Key::Action),
+            ("Space", Key::Action),
+        ];
+        KEY_MAP
+            .iter()
+            .find_map(|&(pat, k)| (pat == key).then_some(k))
     }
 }
 
@@ -286,17 +302,7 @@ pub fn fmt_fixed2(val: f64) -> String {
     format!("{sign}{}.{:02}", a / 100, a % 100)
 }
 
-/// Parse a finite decimal number without pulling std float parser tables.
-pub fn parse_f64_decimal(raw: &str) -> Option<f64> {
-    let s = raw.trim().as_bytes();
-    if s.is_empty() {
-        return None;
-    }
-    let (sign, rest) = match s[0] {
-        b'-' => (-1.0, &s[1..]),
-        b'+' => (1.0, &s[1..]),
-        _ => (1.0, s),
-    };
+fn parse_mantissa(rest: &[u8]) -> Option<f64> {
     if rest.is_empty() {
         return None;
     }
@@ -307,40 +313,56 @@ pub fn parse_f64_decimal(raw: &str) -> Option<f64> {
     for &b in rest {
         if b == b'.' && !seen_dot {
             seen_dot = true;
-        } else if b.is_ascii_digit() {
-            val = val * 10.0 + f64::from(b - b'0');
-            if seen_dot {
-                frac_div *= 10.0;
-            }
-            digits += 1;
-        } else {
+            continue;
+        }
+        if !b.is_ascii_digit() {
             return None;
         }
+        val = val * 10.0 + f64::from(b - b'0');
+        frac_div *= if seen_dot { 10.0 } else { 1.0 };
+        digits += 1;
     }
-    let out = sign * (val / frac_div);
-    (digits > 0 && out.is_finite()).then_some(out)
+    (digits > 0).then_some(val / frac_div)
+}
+
+/// Parse a finite decimal number without pulling std float parser tables.
+pub fn parse_f64_decimal(raw: &str) -> Option<f64> {
+    let s = raw.trim().as_bytes();
+    let (sign, rest) = match s.first()? {
+        b'-' => (-1.0, &s[1..]),
+        b'+' => (1.0, &s[1..]),
+        _ => (1.0, s),
+    };
+    let out = sign * parse_mantissa(rest)?;
+    out.is_finite().then_some(out)
+}
+
+fn parse_kv_line(idx: usize, line: &str) -> Result<Option<(String, String)>, String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return Ok(None);
+    }
+    let (k, v) = trimmed
+        .split_once('=')
+        .ok_or_else(|| format!("line {}: missing '='", idx + 1))?;
+    let (key, val) = (k.trim(), v.trim());
+    if key.is_empty() || val.is_empty() {
+        return Err(format!("line {}: empty key or value", idx + 1));
+    }
+    Ok(Some((key.to_string(), val.to_string())))
 }
 
 /// Zero-dependency flat `key=value` parser refusing malformed lines or duplicate keys.
 pub fn parse_kv_pairs(raw: &str) -> Result<Vec<(String, String)>, String> {
     let mut out: Vec<(String, String)> = Vec::new();
     for (idx, line) in raw.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
+        let Some((key, val)) = parse_kv_line(idx, line)? else {
             continue;
-        }
-        let Some((k, v)) = trimmed.split_once('=') else {
-            return Err(format!("line {}: missing '='", idx + 1));
         };
-        let key = k.trim();
-        let val = v.trim();
-        if key.is_empty() || val.is_empty() {
-            return Err(format!("line {}: empty key or value", idx + 1));
-        }
-        if out.iter().any(|(ek, _)| ek == key) {
+        if out.iter().any(|(ek, _)| ek == &key) {
             return Err(format!("duplicate key '{key}'"));
         }
-        out.push((key.to_string(), val.to_string()));
+        out.push((key, val));
     }
     Ok(out)
 }
@@ -348,14 +370,7 @@ pub fn parse_kv_pairs(raw: &str) -> Result<Vec<(String, String)>, String> {
 const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 fn b64url_val(b: u8) -> Option<u8> {
-    match b {
-        b'A'..=b'Z' => Some(b - b'A'),
-        b'a'..=b'z' => Some(b - b'a' + 26),
-        b'0'..=b'9' => Some(b - b'0' + 52),
-        b'-' => Some(62),
-        b'_' => Some(63),
-        _ => None,
-    }
+    B64URL.iter().position(|&c| c == b).map(|i| i as u8)
 }
 
 /// Encode bytes using unpadded RFC 4648 base64url.
@@ -518,10 +533,17 @@ mod tests {
             GamePreset::from_attr("frogger_2d"),
             Some(GamePreset::Frogger2d)
         );
+        assert_eq!(
+            GamePreset::from_attr("pac_maze_2d"),
+            Some(GamePreset::PacMaze2d)
+        );
         assert_eq!(GamePreset::from_attr("unknown"), None);
         assert_eq!(GamePreset::Frogger2d.default_seed(), 8008);
+        assert_eq!(GamePreset::PacMaze2d.default_seed(), 8009);
         assert_eq!(GamePreset::Frogger2d.hud_title(), "FROGGER CROSSING");
+        assert_eq!(GamePreset::PacMaze2d.hud_title(), "PAC-MAZE GHOST AI");
         assert_eq!(GamePreset::Frogger2d.drag_axes(), DragAxes::Cardinal2D);
+        assert_eq!(GamePreset::PacMaze2d.drag_axes(), DragAxes::Cardinal2D);
 
         let mut rng = Rng::new(42);
         let a = rng.next_f64();

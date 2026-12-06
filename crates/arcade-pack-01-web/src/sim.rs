@@ -1,16 +1,128 @@
-//! Unified controller for `arcade-pack-01-web` managing game state, touch/key inputs, and apr-editor recovery.
+//! Unified controller for `arcade-pack-01-web` managing Frogger, Pac-Maze, touch/key inputs, and apr-editor recovery.
 
+use crate::apr::PolicyMlp;
 use crate::common::{
     base64url_decode, base64url_encode, DragDirs, GamePreset, GameStatus, InputState, Key,
 };
-use crate::frogger::{project_and_recover, FroggerGame, FroggerParams};
+use crate::frogger::{project_and_recover as fix_frogger, FroggerGame, FroggerParams};
+use crate::pac_maze::{
+    default_ghost_policy, project_and_recover as fix_pac_maze, PacMazeGame, PacMazeParams,
+};
 
 pub const AUTO_RESET_SECS: f64 = 2.0;
 
 #[derive(Clone, Debug)]
+pub enum GameKind {
+    Frogger(FroggerGame),
+    PacMaze(Box<PacMazeGame>),
+}
+
+impl GameKind {
+    pub fn new(preset: GamePreset) -> Self {
+        let seed = preset.default_seed();
+        match preset {
+            GamePreset::Frogger2d => Self::Frogger(FroggerGame::new(seed)),
+            GamePreset::PacMaze2d => Self::PacMaze(Box::new(PacMazeGame::new(seed))),
+        }
+    }
+
+    pub fn reset_to_valid(&mut self, preset: GamePreset) {
+        let seed = preset.default_seed();
+        match self {
+            Self::Frogger(g) => {
+                if !g.invariant_ok() {
+                    g.apply_params(FroggerParams::default());
+                }
+                g.reset(seed);
+            }
+            Self::PacMaze(g) => {
+                if !g.invariant_ok() {
+                    g.apr_error = None;
+                    if !g.apr_verified {
+                        g.brain = default_ghost_policy();
+                    }
+                    g.apply_params(PacMazeParams::default());
+                }
+                g.reset(seed);
+            }
+        }
+    }
+
+    pub fn apply_spec_str(&mut self, raw: &str) -> Result<(), String> {
+        match self {
+            Self::Frogger(g) => FroggerParams::from_spec(raw).map(|p| g.apply_params(p)),
+            Self::PacMaze(g) => PacMazeParams::from_spec(raw).map(|p| g.apply_params(p)),
+        }
+    }
+
+    pub fn fix_and_recover(&mut self) -> String {
+        match self {
+            Self::Frogger(g) => {
+                let mut p = g.params;
+                fix_frogger(&mut p, g);
+                p.to_spec()
+            }
+            Self::PacMaze(g) => {
+                let mut p = g.params;
+                fix_pac_maze(&mut p, g);
+                p.to_spec()
+            }
+        }
+    }
+
+    pub fn spec_text(&self) -> String {
+        match self {
+            Self::Frogger(g) => g.params.to_spec(),
+            Self::PacMaze(g) => g.params.to_spec(),
+        }
+    }
+
+    pub fn step(&mut self, dt: f64, ai_mode: bool, input: InputState) {
+        match self {
+            Self::Frogger(g) => g.step(dt, ai_mode, input),
+            Self::PacMaze(g) => g.step(dt, ai_mode, input),
+        }
+    }
+
+    pub fn steps(&self) -> u64 {
+        match self {
+            Self::Frogger(g) => g.steps,
+            Self::PacMaze(g) => g.steps,
+        }
+    }
+
+    pub fn status(&self) -> GameStatus {
+        match self {
+            Self::Frogger(g) => g.status,
+            Self::PacMaze(g) => g.status,
+        }
+    }
+
+    pub fn invariant_text(&self) -> String {
+        match self {
+            Self::Frogger(g) => g.invariant_text(),
+            Self::PacMaze(g) => g.invariant_text(),
+        }
+    }
+
+    pub fn metric_text(&self, ai_mode: bool) -> String {
+        match self {
+            Self::Frogger(g) => g.metric_text(ai_mode),
+            Self::PacMaze(g) => g.metric_text(ai_mode),
+        }
+    }
+
+    pub fn apply_apr_result(&mut self, res: Result<PolicyMlp, &'static str>) {
+        if let Self::PacMaze(g) = self {
+            g.apply_apr_policy(res);
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct ArcadePack01Controller {
     pub preset: GamePreset,
-    pub game: FroggerGame,
+    pub game: GameKind,
     pub ai_mode: bool,
     pub input: InputState,
     pub auto_reset_timer: f64,
@@ -25,7 +137,7 @@ impl ArcadePack01Controller {
     pub fn new(preset: GamePreset, reduced_motion: bool) -> Self {
         Self {
             preset,
-            game: FroggerGame::new(preset.default_seed()),
+            game: GameKind::new(preset),
             ai_mode: true,
             input: InputState::default(),
             auto_reset_timer: 0.0,
@@ -47,10 +159,7 @@ impl ArcadePack01Controller {
     }
 
     pub fn reset(&mut self) {
-        if !self.game.invariant_ok() {
-            self.game.apply_params(FroggerParams::default());
-        }
-        self.game.reset(self.preset.default_seed());
+        self.game.reset_to_valid(self.preset);
         self.spec_error = None;
         self.auto_reset_timer = 0.0;
         self.dirty = true;
@@ -81,30 +190,35 @@ impl ArcadePack01Controller {
 
     /// Apply client-edited `key=value` spec from `<textarea data-apr-spec>`.
     pub fn apply_spec_str(&mut self, raw: &str) {
-        match FroggerParams::from_spec(raw) {
-            Ok(params) => {
-                self.spec_error = None;
-                self.game.apply_params(params);
-            }
-            Err(err) => {
-                self.spec_error = Some(err);
-            }
+        match self.game.apply_spec_str(raw) {
+            Ok(()) => self.spec_error = None,
+            Err(err) => self.spec_error = Some(err),
         }
         self.dirty = true;
     }
 
     /// Project parameters and dynamical state back onto the verified manifold.
     pub fn fix_and_recover(&mut self) -> String {
-        let mut params = self.game.params;
-        project_and_recover(&mut params, &mut self.game);
+        let fixed = self.game.fix_and_recover();
         self.spec_error = None;
         self.auto_reset_timer = 0.0;
         self.dirty = true;
-        params.to_spec()
+        fixed
+    }
+
+    pub fn apply_apr_bytes(&mut self, bytes: &[u8], expected_sha: &str) {
+        let res = PolicyMlp::decode_apr(bytes, Some(expected_sha));
+        self.game.apply_apr_result(res);
+        self.dirty = true;
+    }
+
+    pub fn apply_apr_error(&mut self, msg: &'static str) {
+        self.game.apply_apr_result(Err(msg));
+        self.dirty = true;
     }
 
     pub fn spec_text(&self) -> String {
-        self.game.params.to_spec()
+        self.game.spec_text()
     }
 
     pub fn encode_share_hash(spec: &str) -> String {
@@ -127,39 +241,38 @@ impl ArcadePack01Controller {
         }
     }
 
+    pub fn metric_text(&self) -> String {
+        self.game.metric_text(self.ai_mode)
+    }
+
+    pub fn steps(&self) -> u64 {
+        self.game.steps()
+    }
+
     pub fn handle_key_down(&mut self, dom_key: &str) -> bool {
         match dom_key {
-            "Escape" => {
-                self.release_capture();
-                true
-            }
-            "p" | "P" => {
-                self.toggle_play();
-                true
-            }
-            "r" | "R" => {
-                self.reset();
-                true
-            }
-            "m" | "M" => {
-                self.toggle_mode();
-                true
-            }
-            _ => {
-                let Some(k) = Key::from_dom_key(dom_key) else {
-                    return false;
-                };
-                self.keyboard_captured = true;
-                self.ai_mode = false;
-                if self.game.status != GameStatus::Playing && k == Key::Action {
-                    self.reset();
-                    return true;
-                }
-                self.input.set_key(k, true);
-                self.dirty = true;
-                true
-            }
+            "Escape" => self.release_capture(),
+            "p" | "P" => self.toggle_play(),
+            "r" | "R" => self.reset(),
+            "m" | "M" => self.toggle_mode(),
+            _ => return self.handle_direction_or_action(dom_key),
         }
+        true
+    }
+
+    fn handle_direction_or_action(&mut self, dom_key: &str) -> bool {
+        let Some(k) = Key::from_dom_key(dom_key) else {
+            return false;
+        };
+        self.keyboard_captured = true;
+        self.ai_mode = false;
+        if self.game.status() != GameStatus::Playing && k == Key::Action {
+            self.reset();
+            return true;
+        }
+        self.input.set_key(k, true);
+        self.dirty = true;
+        true
     }
 
     pub fn handle_key_up(&mut self, dom_key: &str) -> bool {
@@ -178,7 +291,7 @@ impl ArcadePack01Controller {
 
     pub fn advance_frame(&mut self, dt: f64) {
         let dt = dt.clamp(0.0, 0.05);
-        if self.game.status == GameStatus::Playing {
+        if self.game.status() == GameStatus::Playing {
             self.game.step(dt, self.ai_mode, self.input);
             self.input.consume_edges();
             self.auto_reset_timer = 0.0;
@@ -229,7 +342,6 @@ mod tests {
         );
         assert_eq!(ArcadePack01Controller::decode_share_hash("#other=1"), None);
 
-        // Live-edit violation via spec text -> FALSIFIED -> fix_and_recover -> OK
         ctrl.apply_spec_str("lane_speed=2.20\nmin_safe_gap=0.40\nhop_cooldown=0.12\nlives=3");
         assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
 
@@ -240,7 +352,7 @@ mod tests {
         ctrl.reset();
         assert!(ctrl.invariant_text().starts_with("OK:"));
         ctrl.apply_spec_str("lane_speed=2.20\nmin_safe_gap=0.40\nhop_cooldown=0.12\nlives=3");
-        // Verify reset while invariant IS OK preserves valid params too
+
         let valid_custom = FroggerParams {
             lane_speed: 3.00,
             min_safe_gap: 2.50,
@@ -250,17 +362,18 @@ mod tests {
         ctrl.apply_spec_str(&valid_custom.to_spec());
         assert!(ctrl.invariant_text().starts_with("OK:"));
         ctrl.reset();
-        assert_eq!(ctrl.game.params, valid_custom);
+        assert_eq!(ctrl.spec_text(), valid_custom.to_spec());
 
+        ctrl.apply_spec_str("lane_speed=2.20\nmin_safe_gap=0.40\nhop_cooldown=0.12\nlives=3");
         let fixed = ctrl.fix_and_recover();
         assert!(ctrl.invariant_text().starts_with("OK:"));
         assert!(fixed.contains("min_safe_gap="));
 
-        // Frame stepping, drag, keys, auto-reset
         for _ in 0..20 {
             ctrl.advance_frame(1.0 / 60.0);
         }
-        assert!(ctrl.game.steps > 0);
+        assert!(ctrl.steps() > 0);
+        assert!(!ctrl.metric_text().is_empty());
         assert!(ctrl.should_render());
         ctrl.mark_rendered();
         assert!(!ctrl.should_render());
@@ -290,22 +403,58 @@ mod tests {
         assert!(ctrl.should_update_readout(0.0));
         assert!(!ctrl.should_update_readout(20.0));
 
-        // AI auto-reset after Victory & Space replay in Human mode
         ctrl.ai_mode = true;
-        ctrl.game.status = GameStatus::Victory;
+        if let GameKind::Frogger(ref mut g) = ctrl.game {
+            g.status = GameStatus::Victory;
+        }
         for _ in 0..130 {
             ctrl.advance_frame(1.0 / 60.0);
         }
-        assert_eq!(ctrl.game.status, GameStatus::Playing);
+        assert_eq!(ctrl.game.status(), GameStatus::Playing);
 
         ctrl.ai_mode = false;
-        ctrl.game.status = GameStatus::GameOver;
+        if let GameKind::Frogger(ref mut g) = ctrl.game {
+            g.status = GameStatus::GameOver;
+        }
         ctrl.advance_frame(0.016);
-        assert_eq!(ctrl.game.status, GameStatus::GameOver);
+        assert_eq!(ctrl.game.status(), GameStatus::GameOver);
         assert!(ctrl.handle_key_down(" "));
-        assert_eq!(ctrl.game.status, GameStatus::Playing);
+        assert_eq!(ctrl.game.status(), GameStatus::Playing);
 
         let paused = ArcadePack01Controller::new(GamePreset::Frogger2d, true);
         assert!(!paused.is_playing());
+    }
+
+    #[test]
+    fn pac_maze_controller_apr_verification_edit_and_recovery_work() {
+        let mut ctrl = ArcadePack01Controller::new(GamePreset::PacMaze2d, false);
+        assert!(ctrl.spec_text().contains("policy_w0=3.20"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+        ctrl.apply_apr_error("APR1 error: fetch failed");
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        let policy = default_ghost_policy();
+        let blob = policy.encode_apr();
+        let sha = policy.file_sha256_hex();
+        ctrl.apply_apr_bytes(&blob, &sha);
+        assert!(ctrl.invariant_text().contains("apr1=ok"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().contains("apr1=ok"));
+
+        ctrl.apply_spec_str(
+            "policy_w0=99.00\npolicy_bias=0.25\nastar_weight=2.00\nghost_speed=4.20\nlives=3",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("policy_w0=6.00"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        for _ in 0..20 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert!(ctrl.steps() == 20);
+        assert!(ctrl.metric_text().contains("PELLETS"));
     }
 }

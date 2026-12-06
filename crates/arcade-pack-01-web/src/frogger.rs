@@ -32,6 +32,10 @@ impl Default for FroggerParams {
     }
 }
 
+fn f64_to_u32_exact(n: f64) -> Option<u32> {
+    (n.is_finite() && n >= 0.0 && (n - n.round()).abs() < 1e-9).then_some(n.round() as u32)
+}
+
 impl FroggerParams {
     /// Serialize parameters to flat `key=value` text.
     pub fn to_spec(&self) -> String {
@@ -46,27 +50,22 @@ impl FroggerParams {
 
     /// Parse flat `key=value` spec text without guessing missing fields.
     pub fn from_spec(raw: &str) -> Result<Self, String> {
-        let pairs = parse_kv_pairs(raw)?;
-        let (mut speed, mut gap, mut cd, mut lives) = (None, None, None, None);
-        for (k, v) in pairs {
-            match k.as_str() {
-                "lane_speed" => speed = parse_f64_decimal(&v),
-                "min_safe_gap" => gap = parse_f64_decimal(&v),
-                "hop_cooldown" => cd = parse_f64_decimal(&v),
-                "lives" => {
-                    lives = parse_f64_decimal(&v).and_then(|n| {
-                        (n.is_finite() && n >= 0.0 && (n - n.round()).abs() < 1e-9)
-                            .then_some(n.round() as u32)
-                    });
-                }
-                other => return Err(format!("unknown key '{other}'")),
-            }
+        const KEYS: [&str; 4] = ["lane_speed", "min_safe_gap", "hop_cooldown", "lives"];
+        let mut slots = [None; 4];
+        for (k, v) in parse_kv_pairs(raw)? {
+            let idx = KEYS
+                .iter()
+                .position(|&name| name == k)
+                .ok_or_else(|| format!("unknown key '{k}'"))?;
+            slots[idx] = parse_f64_decimal(&v);
         }
         Ok(Self {
-            lane_speed: speed.ok_or("missing/invalid lane_speed")?,
-            min_safe_gap: gap.ok_or("missing/invalid min_safe_gap")?,
-            hop_cooldown: cd.ok_or("missing/invalid hop_cooldown")?,
-            lives: lives.ok_or("missing/invalid lives")?,
+            lane_speed: slots[0].ok_or("missing/invalid lane_speed")?,
+            min_safe_gap: slots[1].ok_or("missing/invalid min_safe_gap")?,
+            hop_cooldown: slots[2].ok_or("missing/invalid hop_cooldown")?,
+            lives: slots[3]
+                .and_then(f64_to_u32_exact)
+                .ok_or("missing/invalid lives")?,
         })
     }
 
@@ -138,52 +137,55 @@ fn wrap_x(x: f64) -> f64 {
     }
 }
 
+fn row_lane_kind(row: i32) -> LaneKind {
+    match row {
+        0 => LaneKind::Goal,
+        1..=4 => LaneKind::River,
+        5 | 10 => LaneKind::Bank,
+        _ => LaneKind::Road,
+    }
+}
+
+fn lane_obstacle_spec(kind: LaneKind, road_k: usize) -> (usize, f64) {
+    match kind {
+        LaneKind::Road => (road_k, VEH_LEN),
+        LaneKind::River => (3, LOG_LEN),
+        LaneKind::Goal | LaneKind::Bank => (0, 0.0),
+    }
+}
+
+fn build_single_lane(row: i32, params: &FroggerParams, road_k: usize, offset: f64) -> Lane {
+    let kind = row_lane_kind(row);
+    let speed_mul = 0.78 + 0.14 * f64::from(row % 3);
+    let dir = if row % 2 == 0 { 1.0 } else { -1.0 };
+    let velocity = dir
+        * params.lane_speed
+        * speed_mul
+        * f64::from(matches!(kind, LaneKind::Road | LaneKind::River));
+    let (count, len) = lane_obstacle_spec(kind, road_k);
+    let items = (0..count)
+        .map(|i| Obstacle {
+            x: wrap_x(offset + (i as f64) * (COLS_F / count as f64)),
+            len,
+        })
+        .collect();
+    Lane {
+        row,
+        kind,
+        velocity,
+        items,
+    }
+}
+
 fn build_lanes(params: &FroggerParams, rng: &mut Rng) -> Vec<Lane> {
-    let mut lanes = Vec::with_capacity(ROWS);
     let road_gap = params.min_safe_gap.clamp(1.5, 6.0);
     let road_k = ((COLS_F / (VEH_LEN + road_gap)).floor() as usize).clamp(1, 3);
-    let river_k = 3usize;
-
-    for row in 0..ROWS as i32 {
-        let kind = match row {
-            0 => LaneKind::Goal,
-            1..=4 => LaneKind::River,
-            5 | 10 => LaneKind::Bank,
-            _ => LaneKind::Road,
-        };
-        let speed_mul = 0.78 + 0.14 * f64::from(row % 3);
-        let dir = if row % 2 == 0 { 1.0 } else { -1.0 };
-        let velocity = match kind {
-            LaneKind::Road | LaneKind::River => dir * params.lane_speed * speed_mul,
-            LaneKind::Goal | LaneKind::Bank => 0.0,
-        };
-        let mut items = Vec::new();
-        let offset = rng.next_f64() * 2.0;
-        if kind == LaneKind::Road {
-            let step = COLS_F / (road_k as f64);
-            for i in 0..road_k {
-                items.push(Obstacle {
-                    x: wrap_x(offset + (i as f64) * step),
-                    len: VEH_LEN,
-                });
-            }
-        } else if kind == LaneKind::River {
-            let step = COLS_F / (river_k as f64);
-            for i in 0..river_k {
-                items.push(Obstacle {
-                    x: wrap_x(offset + (i as f64) * step),
-                    len: LOG_LEN,
-                });
-            }
-        }
-        lanes.push(Lane {
-            row,
-            kind,
-            velocity,
-            items,
-        });
-    }
-    lanes
+    (0..ROWS as i32)
+        .map(|row| {
+            let offset = rng.next_f64() * 2.0;
+            build_single_lane(row, params, road_k, offset)
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug)]
@@ -307,12 +309,18 @@ impl FroggerGame {
         }
     }
 
+    fn road_safe_at(lane: &Lane, fx: f64, dt_ahead: f64) -> bool {
+        let shifted_mid = wrap_x(fx - lane.velocity * dt_ahead);
+        let shifted_far = wrap_x(fx - lane.velocity * (dt_ahead * 2.2));
+        !lane.contains(fx, 0.44)
+            && !lane.contains(shifted_mid, 0.44)
+            && !lane.contains(shifted_far, 0.44)
+    }
+
     fn lane_safe_at(&self, row: i32, fx: f64, dt_ahead: f64) -> bool {
         let Some(lane) = self.lanes.get(row as usize) else {
             return false;
         };
-        let shifted_mid = wrap_x(fx - lane.velocity * dt_ahead);
-        let shifted_far = wrap_x(fx - lane.velocity * (dt_ahead * 2.2));
         match lane.kind {
             LaneKind::Bank => true,
             LaneKind::Goal => {
@@ -322,11 +330,7 @@ impl FroggerGame {
                     .position(|&c| c == col)
                     .is_some_and(|i| !self.goals_filled[i])
             }
-            LaneKind::Road => {
-                !lane.contains(fx, 0.44)
-                    && !lane.contains(shifted_mid, 0.44)
-                    && !lane.contains(shifted_far, 0.44)
-            }
+            LaneKind::Road => Self::road_safe_at(lane, fx, dt_ahead),
             LaneKind::River => {
                 let future_x = fx + lane.velocity * 0.45;
                 (0.9..=COLS_F - 0.9).contains(&future_x) && lane.contains(fx, -0.15)
@@ -352,18 +356,16 @@ impl FroggerGame {
     }
 
     fn ai_lane_hop(&self, lane: &Lane, look: f64) -> Option<(f64, i32)> {
-        match lane.kind {
-            LaneKind::Road => {
-                let unsafe_here = !self.lane_safe_at(self.frog_y, self.frog_x, look);
-                let safe_back = self.lane_safe_at(self.frog_y + 1, self.frog_x, look);
-                (unsafe_here && safe_back).then_some((0.0, 1))
-            }
-            LaneKind::Bank if self.frog_x < 2.5 || self.frog_x > COLS_F - 2.5 => {
-                let step = if self.frog_x < START_X { 1.0 } else { -1.0 };
-                Some((step, 0))
-            }
-            _ => None,
+        if lane.kind == LaneKind::Road {
+            let unsafe_here = !self.lane_safe_at(self.frog_y, self.frog_x, look);
+            let safe_back = self.lane_safe_at(self.frog_y + 1, self.frog_x, look);
+            return (unsafe_here && safe_back).then_some((0.0, 1));
         }
+        if lane.kind == LaneKind::Bank && !(2.5..=COLS_F - 2.5).contains(&self.frog_x) {
+            let step = if self.frog_x < START_X { 1.0 } else { -1.0 };
+            return Some((step, 0));
+        }
+        None
     }
 
     fn ai_periodic_nudge(&self, look: f64) -> Option<(f64, i32)> {

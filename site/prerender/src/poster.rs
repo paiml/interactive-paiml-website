@@ -151,6 +151,18 @@ fn model_graphic(m: &ModelEntry, t: &Tokens, accent: &str) -> String {
 }
 
 fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
+    if s.slug == "game-of-life-2d" {
+        return format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"152\" y=\"114\" width=\"18\" height=\"18\" fill=\"{acc}\"/><rect x=\"152\" y=\"134\" width=\"18\" height=\"18\" fill=\"{acc}\"/>\
+             <rect x=\"172\" y=\"114\" width=\"18\" height=\"18\" fill=\"{acc}\"/><rect x=\"172\" y=\"134\" width=\"18\" height=\"18\" fill=\"{acc}\"/>\
+             <rect x=\"256\" y=\"104\" width=\"18\" height=\"18\" fill=\"{grn}\"/><rect x=\"276\" y=\"124\" width=\"18\" height=\"18\" fill=\"{grn}\"/>\
+             <rect x=\"236\" y=\"144\" width=\"18\" height=\"18\" fill=\"{grn}\"/><rect x=\"256\" y=\"144\" width=\"18\" height=\"18\" fill=\"{grn}\"/><rect x=\"276\" y=\"144\" width=\"18\" height=\"18\" fill=\"{grn}\"/>\
+             <rect x=\"368\" y=\"174\" width=\"18\" height=\"18\" fill=\"{blu}\"/><rect x=\"388\" y=\"194\" width=\"18\" height=\"18\" fill=\"{blu}\"/>\
+             <rect x=\"348\" y=\"214\" width=\"18\" height=\"18\" fill=\"{blu}\"/><rect x=\"368\" y=\"214\" width=\"18\" height=\"18\" fill=\"{blu}\"/><rect x=\"388\" y=\"214\" width=\"18\" height=\"18\" fill=\"{blu}\"/>",
+            t.bg_elev, t.border_subtle, acc = t.accent, grn = t.green, blu = t.blue
+        );
+    }
     let h = hash_seed(&s.slug);
     let rx = 140 + (h % 45) as i32;
     let ry = 65 + (h % 25) as i32;
@@ -465,6 +477,20 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             grn = t.green,
             acc = t.accent,
             cor = t.coral
+        ),
+        "pac_maze_2d" => format!(
+            "<rect x=\"96\" y=\"96\" width=\"448\" height=\"164\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <rect x=\"144\" y=\"132\" width=\"84\" height=\"26\" fill=\"{blu}\" fill-opacity=\"0.22\" stroke=\"{blu}\" stroke-width=\"1.5\"/>\
+             <rect x=\"412\" y=\"132\" width=\"84\" height=\"26\" fill=\"{blu}\" fill-opacity=\"0.22\" stroke=\"{blu}\" stroke-width=\"1.5\"/>\
+             <rect x=\"272\" y=\"168\" width=\"96\" height=\"42\" fill=\"{blu}\" fill-opacity=\"0.22\" stroke=\"{blu}\" stroke-width=\"1.5\"/>\
+             <circle cx=\"124\" cy=\"118\" r=\"6\" fill=\"{acc}\"/><circle cx=\"516\" cy=\"118\" r=\"6\" fill=\"{acc}\"/>\
+             <circle cx=\"200\" cy=\"118\" r=\"3\" fill=\"{pri}\"/><circle cx=\"260\" cy=\"118\" r=\"3\" fill=\"{pri}\"/><circle cx=\"380\" cy=\"118\" r=\"3\" fill=\"{pri}\"/>\
+             <circle cx=\"220\" cy=\"226\" r=\"11\" fill=\"{acc}\"/><circle cx=\"340\" cy=\"226\" r=\"10\" fill=\"{cor}\"/><circle cx=\"420\" cy=\"226\" r=\"10\" fill=\"{grn}\"/>",
+            blu = t.blue,
+            acc = t.accent,
+            pri = t.text_primary,
+            cor = t.coral,
+            grn = t.green
         ),
         _ => format!(
             "<rect x=\"214\" y=\"82\" width=\"212\" height=\"194\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\

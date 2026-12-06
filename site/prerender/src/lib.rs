@@ -23,6 +23,21 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     check_io(&dest, fs::write(&dest, bytes))
 }
 
+fn resolve_game_apr_sha<'a>(
+    g: &content::GameEntry,
+    assets: &'a vendor::AprAssets,
+) -> Result<Option<&'a str>, String> {
+    let Some(blob) = g.apr_blob.as_deref() else {
+        return Ok(None);
+    };
+    let slug = blob.strip_suffix(".apr").unwrap_or(blob);
+    let sha = assets
+        .hashes
+        .get(slug)
+        .ok_or_else(|| format!("{}: missing .apr sha256 for '{blob}'", g.slug))?;
+    Ok(Some(sha.as_str()))
+}
+
 /// Build the complete deterministic `interactive.paiml.com` output into `out_dir`.
 pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let c = content::load(&site_dir.join("content"))?;
@@ -159,9 +174,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
             format!("posters/games/{}.svg", g.slug),
             poster::game_poster(g, &c.tokens).into_bytes(),
         );
+        let apr_sha = resolve_game_apr_sha(g, &game_apr_assets)?;
         files.insert(
             format!("games/{}/index.html", g.slug),
-            html::render_doc(&page::game_detail_page(&c, g, &boots)).into_bytes(),
+            html::render_doc(&page::game_detail_page(&c, g, &boots, apr_sha)).into_bytes(),
         );
     }
     let gamestudio_boot = boots.require("gamestudio")?;
@@ -349,7 +365,13 @@ mod tests {
         assert!(out_a.join("apr/ols-regression.apr").exists());
         assert!(out_a.join("apr/SHA256SUMS").exists());
         assert!(out_a.join("games-apr/game-hunter.apr").exists());
+        assert!(out_a.join("games-apr/pac-maze-ghost.apr").exists());
         assert!(out_a.join("games-apr/SHA256SUMS").exists());
+        let loaded_for_apr = content::load(&site.join("content")).unwrap();
+        let game_aprs = vendor::load_game_apr_assets(&site).unwrap();
+        let mut missing_apr_game = loaded_for_apr.games[0].clone();
+        missing_apr_game.apr_blob = Some("nonexistent.apr".into());
+        assert!(resolve_game_apr_sha(&missing_apr_game, &game_aprs).is_err());
         assert!(out_a.join(".active-bundles").exists());
         assert_eq!(
             fs::read(out_a.join(".active-bundles")).unwrap(),
