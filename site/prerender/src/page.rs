@@ -9,7 +9,7 @@ use crate::html::{el, escape_text, url_encode, El};
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
-/// Content-hashed boot script paths for all 10 vendored WASM bundles.
+/// Content-hashed boot script paths for all 11 vendored WASM bundles.
 pub struct BootScripts {
     pub sim: String,
     pub demos: String,
@@ -21,6 +21,7 @@ pub struct BootScripts {
     pub energy: String,
     pub bio: String,
     pub aero: String,
+    pub tierb: String,
 }
 
 const ORBITAL_PRESETS: &[(&str, &str)] = &[
@@ -118,7 +119,7 @@ fn header(c: &Content) -> El {
                         .child(
                             el("a")
                                 .attr("href", "/simulations/")
-                                .text("Simulations (64)"),
+                                .text("Simulations (68)"),
                         )
                         .child(el("a").attr("href", "/solutions/").text("Solutions (24)"))
                         .child(
@@ -296,10 +297,10 @@ fn sim_card(s: &SimulationEntry) -> El {
         "badge live"
     };
     let badge_lbl = match (s.bundle.as_str(), s.preset.as_str()) {
-        ("sim" | "agents" | "cloud", _) | ("aero", "rocket_ascent_3d" | "boids_swarm_3d") => {
-            "LIVE WEBGL2"
-        }
-        ("demos" | "energy" | "bio" | "aero", _) => "LIVE WASM",
+        ("sim" | "agents" | "cloud", _)
+        | ("aero", "rocket_ascent_3d" | "boids_swarm_3d")
+        | ("tierb", "ligand_docking_3d" | "bouncing_ball_3d") => "LIVE WEBGL2",
+        ("demos" | "energy" | "bio" | "aero" | "tierb", _) => "LIVE WASM",
         _ => "CONTRACT + POSTER",
     };
     el("article")
@@ -468,7 +469,7 @@ pub fn home_page(c: &Content) -> El {
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("Browse 64 Simulations"),
+                        .text("Browse 68 Simulations"),
                 ),
         );
 
@@ -501,7 +502,7 @@ pub fn home_page(c: &Content) -> El {
                 el("a")
                     .class("button")
                     .attr("href", "/simulations/")
-                    .text("View all 64 simulations"),
+                    .text("View all 68 simulations"),
             ),
         );
 
@@ -796,7 +797,7 @@ pub fn model_detail_page(
 /// Render `/simulations/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn simulations_index_page(c: &Content) -> El {
     let url = format!("{}simulations/", c.site.origin);
-    let title = format!("Reproducible Simulations (64) — {}", c.site.site_name);
+    let title = format!("Reproducible Simulations (68) — {}", c.site.site_name);
     let pills = el("div")
         .class("pills")
         .children(SIM_DOMAINS.iter().map(|(key, label)| {
@@ -837,7 +838,7 @@ pub fn simulations_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 64 REPRODUCIBLE SIMULATIONS"),
+                    .text("CATALOG // 68 REPRODUCIBLE SIMULATIONS"),
             )
             .child(el("h1").text("Reproducible Simulations"))
             .child(el("p").class("lede").text(&c.site.sims_intro))
@@ -1031,13 +1032,14 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
         "energy" => Some(boots.energy.as_str()),
         "bio" => Some(boots.bio.as_str()),
         "aero" => Some(boots.aero.as_str()),
+        "tierb" => Some(boots.tierb.as_str()),
         _ => None,
     };
 
     let stage_block = if boot.is_some() {
         let is_wave = matches!(
             s.bundle.as_str(),
-            "agents" | "cloud" | "energy" | "bio" | "aero"
+            "agents" | "cloud" | "energy" | "bio" | "aero" | "tierb"
         );
         let controls = if is_wave {
             wave1_controls(s)
@@ -1136,7 +1138,7 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("All 64 simulations"),
+                        .text("All 68 simulations"),
                 ),
             ),
     );
@@ -1702,7 +1704,7 @@ pub fn not_found_page(c: &Content) -> El {
     )
 }
 
-/// Render `/sitemap.xml` listing all 162 canonical URLs.
+/// Render `/sitemap.xml` listing all 166 canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
     let cap = 6
         + c.models.len()

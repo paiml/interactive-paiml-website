@@ -199,7 +199,7 @@ fn math_item(origin: &str, m: &MathEntry) -> FeedItem {
     }
 }
 
-/// Emit deterministic `marketing-feed.json` covering all 156 canonical items.
+/// Emit deterministic `marketing-feed.json` covering all 160 canonical items.
 pub fn render_marketing_feed(c: &Content) -> String {
     let origin = &c.site.origin;
     let cap = c.models.len()
@@ -437,7 +437,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn emits_deterministic_156_item_feed_and_bounded_drafts() {
+    fn emits_deterministic_160_item_feed_and_bounded_drafts() {
         let content_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&content_dir).expect("loads");
         let a = render_marketing_feed(&c);
@@ -445,10 +445,10 @@ mod tests {
         assert_eq!(a, b);
         let v: serde_json::Value = serde_json::from_str(&a).expect("valid json");
         assert_eq!(v["schema_version"], "1.0");
-        assert_eq!(v["items"].as_array().unwrap().len(), 156);
+        assert_eq!(v["items"].as_array().unwrap().len(), 160);
 
         let drafts = render_marketing_drafts(&a, "2026-12-06").expect("drafts build");
-        assert_eq!(drafts.len(), 156);
+        assert_eq!(drafts.len(), 160);
         for (path, md) in &drafts {
             assert!(path.starts_with("2026-12-06/"));
             assert!(md.contains("## LinkedIn"));
