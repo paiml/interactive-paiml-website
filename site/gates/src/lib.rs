@@ -19,7 +19,7 @@ const MAX_PAGE_GZ: usize = 800 * 1024;
 const MAX_WASM_GZ: usize = 65 * 1024;
 const MAX_MATH2_WASM_GZ: usize = 50 * 1024;
 const MAX_GAMES2D_WASM_GZ: usize = 55 * 1024;
-const MAX_GAMES2D_BUNDLE_GZ: usize = 65_000;
+const MAX_GAMES_BUNDLE_GZ: usize = 65_000;
 
 fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {
     res.map_err(|e| format!("{}: {e}", path.display()))
@@ -90,12 +90,18 @@ fn check_page_budget(
     }
 }
 
-fn check_games2d_bundle_gz(dir: &Path, wasm_gz: usize, findings: &mut Vec<Finding>) {
-    if wasm_gz > MAX_GAMES2D_WASM_GZ {
+fn check_game_bundle_gz(
+    dir: &Path,
+    name: &str,
+    max_wasm_gz: usize,
+    wasm_gz: usize,
+    findings: &mut Vec<Finding>,
+) {
+    if wasm_gz > max_wasm_gz {
         findings.push(Finding::new(
             "budget",
-            "games2d",
-            format!("games2d WASM gz {wasm_gz} B exceeds {MAX_GAMES2D_WASM_GZ} B"),
+            name,
+            format!("{name} WASM gz {wasm_gz} B exceeds {max_wasm_gz} B"),
         ));
     }
     let Ok(entries) = fs::read_dir(dir) else {
@@ -109,11 +115,11 @@ fn check_games2d_bundle_gz(dir: &Path, wasm_gz: usize, findings: &mut Vec<Findin
             _ => 0,
         };
     }
-    if bundle_gz > MAX_GAMES2D_BUNDLE_GZ {
+    if bundle_gz > MAX_GAMES_BUNDLE_GZ {
         findings.push(Finding::new(
             "budget",
-            "games2d",
-            format!("games2d bundle .js+.wasm gz {bundle_gz} B exceeds {MAX_GAMES2D_BUNDLE_GZ} B"),
+            name,
+            format!("{name} bundle .js+.wasm gz {bundle_gz} B exceeds {MAX_GAMES_BUNDLE_GZ} B"),
         ));
     }
 }
@@ -351,7 +357,22 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     let opt_wasm_gz = find_single_wasm_gz(&built_dir.join("opt"), "opt", &mut findings);
     let labs_wasm_gz = find_single_wasm_gz(&built_dir.join("labs"), "labs", &mut findings);
     let games2d_wasm_gz = find_single_wasm_gz(&built_dir.join("games2d"), "games2d", &mut findings);
-    check_games2d_bundle_gz(&built_dir.join("games2d"), games2d_wasm_gz, &mut findings);
+    check_game_bundle_gz(
+        &built_dir.join("games2d"),
+        "games2d",
+        MAX_GAMES2D_WASM_GZ,
+        games2d_wasm_gz,
+        &mut findings,
+    );
+    let dracula3d_wasm_gz =
+        find_single_wasm_gz(&built_dir.join("dracula3d"), "dracula3d", &mut findings);
+    check_game_bundle_gz(
+        &built_dir.join("dracula3d"),
+        "dracula3d",
+        MAX_GAMES_BUNDLE_GZ,
+        dracula3d_wasm_gz,
+        &mut findings,
+    );
     for (name, gz) in [
         ("math2", math2_wasm_gz),
         ("apr_rt", apr_rt_wasm_gz),
@@ -515,23 +536,22 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     }
 
     for g in &c.games {
+        let (policy, game_wasm_gz) = if g.bundle == "dracula3d" {
+            (ScriptPolicy::Dracula3dBoot, dracula3d_wasm_gz)
+        } else {
+            (ScriptPolicy::Games2dBoot, games2d_wasm_gz)
+        };
         let svg_rel = format!("posters/games/{}.svg", g.slug);
         let svg = read_text(&built_dir.join(&svg_rel))?;
         findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
         let rel = format!("games/{}/index.html", g.slug);
         let html = read_text(&built_dir.join(&rel))?;
-        findings.extend(check_html_page(
-            &html,
-            &rel,
-            ScriptPolicy::Games2dBoot,
-            true,
-            built_dir,
-        ));
+        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
         check_page_budget(
             &rel,
             html.as_bytes(),
             shared_gz,
-            gz_len(svg.as_bytes()) + games2d_wasm_gz,
+            gz_len(svg.as_bytes()) + game_wasm_gz,
             &mut findings,
         );
     }
@@ -620,18 +640,27 @@ mod tests {
                 fs::write(entry.path(), &noisy).unwrap();
             }
         }
-        fs::write(out.join("games2d/extra.txt"), b"ok").unwrap();
-        for entry in fs::read_dir(out.join("games2d")).unwrap().flatten() {
-            if entry.path().extension().and_then(|e| e.to_str()) == Some("wasm") {
-                fs::write(entry.path(), &noisy).unwrap();
+        for dir_name in ["games2d", "dracula3d"] {
+            fs::write(out.join(format!("{dir_name}/extra.txt")), b"ok").unwrap();
+            for entry in fs::read_dir(out.join(dir_name)).unwrap().flatten() {
+                if entry.path().extension().and_then(|e| e.to_str()) == Some("wasm") {
+                    fs::write(entry.path(), &noisy).unwrap();
+                }
             }
         }
-        check_games2d_bundle_gz(&out.join("nonexistent"), 0, &mut f);
+        check_game_bundle_gz(
+            &out.join("nonexistent"),
+            "games2d",
+            MAX_GAMES2D_WASM_GZ,
+            0,
+            &mut f,
+        );
         let bad = verify(&site, &out).expect("verify runs");
         assert!(bad.iter().any(|x| x.path == "robots.txt"));
         assert!(bad.iter().any(|x| x.rule == "sitemap"));
         assert!(bad.iter().any(|x| x.path == "math2"));
         assert!(bad.iter().any(|x| x.path == "games2d"));
+        assert!(bad.iter().any(|x| x.path == "dracula3d"));
 
         let _ = fs::remove_dir_all(&out);
     }

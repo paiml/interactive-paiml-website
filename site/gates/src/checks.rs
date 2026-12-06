@@ -48,6 +48,7 @@ pub enum ScriptPolicy {
     OptBoot,
     LabsBoot,
     Games2dBoot,
+    Dracula3dBoot,
 }
 
 const REQUIRED_FOOTER_LINKS: &[&str] = &[
@@ -116,6 +117,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::OptBoot
             | ScriptPolicy::LabsBoot
             | ScriptPolicy::Games2dBoot
+            | ScriptPolicy::Dracula3dBoot
     );
     if is_wave {
         for marker in [
@@ -146,6 +148,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::OptBoot
             | ScriptPolicy::LabsBoot
             | ScriptPolicy::Games2dBoot
+            | ScriptPolicy::Dracula3dBoot
     ) && doc
         .select(&sel("button[data-sim-scenario]"))
         .next()
@@ -195,12 +198,15 @@ fn check_live_sim_dom(
             "bio simulation missing 'Educational in-silico model' notice",
         ));
     }
-    if policy == ScriptPolicy::Games2dBoot {
-        check_games2d_dom(doc, path, out);
+    if matches!(
+        policy,
+        ScriptPolicy::Games2dBoot | ScriptPolicy::Dracula3dBoot
+    ) {
+        check_game_dom(doc, path, out);
     }
 }
 
-fn check_games2d_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+fn check_game_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
     if doc
         .select(&sel(
             "section#sim [data-sim-root][tabindex=\"0\"][role=\"region\"][aria-label]",
@@ -349,6 +355,7 @@ fn check_scripts(
         ScriptPolicy::OptBoot => r"^/opt/opt_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::LabsBoot => r"^/labs/labs_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::Games2dBoot => r"^/games2d/games2d_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::Dracula3dBoot => r"^/dracula3d/dracula3d_boot\.[0-9a-f]{16}\.js$",
     };
 
     match policy {
@@ -756,11 +763,13 @@ mod tests {
             .any(|x| x.message.contains("data-sim-scenario")));
         let bad_g2d = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-sim-canvas tabindex=\"0\"></canvas></body></html>";
-        let f_g2d = check_html_page(bad_g2d, "game.html", ScriptPolicy::Games2dBoot, false, dir);
-        assert!(f_g2d.iter().any(|x| x.message.contains("section#sim")));
-        assert!(f_g2d.iter().any(|x| x.message.contains("no tabindex")));
-        assert!(f_g2d.iter().any(|x| x.message.contains(".kbd-legend")));
-        assert!(f_g2d.iter().any(|x| x.message.contains("<math>")));
+        for pol in [ScriptPolicy::Games2dBoot, ScriptPolicy::Dracula3dBoot] {
+            let f_g = check_html_page(bad_g2d, "game.html", pol, false, dir);
+            assert!(f_g.iter().any(|x| x.message.contains("section#sim")));
+            assert!(f_g.iter().any(|x| x.message.contains("no tabindex")));
+            assert!(f_g.iter().any(|x| x.message.contains(".kbd-legend")));
+            assert!(f_g.iter().any(|x| x.message.contains("<math>")));
+        }
 
         let missing_blob = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-apr-model=\"x\" data-apr-url=\"/apr/missing.apr\" data-apr-sha256=\"0\"></canvas>\

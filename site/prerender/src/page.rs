@@ -9,7 +9,7 @@ use crate::html::{el, escape_text, url_encode, El};
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
-/// Content-hashed boot script paths for all 17 vendored WASM bundles.
+/// Content-hashed boot script paths for all 18 vendored WASM bundles.
 pub struct BootScripts {
     pub sim: String,
     pub demos: String,
@@ -28,6 +28,7 @@ pub struct BootScripts {
     pub opt: String,
     pub labs: String,
     pub games2d: String,
+    pub dracula3d: String,
 }
 
 const ORBITAL_PRESETS: &[(&str, &str)] = &[
@@ -418,6 +419,11 @@ fn math_card(m: &MathEntry) -> El {
 
 fn game_card(g: &GameEntry) -> El {
     let href = format!("/games/{}/", g.slug);
+    let badge = if g.bundle == "dracula3d" {
+        "LIVE WEBGL2"
+    } else {
+        "LIVE WASM"
+    };
     el("article")
         .class("card")
         .child(
@@ -433,7 +439,7 @@ fn game_card(g: &GameEntry) -> El {
             el("div")
                 .class("card-meta")
                 .child(el("span").class("badge").text(&g.game_id))
-                .child(el("span").class("badge live").text("LIVE WASM")),
+                .child(el("span").class("badge live").text(badge)),
         )
         .child(el("h3").child(el("a").attr("href", &href).text(&g.title)))
         .child(el("p").class("muted").text(&g.summary))
@@ -1828,11 +1834,11 @@ pub fn games_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text(format!("CATALOG // {count} CLASSIC ARCADE GAMES")),
+                    .text(format!("CATALOG // {count} ARCADE WASM GAMES")),
             )
-            .child(el("h1").text("Verified Classic 2D Arcade Games"))
+            .child(el("h1").text("Verified Classic & 3D Arcade Games"))
             .child(el("p").class("lede").text(intro))
-            .child(share_menu(&url, &title, "Share Classic Arcade Games")),
+            .child(share_menu(&url, &title, "Share Arcade WASM Games")),
     );
     for sec in sections {
         main = main.child(sec);
@@ -1994,7 +2000,7 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, games2d_boot: &str) -> El {
                         el("a")
                             .class("button secondary")
                             .attr("href", "/games/")
-                            .text(format!("All {} classic games", c.games.len())),
+                            .text(format!("All {} arcade games", c.games.len())),
                     ),
             ),
     );
@@ -2115,6 +2121,7 @@ mod tests {
             opt: "p".into(),
             labs: "l".into(),
             games2d: "g".into(),
+            dracula3d: "g3".into(),
         };
         let card = crate::html::render_doc(&el("div").child(sim_card(&s)));
         assert!(card.contains("CONTRACT + POSTER"));
@@ -2122,8 +2129,15 @@ mod tests {
         assert!(page_html.contains("posters/simulations/"));
         let g_idx = crate::html::render_doc(&games_index_page(&c));
         assert!(g_idx.contains("games/pong/"));
+        assert!(g_idx.contains("games/dracula-boss-3d/"));
         let g_html = crate::html::render_doc(&game_detail_page(&c, &c.games[0], "g.js"));
         assert!(g_html.contains("data-sim-root"));
         assert!(g_html.contains("kbd-legend"));
+        let d_html = crate::html::render_doc(&game_detail_page(
+            &c,
+            c.games.last().expect("dracula game"),
+            "g3.js",
+        ));
+        assert!(d_html.contains("games/dracula-boss-3d/"));
     }
 }

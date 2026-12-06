@@ -19,6 +19,9 @@ test:
 	cargo fmt --manifest-path crates/games2d-web/Cargo.toml -- --check
 	cargo clippy --manifest-path crates/games2d-web/Cargo.toml --all-targets -- -D warnings
 	cargo test --manifest-path crates/games2d-web/Cargo.toml
+	cargo fmt --manifest-path crates/dracula3d-web/Cargo.toml -- --check
+	cargo clippy --manifest-path crates/dracula3d-web/Cargo.toml --all-targets -- -D warnings
+	cargo test --manifest-path crates/dracula3d-web/Cargo.toml
 	$(MAKE) gate
 
 clean:

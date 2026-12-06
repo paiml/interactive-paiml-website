@@ -132,6 +132,12 @@ pub const GAMES2D: Spec<'static> = Spec {
     prefix: "games2d",
 };
 
+pub const DRACULA3D: Spec<'static> = Spec {
+    dir: "dracula3d",
+    out_dir: "dracula3d",
+    prefix: "dracula3d",
+};
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -318,6 +324,7 @@ mod tests {
             (&OPT, "opt/opt_boot."),
             (&LABS, "labs/labs_boot."),
             (&GAMES2D, "games2d/games2d_boot."),
+            (&DRACULA3D, "dracula3d/dracula3d_boot."),
         ] {
             let b = load(&site, spec).expect("bundle loads");
             assert_eq!(b.files.len(), 3);

@@ -58,7 +58,10 @@ pub const CHEATSHEET_CATEGORIES: &[(&str, &str)] = &[
     ("sovereign-stack", "Sovereign AI Stack"),
 ];
 
-pub const GAME_CATEGORIES: &[(&str, &str)] = &[("games2d", "Classic 2D Arcade Games")];
+pub const GAME_CATEGORIES: &[(&str, &str)] = &[
+    ("games2d", "Classic 2D Arcade Games"),
+    ("dracula3d", "First-Person 3D Arcade Games"),
+];
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -560,7 +563,7 @@ fn validate_one_game(g: &GameEntry) -> Result<(), String> {
     validate_slug(&g.slug, &g.game_id)?;
     validate_mathml(&g.equation_mathml, &g.game_id)?;
     let valid_cat = GAME_CATEGORIES.iter().any(|(c, _)| *c == g.category);
-    let valid_bundle = g.bundle == "games2d";
+    let valid_bundle = g.bundle == "games2d" || g.bundle == "dracula3d";
     let valid_controls = !g.controls.is_empty()
         && g.controls
             .iter()
@@ -579,9 +582,9 @@ fn validate_one_game(g: &GameEntry) -> Result<(), String> {
 }
 
 fn validate_games(entries: &[GameEntry]) -> Result<(), String> {
-    if entries.len() < 7 {
+    if entries.len() < 8 {
         return Err(format!(
-            "games catalog has {} entries, need >= 7",
+            "games catalog has {} entries, need >= 8",
             entries.len()
         ));
     }

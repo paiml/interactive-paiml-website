@@ -450,6 +450,24 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             acc = t.accent,
             cor = t.coral
         ),
+        "dracula_boss_3d" => format!(
+            "<line x1=\"64\" y1=\"258\" x2=\"576\" y2=\"258\" stroke=\"{bdr}\" stroke-width=\"1.5\"/>\
+             <line x1=\"90\" y1=\"78\" x2=\"320\" y2=\"168\" stroke=\"{bdr}\" stroke-width=\"1.2\"/>\
+             <line x1=\"550\" y1=\"78\" x2=\"320\" y2=\"168\" stroke=\"{bdr}\" stroke-width=\"1.2\"/>\
+             <polygon points=\"145,105 182,105 182,258 145,258\" fill=\"{bg}\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <polygon points=\"458,105 495,105 495,258 458,258\" fill=\"{bg}\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <polygon points=\"278,125 320,104 362,125 344,218 320,242 296,218\" fill=\"none\" stroke=\"{cor}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"320\" cy=\"168\" r=\"46\" fill=\"none\" stroke=\"{acc}\" stroke-dasharray=\"5 4\" stroke-width=\"1.6\"/>\
+             <line x1=\"320\" y1=\"280\" x2=\"320\" y2=\"175\" stroke=\"{acc}\" stroke-width=\"2.6\"/>\
+             <polygon points=\"224,188 234,174 244,188 234,202\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"2\"/>\
+             <polygon points=\"396,188 406,174 416,188 406,202\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"2\"/>",
+            bdr = t.border_subtle,
+            bg = t.bg_ground,
+            blu = t.blue,
+            cor = t.coral,
+            acc = t.accent,
+            grn = t.green
+        ),
         _ => format!(
             "<rect x=\"214\" y=\"82\" width=\"212\" height=\"194\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\
              <rect x=\"240\" y=\"246\" width=\"26\" height=\"24\" fill=\"{blu}\"/>\

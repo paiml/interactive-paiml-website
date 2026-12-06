@@ -43,6 +43,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let opt_bundle = vendor::load(site_dir, &vendor::OPT)?;
     let labs_bundle = vendor::load(site_dir, &vendor::LABS)?;
     let games2d_bundle = vendor::load(site_dir, &vendor::GAMES2D)?;
+    let dracula3d_bundle = vendor::load(site_dir, &vendor::DRACULA3D)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
 
     let boots = page::BootScripts {
@@ -63,6 +64,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         opt: opt_bundle.boot,
         labs: labs_bundle.boot,
         games2d: games2d_bundle.boot,
+        dracula3d: dracula3d_bundle.boot,
     };
 
     let logo_src = site_dir.join("assets/img/paiml-logo.svg");
@@ -86,6 +88,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(opt_bundle.files);
     files.extend(labs_bundle.files);
     files.extend(games2d_bundle.files);
+    files.extend(dracula3d_bundle.files);
     files.extend(apr_assets.files);
     files.insert("img/paiml-logo.svg".into(), logo_bytes);
     files.insert("site.css".into(), style::render_css(&c.tokens).into_bytes());
@@ -196,13 +199,18 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         html::render_doc(&page::games_index_page(&c)).into_bytes(),
     );
     for g in &c.games {
+        let boot = if g.bundle == "dracula3d" {
+            &boots.dracula3d
+        } else {
+            &boots.games2d
+        };
         files.insert(
             format!("posters/games/{}.svg", g.slug),
             poster::game_poster(g, &c.tokens).into_bytes(),
         );
         files.insert(
             format!("games/{}/index.html", g.slug),
-            html::render_doc(&page::game_detail_page(&c, g, &boots.games2d)).into_bytes(),
+            html::render_doc(&page::game_detail_page(&c, g, boot)).into_bytes(),
         );
     }
 
@@ -375,10 +383,12 @@ mod tests {
         assert!(out_a.join("games/index.html").exists());
         assert!(out_a.join("games/pong/index.html").exists());
         assert!(out_a.join("posters/games/pong.svg").exists());
+        assert!(out_a.join("games/dracula-boss-3d/index.html").exists());
+        assert!(out_a.join("posters/games/dracula-boss-3d.svg").exists());
         assert!(out_a.join("apr/ols-regression.apr").exists());
         assert!(out_a.join("apr/SHA256SUMS").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
-        assert_eq!(count, 170);
+        assert_eq!(count, 171);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
         build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");
