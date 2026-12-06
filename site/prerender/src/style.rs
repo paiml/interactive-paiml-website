@@ -79,13 +79,12 @@ pub fn render_css(t: &Tokens) -> String {
          .sim-stage-wrap {{ outline: none; border-radius: 8px; }}\n\
          .sim-stage-wrap:focus-visible, [data-sim-root]:focus-visible, .sim-controls button:focus-visible, .sim-controls select:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .sim-stage canvas {{ width: 100%; aspect-ratio: 16 / 9; background: var(--bg-ground); }}\n\
-         .kbd-legend {{ display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 12px 0 0; padding: 10px 14px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; font-size: 0.84rem; color: var(--text-secondary); }}\n\
-         .kbd-legend span {{ display: inline-flex; align-items: center; gap: 6px; }}\n\
-         kbd {{ display: inline-block; padding: 2px 7px; background: var(--bg-elev); border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--text-primary); font-family: inherit; font-size: 0.8rem; font-weight: 700; }}\n\
          .sim-poster {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-ground); }}\n\
          .sim-controls {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }}\n\
          .sim-controls button, .sim-controls select {{ min-height: 44px; padding: 8px 14px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; cursor: pointer; }}\n\
          .sim-controls label {{ color: var(--text-muted); font-size: 0.85rem; }}\n\
+         .kbd-legend {{ display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; font-size: 0.84rem; color: var(--text-secondary); align-items: center; }}\n\
+         kbd {{ display: inline-block; padding: 2px 7px; border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--border-subtle); color: var(--accent); font-family: inherit; font-size: 0.8rem; font-weight: 700; }}\n\
          .sim-readouts {{ display: flex; flex-wrap: wrap; gap: 18px; padding: 12px 16px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; font-size: 0.86rem; color: var(--text-secondary); }}\n\
          .sim-readouts p {{ margin: 0; }}\n\
          .sim-readouts span {{ color: var(--green); font-weight: 700; }}\n\
@@ -98,7 +97,26 @@ pub fn render_css(t: &Tokens) -> String {
          .share-brand-logo img {{ height: 32px; width: auto; }}\n\
          .share-brand-links {{ display: flex; flex-wrap: wrap; gap: 10px; }}\n\
          .share-brand-links a {{ min-height: 44px; padding: 8px 12px; display: inline-flex; align-items: center; border: 1px solid var(--border-subtle); border-radius: 6px; font-size: 0.84rem; text-decoration: none; color: var(--text-secondary); }}\n\
-         .share-brand-links a:hover {{ border-color: var(--accent); color: var(--accent); }}\n",
+         .share-brand-links a:hover {{ border-color: var(--accent); color: var(--accent); }}\n\
+         .studio-grid {{ display: grid; grid-template-columns: minmax(290px, 360px) minmax(0, 1fr); gap: 20px; align-items: start; }}\n\
+         @media (max-width: 900px) {{ .studio-grid {{ grid-template-columns: 1fr; }} }}\n\
+         .studio-pane {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px; display: grid; gap: 14px; }}\n\
+         .studio-field {{ display: grid; gap: 4px; font-size: 0.85rem; }}\n\
+         .studio-field label {{ color: var(--text-secondary); font-weight: 700; display: flex; justify-content: space-between; }}\n\
+         .studio-field select, .studio-field button {{ min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.86rem; cursor: pointer; }}\n\
+         .studio-field select:focus-visible, .studio-field button:focus-visible, .studio-slider:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
+         .studio-slider {{ width: 100%; min-height: 44px; accent-color: var(--accent); cursor: pointer; margin: 0; }}\n\
+         .studio-workbench {{ display: grid; gap: 10px; border-top: 1px solid var(--border-subtle); padding-top: 12px; }}\n\
+         .studio-btn-row {{ display: flex; flex-wrap: wrap; gap: 8px; }}\n\
+         .studio-btn-row button {{ min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; cursor: pointer; }}\n\
+         .studio-btn-row button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); font-weight: 700; }}\n\
+         .studio-btn-row button:disabled {{ opacity: 0.45; cursor: not-allowed; }}\n\
+         .contract-table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.84rem; }}\n\
+         .contract-table th, .contract-table td {{ padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); text-align: left; vertical-align: middle; }}\n\
+         .contract-table th {{ color: var(--accent); font-size: 0.78rem; text-transform: uppercase; }}\n\
+         .contract-table button {{ min-height: 44px; min-width: 88px; padding: 6px 10px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; cursor: pointer; }}\n\
+         .contract-table button[aria-pressed=\"true\"] {{ border-color: var(--coral); color: var(--coral); }}\n\
+         .contract-table button:disabled {{ opacity: 0.4; cursor: not-allowed; }}\n",
         bg_ground = t.bg_ground,
         bg_surface = t.bg_surface,
         bg_elev = t.bg_elev,

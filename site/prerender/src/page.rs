@@ -6,6 +6,7 @@ use crate::content::{
 };
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
+use crate::vendor::AprAssets;
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
@@ -28,7 +29,9 @@ pub struct BootScripts {
     pub opt: String,
     pub labs: String,
     pub games2d: String,
+    pub games3d: String,
     pub dracula3d: String,
+    pub gamestudio: String,
 }
 
 const ORBITAL_PRESETS: &[(&str, &str)] = &[
@@ -305,6 +308,35 @@ fn model_card(m: &ModelEntry) -> El {
         .child(el("p").class("muted").text(&m.summary))
 }
 
+fn game_card(g: &GameEntry) -> El {
+    let href = format!("/games/{}/", g.slug);
+    el("article")
+        .class("card")
+        .child(
+            el("img")
+                .class("poster-img")
+                .attr("src", format!("/posters/games/{}.svg", g.slug))
+                .attr("alt", format!("{} arcade poster", g.title))
+                .attr("width", "640")
+                .attr("height", "360")
+                .attr("loading", "lazy"),
+        )
+        .child(
+            el("div")
+                .class("card-meta")
+                .child(el("span").class("badge").text(&g.game_id))
+                .child(el("span").class("badge live").text(
+                    if g.is_3d() || g.bundle == "dracula3d" {
+                        "LIVE WEBGL2"
+                    } else {
+                        "LIVE CANVAS2D"
+                    },
+                )),
+        )
+        .child(el("h3").child(el("a").attr("href", &href).text(&g.title)))
+        .child(el("p").class("muted").text(&g.summary))
+}
+
 fn sim_card(s: &SimulationEntry) -> El {
     let href = format!("/simulations/{}/", s.slug);
     let badge_cls = if s.bundle == "static" {
@@ -417,34 +449,6 @@ fn math_card(m: &MathEntry) -> El {
         .child(el("p").class("muted").text(&m.summary))
 }
 
-fn game_card(g: &GameEntry) -> El {
-    let href = format!("/games/{}/", g.slug);
-    let badge = if g.bundle == "dracula3d" {
-        "LIVE WEBGL2"
-    } else {
-        "LIVE WASM"
-    };
-    el("article")
-        .class("card")
-        .child(
-            el("img")
-                .class("poster-img")
-                .attr("src", format!("/posters/games/{}.svg", g.slug))
-                .attr("alt", format!("{} arcade poster", g.title))
-                .attr("width", "640")
-                .attr("height", "360")
-                .attr("loading", "lazy"),
-        )
-        .child(
-            el("div")
-                .class("card-meta")
-                .child(el("span").class("badge").text(&g.game_id))
-                .child(el("span").class("badge live").text(badge)),
-        )
-        .child(el("h3").child(el("a").attr("href", &href).text(&g.title)))
-        .child(el("p").class("muted").text(&g.summary))
-}
-
 /// Render the homepage `/index.html`.
 pub fn home_page(c: &Content) -> El {
     let featured_models: Vec<El> = c
@@ -528,6 +532,12 @@ pub fn home_page(c: &Content) -> El {
                         .class("button secondary")
                         .attr("href", "/simulations/")
                         .text("Browse 68 Simulations"),
+                )
+                .child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", "/games/studio/")
+                        .text("Open Game Studio"),
                 ),
         );
 
@@ -615,9 +625,9 @@ pub fn home_page(c: &Content) -> El {
 
     let games_sec = el("section")
         .attr("id", "featured-games")
-        .child(el("h2").text("Classic Arcade WASM Games"))
+        .child(el("h2").text("Classic Arcade Games (Rust + WASM)"))
         .child(el("p").class("lede").text(format!(
-            "{} mathematically specified classic arcade games compiled from pure Rust to WASM with zero hand-written JavaScript, HiDPI phosphor-vector graphics, deterministic seeded AI attract mode, and real-time invariant checks.",
+            "{} mathematically verified classic arcade games built in zero-JS Rust+WASM with deterministic AI attract mode, scoped keyboard focus, and falsifiable geometry & dynamics contracts.",
             c.games.len()
         )))
         .child(el("div").class("grid").children(featured_games))
@@ -1816,14 +1826,18 @@ pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
     shell(c, &url, &title, &m.summary, Some(math_boot), main)
 }
 
-/// Render `/games/index.html` (0 scripts).
+/// Render `/games/index.html` (`ScriptPolicy::Zero`).
 pub fn games_index_page(c: &Content) -> El {
     let url = format!("{}games/", c.site.origin);
     let count = c.games.len();
-    let title = format!("Classic Arcade WASM Games ({count}) — {}", c.site.site_name);
+    let title = format!("Classic Arcade Games ({count}) — {}", c.site.site_name);
     let intro = "Classic arcade titles compiled from pure Rust to WebAssembly with deterministic seeded AI attract mode, HiDPI phosphor-vector glow, scoped keyboard focus, Presentation MathML invariants, and zero hand-written JavaScript.";
     let sections = GAME_CATEGORIES.iter().map(|(cat, label)| {
-        let cards = c.games.iter().filter(|g| g.category == *cat).map(game_card);
+        let cards = c
+            .games
+            .iter()
+            .filter(|g| g.category_key() == *cat)
+            .map(game_card);
         el("section")
             .attr("id", format!("category-{cat}"))
             .child(el("h2").text(*label))
@@ -1836,9 +1850,17 @@ pub fn games_index_page(c: &Content) -> El {
                     .class("eyebrow")
                     .text(format!("CATALOG // {count} ARCADE WASM GAMES")),
             )
-            .child(el("h1").text("Verified Classic & 3D Arcade Games"))
+            .child(el("h1").text("Classic & 3D Arcade Games in Rust & WASM"))
             .child(el("p").class("lede").text(intro))
-            .child(share_menu(&url, &title, "Share Arcade WASM Games")),
+            .child(share_menu(&url, &title, "Share Classic Arcade Games"))
+            .child(
+                el("div").class("actions").child(
+                    el("a")
+                        .class("button")
+                        .attr("href", "/games/studio/")
+                        .text("Launch Declarative Game Studio (2D+3D + .apr)"),
+                ),
+            ),
     );
     for sec in sections {
         main = main.child(sec);
@@ -1847,7 +1869,7 @@ pub fn games_index_page(c: &Content) -> El {
 }
 
 /// Render `/games/<slug>/index.html` with live WASM arcade stage, scoped keyboard focus, and MathML contract.
-pub fn game_detail_page(c: &Content, g: &GameEntry, games2d_boot: &str) -> El {
+pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
     let url = format!("{}games/{}/", c.site.origin, g.slug);
     let title = format!("{} ({}) — {}", g.title, g.game_id, c.site.site_name);
     let poster_src = format!("/posters/games/{}.svg", g.slug);
@@ -1942,13 +1964,37 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, games2d_boot: &str) -> El {
                 ),
         );
 
+    let (primary_dt, primary_dd, secondary_dt, secondary_dd, eyebrow) = if g.is_3d() {
+        (
+            "Arcade Era",
+            g.era_label(),
+            "Genre",
+            g.genre_label(),
+            format!("{} // {} // {}", g.game_id, g.era_label(), g.genre_label()),
+        )
+    } else {
+        (
+            "EMC Reference",
+            g.emc_ref.as_str(),
+            "Category",
+            g.category.as_str(),
+            format!("{} // ARCADE WASM", g.game_id),
+        )
+    };
+
     let meta = el("dl")
         .class("meta-grid")
         .child(
             el("div")
                 .class("meta-item")
-                .child(el("dt").text("EMC Reference"))
-                .child(el("dd").text(&g.emc_ref)),
+                .child(el("dt").text(primary_dt))
+                .child(el("dd").text(primary_dd)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text(secondary_dt))
+                .child(el("dd").text(secondary_dd)),
         )
         .child(
             el("div")
@@ -1963,48 +2009,59 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, games2d_boot: &str) -> El {
                 .child(el("dd").text(&g.bundle)),
         );
 
-    let main = el("main").attr("id", "main").class("wrap").child(
-        el("section")
-            .attr("id", "sim")
-            .child(
-                el("p")
-                    .class("eyebrow")
-                    .text(format!("{} // ARCADE WASM", g.game_id)),
-            )
-            .child(el("h1").text(&g.title))
-            .child(el("p").class("lede").text(&g.summary))
-            .child(share_menu(&url, &title, "Share this arcade game"))
-            .child(stage)
-            .child(meta)
-            .child(el("h2").text("Mathematical Formulation"))
-            .child(
-                el("div")
-                    .class("math-box")
-                    .child(el("p").class("muted").text(&g.equation_label))
-                    .raw(&g.equation_mathml),
-            )
-            .child(el("h2").text("Verification Contract & Falsification"))
-            .child(el("p").text(&g.contract))
-            .child(el("p").class("muted").text(&g.falsification))
-            .child(
-                el("div")
-                    .class("actions")
-                    .child(
-                        el("a")
-                            .class("button")
-                            .attr("href", &g.course_url)
-                            .attr("rel", "noopener")
-                            .text(&g.course_label),
-                    )
-                    .child(
-                        el("a")
-                            .class("button secondary")
-                            .attr("href", "/games/")
-                            .text(format!("All {} arcade games", c.games.len())),
-                    ),
-            ),
-    );
-    shell(c, &url, &title, &g.summary, Some(games2d_boot), main)
+    let main = el("main")
+        .attr("id", "main")
+        .class("wrap")
+        .child(
+            el("section")
+                .child(el("p").class("eyebrow").text(eyebrow))
+                .child(el("h1").text(&g.title))
+                .child(el("p").class("lede").text(&g.summary))
+                .child(share_menu(&url, &title, "Share this arcade game")),
+        )
+        .child(
+            el("section")
+                .attr("id", "sim")
+                .child(el("h2").text("Interactive Arcade Stage"))
+                .child(stage),
+        )
+        .child(
+            el("section")
+                .child(meta)
+                .child(el("h2").text("Governing Invariant & Equation"))
+                .child(
+                    el("div")
+                        .class("math-box")
+                        .child(el("p").class("muted").text(&g.equation_label))
+                        .raw(&g.equation_mathml),
+                )
+                .child(el("h2").text("Verification Contract & Falsification"))
+                .child(el("p").text(&g.contract))
+                .child(el("p").class("muted").text(&g.falsification))
+                .child(
+                    el("div")
+                        .class("actions")
+                        .child(
+                            el("a")
+                                .class("button")
+                                .attr("href", &g.course_url)
+                                .attr("rel", "noopener")
+                                .text(&g.course_label),
+                        )
+                        .child(
+                            el("a")
+                                .class("button secondary")
+                                .attr("href", "/games/")
+                                .text(format!("All {} arcade games", c.games.len())),
+                        ),
+                ),
+        );
+    let boot = match g.bundle.as_str() {
+        "games3d" => boots.games3d.as_str(),
+        "dracula3d" => boots.dracula3d.as_str(),
+        _ => boots.games2d.as_str(),
+    };
+    shell(c, &url, &title, &g.summary, Some(boot), main)
 }
 
 /// Render `/404.html`.
@@ -2025,7 +2082,8 @@ pub fn not_found_page(c: &Content) -> El {
                     .child(el("a").class("button secondary").attr("href", "/solutions/").text("Browse Solutions"))
                     .child(el("a").class("button secondary").attr("href", "/cheatsheets/").text("Browse Cheat Sheets"))
                     .child(el("a").class("button secondary").attr("href", "/math/").text("Browse Math"))
-                    .child(el("a").class("button secondary").attr("href", "/games/").text("Browse Games")),
+                    .child(el("a").class("button secondary").attr("href", "/games/").text("Browse Games"))
+                    .child(el("a").class("button secondary").attr("href", "/games/studio/").text("Open Game Studio")),
             ),
     );
     shell(
@@ -2039,8 +2097,449 @@ pub fn not_found_page(c: &Content) -> El {
 }
 
 /// Render `/sitemap.xml` listing all canonical URLs.
+fn studio_select(
+    id: &str,
+    data_attr: &'static str,
+    label: &str,
+    opts: &[(&str, &str)],
+    default_val: &str,
+) -> El {
+    let mut s = el("select").attr("id", id).attr(data_attr, "");
+    for &(val, text) in opts {
+        let mut opt = el("option").attr("value", val).text(text);
+        if val == default_val {
+            opt = opt.attr("selected", "");
+        }
+        s = s.child(opt);
+    }
+    el("div")
+        .class("studio-field")
+        .child(el("label").attr("for", id).text(label))
+        .child(s)
+}
+
+fn studio_slider(
+    id: &str,
+    data_attr: &'static str,
+    val_key: &str,
+    label: &str,
+    bounds: (&str, &str, &str, &str),
+) -> El {
+    let (min_v, max_v, step_v, init_v) = bounds;
+    el("div")
+        .class("studio-field")
+        .child(
+            el("label")
+                .attr("for", id)
+                .text(format!("{label}: "))
+                .child(el("span").attr("data-studio-val", val_key).text(init_v)),
+        )
+        .child(
+            el("input")
+                .class("studio-slider")
+                .attr("id", id)
+                .attr(data_attr, "")
+                .attr("type", "range")
+                .attr("min", min_v)
+                .attr("max", max_v)
+                .attr("step", step_v)
+                .attr("value", init_v),
+        )
+}
+
+fn studio_builder_pane(game_aprs: &AprAssets) -> El {
+    let mut brain_sel = el("select")
+        .attr("id", "studio-brain")
+        .attr("data-studio-brain", "");
+    for (slug, sha) in &game_aprs.hashes {
+        let mut opt = el("option")
+            .attr("value", slug)
+            .attr("data-apr-url", format!("/games-apr/{slug}.apr"))
+            .attr("data-sha256", sha)
+            .text(format!("{slug} (APR1 412B)"));
+        if slug == "game-hunter" {
+            opt = opt.attr("selected", "");
+        }
+        brain_sel = brain_sel.child(opt);
+    }
+    el("aside")
+        .class("studio-pane")
+        .attr("aria-label", "Declarative Spec Builder and .apr Workbench")
+        .child(el("h2").text("Declarative Spec & .apr Workbench"))
+        .child(studio_select(
+            "studio-template",
+            "data-studio-template",
+            "Starter Template",
+            &[
+                ("elastic_duel", "2D Elastic Duel"),
+                ("torus_hunter", "2D Torus Hunter"),
+                ("pillar_boss_3d", "3D Pillar Boss Arena"),
+                ("blank_sandbox", "Blank Primitives Sandbox"),
+            ],
+            "pillar_boss_3d",
+        ))
+        .child(studio_select(
+            "studio-proj",
+            "data-studio-proj",
+            "Projection (Unified WebGL2)",
+            &[
+                ("ortho_2d", "2D Ortho"),
+                ("perspective_3d", "3D Perspective"),
+            ],
+            "perspective_3d",
+        ))
+        .child(studio_select(
+            "studio-topo",
+            "data-studio-topo",
+            "Topology",
+            &[
+                ("bounded_box", "Bounded Box"),
+                ("flat_torus", "Flat Torus [0, L)"),
+                ("gothic_nave", "Gothic Nave (4 Pillars)"),
+            ],
+            "gothic_nave",
+        ))
+        .child(studio_select(
+            "studio-phys",
+            "data-studio-phys",
+            "Physics Solver",
+            &[
+                ("swept_elastic", "Swept-AABB Elastic"),
+                ("gravity_thrust", "Gravity + Thrust"),
+                ("se2_ray_los", "SE(2) + Ray-Cylinder LOS"),
+            ],
+            "se2_ray_los",
+        ))
+        .child(studio_slider(
+            "studio-relics",
+            "data-studio-relics",
+            "relics",
+            "Relics / Phase",
+            ("0", "6", "1", "3"),
+        ))
+        .child(studio_slider(
+            "studio-boss",
+            "data-studio-boss",
+            "boss",
+            "Boss Phases",
+            ("0", "3", "1", "3"),
+        ))
+        .child(studio_slider(
+            "studio-speed",
+            "data-studio-speed",
+            "speed",
+            "Entity Speed",
+            ("4", "20", "1", "9"),
+        ))
+        .child(studio_slider(
+            "studio-obstacle",
+            "data-studio-obstacle",
+            "obstacle",
+            "Pillar Radius",
+            ("0.0", "2.2", "0.1", "1.1"),
+        ))
+        .child(
+            el("div")
+                .class("studio-workbench")
+                .child(el("h3").text(".apr PolicyMlp Workbench (APR1 412 B)"))
+                .child(
+                    el("div")
+                        .class("studio-field")
+                        .child(
+                            el("label")
+                                .attr("for", "studio-brain")
+                                .text("Pre-Trained .apr Brain"),
+                        )
+                        .child(brain_sel),
+                )
+                .child(
+                    el("p").class("muted").text("Digest: ").child(
+                        el("span")
+                            .attr("data-studio-brain-sha", "")
+                            .text("sha256:--"),
+                    ),
+                )
+                .child(
+                    el("p")
+                        .class("muted")
+                        .attr("aria-live", "polite")
+                        .attr("data-studio-brain-status", "")
+                        .text("Loading .apr binary..."),
+                )
+                .child(
+                    el("div")
+                        .class("studio-btn-row")
+                        .child(
+                            el("button")
+                                .attr("type", "button")
+                                .attr("data-studio-train", "")
+                                .text("Train +50 Episodes"),
+                        )
+                        .child(
+                            el("button")
+                                .attr("type", "button")
+                                .attr("data-studio-imitate", "")
+                                .text("Imitate Me"),
+                        )
+                        .child(
+                            el("button")
+                                .attr("type", "button")
+                                .attr("data-studio-export-apr", "")
+                                .text("Export .apr"),
+                        ),
+                )
+                .child(
+                    el("div")
+                        .class("studio-btn-row")
+                        .child(
+                            el("button")
+                                .attr("type", "button")
+                                .attr("data-studio-export-spec", "")
+                                .text("Export Spec JSON"),
+                        )
+                        .child(
+                            el("button")
+                                .attr("type", "button")
+                                .attr("data-studio-export-contract", "")
+                                .text("Export pv Contract"),
+                        ),
+                ),
+        )
+}
+
+fn studio_contracts_table() -> El {
+    let rows = [
+        ("studio-bounds-v1", "bounds", "Bounded / [0, L) Torus"),
+        ("studio-pillar-v1", "pillar", "Circle-Pillar Exclusion"),
+        ("studio-swept-v1", "swept", "Swept-AABB TOI"),
+        ("studio-speed-v1", "speed", "Velocity Norm Bound"),
+        ("studio-relic-v1", "relic", "Relic Conservation"),
+        ("studio-los-v1", "los", "Ray-Cylinder LOS"),
+    ]
+    .into_iter()
+    .map(|(id, key, name)| {
+        let is_na = key == "swept";
+        let mut btn = el("button")
+            .attr("type", "button")
+            .attr("data-studio-mutant", key)
+            .attr("aria-pressed", "false")
+            .text("Break It");
+        if is_na {
+            btn = btn.attr("disabled", "");
+        }
+        el("tr")
+            .child(
+                el("td")
+                    .child(el("code").text(id))
+                    .child(el("div").class("muted").text(name)),
+            )
+            .child(el("td").attr("data-contract-status", key).text(if is_na {
+                "N/A"
+            } else {
+                "PASS"
+            }))
+            .child(el("td").attr("data-contract-detail", key).text(if is_na {
+                "N/A (non-elastic)"
+            } else {
+                "OK"
+            }))
+            .child(el("td").child(btn))
+    });
+    el("table")
+        .class("contract-table")
+        .child(
+            el("thead").child(
+                el("tr")
+                    .child(el("th").text("Contract"))
+                    .child(el("th").text("Status"))
+                    .child(el("th").text("Live Check"))
+                    .child(el("th").text("Mutant")),
+            ),
+        )
+        .child(el("tbody").children(rows))
+}
+
+/// Render `/games/studio/index.html` Declarative Dual-Pane Game Studio page.
+pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El {
+    let g = &c.game_studio;
+    let url = format!("{}games/studio/", c.site.origin);
+    let title = format!("{} ({}) — {}", g.title, g.studio_id, c.site.site_name);
+    let stage = el("section")
+        .attr("id", "sim")
+        .attr("aria-label", "Live Game Studio Viewport and Contracts")
+        .child(el("h2").text("Live WebGL2 Viewport & Contract Verifier"))
+        .child(
+            el("div")
+                .attr("data-sim-root", "")
+                .attr("data-sim-preset", "pillar_boss_3d")
+                .attr("tabindex", "0")
+                .attr("role", "region")
+                .attr("aria-label", "Declarative Game Studio interactive stage")
+                .child(
+                    el("div")
+                        .class("sim-stage")
+                        .child(
+                            el("canvas")
+                                .attr("data-sim-canvas", "")
+                                .attr("data-sim-preset", "pillar_boss_3d")
+                                .attr("width", "960")
+                                .attr("height", "540")
+                                .attr("role", "img")
+                                .attr(
+                                    "aria-label",
+                                    "Unified 2D and 3D WebGL2 Game Studio viewport",
+                                ),
+                        )
+                        .child(
+                            el("div")
+                                .class("sim-poster")
+                                .attr("data-sim-poster", "")
+                                .child(
+                                    el("img")
+                                        .class("poster-img")
+                                        .attr("src", "/posters/games/studio.svg")
+                                        .attr("alt", "Declarative Dual-Pane Game Studio preview")
+                                        .attr("width", "640")
+                                        .attr("height", "360"),
+                                ),
+                        ),
+                )
+                .child(
+                    el("div")
+                        .class("sim-controls")
+                        .child(
+                            el("button")
+                                .attr("type", "button")
+                                .attr("data-sim-toggle", "")
+                                .attr("aria-pressed", "true")
+                                .text("Pause"),
+                        )
+                        .child(
+                            el("button")
+                                .attr("type", "button")
+                                .attr("data-sim-reset", "")
+                                .text("Reset"),
+                        )
+                        .child(
+                            el("button")
+                                .attr("type", "button")
+                                .attr("data-sim-scenario", "")
+                                .attr("aria-pressed", "true")
+                                .text("Mode: AI"),
+                        ),
+                )
+                .child(
+                    el("div")
+                        .class("sim-readouts")
+                        .attr("aria-live", "polite")
+                        .child(
+                            el("p")
+                                .text("Steps: ")
+                                .child(el("span").attr("data-sim-steps", "").text("0")),
+                        )
+                        .child(
+                            el("p").text("Invariant: ").child(
+                                el("span")
+                                    .attr("data-sim-invariant", "")
+                                    .text("OK (5/5 PASS)"),
+                            ),
+                        )
+                        .child(
+                            el("p").text("Telemetry: ").child(
+                                el("span")
+                                    .attr("data-sim-metric", "")
+                                    .text("score=0 hp=3 charge=0/3 v=0.00"),
+                            ),
+                        )
+                        .child(
+                            el("p")
+                                .text("Seed: ")
+                                .child(el("span").text(g.seed.to_string())),
+                        ),
+                )
+                .child(
+                    el("p")
+                        .class("kbd-legend")
+                        .child(el("kbd").text("WASD"))
+                        .text(" / ")
+                        .child(el("kbd").text("Arrows"))
+                        .text(" Move · ")
+                        .child(el("kbd").text("Space"))
+                        .text(" Beam · ")
+                        .child(el("kbd").text("P"))
+                        .text(" Pause · ")
+                        .child(el("kbd").text("R"))
+                        .text(" Reset · ")
+                        .child(el("kbd").text("M"))
+                        .text(" AI/Human · ")
+                        .child(el("kbd").text("Esc"))
+                        .text(" Blur · Drag/Wheel Orbit"),
+                ),
+        )
+        .child(el("h3").text("6 Primitive-Gated Contracts & Break-It Mutants"))
+        .child(studio_contracts_table())
+        .child(el("h3").text("Exported Spec / pv validate YAML Preview"))
+        .child(
+            el("pre")
+                .class("code-block")
+                .attr("data-studio-preview", "")
+                .text(&g.contract_yaml),
+        );
+
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("article")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("{} // 2D+3D WEBGL2 + APR1 STUDIO", g.studio_id)),
+            )
+            .child(el("h1").text(&g.title))
+            .child(el("p").class("lede").text(&g.summary))
+            .child(share_menu(&url, &title, "Share Declarative Game Studio"))
+            .child(
+                el("section")
+                    .class("studio-grid")
+                    .attr("data-studio-app", "")
+                    .child(studio_builder_pane(game_aprs))
+                    .child(stage),
+            )
+            .child(el("h2").text("Verification Equation & Contract Schema"))
+            .child(
+                el("div")
+                    .class("math-box")
+                    .child(el("p").class("muted").text(&g.equation_label))
+                    .raw(&g.equation_mathml),
+            )
+            .child(el("p").text(format!("Contract source: {}", g.contract)))
+            .child(
+                el("div")
+                    .class("actions")
+                    .child(
+                        el("a")
+                            .class("button secondary")
+                            .attr("href", "/games/")
+                            .text("All 2D Arcade Games"),
+                    )
+                    .child(
+                        el("a")
+                            .class("button secondary")
+                            .attr("href", "/simulations/")
+                            .text("All Simulations"),
+                    )
+                    .child(
+                        el("a")
+                            .class("button secondary")
+                            .attr("href", "/models/")
+                            .text("All .apr Models"),
+                    ),
+            ),
+    );
+    shell(c, &url, &title, &g.summary, Some(studio_boot), main)
+}
+
+/// Render `/sitemap.xml` listing all canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
-    let cap = 7
+    let cap = 8
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
@@ -2073,6 +2572,7 @@ pub fn sitemap_xml(c: &Content) -> String {
     for g in &c.games {
         urls.push(format!("{}games/{}/", c.site.origin, g.slug));
     }
+    urls.push(format!("{}games/studio/", c.site.origin));
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
     for u in urls {
         out.push_str("  <url><loc>");
@@ -2120,24 +2620,31 @@ mod tests {
             quant: "q".into(),
             opt: "p".into(),
             labs: "l".into(),
-            games2d: "g".into(),
-            dracula3d: "g3".into(),
+            games2d: "g2".into(),
+            games3d: "g3".into(),
+            dracula3d: "gd".into(),
+            gamestudio: "g".into(),
         };
         let card = crate::html::render_doc(&el("div").child(sim_card(&s)));
         assert!(card.contains("CONTRACT + POSTER"));
         let page_html = crate::html::render_doc(&simulation_detail_page(&c, &s, &boots));
         assert!(page_html.contains("posters/simulations/"));
-        let g_idx = crate::html::render_doc(&games_index_page(&c));
-        assert!(g_idx.contains("games/pong/"));
-        assert!(g_idx.contains("games/dracula-boss-3d/"));
-        let g_html = crate::html::render_doc(&game_detail_page(&c, &c.games[0], "g.js"));
-        assert!(g_html.contains("data-sim-root"));
-        assert!(g_html.contains("kbd-legend"));
-        let d_html = crate::html::render_doc(&game_detail_page(
-            &c,
-            c.games.last().expect("dracula game"),
-            "g3.js",
-        ));
+        let games_idx = crate::html::render_doc(&games_index_page(&c));
+        assert!(games_idx.contains("games/pong/"));
+        assert!(games_idx.contains("games/battlezone-3d/"));
+        assert!(games_idx.contains("games/dracula-boss-3d/"));
+        assert!(games_idx.contains("LIVE CANVAS2D"));
+        let g3d = c.games.iter().find(|g| g.is_3d()).unwrap();
+        let g2d = c.games.iter().find(|g| g.bundle == "games2d").unwrap();
+        let drac = c.games.iter().find(|g| g.bundle == "dracula3d").unwrap();
+        assert!(
+            crate::html::render_doc(&game_detail_page(&c, g3d, &boots)).contains("data-sim-root")
+        );
+        let g2_html = crate::html::render_doc(&game_detail_page(&c, g2d, &boots));
+        assert!(g2_html.contains("kbd-legend"));
+        assert!(g2_html.contains("EMC Reference"));
+        let d_html = crate::html::render_doc(&game_detail_page(&c, drac, &boots));
         assert!(d_html.contains("games/dracula-boss-3d/"));
+        assert!(d_html.contains("/gd"));
     }
 }

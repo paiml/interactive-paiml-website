@@ -19,7 +19,8 @@ const MAX_PAGE_GZ: usize = 800 * 1024;
 const MAX_WASM_GZ: usize = 65 * 1024;
 const MAX_MATH2_WASM_GZ: usize = 50 * 1024;
 const MAX_GAMES2D_WASM_GZ: usize = 55 * 1024;
-const MAX_GAMES_BUNDLE_GZ: usize = 65_000;
+const MAX_GAMES3D_WASM_GZ: usize = 57 * 1024;
+const MAX_GAME_BUNDLE_GZ: usize = 65_000;
 
 fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {
     res.map_err(|e| format!("{}: {e}", path.display()))
@@ -93,8 +94,8 @@ fn check_page_budget(
 fn check_game_bundle_gz(
     dir: &Path,
     name: &str,
-    max_wasm_gz: usize,
     wasm_gz: usize,
+    max_wasm_gz: usize,
     findings: &mut Vec<Finding>,
 ) {
     if wasm_gz > max_wasm_gz {
@@ -115,18 +116,18 @@ fn check_game_bundle_gz(
             _ => 0,
         };
     }
-    if bundle_gz > MAX_GAMES_BUNDLE_GZ {
+    if bundle_gz > MAX_GAME_BUNDLE_GZ {
         findings.push(Finding::new(
             "budget",
             name,
-            format!("{name} bundle .js+.wasm gz {bundle_gz} B exceeds {MAX_GAMES_BUNDLE_GZ} B"),
+            format!("{name} bundle .js+.wasm gz {bundle_gz} B exceeds {MAX_GAME_BUNDLE_GZ} B"),
         ));
     }
 }
 
 fn expected_canonical_urls(c: &Content) -> Vec<String> {
     let o = &c.site.origin;
-    let cap = 7
+    let cap = 8
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
@@ -159,6 +160,7 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
     urls.extend(c.math.iter().map(|m| format!("{o}math/{}/", m.slug)));
     urls.push(format!("{o}games/"));
     urls.extend(c.games.iter().map(|g| format!("{o}games/{}/", g.slug)));
+    urls.push(format!("{o}games/studio/"));
     urls
 }
 
@@ -285,6 +287,19 @@ fn expected_sheet_tool(slug: &str) -> &'static str {
     }
 }
 
+fn game_gate_spec(
+    bundle: &str,
+    games2d_wasm_gz: usize,
+    games3d_wasm_gz: usize,
+    dracula3d_wasm_gz: usize,
+) -> (ScriptPolicy, usize) {
+    match bundle {
+        "games3d" => (ScriptPolicy::Games3dBoot, games3d_wasm_gz),
+        "dracula3d" => (ScriptPolicy::Dracula3dBoot, dracula3d_wasm_gz),
+        _ => (ScriptPolicy::Games2dBoot, games2d_wasm_gz),
+    }
+}
+
 fn check_receipt_lock(
     slug: &str,
     expected_kind: &str,
@@ -360,8 +375,16 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     check_game_bundle_gz(
         &built_dir.join("games2d"),
         "games2d",
-        MAX_GAMES2D_WASM_GZ,
         games2d_wasm_gz,
+        MAX_GAMES2D_WASM_GZ,
+        &mut findings,
+    );
+    let games3d_wasm_gz = find_single_wasm_gz(&built_dir.join("games3d"), "games3d", &mut findings);
+    check_game_bundle_gz(
+        &built_dir.join("games3d"),
+        "games3d",
+        games3d_wasm_gz,
+        MAX_GAMES3D_WASM_GZ,
         &mut findings,
     );
     let dracula3d_wasm_gz =
@@ -369,10 +392,12 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     check_game_bundle_gz(
         &built_dir.join("dracula3d"),
         "dracula3d",
-        MAX_GAMES_BUNDLE_GZ,
         dracula3d_wasm_gz,
+        MAX_GAME_BUNDLE_GZ,
         &mut findings,
     );
+    let gamestudio_wasm_gz =
+        find_single_wasm_gz(&built_dir.join("gamestudio"), "gamestudio", &mut findings);
     for (name, gz) in [
         ("math2", math2_wasm_gz),
         ("apr_rt", apr_rt_wasm_gz),
@@ -536,25 +561,46 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     }
 
     for g in &c.games {
-        let (policy, game_wasm_gz) = if g.bundle == "dracula3d" {
-            (ScriptPolicy::Dracula3dBoot, dracula3d_wasm_gz)
-        } else {
-            (ScriptPolicy::Games2dBoot, games2d_wasm_gz)
-        };
         let svg_rel = format!("posters/games/{}.svg", g.slug);
         let svg = read_text(&built_dir.join(&svg_rel))?;
         findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
         let rel = format!("games/{}/index.html", g.slug);
         let html = read_text(&built_dir.join(&rel))?;
+        let (policy, extra) = game_gate_spec(
+            &g.bundle,
+            games2d_wasm_gz,
+            games3d_wasm_gz,
+            dracula3d_wasm_gz,
+        );
         findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
         check_page_budget(
             &rel,
             html.as_bytes(),
             shared_gz,
-            gz_len(svg.as_bytes()) + game_wasm_gz,
+            gz_len(svg.as_bytes()) + extra,
             &mut findings,
         );
     }
+
+    let gs_svg_rel = "posters/games/studio.svg";
+    let gs_svg = read_text(&built_dir.join(gs_svg_rel))?;
+    findings.extend(check_svg_poster(&gs_svg, gs_svg_rel, &allowed));
+    let gs_rel = "games/studio/index.html";
+    let gs_html = read_text(&built_dir.join(gs_rel))?;
+    findings.extend(check_html_page(
+        &gs_html,
+        gs_rel,
+        ScriptPolicy::GameStudioBoot,
+        true,
+        built_dir,
+    ));
+    check_page_budget(
+        gs_rel,
+        gs_html.as_bytes(),
+        shared_gz,
+        gz_len(gs_svg.as_bytes()) + gamestudio_wasm_gz,
+        &mut findings,
+    );
 
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
     let expected_feed = c.models.len()
@@ -562,7 +608,8 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         + c.solutions.len()
         + c.cheatsheets.len()
         + c.math.len()
-        + c.games.len();
+        + c.games.len()
+        + 1;
     findings.extend(check_marketing_feed(&feed_raw, expected_feed));
 
     check_sitemap(built_dir, &c, &mut findings)?;
@@ -640,7 +687,7 @@ mod tests {
                 fs::write(entry.path(), &noisy).unwrap();
             }
         }
-        for dir_name in ["games2d", "dracula3d"] {
+        for dir_name in ["games2d", "games3d", "dracula3d"] {
             fs::write(out.join(format!("{dir_name}/extra.txt")), b"ok").unwrap();
             for entry in fs::read_dir(out.join(dir_name)).unwrap().flatten() {
                 if entry.path().extension().and_then(|e| e.to_str()) == Some("wasm") {
@@ -651,8 +698,8 @@ mod tests {
         check_game_bundle_gz(
             &out.join("nonexistent"),
             "games2d",
-            MAX_GAMES2D_WASM_GZ,
             0,
+            MAX_GAMES2D_WASM_GZ,
             &mut f,
         );
         let bad = verify(&site, &out).expect("verify runs");
@@ -660,8 +707,21 @@ mod tests {
         assert!(bad.iter().any(|x| x.rule == "sitemap"));
         assert!(bad.iter().any(|x| x.path == "math2"));
         assert!(bad.iter().any(|x| x.path == "games2d"));
+        assert!(bad.iter().any(|x| x.path == "games3d"));
         assert!(bad.iter().any(|x| x.path == "dracula3d"));
 
+        assert_eq!(
+            game_gate_spec("games2d", 10, 20, 30),
+            (ScriptPolicy::Games2dBoot, 10)
+        );
+        assert_eq!(
+            game_gate_spec("games3d", 10, 20, 30),
+            (ScriptPolicy::Games3dBoot, 20)
+        );
+        assert_eq!(
+            game_gate_spec("dracula3d", 10, 20, 30),
+            (ScriptPolicy::Dracula3dBoot, 30)
+        );
         let _ = fs::remove_dir_all(&out);
     }
 }

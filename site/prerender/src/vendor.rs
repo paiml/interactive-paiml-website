@@ -126,16 +126,32 @@ pub const LABS: Spec<'static> = Spec {
     prefix: "labs",
 };
 
+/// Classic 2D Canvas2D arcade games (`site/vendor/games2d` -> `games2d/`).
 pub const GAMES2D: Spec<'static> = Spec {
     dir: "games2d",
     out_dir: "games2d",
     prefix: "games2d",
 };
 
+/// Classic 3D WebGL2 wireframe arcade games (`site/vendor/games3d` -> `games3d/`).
+pub const GAMES3D: Spec<'static> = Spec {
+    dir: "games3d",
+    out_dir: "games3d",
+    prefix: "games3d",
+};
+
+/// Dracula Vanish 3D WebGL2 boss arena (`site/vendor/dracula3d` -> `dracula3d/`).
 pub const DRACULA3D: Spec<'static> = Spec {
     dir: "dracula3d",
     out_dir: "dracula3d",
     prefix: "dracula3d",
+};
+
+/// Declarative Dual-Pane 2D+3D Game Studio WASM bundle (`site/vendor/gamestudio` -> `gamestudio/`).
+pub const GAMESTUDIO: Spec<'static> = Spec {
+    dir: "gamestudio",
+    out_dir: "gamestudio",
+    prefix: "gamestudio",
 };
 
 #[derive(Deserialize)]
@@ -258,9 +274,7 @@ pub struct AprAssets {
     pub hashes: BTreeMap<String, String>,
 }
 
-/// Load and SHA-256-verify `site/assets/apr/SHA256SUMS` and all listed `.apr` binaries.
-pub fn load_apr_assets(site_dir: &Path) -> Result<AprAssets, String> {
-    let dir = site_dir.join("assets/apr");
+fn load_apr_dir(dir: &Path, out_prefix: &str) -> Result<AprAssets, String> {
     let sums_path = dir.join("SHA256SUMS");
     let raw = fs::read_to_string(&sums_path).map_err(io_err(&sums_path))?;
     let mut files = BTreeMap::new();
@@ -283,14 +297,24 @@ pub fn load_apr_assets(site_dir: &Path) -> Result<AprAssets, String> {
         if actual != expected {
             return Err(format!("{fname}: sha256 mismatch (got {actual})"));
         }
-        files.insert(format!("apr/{fname}"), bytes);
+        files.insert(format!("{out_prefix}/{fname}"), bytes);
         hashes.insert(slug.to_string(), actual);
     }
     if hashes.is_empty() {
         return Err("SHA256SUMS: no .apr entries listed".into());
     }
-    files.insert("apr/SHA256SUMS".into(), raw.into_bytes());
+    files.insert(format!("{out_prefix}/SHA256SUMS"), raw.into_bytes());
     Ok(AprAssets { files, hashes })
+}
+
+/// Load and SHA-256-verify `site/assets/apr/SHA256SUMS` and all listed `.apr` binaries.
+pub fn load_apr_assets(site_dir: &Path) -> Result<AprAssets, String> {
+    load_apr_dir(&site_dir.join("assets/apr"), "apr")
+}
+
+/// Load and SHA-256-verify `site/assets/games-apr/SHA256SUMS` and all listed game policy `.apr` binaries.
+pub fn load_game_apr_assets(site_dir: &Path) -> Result<AprAssets, String> {
+    load_apr_dir(&site_dir.join("assets/games-apr"), "games-apr")
 }
 
 #[cfg(test)]
@@ -324,7 +348,9 @@ mod tests {
             (&OPT, "opt/opt_boot."),
             (&LABS, "labs/labs_boot."),
             (&GAMES2D, "games2d/games2d_boot."),
+            (&GAMES3D, "games3d/games3d_boot."),
             (&DRACULA3D, "dracula3d/dracula3d_boot."),
+            (&GAMESTUDIO, "gamestudio/gamestudio_boot."),
         ] {
             let b = load(&site, spec).expect("bundle loads");
             assert_eq!(b.files.len(), 3);

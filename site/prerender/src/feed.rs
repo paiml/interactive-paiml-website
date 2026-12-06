@@ -2,7 +2,8 @@
 //! and human-in-the-loop Markdown draft queue generator (`render_marketing_drafts`).
 
 use crate::content::{
-    CheatSheetEntry, Content, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
+    CheatSheetEntry, Content, GameEntry, GameStudioEntry, MathEntry, ModelEntry, SimulationEntry,
+    SolutionEntry,
 };
 use crate::html::url_encode;
 use serde::{Deserialize, Serialize};
@@ -216,6 +217,7 @@ fn game_item(origin: &str, g: &GameEntry) -> FeedItem {
     let url = format!("{origin}games/{}/", g.slug);
     let (share_x_url, share_linkedin_url) = share_urls(&g.title, &url);
     let seed = g.seed.to_string();
+    let ref_tag = if g.is_3d() { &g.era } else { &g.emc_ref };
     FeedItem {
         kind: "game".into(),
         id: g.game_id.clone(),
@@ -225,14 +227,46 @@ fn game_item(origin: &str, g: &GameEntry) -> FeedItem {
         poster_url: format!("{origin}posters/games/{}.svg", g.slug),
         url,
         contract: g.contract.clone(),
-        receipt_sha256: sha256_hex(&[&g.game_id, &g.emc_ref, &seed, &g.contract]),
+        receipt_sha256: sha256_hex(&[&g.game_id, ref_tag, &seed, &g.contract]),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
     }
 }
 
-/// Emit deterministic `marketing-feed.json` covering all canonical items.
+/// Deterministic 64-hex receipt digest for the Declarative Game Studio entry.
+pub fn studio_receipt_sha256(g: &GameStudioEntry) -> String {
+    let seed = g.seed.to_string();
+    sha256_hex(&[
+        &g.studio_id,
+        &g.slug,
+        &g.title,
+        &seed,
+        &g.contract,
+        &g.contract_yaml,
+    ])
+}
+
+fn studio_item(origin: &str, g: &GameStudioEntry) -> FeedItem {
+    let url = format!("{origin}games/studio/");
+    let (share_x_url, share_linkedin_url) = share_urls(&g.title, &url);
+    FeedItem {
+        kind: "studio".into(),
+        id: g.studio_id.clone(),
+        slug: g.slug.clone(),
+        title: g.title.clone(),
+        summary: g.summary.clone(),
+        poster_url: format!("{origin}posters/games/studio.svg"),
+        url,
+        contract: g.contract.clone(),
+        receipt_sha256: studio_receipt_sha256(g),
+        share_x_url,
+        share_linkedin_url,
+        cta_links: ctas(),
+    }
+}
+
+/// Emit deterministic `marketing-feed.json` covering all 171 canonical items.
 pub fn render_marketing_feed(c: &Content) -> String {
     let origin = &c.site.origin;
     let cap = c.models.len()
@@ -240,7 +274,8 @@ pub fn render_marketing_feed(c: &Content) -> String {
         + c.solutions.len()
         + c.cheatsheets.len()
         + c.math.len()
-        + c.games.len();
+        + c.games.len()
+        + 1;
     let mut items = Vec::with_capacity(cap);
     for m in &c.models {
         items.push(model_item(origin, m));
@@ -260,6 +295,7 @@ pub fn render_marketing_feed(c: &Content) -> String {
     for g in &c.games {
         items.push(game_item(origin, g));
     }
+    items.push(studio_item(origin, &c.game_studio));
     let feed = MarketingFeed {
         schema_version: "1.0".into(),
         generated_by: "site-prerender".into(),
@@ -482,10 +518,11 @@ mod tests {
         assert_eq!(a, b);
         let v: serde_json::Value = serde_json::from_str(&a).expect("valid json");
         assert_eq!(v["schema_version"], "1.0");
-        assert_eq!(v["items"].as_array().unwrap().len(), 171);
+        let expected = 163 + c.games.len() + 1;
+        assert_eq!(v["items"].as_array().unwrap().len(), expected);
 
         let drafts = render_marketing_drafts(&a, "2026-12-06").expect("drafts build");
-        assert_eq!(drafts.len(), 171);
+        assert_eq!(drafts.len(), expected);
         for (path, md) in &drafts {
             assert!(path.starts_with("2026-12-06/"));
             assert!(md.contains("## LinkedIn"));
