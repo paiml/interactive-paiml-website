@@ -1,0 +1,22 @@
+studio_id = "GSTUDIO-001"
+slug = "studio"
+title = "Declarative Dual-Pane Game Studio"
+summary = "Design 2D & 3D WebGL2 worlds live in pure Rust+WASM, swap SHA-256 .apr PolicyMlp brains, train Evolution Strategies or Imitation SGD, break invariants on demand, and export pv validate contracts."
+equation_label = "Unified WebGL2 projection + SE(2) flat-torus & swept-AABB invariant law:"
+equation_mathml = """<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>w</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>w</mi><mi>k</mi></msub><mo>+</mo><mfrac><mi>&#x3b1;</mi><mrow><mi>K</mi><mi>&#x3c3;</mi></mrow></mfrac><munderover><mo>&#x2211;</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><msub><mi>&#x3f5;</mi><mi>j</mi></msub><msub><mi>R</mi><mi>j</mi></msub><mo>,</mo><mspace width="1em"/><mi>x</mi><mo>&#x21a6;</mo><mi>x</mi><mspace width="0.2em"/><mo>mod</mo><mspace width="0.2em"/><mi>L</mi><mo>&#x2208;</mo><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mi>L</mi><mo>)</mo></mrow></mrow></math>"""
+contract = "contracts/game-studio-v1.yaml"
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: simulation
+  description: "Declarative Game Studio 2D+3D WebGL2 & .apr PolicyMlp contract"
+equations:
+  studio_bounds: "Finite [0, L) torus wrap or [-R+r, R-r] clamp"
+  studio_pillar: "min_i(dist_xz(ent, pillar_i) - (r_ent + r_i)) >= -1e-5"
+  studio_swept: "substep_travel < 0.5 * min_dim && !tunneled"
+  studio_speed: "||v|| bounded by elastic v0 or kinematic v_max"
+  studio_relic: "relics_active + relics_collected == relics_per_phase"
+  studio_los: "beam_hit <=> (t_target <= max_range && t_target < t_pillar)"
+falsification_tests:
+  - id: FALSIFY-STUDIO-001
+    rule: "6 primitive-gated contracts + 6 matching Break-It mutants\""""
+seed = 202691
