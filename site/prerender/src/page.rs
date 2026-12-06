@@ -4,12 +4,12 @@ use crate::content::{
     CheatSheetEntry, Content, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
     CHEATSHEET_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
 };
-use crate::feed::{cheatsheet_receipt_sha256, solution_receipt_sha256};
+use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
-/// Content-hashed boot script paths for all 11 vendored WASM bundles.
+/// Content-hashed boot script paths for all 12 vendored WASM bundles.
 pub struct BootScripts {
     pub sim: String,
     pub demos: String,
@@ -18,6 +18,7 @@ pub struct BootScripts {
     pub apr_rt: String,
     pub bashrs: String,
     pub math: String,
+    pub math2: String,
     pub energy: String,
     pub bio: String,
     pub aero: String,
@@ -127,7 +128,11 @@ fn header(c: &Content) -> El {
                                 .attr("href", "/cheatsheets/")
                                 .text("Cheat Sheets (10)"),
                         )
-                        .child(el("a").attr("href", "/math/").text("Math (3)"))
+                        .child(
+                            el("a")
+                                .attr("href", "/math/")
+                                .text(format!("Math ({})", c.math.len())),
+                        )
                         .child(
                             el("a")
                                 .attr("href", &c.site.crosslink_courses_url)
@@ -372,6 +377,11 @@ fn cheatsheet_card(s: &CheatSheetEntry) -> El {
 
 fn math_card(m: &MathEntry) -> El {
     let href = format!("/math/{}/", m.slug);
+    let badge_lbl = if m.bundle == "math2" {
+        "LIVE WEBGL2"
+    } else {
+        "LIVE PROOF WASM"
+    };
     el("article")
         .class("card")
         .child(
@@ -387,7 +397,7 @@ fn math_card(m: &MathEntry) -> El {
             el("div")
                 .class("card-meta")
                 .child(el("span").class("badge").text(&m.math_id))
-                .child(el("span").class("badge live").text("LIVE PROOF WASM")),
+                .child(el("span").class("badge live").text(badge_lbl)),
         )
         .child(el("h3").child(el("a").attr("href", &href).text(&m.title)))
         .child(el("p").class("muted").text(&m.summary))
@@ -541,16 +551,17 @@ pub fn home_page(c: &Content) -> El {
     let math_sec = el("section")
         .attr("id", "featured-math")
         .child(el("h2").text("Mathematical Breakthroughs & Live Proofs"))
-        .child(el("p").class("lede").text(
-            "3 landmark 2023-2024 breakthroughs (Aperiodic Monotile, PFR in Lean 4, Busy Beaver BB(5) in Coq) paired with live Rust+WASM visualizations and native MathML.",
-        ))
+        .child(el("p").class("lede").text(format!(
+            "{} landmark mathematical breakthroughs (Aperiodic Monotile, PFR in Lean 4, Busy Beaver BB(5), E8 Sphere Packing, AlphaTensor 4x4 Rank-47, Score-Based Diffusion SDE + W2 OT) paired with live Rust+WASM visualizations and native MathML.",
+            c.math.len()
+        )))
         .child(el("div").class("grid").children(featured_math))
         .child(
             el("div").class("actions").child(
                 el("a")
                     .class("button")
                     .attr("href", "/math/")
-                    .text("Explore all 3 math breakthroughs"),
+                    .text(format!("Explore all {} math breakthroughs", c.math.len())),
             ),
         );
 
@@ -1529,22 +1540,23 @@ pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
 /// Render `/math/index.html` (0 scripts).
 pub fn math_index_page(c: &Content) -> El {
     let url = format!("{}math/", c.site.origin);
+    let count = c.math.len();
     let title = format!(
-        "Mathematical Breakthroughs & Live Proofs (3) — {}",
+        "Mathematical Breakthroughs & Live Proofs ({count}) — {}",
         c.site.site_name
     );
-    let intro = "Landmark 2023-2024 mathematical breakthroughs paired with live Rust+WASM visualizations, native Presentation MathML, Lean 4 / Coq formal proof excerpts, and pv contracts.";
+    let intro = "Landmark mathematical breakthroughs (2016-2024) paired with live Rust+WASM visualizations, native Presentation MathML, structured proof trees, upstream citations, and executable Rust/pv invariant receipts.";
     let main = el("main").attr("id", "main").class("wrap").child(
         el("section")
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 3 FORMAL MATH BREAKTHROUGHS"),
+                    .text(format!("CATALOG // {count} FORMAL MATH BREAKTHROUGHS")),
             )
             .child(el("h1").text("Mathematical Breakthroughs, Proofs & Live Simulations"))
             .child(el("p").class("lede").text(intro))
             .child(share_menu(&url, &title, "Share Math Breakthroughs"))
-            .child(el("h2").text("Flagship 2023-2024 Breakthroughs"))
+            .child(el("h2").text("Wave 1 & Wave 2 Breakthroughs"))
             .child(
                 el("div")
                     .class("grid")
@@ -1554,11 +1566,26 @@ pub fn math_index_page(c: &Content) -> El {
     shell(c, &url, &title, intro, None, main)
 }
 
-/// Render `/math/<slug>/index.html` with live `math_web` WASM canvas, MathML, formal proof, and `pv` contract.
+/// Render `/math/<slug>/index.html` with live WASM canvas, native MathML, proof-tree, upstream citation, and Rust/`pv` receipt.
 pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
     let url = format!("{}math/{}/", c.site.origin, m.slug);
     let title = format!("{} ({}) — {}", m.title, m.math_id, c.site.site_name);
     let poster_src = format!("/posters/math/{}.svg", m.slug);
+    let receipt_sha = math_receipt_sha256(m);
+    let receipt = c.receipts.get(&m.slug);
+    let verified_tool = receipt.map_or("pv + rustc", |r| r.tool_version.as_str());
+    let cli_out_sha = receipt.map_or("pending", |r| r.cli_output_sha256.as_str());
+    let action_btn = if m.bundle == "math2" {
+        el("button")
+            .attr("type", "button")
+            .attr("data-sim-scenario", "")
+            .text("Cycle Scenario")
+    } else {
+        el("button")
+            .attr("type", "button")
+            .attr("data-sim-step-mode", "")
+            .text("Step Mode")
+    };
 
     let stage = el("div")
         .attr("data-sim-root", "")
@@ -1607,12 +1634,7 @@ pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
                         .attr("data-sim-reset", "")
                         .text("Reset"),
                 )
-                .child(
-                    el("button")
-                        .attr("type", "button")
-                        .attr("data-sim-step-mode", "")
-                        .text("Step Mode"),
-                ),
+                .child(action_btn),
         )
         .child(
             el("div")
@@ -1634,6 +1656,42 @@ pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
                         .child(el("span").attr("data-sim-metric", "").text("0.0")),
                 ),
         );
+
+    let receipt_meta = el("dl")
+        .class("meta-grid")
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Verified Rust + pv Tool"))
+                .child(el("dd").text(verified_tool)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Receipt SHA-256"))
+                .child(el("dd").text(&receipt_sha)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("CLI Output SHA-256"))
+                .child(el("dd").text(cli_out_sha)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Upstream Citation"))
+                .child(
+                    el("dd").child(
+                        el("a")
+                            .attr("href", &m.upstream_url)
+                            .attr("rel", "noopener")
+                            .text(&m.upstream_url),
+                    ),
+                ),
+        );
+
+    let proof_nodes = m.proof_tree.iter().map(|step| el("li").text(step));
 
     let main = el("main").attr("id", "main").class("wrap").child(
         el("section")
@@ -1658,16 +1716,21 @@ pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
                     .child(el("p").class("muted").text(&m.equation_label))
                     .raw(&m.equation_mathml),
             )
-            .child(el("h2").text("Formal Proof Excerpt"))
+            .child(el("h2").text("Structured Proof Tree"))
+            .child(el("ol").class("proof-tree").children(proof_nodes))
+            .child(el("h2").text("Formal Excerpt & Upstream Reference"))
             .child(el("pre").class("code-block").text(&m.proof_excerpt))
-            .child(el("h2").text("Verification Contract"))
+            .child(el("h2").text("Verification Contract & Executable Receipt"))
             .child(el("p").text(&m.contract))
+            .child(receipt_meta)
+            .child(el("pre").class("code-block").text(&m.contract_yaml))
+            .child(el("pre").class("code-block").text(&m.invariant_code))
             .child(
                 el("div").class("actions").child(
                     el("a")
                         .class("button secondary")
                         .attr("href", "/math/")
-                        .text("All 3 math breakthroughs"),
+                        .text(format!("All {} math breakthroughs", c.math.len())),
                 ),
             ),
     );
@@ -1704,7 +1767,7 @@ pub fn not_found_page(c: &Content) -> El {
     )
 }
 
-/// Render `/sitemap.xml` listing all 166 canonical URLs.
+/// Render `/sitemap.xml` listing all 169 canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
     let cap = 6
         + c.models.len()

@@ -8,13 +8,16 @@ use checks::{
 };
 use regex::Regex;
 use site_prerender::content::{self, Content, ReceiptLockEntry};
-use site_prerender::feed::{cheatsheet_receipt_sha256, solution_receipt_sha256};
+use site_prerender::feed::{
+    cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
 const MAX_PAGE_GZ: usize = 800 * 1024;
 const MAX_WASM_GZ: usize = 65 * 1024;
+const MAX_MATH2_WASM_GZ: usize = 50 * 1024;
 
 fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {
     res.map_err(|e| format!("{}: {e}", path.display()))
@@ -304,6 +307,14 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     let apr_rt_wasm_gz = find_single_wasm_gz(&built_dir.join("apr_rt"), "apr_rt", &mut findings);
     let bashrs_wasm_gz = find_single_wasm_gz(&built_dir.join("bashrs"), "bashrs", &mut findings);
     let math_wasm_gz = find_single_wasm_gz(&built_dir.join("math"), "math", &mut findings);
+    let math2_wasm_gz = find_single_wasm_gz(&built_dir.join("math2"), "math2", &mut findings);
+    if math2_wasm_gz > MAX_MATH2_WASM_GZ {
+        findings.push(Finding::new(
+            "budget",
+            "math2",
+            format!("math2 WASM gz {math2_wasm_gz} B exceeds {MAX_MATH2_WASM_GZ} B"),
+        ));
+    }
     let energy_wasm_gz = find_single_wasm_gz(&built_dir.join("energy"), "energy", &mut findings);
     let bio_wasm_gz = find_single_wasm_gz(&built_dir.join("bio"), "bio", &mut findings);
     let aero_wasm_gz = find_single_wasm_gz(&built_dir.join("aero"), "aero", &mut findings);
@@ -427,23 +438,31 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     }
 
     for m in &c.math {
+        let expected_sha = math_receipt_sha256(m);
+        check_receipt_lock(
+            &m.slug,
+            "math",
+            "pv",
+            &expected_sha,
+            c.receipts.get(&m.slug),
+            &mut findings,
+        );
         let svg_rel = format!("posters/math/{}.svg", m.slug);
         let svg = read_text(&built_dir.join(&svg_rel))?;
         findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
         let rel = format!("math/{}/index.html", m.slug);
         let html = read_text(&built_dir.join(&rel))?;
-        findings.extend(check_html_page(
-            &html,
-            &rel,
-            ScriptPolicy::MathBoot,
-            true,
-            built_dir,
-        ));
+        let (policy, extra) = if m.bundle == "math2" {
+            (ScriptPolicy::Math2Boot, math2_wasm_gz)
+        } else {
+            (ScriptPolicy::MathBoot, math_wasm_gz)
+        };
+        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
         check_page_budget(
             &rel,
             html.as_bytes(),
             shared_gz,
-            gz_len(svg.as_bytes()) + math_wasm_gz,
+            gz_len(svg.as_bytes()) + extra,
             &mut findings,
         );
     }
@@ -526,9 +545,15 @@ mod tests {
 
         fs::write(out.join("robots.txt"), " ").unwrap();
         fs::write(out.join("sitemap.xml"), "<urlset></urlset>").unwrap();
+        for entry in fs::read_dir(out.join("math2")).unwrap().flatten() {
+            if entry.path().extension().and_then(|e| e.to_str()) == Some("wasm") {
+                fs::write(entry.path(), &noisy).unwrap();
+            }
+        }
         let bad = verify(&site, &out).expect("verify runs");
         assert!(bad.iter().any(|x| x.path == "robots.txt"));
         assert!(bad.iter().any(|x| x.rule == "sitemap"));
+        assert!(bad.iter().any(|x| x.path == "math2"));
 
         let _ = fs::remove_dir_all(&out);
     }

@@ -293,13 +293,40 @@ pub fn solution_poster(s: &SolutionEntry, receipt_sha: &str, t: &Tokens) -> Stri
 
 /// Generate a deterministic SVG poster for a mathematical breakthrough (`<= 4,000 B`).
 pub fn math_poster(m: &MathEntry, t: &Tokens) -> String {
-    let body = format!(
-        "<polygon points=\"160,110 235,88 280,145 250,215 170,225 130,165\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
-         <polygon points=\"280,145 360,115 415,170 375,235 295,230 250,215\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
-         <polygon points=\"415,170 495,120 535,180 485,240 405,235\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
-         <circle cx=\"320\" cy=\"165\" r=\"8\" fill=\"{}\"/>",
-        t.bg_elev, t.accent, t.bg_elev, t.blue, t.bg_elev, t.green, t.accent
-    );
+    let body = match m.slug.as_str() {
+        "e8-sphere-packing" => format!(
+            "<circle cx=\"320\" cy=\"175\" r=\"96\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/>\
+             <circle cx=\"320\" cy=\"175\" r=\"68\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <circle cx=\"320\" cy=\"175\" r=\"40\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <circle cx=\"320\" cy=\"107\" r=\"6\" fill=\"{}\"/><circle cx=\"388\" cy=\"175\" r=\"6\" fill=\"{}\"/>\
+             <circle cx=\"320\" cy=\"243\" r=\"6\" fill=\"{}\"/><circle cx=\"252\" cy=\"175\" r=\"6\" fill=\"{}\"/>\
+             <circle cx=\"320\" cy=\"175\" r=\"9\" fill=\"{}\"/>",
+            t.border_subtle, t.blue, t.green, t.accent, t.blue, t.accent, t.green, t.accent
+        ),
+        "alphatensor-4x4" => format!(
+            "<rect x=\"96\" y=\"92\" width=\"96\" height=\"96\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"448\" y=\"92\" width=\"96\" height=\"96\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <circle cx=\"320\" cy=\"172\" r=\"48\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"192\" y1=\"140\" x2=\"272\" y2=\"172\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <line x1=\"448\" y1=\"140\" x2=\"368\" y2=\"172\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <circle cx=\"320\" cy=\"172\" r=\"10\" fill=\"{}\"/>",
+            t.bg_elev, t.accent, t.bg_elev, t.blue, t.green, t.accent, t.blue, t.coral
+        ),
+        "diffusion-sde-ot" => format!(
+            "<path d=\"M 110 235 C 220 220, 380 120, 530 110\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.5\"/>\
+             <line x1=\"110\" y1=\"235\" x2=\"530\" y2=\"110\" stroke=\"{}\" stroke-width=\"2.2\" stroke-dasharray=\"6 4\"/>\
+             <path d=\"M 110 125 C 250 185, 390 215, 530 225\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <circle cx=\"110\" cy=\"235\" r=\"7\" fill=\"{}\"/><circle cx=\"530\" cy=\"110\" r=\"7\" fill=\"{}\"/>",
+            t.accent, t.green, t.blue, t.green, t.accent
+        ),
+        _ => format!(
+            "<polygon points=\"160,110 235,88 280,145 250,215 170,225 130,165\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <polygon points=\"280,145 360,115 415,170 375,235 295,230 250,215\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <polygon points=\"415,170 495,120 535,180 485,240 405,235\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <circle cx=\"320\" cy=\"165\" r=\"8\" fill=\"{}\"/>",
+            t.bg_elev, t.accent, t.bg_elev, t.blue, t.bg_elev, t.green, t.accent
+        ),
+    };
     let badge = format!("{} // FORMAL PROOF + WASM", m.math_id);
     let footer = format!("preset: {} | seed: {}", m.preset, m.seed);
     wrap_poster(t, &badge, &m.title, &footer, &body)

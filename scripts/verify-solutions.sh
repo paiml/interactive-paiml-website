@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# verify-solutions.sh -- Execute real Sovereign Stack CLIs against all 34 materialized
-# solution/cheatsheet artifacts (24 solutions + 10 cheat sheets) and emit site/content/receipts.lock.toml.
+# verify-solutions.sh -- Execute real Sovereign Stack CLIs against all 40 materialized
+# artifacts (24 solutions + 10 cheat sheets + 6 math proofs) and emit site/content/receipts.lock.toml.
 # Zero Python; pure bash + awk + sha256sum.
 set -euo pipefail
 
@@ -78,6 +78,14 @@ run_artifact_check() {
             if [ "${kind}" = "solution" ]; then
                 cp "${contract_src}" "${work}/${slug}.yaml"
                 out="$(pv validate "${work}/${slug}.yaml" 2>&1)"
+            elif [ "${kind}" = "math" ]; then
+                cp "${contract_src}" "${work}/${slug}.yaml"
+                cp "${code_src}" "${work}/${slug}.rs"
+                local pv_out rs_out
+                pv_out="$(pv validate "${work}/${slug}.yaml" 2>&1)"
+                rustc --edition 2021 "${work}/${slug}.rs" -o "${work}/${slug}.bin"
+                rs_out="$("${work}/${slug}.bin" 2>&1)"
+                out="${pv_out} | ${rs_out}"
             else
                 cp "${code_src}" "${work}/${slug}.rs"
                 local pv_v
@@ -121,8 +129,8 @@ verify_and_write() {
 
     local count
     count="$(awk 'NF {n++} END {print n+0}' "${manifest}")"
-    if [ "${count}" -lt 34 ]; then
-        die "anti-vacuity failure: found ${count} entries in ${manifest}, expected >= 34"
+    if [ "${count}" -lt 40 ]; then
+        die "anti-vacuity failure: found ${count} entries in ${manifest}, expected >= 40"
     fi
 
     local ver_bashrs ver_pmat ver_pv ver_depyler ver_xpile ver_forjar

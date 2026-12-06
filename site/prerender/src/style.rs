@@ -69,6 +69,8 @@ pub fn render_css(t: &Tokens) -> String {
          .playground-textarea {{ width: 100%; min-height: 160px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 12px; font-family: inherit; font-size: 0.88rem; }}\n\
          .notice {{ background: var(--bg-elev); border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 4px; color: var(--text-secondary); font-size: 0.86rem; margin: 12px 0; }}\n\
          .math-box {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 18px; overflow-x: auto; margin: 16px 0; color: var(--blue); }}\n\
+         .proof-tree {{ list-style: decimal; margin: 14px 0; padding: 14px 18px 14px 36px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; display: grid; gap: 10px; }}\n\
+         .proof-tree li {{ color: var(--text-secondary); padding-left: 6px; border-left: 2px solid var(--accent); }}\n\
          .meta-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 16px 0; }}\n\
          .meta-item {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 14px; }}\n\
          .meta-item dt {{ color: var(--accent); font-size: 0.78rem; font-weight: 700; text-transform: uppercase; margin-bottom: 6px; }}\n\

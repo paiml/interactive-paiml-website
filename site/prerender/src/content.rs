@@ -249,6 +249,7 @@ pub struct MathEntry {
     pub math_id: String,
     pub title: String,
     pub citation: String,
+    pub upstream_url: String,
     pub bundle: String,
     pub preset: String,
     pub seed: u64,
@@ -256,8 +257,11 @@ pub struct MathEntry {
     pub summary: String,
     pub equation_label: String,
     pub equation_mathml: String,
+    pub proof_tree: Vec<String>,
     pub proof_excerpt: String,
     pub contract: String,
+    pub contract_yaml: String,
+    pub invariant_code: String,
 }
 
 #[derive(Deserialize)]
@@ -470,30 +474,41 @@ fn validate_receipts(
     Ok(map)
 }
 
+fn validate_one_math(m: &MathEntry) -> Result<(), String> {
+    validate_slug(&m.slug, &m.math_id)?;
+    validate_mathml(&m.equation_mathml, &m.math_id)?;
+    let valid_bundle = m.bundle == "math" || m.bundle == "math2";
+    let valid_tree = !m.proof_tree.is_empty() && m.proof_tree.iter().all(|s| !s.trim().is_empty());
+    let valid_fields = !m.upstream_url.trim().is_empty()
+        && !m.proof_excerpt.trim().is_empty()
+        && !m.contract_yaml.trim().is_empty()
+        && !m.invariant_code.trim().is_empty();
+    if !valid_bundle || m.seed == 0 || !valid_tree || !valid_fields {
+        return Err(format!("{}: invalid math entry metadata", m.slug));
+    }
+    Ok(())
+}
+
 fn validate_math(entries: &[MathEntry]) -> Result<(), String> {
-    if entries.len() < 3 {
+    if entries.len() < 6 {
         return Err(format!(
-            "math catalog has {} entries, need >= 3",
+            "math catalog has {} entries, need >= 6",
             entries.len()
         ));
     }
     let mut slugs = BTreeSet::new();
     let mut ids = BTreeSet::new();
     for m in entries {
-        validate_slug(&m.slug, &m.math_id)?;
-        validate_mathml(&m.equation_mathml, &m.math_id)?;
+        validate_one_math(m)?;
         if !slugs.insert(&m.slug) || !ids.insert(&m.math_id) {
             return Err(format!("duplicate math slug or id: {}", m.slug));
-        }
-        if m.bundle != "math" || m.seed == 0 || m.proof_excerpt.trim().is_empty() {
-            return Err(format!("{}: invalid math entry metadata", m.slug));
         }
     }
     Ok(())
 }
 
-/// Load and validate all TOML content files from `content_dir`.
-pub fn load(content_dir: &Path) -> Result<Content, String> {
+/// Load and validate all content TOML catalogs without validating `receipts.lock.toml`.
+pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     let tokens: Tokens = read_toml(&content_dir.join("tokens.toml"))?;
     let site: SiteMeta = read_toml(&content_dir.join("site.toml"))?;
     let mut models = Vec::new();
@@ -530,9 +545,6 @@ pub fn load(content_dir: &Path) -> Result<Content, String> {
     validate_cheatsheets(&cheatsheets)?;
     let math_file: MathFile = read_toml(&content_dir.join("math/breakthroughs.toml"))?;
     validate_math(&math_file.math)?;
-    let lock_file: ReceiptsLockFile = read_toml(&content_dir.join("receipts.lock.toml"))?;
-    let expected = solutions.len() + cheatsheets.len();
-    let receipts = validate_receipts(&lock_file.receipt, expected)?;
     Ok(Content {
         tokens,
         site,
@@ -541,8 +553,17 @@ pub fn load(content_dir: &Path) -> Result<Content, String> {
         solutions,
         cheatsheets,
         math: math_file.math,
-        receipts,
+        receipts: BTreeMap::new(),
     })
+}
+
+/// Load and validate all TOML content files (including `receipts.lock.toml`) from `content_dir`.
+pub fn load(content_dir: &Path) -> Result<Content, String> {
+    let mut c = load_catalog(content_dir)?;
+    let lock_file: ReceiptsLockFile = read_toml(&content_dir.join("receipts.lock.toml"))?;
+    let expected = c.solutions.len() + c.cheatsheets.len() + c.math.len();
+    c.receipts = validate_receipts(&lock_file.receipt, expected)?;
+    Ok(c)
 }
 
 #[cfg(test)]
@@ -557,8 +578,8 @@ mod tests {
         assert_eq!(c.simulations.len(), 68);
         assert_eq!(c.solutions.len(), 24);
         assert_eq!(c.cheatsheets.len(), 10);
-        assert_eq!(c.math.len(), 3);
-        assert_eq!(c.receipts.len(), 34);
+        assert_eq!(c.math.len(), 6);
+        assert_eq!(c.receipts.len(), 40);
         assert_eq!(c.tokens.palette().len(), 12);
         assert_eq!(c.site.project.len(), 4);
     }
@@ -637,5 +658,11 @@ mod tests {
         let mut bad_math = c.math.clone();
         bad_math[0].seed = 0;
         assert!(validate_math(&bad_math).is_err());
+        let mut bad_math_bundle = c.math.clone();
+        bad_math_bundle[0].bundle = "other".into();
+        assert!(validate_math(&bad_math_bundle).is_err());
+        let mut empty_tree = c.math.clone();
+        empty_tree[0].proof_tree.clear();
+        assert!(validate_math(&empty_tree).is_err());
     }
 }
