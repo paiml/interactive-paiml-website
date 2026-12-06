@@ -152,6 +152,79 @@ pub fn build_marketing_queue(
     Ok(drafts.len())
 }
 
+/// Write 1 deterministically rotated daily draft into `<queue_dir>/<YYYY-MM-DD>/<slug>.md`.
+pub fn build_daily_marketing_pick(
+    site_dir: &Path,
+    queue_dir: &Path,
+    date: &str,
+) -> Result<String, String> {
+    let c = content::load(&site_dir.join("content"))?;
+    let feed_json = feed::render_marketing_feed(&c);
+    let (rel, md) = feed::pick_daily_marketing_draft(&feed_json, date)?;
+    let day_dir = queue_dir.join(date);
+    if day_dir.exists() {
+        check_io(&day_dir, fs::remove_dir_all(&day_dir))?;
+    }
+    write_file(queue_dir, &rel, md.as_bytes())?;
+    Ok(rel)
+}
+
+fn cheatsheet_tool(slug: &str) -> &'static str {
+    match slug {
+        "claude-code-recap" | "bashrs-pmat-workflow" => "bashrs",
+        "claude-code" => "pmat",
+        "depyler-python-to-rust" => "depyler",
+        "xpile-polyglot-transpile" => "xpile",
+        "forjar-iac-converge" => "forjar",
+        _ => "pv",
+    }
+}
+
+/// Export materialized code/contract files + `manifest.tsv` for `scripts/verify-solutions.sh`.
+pub fn export_verify_artifacts(site_dir: &Path, work_dir: &Path) -> Result<usize, String> {
+    let c = content::load(&site_dir.join("content"))?;
+    if work_dir.exists() {
+        check_io(work_dir, fs::remove_dir_all(work_dir))?;
+    }
+    let mut tsv = String::new();
+    for s in &c.solutions {
+        let sha = feed::solution_receipt_sha256(s);
+        let tool = if s.tool == "aprender-contracts" {
+            "pv"
+        } else {
+            s.tool.as_str()
+        };
+        write_file(
+            work_dir,
+            &format!("{}.code", s.slug),
+            s.source_code.as_bytes(),
+        )?;
+        write_file(
+            work_dir,
+            &format!("{}.contract", s.slug),
+            s.contract_yaml.as_bytes(),
+        )?;
+        tsv.push_str(&format!("solution\t{}\t{tool}\t{sha}\n", s.slug));
+    }
+    for sh in &c.cheatsheets {
+        let sha = feed::cheatsheet_receipt_sha256(sh);
+        let tool = cheatsheet_tool(&sh.slug);
+        write_file(
+            work_dir,
+            &format!("{}.code", sh.slug),
+            sh.verified_code.as_bytes(),
+        )?;
+        write_file(
+            work_dir,
+            &format!("{}.contract", sh.slug),
+            sh.contract_toml.as_bytes(),
+        )?;
+        tsv.push_str(&format!("cheatsheet\t{}\t{tool}\t{sha}\n", sh.slug));
+    }
+    write_file(work_dir, "manifest.tsv", tsv.as_bytes())?;
+    Ok(c.solutions.len() + c.cheatsheets.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,11 +259,18 @@ mod tests {
         assert!(out_a.join("cheatsheets/claude-code/index.html").exists());
         let qdir = std::env::temp_dir().join(format!("ipaiml-queue-{}", std::process::id()));
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
-        assert_eq!(count, 135);
+        assert_eq!(count, 139);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();
         build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue rebuild cleans stale");
         assert!(!qdir.join("2026-12-06/stale.md").exists());
+        let picked = build_daily_marketing_pick(&site, &qdir, "2026-12-06").expect("pick");
+        assert!(qdir.join(&picked).exists());
+        let vdir = std::env::temp_dir().join(format!("ipaiml-vexp-{}", std::process::id()));
+        assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 1"), 34);
+        assert_eq!(export_verify_artifacts(&site, &vdir).expect("export 2"), 34);
+        assert!(vdir.join("manifest.tsv").exists());
+        let _ = fs::remove_dir_all(&vdir);
         let _ = fs::remove_dir_all(&qdir);
         assert!(check_io::<()>(Path::new("x"), Err(std::io::Error::other("io"))).is_err());
 

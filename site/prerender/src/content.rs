@@ -1,7 +1,7 @@
 //! Content model and TOML loader for interactive.paiml.com.
 
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -217,6 +217,26 @@ struct CheatSheetsFile {
     cheatsheet: Vec<CheatSheetEntry>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReceiptLockEntry {
+    pub slug: String,
+    pub kind: String,
+    pub tool: String,
+    pub tool_version: String,
+    pub exit_code: i32,
+    pub content_sha256: String,
+    pub cli_output_sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReceiptsLockFile {
+    #[allow(dead_code)]
+    schema_version: String,
+    receipt: Vec<ReceiptLockEntry>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Content {
     pub tokens: Tokens,
@@ -225,6 +245,7 @@ pub struct Content {
     pub simulations: Vec<SimulationEntry>,
     pub solutions: Vec<SolutionEntry>,
     pub cheatsheets: Vec<CheatSheetEntry>,
+    pub receipts: BTreeMap<String, ReceiptLockEntry>,
 }
 
 fn fmt_err<T, E: std::fmt::Display>(path: &Path, res: Result<T, E>) -> Result<T, String> {
@@ -376,9 +397,9 @@ fn validate_one_cheatsheet(s: &CheatSheetEntry) -> Result<(), String> {
 }
 
 fn validate_cheatsheets(sheets: &[CheatSheetEntry]) -> Result<(), String> {
-    if sheets.len() < 6 {
+    if sheets.len() < 10 {
         return Err(format!(
-            "cheatsheets catalog has {} entries, need >= 6",
+            "cheatsheets catalog has {} entries, need >= 10",
             sheets.len()
         ));
     }
@@ -391,6 +412,25 @@ fn validate_cheatsheets(sheets: &[CheatSheetEntry]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn validate_receipts(
+    receipts: &[ReceiptLockEntry],
+    expected_count: usize,
+) -> Result<BTreeMap<String, ReceiptLockEntry>, String> {
+    let mut map = BTreeMap::new();
+    for r in receipts {
+        if map.insert(r.slug.clone(), r.clone()).is_some() {
+            return Err(format!("receipts.lock.toml: duplicate slug '{}'", r.slug));
+        }
+    }
+    if map.len() != expected_count {
+        return Err(format!(
+            "receipts.lock.toml: expected {expected_count} receipts, found {}",
+            map.len()
+        ));
+    }
+    Ok(map)
 }
 
 /// Load and validate all TOML content files from `content_dir`.
@@ -431,6 +471,9 @@ pub fn load(content_dir: &Path) -> Result<Content, String> {
         cheatsheets.extend(file.cheatsheet);
     }
     validate_cheatsheets(&cheatsheets)?;
+    let lock_file: ReceiptsLockFile = read_toml(&content_dir.join("receipts.lock.toml"))?;
+    let expected = solutions.len() + cheatsheets.len();
+    let receipts = validate_receipts(&lock_file.receipt, expected)?;
     Ok(Content {
         tokens,
         site,
@@ -438,6 +481,7 @@ pub fn load(content_dir: &Path) -> Result<Content, String> {
         simulations,
         solutions,
         cheatsheets,
+        receipts,
     })
 }
 
@@ -452,7 +496,8 @@ mod tests {
         assert_eq!(c.models.len(), 55);
         assert_eq!(c.simulations.len(), 50);
         assert_eq!(c.solutions.len(), 24);
-        assert_eq!(c.cheatsheets.len(), 6);
+        assert_eq!(c.cheatsheets.len(), 10);
+        assert_eq!(c.receipts.len(), 34);
         assert_eq!(c.tokens.palette().len(), 12);
         assert_eq!(c.site.project.len(), 4);
     }
@@ -519,5 +564,9 @@ mod tests {
         let mut bad_url = c.cheatsheets.clone();
         bad_url[0].sheet_url = "https://example.com/other".into();
         assert!(validate_cheatsheets(&bad_url).is_err());
+
+        let r0 = c.receipts.values().next().unwrap().clone();
+        assert!(validate_receipts(&[r0.clone(), r0.clone()], 2).is_err());
+        assert!(validate_receipts(&[r0], 2).is_err());
     }
 }

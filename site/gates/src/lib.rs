@@ -7,7 +7,8 @@ use checks::{
     ScriptPolicy,
 };
 use regex::Regex;
-use site_prerender::content::{self, Content};
+use site_prerender::content::{self, Content, ReceiptLockEntry};
+use site_prerender::feed::{cheatsheet_receipt_sha256, solution_receipt_sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -218,6 +219,63 @@ fn verify_top_pages(
     Ok(())
 }
 
+fn is_hex64(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn expected_sheet_tool(slug: &str) -> &'static str {
+    match slug {
+        "claude-code-recap" | "bashrs-pmat-workflow" => "bashrs",
+        "claude-code" => "pmat",
+        "depyler-python-to-rust" => "depyler",
+        "xpile-polyglot-transpile" => "xpile",
+        "forjar-iac-converge" => "forjar",
+        _ => "pv",
+    }
+}
+
+fn check_receipt_lock(
+    slug: &str,
+    expected_kind: &str,
+    expected_tool: &str,
+    expected_sha: &str,
+    entry: Option<&ReceiptLockEntry>,
+    findings: &mut Vec<Finding>,
+) {
+    let Some(r) = entry else {
+        findings.push(Finding::new(
+            "receipt-lock",
+            "receipts.lock.toml",
+            format!("missing receipt lock for '{slug}'"),
+        ));
+        return;
+    };
+    if r.kind != expected_kind || r.tool != expected_tool {
+        findings.push(Finding::new(
+            "receipt-lock",
+            "receipts.lock.toml",
+            format!(
+                "'{slug}' kind/tool mismatch (got {}/{}, expected {expected_kind}/{expected_tool})",
+                r.kind, r.tool
+            ),
+        ));
+    }
+    if r.exit_code != 0 || r.tool_version.trim().is_empty() {
+        findings.push(Finding::new(
+            "receipt-lock",
+            "receipts.lock.toml",
+            format!("'{slug}' non-zero exit_code or empty tool_version"),
+        ));
+    }
+    if r.content_sha256 != expected_sha || !is_hex64(&r.cli_output_sha256) {
+        findings.push(Finding::new(
+            "receipt-lock",
+            "receipts.lock.toml",
+            format!("'{slug}' content_sha256 mismatch or invalid cli_output_sha256"),
+        ));
+    }
+}
+
 /// Run the complete conformance gate over `built_dir` against `site_dir/content`.
 pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String> {
     let c = content::load(&site_dir.join("content"))?;
@@ -280,6 +338,20 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     }
 
     for sol in &c.solutions {
+        let expected_sha = solution_receipt_sha256(sol);
+        let expected_tool = if sol.tool == "aprender-contracts" {
+            "pv"
+        } else {
+            sol.tool.as_str()
+        };
+        check_receipt_lock(
+            &sol.slug,
+            "solution",
+            expected_tool,
+            &expected_sha,
+            c.receipts.get(&sol.slug),
+            &mut findings,
+        );
         let svg_rel = format!("posters/solutions/{}.svg", sol.slug);
         let svg = read_text(&built_dir.join(&svg_rel))?;
         findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
@@ -302,6 +374,15 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     }
 
     for sh in &c.cheatsheets {
+        let expected_sha = cheatsheet_receipt_sha256(sh);
+        check_receipt_lock(
+            &sh.slug,
+            "cheatsheet",
+            expected_sheet_tool(&sh.slug),
+            &expected_sha,
+            c.receipts.get(&sh.slug),
+            &mut findings,
+        );
         let svg_rel = format!("posters/cheatsheets/{}.svg", sh.slug);
         let svg = read_text(&built_dir.join(&svg_rel))?;
         findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
@@ -374,6 +455,27 @@ mod tests {
         let mut tb = BTreeMap::new();
         tb.insert("a".into(), b"2".to_vec());
         assert_eq!(compare_trees(&ta, &tb).len(), 1);
+
+        let mut rf = Vec::new();
+        check_receipt_lock("x", "solution", "bashrs", &"a".repeat(64), None, &mut rf);
+        let bad_lock = ReceiptLockEntry {
+            slug: "x".into(),
+            kind: "cheatsheet".into(),
+            tool: "pmat".into(),
+            tool_version: " ".into(),
+            exit_code: 1,
+            content_sha256: "bad".into(),
+            cli_output_sha256: "short".into(),
+        };
+        check_receipt_lock(
+            "x",
+            "solution",
+            "bashrs",
+            &"a".repeat(64),
+            Some(&bad_lock),
+            &mut rf,
+        );
+        assert_eq!(rf.len(), 4);
 
         fs::write(out.join("robots.txt"), " ").unwrap();
         fs::write(out.join("sitemap.xml"), "<urlset></urlset>").unwrap();

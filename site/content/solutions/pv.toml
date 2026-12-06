@@ -11,14 +11,27 @@ source_code = """pub fn energy_drift(e0: f64, et: f64) -> f64 {
     ((et - e0) / e0.abs().max(1e-15)).abs()
 }
 """
-contract_yaml = """schema: pv.contract.v1
-id: EMC-ORB-001
-postconditions:
-  - expr: "abs((E_t - E_0) / E_0) < 1e-9"
-  - expr: "abs((L_t - L_0) / L_0) < 1e-12"
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "Yoshida-4 symplectic Hamiltonian energy conservation contract"
+  references:
+    - "Yoshida (1990) Construction of higher order symplectic integrators"
+equations:
+  energy_drift:
+    formula: "abs((E_t - E_0) / E_0) < 1e-9"
+proof_obligations:
+  - id: PO-ORB-001
+    type: invariant
+    property: "Relative Hamiltonian energy drift stays below 1e-9 over 100 orbits"
+falsification_tests:
+  - id: FALSIFY-ORB-001
+    rule: "symplectic_energy_bound"
+    prediction: "abs((E_t - E_0) / E_0) < 1e-9"
+    if_fails: "Integrator introduces secular energy drift"
 """
-command = "pv validate contracts/orbital-yoshida4.yaml --evidence sim-trace.json"
-result_output = "pv: EMC-ORB-001 CONFORMS (max |dE/E_0|=2.14e-11, max |dL/L_0|=8.88e-16)"
+command = "pv validate contracts/orbital-yoshida4.yaml"
+result_output = "0 error(s), 0 warning(s) — Contract is valid."
 receipt_version = "aprender-contracts v0.75.4"
 repo_url = "https://github.com/paiml/aprender"
 
@@ -33,14 +46,27 @@ source_code = """pub fn conforms(findings: &[String]) -> bool {
     findings.is_empty()
 }
 """
-contract_yaml = """schema: shacl.core.v1
-shapes:
-  - ZeroHandwrittenJsShape: { maxScripts: 0 }
-  - HeadingOrderShape: { maxLevelJump: 1 }
-  - ShareTemplateShape: { requiredCtas: 6 }
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "Zero-JS static website SHACL conformance contract"
+  references:
+    - "W3C Shapes Constraint Language (SHACL) Recommendation"
+equations:
+  zero_js:
+    formula: "script_count(non_live_page) == 0"
+proof_obligations:
+  - id: PO-SITE-001
+    type: invariant
+    property: "Zero hand-written script elements on non-live pages"
+falsification_tests:
+  - id: FALSIFY-SITE-001
+    rule: "zero_handwritten_js"
+    prediction: "script_count == 0 on static routes"
+    if_fails: "Hand-written script leaked into HTML"
 """
-command = "pv shacl --graph site-graph.nt --shapes shapes.yaml"
-result_output = "pv shacl: 133/133 pages CONFORM (0 violations)"
+command = "pv validate contracts/site-conformance.yaml"
+result_output = "0 error(s), 0 warning(s) — Contract is valid."
 receipt_version = "aprender-contracts v0.75.4"
 repo_url = "https://github.com/paiml/aprender"
 
@@ -58,14 +84,27 @@ source_code = """pub fn softmax(logits: &[f32]) -> Vec<f32> {
     exps.into_iter().map(|e| e / sum).collect()
 }
 """
-contract_yaml = """schema: pv.contract.v1
-id: APR-LIN-006
-invariants:
-  - all_finite: true
-  - simplex_sum_tol: 1e-6
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "Softmax probability simplex conservation contract"
+  references:
+    - "Bridle (1990) Probabilistic Interpretation of Feedforward Classification Outputs"
+equations:
+  softmax:
+    formula: "sum(p_i) = 1.0"
+proof_obligations:
+  - id: PO-SM-001
+    type: invariant
+    property: "Probability simplex sums to 1.0 within 1e-6"
+falsification_tests:
+  - id: FALSIFY-SM-001
+    rule: "simplex_conservation"
+    prediction: "abs(sum(p) - 1.0) <= 1e-6"
+    if_fails: "Missing max-logit stabilization shift"
 """
-command = "pv verify contracts/softmax.yaml --fuzz 10000"
-result_output = "pv verify: 10000/10000 cases PASSED (max simplex error 1.19e-7)"
+command = "pv validate contracts/softmax.yaml"
+result_output = "0 error(s), 0 warning(s) — Contract is valid."
 receipt_version = "aprender-contracts v0.75.4"
 repo_url = "https://github.com/paiml/aprender"
 
@@ -80,13 +119,26 @@ source_code = """pub fn dequant_q4k(q: u8, scale: f32, min: f32) -> f32 {
     scale * f32::from(q & 0x0f) - min
 }
 """
-contract_yaml = """schema: pv.contract.v1
-id: APR-NEU-005
-metrics:
-  cosine_similarity_min: 0.995
-  nan_count: 0
+contract_yaml = """metadata:
+  version: "1.0.0"
+  kind: pattern
+  description: "Q4_K super-block affine dequantization accuracy contract"
+  references:
+    - "GGML Q4_K super-block quantization specification"
+equations:
+  dequant:
+    formula: "w_hat = d_b * q_i - m_b"
+proof_obligations:
+  - id: PO-Q4K-001
+    type: bound
+    property: "Cosine similarity >= 0.995 with zero NaN weights"
+falsification_tests:
+  - id: FALSIFY-Q4K-001
+    rule: "q4k_cosine_bound"
+    prediction: "cosine_sim(q4k, fp16) >= 0.995"
+    if_fails: "Super-block scale or min unpacking mismatch"
 """
-command = "pv verify contracts/q4k-superblock.yaml --artifact qwen25.apr"
-result_output = "pv verify: cosine_sim=0.9984 >= 0.995, nan_count=0 — CONFORMS"
+command = "pv validate contracts/q4k-superblock.yaml"
+result_output = "0 error(s), 0 warning(s) — Contract is valid."
 receipt_version = "aprender-contracts v0.75.4"
 repo_url = "https://github.com/paiml/aprender"

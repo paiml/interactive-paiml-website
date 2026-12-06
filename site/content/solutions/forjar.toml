@@ -7,11 +7,18 @@ tool = "forjar"
 title = "Content-Addressed Static Site S3 + CloudFront Deploy"
 summary = "Declarative forjar recipe building, conformance-gating, and atomically syncing deterministic static sites with immutable asset headers."
 featured = true
-source_code = """[recipe]
-name = "interactive-paiml-deploy"
-inputs = ["site/content", "site/vendor", "site/prerender", "site/gates"]
-outputs = ["site/public"]
-steps = ["site-prerender site site/public", "site-gates site site/public"]
+source_code = """version: "1.0"
+name: interactive-paiml-deploy
+machines:
+  local:
+    hostname: localhost
+    addr: 127.0.0.1
+resources:
+  public-dir:
+    type: file
+    machine: local
+    path: /var/www/interactive-paiml
+    state: directory
 """
 contract_yaml = """schema: forjar.contract.v1
 idempotency: byte-identical
@@ -19,9 +26,9 @@ cache_control:
   hashed_assets: "public, max-age=31536000, immutable"
   html: "public, max-age=300, must-revalidate"
 """
-command = "forjar plan --strict deploy.forjar.toml"
-result_output = "forjar plan: 2 steps verified, 0 drift, output digest deterministic"
-receipt_version = "forjar v0.5.3"
+command = "forjar validate -f deploy.forjar.yaml"
+result_output = "OK: interactive-paiml-deploy (1 machines, 1 resources)"
+receipt_version = "forjar v1.34.3"
 repo_url = "https://github.com/paiml/forjar"
 
 [[solution]]
@@ -31,19 +38,27 @@ tool = "forjar"
 title = "Reproducible Bare-Metal CUDA Node Provisioner"
 summary = "Converge driver versions, Rust toolchains, and cgroup memory caps across Sovereign AI inference nodes with zero Ansible drift."
 featured = false
-source_code = """[node.gpu01]
-arch = "x86_64-unknown-linux-gnu"
-rust_toolchain = "1.87.0"
-memcap_gb = 48
+source_code = """version: "1.0"
+name: sovereign-gpu-node
+machines:
+  gpu01:
+    hostname: gpu01
+    addr: 127.0.0.1
+resources:
+  models-dir:
+    type: file
+    machine: gpu01
+    path: /srv/apr-models
+    state: directory
 """
 contract_yaml = """schema: forjar.contract.v1
 convergence:
   max_drift_resources: 0
   verify_sha256: true
 """
-command = "forjar apply --check nodes/gpu01.forjar.toml"
-result_output = "forjar apply --check: 14/14 resources converged (0 drift)"
-receipt_version = "forjar v0.5.3"
+command = "forjar validate -f gpu01.forjar.yaml"
+result_output = "OK: sovereign-gpu-node (1 machines, 1 resources)"
+receipt_version = "forjar v1.34.3"
 repo_url = "https://github.com/paiml/forjar"
 
 [[solution]]
@@ -53,18 +68,26 @@ tool = "forjar"
 title = "Air-Gapped .apr Model Registry Mirror"
 summary = "Pin and verify local .apr v2 model artifacts with offline SHA-256 manifests for zero-egress enterprise inference clusters."
 featured = false
-source_code = """[registry]
-mode = "offline-mirror"
-manifest = "models.lock.toml"
-verify_signatures = true
+source_code = """version: "1.0"
+name: airgap-apr-mirror
+machines:
+  mirror:
+    hostname: mirror
+    addr: 127.0.0.1
+resources:
+  mirror-root:
+    type: file
+    machine: mirror
+    path: /srv/apr-mirror
+    state: directory
 """
 contract_yaml = """schema: forjar.contract.v1
 network_egress: forbidden
 checksum_algo: sha256
 """
-command = "forjar verify --offline registry.forjar.toml"
-result_output = "forjar verify: 55/55 .apr artifacts verified offline (0 mismatches)"
-receipt_version = "forjar v0.5.3"
+command = "forjar validate -f registry.forjar.yaml"
+result_output = "OK: airgap-apr-mirror (1 machines, 1 resources)"
+receipt_version = "forjar v1.34.3"
 repo_url = "https://github.com/paiml/forjar"
 
 [[solution]]
@@ -74,17 +97,24 @@ tool = "forjar"
 title = "Deterministic WASM Bundle Pinning Pipeline"
 summary = "Build reproducible wasm32-unknown-unknown bundles with epoch-zero tar headers and automatic MANIFEST.toml SHA-256 locking."
 featured = false
-source_code = """[wasm.sim]
-target = "wasm32-unknown-unknown"
-opt_level = "z"
-tar_mtime = 0
-max_gz_bytes = 66560
+source_code = """version: "1.0"
+name: wasm-bundle-pin
+machines:
+  builder:
+    hostname: builder
+    addr: 127.0.0.1
+resources:
+  vendor-dir:
+    type: file
+    machine: builder
+    path: /srv/vendor/sim
+    state: directory
 """
 contract_yaml = """schema: forjar.contract.v1
 reproducible_tar: true
 max_wasm_gz_bytes: 66560
 """
-command = "forjar build --locked wasm-sim.forjar.toml"
-result_output = "forjar build: bundle.tar.gz 58,260 B (epoch-0 reproducible, <= 65 KB)"
-receipt_version = "forjar v0.5.3"
+command = "forjar validate -f wasm-sim.forjar.yaml"
+result_output = "OK: wasm-bundle-pin (1 machines, 1 resources)"
+receipt_version = "forjar v1.34.3"
 repo_url = "https://github.com/paiml/forjar"

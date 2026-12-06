@@ -110,7 +110,7 @@ fn header(c: &Content) -> El {
                         .child(
                             el("a")
                                 .attr("href", "/cheatsheets/")
-                                .text("Cheat Sheets (6)"),
+                                .text("Cheat Sheets (10)"),
                         )
                         .child(
                             el("a")
@@ -479,7 +479,7 @@ pub fn home_page(c: &Content) -> El {
         .attr("id", "featured-cheatsheets")
         .child(el("h2").text("Verified Cheat Sheets"))
         .child(el("p").class("lede").text(
-            "6 contract-backed cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and SHA-256 receipts.",
+            "10 contract-backed cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and SHA-256 receipts.",
         ))
         .child(el("div").class("grid").children(featured_sheets))
         .child(
@@ -487,7 +487,7 @@ pub fn home_page(c: &Content) -> El {
                 el("a")
                     .class("button")
                     .attr("href", "/cheatsheets/")
-                    .text("View all 6 verified cheat sheets"),
+                    .text("View all 10 verified cheat sheets"),
             ),
         );
 
@@ -1002,14 +1002,18 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry) -> El {
     let url = format!("{}solutions/{}/", c.site.origin, s.slug);
     let title = format!("{} ({}) — {}", s.title, s.solution_id, c.site.site_name);
     let receipt_sha = solution_receipt_sha256(s);
+    let verified_cli = c
+        .receipts
+        .get(&s.slug)
+        .map_or(s.receipt_version.as_str(), |r| r.tool_version.as_str());
 
     let receipt = el("dl")
         .class("meta-grid")
         .child(
             el("div")
                 .class("meta-item")
-                .child(el("dt").text("Pinned Tool Version"))
-                .child(el("dd").text(&s.receipt_version)),
+                .child(el("dt").text("Verified CLI Version"))
+                .child(el("dd").text(verified_cli)),
         )
         .child(
             el("div")
@@ -1075,7 +1079,7 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry) -> El {
 /// Render `/cheatsheets/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn cheatsheets_index_page(c: &Content) -> El {
     let url = format!("{}cheatsheets/", c.site.origin);
-    let title = format!("Verified Cheat Sheets (6) — {}", c.site.site_name);
+    let title = format!("Verified Cheat Sheets (10) — {}", c.site.site_name);
     let intro = "Contract-verified cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and deterministic SHA-256 build receipts.";
     let pills = el("div")
         .class("pills")
@@ -1123,7 +1127,7 @@ pub fn cheatsheets_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 6 VERIFIED CHEAT SHEETS"),
+                    .text("CATALOG // 10 VERIFIED CHEAT SHEETS"),
             )
             .child(el("h1").text("Verified Cheat Sheets Gallery"))
             .child(el("p").class("lede").text(intro))
@@ -1139,14 +1143,18 @@ pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
     let url = format!("{}cheatsheets/{}/", c.site.origin, s.slug);
     let title = format!("{} ({}) — {}", s.title, s.sheet_id, c.site.site_name);
     let receipt_sha = cheatsheet_receipt_sha256(s);
+    let verified_cli = c
+        .receipts
+        .get(&s.slug)
+        .map_or(s.receipt_version.as_str(), |r| r.tool_version.as_str());
 
     let receipt = el("dl")
         .class("meta-grid")
         .child(
             el("div")
                 .class("meta-item")
-                .child(el("dt").text("Pinned Release"))
-                .child(el("dd").text(&s.receipt_version)),
+                .child(el("dt").text("Verified CLI Version"))
+                .child(el("dd").text(verified_cli)),
         )
         .child(
             el("div")
@@ -1211,7 +1219,7 @@ pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
                         el("a")
                             .class("button secondary")
                             .attr("href", "/cheatsheets/")
-                            .text("All 6 verified cheat sheets"),
+                            .text("All 10 verified cheat sheets"),
                     ),
             ),
     );
@@ -1247,7 +1255,7 @@ pub fn not_found_page(c: &Content) -> El {
     )
 }
 
-/// Render `/sitemap.xml` listing all 140 canonical URLs.
+/// Render `/sitemap.xml` listing all 144 canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
     let cap = 5 + c.models.len() + c.simulations.len() + c.solutions.len() + c.cheatsheets.len();
     let mut urls = Vec::with_capacity(cap);
