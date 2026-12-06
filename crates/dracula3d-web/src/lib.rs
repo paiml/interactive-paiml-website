@@ -375,7 +375,7 @@ mod tests {
             Some(DraculaPreset::DraculaBoss3d)
         );
         assert_eq!(DraculaPreset::from_attr("other"), None);
-        assert!(!DraculaPreset::DraculaBoss3d.aria_label().is_empty());
+        assert_ne!(DraculaPreset::DraculaBoss3d.aria_label(), "");
 
         let paused = DraculaController::new(DraculaPreset::DraculaBoss3d, true);
         assert!(!paused.is_playing());

@@ -573,7 +573,7 @@ mod tests {
         for v in &clipped_poly {
             assert!(v.z <= -NEAR_PLANE + 1e-5);
         }
-        assert!(clip_polygon_cam(&[a, b]).is_empty());
+        assert_eq!(clip_polygon_cam(&[a, b]), [] as [Vec3; 0]);
 
         assert!((wrap_pi(3.5 * std::f32::consts::PI) + 0.5 * std::f32::consts::PI).abs() < 1e-5);
         assert!((wrap_pi(-3.5 * std::f32::consts::PI) - 0.5 * std::f32::consts::PI).abs() < 1e-5);

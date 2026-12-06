@@ -673,11 +673,11 @@ mod tests {
         let mut batch = SceneBatch::new();
 
         build_scene(&game, &pal, 16.0 / 9.0, &mut batch);
-        assert!(!batch.triangles_clip.is_empty());
-        assert!(!batch.lines_clip.is_empty());
-        assert!(!batch.hud_triangles.is_empty());
-        assert!(!batch.hud_lines.is_empty());
-        assert!(!batch.c2d_3d.is_empty());
+        assert_ne!(batch.triangles_clip, [] as [f32; 0]);
+        assert_ne!(batch.lines_clip, [] as [f32; 0]);
+        assert_ne!(batch.hud_triangles, [] as [f32; 0]);
+        assert_ne!(batch.hud_lines, [] as [f32; 0]);
+        assert!(batch.c2d_3d.len() > 10);
 
         for chunk in batch.triangles_clip.as_chunks::<VERTEX_FLOATS>().0 {
             assert!(chunk[3] >= NEAR_PLANE - 1e-5);
@@ -728,7 +728,7 @@ mod tests {
             fire: true,
         });
         build_scene(&game, &pal, 0.0, &mut batch);
-        assert!(!batch.hud_lines.is_empty());
+        assert_ne!(batch.hud_lines, [] as [f32; 0]);
 
         game.boss_hp = 1;
         game.charge = 3;
@@ -744,6 +744,6 @@ mod tests {
         assert_eq!(game.state, GameState::Vanished);
         game.step_fixed(InputState::default());
         build_scene(&game, &pal, 16.0 / 9.0, &mut batch);
-        assert!(!batch.lines_clip.is_empty());
+        assert_ne!(batch.lines_clip, [] as [f32; 0]);
     }
 }
