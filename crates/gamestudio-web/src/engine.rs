@@ -467,14 +467,14 @@ impl Engine {
                 self.charge = 0;
                 self.spawn_relics();
             }
-        } else if kind == MutantKind::Relic
-            && self.state == PlayState::Playing
-            && self.relics_active > 0
-        {
-            if let Some(r) = self.relics.iter_mut().find(|r| r.active) {
-                r.active = false;
+        } else if kind == MutantKind::Relic && self.state == PlayState::Playing {
+            for r in &mut self.relics {
+                if r.active {
+                    r.active = false;
+                    self.relics_active = self.relics_active.saturating_sub(1);
+                    break;
+                }
             }
-            self.relics_active = self.relics_active.saturating_sub(1);
         }
         true
     }
@@ -906,15 +906,12 @@ impl Engine {
             };
             self.ball_x += self.ball_vx * rem_dt * toi;
             self.ball_z += self.ball_vz * rem_dt * toi;
-            if flip_x {
-                let app_l = (self.ball_x - lp_x) * self.ball_vx < 0.0
-                    && (self.ball_x - lp_x).abs() <= hx + 0.05;
-                let app_r = (self.ball_x - rp_x) * self.ball_vx < 0.0
-                    && (self.ball_x - rp_x).abs() <= hx + 0.05;
-                if app_l || app_r {
-                    self.ball_vx = -self.ball_vx;
-                    self.score = self.score.saturating_add(1);
-                }
+            let approach_paddle = |px: f64| {
+                (self.ball_x - px) * self.ball_vx < 0.0 && (self.ball_x - px).abs() <= hx + 0.05
+            };
+            if flip_x && (approach_paddle(lp_x) || approach_paddle(rp_x)) {
+                self.ball_vx = -self.ball_vx;
+                self.score = self.score.saturating_add(1);
             }
             if flip_z {
                 self.ball_vz = -self.ball_vz;
@@ -1518,6 +1515,13 @@ mod tests {
         let mut th_spec = GameSpec::from_template(TemplateId::TorusHunter);
         th_spec.boss_phases = 0;
         let mut th = Engine::new(th_spec, false);
+        // Collect 1 relic with Relic mutant ON, then toggle Relic mutant OFF (covers !active loop skip)
+        th.relics[0].active = false;
+        assert!(th.toggle_mutant(MutantKind::Relic));
+        th.relics[1].x = th.px;
+        th.relics[1].z = th.pz;
+        th.step(InputState::default());
+        assert!(th.toggle_mutant(MutantKind::Relic));
         for r in &mut th.relics {
             r.x = th.px;
             r.z = th.pz;
@@ -1525,6 +1529,15 @@ mod tests {
         assert_eq!(th.observe()[0], 1.0);
         th.step(InputState::default());
         assert_eq!(th.relics_active, th.spec.relics_per_phase);
+
+        // Right paddle swept bounce covers approach_paddle(lp_x)==false && approach_paddle(rp_x)==true
+        let mut rp = Engine::new(GameSpec::from_template(TemplateId::ElasticDuel), false);
+        rp.ball_x = f64::from(9.5 - PADDLE_HALF_W - BALL_RADIUS - 0.01);
+        rp.ball_z = f64::from(rp.ai_paddle_z);
+        rp.ball_vx = 12.0;
+        rp.ball_vz = 0.0;
+        rp.step(InputState::default());
+        assert!(rp.ball_vx < 0.0);
 
         let mut sb_spec = GameSpec::from_template(TemplateId::BlankSandbox);
         sb_spec.topology = Topology::GothicNave4Pillars;

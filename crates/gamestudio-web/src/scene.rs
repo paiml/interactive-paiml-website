@@ -745,6 +745,8 @@ mod tests {
         let mut off = CameraOffset::default();
         off.orbit(10.0, -5.0);
         off.zoom(100.0);
+        off.orbit(f32::NAN, f32::NAN);
+        off.zoom(f32::NAN);
         assert!(off.pull_back > 0.0);
 
         for tpl in [
@@ -796,6 +798,8 @@ mod tests {
         let mut eng_2d = Engine::new(spec_2d_pillar, false);
         eng_2d.charge = 1;
         build_scene(&eng_2d, &pal, f32::NAN, off, &mut batch);
+        eng_2d.relics[0].active = false;
+        build_scene(&eng_2d, &pal, f32::NAN, off, &mut batch);
         assert!(!batch.lines_ndc.is_empty());
 
         let mut spec_3d_elastic = GameSpec::from_template(TemplateId::ElasticDuel);
@@ -809,6 +813,7 @@ mod tests {
         let mut eng_3d_charged =
             Engine::new(GameSpec::from_template(TemplateId::PillarBoss3d), false);
         eng_3d_charged.charge = eng_3d_charged.spec.relics_per_phase;
+        eng_3d_charged.relics[0].active = false;
         build_scene(&eng_3d_charged, &pal, 16.0 / 9.0, off, &mut batch);
         assert!(!batch.tris_clip.is_empty());
 

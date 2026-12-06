@@ -1,7 +1,7 @@
 # Machine-generated Declarative Game Studio 2D+3D WASM + PolicyMlp bundle.
-aprender_rev = "6f90bfaf37b7bcbb22dcfb2ae84916441a441d63"
+aprender_rev = "38eb8fb915c6bf2e198f70118dce5c6b1ed8840f"
 
 [sha256]
 "gamestudio_boot.js" = "5bda7537bc8c1d07800a877c49c8d95dc2da718176c9ef8509e29568213876ba"
 "gamestudio_web.js" = "0a78293e76cf134ae715e2029bdaaadf98ae5efce0114ea83f9ccce3830915f3"
-"gamestudio_web_bg.wasm" = "8a59ff4d896d5930156608e3d57bc3305199781b7e8aebdf1801471651b7d3f0"
+"gamestudio_web_bg.wasm" = "2cdb11dd4b58bb1d5692146804538ee3272d0f805cc2abfd8b16e7e402e4fd04"

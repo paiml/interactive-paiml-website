@@ -644,5 +644,15 @@ mod tests {
         let swept_res = &evaluate_all(&eng)[2];
         assert_eq!(swept_res.status, ContractStatus::Violation);
         assert!(swept_res.detail.contains("TUNNELED"));
+
+        // Non-elastic GothicNave with 0 boss phases + multiple simultaneous violations in invariant_summary
+        let mut no_boss_pil = GameSpec::from_template(TemplateId::BlankSandbox);
+        no_boss_pil.topology = Topology::GothicNave4Pillars;
+        let mut eng_nb = Engine::new(no_boss_pil, false);
+        assert_eq!(evaluate_all(&eng_nb)[1].status, ContractStatus::Pass);
+        eng_nb.px = 50.0;
+        eng_nb.vx = 99.0;
+        let multi = evaluate_all(&eng_nb);
+        assert!(invariant_summary(&multi).starts_with("VIOLATION "));
     }
 }
