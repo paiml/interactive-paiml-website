@@ -2,7 +2,7 @@
 
 use crate::content::{
     CheatSheetEntry, Content, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
-    CHEATSHEET_CATEGORIES, GAME_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
+    CHEATSHEET_CATEGORIES, GAME_CATEGORIES, SIM_DOMAINS, SOLUTION_TOOLS,
 };
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
@@ -254,7 +254,7 @@ fn share_brand_footer() -> El {
         )
 }
 
-fn share_menu(url: &str, title: &str, label: &str) -> El {
+pub(crate) fn share_menu(url: &str, title: &str, label: &str) -> El {
     let tweet_text = format!("{title} — {SHARE_TAGLINE}");
     let x_href = format!(
         "https://x.com/intent/tweet?text={}&url={}",
@@ -293,7 +293,7 @@ fn share_menu(url: &str, title: &str, label: &str) -> El {
         )
 }
 
-fn shell(
+pub(crate) fn shell(
     c: &Content,
     url: &str,
     title: &str,
@@ -313,26 +313,7 @@ fn shell(
 }
 
 fn model_card(m: &ModelEntry) -> El {
-    let href = format!("/models/{}/", m.slug);
-    el("article")
-        .class("card")
-        .child(
-            el("img")
-                .class("poster-img")
-                .attr("src", format!("/posters/models/{}.svg", m.slug))
-                .attr("alt", format!("{} architecture diagram", m.title))
-                .attr("width", "640")
-                .attr("height", "360")
-                .attr("loading", "lazy"),
-        )
-        .child(
-            el("div")
-                .class("card-meta")
-                .child(el("span").class("badge").text(&m.model_id))
-                .child(el("span").class("badge").text(&m.format)),
-        )
-        .child(el("h3").child(el("a").attr("href", &href).text(&m.title)))
-        .child(el("p").class("muted").text(&m.summary))
+    crate::models_page::model_card(m, None)
 }
 
 fn game_card(g: &GameEntry) -> El {
@@ -711,207 +692,6 @@ pub fn home_page(c: &Content) -> El {
         None,
         main,
     )
-}
-
-/// Render `/models/index.html` with 0 scripts and collapsible `<details class="group">`.
-pub fn models_index_page(c: &Content) -> El {
-    let url = format!("{}models/", c.site.origin);
-    let count = c.models.len();
-    let title = format!(".apr Models Catalog ({count}) — {}", c.site.site_name);
-    let pills = el("div")
-        .class("pills")
-        .children(MODEL_FAMILIES.iter().map(|(key, label)| {
-            let count = c.models.iter().filter(|m| m.family == *key).count();
-            el("a")
-                .attr("href", format!("#family-{key}"))
-                .text(format!("{label} ({count})"))
-        }));
-
-    let groups = MODEL_FAMILIES
-        .iter()
-        .enumerate()
-        .map(|(idx, (key, label))| {
-            let items: Vec<&ModelEntry> = c.models.iter().filter(|m| m.family == *key).collect();
-            let mut details = el("details").class("group");
-            if idx == 0 {
-                details = details.attr("open", "");
-            }
-            el("div")
-                .class("group-block")
-                .attr("id", format!("family-{key}"))
-                .child(el("h2").text(*label))
-                .child(
-                    details
-                        .child(el("summary").text(format!(
-                            "Expand {} {} models",
-                            items.len(),
-                            label
-                        )))
-                        .child(
-                            el("div")
-                                .class("grid")
-                                .children(items.into_iter().map(model_card)),
-                        ),
-                )
-        });
-
-    let main = el("main").attr("id", "main").class("wrap").child(
-        el("section")
-            .child(
-                el("p")
-                    .class("eyebrow")
-                    .text(format!("CATALOG // {count} .APR MODELS")),
-            )
-            .child(el("h1").text("Reproducible .apr Models"))
-            .child(el("p").class("lede").text(&c.site.models_intro))
-            .child(share_menu(&url, &title, "Share .apr Models Catalog"))
-            .child(pills)
-            .children(groups),
-    );
-    shell(c, &url, &title, &c.site.models_intro, None, main)
-}
-
-fn apr_inference_stage(m: &ModelEntry, sha256: &str) -> El {
-    let poster_src = format!("/posters/models/{}.svg", m.slug);
-    let apr_url = format!("/apr/{}.apr", m.slug);
-    el("div")
-        .attr("data-apr-root", "")
-        .child(
-            el("div")
-                .class("sim-stage")
-                .child(
-                    el("canvas")
-                        .attr("data-apr-model", &m.slug)
-                        .attr("data-apr-url", apr_url)
-                        .attr("data-apr-sha256", sha256)
-                        .attr("width", "960")
-                        .attr("height", "540")
-                        .attr("role", "img")
-                        .attr(
-                            "aria-label",
-                            format!("{} live .apr WASM inference", m.title),
-                        ),
-                )
-                .child(
-                    el("div")
-                        .class("sim-poster")
-                        .attr("data-apr-poster", "")
-                        .child(
-                            el("img")
-                                .class("poster-img")
-                                .attr("src", poster_src)
-                                .attr("alt", format!("{} architecture poster", m.title))
-                                .attr("width", "640")
-                                .attr("height", "360"),
-                        ),
-                ),
-        )
-        .child(
-            el("div").class("sim-controls").child(
-                el("button")
-                    .attr("type", "button")
-                    .attr("data-apr-reset", "")
-                    .text("Reset Query"),
-            ),
-        )
-        .child(
-            el("div")
-                .class("sim-readouts")
-                .attr("aria-live", "polite")
-                .child(
-                    el("p").text("Runtime: ").child(
-                        el("span")
-                            .attr("data-apr-status", "")
-                            .text("Loading .apr..."),
-                    ),
-                )
-                .child(
-                    el("p")
-                        .text("Inference: ")
-                        .child(el("span").attr("data-apr-metric", "").text("--")),
-                ),
-        )
-}
-
-/// Render `/models/<slug>/index.html` (live `.apr` WASM stage when `apr_sha` is `Some`, 0 scripts otherwise).
-pub fn model_detail_page(
-    c: &Content,
-    m: &ModelEntry,
-    apr_sha: Option<&str>,
-    apr_rt_boot: &str,
-) -> El {
-    let url = format!("{}models/{}/", c.site.origin, m.slug);
-    let title = format!("{} ({}) — {}", m.title, m.model_id, c.site.site_name);
-    let inspect_cmd = format!("apr inspect {}.apr --verify-sha256", m.slug);
-    let boot = apr_sha.map(|_| apr_rt_boot);
-    let visual = match apr_sha {
-        Some(sha) => apr_inference_stage(m, sha),
-        None => el("img")
-            .class("poster-img")
-            .attr("src", format!("/posters/models/{}.svg", m.slug))
-            .attr("alt", format!("{} architecture poster", m.title))
-            .attr("width", "640")
-            .attr("height", "360"),
-    };
-
-    let meta = el("dl")
-        .class("meta-grid")
-        .child(
-            el("div")
-                .class("meta-item")
-                .child(el("dt").text("Artifact Format"))
-                .child(el("dd").text(&m.format)),
-        )
-        .child(
-            el("div")
-                .class("meta-item")
-                .child(el("dt").text("Parameters"))
-                .child(el("dd").text(&m.params)),
-        )
-        .child(
-            el("div")
-                .class("meta-item")
-                .child(el("dt").text("Family"))
-                .child(el("dd").text(&m.family)),
-        );
-
-    let main = el("main").attr("id", "main").class("wrap").child(
-        el("section")
-            .child(
-                el("p")
-                    .class("eyebrow")
-                    .text(format!("{} // {}", m.model_id, m.format)),
-            )
-            .child(el("h1").text(&m.title))
-            .child(el("p").class("lede").text(&m.summary))
-            .child(share_menu(&url, &title, "Share this .apr model"))
-            .child(visual)
-            .child(meta)
-            .child(el("h2").text("CLI Execution & Inspection"))
-            .child(
-                el("pre")
-                    .class("code-block")
-                    .text(format!("$ {}\n$ {}", m.cli_run, inspect_cmd)),
-            )
-            .child(el("h2").text("Mathematical Formulation"))
-            .child(
-                el("div")
-                    .class("math-box")
-                    .child(el("p").class("muted").text(&m.equation_label))
-                    .raw(&m.equation_mathml),
-            )
-            .child(el("h2").text("Numerical Contract"))
-            .child(el("p").text(&m.contract))
-            .child(
-                el("div").class("actions").child(
-                    el("a")
-                        .class("button secondary")
-                        .attr("href", "/models/")
-                        .text(format!("All {} .apr models", c.models.len())),
-                ),
-            ),
-    );
-    shell(c, &url, &title, &m.summary, boot, main)
 }
 
 /// Render `/simulations/index.html` with 0 scripts and collapsible `<details class="group">`.
@@ -3017,7 +2797,13 @@ mod tests {
     fn fallback_static_render_paths_remain_sound() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = crate::content::load(&root).expect("real content");
-        let _ = crate::html::render_doc(&model_detail_page(&c, &c.models[0], None, ""));
+        let _ = crate::html::render_doc(&crate::models_page::model_detail_page(
+            &c,
+            &c.models[0],
+            None,
+            &std::collections::BTreeMap::new(),
+            "",
+        ));
         let mut s = c.simulations[0].clone();
         s.bundle = "static".into();
         let boots_map = test_boot_map();

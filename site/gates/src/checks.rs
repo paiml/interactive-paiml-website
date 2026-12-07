@@ -464,6 +464,11 @@ fn check_apr_dom_and_blob(doc: &Html, path: &str, built_dir: &Path, out: &mut Ve
         "[data-apr-status]",
         "[data-apr-metric]",
         "[data-apr-reset]",
+        ".decision-card",
+        ".estimator-diagram",
+        "[data-apr-inspector]",
+        "a[download]",
+        "label[for]",
     ] {
         if doc.select(&sel(marker)).next().is_none() {
             out.push(Finding::new(
@@ -474,6 +479,7 @@ fn check_apr_dom_and_blob(doc: &Html, path: &str, built_dir: &Path, out: &mut Ve
         }
     }
     check_ascii_telemetry(doc, path, out);
+    check_apr_editor_dom(doc, path, out);
     let Some(canvas) = doc.select(&sel("canvas[data-apr-model]")).next() else {
         out.push(Finding::new(
             "live-apr",
@@ -1141,6 +1147,13 @@ mod tests {
         let bad_apr = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1></body></html>";
         let f5 = check_html_page(bad_apr, "m.html", ScriptPolicy::Pack("apr_rt"), false, dir);
         assert!(f5.iter().any(|x| x.rule == "live-apr"));
+        assert!(f5.iter().any(|x| x.message.contains(".decision-card")));
+        assert!(f5.iter().any(|x| x.message.contains(".estimator-diagram")));
+        assert!(f5
+            .iter()
+            .any(|x| x.message.contains("[data-apr-inspector]")));
+        assert!(f5.iter().any(|x| x.message.contains("a[download]")));
+        assert!(f5.iter().any(|x| x.message.contains("label[for]")));
         let f_bashrs = check_html_page(bad_apr, "b.html", ScriptPolicy::Pack("bashrs"), false, dir);
         assert!(f_bashrs.iter().any(|x| x.rule == "live-bashrs"));
         let f_bio = check_html_page(bad_apr, "bio.html", ScriptPolicy::Pack("bio"), false, dir);

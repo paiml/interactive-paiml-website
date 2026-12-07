@@ -3,6 +3,7 @@
 pub mod content;
 pub mod feed;
 pub mod html;
+pub mod models_page;
 pub mod page;
 pub mod poster;
 pub mod style;
@@ -85,9 +86,17 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         "404.html".into(),
         html::render_doc(&page::not_found_page(&c)).into_bytes(),
     );
+    let apr_sizes: BTreeMap<String, usize> = apr_assets
+        .hashes
+        .keys()
+        .map(|slug| {
+            let len = files.get(&format!("apr/{slug}.apr")).map_or(0, Vec::len);
+            (slug.clone(), len)
+        })
+        .collect();
     files.insert(
         "models/index.html".into(),
-        html::render_doc(&page::models_index_page(&c)).into_bytes(),
+        html::render_doc(&models_page::models_index_page(&c, &apr_sizes)).into_bytes(),
     );
     let apr_rt_boot = boots.get("apr_rt").unwrap_or("");
     for m in &c.models {
@@ -98,7 +107,14 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         let apr_sha = apr_assets.hashes.get(&m.slug).map(String::as_str);
         files.insert(
             format!("models/{}/index.html", m.slug),
-            html::render_doc(&page::model_detail_page(&c, m, apr_sha, apr_rt_boot)).into_bytes(),
+            html::render_doc(&models_page::model_detail_page(
+                &c,
+                m,
+                apr_sha,
+                &apr_sizes,
+                apr_rt_boot,
+            ))
+            .into_bytes(),
         );
     }
 
