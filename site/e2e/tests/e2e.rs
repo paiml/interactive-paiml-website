@@ -29,6 +29,7 @@ async fn verify_static_routes(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSit
         "/cheatsheets/",
         "/models/",
         "/games/",
+        "/terminals/",
         "/maps/",
         "/finance/",
         "/cheatsheets/aprender-contracts/",
@@ -226,6 +227,20 @@ async fn verifies_static_indexes_and_live_wasm_canvases() {
             mounted_attr: Some(("canvas[data-apr-model]", "data-apr-mounted", "1")),
         },
         |t| t == "APR1 SHA-256 verified",
+    )
+    .await;
+    verify_stage_canvas(
+        &page,
+        &log,
+        &srv,
+        &StageCheck {
+            route: "/terminals/apr-sim-verify/",
+            readout_sel: "[data-sim-readout]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("[data-sim-root]", "data-termsim-mounted", "1")),
+        },
+        |t| t.starts_with("frame=") && t.contains("state=PLAY"),
     )
     .await;
 

@@ -48,11 +48,14 @@ e2e-probar: build
 	cargo test --locked --manifest-path $(E2E_MANIFEST)
 
 bashrs-lint:
-	bash -n deploy/deploy.sh scripts/verify-solutions.sh
-	shellcheck -S error deploy/deploy.sh scripts/verify-solutions.sh
-	bashrs lint --level warning --fail-on warning deploy/deploy.sh scripts/verify-solutions.sh Makefile
+	bash -n deploy/deploy.sh scripts/verify-solutions.sh scripts/capture-term-transcript.sh scripts/canary-mutate-artifacts.sh scripts/export-preview-board.sh
+	shellcheck -S error deploy/deploy.sh scripts/verify-solutions.sh scripts/capture-term-transcript.sh scripts/canary-mutate-artifacts.sh scripts/export-preview-board.sh
+	bashrs lint --level warning --fail-on warning deploy/deploy.sh scripts/verify-solutions.sh scripts/capture-term-transcript.sh scripts/canary-mutate-artifacts.sh scripts/export-preview-board.sh Makefile
 	bash deploy/deploy.sh --self-test
 	bash scripts/verify-solutions.sh --self-test
+	bash scripts/capture-term-transcript.sh --self-test
+	bash scripts/export-preview-board.sh --self-test
+	bash scripts/canary-mutate-artifacts.sh --self-test
 
 coverage:
 	cargo llvm-cov --locked --manifest-path $(MANIFEST) --workspace --show-missing-lines --fail-under-lines 100

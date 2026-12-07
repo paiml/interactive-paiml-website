@@ -3,7 +3,7 @@
 
 use crate::content::{
     CheatSheetEntry, Content, FinanceEntry, GameEntry, GameStudioEntry, MathEntry, ModelEntry,
-    SimulationEntry, SolutionEntry,
+    SimulationEntry, SolutionEntry, TerminalEntry,
 };
 use crate::html::url_encode;
 use serde::{Deserialize, Serialize};
@@ -266,6 +266,28 @@ fn studio_item(origin: &str, g: &GameStudioEntry) -> FeedItem {
     }
 }
 
+fn terminal_item(origin: &str, t: &TerminalEntry) -> FeedItem {
+    let url = format!("{origin}terminals/{}/", t.slug);
+    let (share_x_url, share_linkedin_url) = share_urls(&t.title, &url);
+    FeedItem {
+        kind: "terminal".into(),
+        id: format!("TERM-{}", t.tool.to_ascii_uppercase()),
+        slug: t.slug.clone(),
+        title: t.title.clone(),
+        summary: format!(
+            "Deterministic Canvas2D/WASM terminal loop for `{}` (exit {}).",
+            t.command, t.exit_code
+        ),
+        poster_url: format!("{origin}posters/terminals/{}.svg", t.slug),
+        url,
+        contract: format!("command: {} | exit_code: {}", t.command, t.exit_code),
+        receipt_sha256: t.sha256.clone(),
+        share_x_url,
+        share_linkedin_url,
+        cta_links: ctas(),
+    }
+}
+
 fn finance_item(origin: &str, f: &FinanceEntry) -> FeedItem {
     let url = format!("{origin}finance/{}/", f.slug);
     let (share_x_url, share_linkedin_url) = share_urls(&f.title, &url);
@@ -300,30 +322,18 @@ pub fn render_marketing_feed(c: &Content) -> String {
         + c.cheatsheets.len()
         + c.math.len()
         + c.games.len()
+        + c.terminals.len()
         + c.finance.len()
         + 1;
     let mut items = Vec::with_capacity(cap);
-    for m in &c.models {
-        items.push(model_item(origin, m));
-    }
-    for s in &c.simulations {
-        items.push(sim_item(origin, s));
-    }
-    for sol in &c.solutions {
-        items.push(solution_item(origin, sol));
-    }
-    for sh in &c.cheatsheets {
-        items.push(cheatsheet_item(origin, sh));
-    }
-    for m in &c.math {
-        items.push(math_item(origin, m));
-    }
-    for g in &c.games {
-        items.push(game_item(origin, g));
-    }
-    for f in &c.finance {
-        items.push(finance_item(origin, f));
-    }
+    items.extend(c.models.iter().map(|m| model_item(origin, m)));
+    items.extend(c.simulations.iter().map(|s| sim_item(origin, s)));
+    items.extend(c.solutions.iter().map(|sol| solution_item(origin, sol)));
+    items.extend(c.cheatsheets.iter().map(|sh| cheatsheet_item(origin, sh)));
+    items.extend(c.math.iter().map(|m| math_item(origin, m)));
+    items.extend(c.games.iter().map(|g| game_item(origin, g)));
+    items.extend(c.terminals.iter().map(|term| terminal_item(origin, term)));
+    items.extend(c.finance.iter().map(|f| finance_item(origin, f)));
     items.push(studio_item(origin, &c.game_studio));
     let feed = MarketingFeed {
         schema_version: "1.0".into(),
@@ -553,6 +563,7 @@ mod tests {
             + c.cheatsheets.len()
             + c.math.len()
             + c.games.len()
+            + c.terminals.len()
             + c.finance.len()
             + 1;
         assert!(expected >= 174);

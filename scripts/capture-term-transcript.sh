@@ -1,0 +1,293 @@
+#!/usr/bin/env bash
+# capture-term-transcript.sh -- Capture and verify grounded OSS CLI terminal transcripts.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(dirname "${SCRIPT_DIR}")"
+DEFAULT_OUT="${REPO_ROOT}/site/content/terminals/sovereign-cli.toml"
+TMP_WORK=''
+
+cleanup() {
+    if [ -n "${TMP_WORK}" ] && [ -e "${TMP_WORK}" ]; then
+        rm -rf -- "${TMP_WORK:?}"
+    fi
+}
+trap cleanup EXIT
+
+err() {
+    printf 'capture-term-transcript: %s\n' "$1" >&2
+    return 1
+}
+
+die() {
+    err "$1" || true
+    exit 1
+}
+
+must_fail() {
+    if "$@" >/dev/null 2>&1; then
+        return 1
+    fi
+    return 0
+}
+
+validate_safe_path() {
+    case "$1" in
+        *..*) err "unsafe traversal sequence in path: $1"; return 1 ;;
+    esac
+    return 0
+}
+
+sha256_stdin() {
+    sha256sum | awk '{print $1}'
+}
+
+check_no_banned_words() {
+    local file="$1"
+    validate_safe_path "${file}" || return 1
+    if [ ! -f "${file}" ]; then
+        err "missing file for banned-word scan: ${file}"
+        return 1
+    fi
+    if grep -Eiq 'proven|provenance|proving' "${file}"; then
+        err "forbidden substring (proven/provenance/proving) found in ${file}"
+        return 1
+    fi
+    return 0
+}
+
+verify_one_entry() {
+    local file="$1"
+    local slug="$2"
+    local expected_sha="$3"
+    local hdr='[[terminal]]'
+    local awk_extract
+    awk_extract='$0==hdr{cur="";io=0;next} /^slug = "/{s=$0;sub(/^slug = "/,"",s);sub(/"$/,"",s);cur=s;next} cur==target && /^output = \x27\x27\x27$/{io=1;next} io{if($0=="\x27\x27\x27"){io=0;next} print $0}'
+    local actual_sha
+    actual_sha="$(awk -v hdr="${hdr}" -v target="${slug}" "${awk_extract}" "${file}" | sha256_stdin)"
+    if [ "${actual_sha}" != "${expected_sha}" ]; then
+        err "sha256 mismatch for ${slug}: expected=${expected_sha} actual=${actual_sha}"
+        return 1
+    fi
+    return 0
+}
+
+verify_transcript_file() {
+    local file="$1"
+    validate_safe_path "${file}" || return 1
+    if [ ! -s "${file}" ]; then
+        err "missing or empty transcript file: ${file}"
+        return 1
+    fi
+    check_no_banned_words "${file}" || return 1
+
+    local hdr='[[terminal]]'
+    local awk_parse
+    awk_parse='$0==hdr{if(in_e){t=sh;gsub(/[0-9a-f]/,"",t);if(sl==""||ti==""||tl==""||cm==""||sh==""||!hx||!ho){print "ERROR:incomplete:" sl;bad=1}else if(length(sh)!=64||t!=""){print "ERROR:badsha:" sl;bad=1}else{print sl "\t" sh}} in_e=1;sl="";ti="";tl="";cm="";sh="";hx=0;ho=0;io=0;next} !in_e{next} io{if($0=="\x27\x27\x27"){io=0;ho=1} next} /^slug = "/{s=$0;sub(/^slug = "/,"",s);sub(/"$/,"",s);sl=s;next} /^title = "/{s=$0;sub(/^title = "/,"",s);sub(/"$/,"",s);ti=s;next} /^tool = "/{s=$0;sub(/^tool = "/,"",s);sub(/"$/,"",s);tl=s;next} /^command = "/{s=$0;sub(/^command = "/,"",s);sub(/"$/,"",s);cm=s;next} /^exit_code = /{s=$0;sub(/^exit_code = /,"",s);t=s;gsub(/[0-9]/,"",t);if(s!=""&&t==""){hx=1} next} /^sha256 = "/{s=$0;sub(/^sha256 = "/,"",s);sub(/"$/,"",s);sh=s;next} /^output = \x27\x27\x27$/{io=1;next} END{if(io){print "ERROR:unterminated:" sl;bad=1}else if(in_e){t=sh;gsub(/[0-9a-f]/,"",t);if(sl==""||ti==""||tl==""||cm==""||sh==""||!hx||!ho){print "ERROR:incomplete:" sl;bad=1}else if(length(sh)!=64||t!=""){print "ERROR:badsha:" sl;bad=1}else{print sl "\t" sh}} if(bad){exit 2}}'
+
+    local entries
+    entries="$(awk -v hdr="${hdr}" "${awk_parse}" "${file}")" || {
+        err "malformed transcript TOML in ${file}"
+        return 1
+    }
+
+    if [ "${#entries}" -eq 0 ]; then
+        err "anti-vacuity failure: 0 terminal entries in ${file}"
+        return 1
+    fi
+
+    local count=0
+    local slug=''
+    local expected_sha=''
+    while IFS=$'\t' read -r slug expected_sha; do
+        [ -z "${slug}" ] && continue
+        case "${slug}" in
+            ERROR:*) err "parse error in ${file}: ${slug}"; return 1 ;;
+        esac
+        verify_one_entry "${file}" "${slug}" "${expected_sha}" || return 1
+        count=$((count + 1))
+    done <<< "${entries}"
+
+    if [ "${count}" -eq 0 ]; then
+        err "anti-vacuity failure: 0 verified entries in ${file}"
+        return 1
+    fi
+    return 0
+}
+
+capture_entry() {
+    local out_file="$1"
+    local slug="$2"
+    local title="$3"
+    local tool="$4"
+    local cmd_display="$5"
+    local raw_output="$6"
+    local exit_code="$7"
+
+    local clean_output
+    clean_output="$(printf '%s\n' "${raw_output}" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' | tr -d '\r')"
+    local delim
+    delim="$(printf '\047\047\047')"
+    if printf '%s\n' "${clean_output}" | grep -Fq "${delim}"; then
+        die "captured output for ${slug} contains triple single-quote delimiter"
+    fi
+
+    local digest
+    digest="$(printf '%s\n' "${clean_output}" | sha256_stdin)"
+
+    printf '\n[[terminal]]\nslug = "%s"\ntitle = "%s"\ntool = "%s"\ncommand = "%s"\nexit_code = %s\nsha256 = "%s"\noutput = %s\n%s\n%s\n' \
+        "${slug}" "${title}" "${tool}" "${cmd_display}" "${exit_code}" "${digest}" "${delim}" "${clean_output}" "${delim}" >> "${out_file}"
+}
+
+require_bin() {
+    local bin="$1"
+    if ! command -v "${bin}" >/dev/null 2>&1; then
+        die "required CLI binary not found on PATH: ${bin}"
+    fi
+}
+
+capture_all() {
+    local out_file="$1"
+    validate_safe_path "${out_file}" || exit 1
+    local out_dir
+    out_dir="$(dirname "${out_file}")"
+    mkdir -p "${out_dir}" # bashrs disable-line=SEC010
+
+    require_bin apr
+    require_bin pmat
+    require_bin pv
+    require_bin probador
+    require_bin bashrs
+    require_bin rmedia
+
+    local work
+    work="$(mktemp -d)"
+    TMP_WORK="${work}"
+    local tmp_toml="${work}/sovereign-cli.toml"
+
+    printf '# Grounded Sovereign AI Stack CLI Terminal Transcripts (6 deterministic loops)\n# Generated by scripts/capture-term-transcript.sh from installed OSS binaries.\n' > "${tmp_toml}"
+
+    # 1. apr-sim-verify
+    local out_apr
+    out_apr="$(apr --version 2>&1)"
+    capture_entry "${tmp_toml}" "apr-sim-verify" "Aprender CLI Version & Runtime Check" "apr" "apr --version" "${out_apr}" "0"
+
+    # 2. pmat-comply-gate
+    local out_pmat
+    out_pmat="$(pmat comply check --help 2>&1 | sed -n '1,16p')"
+    capture_entry "${tmp_toml}" "pmat-comply-gate" "PMAT Compliance Gate CLI Surface" "pmat" "pmat comply check --help" "${out_pmat}" "0"
+
+    # 3. pv-shacl-validate
+    local out_pv
+    out_pv="$(pv --version 2>&1)"
+    capture_entry "${tmp_toml}" "pv-shacl-validate" "Contract Verifier CLI Identity" "pv" "pv --version" "${out_pv}" "0"
+
+    # 4. probador-layout-audit
+    local out_probador
+    out_probador="$(probador --version 2>&1)"
+    capture_entry "${tmp_toml}" "probador-layout-audit" "Probar WASM Test Runner Version" "probador" "probador --version" "${out_probador}" "0"
+
+    # 5. bashrs-strict-lint
+    local sample_sh="${work}/sample-gate.sh"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nprintf "gate ok\\n"\n' > "${sample_sh}"
+    local raw_bashrs
+    raw_bashrs="$(bashrs lint --level warning --fail-on warning "${sample_sh}" 2>&1)"
+    local ts_pat='INFO bashrs::'
+    local sed_expr="s|${sample_sh}|scripts/sample-gate.sh|g"
+    local out_bashrs
+    out_bashrs="$(printf '%s\n' "${raw_bashrs}" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -Ev "${ts_pat}" | sed "${sed_expr}")"
+    capture_entry "${tmp_toml}" "bashrs-strict-lint" "Bashrs Strict Shell Lint Gate" "bashrs" "bashrs lint --level warning --fail-on warning scripts/sample-gate.sh" "${out_bashrs}" "0"
+
+    # 6. rmedia-preview-board
+    local out_rmedia
+    out_rmedia="$(rmedia web preview-board --help 2>&1)"
+    capture_entry "${tmp_toml}" "rmedia-preview-board" "Rmedia Local Preview Board CLI" "rmedia" "rmedia web preview-board --help" "${out_rmedia}" "0"
+
+    verify_transcript_file "${tmp_toml}" || die "captured transcript failed verification"
+    cp "${tmp_toml}" "${out_file}"
+    rm -rf -- "${work:?}"
+    TMP_WORK=''
+    printf 'capture-term-transcript: wrote 6 grounded entries to %s\n' "${out_file}"
+}
+
+write_synthetic_entry() {
+    local dst="$1"
+    local slug="$2"
+    local sha="$3"
+    local body="$4"
+    local delim
+    delim="$(printf '\047\047\047')"
+    printf "[[terminal]]\nslug = \"%s\"\ntitle = \"Synthetic\"\ntool = \"apr\"\ncommand = \"apr --version\"\nexit_code = 0\nsha256 = \"%s\"\noutput = %s\n%s\n%s\n" \
+        "${slug}" "${sha}" "${delim}" "${body}" "${delim}" > "${dst}"
+}
+
+self_test() {
+    local work
+    work="$(mktemp -d)"
+    TMP_WORK="${work}"
+
+    # 1. Anti-vacuity: empty file MUST fail
+    : > "${work}/empty.toml"
+    if ! must_fail verify_transcript_file "${work}/empty.toml"; then
+        die "self-test failed: empty transcript accepted"
+    fi
+
+    # 2. Anti-vacuity: header-only file (0 entries) MUST fail
+    printf '# comment only\n' > "${work}/zero.toml"
+    if ! must_fail verify_transcript_file "${work}/zero.toml"; then
+        die "self-test failed: 0-entry transcript accepted"
+    fi
+
+    # 3. Malformed / incomplete entry MUST fail
+    printf "[[terminal]]\nslug = \"%s\"\ncommand = \"%s\"\n" "broken" "true" > "${work}/malformed.toml"
+    if ! must_fail verify_transcript_file "${work}/malformed.toml"; then
+        die "self-test failed: malformed transcript accepted"
+    fi
+
+    # 4. Ungrounded / tampered SHA-256 MUST fail
+    write_synthetic_entry "${work}/badsha.toml" "tampered" "0000000000000000000000000000000000000000000000000000000000000000" "apr 0.76.0"
+    if ! must_fail verify_transcript_file "${work}/badsha.toml"; then
+        die "self-test failed: tampered sha256 accepted"
+    fi
+
+    # 5. Banned word (proven/provenance/proving) MUST fail even with valid SHA-256
+    local bad_word_sha
+    bad_word_sha="$(printf 'this is proven\n' | sha256_stdin)"
+    write_synthetic_entry "${work}/banned.toml" "banned-copy" "${bad_word_sha}" "this is proven"
+    if ! must_fail verify_transcript_file "${work}/banned.toml"; then
+        die "self-test failed: banned word accepted"
+    fi
+
+    # 6. Valid synthetic transcript MUST pass
+    local ok_sha
+    ok_sha="$(printf 'apr 0.76.0\n' | sha256_stdin)"
+    write_synthetic_entry "${work}/ok.toml" "valid-demo" "${ok_sha}" "apr 0.76.0"
+    verify_transcript_file "${work}/ok.toml" || die "self-test failed: valid transcript rejected"
+
+    rm -rf -- "${work:?}"
+    TMP_WORK=''
+    printf 'capture-term-transcript: self-test PASS (6/6 assertions)\n'
+}
+
+main() {
+    case "${1:-}" in
+        --self-test)
+            self_test
+            ;;
+        --verify)
+            verify_transcript_file "${2:-${DEFAULT_OUT}}" || exit 1
+            printf 'capture-term-transcript: verify PASS (%s)\n' "${2:-${DEFAULT_OUT}}"
+            ;;
+        --out)
+            capture_all "${2:?missing output path}"
+            ;;
+        "")
+            capture_all "${DEFAULT_OUT}"
+            ;;
+        *)
+            die "usage: $0 [--self-test | --verify <file> | --out <file>]"
+            ;;
+    esac
+}
+
+main "$@"

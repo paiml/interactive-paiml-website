@@ -30,6 +30,7 @@ const MAX_MATH2_WASM_GZ: usize = 50 * 1024;
 const MAX_GAMES2D_WASM_GZ: usize = 55 * 1024;
 const MAX_GAMES3D_WASM_GZ: usize = 57 * 1024;
 const MAX_PACK_WASM_GZ: usize = 58_368;
+const MAX_TERMSIM_WASM_GZ: usize = 30 * 1024;
 const MAX_GAME_BUNDLE_GZ: usize = 65_000;
 
 fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {
@@ -147,6 +148,7 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
         + c.cheatsheets.len()
         + c.math.len()
         + c.games.len()
+        + c.terminals.len()
         + c.finance.len();
     let mut urls = Vec::with_capacity(cap);
     urls.push(o.clone());
@@ -175,6 +177,12 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
     urls.push(format!("{o}games/"));
     urls.extend(c.games.iter().map(|g| format!("{o}games/{}/", g.slug)));
     urls.push(format!("{o}games/studio/"));
+    urls.push(format!("{o}terminals/"));
+    urls.extend(
+        c.terminals
+            .iter()
+            .map(|t| format!("{o}terminals/{}/", t.slug)),
+    );
     urls.push(format!("{o}maps/"));
     urls.push(format!("{o}maps/us-economic-atlas/"));
     urls.push(format!("{o}finance/"));
@@ -351,6 +359,7 @@ fn verify_top_pages(acc: &mut GateAccum<'_>) -> Result<(), String> {
         ("cheatsheets/index.html", true),
         ("math/index.html", true),
         ("games/index.html", true),
+        ("terminals/index.html", true),
         ("maps/index.html", true),
         ("finance/index.html", true),
         ("404.html", false),
@@ -487,6 +496,14 @@ fn check_pack_budget(
             MAX_GAMES3D_WASM_GZ,
             findings,
         )
+    } else if pack == "termsim" {
+        check_game_bundle_gz(
+            &built_dir.join(pack),
+            pack,
+            wasm_gz,
+            MAX_TERMSIM_WASM_GZ,
+            findings,
+        )
     } else if pack == "maps"
         || pack == "apr_rt"
         || pack.starts_with("arcade-pack-")
@@ -561,7 +578,7 @@ fn check_receipt_lock(
 
 fn pack_tier(pack: &str) -> BundleTier {
     match pack {
-        "math2" | "chaos" | "quant" | "opt" | "labs" => BundleTier::Compact,
+        "math2" | "chaos" | "quant" | "opt" | "labs" | "termsim" => BundleTier::Compact,
         "games2d" => BundleTier::Games2d,
         "games3d" | "dracula3d" | "maps" => BundleTier::Games3d,
         _ => BundleTier::Standard,
@@ -718,6 +735,20 @@ fn verify_games_and_studio(
     )
 }
 
+fn verify_terminals(
+    c: &Content,
+    acc: &mut GateAccum<'_>,
+    pack_wasm_gz: &BTreeMap<String, usize>,
+) -> Result<(), String> {
+    let wg = pack_wasm_gz.get("termsim").copied().unwrap_or(0);
+    for t in &c.terminals {
+        let svg_gz = acc.check_poster(&format!("posters/terminals/{}.svg", t.slug))?;
+        let path = format!("terminals/{}/index.html", t.slug);
+        acc.check_page(&path, ScriptPolicy::Pack("termsim"), true, svg_gz + wg)?;
+    }
+    Ok(())
+}
+
 /// Run the complete conformance gate over `built_dir` against `site_dir/content`.
 pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String> {
     verify_with_nt(site_dir, built_dir, None)
@@ -762,6 +793,7 @@ pub fn verify_with_nt(
     verify_models_and_sims(&c, &mut acc, &wasm_gz)?;
     verify_solutions_sheets_math(&c, &mut acc, &wasm_gz)?;
     verify_games_and_studio(&c, &mut acc, &wasm_gz)?;
+    verify_terminals(&c, &mut acc, &wasm_gz)?;
 
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
     let expected_feed = c.models.len()
@@ -770,6 +802,7 @@ pub fn verify_with_nt(
         + c.cheatsheets.len()
         + c.math.len()
         + c.games.len()
+        + c.terminals.len()
         + c.finance.len()
         + 1;
     let (feed_items, feed_findings) = check_marketing_feed(&feed_raw, expected_feed);
@@ -914,6 +947,8 @@ mod tests {
 
         check_pack_budget(&out, "arcade-pack-01", MAX_PACK_WASM_GZ + 1, &mut bf);
         assert!(bf.iter().any(|x| x.path == "arcade-pack-01"));
+        check_pack_budget(&out, "termsim", MAX_TERMSIM_WASM_GZ + 1, &mut bf);
+        assert!(bf.iter().any(|x| x.path == "termsim"));
 
         // Exercise missing-HTML error propagation across all 3 content verifiers.
         let game_html = out.join("games/pong/index.html");

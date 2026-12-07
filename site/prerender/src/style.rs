@@ -81,6 +81,7 @@ pub fn render_css(t: &Tokens) -> String {
          .sim-stage-wrap:focus-visible, [data-sim-root]:focus-visible, .sim-controls button:focus-visible, .sim-controls select:focus-visible, .touch-pad button:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .sim-stage canvas {{ width: 100%; aspect-ratio: 16 / 9; background: var(--bg-ground); touch-action: none; user-select: none; -webkit-user-select: none; }}\n\
          .sim-poster {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-ground); }}\n\
+         .sim-poster[hidden] {{ display: none; }}\n\
          .sim-controls {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; max-width: 100%; min-width: 0; }}\n\
          .sim-controls button, .sim-controls select {{ min-height: 44px; max-width: 100%; min-width: 0; padding: 8px 14px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; cursor: pointer; }}\n\
          .sim-controls button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); }}\n\
@@ -304,6 +305,7 @@ mod tests {
         assert!(css.contains("touch-action: none;"));
         assert!(css.contains("user-select: none;"));
         assert!(css.contains(".sim-stage-wrap:fullscreen"));
+        assert!(css.contains(".sim-poster[hidden] { display: none; }"));
         assert!(css.contains(".sim-stage-wrap.is-fullscreen"));
         assert!(css.contains("details.apr-editor"));
         assert!(css.contains("textarea[data-apr-spec]"));

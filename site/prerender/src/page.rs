@@ -2,8 +2,8 @@
 
 use crate::content::{
     CheatSheetEntry, CheatSheetPanel, Content, FinanceEntry, GameEntry, MapsDatasetLock, MathEntry,
-    ModelEntry, SimulationEntry, SolutionEntry, CHEATSHEET_CATEGORIES, GAME_CATEGORIES,
-    SIM_DOMAINS, SOLUTION_TOOLS,
+    ModelEntry, SimulationEntry, SolutionEntry, TerminalEntry, CHEATSHEET_CATEGORIES,
+    GAME_CATEGORIES, SIM_DOMAINS, SOLUTION_TOOLS,
 };
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
@@ -76,6 +76,7 @@ fn default_og_image(origin: &str, url: &str) -> String {
                     | "cheatsheets"
                     | "math"
                     | "games"
+                    | "terminals"
                     | "maps"
                     | "finance"
             ) =>
@@ -209,6 +210,11 @@ fn header(c: &Content) -> El {
                         )
                         .child(el("a").attr("href", "/maps/").text("Maps (1)"))
                         .child(el("a").attr("href", "/finance/").text("Finance"))
+                        .child(
+                            el("a")
+                                .attr("href", "/terminals/")
+                                .text(format!("Terminals ({})", c.terminals.len())),
+                        )
                         .child(
                             el("a")
                                 .attr("href", &c.site.crosslink_courses_url)
@@ -501,6 +507,49 @@ fn math_card(m: &MathEntry) -> El {
         )
         .child(el("h3").child(el("a").attr("href", &href).text(&m.title)))
         .child(el("p").class("muted").text(&m.summary))
+}
+
+fn terminal_card(t: &TerminalEntry) -> El {
+    let href = format!("/terminals/{}/", t.slug);
+    el("article")
+        .class("card")
+        .child(
+            el("img")
+                .class("poster-img")
+                .attr("src", format!("/posters/terminals/{}.svg", t.slug))
+                .attr("alt", format!("{} terminal loop poster", t.title))
+                .attr("width", "640")
+                .attr("height", "360")
+                .attr("loading", "lazy"),
+        )
+        .child(
+            el("div")
+                .class("card-meta")
+                .child(el("span").class("badge").text(&t.tool))
+                .child(el("span").class("badge live").text("LIVE TERMSIM")),
+        )
+        .child(el("h3").child(el("a").attr("href", &href).text(&t.title)))
+        .child(el("p").class("muted").text(format!("$ {}", t.command)))
+}
+
+fn featured_terminals_section(c: &Content) -> El {
+    let cards: Vec<El> = c.terminals.iter().map(terminal_card).collect();
+    el("section")
+        .attr("id", "featured-terminals")
+        .child(el("h2").text("OSS Terminal Loops (Canvas2D + WASM)"))
+        .child(el("p").class("lede").text(format!(
+            "{} grounded Sovereign AI Stack CLI sessions replayed deterministically in Rust+WASM with SHA-256 transcript digests and accessible <pre> fallbacks.",
+            c.terminals.len()
+        )))
+        .child(el("div").class("grid").children(cards))
+        .child(
+            el("div").class("actions").child(
+                el("a")
+                    .class("button")
+                    .attr("href", "/terminals/")
+                    .text(format!("View all {} terminal loops", c.terminals.len())),
+            ),
+        )
 }
 
 fn finance_card(f: &FinanceEntry) -> El {
@@ -831,6 +880,7 @@ pub fn home_page(c: &Content) -> El {
         .child(sheets_sec)
         .child(math_sec)
         .child(games_sec)
+        .child(featured_terminals_section(c))
         .child(maps_sec)
         .child(finance_sec)
         .child(ecosystem);
@@ -2392,6 +2442,217 @@ fn game_detail_contract_section(c: &Content, g: &GameEntry, meta: El) -> El {
         )
 }
 
+/// Render `/terminals/index.html` with 0 scripts.
+pub fn terminals_index_page(c: &Content) -> El {
+    let url = format!("{}terminals/", c.site.origin);
+    let count = c.terminals.len();
+    let title = format!("OSS Terminal Loops ({count}) — {}", c.site.site_name);
+    let intro = format!(
+        "{count} grounded Sovereign AI Stack CLI transcripts captured from installed OSS binaries and replayed deterministically in Canvas2D/WASM."
+    );
+    let cards: Vec<El> = c.terminals.iter().map(terminal_card).collect();
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("CATALOG // {count} TERMINAL LOOPS")),
+            )
+            .child(el("h1").text("OSS Terminal Loops Gallery"))
+            .child(el("p").class("lede").text(&intro))
+            .child(share_menu(&url, &title, "Share Terminals Gallery"))
+            .child(el("h2").text("Grounded Sovereign Stack CLI Sessions"))
+            .child(el("div").class("grid").children(cards)),
+    );
+    shell(c, &url, &title, &intro, None, main)
+}
+
+fn terminal_speed_select() -> El {
+    el("select")
+        .attr("id", "term-speed")
+        .attr("data-sim-speed", "")
+        .child(el("option").attr("value", "0.5").text("0.5x"))
+        .child(
+            el("option")
+                .attr("value", "1")
+                .attr("selected", "")
+                .text("1x"),
+        )
+        .child(el("option").attr("value", "2").text("2x"))
+        .child(el("option").attr("value", "4").text("4x"))
+}
+
+fn terminal_controls() -> El {
+    el("div")
+        .class("sim-controls")
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-toggle", "")
+                .attr("aria-pressed", "true")
+                .text("Pause"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-step", "")
+                .text("Step"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-reset", "")
+                .text("Reset"),
+        )
+        .child(el("label").attr("for", "term-speed").text("Speed"))
+        .child(terminal_speed_select())
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-copy", "")
+                .text("Copy Command"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-fullscreen", "")
+                .attr("aria-pressed", "false")
+                .text("Fullscreen"),
+        )
+}
+
+fn terminal_readouts() -> El {
+    el("div")
+        .class("sim-readouts")
+        .attr("aria-live", "polite")
+        .child(
+            el("p")
+                .text("Playback: ")
+                .child(el("span").attr("data-sim-readout", "").text("ready")),
+        )
+        .child(
+            el("p").text("Telemetry: ").child(
+                el("span")
+                    .attr("data-sim-metric", "")
+                    .text("boot=0ms draw=0.0ms"),
+            ),
+        )
+}
+
+fn terminal_stage(t: &TerminalEntry) -> El {
+    el("div")
+        .class("sim-stage-wrap")
+        .attr("data-sim-root", "")
+        .attr(
+            "data-term-tape-url",
+            format!("/terminals/{}/tape.termtape", t.slug),
+        )
+        .attr("tabindex", "0")
+        .attr("role", "region")
+        .attr("aria-label", format!("{} terminal simulation", t.title))
+        .child(
+            el("div")
+                .class("sim-stage")
+                .child(
+                    el("canvas")
+                        .attr("data-sim-canvas", "")
+                        .attr("width", "640")
+                        .attr("height", "360")
+                        .attr("role", "img")
+                        .attr("aria-label", format!("{} terminal canvas", t.title)),
+                )
+                .child(
+                    el("div")
+                        .class("sim-poster")
+                        .attr("data-sim-poster", "")
+                        .child(
+                            el("img")
+                                .attr("src", format!("/posters/terminals/{}.svg", t.slug))
+                                .attr("alt", format!("{} terminal poster", t.title))
+                                .attr("width", "640")
+                                .attr("height", "360"),
+                        ),
+                ),
+        )
+        .child(terminal_controls())
+        .child(terminal_readouts())
+}
+
+fn terminal_meta(t: &TerminalEntry) -> El {
+    el("dl")
+        .class("meta-grid")
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("CLI Tool"))
+                .child(el("dd").text(&t.tool)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Command"))
+                .child(el("dd").text(&t.command)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Exit Code"))
+                .child(el("dd").text(t.exit_code.to_string())),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Transcript SHA-256"))
+                .child(el("dd").text(&t.sha256)),
+        )
+}
+
+/// Render `/terminals/<slug>/index.html` booting `termsim_web` with a grounded `<pre>` fallback.
+pub fn terminal_detail_page(c: &Content, t: &TerminalEntry, termsim_boot: &str) -> El {
+    let url = format!("{}terminals/{}/", c.site.origin, t.slug);
+    let title = format!("{} ({}) — {}", t.title, t.tool, c.site.site_name);
+    let summary = format!(
+        "Grounded {} CLI session (`{}`) replayed in Canvas2D/WASM with SHA-256 digest verification.",
+        t.tool, t.command
+    );
+    let transcript = format!("$ {}\n{}", t.command, t.output.trim_end());
+    let main = el("main")
+        .attr("id", "main")
+        .class("wrap")
+        .child(
+            el("section")
+                .child(
+                    el("p")
+                        .class("eyebrow")
+                        .text(format!("TERM // {}", t.tool.to_ascii_uppercase())),
+                )
+                .child(el("h1").text(&t.title))
+                .child(el("p").class("lede").text(&summary))
+                .child(share_menu(&url, &title, "Share this terminal loop")),
+        )
+        .child(
+            el("section")
+                .attr("id", "sim")
+                .child(el("h2").text("Live Deterministic Terminal Stage"))
+                .child(terminal_stage(t)),
+        )
+        .child(
+            el("section")
+                .child(el("h2").text("Grounded Transcript & Digest"))
+                .child(terminal_meta(t))
+                .child(el("pre").class("code-block").text(&transcript))
+                .child(
+                    el("div").class("actions").child(
+                        el("a")
+                            .class("button secondary")
+                            .attr("href", "/terminals/")
+                            .text(format!("All {} terminal loops", c.terminals.len())),
+                    ),
+                ),
+        );
+    shell(c, &url, &title, &summary, Some(termsim_boot), main)
+}
+
 /// Render `/finance/index.html` (0 scripts).
 pub fn finance_index_page(c: &Content) -> El {
     let url = format!("{}finance/", c.site.origin);
@@ -2668,7 +2929,8 @@ pub fn not_found_page(c: &Content) -> El {
                     .child(el("a").class("button secondary").attr("href", "/games/").text("Browse Games"))
                     .child(el("a").class("button secondary").attr("href", "/games/studio/").text("Open Game Studio"))
                     .child(el("a").class("button secondary").attr("href", "/maps/").text("Browse Maps"))
-                    .child(el("a").class("button secondary").attr("href", "/finance/").text("Browse Finance")),
+                    .child(el("a").class("button secondary").attr("href", "/finance/").text("Browse Finance"))
+                    .child(el("a").class("button secondary").attr("href", "/terminals/").text("Browse Terminals")),
             ),
     );
     shell(
@@ -3507,13 +3769,14 @@ fn push_section_urls<'a>(
 
 /// Render `/sitemap.xml` listing all canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
-    let cap = 11
+    let cap = 12
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
         + c.cheatsheets.len()
         + c.math.len()
         + c.games.len()
+        + c.terminals.len()
         + c.finance.len();
     let mut urls = Vec::with_capacity(cap);
     let o = &c.site.origin;
@@ -3552,6 +3815,12 @@ pub fn sitemap_xml(c: &Content) -> String {
     urls.push(format!("{o}games/studio/"));
     urls.push(format!("{o}maps/"));
     urls.push(format!("{o}maps/us-economic-atlas/"));
+    push_section_urls(
+        &mut urls,
+        o,
+        "terminals",
+        c.terminals.iter().map(|t| t.slug.as_str()),
+    );
     push_section_urls(
         &mut urls,
         o,

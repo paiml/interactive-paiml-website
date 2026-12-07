@@ -563,6 +563,47 @@ fn check_gamestudio_dom(
     }
 }
 
+fn check_termsim_dom(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Finding>) {
+    require_sim_markers(
+        doc,
+        path,
+        &[
+            "[data-sim-root][data-term-tape-url]",
+            "canvas[data-sim-canvas]",
+            "[data-sim-poster]",
+            "[data-sim-toggle]",
+            "[data-sim-reset]",
+            "[data-sim-step]",
+            "select[data-sim-speed]",
+            "[data-sim-readout]",
+            "[data-sim-metric]",
+            "pre.code-block",
+        ],
+        "live termsim page missing",
+        out,
+    );
+    if doc.select(&sel("[data-termsim-mounted]")).next().is_some() {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "static HTML must not pre-set data-termsim-mounted",
+        ));
+    }
+    check_ascii_telemetry(doc, path, out);
+    for root in doc.select(&sel("[data-sim-root][data-term-tape-url]")) {
+        let url = root.value().attr("data-term-tape-url").unwrap_or("");
+        let tape_path = built_dir.join(url.trim_start_matches('/'));
+        let ok = fs::read(&tape_path).is_ok_and(|b| b.starts_with(b"TRMT\x01"));
+        if !ok {
+            out.push(Finding::new(
+                "live-sim",
+                path,
+                format!("missing or invalid .termtape asset '{url}'"),
+            ));
+        }
+    }
+}
+
 fn check_bashrs_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
     for marker in [
         "[data-bashrs-playground]",
@@ -658,6 +699,50 @@ fn check_scripts(
     out.len() - before
 }
 
+fn check_pack_dom(
+    doc: &Html,
+    html: &str,
+    path: &str,
+    pack: &str,
+    built_dir: &Path,
+    out: &mut Vec<Finding>,
+) {
+    match pack {
+        "apr_rt" => check_apr_dom_and_blob(doc, path, built_dir, out),
+        "bashrs" => check_bashrs_dom(doc, path, out),
+        "gamestudio" => check_gamestudio_dom(doc, path, html, built_dir, out),
+        "termsim" => check_termsim_dom(doc, path, built_dir, out),
+        "maps" => check_maps_dom(doc, path, html, out),
+        _ => check_live_sim_dom(doc, path, pack, html, built_dir, out),
+    }
+}
+
+fn check_boot_script_tag(
+    s: scraper::ElementRef<'_>,
+    pattern: &str,
+    path: &str,
+    built_dir: &Path,
+    out: &mut Vec<Finding>,
+) {
+    let src = s.value().attr("src").unwrap_or("");
+    let kind = s.value().attr("type").unwrap_or("");
+    let inline = s.text().collect::<String>();
+    let re = Regex::new(pattern).expect("valid regex");
+    if kind != "module" || !re.is_match(src) || !inline.trim().is_empty() {
+        out.push(Finding::new(
+            "zero-js",
+            path,
+            format!("disallowed script src='{src}' type='{kind}'"),
+        ));
+    } else if !built_dir.join(src.trim_start_matches('/')).is_file() {
+        out.push(Finding::new(
+            "zero-js",
+            path,
+            format!("referenced boot script '{src}' does not exist on disk"),
+        ));
+    }
+}
+
 fn check_scripts_inner(
     doc: &Html,
     html: &str,
@@ -682,14 +767,7 @@ fn check_scripts_inner(
         regex::escape(pack),
         regex::escape(&prefix)
     );
-
-    match pack {
-        "apr_rt" => check_apr_dom_and_blob(doc, path, built_dir, out),
-        "bashrs" => check_bashrs_dom(doc, path, out),
-        "gamestudio" => check_gamestudio_dom(doc, path, html, built_dir, out),
-        "maps" => check_maps_dom(doc, path, html, out),
-        _ => check_live_sim_dom(doc, path, pack, html, built_dir, out),
-    }
+    check_pack_dom(doc, html, path, pack, built_dir, out);
     if scripts.len() != 1 {
         out.push(Finding::new(
             "zero-js",
@@ -698,24 +776,7 @@ fn check_scripts_inner(
         ));
         return;
     }
-    let s = scripts[0];
-    let src = s.value().attr("src").unwrap_or("");
-    let kind = s.value().attr("type").unwrap_or("");
-    let inline = s.text().collect::<String>();
-    let re = Regex::new(&pattern).expect("valid regex");
-    if kind != "module" || !re.is_match(src) || !inline.trim().is_empty() {
-        out.push(Finding::new(
-            "zero-js",
-            path,
-            format!("disallowed script src='{src}' type='{kind}'"),
-        ));
-    } else if !built_dir.join(src.trim_start_matches('/')).is_file() {
-        out.push(Finding::new(
-            "zero-js",
-            path,
-            format!("referenced boot script '{src}' does not exist on disk"),
-        ));
-    }
+    check_boot_script_tag(scripts[0], &pattern, path, built_dir, out);
 }
 
 fn check_inline_handlers(doc: &Html, path: &str, out: &mut Vec<Finding>) -> usize {
@@ -1604,6 +1665,20 @@ mod tests {
         }
         assert_eq!(check_mobile_game_css("", "site.css").len(), 6);
         assert_eq!(check_mobile_game_css("\\", "site.css").len(), 7);
+        let bad_term = "<!DOCTYPE html><html><body><h1>T</h1><div data-sim-root data-term-tape-url=\"/missing.termtape\" data-termsim-mounted=\"1\"></div></body></html>";
+        let f_term = check_html_page(
+            bad_term,
+            "term.html",
+            ScriptPolicy::Pack("termsim"),
+            false,
+            dir,
+        );
+        assert!(f_term
+            .iter()
+            .any(|x| x.message.contains("data-termsim-mounted")));
+        assert!(f_term
+            .iter()
+            .any(|x| x.message.contains("missing or invalid .termtape")));
         let bad_maps = check_html_page(
             bad_games,
             "maps.html",

@@ -3,7 +3,7 @@
 
 use crate::content::{
     CheatSheetEntry, FinanceEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry,
-    SolutionEntry, Tokens,
+    SolutionEntry, TerminalEntry, Tokens,
 };
 use crate::html::escape_text;
 
@@ -950,6 +950,36 @@ pub fn studio_poster(g: &crate::content::GameStudioEntry, t: &Tokens) -> String 
     wrap_poster(t, &badge, &g.title, &footer, &body)
 }
 
+/// Generate a deterministic SVG poster for an OSS CLI terminal loop (`<= 4,000 B`).
+pub fn terminal_poster(term: &TerminalEntry, t: &Tokens) -> String {
+    let short_sha: String = term.sha256.chars().take(16).collect();
+    let cmd_preview: String = term.command.chars().take(48).collect();
+    let cmd_esc = escape_text(&cmd_preview);
+    let body = format!(
+        "<rect x=\"48\" y=\"74\" width=\"544\" height=\"204\" rx=\"6\" fill=\"{ground}\" stroke=\"{bdr}\" stroke-width=\"1.5\"/>\
+         <line x1=\"48\" y1=\"104\" x2=\"592\" y2=\"104\" stroke=\"{bdr}\"/>\
+         <circle cx=\"70\" cy=\"89\" r=\"5\" fill=\"{cor}\"/>\
+         <circle cx=\"88\" cy=\"89\" r=\"5\" fill=\"{acc}\"/>\
+         <circle cx=\"106\" cy=\"89\" r=\"5\" fill=\"{grn}\"/>\
+         <text x=\"68\" y=\"134\" fill=\"{acc}\" font-family=\"monospace\" font-size=\"13\" font-weight=\"700\">$ {cmd_esc}</text>\
+         <rect x=\"68\" y=\"152\" width=\"340\" height=\"10\" rx=\"2\" fill=\"{sec}\"/>\
+         <rect x=\"68\" y=\"174\" width=\"420\" height=\"10\" rx=\"2\" fill=\"{blu}\"/>\
+         <rect x=\"68\" y=\"196\" width=\"280\" height=\"10\" rx=\"2\" fill=\"{mut}\"/>\
+         <rect x=\"68\" y=\"224\" width=\"220\" height=\"12\" rx=\"2\" fill=\"{grn}\"/>",
+        ground = t.bg_ground,
+        bdr = t.border_subtle,
+        cor = t.coral,
+        acc = t.accent,
+        grn = t.green,
+        sec = t.text_secondary,
+        blu = t.blue,
+        mut = t.text_muted,
+    );
+    let badge = format!("TERM // {}", term.tool.to_ascii_uppercase());
+    let footer = format!("exit {} | sha256:{short_sha}", term.exit_code);
+    wrap_poster(t, &badge, &term.title, &footer, &body)
+}
+
 /// Generate a deterministic SVG poster for the U.S. Economic Atlas (`posters/maps/us-economic-atlas.svg`, `<= 4,000 B`).
 pub fn maps_atlas_poster(m: &crate::content::MapsDatasetLock, t: &Tokens) -> String {
     let body = format!(
@@ -1044,54 +1074,44 @@ mod tests {
     use crate::content::load;
     use std::path::Path;
 
+    fn assert_posters<T>(items: &[T], slug: impl Fn(&T) -> &str, render: impl Fn(&T) -> String) {
+        for item in items {
+            let name = slug(item);
+            assert!(!name.is_empty());
+            let svg = render(item);
+            assert!(svg.len() <= 4_000, "{name} poster too large");
+            assert_eq!(svg, render(item));
+        }
+    }
+
     #[test]
     fn generates_bounded_deterministic_posters_for_entire_catalog() {
         let content_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let c = load(&content_dir).expect("content loads");
-        for m in &c.models {
-            let svg = model_poster(m, &c.tokens);
-            assert!(svg.len() <= 4_000, "{} poster too large", m.slug);
-            assert_eq!(svg, model_poster(m, &c.tokens));
-        }
-        for s in &c.simulations {
-            let svg = sim_poster(s, &c.tokens);
-            assert!(svg.len() <= 4_000, "{} poster too large", s.slug);
-            assert_eq!(svg, sim_poster(s, &c.tokens));
-        }
-        for sol in &c.solutions {
-            let sha = crate::feed::solution_receipt_sha256(sol);
-            let svg = solution_poster(sol, &sha, &c.tokens);
-            assert!(svg.len() <= 4_000, "{} poster too large", sol.slug);
-            assert_eq!(svg, solution_poster(sol, &sha, &c.tokens));
-        }
-        for sh in &c.cheatsheets {
-            let sha = crate::feed::cheatsheet_receipt_sha256(sh);
-            let svg = cheatsheet_poster(sh, &sha, &c.tokens);
-            assert!(svg.len() <= 4_000, "{} poster too large", sh.slug);
-            assert_eq!(svg, cheatsheet_poster(sh, &sha, &c.tokens));
-        }
-        for m in &c.math {
-            let svg = math_poster(m, &c.tokens);
-            assert!(svg.len() <= 4_000, "{} poster too large", m.slug);
-            assert_eq!(svg, math_poster(m, &c.tokens));
-        }
-        for g in &c.games {
-            let svg = game_poster(g, &c.tokens);
-            assert!(svg.len() <= 4_000, "{} poster too large", g.slug);
-            assert_eq!(svg, game_poster(g, &c.tokens));
-        }
-        for f in &c.finance {
-            let svg = finance_poster(f, &c.tokens);
-            assert!(svg.len() <= 4_000, "{} poster too large", f.slug);
-            assert_eq!(svg, finance_poster(f, &c.tokens));
-        }
-        let fav = favicon(&c.tokens);
-        assert!(fav.contains(&c.tokens.accent));
-        let st = studio_poster(&c.game_studio, &c.tokens);
+        let t = &c.tokens;
+        assert_posters(&c.models, |m| &m.slug, |m| model_poster(m, t));
+        assert_posters(&c.simulations, |s| &s.slug, |s| sim_poster(s, t));
+        assert_posters(
+            &c.solutions,
+            |s| &s.slug,
+            |s| solution_poster(s, &crate::feed::solution_receipt_sha256(s), t),
+        );
+        assert_posters(
+            &c.cheatsheets,
+            |s| &s.slug,
+            |s| cheatsheet_poster(s, &crate::feed::cheatsheet_receipt_sha256(s), t),
+        );
+        assert_posters(&c.math, |m| &m.slug, |m| math_poster(m, t));
+        assert_posters(&c.games, |g| &g.slug, |g| game_poster(g, t));
+        assert_posters(&c.finance, |f| &f.slug, |f| finance_poster(f, t));
+        assert_posters(&c.terminals, |x| &x.slug, |x| terminal_poster(x, t));
+        let fav = favicon(t);
+        assert!(fav.contains(&t.accent));
+        let st = studio_poster(&c.game_studio, t);
         assert!(st.len() <= 4_000, "studio poster too large: {}", st.len());
-        assert_eq!(st, studio_poster(&c.game_studio, &c.tokens));
-        let mp = maps_atlas_poster(&c.maps_atlas, &c.tokens);
+        assert_eq!(st, studio_poster(&c.game_studio, t));
+        let mp = maps_atlas_poster(&c.maps_atlas, t);
         assert!(mp.len() <= 4_000, "maps poster too large: {}", mp.len());
-        assert_eq!(mp, maps_atlas_poster(&c.maps_atlas, &c.tokens));
+        assert_eq!(mp, maps_atlas_poster(&c.maps_atlas, t));
     }
 }
