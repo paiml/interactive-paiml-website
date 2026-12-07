@@ -306,7 +306,9 @@ mod tests {
             pass_mutants: false,
             fail_positive: false,
         };
-        assert!(ok_drv.grant_clipboard_permission("http://127.0.0.1").is_ok());
+        assert!(ok_drv
+            .grant_clipboard_permission("http://127.0.0.1")
+            .is_ok());
         assert!(ok_drv.set_download_dir(&dir).is_ok());
         let log = run_self_test_cdp_with_driver(&mut ok_drv, &srv).expect("cdp self-test");
         assert_eq!(log.len(), 5);
