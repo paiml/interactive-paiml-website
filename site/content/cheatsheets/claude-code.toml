@@ -24,6 +24,53 @@ command = "pmat validate-sheet sheets/claude-code/sheet.contract.toml"
 result_output = "sheet SHEET-001: 4/4 panels verified (0 broken links, 0 unverified claims)"
 receipt_version = "cheatsheets v1.2.0"
 
+[[cheatsheet.panels]]
+heading = "Session Launch & Non-Interactive CLI"
+badge = "CLI"
+rows = [
+  { cmd = "claude", desc = "Start an interactive terminal session grounded in the current repository and CLAUDE.md." },
+  { cmd = "claude -p \"<prompt>\" --output-format json", desc = "Run a headless one-shot prompt and emit machine-parseable JSON for CI pipelines." },
+  { cmd = "claude -c  /  claude --resume <id>", desc = "Continue the most recent conversation or resume a specific prior session ID." },
+  { cmd = "claude --allowedTools \"Bash(cargo test:*),Read,Edit\"", desc = "Pre-approve scoped tool patterns without disabling permission prompts globally." },
+  { cmd = "claude --max-turns 8 -p \"<task>\"", desc = "Cap agentic tool loops in automation so runaway retries fail fast and deterministically." },
+]
+
+[[cheatsheet.panels]]
+heading = "Slash Commands & Context Hygiene"
+badge = "WORKFLOW"
+rows = [
+  { cmd = "/init", desc = "Inspect the repository and bootstrap a project-root CLAUDE.md with build and test rules." },
+  { cmd = "/compact [focus instructions]", desc = "Compress long conversation history while preserving specified architectural invariants." },
+  { cmd = "/clear", desc = "Reset conversation context between unrelated tickets to avoid cross-task drift." },
+  { cmd = "/cost  /  /context", desc = "Inspect token usage, cache hit ratio, and remaining context window budget." },
+  { cmd = "/permissions  /  /mcp", desc = "Audit active tool allowlists, denylists, and connected MCP server tools." },
+]
+
+[[cheatsheet.panels]]
+heading = "CLAUDE.md Contract & Hierarchy"
+badge = "CONTRACT"
+rows = [
+  { cmd = "./CLAUDE.md (repo root)", desc = "Shared team contract checked into git: build commands, coverage floors, and forbidden patterns." },
+  { cmd = "./CLAUDE.local.md", desc = "Git-ignored personal overrides for local paths, SSH hosts, or machine-specific flags." },
+  { cmd = "~/.claude/CLAUDE.md", desc = "User-global engineering defaults applied across every repository automatically." },
+  { cmd = "@path/to/spec.md", desc = "Import focused specs or checklists into CLAUDE.md without duplicating prose." },
+]
+snippet = """# CLAUDE.md — Verifiable Invariants
+- Run `cargo test` + `cargo clippy -- -D warnings` before every commit.
+- Never claim pass without pasting the exact exit-0 command output.
+- Keep functions under cyclomatic <= 30 and cognitive <= 25."""
+
+[[cheatsheet.panels]]
+heading = "Plan, Delegate & Verify Loop"
+badge = "GUARDRAIL"
+rows = [
+  { cmd = "Shift+Tab (Plan Mode)", desc = "Lock session to read-only exploration and plan approval before mutating files." },
+  { cmd = "Esc  /  Esc+Esc", desc = "Interrupt an active tool call or rewind to a prior conversation and file checkpoint." },
+  { cmd = "Subagent delegation", desc = "Isolate noisy codebase surveys or parallel reviews so the main context stays clean." },
+  { cmd = "Red -> Green -> Gate", desc = "Write a failing test first, apply minimal edits, then run fmt, clippy, and coverage." },
+  { cmd = "git diff --stat", desc = "Audit every modified line before staging to prevent accidental scope creep." },
+]
+
 [[cheatsheet]]
 slug = "claude-code-recap"
 sheet_id = "SHEET-002"
@@ -45,3 +92,51 @@ git diff --cached --name-only | grep -q '\\.rs$' && cargo fmt -- --check
 command = "bashrs lint --strict sheets/claude-code-recap/hook.sh"
 result_output = "bashrs lint: 0 errors, 0 warnings (SHEET-002 verified)"
 receipt_version = "cheatsheets v1.2.0"
+
+[[cheatsheet.panels]]
+heading = "Lifecycle Hooks (.claude/settings.json)"
+badge = "GUARDRAIL"
+rows = [
+  { cmd = "PreToolUse", desc = "Intercept Bash or Edit calls before execution; exit 2 blocks the call with feedback." },
+  { cmd = "PostToolUse", desc = "Run fast formatters or linters (rustfmt, bashrs lint) immediately after file edits." },
+  { cmd = "Stop", desc = "Verify tests and git cleanliness before allowing the agent to declare completion." },
+  { cmd = "SessionStart", desc = "Inject environment checks, active branch name, and required build flags on startup." },
+]
+snippet = """{
+  "hooks": {
+    "PostToolUse": [{
+      "matcher": "Edit|Write",
+      "hooks": [{ "type": "command", "command": "cargo fmt -- --check" }]
+    }]
+  }
+}"""
+
+[[cheatsheet.panels]]
+heading = "Git Worktree Parallelism"
+badge = "WORKFLOW"
+rows = [
+  { cmd = "git worktree add ../wt-feat -b feat/x", desc = "Give each concurrent Claude Code session an isolated branch and working tree." },
+  { cmd = "git worktree list", desc = "Audit all active agent worktrees and their checked-out branches." },
+  { cmd = "git worktree remove ../wt-feat", desc = "Clean up finished worktrees after merging to keep disk and branch state tidy." },
+  { cmd = "One ticket per worktree", desc = "Prevent concurrent edits from colliding on Cargo.lock or shared build artifacts." },
+]
+
+[[cheatsheet.panels]]
+heading = "Settings & Permission Scopes"
+badge = "CONFIG"
+rows = [
+  { cmd = ".claude/settings.json", desc = "Project-shared hooks, allowlists, and denylists committed to version control." },
+  { cmd = ".claude/settings.local.json", desc = "Local-only permissions and sandbox overrides excluded from git." },
+  { cmd = "permissions.deny", desc = "Hard-block destructive commands (rm -rf, git push --force, reading .env secrets)." },
+  { cmd = "permissions.allow", desc = "Whitelist read-only inspection and deterministic test runners for smooth loops." },
+]
+
+[[cheatsheet.panels]]
+heading = "Failure Modes & Recovery Pitfalls"
+badge = "PITFALLS"
+rows = [
+  { cmd = "Context rot (>70% window)", desc = "Run /compact with explicit invariants or /clear before starting the next subsystem." },
+  { cmd = "Unverified 'looks good'", desc = "Require fresh exit-0 command output after the final edit; never trust stale test logs." },
+  { cmd = "Unscoped Bash wildcards", desc = "Scope tool rules to specific prefixes like Bash(cargo test:*) instead of bare Bash." },
+  { cmd = "Dirty worktree merges", desc = "Always run git status and cargo test on the merged tree before pushing to main." },
+]

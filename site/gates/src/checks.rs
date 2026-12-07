@@ -901,6 +901,45 @@ pub fn check_html_page(
     inspect_html_page(html, path, policy, require_share_menu, built_dir).1
 }
 
+/// Validate that a cheatsheet detail page renders a real multi-panel board and no poster fallback.
+fn push_if(out: &mut Vec<Finding>, cond: bool, path: &str, msg: String) {
+    if cond {
+        out.push(Finding::new("cheatsheet-board", path, msg));
+    }
+}
+
+pub fn check_cheatsheet_detail(html: &str, path: &str) -> Vec<Finding> {
+    let doc = Html::parse_document(html);
+    let mut out = Vec::new();
+    let panels = doc.select(&sel("section.sheet-panel")).count();
+    let rows = doc.select(&sel(".sheet-row")).count();
+    push_if(
+        &mut out,
+        doc.select(&sel("[data-cheatsheet-board]")).next().is_none(),
+        path,
+        "cheatsheet detail page missing [data-cheatsheet-board]".into(),
+    );
+    push_if(
+        &mut out,
+        panels < 4,
+        path,
+        format!("cheatsheet detail page has {panels} section.sheet-panel elements, need >= 4"),
+    );
+    push_if(
+        &mut out,
+        rows < 12,
+        path,
+        format!("cheatsheet detail page has {rows} reference rows, need >= 12"),
+    );
+    push_if(
+        &mut out,
+        doc.select(&sel("main img.poster-img")).next().is_some(),
+        path,
+        "cheatsheet detail page must not render <img class=\"poster-img\"> fallback inside <main>"
+            .into(),
+    );
+    out
+}
 /// Validate hex colors in CSS or SVG against the design-token palette.
 pub fn check_palette_colors(text: &str, path: &str, allowed: &BTreeSet<String>) -> Vec<Finding> {
     let re = Regex::new(r"#[0-9a-fA-F]{3,8}\b").expect("valid hex regex");
@@ -1460,5 +1499,24 @@ mod tests {
         }
         assert_eq!(check_mobile_game_css("", "site.css").len(), 6);
         assert_eq!(check_mobile_game_css("\\", "site.css").len(), 7);
+    }
+
+    #[test]
+    fn enforces_cheatsheet_board_and_forbids_poster_fallback() {
+        let bad = "<!DOCTYPE html><html><body><main><img class=\"poster-img\" src=\"/posters/cheatsheets/x.svg\" alt=\"x\"></main></body></html>";
+        let f = check_cheatsheet_detail(bad, "cheatsheets/x/index.html");
+        assert_eq!(f.len(), 4);
+        assert!(f.iter().all(|x| x.rule == "cheatsheet-board"));
+
+        let panel = "<section class=\"sheet-panel\"><dl class=\"sheet-rows\">\
+            <div class=\"sheet-row\"><dt><code>a</code></dt><dd>b</dd></div>\
+            <div class=\"sheet-row\"><dt><code>c</code></dt><dd>d</dd></div>\
+            <div class=\"sheet-row\"><dt><code>e</code></dt><dd>f</dd></div>\
+            </dl></section>";
+        let good = format!(
+            "<!DOCTYPE html><html><body><main><div data-cheatsheet-board>{}{}{}{}</div></main></body></html>",
+            panel, panel, panel, panel
+        );
+        assert!(check_cheatsheet_detail(&good, "cheatsheets/ok/index.html").is_empty());
     }
 }
