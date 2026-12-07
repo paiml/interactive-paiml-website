@@ -100,16 +100,19 @@ impl Palette {
         let Some(rgb) = parse_css_color(raw) else {
             return false;
         };
-        match slot {
-            0 => self.bg = rgb,
-            1 => self.grid = rgb,
-            2 => self.accent = rgb,
-            3 => self.green = rgb,
-            4 => self.blue = rgb,
-            5 => self.coral = rgb,
-            6 => self.ink = rgb,
-            _ => return false,
-        }
+        let mut slots = [
+            &mut self.bg,
+            &mut self.grid,
+            &mut self.accent,
+            &mut self.green,
+            &mut self.blue,
+            &mut self.coral,
+            &mut self.ink,
+        ];
+        let Some(target) = slots.get_mut(slot) else {
+            return false;
+        };
+        **target = rgb;
         true
     }
 }
@@ -161,43 +164,57 @@ fn parse_u8_channel(s: &str) -> Option<f32> {
     saw_digit.then_some((val as f32) / 255.0)
 }
 
-/// Parse CSS hex (`#rgb`, `#rrggbb`, `#rrggbbaa`) or `rgb(...)` / `rgba(...)` strings.
-#[must_use]
-pub fn parse_css_color(raw: &str) -> Option<[f32; 3]> {
-    let s = raw.trim();
-    if let Some(hex) = s.strip_prefix('#') {
-        let b = hex.as_bytes();
-        return match b.len() {
-            3 => Some([
-                f32::from(hex_nibble(b[0])? * 17) / 255.0,
-                f32::from(hex_nibble(b[1])? * 17) / 255.0,
-                f32::from(hex_nibble(b[2])? * 17) / 255.0,
-            ]),
-            6 | 8 => Some([
-                f32::from(hex_byte(b[0], b[1])?) / 255.0,
-                f32::from(hex_byte(b[2], b[3])?) / 255.0,
-                f32::from(hex_byte(b[4], b[5])?) / 255.0,
-            ]),
-            _ => None,
-        };
+fn parse_hex3(b: &[u8]) -> Option<[f32; 3]> {
+    Some([
+        f32::from(hex_nibble(b[0])? * 17) / 255.0,
+        f32::from(hex_nibble(b[1])? * 17) / 255.0,
+        f32::from(hex_nibble(b[2])? * 17) / 255.0,
+    ])
+}
+
+fn parse_hex6(b: &[u8]) -> Option<[f32; 3]> {
+    Some([
+        f32::from(hex_byte(b[0], b[1])?) / 255.0,
+        f32::from(hex_byte(b[2], b[3])?) / 255.0,
+        f32::from(hex_byte(b[4], b[5])?) / 255.0,
+    ])
+}
+
+fn parse_hex_color(hex: &str) -> Option<[f32; 3]> {
+    let b = hex.as_bytes();
+    match b.len() {
+        3 => parse_hex3(b),
+        6 | 8 => parse_hex6(b),
+        _ => None,
     }
+}
+
+fn parse_rgb_color(s: &str) -> Option<[f32; 3]> {
     let inner = s
         .strip_prefix("rgba(")
         .or_else(|| s.strip_prefix("rgb("))?
         .strip_suffix(')')?;
     let mut chans = [0.0_f32; 3];
     let mut count = 0usize;
-    for tok in inner.split([',', ' ', '/']) {
-        let trimmed = tok.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
+    for tok in inner
+        .split([',', ' ', '/'])
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
         if count < 3 {
-            chans[count] = parse_u8_channel(trimmed)?;
+            chans[count] = parse_u8_channel(tok)?;
         }
         count += 1;
     }
     (count >= 3).then_some(chans)
+}
+
+/// Parse CSS hex (`#rgb`, `#rrggbb`, `#rrggbbaa`) or `rgb(...)` / `rgba(...)` strings.
+#[must_use]
+pub fn parse_css_color(raw: &str) -> Option<[f32; 3]> {
+    let s = raw.trim();
+    s.strip_prefix('#')
+        .map_or_else(|| parse_rgb_color(s), parse_hex_color)
 }
 
 /// Format a `u64` in decimal without pulling `core::fmt::num` tables.

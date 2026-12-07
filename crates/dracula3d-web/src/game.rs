@@ -360,10 +360,9 @@ impl DraculaGame {
         false
     }
 
-    fn update_bats(&mut self) {
+    fn maybe_spawn_bat(&mut self) {
         self.bat_spawn_timer -= FIXED_DT;
-        let cap = self.max_bats_for_phase();
-        if self.bat_spawn_timer <= 0.0 && self.bats.len() < cap {
+        if self.bat_spawn_timer <= 0.0 && self.bats.len() < self.max_bats_for_phase() {
             self.spawn_bat();
             self.bat_spawn_timer = match self.display_phase() {
                 1 => 2.2,
@@ -371,15 +370,13 @@ impl DraculaGame {
                 _ => 1.1,
             };
         }
+    }
 
+    fn update_bats(&mut self) {
+        self.maybe_spawn_bat();
         let mut i = 0;
-        while i < self.bats.len() {
-            if self.step_bat_at(i) {
-                i += 1;
-            }
-            if self.state != GameState::Playing {
-                return;
-            }
+        while i < self.bats.len() && self.state == GameState::Playing {
+            i += usize::from(self.step_bat_at(i));
         }
     }
 
@@ -440,6 +437,20 @@ impl DraculaGame {
         }
     }
 
+    fn playing_invariants_ok(&self) -> bool {
+        self.relics_active + self.relics_collected == 3
+            && self.charge == self.relics_collected
+            && (1..=3).contains(&self.boss_hp)
+    }
+
+    fn state_invariants_ok(&self) -> bool {
+        match self.state {
+            GameState::Playing => self.playing_invariants_ok(),
+            GameState::Vanished => self.boss_hp == 0 && self.relics_active == 0 && self.charge == 0,
+            GameState::GameOver => self.lives == 0,
+        }
+    }
+
     /// Verify all Contracts 1 & 3 state invariants.
     #[must_use]
     pub fn verify_contracts(&self) -> bool {
@@ -451,16 +462,7 @@ impl DraculaGame {
             &self.relic_pos,
             &self.relic_alive,
         );
-        let state_ok = match self.state {
-            GameState::Playing => {
-                self.relics_active + self.relics_collected == 3
-                    && self.charge == self.relics_collected
-                    && (1..=3).contains(&self.boss_hp)
-            }
-            GameState::Vanished => self.boss_hp == 0 && self.relics_active == 0 && self.charge == 0,
-            GameState::GameOver => self.lives == 0,
-        };
-        geom_ok && state_ok && self.last_ray_residual < 1e-5
+        geom_ok && self.state_invariants_ok() && self.last_ray_residual < 1e-5
     }
 
     /// Strictly ASCII invariant telemetry string (`[data-sim-invariant]`).
