@@ -270,7 +270,7 @@ terminal_queue:
     tool: pmat
     route: /terminals/pmat-comply-quality-gate/
     title: "pmat comply check & cyclomatic complexity gate"
-    status: queued
+    status: shipped
   - id: T03
     slug: pv-validate-sigma-shacl
     tool: pv
