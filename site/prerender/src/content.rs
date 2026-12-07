@@ -209,6 +209,23 @@ struct SolutionsFile {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct CheatSheetRow {
+    pub cmd: String,
+    pub desc: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheatSheetPanel {
+    pub heading: String,
+    pub badge: String,
+    pub rows: Vec<CheatSheetRow>,
+    #[serde(default)]
+    pub snippet: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CheatSheetEntry {
     pub slug: String,
     pub sheet_id: String,
@@ -222,6 +239,7 @@ pub struct CheatSheetEntry {
     pub command: String,
     pub result_output: String,
     pub receipt_version: String,
+    pub panels: Vec<CheatSheetPanel>,
 }
 
 #[derive(Deserialize)]
@@ -579,6 +597,34 @@ fn validate_solutions(sols: &[SolutionEntry]) -> Result<(), String> {
     Ok(())
 }
 
+fn panel_fields_valid(p: &CheatSheetPanel) -> bool {
+    !p.heading.trim().is_empty()
+        && !p.badge.trim().is_empty()
+        && !p.rows.is_empty()
+        && p.rows
+            .iter()
+            .all(|r| !r.cmd.trim().is_empty() && !r.desc.trim().is_empty())
+}
+
+fn validate_cheatsheet_panels(slug: &str, panels: &[CheatSheetPanel]) -> Result<(), String> {
+    if panels.len() < 4 {
+        return Err(format!(
+            "{slug}: cheatsheet has {} panels, need >= 4",
+            panels.len()
+        ));
+    }
+    let total_rows: usize = panels.iter().map(|p| p.rows.len()).sum();
+    if total_rows < 12 {
+        return Err(format!(
+            "{slug}: cheatsheet has {total_rows} rows, need >= 12"
+        ));
+    }
+    if !panels.iter().all(panel_fields_valid) {
+        return Err(format!("{slug}: empty cheatsheet panel or row field"));
+    }
+    Ok(())
+}
+
 fn validate_one_cheatsheet(s: &CheatSheetEntry) -> Result<(), String> {
     validate_slug(&s.slug, &s.sheet_id)?;
     if !CHEATSHEET_CATEGORIES.iter().any(|(k, _)| *k == s.category) {
@@ -607,7 +653,7 @@ fn validate_one_cheatsheet(s: &CheatSheetEntry) -> Result<(), String> {
     {
         return Err(format!("{}: invalid sheet_url '{}'", s.slug, s.sheet_url));
     }
-    Ok(())
+    validate_cheatsheet_panels(&s.slug, &s.panels)
 }
 
 fn validate_cheatsheets(sheets: &[CheatSheetEntry]) -> Result<(), String> {
@@ -1282,5 +1328,22 @@ mod tests {
 
         bad_bl.item.pop();
         assert!(validate_backlog(&bad_bl).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_cheatsheet_panels() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = load(&root).expect("loads");
+        let mut few_panels = c.cheatsheets.clone();
+        few_panels[0].panels.truncate(3);
+        assert!(validate_cheatsheets(&few_panels).is_err());
+        let mut few_rows = c.cheatsheets.clone();
+        for p in &mut few_rows[0].panels {
+            p.rows.truncate(1);
+        }
+        assert!(validate_cheatsheets(&few_rows).is_err());
+        let mut empty_panel = c.cheatsheets.clone();
+        empty_panel[0].panels[0].heading = " ".into();
+        assert!(validate_cheatsheets(&empty_panel).is_err());
     }
 }
