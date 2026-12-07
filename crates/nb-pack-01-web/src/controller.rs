@@ -203,6 +203,31 @@ impl NotebookController {
         self.crosshair_text()
     }
 
+    fn brush_mask_n01(lo: f64, hi: f64, total: usize) -> SelectionMask {
+        let mut mask = SelectionMask::empty(total);
+        let start = ((lo * (total as f64)).floor() as usize).min(total);
+        let end = ((hi * (total as f64)).ceil() as usize).min(total);
+        for idx in start..end {
+            mask.select(idx);
+        }
+        mask
+    }
+
+    fn brush_mask_n02(&self, lo: f64, hi: f64, total: usize) -> SelectionMask {
+        let mut mask = SelectionMask::empty(total);
+        let p = nb_core::n02_cpi_stl::N02Params::parse(&self.spec).unwrap_or_default();
+        let span = (p.end_year - p.start_year).max(1) as f64;
+        let y_lo = p.start_year + (lo * span).floor() as i32;
+        let y_hi = p.start_year + (hi * span).ceil() as i32;
+        for (idx, &(yr, _)) in nb_core::n02_cpi_stl::BLS_CPI_U.iter().enumerate() {
+            let y = i32::from(yr);
+            if y >= y_lo && y <= y_hi {
+                mask.select(idx);
+            }
+        }
+        mask
+    }
+
     /// Commit a brush rectangle into the acyclic `SelectionMask` source node.
     pub fn commit_brush(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) {
         let lo = clamp_f64(x0.min(x1) / self.width, 0.0, 1.0);
@@ -212,29 +237,10 @@ impl NotebookController {
             self.selection = SelectionMask::all_selected(total);
             self.brush_rect = None;
         } else {
-            let mut mask = SelectionMask::empty(total);
-            match self.id {
-                NotebookId::N01Anscombe => {
-                    let start = ((lo * (total as f64)).floor() as usize).min(total);
-                    let end = ((hi * (total as f64)).ceil() as usize).min(total);
-                    for idx in start..end {
-                        mask.select(idx);
-                    }
-                }
-                NotebookId::N02CpiStl => {
-                    let p = nb_core::n02_cpi_stl::N02Params::parse(&self.spec).unwrap_or_default();
-                    let span = (p.end_year - p.start_year).max(1) as f64;
-                    let y_lo = p.start_year + (lo * span).floor() as i32;
-                    let y_hi = p.start_year + (hi * span).ceil() as i32;
-                    for (idx, &(yr, _)) in nb_core::n02_cpi_stl::BLS_CPI_U.iter().enumerate() {
-                        let y = i32::from(yr);
-                        if y >= y_lo && y <= y_hi {
-                            mask.select(idx);
-                        }
-                    }
-                }
-            }
-            self.selection = mask;
+            self.selection = match self.id {
+                NotebookId::N01Anscombe => Self::brush_mask_n01(lo, hi, total),
+                NotebookId::N02CpiStl => self.brush_mask_n02(lo, hi, total),
+            };
             self.brush_rect = Some((x0, y0, x1, y1));
         }
         let _ = self.recompute();

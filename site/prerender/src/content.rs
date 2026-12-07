@@ -1036,20 +1036,27 @@ fn notebook_fields_nonempty(n: &NotebookEntry) -> bool {
     .all(|s| !s.trim().is_empty())
 }
 
-fn validate_one_notebook(n: &NotebookEntry) -> Result<(), String> {
-    validate_slug(&n.slug, &n.notebook_id)?;
-    validate_mathml(&n.equation_mathml, &n.notebook_id)?;
+fn notebook_meta_ok(n: &NotebookEntry) -> bool {
     let sibling_ok =
         n.sibling_route.starts_with("/models/") || n.sibling_route.starts_with("/simulations/");
     let prose_ok = n.prose_cells.len() >= 3 && n.prose_cells.iter().all(|p| !p.trim().is_empty());
-    let meta_ok = is_notebook_pack(&n.bundle)
-        && n.seed != 0
-        && is_valid_sha256_hex(&n.dataset_sha256)
-        && notebook_citations_valid(&n.citations)
-        && notebook_fields_nonempty(n)
-        && sibling_ok
-        && prose_ok;
-    if !meta_ok {
+    [
+        is_notebook_pack(&n.bundle),
+        n.seed != 0,
+        is_valid_sha256_hex(&n.dataset_sha256),
+        notebook_citations_valid(&n.citations),
+        notebook_fields_nonempty(n),
+        sibling_ok,
+        prose_ok,
+    ]
+    .into_iter()
+    .all(|ok| ok)
+}
+
+fn validate_one_notebook(n: &NotebookEntry) -> Result<(), String> {
+    validate_slug(&n.slug, &n.notebook_id)?;
+    validate_mathml(&n.equation_mathml, &n.notebook_id)?;
+    if !notebook_meta_ok(n) {
         return Err(format!("{}: invalid notebook entry metadata", n.slug));
     }
     Ok(())

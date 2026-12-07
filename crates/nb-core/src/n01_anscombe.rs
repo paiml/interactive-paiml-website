@@ -437,6 +437,80 @@ fn n01_table_view(
     }
 }
 
+struct N01EvalState {
+    quartets: [(&'static str, [f64; 11], [f64; 11]); 4],
+    anscombe_ok: bool,
+    anscombe_rows: Vec<Vec<String>>,
+    agg_m: f64,
+    agg_w: f64,
+    women_higher: usize,
+    berk_rows: Vec<Vec<String>>,
+    plot: PlotIr,
+    table_headers: Vec<String>,
+    table_rows: Vec<Vec<String>>,
+    assertion_ok: bool,
+    assertion_msg: String,
+}
+
+impl N01EvalState {
+    fn build_view_plot(
+        &self,
+        params: N01Params,
+        selection: &SelectionMask,
+        w: f64,
+        h: f64,
+    ) -> PlotIr {
+        if params.view == 0 {
+            build_anscombe_plot(&self.quartets, selection, w, h)
+        } else {
+            build_berkeley_plot(
+                params.dept_a_weight,
+                selection,
+                self.agg_m,
+                self.agg_w,
+                w,
+                h,
+            )
+        }
+    }
+
+    fn step(
+        &mut self,
+        kind: NodeKind,
+        params: N01Params,
+        selection: &SelectionMask,
+        w: f64,
+        h: f64,
+    ) {
+        match kind {
+            NodeKind::Transform => {
+                (self.anscombe_ok, self.anscombe_rows) =
+                    compute_anscombe_rows(&self.quartets, selection);
+                (self.agg_m, self.agg_w, self.women_higher, self.berk_rows) =
+                    berkeley_summary(params.dept_a_weight, selection);
+            }
+            NodeKind::ViewPlot => self.plot = self.build_view_plot(params, selection, w, h),
+            NodeKind::ViewTable => {
+                (self.table_headers, self.table_rows) =
+                    n01_table_view(params.view, &self.anscombe_rows, &self.berk_rows);
+            }
+            NodeKind::ViewAssertion => {
+                (self.assertion_ok, self.assertion_msg) = format_n01_assertion(
+                    params,
+                    self.anscombe_ok,
+                    self.agg_m,
+                    self.agg_w,
+                    self.women_higher,
+                );
+            }
+            NodeKind::SourceDataset
+            | NodeKind::SourceParam
+            | NodeKind::SourceSelection
+            | NodeKind::ViewProse => {}
+        }
+    }
+}
+
 /// Evaluate N01 reactive DAG for given parameters, brush selection, and viewport dimensions.
 pub fn evaluate(
     params: N01Params,
@@ -450,53 +524,22 @@ pub fn evaluate(
     let mut rng = ChaCha8Rng::from_seed(derive_cell_seed(1973, "n01-stats", &param_hash));
     let cell_rng_probe = rng.next_u64();
 
-    let quartets = quartet_data(params.outlier_y3);
-    let mut anscombe_ok = true;
-    let mut anscombe_rows = Vec::new();
-    let mut agg_m = 0.0;
-    let mut agg_w = 0.0;
-    let mut women_higher = 0usize;
-    let mut berk_rows = Vec::new();
-    let mut plot = PlotIr::new(width, height, "");
-    let mut table_headers = Vec::new();
-    let mut table_rows = Vec::new();
-    let mut assertion_ok = false;
-    let mut assertion_msg = String::new();
-
+    let mut st = N01EvalState {
+        quartets: quartet_data(params.outlier_y3),
+        anscombe_ok: true,
+        anscombe_rows: Vec::new(),
+        agg_m: 0.0,
+        agg_w: 0.0,
+        women_higher: 0,
+        berk_rows: Vec::new(),
+        plot: PlotIr::new(width, height, ""),
+        table_headers: Vec::new(),
+        table_rows: Vec::new(),
+        assertion_ok: false,
+        assertion_msg: String::new(),
+    };
     for idx in order {
-        match dag.nodes()[idx].kind {
-            NodeKind::Transform => {
-                (anscombe_ok, anscombe_rows) = compute_anscombe_rows(&quartets, selection);
-                (agg_m, agg_w, women_higher, berk_rows) =
-                    berkeley_summary(params.dept_a_weight, selection);
-            }
-            NodeKind::ViewPlot => {
-                plot = if params.view == 0 {
-                    build_anscombe_plot(&quartets, selection, width, height)
-                } else {
-                    build_berkeley_plot(
-                        params.dept_a_weight,
-                        selection,
-                        agg_m,
-                        agg_w,
-                        width,
-                        height,
-                    )
-                };
-            }
-            NodeKind::ViewTable => {
-                (table_headers, table_rows) =
-                    n01_table_view(params.view, &anscombe_rows, &berk_rows);
-            }
-            NodeKind::ViewAssertion => {
-                (assertion_ok, assertion_msg) =
-                    format_n01_assertion(params, anscombe_ok, agg_m, agg_w, women_higher);
-            }
-            NodeKind::SourceDataset
-            | NodeKind::SourceParam
-            | NodeKind::SourceSelection
-            | NodeKind::ViewProse => {}
-        }
+        st.step(dag.nodes()[idx].kind, params, selection, width, height);
     }
 
     let telemetry = format!(
@@ -504,16 +547,16 @@ pub fn evaluate(
         params.view,
         selection.selected_count(),
         selection.len(),
-        plot.digest_hex(),
-        assertion_msg,
+        st.plot.digest_hex(),
+        st.assertion_msg,
     );
 
     N01Evaluation {
-        plot,
-        table_headers,
-        table_rows,
-        assertion_ok,
-        assertion_msg,
+        plot: st.plot,
+        table_headers: st.table_headers,
+        table_rows: st.table_rows,
+        assertion_ok: st.assertion_ok,
+        assertion_msg: st.assertion_msg,
         telemetry,
         cell_rng_probe,
     }

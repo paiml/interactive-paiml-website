@@ -48,18 +48,27 @@ impl N02Params {
         )
     }
 
+    fn apply_kv(&mut self, k: &str, v: &str) -> Result<(), String> {
+        if k == "cpi_scale" {
+            self.cpi_scale = parse_f64_decimal(v).ok_or("invalid cpi_scale")?;
+            return Ok(());
+        }
+        let target = match k {
+            "start_year" => &mut self.start_year,
+            "end_year" => &mut self.end_year,
+            "period" => &mut self.period,
+            "trend_win" => &mut self.trend_win,
+            _ => return Err(format!("unknown N02 param '{k}'")),
+        };
+        *target = parse_i32_decimal(v).ok_or_else(|| format!("invalid {k}"))?;
+        Ok(())
+    }
+
     /// Parse from `key=val` spec with strict allowlist.
     pub fn parse(spec: &str) -> Result<Self, String> {
         let mut p = Self::default();
         for (k, v) in parse_kv_pairs(spec)? {
-            match k.as_str() {
-                "start_year" => p.start_year = parse_i32_decimal(&v).ok_or("invalid start_year")?,
-                "end_year" => p.end_year = parse_i32_decimal(&v).ok_or("invalid end_year")?,
-                "period" => p.period = parse_i32_decimal(&v).ok_or("invalid period")?,
-                "trend_win" => p.trend_win = parse_i32_decimal(&v).ok_or("invalid trend_win")?,
-                "cpi_scale" => p.cpi_scale = parse_f64_decimal(&v).ok_or("invalid cpi_scale")?,
-                _ => return Err(format!("unknown N02 param '{k}'")),
-            }
+            p.apply_kv(&k, &v)?;
         }
         Ok(p)
     }
@@ -294,6 +303,67 @@ fn format_n02_assertion(domain_ok: bool, n: usize, stl: &StlResult) -> (bool, St
     (ok, msg)
 }
 
+fn domain_is_valid(p: N02Params) -> bool {
+    p.cpi_scale > 0.0
+        && p.cpi_scale.is_finite()
+        && p.period >= 2
+        && p.period <= 24
+        && p.trend_win >= 5
+        && p.start_year < p.end_year
+}
+
+struct N02EvalState {
+    years: Vec<f64>,
+    cpi_vals: Vec<f64>,
+    stl: StlResult,
+    plot: PlotIr,
+    table_headers: Vec<String>,
+    table_rows: Vec<Vec<String>>,
+    assertion_ok: bool,
+    assertion_msg: String,
+}
+
+impl N02EvalState {
+    fn run_transform(&mut self, params: N02Params, selection: &SelectionMask) {
+        (self.years, self.cpi_vals) = filter_cpi_series(params, selection);
+        if self.cpi_vals.len() >= 4 {
+            self.stl = stl_decompose(
+                &self.cpi_vals,
+                params.period.max(2) as usize,
+                params.trend_win.max(5) as usize,
+            );
+        }
+    }
+
+    fn step(
+        &mut self,
+        kind: NodeKind,
+        params: N02Params,
+        selection: &SelectionMask,
+        w: f64,
+        h: f64,
+    ) {
+        match kind {
+            NodeKind::Transform => self.run_transform(params, selection),
+            NodeKind::ViewPlot => {
+                self.plot = build_stl_plot(&self.years, &self.cpi_vals, &self.stl, w, h);
+            }
+            NodeKind::ViewTable => {
+                (self.table_headers, self.table_rows) =
+                    build_n02_table(&self.years, &self.cpi_vals, &self.stl);
+            }
+            NodeKind::ViewAssertion => {
+                (self.assertion_ok, self.assertion_msg) =
+                    format_n02_assertion(domain_is_valid(params), self.cpi_vals.len(), &self.stl);
+            }
+            NodeKind::SourceDataset
+            | NodeKind::SourceParam
+            | NodeKind::SourceSelection
+            | NodeKind::ViewProse => {}
+        }
+    }
+}
+
 /// Evaluate N02 reactive DAG for given parameters, selection, and viewport dimensions.
 pub fn evaluate(
     params: N02Params,
@@ -307,54 +377,23 @@ pub fn evaluate(
     let mut rng = ChaCha8Rng::from_seed(derive_cell_seed(1983, "n02-stl", &param_hash));
     let cell_rng_probe = rng.next_u64();
 
-    let domain_ok = params.cpi_scale > 0.0
-        && params.cpi_scale.is_finite()
-        && params.period >= 2
-        && params.period <= 24
-        && params.trend_win >= 5
-        && params.start_year < params.end_year;
-
-    let mut years = Vec::new();
-    let mut cpi_vals = Vec::new();
-    let mut stl = StlResult {
-        trend: vec![],
-        seasonal: vec![],
-        remainder: vec![],
-        max_recon_err: 1.0,
+    let mut st = N02EvalState {
+        years: Vec::new(),
+        cpi_vals: Vec::new(),
+        stl: StlResult {
+            trend: vec![],
+            seasonal: vec![],
+            remainder: vec![],
+            max_recon_err: 1.0,
+        },
+        plot: PlotIr::new(width, height, ""),
+        table_headers: Vec::new(),
+        table_rows: Vec::new(),
+        assertion_ok: false,
+        assertion_msg: String::new(),
     };
-    let mut plot = PlotIr::new(width, height, "");
-    let mut table_headers = Vec::new();
-    let mut table_rows = Vec::new();
-    let mut assertion_ok = false;
-    let mut assertion_msg = String::new();
-
     for idx in order {
-        match dag.nodes()[idx].kind {
-            NodeKind::Transform => {
-                (years, cpi_vals) = filter_cpi_series(params, selection);
-                if cpi_vals.len() >= 4 {
-                    stl = stl_decompose(
-                        &cpi_vals,
-                        params.period.max(2) as usize,
-                        params.trend_win.max(5) as usize,
-                    );
-                }
-            }
-            NodeKind::ViewPlot => {
-                plot = build_stl_plot(&years, &cpi_vals, &stl, width, height);
-            }
-            NodeKind::ViewTable => {
-                (table_headers, table_rows) = build_n02_table(&years, &cpi_vals, &stl);
-            }
-            NodeKind::ViewAssertion => {
-                (assertion_ok, assertion_msg) =
-                    format_n02_assertion(domain_ok, cpi_vals.len(), &stl);
-            }
-            NodeKind::SourceDataset
-            | NodeKind::SourceParam
-            | NodeKind::SourceSelection
-            | NodeKind::ViewProse => {}
-        }
+        st.step(dag.nodes()[idx].kind, params, selection, width, height);
     }
 
     let telemetry = format!(
@@ -362,18 +401,18 @@ pub fn evaluate(
         params.start_year,
         params.end_year,
         params.period,
-        plot.digest_hex(),
-        assertion_msg,
+        st.plot.digest_hex(),
+        st.assertion_msg,
     );
 
     N02Evaluation {
-        plot,
-        table_headers,
-        table_rows,
-        assertion_ok,
-        assertion_msg,
+        plot: st.plot,
+        table_headers: st.table_headers,
+        table_rows: st.table_rows,
+        assertion_ok: st.assertion_ok,
+        assertion_msg: st.assertion_msg,
         telemetry,
-        stl,
+        stl: st.stl,
         cell_rng_probe,
     }
 }
@@ -432,6 +471,7 @@ mod tests {
         let def = N02Params::default();
         assert_eq!(N02Params::parse(&def.to_spec_string()).unwrap(), def);
         assert!(N02Params::parse("bad=1").is_err());
+        assert!(N02Params::parse("period=abc").is_err());
 
         let sel = SelectionMask::all_selected(BLS_CPI_U.len());
         let ev = evaluate(def, &sel, 640.0, 420.0);

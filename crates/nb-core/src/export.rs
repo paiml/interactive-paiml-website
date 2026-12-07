@@ -105,29 +105,40 @@ pub fn is_valid_cell_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+const REQUIRED_IPYNB_MARKERS: &[(&str, &str)] = &[
+    ("\"nbformat\": 4", "missing nbformat 4.5 header"),
+    ("\"nbformat_minor\": 5", "missing nbformat 4.5 header"),
+    (
+        "\"name\": \"sovereign-rust\"",
+        "missing honest sovereign-rust kernelspec",
+    ),
+    ("\"image/svg+xml\"", "missing image/svg+xml output"),
+];
+
+fn validate_ipynb_cell_ids(raw: &str) -> Result<(), String> {
+    for line in raw.lines() {
+        let Some(rest) = line.trim().strip_prefix("\"id\": \"") else {
+            continue;
+        };
+        let id = rest.trim_end_matches("\",");
+        if !is_valid_cell_id(id) {
+            return Err(format!("invalid NBFormat v4.5 cell id '{id}'"));
+        }
+    }
+    Ok(())
+}
+
 /// Validate canonical NBFormat v4.5 invariants on emitted `.ipynb` JSON text.
 pub fn validate_ipynb(raw: &str) -> Result<(), String> {
-    if !raw.contains("\"nbformat\": 4") || !raw.contains("\"nbformat_minor\": 5") {
-        return Err("missing nbformat 4.5 header".into());
-    }
-    if !raw.contains("\"name\": \"sovereign-rust\"") {
-        return Err("missing honest sovereign-rust kernelspec".into());
-    }
-    if !raw.contains("\"image/svg+xml\"") {
-        return Err("missing image/svg+xml output".into());
+    for &(needle, msg) in REQUIRED_IPYNB_MARKERS {
+        if !raw.contains(needle) {
+            return Err(msg.into());
+        }
     }
     if raw.contains("!apr") || raw.contains("timestamp") {
         return Err("forbidden fake Python !apr or wall-clock timestamp".into());
     }
-    for line in raw.lines() {
-        if let Some(rest) = line.trim().strip_prefix("\"id\": \"") {
-            let id = rest.trim_end_matches("\",");
-            if !is_valid_cell_id(id) {
-                return Err(format!("invalid NBFormat v4.5 cell id '{id}'"));
-            }
-        }
-    }
-    Ok(())
+    validate_ipynb_cell_ids(raw)
 }
 
 #[cfg(test)]

@@ -169,23 +169,44 @@ pub fn fmt_fixed2(v: f64) -> String {
     format!("{sign}{}.{:02}", abs / 100, abs % 100)
 }
 
+const XML_ESCAPES: &[(char, &str)] = &[
+    ('&', "&amp;"),
+    ('<', "&lt;"),
+    ('>', "&gt;"),
+    ('"', "&quot;"),
+    ('\'', "&#39;"),
+];
+
 /// Escape XML special characters for safe SVG text and attribute emission.
 pub fn xml_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(ch),
+        if let Some(&(_, esc)) = XML_ESCAPES.iter().find(|&&(k, _)| k == ch) {
+            out.push_str(esc);
+        } else {
+            out.push(ch);
         }
     }
     out
 }
 
+fn emit_svg_clip_push(out: &mut String, clip_id: &mut usize, x: f64, y: f64, w: f64, h: f64) {
+    *clip_id += 1;
+    out.push_str(&format!(
+        "<defs><clipPath id=\"c{clip_id}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></clipPath></defs><g clip-path=\"url(#c{clip_id})\">",
+        fmt_coord(x),
+        fmt_coord(y),
+        fmt_coord(w),
+        fmt_coord(h),
+    ));
+}
+
 fn emit_svg_cmd(out: &mut String, cmd: &PlotCmd, clip_id: &mut usize) {
+    emit_svg_shape(out, cmd);
+    emit_svg_meta_cmd(out, cmd, clip_id);
+}
+
+fn emit_svg_shape(out: &mut String, cmd: &PlotCmd) {
     match cmd {
         PlotCmd::Rect {
             x,
@@ -212,6 +233,12 @@ fn emit_svg_cmd(out: &mut String, cmd: &PlotCmd, clip_id: &mut usize) {
             fill,
             stroke,
         } => emit_svg_circle(out, *cx, *cy, *r, *fill, *stroke),
+        PlotCmd::Text { .. } | PlotCmd::ClipPush { .. } | PlotCmd::ClipPop => {}
+    }
+}
+
+fn emit_svg_meta_cmd(out: &mut String, cmd: &PlotCmd, clip_id: &mut usize) {
+    match cmd {
         PlotCmd::Text {
             x,
             y,
@@ -220,17 +247,9 @@ fn emit_svg_cmd(out: &mut String, cmd: &PlotCmd, clip_id: &mut usize) {
             size,
             align,
         } => emit_svg_text(out, *x, *y, text, *color, *size, *align),
-        PlotCmd::ClipPush { x, y, w, h } => {
-            *clip_id += 1;
-            out.push_str(&format!(
-                "<defs><clipPath id=\"c{clip_id}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></clipPath></defs><g clip-path=\"url(#c{clip_id})\">",
-                fmt_coord(*x),
-                fmt_coord(*y),
-                fmt_coord(*w),
-                fmt_coord(*h),
-            ));
-        }
+        PlotCmd::ClipPush { x, y, w, h } => emit_svg_clip_push(out, clip_id, *x, *y, *w, *h),
         PlotCmd::ClipPop => out.push_str("</g>"),
+        PlotCmd::Rect { .. } | PlotCmd::Line { .. } | PlotCmd::Circle { .. } => {}
     }
 }
 
@@ -343,7 +362,24 @@ fn fnv_color(h: &mut u64, c: Color) {
     fnv_bytes(h, &[c.r, c.g, c.b, c.a]);
 }
 
+fn fnv_f64s(h: &mut u64, vals: &[f64]) {
+    for &v in vals {
+        fnv_f64(h, v);
+    }
+}
+
+fn fnv_opt_color(h: &mut u64, opt: Option<Color>) {
+    if let Some(c) = opt {
+        fnv_color(h, c);
+    }
+}
+
 fn hash_cmd(h: &mut u64, cmd: &PlotCmd) {
+    hash_shape_cmd(h, cmd);
+    hash_meta_cmd(h, cmd);
+}
+
+fn hash_shape_cmd(h: &mut u64, cmd: &PlotCmd) {
     match cmd {
         PlotCmd::Rect {
             x,
@@ -355,15 +391,9 @@ fn hash_cmd(h: &mut u64, cmd: &PlotCmd) {
             stroke_width,
         } => {
             fnv_bytes(h, &[1]);
-            for v in [*x, *y, *w, *ht, *stroke_width] {
-                fnv_f64(h, v);
-            }
-            if let Some(c) = fill {
-                fnv_color(h, *c);
-            }
-            if let Some(c) = stroke {
-                fnv_color(h, *c);
-            }
+            fnv_f64s(h, &[*x, *y, *w, *ht, *stroke_width]);
+            fnv_opt_color(h, *fill);
+            fnv_opt_color(h, *stroke);
         }
         PlotCmd::Line {
             x1,
@@ -375,9 +405,7 @@ fn hash_cmd(h: &mut u64, cmd: &PlotCmd) {
             dashed,
         } => {
             fnv_bytes(h, &[2, u8::from(*dashed)]);
-            for v in [*x1, *y1, *x2, *y2, *width] {
-                fnv_f64(h, v);
-            }
+            fnv_f64s(h, &[*x1, *y1, *x2, *y2, *width]);
             fnv_color(h, *stroke);
         }
         PlotCmd::Circle {
@@ -388,14 +416,16 @@ fn hash_cmd(h: &mut u64, cmd: &PlotCmd) {
             stroke,
         } => {
             fnv_bytes(h, &[3]);
-            for v in [*cx, *cy, *r] {
-                fnv_f64(h, v);
-            }
+            fnv_f64s(h, &[*cx, *cy, *r]);
             fnv_color(h, *fill);
-            if let Some(c) = stroke {
-                fnv_color(h, *c);
-            }
+            fnv_opt_color(h, *stroke);
         }
+        PlotCmd::Text { .. } | PlotCmd::ClipPush { .. } | PlotCmd::ClipPop => {}
+    }
+}
+
+fn hash_meta_cmd(h: &mut u64, cmd: &PlotCmd) {
+    match cmd {
         PlotCmd::Text {
             x,
             y,
@@ -405,19 +435,16 @@ fn hash_cmd(h: &mut u64, cmd: &PlotCmd) {
             align,
         } => {
             fnv_bytes(h, &[4, *align as u8]);
-            for v in [*x, *y, *size] {
-                fnv_f64(h, v);
-            }
+            fnv_f64s(h, &[*x, *y, *size]);
             fnv_color(h, *color);
             fnv_bytes(h, text.as_bytes());
         }
         PlotCmd::ClipPush { x, y, w, h: ht } => {
             fnv_bytes(h, &[5]);
-            for v in [*x, *y, *w, *ht] {
-                fnv_f64(h, v);
-            }
+            fnv_f64s(h, &[*x, *y, *w, *ht]);
         }
         PlotCmd::ClipPop => fnv_bytes(h, &[6]),
+        PlotCmd::Rect { .. } | PlotCmd::Line { .. } | PlotCmd::Circle { .. } => {}
     }
 }
 

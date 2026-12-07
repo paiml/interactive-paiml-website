@@ -26,20 +26,18 @@ fn fmt_scaled(v: f64, scale: u64, width: usize) -> String {
     format!("{sign}{}.{:0width$}", abs / scale, abs % scale)
 }
 
-/// Parse a decimal `i32` without `core::str::FromStr` float/locale overhead.
-pub fn parse_i32_decimal(raw: &str) -> Option<i32> {
+fn strip_sign(raw: &str) -> Option<(bool, &str)> {
     let s = raw.trim();
     if s.is_empty() {
         return None;
     }
-    let (neg, digits) = if let Some(rest) = s.strip_prefix('-') {
-        (true, rest)
-    } else {
-        (false, s)
-    };
-    if digits.is_empty() {
-        return None;
-    }
+    let (neg, rest) = s.strip_prefix('-').map_or((false, s), |r| (true, r));
+    (!rest.is_empty()).then_some((neg, rest))
+}
+
+/// Parse a decimal `i32` without `core::str::FromStr` float/locale overhead.
+pub fn parse_i32_decimal(raw: &str) -> Option<i32> {
+    let (neg, digits) = strip_sign(raw)?;
     let mut acc: i64 = 0;
     for b in digits.bytes() {
         if !b.is_ascii_digit() {
@@ -50,46 +48,41 @@ pub fn parse_i32_decimal(raw: &str) -> Option<i32> {
             return None;
         }
     }
-    let signed = if neg { -acc } else { acc };
-    i32::try_from(signed).ok()
+    i32::try_from(if neg { -acc } else { acc }).ok()
+}
+
+fn parse_digits_int(s: &str) -> Option<f64> {
+    let mut acc = 0.0;
+    for b in s.bytes() {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        acc = acc * 10.0 + f64::from(b - b'0');
+    }
+    Some(acc)
+}
+
+fn parse_digits_frac(s: &str) -> Option<f64> {
+    let mut acc = 0.0;
+    let mut div = 1.0;
+    for b in s.bytes() {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        div *= 10.0;
+        acc += f64::from(b - b'0') / div;
+    }
+    Some(acc)
 }
 
 /// Parse a decimal `f64` without `core::str::FromStr` (`dec2flt` tables).
 pub fn parse_f64_decimal(raw: &str) -> Option<f64> {
-    let s = raw.trim();
-    if s.is_empty() {
+    let (neg, rest) = strip_sign(raw)?;
+    let (int_s, frac_s) = rest.split_once('.').unwrap_or((rest, ""));
+    if int_s.is_empty() && frac_s.is_empty() {
         return None;
     }
-    let (neg, rest) = if let Some(r) = s.strip_prefix('-') {
-        (true, r)
-    } else {
-        (false, s)
-    };
-    let mut int_part: f64 = 0.0;
-    let mut frac_part: f64 = 0.0;
-    let mut frac_div: f64 = 1.0;
-    let mut seen_dot = false;
-    let mut seen_digit = false;
-    for b in rest.bytes() {
-        if b == b'.' && !seen_dot {
-            seen_dot = true;
-        } else if b.is_ascii_digit() {
-            seen_digit = true;
-            let d = f64::from(b - b'0');
-            if seen_dot {
-                frac_div *= 10.0;
-                frac_part += d / frac_div;
-            } else {
-                int_part = int_part * 10.0 + d;
-            }
-        } else {
-            return None;
-        }
-    }
-    if !seen_digit {
-        return None;
-    }
-    let val = int_part + frac_part;
+    let val = parse_digits_int(int_s)? + parse_digits_frac(frac_s)?;
     Some(if neg { -val } else { val })
 }
 
@@ -114,18 +107,24 @@ pub fn parse_kv_pairs(spec: &str) -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
+const JSON_ESCAPES: &[(char, &str)] = &[
+    ('"', "\\\""),
+    ('\\', "\\\\"),
+    ('\n', "\\n"),
+    ('\r', "\\r"),
+    ('\t', "\\t"),
+];
+
 /// Escape a string for safe JSON string literal emission (RFC 8259).
 pub fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
+        if let Some(&(_, esc)) = JSON_ESCAPES.iter().find(|&&(k, _)| k == ch) {
+            out.push_str(esc);
+        } else if (ch as u32) < 0x20 {
+            out.push_str(&format!("\\u{:04x}", ch as u32));
+        } else {
+            out.push(ch);
         }
     }
     out
@@ -154,14 +153,7 @@ pub fn base64url_encode(bytes: &[u8]) -> String {
 }
 
 fn b64_val(b: u8) -> Option<u32> {
-    match b {
-        b'A'..=b'Z' => Some(u32::from(b - b'A')),
-        b'a'..=b'z' => Some(u32::from(b - b'a') + 26),
-        b'0'..=b'9' => Some(u32::from(b - b'0') + 52),
-        b'-' => Some(62),
-        b'_' => Some(63),
-        _ => None,
-    }
+    B64_ENC.iter().position(|&c| c == b).map(|i| i as u32)
 }
 
 /// Decode unpadded `base64url` with strict allowlist validation (rejects any non-`base64url` char).
@@ -208,6 +200,7 @@ mod tests {
         assert!((parse_f64_decimal("-3.125").unwrap() + 3.125).abs() < 1e-9);
         assert_eq!(parse_f64_decimal(""), None);
         assert_eq!(parse_f64_decimal("."), None);
+        assert_eq!(parse_f64_decimal("a.2"), None);
         assert_eq!(parse_f64_decimal("1.2.3"), None);
     }
 

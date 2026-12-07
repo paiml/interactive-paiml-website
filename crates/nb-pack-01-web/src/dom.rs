@@ -67,35 +67,35 @@ impl MountedNotebook {
     }
 
     fn sync_table(&self) {
-        if let Some(thead) = &self.thead_el {
-            while let Some(child) = thead.first_child() {
-                let _ = thead.remove_child(&child);
-            }
-            if let Ok(tr) = self.doc.create_element("tr") {
-                for hdr in &self.ctrl.frame.table_headers {
-                    if let Ok(th) = self.doc.create_element("th") {
-                        th.set_text_content(Some(hdr));
-                        let _ = tr.append_child(&th);
-                    }
-                }
-                let _ = thead.append_child(&tr);
-            }
+        self.sync_thead();
+        self.sync_tbody();
+    }
+
+    fn sync_thead(&self) {
+        let Some(thead) = &self.thead_el else {
+            return;
+        };
+        clear_children(thead);
+        let Ok(tr) = self.doc.create_element("tr") else {
+            return;
+        };
+        for hdr in &self.ctrl.frame.table_headers {
+            append_cell(&self.doc, &tr, "th", hdr);
         }
+        let _ = thead.append_child(&tr);
+    }
+
+    fn sync_tbody(&self) {
         let Some(tbody) = &self.table_el else {
             return;
         };
-        while let Some(child) = tbody.first_child() {
-            let _ = tbody.remove_child(&child);
-        }
+        clear_children(tbody);
         for row in &self.ctrl.frame.table_rows {
             let Ok(tr) = self.doc.create_element("tr") else {
                 continue;
             };
             for cell in row {
-                if let Ok(td) = self.doc.create_element("td") {
-                    td.set_text_content(Some(cell));
-                    let _ = tr.append_child(&td);
-                }
+                append_cell(&self.doc, &tr, "td", cell);
             }
             let _ = tbody.append_child(&tr);
         }
@@ -186,6 +186,19 @@ impl MountedNotebook {
             .canvas
             .to_blob_with_type(cb.as_ref().unchecked_ref(), "image/png");
         cb.forget();
+    }
+}
+
+fn clear_children(el: &Element) {
+    while let Some(child) = el.first_child() {
+        let _ = el.remove_child(&child);
+    }
+}
+
+fn append_cell(doc: &Document, tr: &Element, tag: &str, text: &str) {
+    if let Ok(cell) = doc.create_element(tag) {
+        cell.set_text_content(Some(text));
+        let _ = tr.append_child(&cell);
     }
 }
 
@@ -421,6 +434,11 @@ fn wire_exports(scope: &Element, state: &Rc<RefCell<MountedNotebook>>) {
 }
 
 fn wire_pointer_and_wheel(canvas: &HtmlCanvasElement, state: &Rc<RefCell<MountedNotebook>>) {
+    wire_pointer_down_and_move(canvas, state);
+    wire_pointer_up_and_wheel(canvas, state);
+}
+
+fn wire_pointer_down_and_move(canvas: &HtmlCanvasElement, state: &Rc<RefCell<MountedNotebook>>) {
     let s = Rc::clone(state);
     let down = Closure::<dyn FnMut(PointerEvent)>::new(move |e: PointerEvent| {
         let mut m = s.borrow_mut();
@@ -440,24 +458,26 @@ fn wire_pointer_and_wheel(canvas: &HtmlCanvasElement, state: &Rc<RefCell<Mounted
         let readout = m.ctrl.set_hover(pt.0, pt.1);
         set_text(&m.live_el, &readout);
         if m.dragging {
-            match m.ctrl.mode {
-                InteractionMode::Pan => {
-                    let dx = pt.0 - m.last_pt.0;
-                    let dy = pt.1 - m.last_pt.1;
-                    m.ctrl.apply_pan(dx, dy);
-                }
-                InteractionMode::Brush => {
-                    m.ctrl.brush_rect = Some((m.drag_start.0, m.drag_start.1, pt.0, pt.1));
-                }
-            }
-            m.last_pt = pt;
+            apply_drag_move(&mut m, pt);
         }
         let dpr = m.window.device_pixel_ratio();
         paint_canvas(&m.canvas, dpr, &m.ctrl);
     });
     let _ = canvas.add_event_listener_with_callback("pointermove", mv.as_ref().unchecked_ref());
     mv.forget();
+}
 
+fn apply_drag_move(m: &mut MountedNotebook, pt: (f64, f64)) {
+    match m.ctrl.mode {
+        InteractionMode::Pan => m.ctrl.apply_pan(pt.0 - m.last_pt.0, pt.1 - m.last_pt.1),
+        InteractionMode::Brush => {
+            m.ctrl.brush_rect = Some((m.drag_start.0, m.drag_start.1, pt.0, pt.1));
+        }
+    }
+    m.last_pt = pt;
+}
+
+fn wire_pointer_up_and_wheel(canvas: &HtmlCanvasElement, state: &Rc<RefCell<MountedNotebook>>) {
     let s = Rc::clone(state);
     let up = Closure::<dyn FnMut(PointerEvent)>::new(move |e: PointerEvent| {
         let mut m = s.borrow_mut();

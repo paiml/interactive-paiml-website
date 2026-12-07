@@ -57,89 +57,159 @@ fn paint_plot_ir(ctx: &CanvasRenderingContext2d, ir: &PlotIr) {
     dash_arr.push(&JsValue::from_f64(4.0));
     dash_arr.push(&JsValue::from_f64(3.0));
     let empty_dash = Array::new();
-
     for cmd in &ir.cmds {
-        match cmd {
-            PlotCmd::Rect {
-                x,
-                y,
-                w,
-                h,
-                fill,
-                stroke,
-                stroke_width,
-            } => {
-                if let Some(c) = fill {
-                    ctx.set_fill_style_str(&c.to_css());
-                    ctx.fill_rect(*x, *y, *w, *h);
-                }
-                if let Some(c) = stroke {
-                    ctx.set_stroke_style_str(&c.to_css());
-                    ctx.set_line_width(*stroke_width);
-                    ctx.stroke_rect(*x, *y, *w, *h);
-                }
-            }
-            PlotCmd::Line {
-                x1,
-                y1,
-                x2,
-                y2,
-                stroke,
-                width,
-                dashed,
-            } => {
-                let _ = ctx.set_line_dash(if *dashed { &dash_arr } else { &empty_dash });
-                ctx.set_stroke_style_str(&stroke.to_css());
-                ctx.set_line_width(*width);
-                ctx.begin_path();
-                ctx.move_to(*x1, *y1);
-                ctx.line_to(*x2, *y2);
-                ctx.stroke();
-            }
-            PlotCmd::Circle {
-                cx,
-                cy,
-                r,
-                fill,
-                stroke,
-            } => {
-                ctx.begin_path();
-                let _ = ctx.arc(*cx, *cy, *r, 0.0, core::f64::consts::TAU);
-                ctx.set_fill_style_str(&fill.to_css());
-                ctx.fill();
-                if let Some(c) = stroke {
-                    ctx.set_stroke_style_str(&c.to_css());
-                    ctx.set_line_width(1.0);
-                    ctx.stroke();
-                }
-            }
-            PlotCmd::Text {
-                x,
-                y,
-                text,
-                color,
-                size,
-                align,
-            } => {
-                ctx.set_fill_style_str(&color.to_css());
-                ctx.set_font(&format!("{}px monospace", (*size).round() as i32));
-                ctx.set_text_align(match align {
-                    TextAlign::Start => "left",
-                    TextAlign::Center => "center",
-                    TextAlign::End => "right",
-                });
-                let _ = ctx.fill_text(text, *x, *y);
-            }
-            PlotCmd::ClipPush { x, y, w, h } => {
-                ctx.save();
-                ctx.begin_path();
-                ctx.rect(*x, *y, *w, *h);
-                ctx.clip();
-            }
-            PlotCmd::ClipPop => {
-                ctx.restore();
-            }
+        paint_cmd(ctx, cmd, &dash_arr, &empty_dash);
+    }
+}
+
+fn paint_cmd(ctx: &CanvasRenderingContext2d, cmd: &PlotCmd, dash_arr: &Array, empty_dash: &Array) {
+    paint_shape_cmd(ctx, cmd, dash_arr, empty_dash);
+    paint_meta_cmd(ctx, cmd);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_rect(
+    ctx: &CanvasRenderingContext2d,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    fill: Option<gg_core::Color>,
+    stroke: Option<gg_core::Color>,
+    stroke_width: f64,
+) {
+    if let Some(c) = fill {
+        ctx.set_fill_style_str(&c.to_css());
+        ctx.fill_rect(x, y, w, h);
+    }
+    if let Some(c) = stroke {
+        ctx.set_stroke_style_str(&c.to_css());
+        ctx.set_line_width(stroke_width);
+        ctx.stroke_rect(x, y, w, h);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_line(
+    ctx: &CanvasRenderingContext2d,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    stroke: gg_core::Color,
+    width: f64,
+    dash: &Array,
+) {
+    let _ = ctx.set_line_dash(dash);
+    ctx.set_stroke_style_str(&stroke.to_css());
+    ctx.set_line_width(width);
+    ctx.begin_path();
+    ctx.move_to(x1, y1);
+    ctx.line_to(x2, y2);
+    ctx.stroke();
+}
+
+fn paint_shape_cmd(
+    ctx: &CanvasRenderingContext2d,
+    cmd: &PlotCmd,
+    dash_arr: &Array,
+    empty_dash: &Array,
+) {
+    match cmd {
+        PlotCmd::Rect {
+            x,
+            y,
+            w,
+            h,
+            fill,
+            stroke,
+            stroke_width,
+        } => paint_rect(ctx, *x, *y, *w, *h, *fill, *stroke, *stroke_width),
+        PlotCmd::Line {
+            x1,
+            y1,
+            x2,
+            y2,
+            stroke,
+            width,
+            dashed,
+        } => paint_line(
+            ctx,
+            *x1,
+            *y1,
+            *x2,
+            *y2,
+            *stroke,
+            *width,
+            if *dashed { dash_arr } else { empty_dash },
+        ),
+        PlotCmd::Circle {
+            cx,
+            cy,
+            r,
+            fill,
+            stroke,
+        } => paint_circle(ctx, *cx, *cy, *r, *fill, *stroke),
+        PlotCmd::Text { .. } | PlotCmd::ClipPush { .. } | PlotCmd::ClipPop => {}
+    }
+}
+
+fn paint_circle(
+    ctx: &CanvasRenderingContext2d,
+    cx: f64,
+    cy: f64,
+    r: f64,
+    fill: gg_core::Color,
+    stroke: Option<gg_core::Color>,
+) {
+    ctx.begin_path();
+    let _ = ctx.arc(cx, cy, r, 0.0, core::f64::consts::TAU);
+    ctx.set_fill_style_str(&fill.to_css());
+    ctx.fill();
+    if let Some(c) = stroke {
+        ctx.set_stroke_style_str(&c.to_css());
+        ctx.set_line_width(1.0);
+        ctx.stroke();
+    }
+}
+
+fn paint_text(
+    ctx: &CanvasRenderingContext2d,
+    x: f64,
+    y: f64,
+    text: &str,
+    color: gg_core::Color,
+    size: f64,
+    align: TextAlign,
+) {
+    ctx.set_fill_style_str(&color.to_css());
+    ctx.set_font(&format!("{}px monospace", size.round() as i32));
+    ctx.set_text_align(match align {
+        TextAlign::Start => "left",
+        TextAlign::Center => "center",
+        TextAlign::End => "right",
+    });
+    let _ = ctx.fill_text(text, x, y);
+}
+
+fn paint_meta_cmd(ctx: &CanvasRenderingContext2d, cmd: &PlotCmd) {
+    match cmd {
+        PlotCmd::Text {
+            x,
+            y,
+            text,
+            color,
+            size,
+            align,
+        } => paint_text(ctx, *x, *y, text, *color, *size, *align),
+        PlotCmd::ClipPush { x, y, w, h } => {
+            ctx.save();
+            ctx.begin_path();
+            ctx.rect(*x, *y, *w, *h);
+            ctx.clip();
         }
+        PlotCmd::ClipPop => ctx.restore(),
+        PlotCmd::Rect { .. } | PlotCmd::Line { .. } | PlotCmd::Circle { .. } => {}
     }
 }
 

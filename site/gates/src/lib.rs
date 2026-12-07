@@ -595,13 +595,18 @@ fn check_receipt_lock(
     }
 }
 
+const COMPACT_PACKS: &[&str] = &["math2", "chaos", "quant", "opt", "labs", "termsim"];
+const GAMES3D_PACKS: &[&str] = &["games3d", "dracula3d", "maps"];
+
 fn pack_tier(pack: &str) -> BundleTier {
-    match pack {
-        "math2" | "chaos" | "quant" | "opt" | "labs" | "termsim" => BundleTier::Compact,
-        "games2d" => BundleTier::Games2d,
-        "games3d" | "dracula3d" | "maps" => BundleTier::Games3d,
-        p if p.starts_with("nb-pack-") => BundleTier::Games3d,
-        _ => BundleTier::Standard,
+    if COMPACT_PACKS.contains(&pack) {
+        BundleTier::Compact
+    } else if pack == "games2d" {
+        BundleTier::Games2d
+    } else if GAMES3D_PACKS.contains(&pack) || pack.starts_with("nb-pack-") {
+        BundleTier::Games3d
+    } else {
+        BundleTier::Standard
     }
 }
 
