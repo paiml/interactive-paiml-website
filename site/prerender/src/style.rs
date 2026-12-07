@@ -170,7 +170,19 @@ pub fn render_css(t: &Tokens) -> String {
            .contract-table th:nth-child(3), .contract-table td:nth-child(3) {{ width: 22%; }}\n\
            .contract-table th:nth-child(4), .contract-table td:nth-child(4) {{ width: 24%; }}\n\
            .contract-table button {{ min-width: 0; width: 100%; max-width: 100%; padding: 6px 4px; font-size: 0.75rem; }}\n\
-         }}\n",
+         }}\n\
+         details.apr-editor {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 12px 16px; margin: 16px 0; }}\n\
+         details.apr-editor > summary {{ min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--accent); list-style: none; }}\n\
+         details.apr-editor[open] > summary {{ margin-bottom: 12px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 10px; }}\n\
+         .apr-editor-body {{ display: grid; gap: 10px; }}\n\
+         .apr-editor-body label {{ color: var(--text-secondary); font-size: 0.85rem; font-weight: 700; }}\n\
+         textarea[data-apr-spec] {{ width: 100%; max-width: 100%; min-width: 0; min-height: 140px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 12px; font-family: inherit; font-size: 0.86rem; }}\n\
+         .apr-editor-actions {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}\n\
+         button[data-apr-fix] {{ min-height: 44px; min-width: 44px; padding: 10px 16px; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 6px; font-family: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }}\n\
+         input[data-apr-share-url] {{ width: 100%; max-width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
+         details.apr-editor > summary:focus-visible, textarea[data-apr-spec]:focus-visible, button[data-apr-fix]:focus-visible, input[data-apr-share-url]:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
+         .touch-pad button.touch-flag {{ min-width: 64px; border-color: var(--blue); color: var(--blue); }}\n\
+         .sim-stage-wrap:fullscreen details.apr-editor, .sim-stage-wrap.is-fullscreen details.apr-editor {{ display: none; }}\n",
         bg_ground = t.bg_ground,
         bg_surface = t.bg_surface,
         bg_elev = t.bg_elev,
@@ -206,10 +218,17 @@ mod tests {
         assert!(!css.contains("\\\n"), "stray trailing backslash in CSS");
         assert!(css.contains("}\n.contract-table th, .contract-table td {"));
         assert!(css.contains(".touch-pad"));
+        assert!(css.contains(".touch-pad button"));
+        assert!(css.contains(".touch-pad button.touch-flag"));
+        assert!(css.contains("min-width: 48px; min-height: 48px;"));
         assert!(css.contains("touch-action: none;"));
         assert!(css.contains("user-select: none;"));
         assert!(css.contains(".sim-stage-wrap:fullscreen"));
         assert!(css.contains(".sim-stage-wrap.is-fullscreen"));
+        assert!(css.contains("details.apr-editor"));
+        assert!(css.contains("textarea[data-apr-spec]"));
+        assert!(css.contains("button[data-apr-fix]"));
+        assert!(css.contains("input[data-apr-share-url]"));
         assert!(!css.contains('\\'));
         assert!(css.contains("\n.kbd-legend {"));
     }

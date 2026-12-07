@@ -1,4 +1,4 @@
-# Bioinformatics & Drug Discovery Simulations (3 live Canvas2D WASM simulations)
+# Bioinformatics & Drug Discovery Simulations (6 live Canvas2D WASM simulations)
 
 [[simulation]]
 slug = "dna-sequence-alignment"
@@ -79,3 +79,19 @@ contract = "All 14 species stay non-negative and NAD+/NADH, FAD/FADH2, ATP/ADP, 
 falsification = "Falsified if any cofactor pool sum drifts beyond 1e-11 or hypoxia fails to accumulate NADH."
 equation_label = "TCA Cofactor Pool Conservation"
 equation_mathml = "<math display=\"block\"><mrow><mo>[</mo><msup><mi>NAD</mi><mo>+</mo></msup><mo>]</mo><mo>+</mo><mo>[</mo><mi>NADH</mi><mo>]</mo><mo>=</mo><msub><mi>C</mi><mi>NAD</mi></msub><mo>,</mo><mspace width=\"0.4em\"/><mo>[</mo><mi>FAD</mi><mo>]</mo><mo>+</mo><mo>[</mo><msub><mi>FADH</mi><mn>2</mn></msub><mo>]</mo><mo>=</mo><msub><mi>C</mi><mi>FAD</mi></msub><mo>,</mo><mspace width=\"0.4em\"/><mo>[</mo><mi>ATP</mi><mo>]</mo><mo>+</mo><mo>[</mo><mi>ADP</mi><mo>]</mo><mo>=</mo><msub><mi>C</mi><mi>A</mi></msub></mrow></math>"
+
+[[simulation]]
+slug = "epidemic-seir-spatial"
+experiment_id = "SIM-BIO-006"
+title = "Spatial SEIR Grid"
+domain = "bio"
+bundle = "sim-pack-04"
+preset = "epidemic_seir_spatial"
+seed = 9006
+featured = true
+summary = "Educational in-silico model — not medical advice. Explicit 2D spatial SEIR compartmental epidemic grid with zero-flux Neumann diffusion, exact per-cell simplex conservation S + E + I + R == N, and non-negative transition rates across Central Outbreak, Twin-Hub Corridor, and Vaccination Barrier scenarios."
+emc_ref = "EMC-BIO-006 (2D Spatial SEIR simplex S + E + I + R == N & conservative diffusion)"
+contract = "Rates satisfy beta in [0.000, 2.500], sigma, gamma in [0.010, 1.500], diffusion diff in [0.000, 0.900], step dt in [0.020, 0.500], 4*diff*dt <= 0.960, (beta+sigma+gamma)*dt <= 0.950, and every cell obeys S,E,I,R >= 0 with |S+E+I+R - N| <= 1e-6."
+falsification = "Falsified if any transition or diffusion rate is negative, 4*diff*dt > 0.960 violates conservative positivity, or any cell drifts off the S + E + I + R == N simplex; project_and_recover clamps rates onto stable bounds and re-normalizes every cell simplex."
+equation_label = "Spatial SEIR Conservation Simplex"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>S</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>+</mo><msub><mi>E</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>+</mo><msub><mi>I</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>+</mo><msub><mi>R</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>=</mo><mi>N</mi><mo>,</mo><mspace width=\"0.5em\"/><mn>4</mn><mi>D</mi><mi>&#x0394;</mi><mi>t</mi><mo>&#x2264;</mo><mn>0.96</mn><mo>,</mo><mspace width=\"0.5em\"/><mi>&#x03B2;</mi><mo>,</mo><mi>&#x03C3;</mi><mo>,</mo><mi>&#x03B3;</mi><mo>,</mo><mi>D</mi><mo>&#x2265;</mo><mn>0</mn></mrow></math>"

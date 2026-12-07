@@ -1,4 +1,4 @@
-# Dynamical Systems & Physics Simulations (8 simulations)
+# Dynamical Systems & Physics Simulations (12 simulations)
 
 [[simulation]]
 slug = "sir-epidemic"
@@ -159,3 +159,116 @@ contract = "Total mechanical energy K_trans + K_rot + U_g satisfies monotone dec
 falsification = "Falsified if wall/floor restitution injects spurious mechanical energy or ball escapes arena bounds."
 equation_label = "Mechanical Energy & Magnus Lift"
 equation_mathml = "<math display=\"block\"><mrow><mi>E</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>m</mi><msup><mrow><mo>‖</mo><mi>v</mi><mo>‖</mo></mrow><mn>2</mn></msup><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>I</mi><msup><mrow><mo>‖</mo><mi>ω</mi><mo>‖</mo></mrow><mn>2</mn></msup><mo>+</mo><mi>m</mi><mi>g</mi><mo>(</mo><mi>y</mi><mo>-</mo><mi>R</mi><mo>)</mo><mo>,</mo><mspace width=\"0.4em\"/><msub><mi>a</mi><mi>M</mi></msub><mo>=</mo><msub><mi>c</mi><mi>M</mi></msub><mo>(</mo><mi>ω</mi><mo>×</mo><mi>v</mi><mo>)</mo></mrow></math>"
+
+[[simulation]]
+slug = "coupled-oscillators-2d"
+experiment_id = "SIM-DYN-011"
+title = "Coupled Oscillators"
+domain = "dynamical"
+bundle = "sim-pack-01"
+preset = "coupled_oscillators_2d"
+seed = 5011
+featured = true
+summary = "Two coupled harmonic oscillators integrated analytically in normal-mode coordinates demonstrating beating energy transfer and exact modal energy conservation E1 + E2 == E0."
+emc_ref = "EMC-DYN-011 (Normal-mode Hamiltonian & modal energy conservation)"
+contract = "Exact modal decomposition E1 + E2 == E0 conserved within 1e-4*max(E0,1) with zero damping c == 0."
+falsification = "Falsified if damping c > 0 dissipates modal energy or E1 + E2 drifts from E0; project_and_recover resets c = 0 and rescales velocities to restore E == E0."
+equation_label = "Normal-Mode Energy Conservation"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>E</mi><mn>1</mn></msub><mo>+</mo><msub><mi>E</mi><mn>2</mn></msub><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>m</mi><mo>(</mo><msubsup><mi>v</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>v</mi><mn>2</mn><mn>2</mn></msubsup><mo>)</mo><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>k</mi><mo>(</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>)</mo><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msub><mi>k</mi><mi>c</mi></msub><msup><mrow><mo>(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>-</mo><msub><mi>x</mi><mn>2</mn></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>=</mo><msub><mi>E</mi><mn>0</mn></msub></mrow></math>"
+
+[[simulation]]
+slug = "game-of-life-2d"
+experiment_id = "SIM-DYN-012"
+title = "Conway's Game of Life"
+domain = "dynamical"
+bundle = "sim-pack-01"
+preset = "game_of_life_2d"
+seed = 5012
+featured = true
+summary = "Deterministic 2D Moore-neighborhood cellular automaton featuring Gosper Glider Gun, R-Pentomino, and Pulsar scenarios with editable B/S rule bitmasks and finite grid bounds."
+emc_ref = "EMC-DYN-012 (Moore 8-neighborhood B/S rule & finite grid bounds)"
+contract = "Born bitmask lies in 2..=510 (no B0 vacuum flash), Survive bitmask lies in 1..=511, grid bounds stay within [16..=64] x [16..=36], and all cell states remain strictly binary in {0, 1}."
+falsification = "Falsified if born_mask or survive_mask sets bits >= 9 or B0, or grid dimensions escape finite bounds; project_and_recover snaps masks and sanitizes grid."
+equation_label = "Moore 8-Neighborhood Transition Rule"
+equation_mathml = "<math display=\"block\"><mrow><msubsup><mi>s</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><msub><mi>1</mi><mi>B</mi></msub><mo>(</mo><msub><mi>n</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>)</mo><mo>(</mo><mn>1</mn><mo>-</mo><msubsup><mi>s</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>t</mi></msubsup><mo>)</mo><mo>+</mo><msub><mi>1</mi><mi>S</mi></msub><mo>(</mo><msub><mi>n</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>)</mo><msubsup><mi>s</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>t</mi></msubsup></mrow></math>"
+
+[[simulation]]
+slug = "pid-inverted-pendulum"
+experiment_id = "SIM-DYN-013"
+title = "Cart-Pole PID + APR1 PolicyMlp"
+domain = "dynamical"
+bundle = "sim-pack-02"
+preset = "pid_inverted_pendulum"
+seed = 5013
+featured = true
+apr_blob = "cartpole-policy.apr"
+summary = "Nonlinear RK4 cart-pole inverted pendulum stabilized by hybrid PID feedback and a SHA-256-verified 412 B APR1 PolicyMlp neural controller inside a quadratic Lyapunov safe basin."
+emc_ref = "EMC-DYN-013 (Lyapunov upright safe-basin stability & APR1 PolicyMlp)"
+contract = "Gains (kp, ki, kd) stay within stabilizing manifold [20, 90] x [0, 12] x [4, 28], APR1 PolicyMlp weights lie in [-6, 6] with w0 in [0.5, 6], and state remains inside Lyapunov basin V(x, theta) <= 1.0."
+falsification = "Falsified if gains leave the stabilizing envelope, PolicyMlp weights saturate outside [-6, 6], or pole/cart state escapes |theta| <= 0.42 rad or |x| <= 2.40 m; project_and_recover restores gains and upright safe basin."
+equation_label = "Lyapunov Energy & Hybrid PID-PolicyMlp Control"
+equation_mathml = "<math display=\"block\"><mrow><mi>V</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>(</mo><mfrac><msup><mi>&#x03B8;</mi><mn>2</mn></msup><msubsup><mi>&#x03B8;</mi><mi>s</mi><mn>2</mn></msubsup></mfrac><mo>+</mo><mfrac><msup><mover><mi>&#x03B8;</mi><mo>&#x02D9;</mo></mover><mn>2</mn></msup><mn>9</mn></mfrac><mo>+</mo><mfrac><msup><mi>x</mi><mn>2</mn></msup><mrow><mn>4</mn><msubsup><mi>x</mi><mi>m</mi><mn>2</mn></msubsup></mrow></mfrac><mo>+</mo><mfrac><msup><mover><mi>x</mi><mo>&#x02D9;</mo></mover><mn>2</mn></msup><mn>36</mn></mfrac><mo>)</mo><mo>&#x2264;</mo><mn>1</mn></mrow></math>"
+
+[[simulation]]
+slug = "wave-equation-2d"
+experiment_id = "SIM-DYN-014"
+title = "2D Wave Ripple Tank"
+domain = "dynamical"
+bundle = "sim-pack-02"
+preset = "wave_equation_2d"
+seed = 5014
+featured = true
+summary = "Explicit 2D leapfrog finite-difference ripple tank featuring central droplet, double-slit diffraction, and twin-source interference scenarios bounded by the 2D CFL condition."
+emc_ref = "EMC-DYN-014 (2D Courant-Friedrichs-Lewy stability & discrete wave energy)"
+contract = "2D Courant number c*dt/dx <= 0.7071 with finite amplitude |u| <= 2.50 and discrete wave energy E(u, u_prev) <= max_energy."
+falsification = "Falsified if wave speed c or time-step dt exceeds 2D CFL c*dt/dx > 0.7071, wave peak exceeds 2.50, or energy blows up past max_energy; project_and_recover projects dt inside CFL and sanitizes 2D wave field u, u_prev."
+equation_label = "2D Scalar Wave PDE & 2D CFL Bound"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><msup><mo>&#x2202;</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><msup><mi>t</mi><mn>2</mn></msup></mrow></mfrac><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup><mo>(</mo><mfrac><mrow><msup><mo>&#x2202;</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac><mo>+</mo><mfrac><mrow><msup><mo>&#x2202;</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><msup><mi>y</mi><mn>2</mn></msup></mrow></mfrac><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mrow><mi>c</mi><mi>&#x0394;</mi><mi>t</mi></mrow><mrow><mi>&#x0394;</mi><mi>x</mi></mrow></mfrac><mo>&#x2264;</mo><mfrac><mn>1</mn><msqrt><mn>2</mn></msqrt></mfrac><mo>&#x2248;</mo><mn>0.7071</mn></mrow></math>"
+
+[[simulation]]
+slug = "reaction-diffusion-gs"
+experiment_id = "SIM-DYN-015"
+title = "Gray-Scott Reaction-Diffusion"
+domain = "dynamical"
+bundle = "sim-pack-02"
+preset = "reaction_diffusion_gs"
+seed = 5015
+featured = true
+summary = "Periodic 2D Gray-Scott reaction-diffusion morphogenesis solver exhibiting Coral Labyrinth, Mitosis Spots, and Soliton Worms while enforcing u, v concentration bounds and (F, k) diffusion stability."
+emc_ref = "EMC-DYN-015 (Gray-Scott concentration simplex & diffusion stability)"
+contract = "Chemical concentrations u, v remain finite in [0, 1] everywhere, feed/kill rates (F, k) lie inside [0.0100, 0.0900] x [0.0300, 0.0750] with k <= 0.5*sqrt(F) - F + 0.013, dv <= 0.90*du, and 4*du*dt <= 0.9600."
+falsification = "Falsified if (F, k) leaves the pattern stability region, diffusion rates violate 4*du*dt <= 0.9600 or dv > 0.90*du, or any concentration escapes [0, 1]; project_and_recover projects (F, k, du, dv, dt) and clamps (u, v) to [0, 1]."
+equation_label = "Gray-Scott Coupled Morphogenesis PDE"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mo>&#x2202;</mo><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>D</mi><mi>u</mi></msub><msup><mo>&#x2207;</mo><mn>2</mn></msup><mi>u</mi><mo>-</mo><mi>u</mi><msup><mi>v</mi><mn>2</mn></msup><mo>+</mo><mi>F</mi><mo>(</mo><mn>1</mn><mo>-</mo><mi>u</mi><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mrow><mo>&#x2202;</mo><mi>v</mi></mrow><mrow><mo>&#x2202;</mo><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>D</mi><mi>v</mi></msub><msup><mo>&#x2207;</mo><mn>2</mn></msup><mi>v</mi><mo>+</mo><mi>u</mi><msup><mi>v</mi><mn>2</mn></msup><mo>-</mo><mo>(</mo><mi>F</mi><mo>+</mo><mi>k</mi><mo>)</mo><mi>v</mi></mrow></math>"
+
+[[simulation]]
+slug = "brachistochrone-lab"
+experiment_id = "SIM-DYN-016"
+title = "Brachistochrone Race"
+domain = "dynamical"
+bundle = "sim-pack-03"
+preset = "brachistochrone_lab"
+seed = 5016
+featured = true
+summary = "Real-time calculus-of-variations bead race comparing the exact cycloid brachistochrone against parabola and straight-line ramps while verifying T_cycloid < T_parabola < T_line and mechanical energy conservation E == E0."
+emc_ref = "EMC-DYN-016 (Cycloid minimum-time optimality & mechanical energy E == E0)"
+contract = "Frictionless cycloid curvature k in [0.950, 1.050] with mu == 0 guarantees T_cycloid < T_parabola < T_line and conserved mechanical energy E = 0.5*v^2 + g*(Y - y) == E0 across all three tracks."
+falsification = "Falsified if negative or nonzero friction breaks E == E0, or curvature deviates off the cycloid manifold; project_and_recover projects k = 1.000, mu = 0.000 and rescales bead velocities onto E == E0."
+equation_label = "Brachistochrone Functional & Energy Conservation"
+equation_mathml = "<math display=\"block\"><mrow><mi>T</mi><mo>=</mo><msubsup><mo>&#x222B;</mo><mn>0</mn><mi>X</mi></msubsup><msqrt><mfrac><mrow><mn>1</mn><mo>+</mo><msup><msup><mi>y</mi><mo>&#x2032;</mo></msup><mn>2</mn></msup></mrow><mrow><mn>2</mn><mi>g</mi><mi>y</mi></mrow></mfrac></msqrt><mspace width=\"0.2em\"/><mi>d</mi><mi>x</mi><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>v</mi><mn>2</mn></msup><mo>+</mo><mi>g</mi><mo>(</mo><mi>Y</mi><mo>-</mo><mi>y</mi><mo>)</mo><mo>=</mo><msub><mi>E</mi><mn>0</mn></msub></mrow></math>"
+
+[[simulation]]
+slug = "mandelbrot-zoom"
+experiment_id = "SIM-DYN-017"
+title = "Mandelbrot & Julia Explorer"
+domain = "dynamical"
+bundle = "sim-pack-03"
+preset = "mandelbrot_zoom"
+seed = 5017
+featured = true
+summary = "Complex quadratic dynamics explorer comparing Mandelbrot Seahorse Valley and Julia sets with smooth escape-iteration coloring, live z-plane orbit scope, and verified |z| > 2 escape-radius soundness."
+emc_ref = "EMC-DYN-017 (Complex escape-radius soundness |z| > 2 & smooth iteration potential)"
+contract = "Escape radius R >= 2.000 (in [2.000, 16.000]) guarantees |z_{k+1}| = |z_k^2 + c| >= |z_k|^2 - 2 > |z_k| for |c| <= 2, preventing false escapes on bounded orbits such as c = -2."
+falsification = "Falsified if escape_radius < 2.000 allows bounded orbits like c = -2 to falsely trigger escape, or bounds leave valid ranges; project_and_recover projects escape_radius >= 2.000 and re-renders the fractal field."
+equation_label = "Quadratic Escape-Radius Bound & Smooth Potential"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>z</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msubsup><mi>z</mi><mi>n</mi><mn>2</mn></msubsup><mo>+</mo><mi>c</mi><mo>,</mo><mspace width=\"0.5em\"/><mo>|</mo><msub><mi>z</mi><mi>k</mi></msub><mo>|</mo><mo>&gt;</mo><mi>R</mi><mo>&#x2265;</mo><mn>2</mn><mo>&#x27F9;</mo><mo>|</mo><msub><mi>z</mi><mi>n</mi></msub><mo>|</mo><mo>&#x2192;</mo><mo>&#x221E;</mo></mrow></math>"

@@ -1,4 +1,4 @@
-# Classic 2D Arcade Games (7 Canvas2D Rust+WASM builds)
+# Classic 2D Arcade Games (10 Canvas2D Rust+WASM builds)
 
 [[game]]
 slug = "pong"
@@ -273,3 +273,424 @@ action = "Reset well"
 [[game.controls]]
 key = "M"
 action = "Toggle Human or AI"
+
+[[game]]
+slug = "frogger-2d"
+game_id = "GAME-2D-008"
+title = "Frogger Crossing"
+category = "games2d"
+bundle = "arcade-pack-01"
+preset = "frogger_2d"
+seed = 8008
+featured = true
+summary = "Grid-lane river and highway crossing arcade classic with deterministic safe-gap corridor verification, AI attract lookahead, mobile touch D-pad, and client-side contract projection."
+emc_ref = "EMC-GAME-008 (Lane-occupancy exclusion & solvable safe-gap corridor)"
+contract = "Pairwise obstacle gaps >= min_safe_gap >= 1.50, crossing window min_safe_gap - lane_speed*hop_cooldown >= 1.00, zero vehicle overlap while Playing, and bounded frog coordinates."
+falsification = "Falsified if lane_speed or min_safe_gap collapses safe_window below 1.00, road gaps shrink below min_safe_gap, or river lane loses log occupancy."
+equation_label = "Solvable Crossing Window & Safe-Gap Bound"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>g</mi><mi>min</mi></msub><mo>-</mo><msub><mi>v</mi><mi>lane</mi></msub><mo>&#x22C5;</mo><msub><mi>&#x3C4;</mi><mi>hop</mi></msub><mo>&#x2265;</mo><mn>1.0</mn><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>g</mi><mi>min</mi></msub><mo>&#x2265;</mo><mn>1.5</mn></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Hop across lanes"
+
+[[game.controls]]
+key = "Space"
+action = "Replay after finish"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset crossing"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game]]
+slug = "pac-maze-2d"
+game_id = "GAME-2D-009"
+title = "Pac-Maze Ghost AI"
+category = "games2d"
+bundle = "arcade-pack-01"
+preset = "pac_maze_2d"
+seed = 8009
+featured = true
+apr_blob = "pac-maze-ghost.apr"
+summary = "Tile-corridor maze chase powered by BFS shortest-path attraction, admissible A* ghost interception, pellet conservation, and a SHA-256-verified 412 B APR1 PolicyMlp ghost brain."
+emc_ref = "EMC-GAME-009 (BFS/A* graph connectivity + APR1 PolicyMlp steering)"
+contract = "All walkable maze tiles form a single connected BFS component from spawn, pellets_remaining + pellets_eaten == 101, APR1 PolicyMlp weights stay finite in [-6, 6], and admissible A* weight satisfies 0.25 <= w <= 1.00."
+falsification = "Falsified if PolicyMlp weights exceed [-6, 6], astar_weight violates admissibility, maze connectivity breaks, or pellet conservation drifts."
+equation_label = "Admissible A* Priority & APR1 PolicyMlp"
+equation_mathml = "<math display=\"block\"><mrow><mi>f</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>=</mo><mi>g</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>+</mo><mi>w</mi><mo>&#x22C5;</mo><mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mi>y</mi><mo>=</mo><mi>&#x3C3;</mi><mo>(</mo><msub><mi>W</mi><mn>2</mn></msub><mi>tanh</mi><mo>(</mo><msub><mi>W</mi><mn>1</mn></msub><mi>x</mi><mo>+</mo><msub><mi>b</mi><mn>1</mn></msub><mo>)</mo><mo>+</mo><msub><mi>b</mi><mn>2</mn></msub><mo>)</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Steer through maze"
+
+[[game.controls]]
+key = "Space"
+action = "Replay after finish"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset maze"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "missile-command-2d"
+game_id = "GAME-2D-010"
+title = "Missile Command"
+category = "games2d"
+bundle = "arcade-pack-01"
+preset = "missile_command_2d"
+seed = 8010
+featured = true
+summary = "Ballistic missile defense arcade classic with lead-predictive AI interception, three battery silos, expanding shockwave blast envelopes, battery ammo conservation, and client-side contract projection."
+emc_ref = "EMC-GAME-010 (Ballistic intercept geometry & bounded blast-radius conservation)"
+contract = "Blast radius lies in [16, 64], interceptor_speed >= 2.20 * enemy_speed, no ICBM survives inside an active detonation radius, and sum(battery.ammo) + wave_shots_fired == 30."
+falsification = "Falsified if blast_radius leaves [16, 64], interceptor_speed < 2.20*enemy_speed makes waves uninterceptable, ammo conservation drifts, or an ICBM persists inside an active blast."
+equation_label = "Ballistic Intercept & Blast-Radius Envelope"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>v</mi><mi>int</mi></msub><mo>&#x2265;</mo><mn>2.2</mn><msub><mi>v</mi><mi>icbm</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mo>‖</mo><msub><mi>x</mi><mi>m</mi></msub><mo>-</mo><msub><mi>x</mi><mi>b</mi></msub><mo>‖</mo><mo>&#x2264;</mo><msub><mi>R</mi><mi>blast</mi></msub><mo>&#x2208;</mo><mo>[</mo><mn>16</mn><mo>,</mo><mn>64</mn><mo>]</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Aim targeting crosshair"
+
+[[game.controls]]
+key = "Space"
+action = "Fire counter-missile"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset wave"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "centipede-2d"
+game_id = "GAME-2D-011"
+title = "Centipede Arcade"
+category = "games2d"
+bundle = "arcade-pack-02"
+preset = "centipede_2d"
+seed = 8011
+featured = true
+summary = "Grid-splitting centipede shooter with mushroom field obstacles, doubly-linked segment chains that split cleanly on laser impact, player zone avoidance AI, and client-side manifold projection."
+emc_ref = "EMC-GAME-011 (Segment chain adjacency topology & mushroom grid bounds)"
+contract = "centipede_speed stays in [2.0, 16.0], link_stride == 1 keeps Manhattan adjacency |dx|+|dy| == 1 along every chain, mushroom_count lies in 6..=48, and all entities stay within the 24x16 grid."
+falsification = "Falsified if link_stride != 1 breaks chain adjacency, centipede_speed exceeds [2.0, 16.0], or segments escape 24x16 grid bounds; project_and_recover clamps speed and rebuilds valid chains."
+equation_label = "Chain Adjacency & Grid Bounds Invariant"
+equation_mathml = "<math display=\"block\"><mrow><mo>|</mo><msub><mi>x</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>-</mo><msub><mi>x</mi><mi>i</mi></msub><mo>|</mo><mo>+</mo><mo>|</mo><msub><mi>y</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>-</mo><msub><mi>y</mi><mi>i</mi></msub><mo>|</mo><mo>=</mo><mn>1</mn><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>v</mi><mi>c</mi></msub><mo>&#x2208;</mo><mo>[</mo><mn>2</mn><mo>,</mo><mn>16</mn><mo>]</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Move shooter in zone"
+
+[[game.controls]]
+key = "Space"
+action = "Fire laser bolt"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset field"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "flappy-physics-2d"
+game_id = "GAME-2D-012"
+title = "Flappy Physics"
+category = "games2d"
+bundle = "arcade-pack-02"
+preset = "flappy_physics_2d"
+seed = 8012
+featured = true
+summary = "Parabolic jump-impulse arcade physics with predictive two-pipe lookahead AI, guaranteed solvable pipe-gap reachability, touch FLAP controls, and client-side manifold projection."
+emc_ref = "EMC-GAME-012 (Parabolic jump impulse & solvable pipe-gap reachability)"
+contract = "gravity lies in [450, 1600], pipe_gap >= 64.0 > 22.0 bird clearance, single-flap apex v_flap^2/(2g) stays in [16.0, 0.75*(pipe_gap-22)], and consecutive pipe step |dy| <= 38.0."
+falsification = "Falsified if gravity <= 0, pipe_gap < 64.0 (or < 22.0 bird clearance), or parabolic apex leaves solvable gap envelope; project_and_recover restores gravity, solvable gap, and safe vertical velocity."
+equation_label = "Parabolic Impulse & Solvable Gap Invariant"
+equation_mathml = "<math display=\"block\"><mrow><mi>y</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><msub><mi>y</mi><mn>0</mn></msub><mo>+</mo><msub><mi>v</mi><mn>0</mn></msub><mi>t</mi><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>g</mi><msup><mi>t</mi><mn>2</mn></msup><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>h</mi><mi>apex</mi></msub><mo>=</mo><mfrac><msubsup><mi>v</mi><mi>flap</mi><mn>2</mn></msubsup><mrow><mn>2</mn><mi>g</mi></mrow></mfrac><mo>&#x2264;</mo><mfrac><mn>3</mn><mn>4</mn></mfrac><mo>(</mo><msub><mi>G</mi><mi>pipe</mi></msub><mo>-</mo><mn>22</mn><mo>)</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Space / Up"
+action = "Flap impulse upward"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset pipes"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "galaga-2d"
+game_id = "GAME-2D-013"
+title = "Galaga Formation"
+category = "games2d"
+bundle = "arcade-pack-02"
+preset = "galaga_2d"
+seed = 8013
+featured = true
+summary = "Formation starfighter arcade shooter featuring multi-HP Boss Galagas, cubic Bezier diving sorties bounded by the Bernstein convex hull, strict player/enemy projectile conservation, and client-side manifold projection."
+emc_ref = "EMC-GAME-013 (Bezier dive-path convex hull & active projectile conservation)"
+contract = "Cubic Bezier dive control points P0..P3 lie inside the arena [24, 616] x [40, 326] with dive_max_y in [140, 316], dive_span in [24, 160], ready_shots + active_shots == shot_cap in 1..=4, and fired == retired + active."
+falsification = "Falsified if dive_max_y or dive_span pushes Bezier dive trajectories outside arena bounds, shot_cap leaves 1..=4, or projectile accounting drifts; project_and_recover projects Bezier bounds and caps active shots."
+equation_label = "Bernstein Dive-Path Hull & Shot Conservation"
+equation_mathml = "<math display=\"block\"><mrow><mi>B</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><munderover><mo>&#x2211;</mo><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mn>3</mn></munderover><mrow><mo>(</mo><mfrac linethickness=\"0\"><mn>3</mn><mi>i</mi></mfrac><mo>)</mo></mrow><msup><mrow><mo>(</mo><mn>1</mn><mo>-</mo><mi>t</mi><mo>)</mo></mrow><mrow><mn>3</mn><mo>-</mo><mi>i</mi></mrow></msup><msup><mi>t</mi><mi>i</mi></msup><msub><mi>P</mi><mi>i</mi></msub><mo>&#x2208;</mo><msub><mi>&#x03A9;</mi><mi>arena</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>n</mi><mi>ready</mi></msub><mo>+</mo><msub><mi>n</mi><mi>active</mi></msub><mo>=</mo><msub><mi>C</mi><mi>shot</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Left / Right or A / D"
+action = "Move starfighter"
+
+[[game.controls]]
+key = "Space / Up"
+action = "Fire plasma shot"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset formation"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "grid-2048"
+game_id = "GAME-2D-014"
+title = "2048 Merge Grid"
+category = "games2d"
+bundle = "arcade-pack-03"
+preset = "grid_2048"
+seed = 8014
+featured = true
+summary = "Deterministic 4x4 sliding-tile puzzle enforcing exact tile mass conservation sum(tiles) == sum(spawned_tiles), monotone merges, corner-gradient AI attract mode, touch D-pad, and client-side manifold projection."
+emc_ref = "EMC-GAME-014 (Tile mass conservation sum(tiles) == sum(spawned_tiles) & monotone merge)"
+contract = "spawn_base lies in {2, 4}, merge_ratio == 2 guarantees sum(tiles) == sum(spawned_tiles) across every slide, every nonzero tile is a power of two, and sum(tiles) and max(tiles) increase monotonically."
+falsification = "Falsified if spawn_base is not in {2, 4}, merge_ratio != 2 breaks tile sum conservation, or any tile leaves the power-of-two manifold; project_and_recover snaps powers of two and reconciles spawned_sum."
+equation_label = "Tile Mass Conservation & Monotone Merge"
+equation_mathml = "<math display=\"block\"><mrow><munder><mo>&#x2211;</mo><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></munder><msub><mi>T</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>=</mo><munder><mo>&#x2211;</mo><mi>k</mi></munder><msub><mi>s</mi><mi>k</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mi>v</mi><mo>+</mo><mi>v</mi><mo>=</mo><mn>2</mn><mi>v</mi></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Slide all tiles"
+
+[[game.controls]]
+key = "Space"
+action = "Step optimal merge"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset grid"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "minesweeper-2d"
+game_id = "GAME-2D-015"
+title = "Minesweeper Logic"
+category = "games2d"
+bundle = "arcade-pack-03"
+preset = "minesweeper_2d"
+seed = 8015
+featured = true
+summary = "Deterministic constraint-satisfaction Minesweeper featuring a zero-guess logical deduction solver, exact mine-count conservation, adjacency clue verification, >=48px touch D-pad with Reveal/Flag, and client-side manifold projection."
+emc_ref = "EMC-GAME-015 (Exact mine-count conservation & zero-guess constraint solver)"
+contract = "cols in 6..=14, rows in 6..=10, actual mines == mine_count in 4..=(cols*rows)/5, clue_offset == 0 with every cell clue equal to its exact 8-neighbor mine count, and board is 100% solvable by deterministic single-cell and pairwise subset deduction without guessing."
+falsification = "Falsified if actual mine count drifts from mine_count, clue_offset != 0 or any adjacency clue mismatches neighbor mines, or the constraint solver requires guessing; project_and_recover restores bounded parameters, exact mine placement, zero-guess solvability, and recomputes all clues."
+equation_label = "Mine Conservation & Subset Constraint Deduction"
+equation_mathml = "<math display=\"block\"><mrow><munder><mo>&#x2211;</mo><mi>i</mi></munder><msub><mi>m</mi><mi>i</mi></msub><mo>=</mo><msub><mi>M</mi><mi>target</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>c</mi><mi>u</mi></msub><mo>=</mo><munder><mo>&#x2211;</mo><mrow><mi>v</mi><mo>&#x2208;</mo><mi>N</mi><mo>(</mo><mi>u</mi><mo>)</mo></mrow></munder><msub><mi>m</mi><mi>v</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Move cell cursor"
+
+[[game.controls]]
+key = "Space"
+action = "Reveal cell or step solver"
+
+[[game.controls]]
+key = "F"
+action = "Toggle mine flag"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset board"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "tower-defense-2d"
+game_id = "GAME-2D-016"
+title = "Tower Defense Pathing"
+category = "games2d"
+bundle = "arcade-pack-03"
+preset = "tower_defense_2d"
+seed = 8016
+featured = true
+summary = "Deterministic Tower Defense arena enforcing a BFS spawn-to-exit path connectivity invariant alongside total DPS cap and exact gold resource conservation, with >=48px touch D-pad Place/Upgrade controls and client-side manifold projection."
+emc_ref = "EMC-GAME-016 (Graph connectivity invariant & DPS/gold budget conservation)"
+contract = "bfs_shortest_path(spawn, exit).is_some() with path.len() >= 2, block_exit == 0, tower_levels * tower_dps <= max_dps_budget in [16.00, 120.00], and gold + spent_gold == initial_gold + earned_gold == sum(paid) + gold."
+falsification = "Falsified if block_exit != 0 disconnects spawn from exit or total_dps > max_dps_budget; project_and_recover restores bounded parameters, clears barriers, evicts newest towers until BFS path and DPS budgets hold, and restores gold accounting."
+equation_label = "BFS Connectivity & Resource Conservation"
+equation_mathml = "<math display=\"block\"><mrow><mi>dist</mi><mo>(</mo><mi>s</mi><mo>,</mo><mi>t</mi><mo>)</mo><mo>&lt;</mo><mo>&#x221E;</mo><mo>,</mo><mspace width=\"0.5em\"/><munder><mo>&#x2211;</mo><mi>i</mi></munder><msub><mi>lvl</mi><mi>i</mi></msub><mo>&#xB7;</mo><mi>d</mi><mo>&#x2264;</mo><msub><mi>D</mi><mi>max</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mi>g</mi><mo>+</mo><msub><mi>g</mi><mi>spent</mi></msub><mo>=</mo><msub><mi>g</mi><mn>0</mn></msub><mo>+</mo><msub><mi>g</mi><mi>earned</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Move tower cursor"
+
+[[game.controls]]
+key = "Space"
+action = "Place tower at cursor"
+
+[[game.controls]]
+key = "U"
+action = "Upgrade tower at cursor"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset arena"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "pinball-2d"
+game_id = "GAME-2D-017"
+title = "Pinball Bumper Physics"
+category = "games2d"
+bundle = "arcade-pack-04"
+preset = "pinball_2d"
+seed = 8017
+featured = true
+summary = "Deterministic 2D pinball table enforcing passive bumper restitution e <= 1.00, bounded kinetic energy, and zero-tunneling swept-circle collision across bumpers, targets, angled slingshots, and dual flippers, with >=48px touch Left/Right Flipper + Plunger controls and client-side manifold projection."
+emc_ref = "EMC-GAME-017 (Passive bumper restitution e <= 1 & swept-circle collision invariant)"
+contract = "Restitution e lies in [0.30, 1.00] (no passive energy gain E_after <= E_before), gravity in [150.00, 900.00], bumper_radius in [10.00, 28.00], ball speed |v| <= max_ball_speed in [220.00, 760.00], and ball remains inside the table enclosure outside all bumper interiors via swept-circle TOI collision."
+falsification = "Falsified if restitution e > 1.00 injects active bounce energy, speed exceeds max_ball_speed, or the ball penetrates a bumper or leaves table bounds; project_and_recover clamps parameters onto e <= 1.00, pushes out of overlaps, and rescales velocity."
+equation_label = "Passive Restitution Bound & Swept-Circle Collision"
+equation_mathml = "<math display=\"block\"><mrow><msubsup><mi>v</mi><mi>n</mi><mo>'</mo></msubsup><mo>=</mo><mo>-</mo><mi>e</mi><msub><mi>v</mi><mi>n</mi></msub><mo>,</mo><mspace width=\"0.4em\"/><mi>e</mi><mo>&#x2264;</mo><mn>1</mn><mo>&#x27F9;</mo><msub><mi>E</mi><mi>after</mi></msub><mo>&#x2264;</mo><msub><mi>E</mi><mi>before</mi></msub><mo>,</mo><mspace width=\"0.4em\"/><mo>‖</mo><mi>p</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>-</mo><msub><mi>c</mi><mi>k</mi></msub><mo>‖</mo><mo>&#x2265;</mo><mi>R</mi><mo>+</mo><msub><mi>r</mi><mi>b</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Left / Right or A / D"
+action = "Actuate Left / Right Flipper"
+
+[[game.controls]]
+key = "Space / Down"
+action = "Charge and release Plunger"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset table"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
