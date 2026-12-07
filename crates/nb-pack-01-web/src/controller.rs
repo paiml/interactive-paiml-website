@@ -8,8 +8,10 @@ use nb_core::export::{emit_apr_nb_json, emit_ipynb_v45, ExportPayload};
 use nb_core::fmt::{base64url_decode, base64url_encode, fmt_fixed2};
 use nb_core::{evaluate_notebook, NotebookFrame, NotebookId};
 
-/// Maximum permitted `#nb=` hash payload bytes.
+/// Maximum permitted `#nb=` hash total bytes (`"#nb="` + base64url payload).
 pub const MAX_HASH_BYTES: usize = 2048;
+/// Maximum permitted base64url payload bytes after `#nb=`.
+pub const MAX_HASH_PAYLOAD_BYTES: usize = MAX_HASH_BYTES - 4;
 
 /// Pointer interaction mode controlling mobile `touch-action`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +28,14 @@ impl InteractionMode {
         match self {
             Self::Pan => "pan-y",
             Self::Brush => "none",
+        }
+    }
+
+    /// CSS class toggling `touch-action` without inline `style` attributes (CSP-clean).
+    pub fn css_class(self) -> &'static str {
+        match self {
+            Self::Pan => "nb-pan",
+            Self::Brush => "nb-brush",
         }
     }
 
@@ -54,18 +64,24 @@ pub struct NotebookController {
     pub brush_rect: Option<(f64, f64, f64, f64)>,
     pub frame: NotebookFrame,
     pub dataset_sha256: String,
+    pub wasm_bundle_sha256: String,
     pub git_sha: String,
 }
 
 impl NotebookController {
     /// Initialize a controller with default parameters and full selection.
-    pub fn new(id: NotebookId, width: f64, height: f64, dataset_sha256: String) -> Self {
+    pub fn new(
+        id: NotebookId,
+        width: f64,
+        height: f64,
+        dataset_sha256: String,
+        wasm_bundle_sha256: String,
+    ) -> Self {
         let spec = id.default_spec();
         let selection = SelectionMask::all_selected(id.row_count());
         let w = clamp_f64(width, 280.0, 1400.0);
         let h = clamp_f64(height, 220.0, 900.0);
-        let frame = evaluate_notebook(id, &spec, &selection, w, h)
-            .expect("default notebook spec always evaluates");
+        let frame = evaluate_notebook(id, &spec, &selection, w, h).unwrap_or_default();
         Self {
             id,
             spec,
@@ -80,7 +96,8 @@ impl NotebookController {
             brush_rect: None,
             frame,
             dataset_sha256,
-            git_sha: "f9d83c6".into(),
+            wasm_bundle_sha256,
+            git_sha: env!("NB_PACK_GIT_SHA").into(),
         }
     }
 
@@ -193,16 +210,33 @@ impl NotebookController {
         let total = self.id.row_count();
         if (hi - lo) < 0.02 {
             self.selection = SelectionMask::all_selected(total);
+            self.brush_rect = None;
         } else {
             let mut mask = SelectionMask::empty(total);
-            let start = ((lo * (total as f64)).floor() as usize).min(total);
-            let end = ((hi * (total as f64)).ceil() as usize).min(total);
-            for idx in start..end {
-                mask.select(idx);
+            match self.id {
+                NotebookId::N01Anscombe => {
+                    let start = ((lo * (total as f64)).floor() as usize).min(total);
+                    let end = ((hi * (total as f64)).ceil() as usize).min(total);
+                    for idx in start..end {
+                        mask.select(idx);
+                    }
+                }
+                NotebookId::N02CpiStl => {
+                    let p = nb_core::n02_cpi_stl::N02Params::parse(&self.spec).unwrap_or_default();
+                    let span = (p.end_year - p.start_year).max(1) as f64;
+                    let y_lo = p.start_year + (lo * span).floor() as i32;
+                    let y_hi = p.start_year + (hi * span).ceil() as i32;
+                    for (idx, &(yr, _)) in nb_core::n02_cpi_stl::BLS_CPI_U.iter().enumerate() {
+                        let y = i32::from(yr);
+                        if y >= y_lo && y <= y_hi {
+                            mask.select(idx);
+                        }
+                    }
+                }
             }
             self.selection = mask;
+            self.brush_rect = Some((x0, y0, x1, y1));
         }
-        self.brush_rect = Some((x0, y0, x1, y1));
         let _ = self.recompute();
     }
 
@@ -227,16 +261,19 @@ impl NotebookController {
     }
 
     /// Encode compact versioned `#nb=` parameter-diff URL hash (`<= 2,048 B`, `base64url`).
-    pub fn encode_hash(&self) -> String {
+    pub fn encode_hash(&self) -> Option<String> {
         let payload = format!("v1:{}", self.spec.replace('\n', ";"));
         let enc = base64url_encode(payload.as_bytes());
-        format!("#nb={enc}")
+        if enc.len() > MAX_HASH_PAYLOAD_BYTES {
+            return None;
+        }
+        Some(format!("#nb={enc}"))
     }
 
     /// Decode and apply a `#nb=` hash if valid and within `MAX_HASH_BYTES`.
     pub fn decode_and_apply_hash(&mut self, hash: &str) -> Result<(), String> {
         let raw = hash.trim().strip_prefix("#nb=").ok_or("missing #nb=")?;
-        if raw.len() > MAX_HASH_BYTES {
+        if raw.len() > MAX_HASH_PAYLOAD_BYTES {
             return Err("hash exceeds 2048 B limit".into());
         }
         let bytes = base64url_decode(raw).ok_or("invalid base64url hash")?;
@@ -252,7 +289,7 @@ impl NotebookController {
             notebook_seed: self.id.seed(),
             params_spec: self.spec.clone(),
             dataset_sha256s: vec![self.dataset_sha256.clone()],
-            wasm_bundle_sha256: "nb-pack-01".into(),
+            wasm_bundle_sha256: self.wasm_bundle_sha256.clone(),
             git_sha: self.git_sha.clone(),
             display_list_hash: self.frame.plot.digest_hex(),
             svg: self.frame.plot.to_svg(),
@@ -285,14 +322,22 @@ mod tests {
 
     #[test]
     fn controller_lifecycle_hash_brush_and_exports_work() {
-        let mut c = NotebookController::new(NotebookId::N01Anscombe, 640.0, 360.0, "sha".into());
+        let mut c = NotebookController::new(
+            NotebookId::N01Anscombe,
+            640.0,
+            360.0,
+            "sha".into(),
+            "wasmsha64".into(),
+        );
         assert_eq!(c.mode.touch_action(), "pan-y");
+        assert_eq!(c.mode.css_class(), "nb-pan");
         assert!(c.mode.label().contains("Pan"));
         assert!(c.crosshair_text().starts_with("Ready"));
         assert!(c.set_hover(120.0, 80.0).contains("120.00"));
 
         c.toggle_mode();
         assert_eq!(c.mode.touch_action(), "none");
+        assert_eq!(c.mode.css_class(), "nb-brush");
         assert!(c.mode.label().contains("Brush"));
         c.toggle_mode();
         assert_eq!(c.mode, InteractionMode::Pan);
@@ -305,8 +350,10 @@ mod tests {
 
         c.commit_brush(100.0, 20.0, 250.0, 120.0);
         assert!(c.selection.selected_count() < 44);
+        assert!(c.brush_rect.is_some());
         c.commit_brush(100.0, 20.0, 101.0, 22.0);
         assert_eq!(c.selection.selected_count(), 44);
+        assert!(c.brush_rect.is_none());
 
         c.cycle_scenario();
         assert!(c.spec.contains("view=1"));
@@ -318,19 +365,37 @@ mod tests {
         c.repair();
         assert!(c.frame.assertion_ok);
 
-        let hash = c.encode_hash();
+        let hash = c.encode_hash().expect("hash fits");
+        assert!(hash.len() <= MAX_HASH_BYTES);
         c.decode_and_apply_hash(&hash).expect("hash roundtrip");
         assert!(c.decode_and_apply_hash("bad").is_err());
         assert!(c
-            .decode_and_apply_hash(&format!("#nb={}", "A".repeat(2049)))
+            .decode_and_apply_hash(&format!("#nb={}", "A".repeat(2045)))
             .is_err());
 
-        assert!(c.export_apr_nb_json().contains("\"schema_version\""));
+        let saved_spec = c.spec.clone();
+        c.spec = "k=".to_string() + &"a".repeat(2000);
+        assert!(c.encode_hash().is_none());
+        c.spec = saved_spec;
+
+        let json = c.export_apr_nb_json();
+        assert!(json.contains("\"schema_version\""));
+        assert!(json.contains("\"wasmsha64\""));
         validate_ipynb(&c.export_ipynb()).expect("valid ipynb");
         assert!(c.export_svg().starts_with("<svg"));
 
-        // Exercise N02 scenario/falsify/repair branches
-        let mut c2 = NotebookController::new(NotebookId::N02CpiStl, 640.0, 380.0, "sha2".into());
+        // Exercise N02 scenario/brush/falsify/repair branches
+        let mut c2 = NotebookController::new(
+            NotebookId::N02CpiStl,
+            640.0,
+            380.0,
+            "sha2".into(),
+            "wasmsha64".into(),
+        );
+        // Brush left half of 1950..=2024 window (1950..=1987); index 0 (1913) must NOT be selected
+        c2.commit_brush(0.0, 10.0, 320.0, 200.0);
+        assert!(!c2.selection.is_selected(0));
+        assert!(c2.selection.is_selected(37)); // 1950
         c2.cycle_scenario();
         assert!(c2.spec.contains("period=7"));
         c2.cycle_scenario();

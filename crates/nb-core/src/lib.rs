@@ -74,7 +74,7 @@ impl NotebookId {
 }
 
 /// Unified evaluation output rendered by `nb-pack-01-web`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct NotebookFrame {
     pub plot: PlotIr,
     pub table_headers: Vec<String>,

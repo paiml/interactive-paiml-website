@@ -77,6 +77,9 @@ fn check_ascii_telemetry(doc: &Html, path: &str, out: &mut Vec<Finding>) {
         "[data-sim-metric]",
         "[data-apr-status]",
         "[data-apr-metric]",
+        "[data-nb-live]",
+        "[data-nb-assertion]",
+        "[data-nb-telemetry]",
     ] {
         for node in doc.select(&sel(marker)) {
             let text: String = node.text().collect();

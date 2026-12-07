@@ -600,6 +600,7 @@ fn pack_tier(pack: &str) -> BundleTier {
         "math2" | "chaos" | "quant" | "opt" | "labs" | "termsim" => BundleTier::Compact,
         "games2d" => BundleTier::Games2d,
         "games3d" | "dracula3d" | "maps" => BundleTier::Games3d,
+        p if p.starts_with("nb-pack-") => BundleTier::Games3d,
         _ => BundleTier::Standard,
     }
 }

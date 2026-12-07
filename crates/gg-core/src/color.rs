@@ -53,20 +53,21 @@ pub const GREEN: Color = Color::rgb(0x6b, 0xd9, 0x68);
 pub const BLUE: Color = Color::rgb(0x7c, 0xc4, 0xff);
 pub const CORAL: Color = Color::rgb(0xff, 0x5d, 0x3b);
 
-/// 12-color discrete categorical palette rooted in `tokens.toml`.
+/// 12-slot discrete categorical palette strictly restricted to `tokens.toml` stops
+/// (8 distinct token hexes cycling cleanly for indices >= 8).
 pub const DISCRETE_12: [Color; 12] = [
     ACCENT,
     BLUE,
     GREEN,
     CORAL,
-    Color::rgb(0xd4, 0xa5, 0xff),
-    Color::rgb(0x52, 0xd1, 0xc6),
-    Color::rgb(0xff, 0xd1, 0x66),
-    Color::rgb(0xf4, 0x8c, 0xa8),
-    Color::rgb(0x9d, 0xd9, 0x6c),
-    Color::rgb(0x7f, 0xa8, 0xff),
+    TEXT_PRIMARY,
     TEXT_SECONDARY,
     TEXT_MUTED,
+    BORDER_SUBTLE,
+    ACCENT,
+    BLUE,
+    GREEN,
+    CORAL,
 ];
 
 /// Return a discrete palette color wrapping modulo 12.
@@ -106,5 +107,26 @@ mod tests {
         assert_eq!(oklch_sample(f64::NAN), lo);
         assert_eq!(oklch_sample(-5.0), lo);
         assert_eq!(oklch_sample(5.0), hi);
+
+        let allowlist = [
+            BG_GROUND,
+            BG_SURFACE,
+            BG_ELEV,
+            BORDER_SUBTLE,
+            TEXT_PRIMARY,
+            TEXT_SECONDARY,
+            TEXT_MUTED,
+            ACCENT,
+            GREEN,
+            BLUE,
+            CORAL,
+        ];
+        for c in DISCRETE_12 {
+            assert!(allowlist.contains(&c), "off-token DISCRETE_12 color {c:?}");
+        }
+        for [r, g, b] in OKLCH_LUT {
+            let c = Color::rgb(r, g, b);
+            assert!(allowlist.contains(&c), "off-token OKLCH_LUT color {c:?}");
+        }
     }
 }

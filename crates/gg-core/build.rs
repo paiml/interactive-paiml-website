@@ -35,11 +35,39 @@ fn oklch_to_rgb(l: f64, c: f64, h_deg: f64) -> [u8; 3] {
     [srgb_encode(r), srgb_encode(g), srgb_encode(bl)]
 }
 
+/// Exact `tokens.toml` perceptual ramp stops (obsidian -> border -> blue -> green -> amber -> coral -> ivory).
+const TOKEN_RAMP_STOPS: [[u8; 3]; 8] = [
+    [0x16, 0x16, 0x16], // bg_elev
+    [0x2e, 0x2b, 0x24], // border_subtle
+    [0x7c, 0xc4, 0xff], // blue
+    [0x6b, 0xd9, 0x68], // green
+    [0xff, 0xb0, 0x00], // accent
+    [0xff, 0x5d, 0x3b], // coral
+    [0xc4, 0xbf, 0xb3], // text_secondary
+    [0xeb, 0xe7, 0xdd], // text_primary
+];
+
+fn nearest_token_stop(rgb: [u8; 3]) -> [u8; 3] {
+    let mut best = TOKEN_RAMP_STOPS[0];
+    let mut best_d = u32::MAX;
+    for stop in TOKEN_RAMP_STOPS {
+        let dr = i32::from(rgb[0]) - i32::from(stop[0]);
+        let dg = i32::from(rgb[1]) - i32::from(stop[1]);
+        let db = i32::from(rgb[2]) - i32::from(stop[2]);
+        let d = (dr * dr + dg * dg + db * db) as u32;
+        if d < best_d {
+            best_d = d;
+            best = stop;
+        }
+    }
+    best
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR");
     let mut src = String::from(
-        "/// Precomputed 64-entry OKLCh perceptual ramp (obsidian -> teal -> amber-gold).\n",
+        "/// Precomputed 64-entry OKLCh perceptual ramp quantized strictly to `tokens.toml` stops.\n",
     );
     src.push_str("pub const OKLCH_LUT: [[u8; 3]; 64] = [\n");
     for i in 0..64 {
@@ -47,7 +75,7 @@ fn main() {
         let l = 0.22 + 0.63 * t;
         let c = 0.05 + 0.12 * (4.0 * t * (1.0 - t)).max(0.25);
         let h = 250.0 - 175.0 * t;
-        let [r, g, b] = oklch_to_rgb(l, c, h);
+        let [r, g, b] = nearest_token_stop(oklch_to_rgb(l, c, h));
         src.push_str(&format!("    [{r}, {g}, {b}],\n"));
     }
     src.push_str("];\n");

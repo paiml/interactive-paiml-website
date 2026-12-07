@@ -113,6 +113,7 @@ struct Manifest {
 pub struct Bundle {
     pub files: BTreeMap<String, Vec<u8>>,
     pub boot: String,
+    pub wasm_sha256: String,
 }
 
 fn io_err(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
@@ -198,6 +199,7 @@ pub fn load(site_dir: &Path, spec: &Spec<'_>) -> Result<Bundle, String> {
     );
 
     let wasm = take(&mut files, &wasm_src)?;
+    let wasm_sha256 = sha256_hex(&wasm);
     let wasm_out = hashed_name(&format!("{p}_web_bg"), "wasm", &wasm);
     let web_raw = take(&mut files, &web_src)?;
     let web = rename_once(&web_raw, &wasm_src, &wasm_out, &web_src)?;
@@ -216,6 +218,7 @@ pub fn load(site_dir: &Path, spec: &Spec<'_>) -> Result<Bundle, String> {
     Ok(Bundle {
         files: out,
         boot: format!("{}/{boot_out}", spec.out_dir),
+        wasm_sha256,
     })
 }
 

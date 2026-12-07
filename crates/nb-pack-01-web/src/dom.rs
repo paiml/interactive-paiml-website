@@ -28,6 +28,7 @@ struct MountedNotebook {
     live_el: Option<Element>,
     assert_el: Option<Element>,
     telemetry_el: Option<Element>,
+    thead_el: Option<Element>,
     table_el: Option<Element>,
     spec_el: Option<HtmlTextAreaElement>,
     share_el: Option<HtmlInputElement>,
@@ -42,15 +43,10 @@ impl MountedNotebook {
         paint_canvas(&self.canvas, dpr, &self.ctrl);
         if let Some(poster) = &self.poster_el {
             let _ = poster.set_attribute("hidden", "");
-            let _ = poster.set_attribute("style", "display:none");
         }
-        let _ = self.canvas.set_attribute(
-            "style",
-            &format!(
-                "touch-action:{};width:100%;height:auto;",
-                self.ctrl.mode.touch_action()
-            ),
-        );
+        let _ = self
+            .canvas
+            .set_attribute("class", self.ctrl.mode.css_class());
         set_text(&self.mode_btn, self.ctrl.mode.label());
         set_text(&self.live_el, &self.ctrl.crosshair_text());
         set_text(&self.assert_el, &self.ctrl.frame.assertion_msg);
@@ -71,6 +67,20 @@ impl MountedNotebook {
     }
 
     fn sync_table(&self) {
+        if let Some(thead) = &self.thead_el {
+            while let Some(child) = thead.first_child() {
+                let _ = thead.remove_child(&child);
+            }
+            if let Ok(tr) = self.doc.create_element("tr") {
+                for hdr in &self.ctrl.frame.table_headers {
+                    if let Ok(th) = self.doc.create_element("th") {
+                        th.set_text_content(Some(hdr));
+                        let _ = tr.append_child(&th);
+                    }
+                }
+                let _ = thead.append_child(&tr);
+            }
+        }
         let Some(tbody) = &self.table_el else {
             return;
         };
@@ -92,7 +102,9 @@ impl MountedNotebook {
     }
 
     fn sync_share_url(&self) {
-        let hash = self.ctrl.encode_hash();
+        let Some(hash) = self.ctrl.encode_hash() else {
+            return;
+        };
         if let Ok(hist) = self.window.history() {
             let _ = hist.replace_state_with_url(&JsValue::NULL, "", Some(&hash));
         }
@@ -238,6 +250,9 @@ fn mount_one(window: &Window, doc: &Document, canvas: HtmlCanvasElement) {
     let dataset_sha = canvas
         .get_attribute("data-dataset-sha256")
         .unwrap_or_else(|| "locked".into());
+    let wasm_sha = canvas
+        .get_attribute("data-nb-wasm-sha256")
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
 
     let rect = canvas.get_bounding_client_rect();
     let css_w = if rect.width() >= 280.0 {
@@ -246,7 +261,7 @@ fn mount_one(window: &Window, doc: &Document, canvas: HtmlCanvasElement) {
         640.0
     };
     let css_h = if css_w < 540.0 { 460.0 } else { 380.0 };
-    let mut ctrl = NotebookController::new(id, css_w, css_h, dataset_sha);
+    let mut ctrl = NotebookController::new(id, css_w, css_h, dataset_sha, wasm_sha);
     if let Ok(hash) = window.location().hash() {
         if hash.starts_with("#nb=") {
             let _ = ctrl.decode_and_apply_hash(&hash);
@@ -258,6 +273,7 @@ fn mount_one(window: &Window, doc: &Document, canvas: HtmlCanvasElement) {
     let live_el = scope.query_selector("[data-nb-live]").ok().flatten();
     let assert_el = scope.query_selector("[data-nb-assertion]").ok().flatten();
     let telemetry_el = scope.query_selector("[data-nb-telemetry]").ok().flatten();
+    let thead_el = scope.query_selector("[data-nb-thead]").ok().flatten();
     let table_el = scope.query_selector("[data-nb-table]").ok().flatten();
     let spec_el = scope
         .query_selector("[data-nb-spec]")
@@ -280,6 +296,7 @@ fn mount_one(window: &Window, doc: &Document, canvas: HtmlCanvasElement) {
         live_el,
         assert_el,
         telemetry_el,
+        thead_el,
         table_el,
         spec_el,
         share_el,

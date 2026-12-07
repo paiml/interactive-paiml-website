@@ -133,7 +133,45 @@ fn quartet_data(outlier_y3: f64) -> [(&'static str, [f64; 11], [f64; 11]); 4] {
     ]
 }
 
-fn berkeley_summary(dept_a_weight: f64) -> (f64, f64, usize, Vec<Vec<String>>) {
+fn dept_selected(selection: &SelectionMask, dept_idx: usize) -> bool {
+    let n = selection.len();
+    if n == 0 || selection.selected_count() == 0 {
+        return true;
+    }
+    let lo = (dept_idx * n) / BERKELEY_DEPTS.len();
+    let hi = (((dept_idx + 1) * n) / BERKELEY_DEPTS.len())
+        .max(lo + 1)
+        .min(n);
+    (lo..hi).any(|i| selection.is_selected(i))
+}
+
+fn selected_quartet_points(
+    xs: &[f64; 11],
+    ys: &[f64; 11],
+    q_idx: usize,
+    selection: &SelectionMask,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+    let mut sel_x = Vec::new();
+    let mut sel_y = Vec::new();
+    let mut dim_x = Vec::new();
+    let mut dim_y = Vec::new();
+    for i in 0..11 {
+        let row_id = q_idx * 11 + i;
+        if selection.is_selected(row_id) {
+            sel_x.push(xs[i]);
+            sel_y.push(ys[i]);
+        } else {
+            dim_x.push(xs[i]);
+            dim_y.push(ys[i]);
+        }
+    }
+    (sel_x, sel_y, dim_x, dim_y)
+}
+
+fn berkeley_summary(
+    dept_a_weight: f64,
+    selection: &SelectionMask,
+) -> (f64, f64, usize, Vec<Vec<String>>) {
     let mut m_adm = 0.0;
     let mut m_tot = 0.0;
     let mut w_adm = 0.0;
@@ -141,6 +179,9 @@ fn berkeley_summary(dept_a_weight: f64) -> (f64, f64, usize, Vec<Vec<String>>) {
     let mut women_higher = 0usize;
     let mut rows = Vec::with_capacity(7);
     for (idx, &(dept, ma, mr, wa, wr)) in BERKELEY_DEPTS.iter().enumerate() {
+        if !dept_selected(selection, idx) {
+            continue;
+        }
         let scale = if idx == 0 { dept_a_weight } else { 1.0 };
         let ma_f = f64::from(ma) * scale;
         let mr_f = f64::from(mr) * scale;
@@ -182,21 +223,12 @@ fn build_anscombe_plot(
 ) -> PlotIr {
     let mut panels = Vec::with_capacity(4);
     for (q_idx, &(label, xs, ys)) in quartets.iter().enumerate() {
-        let mut sel_x = Vec::new();
-        let mut sel_y = Vec::new();
-        let mut dim_x = Vec::new();
-        let mut dim_y = Vec::new();
-        for i in 0..11 {
-            let row_id = q_idx * 11 + i;
-            if selection.is_selected(row_id) {
-                sel_x.push(xs[i]);
-                sel_y.push(ys[i]);
-            } else {
-                dim_x.push(xs[i]);
-                dim_y.push(ys[i]);
-            }
-        }
-        let fit = compute_ols(&xs, &ys);
+        let (sel_x, sel_y, dim_x, dim_y) = selected_quartet_points(&xs, &ys, q_idx, selection);
+        let fit = if sel_x.len() >= 2 {
+            compute_ols(&sel_x, &sel_y).or_else(|| compute_ols(&xs, &ys))
+        } else {
+            compute_ols(&xs, &ys)
+        };
         let mut layers = Vec::new();
         if !dim_x.is_empty() {
             layers.push(Layer::points(dim_x, dim_y, TEXT_MUTED));
@@ -236,30 +268,50 @@ fn build_anscombe_plot(
     })
 }
 
-fn build_berkeley_plot(dept_a_weight: f64, width: f64, height: f64) -> PlotIr {
+fn build_berkeley_plot(
+    dept_a_weight: f64,
+    selection: &SelectionMask,
+    agg_m: f64,
+    agg_w: f64,
+    width: f64,
+    height: f64,
+) -> PlotIr {
     let mut m_layer = Layer::points(vec![], vec![], BLUE);
     m_layer.mark = MarkKind::Rect;
     m_layer.stat = StatKind::Identity;
     let mut w_layer = Layer::points(vec![], vec![], GREEN);
     w_layer.mark = MarkKind::Rect;
     w_layer.stat = StatKind::Identity;
+    let mut dim_layer = Layer::points(vec![], vec![], TEXT_MUTED);
+    dim_layer.mark = MarkKind::Rect;
+    dim_layer.stat = StatKind::Identity;
 
     for (i, &(_, ma, mr, wa, wr)) in BERKELEY_DEPTS.iter().enumerate() {
         let scale = if i == 0 { dept_a_weight } else { 1.0 };
         let m_pct = 100.0 * (f64::from(ma) * scale) / (f64::from(ma + mr) * scale);
         let w_pct = 100.0 * f64::from(wa) / f64::from(wa + wr);
         let base = i as f64;
-        m_layer.xs.push(base + 0.10);
-        m_layer.x2s.push(base + 0.45);
-        m_layer.ys.push(0.0);
-        m_layer.y2s.push(m_pct);
-        w_layer.xs.push(base + 0.50);
-        w_layer.x2s.push(base + 0.85);
-        w_layer.ys.push(0.0);
-        w_layer.y2s.push(w_pct);
+        if dept_selected(selection, i) {
+            m_layer.xs.push(base + 0.10);
+            m_layer.x2s.push(base + 0.45);
+            m_layer.ys.push(0.0);
+            m_layer.y2s.push(m_pct);
+            w_layer.xs.push(base + 0.50);
+            w_layer.x2s.push(base + 0.85);
+            w_layer.ys.push(0.0);
+            w_layer.y2s.push(w_pct);
+        } else {
+            dim_layer.xs.push(base + 0.10);
+            dim_layer.x2s.push(base + 0.45);
+            dim_layer.ys.push(0.0);
+            dim_layer.y2s.push(m_pct);
+            dim_layer.xs.push(base + 0.50);
+            dim_layer.x2s.push(base + 0.85);
+            dim_layer.ys.push(0.0);
+            dim_layer.y2s.push(w_pct);
+        }
     }
 
-    let (agg_m, agg_w, _, _) = berkeley_summary(dept_a_weight);
     let agg_lines = Layer::segments(
         vec![0.0, 0.0],
         vec![agg_m * 100.0, agg_w * 100.0],
@@ -268,6 +320,10 @@ fn build_berkeley_plot(dept_a_weight: f64, width: f64, height: f64) -> PlotIr {
         CORAL,
         true,
     );
+    let mut layers = vec![m_layer, w_layer, agg_lines];
+    if !dim_layer.xs.is_empty() {
+        layers.insert(0, dim_layer);
+    }
 
     compile_plot(&PlotSpec {
         title: "UC Berkeley Admissions (1975, n=4,526) - Simpson's Paradox".into(),
@@ -286,31 +342,29 @@ fn build_berkeley_plot(dept_a_weight: f64, width: f64, height: f64) -> PlotIr {
             y_domain: Domain::new(0.0, 95.0),
             x_scale: AxisScale::Linear,
             y_scale: AxisScale::Linear,
-            layers: vec![m_layer, w_layer, agg_lines],
+            layers,
         }],
     })
 }
 
-/// Evaluate N01 reactive DAG for given parameters, brush selection, and viewport dimensions.
-pub fn evaluate(
-    params: N01Params,
+fn compute_anscombe_rows(
+    quartets: &[(&'static str, [f64; 11], [f64; 11]); 4],
     selection: &SelectionMask,
-    width: f64,
-    height: f64,
-) -> N01Evaluation {
-    let dag = build_dag();
-    let _order = dag.toposort().expect("N01 DAG is acyclic");
-    let param_hash = sha256_hex(params.to_spec_string().as_bytes());
-    let mut rng = ChaCha8Rng::from_seed(derive_cell_seed(1973, "n01-stats", &param_hash));
-    let cell_rng_probe = rng.next_u64();
-
-    let quartets = quartet_data(params.outlier_y3);
+) -> (bool, Vec<Vec<String>>) {
     let mut anscombe_ok = true;
-    let mut anscombe_rows = Vec::with_capacity(4);
-    for &(label, xs, ys) in &quartets {
-        let sx = compute_summary(&xs);
-        let sy = compute_summary(&ys);
-        let fit = compute_ols(&xs, &ys).expect("non-degenerate Anscombe");
+    let mut rows = Vec::with_capacity(4);
+    for (q_idx, &(label, xs, ys)) in quartets.iter().enumerate() {
+        let (sel_x, sel_y, _, _) = selected_quartet_points(&xs, &ys, q_idx, selection);
+        let (use_x, use_y): (&[f64], &[f64]) = if sel_x.len() >= 2 {
+            (&sel_x, &sel_y)
+        } else {
+            (&xs, &ys)
+        };
+        let sx = compute_summary(use_x);
+        let sy = compute_summary(use_y);
+        let fit = compute_ols(use_x, use_y)
+            .or_else(|| compute_ols(&xs, &ys))
+            .unwrap_or_default();
         if (sx.mean - 9.0).abs() > 1e-9
             || (sy.mean - 7.5009).abs() > 2e-3
             || (fit.slope - 0.500).abs() > 2e-3
@@ -318,7 +372,7 @@ pub fn evaluate(
         {
             anscombe_ok = false;
         }
-        anscombe_rows.push(vec![
+        rows.push(vec![
             label.into(),
             fmt_fixed2(sx.mean),
             fmt_fixed2(sy.mean),
@@ -326,11 +380,19 @@ pub fn evaluate(
             fmt_fixed3(fit.r),
         ]);
     }
+    (anscombe_ok, rows)
+}
 
-    let (agg_m, agg_w, women_higher, berk_rows) = berkeley_summary(params.dept_a_weight);
+fn format_n01_assertion(
+    params: N01Params,
+    anscombe_ok: bool,
+    agg_m: f64,
+    agg_w: f64,
+    women_higher: usize,
+) -> (bool, String) {
     let simpson_ok = agg_m > agg_w && women_higher >= 4;
-    let assertion_ok = anscombe_ok && simpson_ok;
-    let assertion_msg = if assertion_ok {
+    let ok = anscombe_ok && simpson_ok;
+    let msg = if ok {
         format!(
             "OK: 4x11 OLS invariant (slope=0.500, r=0.816); Simpson reversal ({women_higher}/6 depts favor women, agg {}% vs {}%)",
             fmt_fixed2(agg_m * 100.0),
@@ -343,10 +405,16 @@ pub fn evaluate(
             fmt_fixed2(params.dept_a_weight),
         )
     };
+    (ok, msg)
+}
 
-    let (plot, table_headers, table_rows) = if params.view == 0 {
+fn n01_table_view(
+    view: i32,
+    anscombe_rows: &[Vec<String>],
+    berk_rows: &[Vec<String>],
+) -> (Vec<String>, Vec<Vec<String>>) {
+    if view == 0 {
         (
-            build_anscombe_plot(&quartets, selection, width, height),
             vec![
                 "Quartet".into(),
                 "Mean X".into(),
@@ -354,20 +422,82 @@ pub fn evaluate(
                 "Slope".into(),
                 "Pearson r".into(),
             ],
-            anscombe_rows,
+            anscombe_rows.to_vec(),
         )
     } else {
         (
-            build_berkeley_plot(params.dept_a_weight, width, height),
             vec![
                 "Stratum".into(),
                 "Men %".into(),
                 "Women %".into(),
                 "W - M".into(),
             ],
-            berk_rows,
+            berk_rows.to_vec(),
         )
-    };
+    }
+}
+
+/// Evaluate N01 reactive DAG for given parameters, brush selection, and viewport dimensions.
+pub fn evaluate(
+    params: N01Params,
+    selection: &SelectionMask,
+    width: f64,
+    height: f64,
+) -> N01Evaluation {
+    let dag = build_dag();
+    let order = dag.toposort().unwrap_or_default();
+    let param_hash = sha256_hex(params.to_spec_string().as_bytes());
+    let mut rng = ChaCha8Rng::from_seed(derive_cell_seed(1973, "n01-stats", &param_hash));
+    let cell_rng_probe = rng.next_u64();
+
+    let quartets = quartet_data(params.outlier_y3);
+    let mut anscombe_ok = true;
+    let mut anscombe_rows = Vec::new();
+    let mut agg_m = 0.0;
+    let mut agg_w = 0.0;
+    let mut women_higher = 0usize;
+    let mut berk_rows = Vec::new();
+    let mut plot = PlotIr::new(width, height, "");
+    let mut table_headers = Vec::new();
+    let mut table_rows = Vec::new();
+    let mut assertion_ok = false;
+    let mut assertion_msg = String::new();
+
+    for idx in order {
+        match dag.nodes()[idx].kind {
+            NodeKind::Transform => {
+                (anscombe_ok, anscombe_rows) = compute_anscombe_rows(&quartets, selection);
+                (agg_m, agg_w, women_higher, berk_rows) =
+                    berkeley_summary(params.dept_a_weight, selection);
+            }
+            NodeKind::ViewPlot => {
+                plot = if params.view == 0 {
+                    build_anscombe_plot(&quartets, selection, width, height)
+                } else {
+                    build_berkeley_plot(
+                        params.dept_a_weight,
+                        selection,
+                        agg_m,
+                        agg_w,
+                        width,
+                        height,
+                    )
+                };
+            }
+            NodeKind::ViewTable => {
+                (table_headers, table_rows) =
+                    n01_table_view(params.view, &anscombe_rows, &berk_rows);
+            }
+            NodeKind::ViewAssertion => {
+                (assertion_ok, assertion_msg) =
+                    format_n01_assertion(params, anscombe_ok, agg_m, agg_w, women_higher);
+            }
+            NodeKind::SourceDataset
+            | NodeKind::SourceParam
+            | NodeKind::SourceSelection
+            | NodeKind::ViewProse => {}
+        }
+    }
 
     let telemetry = format!(
         "N01 | view={} | sel={}/{} | digest={} | {}",
@@ -405,23 +535,39 @@ mod tests {
         assert!(ev0.assertion_msg.starts_with("OK:"));
         assert_eq!(ev0.table_rows.len(), 4);
 
-        // Partial brush selection exercises dimmed points
-        sel = SelectionMask::empty(44);
-        sel.select(0);
-        let ev_brushed = evaluate(def, &sel, 375.0, 480.0);
-        assert!(ev_brushed.assertion_ok);
+        // Partial brush selection (< 2 points in quartet I) falls back to full quartet OLS,
+        // while empty mask falls back to all 6 Berkeley depts
+        let empty = SelectionMask::empty(44);
+        let ev_empty = evaluate(def, &empty, 375.0, 480.0);
+        assert!(ev_empty.assertion_ok);
 
-        // Berkeley view
-        let ev1 = evaluate(N01Params { view: 1, ..def }, &sel, 640.0, 360.0);
+        // Proper subset brush (>= 2 points in quartet I and subset of Berkeley depts) updates stats & table rows
+        sel = SelectionMask::empty(44);
+        for i in 0..6 {
+            sel.select(i);
+        }
+        // Also select 2 points in Quartet IV with identical X=8.0 to exercise OLS fallback
+        sel.select(33);
+        sel.select(34);
+        let ev_brushed = evaluate(def, &sel, 375.0, 480.0);
+        assert_ne!(ev_brushed.table_rows[0], ev0.table_rows[0]);
+
+        // Full Berkeley view
+        let full = SelectionMask::all_selected(44);
+        let ev1 = evaluate(N01Params { view: 1, ..def }, &full, 640.0, 360.0);
         assert!(ev1.assertion_ok);
         assert_eq!(ev1.table_rows.len(), 7);
+
+        // Brushed Berkeley view filters departments and dims unselected bars
+        let ev1_brushed = evaluate(N01Params { view: 1, ..def }, &sel, 640.0, 360.0);
+        assert!(ev1_brushed.table_rows.len() < 7);
 
         // Mutation falsifies assertion
         let mutated = N01Params {
             outlier_y3: 25.0,
             ..def
         };
-        let ev_bad = evaluate(mutated, &sel, 640.0, 360.0);
+        let ev_bad = evaluate(mutated, &full, 640.0, 360.0);
         assert!(!ev_bad.assertion_ok);
         assert!(ev_bad.assertion_msg.starts_with("FALSIFIED:"));
     }

@@ -36,7 +36,7 @@ pub struct SummaryStats {
 }
 
 /// Ordinary least squares linear fit `y = intercept + slope * x` with Pearson `r` and `r2`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OlsFit {
     pub intercept: f64,
     pub slope: f64,

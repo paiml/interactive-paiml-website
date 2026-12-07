@@ -83,7 +83,7 @@ pub enum PlotCmd {
 }
 
 /// Device-independent plot display list shared by Canvas2D, SVG export, and playback hashing.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlotIr {
     pub width: f64,
     pub height: f64,

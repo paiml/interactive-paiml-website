@@ -189,6 +189,7 @@ fn emit_terminals(
 fn emit_notebooks(
     c: &content::Content,
     boots: &page::BootScripts,
+    wasm_shas: &BTreeMap<String, String>,
     files: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<(), String> {
     files.insert(
@@ -201,9 +202,14 @@ fn emit_notebooks(
             poster::notebook_poster(n, &c.tokens).into_bytes(),
         );
         let boot = boots.require(&n.bundle)?;
+        let wasm_sha = wasm_shas
+            .get(&n.bundle)
+            .map(String::as_str)
+            .unwrap_or_default();
         files.insert(
             format!("notebooks/{}/index.html", n.slug),
-            html::render_doc(&notebooks_page::notebook_detail_page(c, n, boot)).into_bytes(),
+            html::render_doc(&notebooks_page::notebook_detail_page(c, n, boot, wasm_sha))
+                .into_bytes(),
         );
     }
     Ok(())
@@ -222,10 +228,12 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
 
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut boots_map: BTreeMap<String, String> = BTreeMap::new();
+    let mut wasm_shas: BTreeMap<String, String> = BTreeMap::new();
     for pack in &active {
         let bundle = vendor::load_pack(site_dir, pack)?;
         files.extend(bundle.files);
         boots_map.insert(pack.clone(), bundle.boot);
+        wasm_shas.insert(pack.clone(), bundle.wasm_sha256);
     }
     let boots = page::BootScripts::new(boots_map);
     files.insert(
@@ -313,7 +321,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
             html::render_doc(&page::finance_detail_page(&c, f, boot)).into_bytes(),
         );
     }
-    emit_notebooks(&c, &boots, &mut files)?;
+    emit_notebooks(&c, &boots, &wasm_shas, &mut files)?;
 
     if out_dir.exists() {
         check_io(out_dir, fs::remove_dir_all(out_dir))?;

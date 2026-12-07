@@ -234,6 +234,66 @@ pub fn stl_decompose(cpi: &[f64], period: usize, trend_win: usize) -> StlResult 
     }
 }
 
+fn filter_cpi_series(params: N02Params, selection: &SelectionMask) -> (Vec<f64>, Vec<f64>) {
+    let mut years = Vec::new();
+    let mut cpi_vals = Vec::new();
+    for (row_idx, &(yr, cpi_t)) in BLS_CPI_U.iter().enumerate() {
+        let y_i32 = i32::from(yr);
+        if y_i32 >= params.start_year
+            && y_i32 <= params.end_year
+            && (selection.is_empty() || selection.is_selected(row_idx))
+        {
+            years.push(f64::from(yr));
+            cpi_vals.push((f64::from(cpi_t) / 10.0) * params.cpi_scale.max(1e-6));
+        }
+    }
+    (years, cpi_vals)
+}
+
+fn build_n02_table(
+    years: &[f64],
+    cpi_vals: &[f64],
+    stl: &StlResult,
+) -> (Vec<String>, Vec<Vec<String>>) {
+    let headers = vec![
+        "Year".into(),
+        "CPI-U".into(),
+        "Trend T".into(),
+        "Cycle S".into(),
+        "Rem R".into(),
+    ];
+    let mut rows = Vec::new();
+    let row_lim = years.len().min(stl.trend.len());
+    let step = (row_lim / 6).max(1);
+    for i in (0..row_lim).step_by(step).take(6) {
+        rows.push(vec![
+            format!("{}", years[i] as i32),
+            fmt_fixed2(cpi_vals[i]),
+            fmt_fixed4(stl.trend[i]),
+            fmt_fixed4(stl.seasonal[i]),
+            fmt_fixed4(stl.remainder[i]),
+        ]);
+    }
+    (headers, rows)
+}
+
+fn format_n02_assertion(domain_ok: bool, n: usize, stl: &StlResult) -> (bool, String) {
+    let zero_dropped = stl.trend.len() == n && stl.seasonal.len() == n && stl.remainder.len() == n;
+    let ok = domain_ok && n >= 4 && zero_dropped && stl.max_recon_err < 1e-9;
+    let msg = if ok {
+        format!(
+            "OK: n={n} zero-dropped LOESS-STL (n_inner=2,n_outer=1), max|exp(T+S+R)-CPI|={}",
+            fmt_fixed4(stl.max_recon_err),
+        )
+    } else {
+        format!(
+            "FALSIFIED: domain_ok={domain_ok} n={n} max_err={}",
+            fmt_fixed4(stl.max_recon_err),
+        )
+    };
+    (ok, msg)
+}
+
 /// Evaluate N02 reactive DAG for given parameters, selection, and viewport dimensions.
 pub fn evaluate(
     params: N02Params,
@@ -242,7 +302,7 @@ pub fn evaluate(
     height: f64,
 ) -> N02Evaluation {
     let dag = build_dag();
-    let _order = dag.toposort().expect("N02 DAG is acyclic");
+    let order = dag.toposort().unwrap_or_default();
     let param_hash = sha256_hex(params.to_spec_string().as_bytes());
     let mut rng = ChaCha8Rng::from_seed(derive_cell_seed(1983, "n02-stl", &param_hash));
     let cell_rng_probe = rng.next_u64();
@@ -256,69 +316,45 @@ pub fn evaluate(
 
     let mut years = Vec::new();
     let mut cpi_vals = Vec::new();
-    for (idx, &(yr, cpi_t)) in BLS_CPI_U.iter().enumerate() {
-        let y_i32 = i32::from(yr);
-        if y_i32 >= params.start_year
-            && y_i32 <= params.end_year
-            && (selection.is_empty() || selection.is_selected(idx))
-        {
-            years.push(f64::from(yr));
-            cpi_vals.push((f64::from(cpi_t) / 10.0) * params.cpi_scale.max(1e-6));
-        }
-    }
-
-    let stl = if cpi_vals.len() >= 4 {
-        stl_decompose(
-            &cpi_vals,
-            params.period.max(2) as usize,
-            params.trend_win.max(5) as usize,
-        )
-    } else {
-        StlResult {
-            trend: vec![],
-            seasonal: vec![],
-            remainder: vec![],
-            max_recon_err: 1.0,
-        }
+    let mut stl = StlResult {
+        trend: vec![],
+        seasonal: vec![],
+        remainder: vec![],
+        max_recon_err: 1.0,
     };
-
-    let zero_dropped = stl.trend.len() == cpi_vals.len()
-        && stl.seasonal.len() == cpi_vals.len()
-        && stl.remainder.len() == cpi_vals.len();
-    let assertion_ok = domain_ok && cpi_vals.len() >= 4 && zero_dropped && stl.max_recon_err < 1e-9;
-    let assertion_msg = if assertion_ok {
-        format!(
-            "OK: n={} zero-dropped LOESS-STL (n_inner=2,n_outer=1), max|exp(T+S+R)-CPI|={}",
-            cpi_vals.len(),
-            fmt_fixed4(stl.max_recon_err),
-        )
-    } else {
-        format!(
-            "FALSIFIED: domain_ok={domain_ok} n={} max_err={}",
-            cpi_vals.len(),
-            fmt_fixed4(stl.max_recon_err),
-        )
-    };
-
-    let plot = build_stl_plot(&years, &cpi_vals, &stl, width, height);
-    let table_headers = vec![
-        "Year".into(),
-        "CPI-U".into(),
-        "Trend T".into(),
-        "Cycle S".into(),
-        "Rem R".into(),
-    ];
+    let mut plot = PlotIr::new(width, height, "");
+    let mut table_headers = Vec::new();
     let mut table_rows = Vec::new();
-    let row_lim = years.len().min(stl.trend.len());
-    let step = (row_lim / 6).max(1);
-    for i in (0..row_lim).step_by(step).take(6) {
-        table_rows.push(vec![
-            format!("{}", years[i] as i32),
-            fmt_fixed2(cpi_vals[i]),
-            fmt_fixed4(stl.trend[i]),
-            fmt_fixed4(stl.seasonal[i]),
-            fmt_fixed4(stl.remainder[i]),
-        ]);
+    let mut assertion_ok = false;
+    let mut assertion_msg = String::new();
+
+    for idx in order {
+        match dag.nodes()[idx].kind {
+            NodeKind::Transform => {
+                (years, cpi_vals) = filter_cpi_series(params, selection);
+                if cpi_vals.len() >= 4 {
+                    stl = stl_decompose(
+                        &cpi_vals,
+                        params.period.max(2) as usize,
+                        params.trend_win.max(5) as usize,
+                    );
+                }
+            }
+            NodeKind::ViewPlot => {
+                plot = build_stl_plot(&years, &cpi_vals, &stl, width, height);
+            }
+            NodeKind::ViewTable => {
+                (table_headers, table_rows) = build_n02_table(&years, &cpi_vals, &stl);
+            }
+            NodeKind::ViewAssertion => {
+                (assertion_ok, assertion_msg) =
+                    format_n02_assertion(domain_ok, cpi_vals.len(), &stl);
+            }
+            NodeKind::SourceDataset
+            | NodeKind::SourceParam
+            | NodeKind::SourceSelection
+            | NodeKind::ViewProse => {}
+        }
     }
 
     let telemetry = format!(

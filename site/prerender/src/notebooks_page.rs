@@ -68,10 +68,12 @@ pub fn notebooks_index_page(c: &Content) -> El {
     shell_with_csp(c, &url, &title, intro, None, Some(NOTEBOOKS_CSP), main)
 }
 
-fn notebook_stage(n: &NotebookEntry, poster_src: &str) -> El {
+fn notebook_stage(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El {
     let canvas = el("canvas")
+        .class("nb-pan")
         .attr("data-notebook-preset", &n.preset)
         .attr("data-dataset-sha256", &n.dataset_sha256)
+        .attr("data-nb-wasm-sha256", wasm_sha256)
         .attr("width", "640")
         .attr("height", "380")
         .attr("role", "img")
@@ -87,7 +89,7 @@ fn notebook_stage(n: &NotebookEntry, poster_src: &str) -> El {
         ),
     );
     let controls = el("div")
-        .class("sim-controls")
+        .class("sim-controls nb-controls")
         .child(btn("data-nb-apply", "Apply Params"))
         .child(btn("data-nb-scenario", "Cycle View"))
         .child(btn("data-nb-mode", "Mode: Pan (pan-y)"))
@@ -175,7 +177,7 @@ fn notebook_table() -> El {
     el("div").class("table-scroll").child(
         el("table")
             .child(
-                el("thead").child(
+                el("thead").attr("data-nb-thead", "").child(
                     el("tr")
                         .child(el("th").text("Stratum / Row"))
                         .child(el("th").text("Col 1"))
@@ -252,7 +254,7 @@ fn notebook_citations_table(n: &NotebookEntry) -> El {
     el("div").class("table-scroll").child(
         el("table")
             .child(
-                el("thead").child(
+                el("thead").attr("data-nb-thead", "").child(
                     el("tr")
                         .child(el("th").text("Primary Source / Citation"))
                         .child(el("th").text("License")),
@@ -263,7 +265,12 @@ fn notebook_citations_table(n: &NotebookEntry) -> El {
 }
 
 /// Render `/notebooks/<slug>/index.html` booting `/nb-pack-01/nb_pack_01_boot.<16hex>.js`.
-pub fn notebook_detail_page(c: &Content, n: &NotebookEntry, nb_boot: &str) -> El {
+pub fn notebook_detail_page(
+    c: &Content,
+    n: &NotebookEntry,
+    nb_boot: &str,
+    wasm_sha256: &str,
+) -> El {
     let url = format!("{}notebooks/{}/", c.site.origin, n.slug);
     let title = format!("{} ({}) — {}", n.title, n.notebook_id, c.site.site_name);
     let poster_src = format!("/posters/notebooks/{}.svg", n.slug);
@@ -285,7 +292,7 @@ pub fn notebook_detail_page(c: &Content, n: &NotebookEntry, nb_boot: &str) -> El
         .child(
             el("section")
                 .child(el("h2").text("Interactive Reactive Stage"))
-                .child(notebook_stage(n, &poster_src)),
+                .child(notebook_stage(n, &poster_src, wasm_sha256)),
         )
         .child(
             el("section")
