@@ -572,28 +572,7 @@ fn check_bashrs_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
     }
 }
 
-fn check_maps_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
-    for marker in [
-        "[data-maps-atlas]",
-        "[data-maps-atlas] canvas",
-        "[data-maps-poster]",
-        "[data-maps-status]",
-        "[data-maps-year-label]",
-        "input[type=\"range\"][data-maps-year]",
-        "select[data-maps-lens]",
-        "button[data-maps-play]",
-        "[data-maps-stats]",
-        "[data-maps-sort]",
-        "tbody[data-maps-table-body]",
-    ] {
-        if doc.select(&sel(marker)).next().is_none() {
-            out.push(Finding::new(
-                "live-maps",
-                path,
-                format!("live maps page missing {marker}"),
-            ));
-        }
-    }
+fn check_maps_csp_and_disclosures(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
     let csp_ok = doc
         .select(&sel("meta[http-equiv=\"Content-Security-Policy\"]"))
         .next()
@@ -624,6 +603,31 @@ fn check_maps_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
             ));
         }
     }
+}
+
+fn check_maps_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
+    for marker in [
+        "[data-maps-atlas]",
+        "[data-maps-atlas] canvas",
+        "[data-maps-poster]",
+        "[data-maps-status]",
+        "[data-maps-year-label]",
+        "input[type=\"range\"][data-maps-year]",
+        "select[data-maps-lens]",
+        "button[data-maps-play]",
+        "[data-maps-stats]",
+        "[data-maps-sort]",
+        "tbody[data-maps-table-body]",
+    ] {
+        if doc.select(&sel(marker)).next().is_none() {
+            out.push(Finding::new(
+                "live-maps",
+                path,
+                format!("live maps page missing {marker}"),
+            ));
+        }
+    }
+    check_maps_csp_and_disclosures(doc, path, html, out);
 }
 
 fn check_scripts(

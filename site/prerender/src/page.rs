@@ -1,8 +1,9 @@
 //! Pure-Rust HTML, sitemap, and robots.txt page renderers for interactive.paiml.com.
 
 use crate::content::{
-    CheatSheetEntry, Content, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
-    CHEATSHEET_CATEGORIES, GAME_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
+    CheatSheetEntry, Content, GameEntry, MapsDatasetLock, MathEntry, ModelEntry, SimulationEntry,
+    SolutionEntry, CHEATSHEET_CATEGORIES, GAME_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS,
+    SOLUTION_TOOLS,
 };
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
@@ -3106,12 +3107,7 @@ pub fn maps_index_page(c: &Content) -> El {
     shell_with_csp(c, &url, &title, desc, None, Some(MAPS_CSP), main)
 }
 
-/// Render `/maps/us-economic-atlas/index.html` booting `/maps/maps_boot.<16hex>.js` with strict CSP.
-pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
-    let url = format!("{}maps/us-economic-atlas/", c.site.origin);
-    let title = format!("U.S. Economic Atlas (2000-2024) — {}", c.site.site_name);
-    let desc = "Pure-Rust WASM AlbersUsa hex choropleth across 50 states + DC (2000-2024) with 8 US-Gov-PD lenses, OKLab palettes, Alaska 0.35x inset disclosure, and ecological fallacy methodology.";
-    let m = &c.maps_atlas;
+fn maps_atlas_controls(m: &MapsDatasetLock) -> El {
     let mut lens_select = el("select")
         .attr("id", "maps-lens-select")
         .attr("data-maps-lens", "");
@@ -3122,8 +3118,7 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
         }
         lens_select = lens_select.child(opt);
     }
-
-    let controls = el("div")
+    el("div")
         .class("sim-controls")
         .child(el("label").attr("for", "maps-lens-select").text("Lens"))
         .child(lens_select)
@@ -3159,8 +3154,10 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
                 .class("badge")
                 .attr("data-maps-status", "")
                 .text("Offline: static bundle"),
-        );
+        )
+}
 
+fn maps_atlas_stage_col(m: &MapsDatasetLock) -> El {
     let stage = el("div")
         .class("sim-stage maps-stage")
         .child(
@@ -3186,7 +3183,6 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
                         .attr("height", "360"),
                 ),
         );
-
     let kbd_legend = el("div")
         .class("kbd-legend")
         .child(el("kbd").text("Space"))
@@ -3199,10 +3195,9 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
         .child(el("span").text("Brush Hex"))
         .child(el("kbd").text("Esc"))
         .child(el("span").text("Clear Selection"));
-
-    let stage_col = el("div")
+    el("div")
         .class("maps-stage-col")
-        .child(controls)
+        .child(maps_atlas_controls(m))
         .child(stage)
         .child(
             el("p").class("notice maps-disclosure").text(format!(
@@ -3217,9 +3212,19 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
                     .text("Median Household Income (2024 USD) | n=51 | 2000-2024 US-Gov-PD"),
             ),
         )
-        .child(kbd_legend);
+        .child(kbd_legend)
+}
 
-    let dock = el("aside")
+fn maps_atlas_dock() -> El {
+    let sort_btn = |key: &str, label: &str| {
+        el("th").child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-maps-sort", key)
+                .text(label),
+        )
+    };
+    el("aside")
         .class("maps-dock")
         .attr("aria-label", "Jurisdiction rankings and methodology")
         .child(el("h2").text("Jurisdiction Rankings (50 States + DC)"))
@@ -3237,30 +3242,9 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
                         el("thead").child(
                             el("tr")
                                 .child(el("th").text("#"))
-                                .child(
-                                    el("th").child(
-                                        el("button")
-                                            .attr("type", "button")
-                                            .attr("data-maps-sort", "state")
-                                            .text("State"),
-                                    ),
-                                )
-                                .child(
-                                    el("th").child(
-                                        el("button")
-                                            .attr("type", "button")
-                                            .attr("data-maps-sort", "value")
-                                            .text("Value"),
-                                    ),
-                                )
-                                .child(
-                                    el("th").child(
-                                        el("button")
-                                            .attr("type", "button")
-                                            .attr("data-maps-sort", "yoy")
-                                            .text("YoY"),
-                                    ),
-                                ),
+                                .child(sort_btn("state", "State"))
+                                .child(sort_btn("value", "Value"))
+                                .child(sort_btn("yoy", "YoY")),
                         ),
                     )
                     .child(
@@ -3278,8 +3262,10 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
             el("p").class("notice maps-disclosure").text(
                 "Methodology disclosure: Ecological fallacy & Simpson's paradox apply to aggregated spatial units; Census ACS estimates carry 90% MOE; EIA electricity lenses (Renewable Share, MWh per Capita) are [State-Level, N=51] only.",
             ),
-        );
+        )
+}
 
+fn maps_atlas_lineage(m: &MapsDatasetLock) -> El {
     let lens_rows: Vec<El> = m
         .lens
         .iter()
@@ -3297,40 +3283,31 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
                 .child(el("td").text(format!("{} / {}", l.scale, l.palette)))
         })
         .collect();
-
-    let lineage = el("section")
+    let meta_item = |label: &str, val: String| {
+        el("div")
+            .class("meta-item")
+            .child(el("dt").text(label))
+            .child(el("dd").text(val))
+    };
+    el("section")
         .attr("id", "data-lineage")
         .child(el("h2").text("Data Lineage & Source Checksums (US-Gov-PD)"))
         .child(
             el("dl")
                 .class("meta-grid")
-                .child(
-                    el("div")
-                        .class("meta-item")
-                        .child(el("dt").text("Projection & Crosswalk"))
-                        .child(el("dd").text(format!(
-                            "{} | {} | CPI Base {}",
-                            m.projection, m.fips_crosswalk_vintage, m.cpi_base_year
-                        ))),
-                )
-                .child(
-                    el("div")
-                        .class("meta-item")
-                        .child(el("dt").text("Source Table SHA-256"))
-                        .child(el("dd").text(&m.source_table_sha256)),
-                )
-                .child(
-                    el("div")
-                        .class("meta-item")
-                        .child(el("dt").text("WASM SHA-256"))
-                        .child(el("dd").text(&m.wasm_sha256)),
-                )
-                .child(
-                    el("div")
-                        .class("meta-item")
-                        .child(el("dt").text("Bundle SHA-256"))
-                        .child(el("dd").text(&m.bundle_sha256)),
-                ),
+                .child(meta_item(
+                    "Projection & Crosswalk",
+                    format!(
+                        "{} | {} | CPI Base {}",
+                        m.projection, m.fips_crosswalk_vintage, m.cpi_base_year
+                    ),
+                ))
+                .child(meta_item(
+                    "Source Table SHA-256",
+                    m.source_table_sha256.clone(),
+                ))
+                .child(meta_item("WASM SHA-256", m.wasm_sha256.clone()))
+                .child(meta_item("Bundle SHA-256", m.bundle_sha256.clone())),
         )
         .child(
             el("div").class("table-scroll").child(
@@ -3348,8 +3325,14 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
                     )
                     .child(el("tbody").children(lens_rows)),
             ),
-        );
+        )
+}
 
+/// Render `/maps/us-economic-atlas/index.html` booting `/maps/maps_boot.<16hex>.js` with strict CSP.
+pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
+    let url = format!("{}maps/us-economic-atlas/", c.site.origin);
+    let title = format!("U.S. Economic Atlas (2000-2024) — {}", c.site.site_name);
+    let desc = "Pure-Rust WASM AlbersUsa hex choropleth across 50 states + DC (2000-2024) with 8 US-Gov-PD lenses, OKLab palettes, Alaska 0.35x inset disclosure, and ecological fallacy methodology.";
     let main = el("main")
         .attr("id", "main")
         .class("wrap")
@@ -3375,10 +3358,10 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
                     "aria-label",
                     "U.S. Economic Atlas interactive hex choropleth",
                 )
-                .child(stage_col)
-                .child(dock),
+                .child(maps_atlas_stage_col(&c.maps_atlas))
+                .child(maps_atlas_dock()),
         )
-        .child(lineage);
+        .child(maps_atlas_lineage(&c.maps_atlas));
 
     shell_with_csp(c, &url, &title, desc, Some(maps_boot), Some(MAPS_CSP), main)
 }

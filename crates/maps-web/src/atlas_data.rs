@@ -987,13 +987,7 @@ pub struct HexCell {
     pub jitter_seed: f32,
 }
 
-/// Deterministic `2000..2024` state value for `(state_idx, lens_id, year)`.
-pub fn state_lens_value(state_idx: usize, lens_id: u8, year: u16) -> f32 {
-    let s = &STATES[state_idx.min(STATES.len() - 1)];
-    let y = year.clamp(YEAR_MIN, YEAR_MAX);
-    let dy = f32::from(y - YEAR_MIN) / f32::from(YEAR_MAX - YEAR_MIN); // 0.0 in 2000 -> 1.0 in 2024
-    let phase = (f32::from(s.fips) * 0.37).sin();
-
+fn state_econ_value(s: &StateRecord, lens_id: u8, y: u16, dy: f32, phase: f32) -> f32 {
     match lens_id {
         // 0: Median income (2024 USD CPI-U-RS deflated)
         0 => {
@@ -1014,10 +1008,12 @@ pub fn state_lens_value(state_idx: usize, lens_id: u8, year: u16) -> f32 {
             }
         }
         // 3: Population density (Pop / fixed 2020 ALAND_km2)
-        3 => {
-            let pop_y = s.pop_2024_k * 1000.0 * (0.84 + 0.16 * dy);
-            pop_y / s.aland_km2
-        }
+        _ => (s.pop_2024_k * 1000.0 * (0.84 + 0.16 * dy)) / s.aland_km2,
+    }
+}
+
+fn state_energy_climate_value(s: &StateRecord, lens_id: u8, y: u16, dy: f32, phase: f32) -> f32 {
+    match lens_id {
         // 4: Renewable electricity share [State N=51]
         4 => (s.renew_pct_2024 * (0.35 + 0.65 * dy * dy)).clamp(0.5, 100.0),
         // 5: Electricity MWh/capita [State N=51]
@@ -1032,6 +1028,39 @@ pub fn state_lens_value(state_idx: usize, lens_id: u8, year: u16) -> f32 {
     }
 }
 
+/// Deterministic `2000..2024` state value for `(state_idx, lens_id, year)`.
+pub fn state_lens_value(state_idx: usize, lens_id: u8, year: u16) -> f32 {
+    let s = &STATES[state_idx.min(STATES.len() - 1)];
+    let y = year.clamp(YEAR_MIN, YEAR_MAX);
+    let dy = f32::from(y - YEAR_MIN) / f32::from(YEAR_MAX - YEAR_MIN); // 0.0 in 2000 -> 1.0 in 2024
+    let phase = (f32::from(s.fips) * 0.37).sin();
+
+    if lens_id <= 3 {
+        state_econ_value(s, lens_id, y, dy, phase)
+    } else {
+        state_energy_climate_value(s, lens_id, y, dy, phase)
+    }
+}
+
+fn jitter_econ_value(lens_id: u8, base: f32, j: f32) -> f32 {
+    match lens_id {
+        0 => (base * (1.0 + 0.18 * j)).max(28_000.0),
+        1 => (base + 1.3 * j).max(0.8),
+        _ => (base + 0.025 * j).clamp(0.32, 0.58),
+    }
+}
+
+fn jitter_cell_value(lens_id: u8, base: f32, j: f32) -> f32 {
+    if lens_id <= 2 {
+        return jitter_econ_value(lens_id, base, j);
+    }
+    match lens_id {
+        3 => (base * (0.5 + 1.1 * (0.5 + 0.5 * j))).max(0.2),
+        6 => base + 0.35 * j,
+        _ => (base * (1.0 + 0.14 * j)).max(60.0),
+    }
+}
+
 /// Deterministic hex value for `(cell, lens_id, year)`.
 /// State-level EIA lenses (`4`, `5`) remain strictly uniform across each state's hexes.
 pub fn cell_lens_value(cell: &HexCell, lens_id: u8, year: u16) -> f32 {
@@ -1039,15 +1068,7 @@ pub fn cell_lens_value(cell: &HexCell, lens_id: u8, year: u16) -> f32 {
     if !base.is_finite() || LENSES[usize::from(lens_id.min(LENS_COUNT - 1))].state_level_only {
         return base;
     }
-    let j = cell.jitter_seed; // in [-1.0, 1.0]
-    match lens_id {
-        0 => (base * (1.0 + 0.18 * j)).max(28_000.0),
-        1 => (base + 1.3 * j).max(0.8),
-        2 => (base + 0.025 * j).clamp(0.32, 0.58),
-        3 => (base * (0.5 + 1.1 * (0.5 + 0.5 * j))).max(0.2),
-        6 => base + 0.35 * j,
-        _ => (base * (1.0 + 0.14 * j)).max(60.0),
-    }
+    jitter_cell_value(lens_id, base, cell.jitter_seed)
 }
 
 fn nearest_state_for_hex(

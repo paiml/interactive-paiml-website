@@ -189,31 +189,40 @@ impl MountedAtlas {
         self.sync_table();
     }
 
-    fn render(&mut self) {
-        let base_dirty = self.ctrl.layers.base_dirty;
-        let lens_dirty = self.ctrl.layers.lens_dirty;
-        let overlay_dirty = self.ctrl.layers.overlay_dirty;
-        if !base_dirty && !lens_dirty && !overlay_dirty {
-            return;
-        }
-        self.ctrl.render_dirty_layers();
-        if base_dirty {
+    fn upload_dirty_layers(&mut self, base: bool, lens: bool, overlay: bool) {
+        if base {
             self.base_layer.upload(&self.ctrl.layers.base);
         }
-        if lens_dirty {
+        if lens {
             self.lens_layer.upload(&self.ctrl.layers.lens);
         }
-        if overlay_dirty {
+        if overlay {
             self.overlay_layer.upload(&self.ctrl.layers.overlay);
         }
-        let w = self.ctrl.layers.overlay.width;
-        let h = self.ctrl.layers.overlay.height;
+    }
+
+    fn sync_canvas_size(&self, w: u32, h: u32) {
         if self.canvas.width() != w {
             self.canvas.set_width(w);
         }
         if self.canvas.height() != h {
             self.canvas.set_height(h);
         }
+    }
+
+    fn render(&mut self) {
+        let base_dirty = self.ctrl.layers.base_dirty;
+        let lens_dirty = self.ctrl.layers.lens_dirty;
+        let overlay_dirty = self.ctrl.layers.overlay_dirty;
+        if !(base_dirty || lens_dirty || overlay_dirty) {
+            return;
+        }
+        self.ctrl.render_dirty_layers();
+        self.upload_dirty_layers(base_dirty, lens_dirty, overlay_dirty);
+        self.sync_canvas_size(
+            self.ctrl.layers.overlay.width,
+            self.ctrl.layers.overlay.height,
+        );
         let (bx, by) = self
             .ctrl
             .layers
@@ -383,16 +392,21 @@ fn wire_sort_headers(root: &Element, state: &SharedAtlas) {
     }
 }
 
-fn wire_pointer_events(window: &Window, canvas: &HtmlCanvasElement, state: &SharedAtlas) {
+fn canvas_coords(canvas: &HtmlCanvasElement, e: &MouseEvent) -> (f64, f64) {
+    let rect = canvas.get_bounding_client_rect();
+    (
+        f64::from(e.client_x()) - rect.left(),
+        f64::from(e.client_y()) - rect.top(),
+    )
+}
+
+fn wire_mouse_move(canvas: &HtmlCanvasElement, state: &SharedAtlas) {
     let st_move = state.clone();
     let on_move = Closure::<dyn FnMut(MouseEvent)>::new(move |e: MouseEvent| {
         let mut s = st_move.borrow_mut();
-        let rect = s.canvas.get_bounding_client_rect();
-        let x = f64::from(e.client_x()) - rect.left();
-        let y = f64::from(e.client_y()) - rect.top();
+        let (x, y) = canvas_coords(&s.canvas, &e);
         if s.dragging {
-            let dx = x - s.last_x;
-            let dy = y - s.last_y;
+            let (dx, dy) = (x - s.last_x, y - s.last_y);
             s.last_x = x;
             s.last_y = y;
             s.ctrl.pan_by(dx, dy);
@@ -408,13 +422,13 @@ fn wire_pointer_events(window: &Window, canvas: &HtmlCanvasElement, state: &Shar
     });
     let _ = canvas.add_event_listener_with_callback("mousemove", on_move.as_ref().unchecked_ref());
     on_move.forget();
+}
 
+fn wire_mouse_down(canvas: &HtmlCanvasElement, state: &SharedAtlas) {
     let st_down = state.clone();
     let on_down = Closure::<dyn FnMut(MouseEvent)>::new(move |e: MouseEvent| {
         let mut s = st_down.borrow_mut();
-        let rect = s.canvas.get_bounding_client_rect();
-        let x = f64::from(e.client_x()) - rect.left();
-        let y = f64::from(e.client_y()) - rect.top();
+        let (x, y) = canvas_coords(&s.canvas, &e);
         s.dragging = true;
         s.last_x = x;
         s.last_y = y;
@@ -423,11 +437,7 @@ fn wire_pointer_events(window: &Window, canvas: &HtmlCanvasElement, state: &Shar
                 s.ctrl.brush.toggle(cell_idx);
             } else {
                 let st_idx = s.ctrl.cells[cell_idx].state_idx;
-                s.ctrl.selected_state = if s.ctrl.selected_state == Some(st_idx) {
-                    None
-                } else {
-                    Some(st_idx)
-                };
+                s.ctrl.selected_state = (s.ctrl.selected_state != Some(st_idx)).then_some(st_idx);
             }
             s.ctrl.layers.overlay_dirty = true;
             s.render();
@@ -437,7 +447,9 @@ fn wire_pointer_events(window: &Window, canvas: &HtmlCanvasElement, state: &Shar
     });
     let _ = canvas.add_event_listener_with_callback("mousedown", on_down.as_ref().unchecked_ref());
     on_down.forget();
+}
 
+fn wire_mouse_up_and_wheel(window: &Window, canvas: &HtmlCanvasElement, state: &SharedAtlas) {
     let st_up = state.clone();
     let on_up = Closure::<dyn FnMut(MouseEvent)>::new(move |_e: MouseEvent| {
         st_up.borrow_mut().dragging = false;
@@ -458,48 +470,52 @@ fn wire_pointer_events(window: &Window, canvas: &HtmlCanvasElement, state: &Shar
     on_wheel.forget();
 }
 
+fn wire_pointer_events(window: &Window, canvas: &HtmlCanvasElement, state: &SharedAtlas) {
+    wire_mouse_move(canvas, state);
+    wire_mouse_down(canvas, state);
+    wire_mouse_up_and_wheel(window, canvas, state);
+}
+
+fn apply_lens_digit_key(s: &mut MountedAtlas, key: &str) -> bool {
+    let bytes = key.as_bytes();
+    if bytes.len() != 1 {
+        return false;
+    }
+    let d = bytes[0];
+    if !(b'1'..=b'8').contains(&d) || usize::from(d - b'1') >= LENSES.len() {
+        return false;
+    }
+    s.ctrl.set_lens(d - b'1');
+    true
+}
+
+fn apply_nav_key(s: &mut MountedAtlas, key: &str) -> bool {
+    match key {
+        "ArrowRight" => s.ctrl.set_year(s.ctrl.live.year + 1),
+        "ArrowLeft" => s.ctrl.set_year(s.ctrl.live.year.saturating_sub(1)),
+        "Escape" => {
+            s.ctrl.brush.clear_all();
+            s.ctrl.selected_state = None;
+            s.ctrl.layers.overlay_dirty = true;
+        }
+        _ => return apply_lens_digit_key(s, key),
+    }
+    true
+}
+
 fn wire_keyboard_events(root: &Element, state: &SharedAtlas) {
     let st = state.clone();
     let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
         let mut s = st.borrow_mut();
-        match e.key().as_str() {
-            " " => {
-                e.prevent_default();
-                s.ctrl.live.toggle_play();
-                s.sync_ui();
-            }
-            "ArrowRight" => {
-                let y = s.ctrl.live.year + 1;
-                s.ctrl.set_year(y);
-                s.render();
-                s.sync_ui();
-                s.sync_hash();
-            }
-            "ArrowLeft" => {
-                let y = s.ctrl.live.year.saturating_sub(1);
-                s.ctrl.set_year(y);
-                s.render();
-                s.sync_ui();
-                s.sync_hash();
-            }
-            "Escape" => {
-                s.ctrl.brush.clear_all();
-                s.ctrl.selected_state = None;
-                s.ctrl.layers.overlay_dirty = true;
-                s.render();
-                s.sync_ui();
-                s.sync_hash();
-            }
-            k if k.len() == 1 => {
-                let d = k.as_bytes()[0];
-                if (b'1'..=b'8').contains(&d) && usize::from(d - b'1') < LENSES.len() {
-                    s.ctrl.set_lens(d - b'1');
-                    s.render();
-                    s.sync_ui();
-                    s.sync_hash();
-                }
-            }
-            _ => {}
+        let key = e.key();
+        if key == " " {
+            e.prevent_default();
+            s.ctrl.live.toggle_play();
+            s.sync_ui();
+        } else if apply_nav_key(&mut s, key.as_str()) {
+            s.render();
+            s.sync_ui();
+            s.sync_hash();
         }
         let _ = STATES.len();
     });

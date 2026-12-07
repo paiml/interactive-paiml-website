@@ -172,6 +172,27 @@ pub enum WsUrlError {
     InvalidPath,
 }
 
+fn validate_loopback_authority(authority: &str) -> Result<(), WsUrlError> {
+    if authority.contains('@') {
+        return Err(WsUrlError::ContainsCredentials);
+    }
+    let (host, port_str) = match authority.strip_prefix("[::1]:") {
+        Some(after) => ("[::1]", after),
+        None => authority.split_once(':').ok_or(WsUrlError::InvalidPort)?,
+    };
+    if !matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
+        return Err(WsUrlError::NotLoopbackHost);
+    }
+    if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(WsUrlError::InvalidPort);
+    }
+    let port: u16 = port_str.parse().map_err(|_| WsUrlError::InvalidPort)?;
+    if port == 0 {
+        return Err(WsUrlError::InvalidPort);
+    }
+    Ok(())
+}
+
 /// Validate that a `?ws=` URL is strictly loopback (`ws://127.0.0.1:<port>/map/feed/...`,
 /// `ws://localhost:<port>/map/feed/...`, or `ws://[::1]:<port>/map/feed/...`).
 pub fn validate_ws_url(raw: &str) -> Result<String, WsUrlError> {
@@ -183,29 +204,10 @@ pub fn validate_ws_url(raw: &str) -> Result<String, WsUrlError> {
     }
     let rest = raw.strip_prefix("ws://").ok_or(WsUrlError::BadScheme)?;
     let slash_pos = rest.find('/').ok_or(WsUrlError::InvalidPath)?;
-    let authority = &rest[..slash_pos];
-    let path = &rest[slash_pos..];
-    if authority.contains('@') {
-        return Err(WsUrlError::ContainsCredentials);
-    }
+    let (authority, path) = rest.split_at(slash_pos);
+    validate_loopback_authority(authority)?;
     if !path.starts_with("/map/feed/") {
         return Err(WsUrlError::InvalidPath);
-    }
-    let (host, port_str) = if let Some(after_bracket) = authority.strip_prefix("[::1]:") {
-        ("[::1]", after_bracket)
-    } else {
-        let (h, p) = authority.split_once(':').ok_or(WsUrlError::InvalidPort)?;
-        (h, p)
-    };
-    if host != "127.0.0.1" && host != "localhost" && host != "[::1]" {
-        return Err(WsUrlError::NotLoopbackHost);
-    }
-    if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(WsUrlError::InvalidPort);
-    }
-    let port: u16 = port_str.parse().map_err(|_| WsUrlError::InvalidPort)?;
-    if port == 0 {
-        return Err(WsUrlError::InvalidPort);
     }
     Ok(raw.to_string())
 }
@@ -271,38 +273,49 @@ impl AtlasHashState {
 
     fn apply_pair(&mut self, k: &str, v: &str) {
         match k {
-            "lens" => {
-                if let Ok(idx) = v.parse::<u8>() {
-                    if idx < LENS_COUNT {
-                        self.lens = idx;
-                    }
-                }
-            }
-            "year" => {
-                if let Ok(y) = v.parse::<u16>() {
-                    self.year = y.clamp(YEAR_MIN, YEAR_MAX);
-                }
-            }
-            "state" => {
-                let b = v.as_bytes();
-                if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1].is_ascii_alphabetic() {
-                    self.state_abbr = Some([b[0].to_ascii_uppercase(), b[1].to_ascii_uppercase()]);
-                }
-            }
-            "at" => {
-                if let Some((la, lo)) = v.split_once(',') {
-                    if let (Some(lat), Some(lon)) =
-                        (parse_coord_e2(la, 9_000), parse_coord_e2(lo, 18_000))
-                    {
-                        self.at_lat_e2 = Some(lat);
-                        self.at_lon_e2 = Some(lon);
-                    }
-                }
-            }
-            "dock" => {
-                self.dock_open = v != "0";
-            }
+            "lens" => self.apply_lens(v),
+            "year" => self.apply_year(v),
+            "dock" => self.dock_open = v != "0",
+            _ => self.apply_geo_pair(k, v),
+        }
+    }
+
+    fn apply_geo_pair(&mut self, k: &str, v: &str) {
+        match k {
+            "state" => self.apply_state(v),
+            "at" => self.apply_at(v),
             _ => {}
+        }
+    }
+
+    fn apply_lens(&mut self, v: &str) {
+        if let Ok(idx) = v.parse::<u8>() {
+            if idx < LENS_COUNT {
+                self.lens = idx;
+            }
+        }
+    }
+
+    fn apply_year(&mut self, v: &str) {
+        if let Ok(y) = v.parse::<u16>() {
+            self.year = y.clamp(YEAR_MIN, YEAR_MAX);
+        }
+    }
+
+    fn apply_state(&mut self, v: &str) {
+        let b = v.as_bytes();
+        if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1].is_ascii_alphabetic() {
+            self.state_abbr = Some([b[0].to_ascii_uppercase(), b[1].to_ascii_uppercase()]);
+        }
+    }
+
+    fn apply_at(&mut self, v: &str) {
+        if let Some((la, lo)) = v.split_once(',') {
+            if let (Some(lat), Some(lon)) = (parse_coord_e2(la, 9_000), parse_coord_e2(lo, 18_000))
+            {
+                self.at_lat_e2 = Some(lat);
+                self.at_lon_e2 = Some(lon);
+            }
         }
     }
 }
@@ -335,26 +348,27 @@ fn push_e2(out: &mut String, v: i16) {
     out.push(char::from(b'0' + (frac % 10) as u8));
 }
 
-fn parse_coord_e2(raw: &str, max_abs_e2: i32) -> Option<i16> {
-    let (neg, body) = match raw.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, raw),
-    };
-    let (int_s, frac_s) = match body.split_once('.') {
-        Some((a, b)) => (a, b),
-        None => (body, ""),
-    };
-    if int_s.is_empty() || !int_s.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
+fn parse_frac_e2(frac_s: &str) -> Option<i32> {
     if !frac_s.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let int_part: i32 = int_s.parse().ok()?;
     let fb = frac_s.as_bytes();
     let d1 = fb.first().map_or(0, |&b| i32::from(b - b'0'));
     let d2 = fb.get(1).map_or(0, |&b| i32::from(b - b'0'));
-    let mag = int_part.checked_mul(100)?.checked_add(d1 * 10 + d2)?;
+    Some(d1 * 10 + d2)
+}
+
+fn parse_coord_e2(raw: &str, max_abs_e2: i32) -> Option<i16> {
+    let (neg, body) = raw
+        .strip_prefix('-')
+        .map_or((false, raw), |rest| (true, rest));
+    let (int_s, frac_s) = body.split_once('.').unwrap_or((body, ""));
+    if int_s.is_empty() || !int_s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let int_part: i32 = int_s.parse().ok()?;
+    let frac = parse_frac_e2(frac_s)?;
+    let mag = int_part.checked_mul(100)?.checked_add(frac)?;
     if mag > max_abs_e2 {
         return None;
     }

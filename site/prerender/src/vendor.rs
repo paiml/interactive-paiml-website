@@ -26,16 +26,13 @@ pub fn pack_prefix(pack: &str) -> String {
 
 /// Derive the exact sorted set of active WASM packs referenced by live content items.
 pub fn active_packs(c: &Content, apr_hashes: &BTreeMap<String, String>) -> BTreeSet<String> {
-    let mut packs = BTreeSet::new();
-    for s in &c.simulations {
-        packs.insert(s.bundle.clone());
-    }
-    for m in &c.math {
-        packs.insert(m.bundle.clone());
-    }
-    for g in &c.games {
-        packs.insert(g.bundle.clone());
-    }
+    let mut packs: BTreeSet<String> = c
+        .simulations
+        .iter()
+        .map(|s| s.bundle.clone())
+        .chain(c.math.iter().map(|m| m.bundle.clone()))
+        .chain(c.games.iter().map(|g| g.bundle.clone()))
+        .collect();
     if c.models.iter().any(|m| apr_hashes.contains_key(&m.slug)) {
         packs.insert("apr_rt".into());
     }
