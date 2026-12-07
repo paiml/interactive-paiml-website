@@ -192,10 +192,9 @@ impl ArcadePack02Controller {
     }
 
     pub fn apply_drag_dirs(&mut self, next: DragDirs) {
-        if next != DragDirs::default() {
-            self.ai_mode = false;
-            self.keyboard_captured = true;
-        }
+        let active = next != DragDirs::default();
+        self.ai_mode &= !active;
+        self.keyboard_captured |= active;
         self.input.set_drag_dirs(next);
         self.dirty = true;
     }
@@ -404,18 +403,14 @@ mod tests {
         assert!(!ctrl.should_update_readout(20.0));
 
         ctrl.ai_mode = true;
-        if let GameKind::Centipede(ref mut g) = ctrl.game {
-            g.status = GameStatus::Victory;
-        }
+        set_status_for_test(&mut ctrl.game, GameStatus::Victory);
         for _ in 0..130 {
             ctrl.advance_frame(1.0 / 60.0);
         }
         assert_eq!(ctrl.game.status(), GameStatus::Playing);
 
         ctrl.ai_mode = false;
-        if let GameKind::Centipede(ref mut g) = ctrl.game {
-            g.status = GameStatus::GameOver;
-        }
+        set_status_for_test(&mut ctrl.game, GameStatus::GameOver);
         ctrl.advance_frame(0.016);
         assert_eq!(ctrl.game.status(), GameStatus::GameOver);
         assert!(ctrl.handle_key_down(" "));
@@ -451,6 +446,9 @@ mod tests {
         }
         assert_eq!(ctrl.steps(), 40);
         assert!(ctrl.metric_text().contains("SCORE"));
+
+        set_status_for_test(&mut ctrl.game, GameStatus::GameOver);
+        assert_eq!(ctrl.game.status(), GameStatus::GameOver);
     }
 
     #[test]
@@ -479,5 +477,16 @@ mod tests {
         }
         assert_eq!(ctrl.steps(), 45);
         assert!(ctrl.metric_text().contains("SHOTS"));
+
+        set_status_for_test(&mut ctrl.game, GameStatus::Victory);
+        assert_eq!(ctrl.game.status(), GameStatus::Victory);
+    }
+
+    fn set_status_for_test(game: &mut GameKind, status: GameStatus) {
+        match game {
+            GameKind::Centipede(g) => g.status = status,
+            GameKind::Flappy(g) => g.status = status,
+            GameKind::Galaga(g) => g.status = status,
+        }
     }
 }

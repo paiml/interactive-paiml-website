@@ -481,12 +481,11 @@ impl GalagaGame {
                 spawn_shots.push(b);
             }
         }
-        for b in spawn_shots {
-            if self.enemy_shots.len() < ENEMY_SHOT_CAP {
-                self.enemy_shots.push(b);
-                self.total_enemy_fired += 1;
-            }
-        }
+        let take_n = ENEMY_SHOT_CAP.saturating_sub(self.enemy_shots.len());
+        let before = self.enemy_shots.len();
+        self.enemy_shots
+            .extend(spawn_shots.into_iter().take(take_n));
+        self.total_enemy_fired += (self.enemy_shots.len() - before) as u64;
     }
 
     fn hit_alien_at(&mut self, b: Bolt) -> bool {

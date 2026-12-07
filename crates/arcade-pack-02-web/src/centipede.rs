@@ -805,9 +805,8 @@ fn sanitize_mushrooms_and_player(game: &mut CentipedeGame) {
         let x = m.x.clamp(0, GRID_COLS as i32 - 1);
         let y = m.y.clamp(1, GRID_ROWS as i32 - 2);
         let hp = m.hp.clamp(1, 4);
-        if !clean.iter().any(|o: &Mushroom| o.x == x && o.y == y) {
-            clean.push(Mushroom { x, y, hp });
-        }
+        let keep = !clean.iter().any(|o: &Mushroom| o.x == x && o.y == y);
+        clean.extend(keep.then_some(Mushroom { x, y, hp }));
     }
     game.mushrooms = clean;
     game.player_x = if game.player_x.is_finite() {
