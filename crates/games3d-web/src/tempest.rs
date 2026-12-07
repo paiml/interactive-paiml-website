@@ -82,8 +82,8 @@ pub fn tube_vertex(v: u8, z: f32, level: u32) -> Vec3 {
         3 => 1.0 + 0.22 * (2.0 * ang).cos(),
         _ => 1.0,
     };
-    let rim_r = 2.65 * mod_r;
-    let pit_r = 0.58 * mod_r;
+    let rim_r = 2.15 * mod_r;
+    let pit_r = 0.48 * mod_r;
     let r = rim_r + (pit_r - rim_r) * zc;
     let world_z = -2.2 - zc * 13.5;
     Vec3::new(ang.cos() * r, ang.sin() * r, world_z)
@@ -159,6 +159,8 @@ impl TempestSim {
         self.superzapper_uses = 0;
         self.game_over = false;
         self.end_timer = 0.0;
+        self.steps = 0;
+        self.swept_hits = 0;
         self.step_cd = 0.0;
         self.fire_cd = 0.0;
         self.spawn_cd = 0.25;
@@ -387,8 +389,18 @@ impl TempestSim {
             batch.push_world_line(vp, p_rim, p_pit, rail_col, alpha, active);
         }
         for ring_z in [0.0_f32, 0.25, 0.5, 0.75, 1.0] {
-            let col = if ring_z == 0.0 { pal.accent } else { pal.grid };
-            let alpha = if ring_z == 0.0 { 0.95 } else { 0.65 };
+            let col = if self.zap_flash > 0.0 {
+                pal.ink
+            } else if ring_z == 0.0 {
+                pal.accent
+            } else {
+                pal.grid
+            };
+            let alpha = if ring_z == 0.0 || self.zap_flash > 0.0 {
+                0.95
+            } else {
+                0.65
+            };
             for v in 0..N_LANES {
                 let a = tube_vertex(v, ring_z, self.level);
                 let b = tube_vertex(cyclic_step(v, 1), ring_z, self.level);
@@ -474,7 +486,7 @@ impl TempestSim {
     #[must_use]
     pub fn invariant_readout(&self) -> String {
         format!(
-            "Z_16 lane={} z_range=[0,1] zap={}/1 hits={}",
+            "Z_16 OK lane={} z_range=[0,1] zap={}/1 hits={}",
             self.player_lane, self.superzapper_uses, self.swept_hits
         )
     }
@@ -536,6 +548,7 @@ mod tests {
         // Human mode, breach, game over & replay.
         sim.human_mode = true;
         sim.reset();
+        assert_eq!(sim.steps, 0);
         sim.step(
             0.05,
             TempestInput {
@@ -547,6 +560,7 @@ mod tests {
             },
         );
         assert_eq!(sim.superzapper_uses, 1);
+        sim.build_scene(&pal, 16.0 / 9.0, &mut batch);
 
         sim.enemies.push(TempestEnemy {
             lane: sim.player_lane,

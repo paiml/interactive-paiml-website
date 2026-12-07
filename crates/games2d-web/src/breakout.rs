@@ -1,6 +1,9 @@
 //! Breakout (`game-breakout-v1`): bounded iterative swept-AABB with corner tie flip + brick conservation.
 
-use crate::common::{fmt_fixed2, GameStatus, InputState, Key, Rng, Trail, ARENA_H, ARENA_W};
+use crate::common::{
+    fmt_fixed2, spawn_sparks, step_sparks, GameStatus, InputState, Key, Rng, Spark, Trail, ARENA_H,
+    ARENA_W,
+};
 
 pub const BALL_R: f64 = 6.0;
 pub const BALL_SPEED: f64 = 290.0;
@@ -48,6 +51,9 @@ pub struct BreakoutGame {
     pub wave: u32,
     pub score: u32,
     pub high_score: u32,
+    pub combo: u32,
+    pub hit_flash: f64,
+    pub sparks: Vec<Spark>,
     pub status: GameStatus,
     pub max_substep_travel: f64,
     pub steps: u64,
@@ -117,6 +123,9 @@ impl BreakoutGame {
             wave: 1,
             score: 0,
             high_score: 0,
+            combo: 0,
+            hit_flash: 0.0,
+            sparks: Vec::new(),
             status: GameStatus::Playing,
             max_substep_travel: 0.0,
             steps: 0,
@@ -154,6 +163,7 @@ impl BreakoutGame {
     fn attach_ball(&mut self) {
         self.attached = true;
         self.attach_timer = 0.25;
+        self.combo = 0;
         self.ball_x = self.pad_x;
         self.ball_y = PAD_Y - BALL_R - 1.0;
         self.ball_vx = 0.0;
@@ -257,6 +267,8 @@ impl BreakoutGame {
                 self.ball_vx = BALL_SPEED * ang.sin();
                 self.ball_vy = -BALL_SPEED * ang.cos();
                 self.ball_y = PAD_Y - BALL_R - 1e-3;
+                self.combo = 0;
+                self.hit_flash = 0.1;
             } else {
                 match axis {
                     AxisHit::X => {
@@ -277,9 +289,15 @@ impl BreakoutGame {
                 if let Some(idx) = brick_idx {
                     self.bricks[idx].alive = false;
                     self.bricks_cleared += 1;
-                    let pts = (BRICK_ROWS - self.bricks[idx].row) as u32 * 10;
+                    self.combo = self.combo.saturating_add(1);
+                    let mult = self.combo.min(4);
+                    let pts = (BRICK_ROWS - self.bricks[idx].row) as u32 * 10 * mult;
                     self.score += pts;
                     self.high_score = self.high_score.max(self.score);
+                    self.hit_flash = 0.14;
+                    let bx = self.bricks[idx].x + BRICK_W * 0.5;
+                    let by = self.bricks[idx].y + BRICK_H * 0.5;
+                    spawn_sparks(&mut self.sparks, bx, by, &mut self.rng, 6, 110.0);
                 }
             }
             rem *= 1.0 - toi;
@@ -330,23 +348,16 @@ impl BreakoutGame {
         self.trail.push(self.ball_x, self.ball_y);
     }
 
-    pub fn step(&mut self, dt: f64, ai_mode: bool, input: InputState) {
-        if self.status != GameStatus::Playing {
-            return;
+    fn step_attached(&mut self, dt: f64, ai_mode: bool, input: InputState) {
+        self.ball_x = self.pad_x;
+        self.ball_y = PAD_Y - BALL_R - 1.0;
+        self.attach_timer -= dt;
+        if (ai_mode && self.attach_timer <= 0.0) || (!ai_mode && input.was_pressed(Key::Action)) {
+            self.launch();
         }
-        let dt = dt.clamp(0.0, 0.05);
-        self.steps += 1;
-        self.update_paddle(dt, ai_mode, input);
-        if self.attached {
-            self.ball_x = self.pad_x;
-            self.ball_y = PAD_Y - BALL_R - 1.0;
-            self.attach_timer -= dt;
-            if (ai_mode && self.attach_timer <= 0.0) || (!ai_mode && input.was_pressed(Key::Action))
-            {
-                self.launch();
-            }
-            return;
-        }
+    }
+
+    fn bounce_paddle_if_hit(&mut self) {
         if (self.ball_x - self.pad_x).abs() <= PAD_W * 0.5 + BALL_R
             && self.ball_y >= PAD_Y - BALL_R
             && self.ball_y <= PAD_Y + PAD_H
@@ -357,7 +368,25 @@ impl BreakoutGame {
             self.ball_vx = BALL_SPEED * ang.sin();
             self.ball_vy = -BALL_SPEED * ang.cos();
             self.ball_y = PAD_Y - BALL_R - 1e-3;
+            self.combo = 0;
+            self.hit_flash = 0.1;
         }
+    }
+
+    pub fn step(&mut self, dt: f64, ai_mode: bool, input: InputState) {
+        if self.status != GameStatus::Playing {
+            return;
+        }
+        let dt = dt.clamp(0.0, 0.05);
+        self.steps += 1;
+        self.hit_flash = (self.hit_flash - dt).max(0.0);
+        step_sparks(&mut self.sparks, dt);
+        self.update_paddle(dt, ai_mode, input);
+        if self.attached {
+            self.step_attached(dt, ai_mode, input);
+            return;
+        }
+        self.bounce_paddle_if_hit();
         self.advance_substeps(dt);
     }
 
@@ -378,8 +407,9 @@ impl BreakoutGame {
 
     pub fn metric_text(&self, ai_mode: bool) -> String {
         let mode = if ai_mode { "AI" } else { "HUMAN" };
+        let mult = self.combo.clamp(1, 4);
         format!(
-            "SCORE {} | HIGH {} | LIVES {} | WAVE {} | {mode}",
+            "SCORE {} | X{mult} | HIGH {} | LIVES {} | WAVE {} | {mode}",
             self.score, self.high_score, self.lives, self.wave
         )
     }

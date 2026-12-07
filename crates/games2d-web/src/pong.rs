@@ -1,7 +1,8 @@
 //! Pong (`game-pong-v1`): constant speed, |vx| >= vx_min, continuous swept-AABB bounce, first to 7.
 
 use crate::common::{
-    fmt_fixed1, fmt_sci1, GameStatus, InputState, Key, Rng, Trail, ARENA_H, ARENA_W,
+    fmt_fixed1, fmt_sci1, spawn_sparks, step_sparks, GameStatus, InputState, Key, Rng, Spark,
+    Trail, ARENA_H, ARENA_W,
 };
 
 pub const BALL_R: f64 = 7.0;
@@ -30,6 +31,9 @@ pub struct PongGame {
     pub status: GameStatus,
     pub speed_err: f64,
     pub steps: u64,
+    pub pad_l_flash: f64,
+    pub pad_r_flash: f64,
+    pub sparks: Vec<Spark>,
     pub trail: Trail<14>,
     rng: Rng,
 }
@@ -57,6 +61,9 @@ impl PongGame {
             status: GameStatus::Playing,
             speed_err: 0.0,
             steps: 0,
+            pad_l_flash: 0.0,
+            pad_r_flash: 0.0,
+            sparks: Vec::new(),
             trail: Trail::default(),
             rng: Rng::new(seed),
         };
@@ -190,10 +197,26 @@ impl PongGame {
             PongHit::TopWall => {
                 self.ball_y = BALL_R;
                 self.ball_vy = self.ball_vy.abs();
+                spawn_sparks(
+                    &mut self.sparks,
+                    self.ball_x,
+                    BALL_R,
+                    &mut self.rng,
+                    4,
+                    80.0,
+                );
             }
             PongHit::BottomWall => {
                 self.ball_y = ARENA_H - BALL_R;
                 self.ball_vy = -self.ball_vy.abs();
+                spawn_sparks(
+                    &mut self.sparks,
+                    self.ball_x,
+                    ARENA_H - BALL_R,
+                    &mut self.rng,
+                    4,
+                    80.0,
+                );
             }
             PongHit::LeftPaddle => {
                 let rel = ((self.ball_y - self.pad_l_y) / (PAD_H * 0.5)).clamp(-1.0, 1.0);
@@ -201,6 +224,15 @@ impl PongGame {
                 self.ball_vx = BALL_SPEED * ang.cos();
                 self.ball_vy = BALL_SPEED * ang.sin();
                 self.ball_x = PAD_MARGIN + PAD_W + BALL_R + 1e-3;
+                self.pad_l_flash = 0.14;
+                spawn_sparks(
+                    &mut self.sparks,
+                    self.ball_x,
+                    self.ball_y,
+                    &mut self.rng,
+                    6,
+                    110.0,
+                );
                 self.rally += 1;
             }
             PongHit::RightPaddle => {
@@ -209,6 +241,15 @@ impl PongGame {
                 self.ball_vx = -BALL_SPEED * ang.cos();
                 self.ball_vy = BALL_SPEED * ang.sin();
                 self.ball_x = ARENA_W - PAD_MARGIN - PAD_W - BALL_R - 1e-3;
+                self.pad_r_flash = 0.14;
+                spawn_sparks(
+                    &mut self.sparks,
+                    self.ball_x,
+                    self.ball_y,
+                    &mut self.rng,
+                    6,
+                    110.0,
+                );
                 self.rally += 1;
             }
         }
@@ -221,6 +262,9 @@ impl PongGame {
         }
         let dt = dt.clamp(0.0, 0.05);
         self.steps += 1;
+        self.pad_l_flash = (self.pad_l_flash - dt).max(0.0);
+        self.pad_r_flash = (self.pad_r_flash - dt).max(0.0);
+        step_sparks(&mut self.sparks, dt);
         self.move_paddles(dt, ai_mode, input);
 
         let mut rem = dt;

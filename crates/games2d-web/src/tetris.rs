@@ -99,6 +99,8 @@ pub struct TetrisGame {
     pub score: u32,
     pub high_score: u32,
     pub level: u32,
+    pub combo: u32,
+    pub clear_flash: f64,
     pub status: GameStatus,
     pub steps: u64,
     bag: Vec<PieceKind>,
@@ -118,6 +120,8 @@ impl TetrisGame {
             score: 0,
             high_score: 0,
             level: 1,
+            combo: 0,
+            clear_flash: 0.0,
             status: GameStatus::Playing,
             steps: 0,
             bag: Vec::new(),
@@ -240,16 +244,26 @@ impl TetrisGame {
         self.board[..write_y].fill([None; WELL_W]);
         if cleared > 0 {
             self.lines_cleared += cleared;
-            let pts = [0, 100, 300, 500, 800][cleared.min(4)] * self.level;
-            self.score += pts;
+            self.combo += 1;
+            self.clear_flash = 0.24;
+            let base_pts = [0, 100, 300, 500, 800][cleared.min(4)] * self.level;
+            let combo_bonus = self.combo.saturating_sub(1) * 50 * self.level;
+            self.score += base_pts + combo_bonus;
             self.high_score = self.high_score.max(self.score);
             self.level = 1 + (self.lines_cleared as u32 / 10);
+        } else {
+            self.combo = 0;
         }
         self.spawn_piece();
     }
 
     pub fn hard_drop(&mut self) {
-        while self.try_move(0, 1) {}
+        let mut dropped = 0u32;
+        while self.try_move(0, 1) {
+            dropped += 1;
+        }
+        self.score += dropped * 2;
+        self.high_score = self.high_score.max(self.score);
         self.lock_active();
         self.fall_accum = 0.0;
     }
@@ -347,7 +361,8 @@ impl TetrisGame {
             self.hard_drop();
             return;
         }
-        let fall_period = if input.is_held(Key::Down) {
+        let soft_drop = input.is_held(Key::Down);
+        let fall_period = if soft_drop {
             0.06
         } else {
             (FALL_BASE - f64::from(self.level - 1) * 0.04).max(0.14)
@@ -355,7 +370,12 @@ impl TetrisGame {
         self.fall_accum += dt;
         while self.fall_accum >= fall_period && self.status == GameStatus::Playing {
             self.fall_accum -= fall_period;
-            if !self.try_move(0, 1) {
+            if self.try_move(0, 1) {
+                if soft_drop {
+                    self.score += 1;
+                    self.high_score = self.high_score.max(self.score);
+                }
+            } else {
                 self.lock_active();
             }
         }
@@ -367,6 +387,7 @@ impl TetrisGame {
         }
         let dt = dt.clamp(0.0, 0.05);
         self.steps += 1;
+        self.clear_flash = (self.clear_flash - dt).max(0.0);
         if ai_mode {
             self.step_ai(dt);
         } else {

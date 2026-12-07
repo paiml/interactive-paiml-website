@@ -1889,14 +1889,63 @@ pub fn games_index_page(c: &Content) -> El {
     shell(c, &url, &title, intro, None, main)
 }
 
-/// Render `/games/<slug>/index.html` with live WASM arcade stage, scoped keyboard focus, and MathML contract.
-pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
-    let url = format!("{}games/{}/", c.site.origin, g.slug);
-    let title = format!("{} ({}) — {}", g.title, g.game_id, c.site.site_name);
-    let poster_src = format!("/posters/games/{}.svg", g.slug);
+fn fullscreen_button() -> El {
+    el("button")
+        .attr("type", "button")
+        .attr("data-sim-fullscreen", "")
+        .attr("aria-pressed", "false")
+        .text("Fullscreen")
+}
 
-    let stage = el("div")
-        .class("sim-stage-wrap")
+fn touch_key_button(class_name: &str, key: &str, label: &str, aria: &str) -> El {
+    el("button")
+        .attr("type", "button")
+        .class(format!("touch-btn {class_name}"))
+        .attr("data-touch-key", key)
+        .attr("aria-label", aria)
+        .text(label)
+}
+
+fn touch_arcade_pad() -> El {
+    el("div")
+        .class("touch-pad")
+        .attr("data-touch-pad", "")
+        .attr("role", "group")
+        .attr("aria-label", "Touch arcade controls")
+        .child(
+            el("div")
+                .class("touch-dpad")
+                .child(touch_key_button("touch-up", "ArrowUp", "Up", "Move Up"))
+                .child(touch_key_button(
+                    "touch-left",
+                    "ArrowLeft",
+                    "Left",
+                    "Move Left",
+                ))
+                .child(touch_key_button(
+                    "touch-down",
+                    "ArrowDown",
+                    "Down",
+                    "Move Down",
+                ))
+                .child(touch_key_button(
+                    "touch-right",
+                    "ArrowRight",
+                    "Right",
+                    "Move Right",
+                )),
+        )
+        .child(el("div").class("touch-actions").child(touch_key_button(
+            "touch-fire",
+            "Space",
+            "Fire",
+            "Fire or Action",
+        )))
+}
+
+fn game_stage_panel(g: &GameEntry, poster_src: &str) -> El {
+    el("div")
+        .class("sim-stage-wrap game-stage-wrap")
         .attr("data-sim-root", "")
         .attr("tabindex", "0")
         .attr("role", "region")
@@ -1924,13 +1973,14 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                         .child(
                             el("img")
                                 .class("poster-img")
-                                .attr("src", &poster_src)
+                                .attr("src", poster_src)
                                 .attr("alt", format!("{} poster preview", g.title))
                                 .attr("width", "640")
                                 .attr("height", "360"),
                         ),
                 ),
         )
+        .child(touch_arcade_pad())
         .child(
             el("div")
                 .class("sim-controls")
@@ -1952,7 +2002,8 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                         .attr("type", "button")
                         .attr("data-sim-scenario", "")
                         .text("Human / AI"),
-                ),
+                )
+                .child(fullscreen_button()),
         )
         .child(
             el("div")
@@ -1983,7 +2034,15 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                         .text("Metric: ")
                         .child(el("span").attr("data-sim-metric", "").text("0.0")),
                 ),
-        );
+        )
+}
+
+/// Render `/games/<slug>/index.html` with live WASM arcade stage, scoped keyboard focus, and MathML contract.
+pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
+    let url = format!("{}games/{}/", c.site.origin, g.slug);
+    let title = format!("{} ({}) — {}", g.title, g.game_id, c.site.site_name);
+    let poster_src = format!("/posters/games/{}.svg", g.slug);
+    let stage = game_stage_panel(g, &poster_src);
 
     let (primary_dt, primary_dd, secondary_dt, secondary_dd, eyebrow) = if g.is_3d() {
         (
@@ -2032,9 +2091,10 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
 
     let main = el("main")
         .attr("id", "main")
-        .class("wrap")
+        .class("wrap game-page")
         .child(
             el("section")
+                .class("game-hero")
                 .child(el("p").class("eyebrow").text(eyebrow))
                 .child(el("h1").text(&g.title))
                 .child(el("p").class("lede").text(&g.summary))
@@ -2043,6 +2103,7 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
         .child(
             el("section")
                 .attr("id", "sim")
+                .class("game-hero")
                 .child(el("h2").text("Interactive Arcade Stage"))
                 .child(stage),
         )
@@ -2366,18 +2427,20 @@ fn studio_contracts_table() -> El {
             }))
             .child(el("td").child(btn))
     });
-    el("table")
-        .class("contract-table")
-        .child(
-            el("thead").child(
-                el("tr")
-                    .child(el("th").text("Contract"))
-                    .child(el("th").text("Status"))
-                    .child(el("th").text("Live Check"))
-                    .child(el("th").text("Mutant")),
-            ),
-        )
-        .child(el("tbody").children(rows))
+    el("div").class("contract-table-wrap").child(
+        el("table")
+            .class("contract-table")
+            .child(
+                el("thead").child(
+                    el("tr")
+                        .child(el("th").text("Contract"))
+                        .child(el("th").text("Status"))
+                        .child(el("th").text("Live Check"))
+                        .child(el("th").text("Mutant")),
+                ),
+            )
+            .child(el("tbody").children(rows)),
+    )
 }
 
 /// Render `/games/studio/index.html` Declarative Dual-Pane Game Studio page.
@@ -2391,6 +2454,7 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
         .child(el("h2").text("Live WebGL2 Viewport & Contract Verifier"))
         .child(
             el("div")
+                .class("sim-stage-wrap")
                 .attr("data-sim-root", "")
                 .attr("data-sim-preset", "pillar_boss_3d")
                 .attr("tabindex", "0")
@@ -2425,6 +2489,7 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
                                 ),
                         ),
                 )
+                .child(touch_arcade_pad())
                 .child(
                     el("div")
                         .class("sim-controls")
@@ -2447,7 +2512,8 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
                                 .attr("data-sim-scenario", "")
                                 .attr("aria-pressed", "true")
                                 .text("Mode: AI"),
-                        ),
+                        )
+                        .child(fullscreen_button()),
                 )
                 .child(
                     el("div")
@@ -2498,7 +2564,11 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
                 ),
         )
         .child(el("h3").text("6 Primitive-Gated Contracts & Break-It Mutants"))
-        .child(studio_contracts_table())
+        .child(
+            el("div")
+                .class("table-scroll")
+                .child(studio_contracts_table()),
+        )
         .child(el("h3").text("Exported Spec / pv validate YAML Preview"))
         .child(
             el("pre")
@@ -2507,16 +2577,20 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
                 .text(&g.contract_yaml),
         );
 
-    let main = el("main").attr("id", "main").class("wrap").child(
+    let main = el("main").attr("id", "main").class("wrap game-page").child(
         el("article")
             .child(
-                el("p")
-                    .class("eyebrow")
-                    .text(format!("{} // 2D+3D WEBGL2 + APR1 STUDIO", g.studio_id)),
+                el("div")
+                    .class("game-hero")
+                    .child(
+                        el("p")
+                            .class("eyebrow")
+                            .text(format!("{} // 2D+3D WEBGL2 + APR1 STUDIO", g.studio_id)),
+                    )
+                    .child(el("h1").text(&g.title))
+                    .child(el("p").class("lede").text(&g.summary))
+                    .child(share_menu(&url, &title, "Share Declarative Game Studio")),
             )
-            .child(el("h1").text(&g.title))
-            .child(el("p").class("lede").text(&g.summary))
-            .child(share_menu(&url, &title, "Share Declarative Game Studio"))
             .child(
                 el("section")
                     .class("studio-grid")

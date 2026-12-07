@@ -101,6 +101,139 @@ pub struct InputState {
     pub fire: bool,
 }
 
+/// Directional flags produced by 2D canvas touch drag tracking.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DragDirs {
+    pub left: bool,
+    pub right: bool,
+    pub up: bool,
+    pub down: bool,
+}
+
+/// Scoped keyboard, touch-pad, and canvas-drag input accumulator.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeldKeys {
+    pub w: bool,
+    pub s: bool,
+    pub a: bool,
+    pub d: bool,
+    pub up: bool,
+    pub down: bool,
+    pub left: bool,
+    pub right: bool,
+    pub space: bool,
+    pub drag: DragDirs,
+}
+
+impl HeldKeys {
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn set_key(&mut self, key: &str, down: bool) -> bool {
+        match key {
+            "w" | "W" => self.w = down,
+            "s" | "S" => self.s = down,
+            "a" | "A" => self.a = down,
+            "d" | "D" => self.d = down,
+            "ArrowUp" => self.up = down,
+            "ArrowDown" => self.down = down,
+            "ArrowLeft" => self.left = down,
+            "ArrowRight" => self.right = down,
+            " " | "Spacebar" | "Space" => self.space = down,
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn apply_drag(&mut self, next: DragDirs) -> bool {
+        let changed = self.drag != next;
+        self.drag = next;
+        changed
+    }
+
+    pub fn to_input(self) -> InputState {
+        InputState {
+            forward: self.w || self.up || self.drag.up,
+            backward: self.s || self.down || self.drag.down,
+            left: self.a || self.left || self.drag.left,
+            right: self.d || self.right || self.drag.right,
+            fire: self.space,
+        }
+    }
+}
+
+/// Trailing-anchor pointer drag tracker for 2D Ortho canvas touch steering.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DragTracker {
+    pointer_id: Option<i32>,
+    anchor_x: f32,
+    anchor_y: f32,
+    engaged: bool,
+}
+
+impl DragTracker {
+    const DEADZONE: f32 = 10.0;
+    const TRAIL_LAG: f32 = 18.0;
+
+    pub fn begin(&mut self, pointer_id: i32, x: f32, y: f32) -> bool {
+        if self.pointer_id.is_some() {
+            return false;
+        }
+        self.pointer_id = Some(pointer_id);
+        self.anchor_x = x;
+        self.anchor_y = y;
+        self.engaged = false;
+        true
+    }
+
+    fn clamp_trail(anchor: &mut f32, pos: f32) {
+        *anchor = (*anchor).clamp(pos - Self::TRAIL_LAG, pos + Self::TRAIL_LAG);
+    }
+
+    pub fn update(&mut self, pointer_id: i32, x: f32, y: f32) -> Option<DragDirs> {
+        if self.pointer_id != Some(pointer_id) {
+            return None;
+        }
+        let dx = x - self.anchor_x;
+        let dy = y - self.anchor_y;
+        if !self.engaged && dx.abs() < Self::DEADZONE && dy.abs() < Self::DEADZONE {
+            return None;
+        }
+        self.engaged = true;
+        Self::clamp_trail(&mut self.anchor_x, x);
+        Self::clamp_trail(&mut self.anchor_y, y);
+        let dx = x - self.anchor_x;
+        let dy = y - self.anchor_y;
+        Some(DragDirs {
+            left: dx <= -Self::DEADZONE,
+            right: dx >= Self::DEADZONE,
+            up: dy <= -Self::DEADZONE,
+            down: dy >= Self::DEADZONE,
+        })
+    }
+
+    pub fn active_id(&self) -> Option<i32> {
+        self.pointer_id
+    }
+
+    pub fn end(&mut self, pointer_id: i32) -> bool {
+        if self.pointer_id == Some(pointer_id) {
+            let was_engaged = self.engaged;
+            *self = Self::default();
+            was_engaged
+        } else {
+            false
+        }
+    }
+
+    pub fn clear(&mut self) -> Option<i32> {
+        let old = self.pointer_id;
+        *self = Self::default();
+        old
+    }
+}
+
 impl InputState {
     /// Map the 4-channel binary MLP output according to the active physics primitive.
     pub fn from_policy(act: [bool; 4], physics: Physics) -> Self {
@@ -1643,5 +1776,52 @@ mod tests {
         let mut es_brain = preset_brain("game-hunter");
         let win_mean = train_evolution_strategies(&mut es_brain, &quick_win, 7);
         assert!(win_mean.is_finite());
+
+        let mut hk = HeldKeys::default();
+        for k in [
+            "w",
+            "s",
+            "a",
+            "d",
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "Space",
+        ] {
+            assert!(hk.set_key(k, true));
+        }
+        assert!(!hk.set_key("F1", true));
+        assert!(hk.to_input().fire);
+        assert!(hk.apply_drag(DragDirs {
+            left: true,
+            right: false,
+            up: true,
+            down: false,
+        }));
+        assert!(hk.to_input().left);
+        hk.clear();
+        assert_eq!(hk.to_input(), InputState::default());
+
+        let mut dt = DragTracker::default();
+        assert_eq!(dt.active_id(), None);
+        assert_eq!(dt.update(1, 0.0, 0.0), None);
+        assert!(dt.begin(1, 40.0, 40.0));
+        assert_eq!(dt.active_id(), Some(1));
+        // Secondary pointer must not overwrite active drag
+        assert!(!dt.begin(99, 10.0, 10.0));
+        assert!(!dt.end(99));
+        assert_eq!(dt.update(2, 60.0, 40.0), None);
+        assert_eq!(dt.update(1, 44.0, 44.0), None);
+        let d1 = dt.update(1, 80.0, 80.0).unwrap();
+        assert!(d1.right && d1.down);
+        let d2 = dt.update(1, 40.0, 40.0).unwrap();
+        assert!(d2.left && d2.up);
+        assert!(!dt.end(2));
+        assert!(dt.end(1));
+        assert_eq!(dt.clear(), None);
+        assert!(dt.begin(4, 20.0, 20.0));
+        assert_eq!(dt.clear(), Some(4));
+        assert!(!dt.end(1));
     }
 }

@@ -64,6 +64,131 @@ impl Games3dPreset {
             Self::StarRaiders3d => "Star Raiders Vector Space Combat interactive canvas",
         }
     }
+
+    /// Direct canvas touch drag axes supported by this preset.
+    #[must_use]
+    pub const fn drag_axes(self) -> DragAxes {
+        match self {
+            Self::Tempest3d => DragAxes::Horizontal,
+            Self::Battlezone3d | Self::StarRaiders3d => DragAxes::Cardinal2D,
+        }
+    }
+}
+
+/// Active swipe/drag axes for direct canvas touch interaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragAxes {
+    Horizontal,
+    Cardinal2D,
+}
+
+/// Directional flags (`-1`, `0`, `+1`) produced by direct canvas drag tracking.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DragDirs {
+    pub x: i8,
+    pub y: i8,
+}
+
+impl DragDirs {
+    #[must_use]
+    pub const fn left(self) -> bool {
+        self.x < 0
+    }
+
+    #[must_use]
+    pub const fn right(self) -> bool {
+        self.x > 0
+    }
+
+    #[must_use]
+    pub const fn up(self) -> bool {
+        self.y < 0
+    }
+
+    #[must_use]
+    pub const fn down(self) -> bool {
+        self.y > 0
+    }
+}
+
+/// Trailing-anchor pointer drag tracker for responsive touch canvas steering.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DragTracker {
+    pointer_id: Option<i32>,
+    anchor_x: f64,
+    anchor_y: f64,
+    engaged: bool,
+}
+
+impl DragTracker {
+    const DEADZONE: f64 = 10.0;
+    const TRAIL_LAG: f64 = 18.0;
+
+    pub const fn begin(&mut self, pointer_id: i32, x: f64, y: f64) -> bool {
+        if self.pointer_id.is_some() {
+            return false;
+        }
+        self.pointer_id = Some(pointer_id);
+        self.anchor_x = x;
+        self.anchor_y = y;
+        self.engaged = false;
+        true
+    }
+
+    fn is_engaged(&self, dx: f64, dy: f64, axes: DragAxes) -> bool {
+        self.engaged
+            || match axes {
+                DragAxes::Horizontal => dx.abs() >= Self::DEADZONE,
+                DragAxes::Cardinal2D => dx.abs() >= Self::DEADZONE || dy.abs() >= Self::DEADZONE,
+            }
+    }
+
+    fn clamp_trail(anchor: &mut f64, pos: f64) {
+        *anchor = anchor.clamp(pos - Self::TRAIL_LAG, pos + Self::TRAIL_LAG);
+    }
+
+    pub fn update(&mut self, pointer_id: i32, x: f64, y: f64, axes: DragAxes) -> Option<DragDirs> {
+        if self.pointer_id != Some(pointer_id) {
+            return None;
+        }
+        let dx = x - self.anchor_x;
+        let dy = y - self.anchor_y;
+        if !self.is_engaged(dx, dy, axes) {
+            return None;
+        }
+        self.engaged = true;
+        Self::clamp_trail(&mut self.anchor_x, x);
+        Self::clamp_trail(&mut self.anchor_y, y);
+        let dx = x - self.anchor_x;
+        let dy = y - self.anchor_y;
+        let allow_y = matches!(axes, DragAxes::Cardinal2D);
+        let dir_x = i8::from(dx >= Self::DEADZONE) - i8::from(dx <= -Self::DEADZONE);
+        let dir_y = if allow_y {
+            i8::from(dy >= Self::DEADZONE) - i8::from(dy <= -Self::DEADZONE)
+        } else {
+            0
+        };
+        Some(DragDirs { x: dir_x, y: dir_y })
+    }
+
+    pub fn end(&mut self, pointer_id: i32) -> bool {
+        if self.pointer_id == Some(pointer_id) {
+            let was_engaged = self.engaged;
+            let _ = self.clear();
+            was_engaged
+        } else {
+            false
+        }
+    }
+
+    pub const fn clear(&mut self) -> Option<i32> {
+        let old = self.pointer_id;
+        self.pointer_id = None;
+        self.anchor_x = 0.0;
+        self.anchor_y = 0.0;
+        self.engaged = false;
+        old
+    }
 }
 
 const KEY_UP: u16 = 1 << 0;
@@ -83,11 +208,22 @@ const EDGE_STEP_RIGHT: u8 = 1 << 1;
 const EDGE_ZAP: u8 = 1 << 2;
 const EDGE_REPLAY: u8 = 1 << 3;
 
-/// Held keyboard + edge-triggered action state.
+/// Held keyboard/touch + isolated canvas drag + edge-triggered action state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InputState {
     held: u16,
+    drag_held: u16,
     edges: u8,
+}
+
+/// Special non-gameplay UI shortcut keys handled by the stage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpecialKey {
+    #[default]
+    None,
+    Escape,
+    Pause,
+    ModeToggle,
 }
 
 /// Result of classifying a browser key event.
@@ -96,17 +232,19 @@ pub struct KeyOutcome {
     pub is_game_key: bool,
     pub should_prevent_default: bool,
     pub is_escape: bool,
+    pub special: SpecialKey,
 }
 
 impl InputState {
-    /// Clear all held keys and edge flags.
+    /// Clear all held keys, drag mask, and edge flags.
     pub fn clear(&mut self) {
         self.held = 0;
+        self.drag_held = 0;
         self.edges = 0;
     }
 
     const fn has(self, bit: u16) -> bool {
-        (self.held & bit) != 0
+        ((self.held | self.drag_held) & bit) != 0
     }
 
     fn set_held(&mut self, bit: u16, pressed: bool) {
@@ -117,10 +255,49 @@ impl InputState {
         }
     }
 
+    pub fn set_drag_dirs(&mut self, dirs: DragDirs) {
+        let mut mask = 0u16;
+        if dirs.left() {
+            mask |= KEY_LEFT;
+        }
+        if dirs.right() {
+            mask |= KEY_RIGHT;
+        }
+        if dirs.up() {
+            mask |= KEY_UP;
+        }
+        if dirs.down() {
+            mask |= KEY_DOWN;
+        }
+        if (mask & KEY_LEFT) != 0 && !self.has(KEY_LEFT) {
+            self.edges |= EDGE_STEP_LEFT;
+        }
+        if (mask & KEY_RIGHT) != 0 && !self.has(KEY_RIGHT) {
+            self.edges |= EDGE_STEP_RIGHT;
+        }
+        self.drag_held = mask;
+    }
+
     fn take_edge(&mut self, bit: u8) -> bool {
         let on = (self.edges & bit) != 0;
         self.edges &= !bit;
         on
+    }
+
+    fn press_edge(&mut self, bit: u16, edge: u8, pressed: bool) {
+        if pressed && !self.has(bit) {
+            self.edges |= edge;
+        }
+        self.set_held(bit, pressed);
+    }
+
+    const fn special_outcome(special: SpecialKey) -> KeyOutcome {
+        KeyOutcome {
+            is_game_key: false,
+            should_prevent_default: false,
+            is_escape: matches!(special, SpecialKey::Escape),
+            special,
+        }
     }
 
     /// Apply a keyup/keydown update and return classification outcome.
@@ -129,75 +306,60 @@ impl InputState {
             if pressed {
                 self.clear();
             }
-            return KeyOutcome {
-                is_game_key: false,
-                should_prevent_default: false,
-                is_escape: true,
-            };
+            return Self::special_outcome(SpecialKey::Escape);
         }
-        let is_space = key == " " || key == "Spacebar" || code == "Space";
-        let (is_game, prevent) = if key == "ArrowUp" {
-            self.set_held(KEY_UP, pressed);
-            (true, true)
-        } else if key == "ArrowDown" {
-            self.set_held(KEY_DOWN, pressed);
-            (true, true)
-        } else if key == "ArrowLeft" {
-            if pressed && !self.has(KEY_LEFT) {
-                self.edges |= EDGE_STEP_LEFT;
+        if matches!(key, "p" | "P") {
+            return Self::special_outcome(SpecialKey::Pause);
+        }
+        if matches!(key, "m" | "M") {
+            return Self::special_outcome(SpecialKey::ModeToggle);
+        }
+        let (is_game, prevent) = match (key, code) {
+            ("ArrowUp", _) => {
+                self.set_held(KEY_UP, pressed);
+                (true, true)
             }
-            self.set_held(KEY_LEFT, pressed);
-            (true, true)
-        } else if key == "ArrowRight" {
-            if pressed && !self.has(KEY_RIGHT) {
-                self.edges |= EDGE_STEP_RIGHT;
+            ("ArrowDown", _) => {
+                self.set_held(KEY_DOWN, pressed);
+                (true, true)
             }
-            self.set_held(KEY_RIGHT, pressed);
-            (true, true)
-        } else if is_space {
-            if pressed && !self.has(KEY_SPACE) {
-                self.edges |= EDGE_REPLAY;
+            ("ArrowLeft", _) => {
+                self.edge_held(KEY_LEFT, EDGE_STEP_LEFT, pressed);
+                (true, true)
             }
-            self.set_held(KEY_SPACE, pressed);
-            (true, true)
-        } else {
-            (self.apply_letter_key(key, pressed), false)
+            ("ArrowRight", _) => {
+                self.edge_held(KEY_RIGHT, EDGE_STEP_RIGHT, pressed);
+                (true, true)
+            }
+            (" " | "Spacebar" | "Space", _) | (_, "Space") => {
+                self.edge_held(KEY_SPACE, EDGE_REPLAY, pressed);
+                (true, true)
+            }
+            _ => (self.apply_letter_key(key, pressed), false),
         };
         KeyOutcome {
             is_game_key: is_game,
             should_prevent_default: prevent,
             is_escape: false,
+            special: SpecialKey::None,
         }
+    }
+
+    fn edge_held(&mut self, bit: u16, edge: u8, pressed: bool) {
+        if pressed && !self.has(bit) {
+            self.edges |= edge;
+        }
+        self.set_held(bit, pressed);
     }
 
     fn apply_letter_key(&mut self, key: &str, pressed: bool) -> bool {
         match key {
             "w" | "W" => self.set_held(KEY_W, pressed),
             "s" | "S" => self.set_held(KEY_S, pressed),
-            "a" | "A" => {
-                if pressed && !self.has(KEY_A) {
-                    self.edges |= EDGE_STEP_LEFT;
-                }
-                self.set_held(KEY_A, pressed);
-            }
-            "d" | "D" => {
-                if pressed && !self.has(KEY_D) {
-                    self.edges |= EDGE_STEP_RIGHT;
-                }
-                self.set_held(KEY_D, pressed);
-            }
-            "z" | "Z" => {
-                if pressed && !self.has(KEY_Z) {
-                    self.edges |= EDGE_ZAP;
-                }
-                self.set_held(KEY_Z, pressed);
-            }
-            "r" | "R" => {
-                if pressed && !self.has(KEY_R) {
-                    self.edges |= EDGE_REPLAY;
-                }
-                self.set_held(KEY_R, pressed);
-            }
+            "a" | "A" => self.press_edge(KEY_A, EDGE_STEP_LEFT, pressed),
+            "d" | "D" => self.press_edge(KEY_D, EDGE_STEP_RIGHT, pressed),
+            "z" | "Z" => self.press_edge(KEY_Z, EDGE_ZAP, pressed),
+            "r" | "R" => self.press_edge(KEY_R, EDGE_REPLAY, pressed),
             _ => return false,
         }
         true
@@ -365,11 +527,35 @@ impl Games3dController {
         self.input.clear();
     }
 
+    #[must_use]
+    pub const fn preset(&self) -> Games3dPreset {
+        match &self.game {
+            GameKind::Battlezone(_) => Games3dPreset::Battlezone3d,
+            GameKind::Tempest(_) => Games3dPreset::Tempest3d,
+            GameKind::StarRaiders(_) => Games3dPreset::StarRaiders3d,
+        }
+    }
+
+    pub fn apply_drag_dirs(&mut self, next: DragDirs) {
+        self.input.set_drag_dirs(next);
+        if next != DragDirs::default() {
+            self.set_human_mode(true);
+        }
+        self.flags |= FLAG_DIRTY;
+    }
+
     /// Process a key event, switching into Human Mode when a game control key is pressed.
     pub fn handle_key(&mut self, key: &str, code: &str, pressed: bool) -> KeyOutcome {
         let outcome = self.input.apply_key(key, code, pressed);
-        if pressed && outcome.is_game_key && key != "r" && key != "R" {
-            self.set_human_mode(true);
+        if pressed {
+            match outcome.special {
+                SpecialKey::Pause => self.toggle_play(),
+                SpecialKey::ModeToggle => self.toggle_human_mode(),
+                SpecialKey::None if outcome.is_game_key && key != "r" && key != "R" => {
+                    self.set_human_mode(true);
+                }
+                SpecialKey::Escape | SpecialKey::None => {}
+            }
         }
         outcome
     }
@@ -521,6 +707,8 @@ mod tests {
             ("ArrowLeft", "ArrowLeft", true),
             ("ArrowRight", "ArrowRight", true),
             (" ", "Space", true),
+            ("Space", "Space", true),
+            ("Unidentified", "Space", true),
             ("w", "KeyW", false),
             ("a", "KeyA", false),
             ("s", "KeyS", false),
@@ -544,7 +732,15 @@ mod tests {
         let esc = inp.apply_key("Escape", "Escape", true);
         assert!(esc.is_escape);
         let _ = inp.apply_key("Escape", "Escape", false);
+        assert_eq!(inp.apply_key("p", "KeyP", true).special, SpecialKey::Pause);
+        assert_eq!(
+            inp.apply_key("m", "KeyM", true).special,
+            SpecialKey::ModeToggle
+        );
+    }
 
+    #[test]
+    fn controller_lifecycle_covers_all_three_games() {
         for (attr, preset) in [
             ("battlezone_3d", Games3dPreset::Battlezone3d),
             ("battlezone-3d", Games3dPreset::Battlezone3d),
@@ -555,12 +751,14 @@ mod tests {
         ] {
             assert_eq!(Games3dPreset::from_attr(attr), Some(preset));
             assert_ne!(preset.aria_label(), "");
+            let _ = preset.drag_axes();
 
             let paused = Games3dController::new(preset, true);
             assert!(!paused.is_playing());
             assert!(paused.is_reduced_motion());
 
             let mut ctrl = Games3dController::new(preset, false);
+            assert_eq!(ctrl.preset(), preset);
             ctrl.set_palette(Palette::default());
             assert_eq!(ctrl.palette(), &Palette::default());
             assert!(ctrl.is_playing());
@@ -595,6 +793,31 @@ mod tests {
             assert!(ctrl.invariant_readout().is_ascii());
             assert!(ctrl.metric_readout().is_ascii());
 
+            assert_eq!(
+                ctrl.handle_key("p", "KeyP", true).special,
+                SpecialKey::Pause
+            );
+            assert!(!ctrl.is_playing());
+            assert_eq!(
+                ctrl.handle_key("p", "KeyP", true).special,
+                SpecialKey::Pause
+            );
+            assert!(ctrl.is_playing());
+            assert_eq!(
+                ctrl.handle_key("m", "KeyM", true).special,
+                SpecialKey::ModeToggle
+            );
+            assert!(ctrl.is_human_mode());
+            assert_eq!(
+                ctrl.handle_key("m", "KeyM", true).special,
+                SpecialKey::ModeToggle
+            );
+            assert!(!ctrl.is_human_mode());
+            assert_eq!(
+                ctrl.handle_key("Escape", "Escape", true).special,
+                SpecialKey::Escape
+            );
+
             ctrl.toggle_play();
             assert!(!ctrl.is_playing());
             ctrl.play();
@@ -605,9 +828,49 @@ mod tests {
             assert!(ctrl.is_reduced_motion());
             ctrl.set_reduced_motion(false);
             ctrl.reset();
+            assert_eq!(ctrl.steps(), 0);
             ctrl.mark_dirty();
             assert!(ctrl.should_render_frame());
         }
         assert_eq!(Games3dPreset::from_attr("unknown"), None);
+    }
+
+    #[test]
+    fn touch_drag_tracker_and_apply_drag_dirs() {
+        let mut ctrl = Games3dController::new(Games3dPreset::Battlezone3d, false);
+        let _ = ctrl.handle_key("ArrowLeft", "ArrowLeft", true);
+        ctrl.apply_drag_dirs(DragDirs { x: 1, y: -1 });
+        assert!(ctrl.is_human_mode());
+        // Clearing drag must not release simultaneously held touch/keyboard ArrowLeft
+        ctrl.apply_drag_dirs(DragDirs::default());
+        assert!(ctrl.input.has(KEY_LEFT));
+        assert!(!ctrl.input.has(KEY_RIGHT));
+        assert!(!ctrl.input.has(KEY_UP));
+        ctrl.clear_input();
+        ctrl.apply_drag_dirs(DragDirs { x: -1, y: 1 });
+        assert!(ctrl.input.has(KEY_LEFT) && ctrl.input.has(KEY_DOWN));
+        ctrl.apply_drag_dirs(DragDirs::default());
+        assert!(!ctrl.input.has(KEY_LEFT) && !ctrl.input.has(KEY_DOWN));
+
+        let mut dt = DragTracker::default();
+        assert_eq!(dt.update(1, 0.0, 0.0, DragAxes::Horizontal), None);
+        assert!(dt.begin(1, 50.0, 50.0));
+        // Secondary pointer must not overwrite active drag
+        assert!(!dt.begin(99, 10.0, 10.0));
+        assert!(!dt.end(99));
+        assert_eq!(dt.update(2, 80.0, 50.0, DragAxes::Horizontal), None);
+        assert_eq!(dt.update(1, 54.0, 50.0, DragAxes::Horizontal), None);
+        assert_eq!(dt.update(1, 54.0, 54.0, DragAxes::Cardinal2D), None);
+        let d_horiz = dt.update(1, 90.0, 80.0, DragAxes::Horizontal).unwrap();
+        assert!(d_horiz.right() && !d_horiz.down());
+        let d1 = dt.update(1, 130.0, 90.0, DragAxes::Cardinal2D).unwrap();
+        assert!(d1.right() && d1.down());
+        let d2 = dt.update(1, 90.0, 50.0, DragAxes::Cardinal2D).unwrap();
+        assert!(d2.left() && d2.up());
+        assert!(!dt.end(2));
+        assert!(dt.end(1));
+        assert_eq!(dt.clear(), None);
+        assert!(dt.begin(7, 10.0, 10.0));
+        assert_eq!(dt.clear(), Some(7));
     }
 }

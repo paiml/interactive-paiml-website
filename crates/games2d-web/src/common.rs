@@ -55,6 +55,117 @@ impl GamePreset {
             Self::Tetris => "TETRIS",
         }
     }
+
+    /// Direct canvas drag axes supported on touch devices.
+    pub fn drag_axes(self) -> DragAxes {
+        match self {
+            Self::Pong => DragAxes::Vertical,
+            Self::Breakout | Self::SpaceInvaders => DragAxes::Horizontal,
+            Self::LunarLander | Self::Asteroids | Self::Snake | Self::Tetris => {
+                DragAxes::Cardinal2D
+            }
+        }
+    }
+}
+
+/// Active swipe/drag axes for direct canvas touch interaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragAxes {
+    Vertical,
+    Horizontal,
+    Cardinal2D,
+}
+
+/// Directional flags produced by direct canvas drag tracking.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DragDirs {
+    pub left: bool,
+    pub right: bool,
+    pub up: bool,
+    pub down: bool,
+}
+
+/// Trailing-anchor pointer drag tracker for responsive touch canvas steering.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DragTracker {
+    pointer_id: Option<i32>,
+    anchor_x: f64,
+    anchor_y: f64,
+    engaged: bool,
+}
+
+impl DragTracker {
+    const DEADZONE: f64 = 10.0;
+    const TRAIL_LAG: f64 = 18.0;
+
+    pub fn begin(&mut self, pointer_id: i32, x: f64, y: f64) -> bool {
+        if self.pointer_id.is_some() {
+            return false;
+        }
+        self.pointer_id = Some(pointer_id);
+        self.anchor_x = x;
+        self.anchor_y = y;
+        self.engaged = false;
+        true
+    }
+
+    fn is_engaged(&self, dx: f64, dy: f64, axes: DragAxes) -> bool {
+        self.engaged
+            || match axes {
+                DragAxes::Vertical => dy.abs() >= Self::DEADZONE,
+                DragAxes::Horizontal => dx.abs() >= Self::DEADZONE,
+                DragAxes::Cardinal2D => dx.abs() >= Self::DEADZONE || dy.abs() >= Self::DEADZONE,
+            }
+    }
+
+    fn clamp_trail(anchor: &mut f64, pos: f64) {
+        let d = pos - *anchor;
+        if d > Self::TRAIL_LAG {
+            *anchor = pos - Self::TRAIL_LAG;
+        } else if d < -Self::TRAIL_LAG {
+            *anchor = pos + Self::TRAIL_LAG;
+        }
+    }
+
+    pub fn update(&mut self, pointer_id: i32, x: f64, y: f64, axes: DragAxes) -> Option<DragDirs> {
+        if self.pointer_id != Some(pointer_id) {
+            return None;
+        }
+        let dx = x - self.anchor_x;
+        let dy = y - self.anchor_y;
+        if !self.is_engaged(dx, dy, axes) {
+            return None;
+        }
+        self.engaged = true;
+        Self::clamp_trail(&mut self.anchor_x, x);
+        Self::clamp_trail(&mut self.anchor_y, y);
+        let dx = x - self.anchor_x;
+        let dy = y - self.anchor_y;
+        let allow_x = !matches!(axes, DragAxes::Vertical);
+        let allow_y = !matches!(axes, DragAxes::Horizontal);
+        Some(DragDirs {
+            left: allow_x && dx <= -Self::DEADZONE,
+            right: allow_x && dx >= Self::DEADZONE,
+            up: allow_y && dy <= -Self::DEADZONE,
+            down: allow_y && dy >= Self::DEADZONE,
+        })
+    }
+
+    pub fn end(&mut self, pointer_id: i32) -> bool {
+        if self.pointer_id == Some(pointer_id) {
+            let was_engaged = self.engaged;
+            *self = Self::default();
+            was_engaged
+        } else {
+            false
+        }
+    }
+
+    pub fn clear(&mut self) -> Option<i32> {
+        let old = self.pointer_id;
+        *self = Self::default();
+        old
+    }
 }
 
 /// Lifecycle state of an arcade match.
@@ -115,14 +226,7 @@ pub enum Key {
 
 impl Key {
     fn bit(self) -> u8 {
-        match self {
-            Self::Up => 1 << 0,
-            Self::Down => 1 << 1,
-            Self::Left => 1 << 2,
-            Self::Right => 1 << 3,
-            Self::Action => 1 << 4,
-            Self::AltAction => 1 << 5,
-        }
+        1 << (self as u8)
     }
 
     /// Map a `KeyboardEvent.key` string into a logical game input.
@@ -132,17 +236,18 @@ impl Key {
             "ArrowDown" | "s" | "S" => Some(Self::Down),
             "ArrowLeft" | "a" | "A" => Some(Self::Left),
             "ArrowRight" | "d" | "D" => Some(Self::Right),
-            " " | "Spacebar" => Some(Self::Action),
+            " " | "Spacebar" | "Space" => Some(Self::Action),
             "z" | "Z" => Some(Self::AltAction),
             _ => None,
         }
     }
 }
 
-/// Keyboard state with continuous held bitmask + single-step edge triggers.
+/// Keyboard state with continuous held bitmask, isolated canvas-drag mask, + edge triggers.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct InputState {
     held: u8,
+    drag_mask: u8,
     just_pressed: u8,
 }
 
@@ -150,7 +255,7 @@ impl InputState {
     pub fn set_key(&mut self, key: Key, down: bool) {
         let b = key.bit();
         if down {
-            if self.held & b == 0 {
+            if (self.held | self.drag_mask) & b == 0 {
                 self.just_pressed |= b;
             }
             self.held |= b;
@@ -159,8 +264,26 @@ impl InputState {
         }
     }
 
+    pub fn set_drag_dirs(&mut self, dirs: DragDirs) {
+        let mut mask = 0u8;
+        if dirs.left {
+            mask |= Key::Left.bit();
+        }
+        if dirs.right {
+            mask |= Key::Right.bit();
+        }
+        if dirs.up {
+            mask |= Key::Up.bit();
+        }
+        if dirs.down {
+            mask |= Key::Down.bit();
+        }
+        self.just_pressed |= mask & !(self.held | self.drag_mask);
+        self.drag_mask = mask;
+    }
+
     pub fn is_held(self, key: Key) -> bool {
-        self.held & key.bit() != 0
+        (self.held | self.drag_mask) & key.bit() != 0
     }
 
     pub fn was_pressed(self, key: Key) -> bool {
@@ -173,6 +296,7 @@ impl InputState {
 
     pub fn clear_all(&mut self) {
         self.held = 0;
+        self.drag_mask = 0;
         self.just_pressed = 0;
     }
 }
@@ -214,6 +338,47 @@ impl<const N: usize> Trail<N> {
         let start = (self.head + N - self.len) % N;
         (0..self.len).map(move |i| self.pts[(start + i) % N])
     }
+}
+
+/// Transient arcade spark particle for hit-flash and shatter bursts.
+#[derive(Clone, Copy, Debug)]
+pub struct Spark {
+    pub x: f64,
+    pub y: f64,
+    pub vx: f64,
+    pub vy: f64,
+    pub ttl: f64,
+}
+
+/// Emit `count` radial sparks capped at 48 active particles for bounded WASM cost.
+pub fn spawn_sparks(out: &mut Vec<Spark>, x: f64, y: f64, rng: &mut Rng, count: usize, speed: f64) {
+    for i in 0..count {
+        if out.len() >= 48 {
+            out.swap_remove(0);
+        }
+        let ang = (i as f64) * (core::f64::consts::TAU / (count.max(1) as f64))
+            + rng.next_range(-0.35, 0.35);
+        let spd = speed * rng.next_range(0.55, 1.15);
+        out.push(Spark {
+            x,
+            y,
+            vx: ang.cos() * spd,
+            vy: ang.sin() * spd,
+            ttl: 0.28,
+        });
+    }
+}
+
+/// Advance active sparks and prune expired entries.
+pub fn step_sparks(out: &mut Vec<Spark>, dt: f64) {
+    for s in out.iter_mut() {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.vx *= 0.94;
+        s.vy *= 0.94;
+        s.ttl -= dt;
+    }
+    out.retain(|s| s.ttl > 0.0);
 }
 
 /// RGB triple resolved at runtime from CSS custom properties (no hardcoded site hexes).
@@ -415,7 +580,11 @@ mod tests {
         ] {
             assert!(p.default_seed() > 0);
             assert!(!p.hud_title().is_empty());
+            let _ = p.drag_axes();
         }
+        assert_eq!(GamePreset::Pong.drag_axes(), DragAxes::Vertical);
+        assert_eq!(GamePreset::Breakout.drag_axes(), DragAxes::Horizontal);
+        assert_eq!(GamePreset::Asteroids.drag_axes(), DragAxes::Cardinal2D);
 
         let mut rng = Rng::new(42);
         let a = rng.next_range(-1.0, 1.0);
@@ -428,6 +597,7 @@ mod tests {
         assert_eq!(Key::from_dom_key("a"), Some(Key::Left));
         assert_eq!(Key::from_dom_key("d"), Some(Key::Right));
         assert_eq!(Key::from_dom_key(" "), Some(Key::Action));
+        assert_eq!(Key::from_dom_key("Space"), Some(Key::Action));
         assert_eq!(Key::from_dom_key("z"), Some(Key::AltAction));
         assert_eq!(Key::from_dom_key("Escape"), None);
 
@@ -479,5 +649,59 @@ mod tests {
         assert!((sc - 2.0).abs() < 1e-6);
         let (fw, fh, _) = bounded_canvas_dims(f64::NAN, 10.0, f64::NAN);
         assert_eq!((fw, fh), (640, 360));
+
+        let mut sparks = Vec::new();
+        spawn_sparks(&mut sparks, 100.0, 100.0, &mut rng, 52, 90.0);
+        assert_eq!(sparks.len(), 48);
+        step_sparks(&mut sparks, 0.15);
+        assert_eq!(sparks.len(), 48);
+        step_sparks(&mut sparks, 0.20);
+        assert!(sparks.is_empty());
+    }
+
+    #[test]
+    fn drag_tracker_and_isolated_mask_work() {
+        let mut dt = DragTracker::default();
+        assert_eq!(dt.update(1, 0.0, 0.0, DragAxes::Vertical), None);
+        assert!(dt.begin(1, 100.0, 100.0));
+        assert_eq!(dt.update(2, 120.0, 120.0, DragAxes::Cardinal2D), None);
+        assert_eq!(dt.update(1, 104.0, 104.0, DragAxes::Vertical), None);
+        assert_eq!(dt.update(1, 104.0, 104.0, DragAxes::Horizontal), None);
+        assert_eq!(dt.update(1, 104.0, 104.0, DragAxes::Cardinal2D), None);
+        let d_right = dt.update(1, 140.0, 100.0, DragAxes::Horizontal).unwrap();
+        assert!(d_right.right && !d_right.left && !d_right.up && !d_right.down);
+        let d_rev = dt.update(1, 100.0, 100.0, DragAxes::Horizontal).unwrap();
+        assert!(d_rev.left && !d_rev.right);
+        assert!(!dt.end(2));
+        assert!(dt.end(1));
+        assert!(dt.begin(3, 50.0, 50.0));
+        let d_down = dt.update(3, 50.0, 90.0, DragAxes::Vertical).unwrap();
+        assert!(d_down.down && !d_down.up);
+        let d_up = dt.update(3, 50.0, 50.0, DragAxes::Vertical).unwrap();
+        assert!(d_up.up && !d_up.down);
+        assert!(!dt.begin(4, 10.0, 10.0));
+        assert!(!dt.end(4));
+        assert!(dt.update(3, 50.0, 20.0, DragAxes::Vertical).is_some());
+        assert_eq!(dt.clear(), Some(3));
+        assert_eq!(dt.clear(), None);
+        assert!(!dt.end(3));
+        assert!(dt.begin(5, 100.0, 100.0));
+        let d_2d = dt.update(5, 125.0, 130.0, DragAxes::Cardinal2D).unwrap();
+        assert!(d_2d.right && d_2d.down);
+        assert!(dt.end(5));
+
+        let mut isolated = InputState::default();
+        isolated.set_key(Key::Left, true);
+        isolated.set_drag_dirs(DragDirs {
+            left: true,
+            right: true,
+            up: true,
+            down: true,
+        });
+        assert!(isolated.is_held(Key::Left) && isolated.is_held(Key::Right));
+        assert!(isolated.is_held(Key::Up) && isolated.is_held(Key::Down));
+        isolated.set_drag_dirs(DragDirs::default());
+        assert!(isolated.is_held(Key::Left));
+        assert!(!isolated.is_held(Key::Up) && !isolated.is_held(Key::Right));
     }
 }
