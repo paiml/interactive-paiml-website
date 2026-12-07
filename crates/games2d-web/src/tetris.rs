@@ -262,10 +262,8 @@ impl TetrisGame {
         while self.try_move(0, 1) {
             dropped += 1;
         }
-        if dropped > 0 {
-            self.score += dropped * 2;
-            self.high_score = self.high_score.max(self.score);
-        }
+        self.score += dropped * 2;
+        self.high_score = self.high_score.max(self.score);
         self.lock_active();
         self.fall_accum = 0.0;
     }
