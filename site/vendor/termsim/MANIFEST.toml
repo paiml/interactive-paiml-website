@@ -1,0 +1,7 @@
+# Machine-generated Deterministic Canvas2D/WASM terminal simulation player bundle.
+aprender_rev = "97511b082f0bbdc4e5fe70ded1d6563b2be755b9"
+
+[sha256]
+"termsim_boot.js" = "895315606b51339f6e0a0d3fea578ebc556194a3377d279ce892eef93bc8faef"
+"termsim_web.js" = "2317a4bc4f73fdbff7175c1a5ddb7d5fe19942e192723b5c5bbe2c57ba775f54"
+"termsim_web_bg.wasm" = "bdd6440013c3bf48b983eb00bcbd7a80fefd9174f7e868fc38aa0581cc6aafe8"
