@@ -3539,6 +3539,12 @@ fn maps_atlas_controls(m: &MapsDatasetLock) -> El {
                 .text("Play"),
         )
         .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-maps-reset", "")
+                .text("Reset"),
+        )
+        .child(
             el("span")
                 .class("badge")
                 .attr("data-maps-status", "")

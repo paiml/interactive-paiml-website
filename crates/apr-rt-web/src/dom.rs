@@ -148,7 +148,7 @@ impl LiveState {
                 .text_content()
                 .is_some_and(|t| t.starts_with("FALSIFIED"))
             {
-                el.set_text_content(Some("OK"));
+                el.set_text_content(Some("OK: contract bounds satisfied"));
             }
         }
     }

@@ -1326,6 +1326,40 @@ impl AtlasController {
         self.layers.invalidate_all();
     }
 
+    /// Zoom in by a fixed keyboard step (`1.25x`).
+    pub fn zoom_in(&mut self) {
+        self.set_zoom(self.viewport.zoom * 1.25);
+    }
+
+    /// Zoom out by a fixed keyboard step (`0.8x`).
+    pub fn zoom_out(&mut self) {
+        self.set_zoom(self.viewport.zoom * 0.8);
+    }
+
+    /// Restore default zoom (`1.0`) and pan (`0.0, 0.0`) without altering year or metric.
+    pub fn reset_view(&mut self) {
+        self.viewport.pan_x = 0.0;
+        self.viewport.pan_y = 0.0;
+        self.set_zoom(1.0);
+    }
+
+    /// Restore default zoom, pan, year (`YEAR_MAX`), metric (`lens_id = 0`), playback, and selection.
+    pub fn reset_all(&mut self) {
+        self.live.playing = false;
+        self.live.set_year(YEAR_MAX);
+        self.lens_id = 0;
+        self.brush.clear_all();
+        self.selected_state = None;
+        self.hovered_cell = None;
+        self.viewport.pan_x = 0.0;
+        self.viewport.pan_y = 0.0;
+        self.viewport.set_zoom(1.0);
+        self.update_hex_mask();
+        self.layers.sync_anchor(0.0, 0.0);
+        self.refresh_values();
+        self.layers.invalidate_all();
+    }
+
     fn update_hex_mask(&mut self) {
         let base_scale = (self.viewport.width / 1.0).min(self.viewport.height / 0.62);
         let r = (0.0125 * base_scale * self.viewport.zoom).round() as i16;
@@ -1699,5 +1733,34 @@ mod tests {
             ctrl.hash_state().encode(),
             "#lens=5&year=2022&state=WA&dock=0"
         );
+
+        // Keyboard zoom in/out, reset_view, and reset_all
+        ctrl.pan_by(24.0, -12.0);
+        ctrl.zoom_in();
+        assert!(ctrl.viewport.zoom > 1.0);
+        let zoomed = ctrl.viewport.zoom;
+        ctrl.zoom_out();
+        assert!(ctrl.viewport.zoom < zoomed);
+        ctrl.zoom_in();
+        ctrl.reset_view();
+        assert!((ctrl.viewport.zoom - 1.0).abs() < 1e-9);
+        assert_eq!(ctrl.viewport.pan_x, 0.0);
+        assert_eq!(ctrl.viewport.pan_y, 0.0);
+        assert_eq!(ctrl.lens_id, 5);
+        assert_eq!(ctrl.live.year, 2022);
+
+        ctrl.live.toggle_play();
+        ctrl.pan_by(15.0, 10.0);
+        ctrl.zoom_in();
+        ctrl.reset_all();
+        assert!(!ctrl.live.playing);
+        assert_eq!(ctrl.live.year, YEAR_MAX);
+        assert_eq!(ctrl.lens_id, 0);
+        assert_eq!(ctrl.selected_state, None);
+        assert_eq!(ctrl.hovered_cell, None);
+        assert_eq!(ctrl.brush.count(), 0);
+        assert!((ctrl.viewport.zoom - 1.0).abs() < 1e-9);
+        assert_eq!(ctrl.viewport.pan_x, 0.0);
+        assert_eq!(ctrl.viewport.pan_y, 0.0);
     }
 }
