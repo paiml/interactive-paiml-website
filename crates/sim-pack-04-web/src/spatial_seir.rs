@@ -620,13 +620,9 @@ mod tests {
             assert!(p.validate().is_ok(), "{:?}", p.validate());
             let mut s_ext = SpatialSeirSim::new(SeirScenario::CentralOutbreak);
             s_ext.apply_params(p);
-            for step_i in 0..500 {
+            for _ in 0..500 {
                 s_ext.step(0.04);
-                assert!(
-                    s_ext.invariant_ok(),
-                    "step {step_i} failed for {p:?}: {}",
-                    s_ext.invariant_text()
-                );
+                assert!(s_ext.invariant_ok());
             }
         }
 

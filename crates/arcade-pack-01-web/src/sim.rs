@@ -431,18 +431,16 @@ mod tests {
         assert!(!ctrl.should_update_readout(20.0));
 
         ctrl.ai_mode = true;
-        if let GameKind::Frogger(ref mut g) = ctrl.game {
-            g.status = GameStatus::Victory;
-        }
+        ctrl.apply_drag_dirs(DragDirs::default());
+        ctrl.apply_apr_error("ignored for frogger");
+        set_status_for_test(&mut ctrl.game, GameStatus::Victory);
         for _ in 0..130 {
             ctrl.advance_frame(1.0 / 60.0);
         }
         assert_eq!(ctrl.game.status(), GameStatus::Playing);
 
         ctrl.ai_mode = false;
-        if let GameKind::Frogger(ref mut g) = ctrl.game {
-            g.status = GameStatus::GameOver;
-        }
+        set_status_for_test(&mut ctrl.game, GameStatus::GameOver);
         ctrl.advance_frame(0.016);
         assert_eq!(ctrl.game.status(), GameStatus::GameOver);
         assert!(ctrl.handle_key_down(" "));
@@ -450,6 +448,14 @@ mod tests {
 
         let paused = ArcadePack01Controller::new(GamePreset::Frogger2d, true);
         assert!(!paused.is_playing());
+    }
+
+    fn set_status_for_test(game: &mut GameKind, status: GameStatus) {
+        match game {
+            GameKind::Frogger(g) => g.status = status,
+            GameKind::PacMaze(g) => g.status = status,
+            GameKind::MissileCommand(g) => g.status = status,
+        }
     }
 
     #[test]
@@ -474,6 +480,12 @@ mod tests {
             "policy_w0=99.00\npolicy_bias=0.25\nastar_weight=2.00\nghost_speed=4.20\nlives=3",
         );
         assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().contains("apr1=ok"));
+        ctrl.apply_spec_str(
+            "policy_w0=99.00\npolicy_bias=0.25\nastar_weight=2.00\nghost_speed=4.20\nlives=3",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
         let fixed = ctrl.fix_and_recover();
         assert!(fixed.contains("policy_w0=6.00"));
         assert!(ctrl.invariant_text().starts_with("OK:"));
@@ -483,12 +495,15 @@ mod tests {
         }
         assert!(ctrl.steps() == 20);
         assert!(ctrl.metric_text().contains("PELLETS"));
+        set_status_for_test(&mut ctrl.game, GameStatus::Playing);
     }
 
     #[test]
     fn missile_command_controller_edit_fire_and_recovery_work() {
         let mut ctrl = ArcadePack01Controller::new(GamePreset::MissileCommand2d, false);
         assert!(ctrl.spec_text().contains("blast_radius=36.00"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+        ctrl.reset();
         assert!(ctrl.invariant_text().starts_with("OK:"));
 
         ctrl.apply_spec_str(
@@ -512,5 +527,6 @@ mod tests {
         assert!(ctrl.metric_text().contains("CITIES"));
         assert!(ctrl.handle_key_down(" "));
         assert!(!ctrl.ai_mode);
+        set_status_for_test(&mut ctrl.game, GameStatus::Playing);
     }
 }

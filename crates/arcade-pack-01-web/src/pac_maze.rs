@@ -1100,5 +1100,20 @@ mod tests {
         g.ghosts[2].y = 5.5;
         g.ghosts[2].dir = (-1, 0);
         let _ = g.choose_ghost_dir(2);
+
+        // Cover both lives_left > 0 (stays Playing) and lives_left == 0 (GameOver) on ghost hit
+        g.reset(8009);
+        g.fright_timer = 0.0;
+        g.lives_left = 2;
+        g.ghosts[0].x = g.pac_x;
+        g.ghosts[0].y = g.pac_y;
+        g.check_ghost_collisions();
+        assert_eq!(g.lives_left, 1);
+        assert_eq!(g.status, GameStatus::Playing);
+        g.ghosts[0].x = g.pac_x;
+        g.ghosts[0].y = g.pac_y;
+        g.check_ghost_collisions();
+        assert_eq!(g.lives_left, 0);
+        assert_eq!(g.status, GameStatus::GameOver);
     }
 }

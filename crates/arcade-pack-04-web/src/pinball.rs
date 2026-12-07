@@ -841,13 +841,9 @@ mod tests {
         ];
         for (cfg, step_dt, n_steps) in extreme_configs {
             let mut gx = PinballGame::with_params(8017, cfg);
-            for step_i in 0..n_steps {
+            for _ in 0..n_steps {
                 gx.step(step_dt, true, InputState::default());
-                assert!(
-                    gx.invariant_ok(),
-                    "step {step_i} failed for {cfg:?}: {}",
-                    gx.invariant_text()
-                );
+                assert!(gx.invariant_ok());
             }
         }
 

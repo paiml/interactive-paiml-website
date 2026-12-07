@@ -619,6 +619,8 @@ mod tests {
             down: true,
         });
         assert!(input.was_pressed(Key::Left));
+        input.set_drag_dirs(DragDirs::default());
+        assert!(!input.is_held(Key::Up));
         input.clear_all();
         assert!(!input.is_held(Key::Left));
 
@@ -632,6 +634,8 @@ mod tests {
         assert!(d.right && d.down);
         let d_back = dt.update(1, 100.0, 100.0, DragAxes::Cardinal2D).unwrap();
         assert!(d_back.left && d_back.up);
+        let d_still = dt.update(1, 118.0, 118.0, DragAxes::Cardinal2D).unwrap();
+        assert!(!d_still.left && !d_still.right);
         assert!(!dt.end(2));
         assert!(dt.end(1));
         assert!(!dt.end(1));
@@ -689,6 +693,7 @@ mod tests {
         assert_eq!(pal.accent.css_rgb(), "rgb(255,176,0)");
         assert_eq!(pal.accent.css_rgba(0.5), "rgba(255,176,0,0.50)");
         assert_eq!(parse_css_color("#ffb000"), Some(Rgb(255, 176, 0)));
+        assert_eq!(parse_css_color("#FFB000"), Some(Rgb(255, 176, 0)));
         assert_eq!(parse_css_color("#f80"), Some(Rgb(255, 136, 0)));
         assert_eq!(parse_css_color("#0a0a0aff"), Some(Rgb(10, 10, 10)));
         assert_eq!(parse_css_color("#12"), None);

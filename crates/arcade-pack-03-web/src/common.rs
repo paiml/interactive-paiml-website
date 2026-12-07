@@ -730,6 +730,7 @@ mod tests {
         assert_eq!(pal.accent.css_rgb(), "rgb(255,176,0)");
         assert_eq!(pal.accent.css_rgba(0.5), "rgba(255,176,0,0.50)");
         assert_eq!(parse_css_color("#ffb000"), Some(Rgb(255, 176, 0)));
+        assert_eq!(parse_css_color("#FFB000"), Some(Rgb(255, 176, 0)));
         assert_eq!(parse_css_color("#f80"), Some(Rgb(255, 136, 0)));
         assert_eq!(parse_css_color("#0a0a0aff"), Some(Rgb(10, 10, 10)));
         assert_eq!(parse_css_color("#12"), None);

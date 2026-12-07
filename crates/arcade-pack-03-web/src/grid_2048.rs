@@ -353,8 +353,8 @@ impl Grid2048Game {
         }
         self.prev_board_sum = self.board_sum();
         self.prev_max_tile = self.max_tile();
-        for i in 0..CELL_COUNT {
-            if next[i] != 0 && next[i] != self.board[i] {
+        for (i, &val) in next.iter().enumerate() {
+            if val != 0 && val != self.board[i] {
                 self.flash[i] = 0.85;
             }
         }
