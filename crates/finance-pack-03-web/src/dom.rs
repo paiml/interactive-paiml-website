@@ -14,6 +14,7 @@ use web_sys::{
 };
 
 use crate::common::{fmt_fixed2, parse_css_color, parse_f64_decimal, Palette, SimPreset};
+use crate::compound_interest::ALL_SCENARIOS;
 use crate::render::Canvas2dRenderer;
 use crate::sim::FinancePack03Controller;
 use crate::yield_curve::ALL_REGIMES;
@@ -58,7 +59,7 @@ impl MountedSim {
         set_opt_text(&self.metric_el, &self.ctrl.metric_text());
         set_opt_text(&self.scenario_btn, self.ctrl.scenario_label());
         if let Some(sel) = &self.regime_sel {
-            sel.set_value(&self.ctrl.sim.regime.index().to_string());
+            sel.set_value(&self.ctrl.option_index().to_string());
         }
         self.sync_sliders();
         if let Some(btn) = &self.toggle_btn {
@@ -69,15 +70,13 @@ impl MountedSim {
     }
 
     fn sync_sliders(&self) {
-        let p = &self.ctrl.sim.params;
         for b in &self.sliders {
-            let v = match b.key {
-                "beta0" => p.beta0,
-                "beta1" => p.beta1,
-                "beta2" => p.beta2,
-                _ => p.lambda,
+            let v = self.ctrl.param_value(b.key);
+            let s = if b.key == "freq_m" {
+                (v.round() as i32).to_string()
+            } else {
+                fmt_fixed2(v)
             };
-            let s = fmt_fixed2(v);
             b.input.set_value(&s);
             b.value_el.set_text_content(Some(&s));
         }
@@ -193,20 +192,40 @@ fn find_poster(canvas: &HtmlCanvasElement, scope: &Element) -> Option<Element> {
         .or_else(|| q_sel(scope, "[data-sim-poster]"))
 }
 
-fn build_regime_select(doc: &Document, scope: &Element) -> Option<HtmlSelectElement> {
-    let controls = q_sel(scope, ".sim-controls")?;
-    let sel_el = doc.create_element("select").ok()?;
-    let _ = sel_el.set_attribute("aria-label", "Historical Treasury Regime Preset");
-    let _ = sel_el.set_attribute("data-ns-regime", "");
-    for (idx, reg) in ALL_REGIMES.iter().enumerate() {
+fn append_select_options(doc: &Document, sel_el: &Element, labels: &[&str]) {
+    for (idx, lbl) in labels.iter().enumerate() {
         if let Ok(opt_el) = doc.create_element("option") {
             if let Ok(opt) = opt_el.dyn_into::<HtmlOptionElement>() {
                 opt.set_value(&idx.to_string());
-                opt.set_text(reg.label());
+                opt.set_text(lbl);
                 let _ = sel_el.append_child(&opt);
             }
         }
     }
+}
+
+fn build_preset_select(
+    doc: &Document,
+    scope: &Element,
+    preset: SimPreset,
+) -> Option<HtmlSelectElement> {
+    let controls = q_sel(scope, ".sim-controls")?;
+    let sel_el = doc.create_element("select").ok()?;
+    let (aria, attr, labels): (&str, &str, Vec<&str>) = match preset {
+        SimPreset::YieldCurveTreasurySpreads => (
+            "Historical Treasury Regime Preset",
+            "data-ns-regime",
+            ALL_REGIMES.iter().map(|r| r.label()).collect(),
+        ),
+        SimPreset::CompoundInterestRule72 => (
+            "Compound Interest Scenario Preset",
+            "data-ci-scenario",
+            ALL_SCENARIOS.iter().map(|s| s.label()).collect(),
+        ),
+    };
+    let _ = sel_el.set_attribute("aria-label", aria);
+    let _ = sel_el.set_attribute(attr, "");
+    append_select_options(doc, &sel_el, &labels);
     let _ = controls.append_child(&sel_el);
     sel_el.dyn_into::<HtmlSelectElement>().ok()
 }
@@ -242,7 +261,31 @@ fn build_one_slider(
     })
 }
 
-fn build_ns_sliders(doc: &Document, scope: &Element) -> Vec<SliderBinding> {
+type SliderSpec = (
+    &'static str,
+    &'static str,
+    (&'static str, &'static str, &'static str),
+);
+
+const F05_SLIDERS: [SliderSpec; 4] = [
+    ("beta0", "Level beta0 (%)", ("0.00", "16.00", "0.05")),
+    ("beta1", "Slope beta1 (%)", ("-8.00", "8.00", "0.05")),
+    ("beta2", "Curvature beta2 (%)", ("-8.00", "8.00", "0.05")),
+    ("lambda", "Decay lambda (yr)", ("0.10", "6.00", "0.05")),
+];
+
+const F06_SLIDERS: [SliderSpec; 4] = [
+    (
+        "principal",
+        "Principal ($)",
+        ("100.00", "10000.00", "100.00"),
+    ),
+    ("rate_pct", "Annual Rate r (%)", ("1.00", "25.00", "0.25")),
+    ("freq_m", "Compounding m (/yr)", ("1", "365", "1")),
+    ("years", "Horizon t (yr)", ("1.00", "50.00", "1.00")),
+];
+
+fn build_preset_sliders(doc: &Document, scope: &Element, preset: SimPreset) -> Vec<SliderBinding> {
     let Some(controls) = q_sel(scope, ".sim-controls") else {
         return Vec::new();
     };
@@ -250,15 +293,13 @@ fn build_ns_sliders(doc: &Document, scope: &Element) -> Vec<SliderBinding> {
         return Vec::new();
     };
     let _ = grid.set_attribute("class", "studio-sliders");
-    let _ = grid.set_attribute("data-ns-sliders", "");
-    let specs = [
-        ("beta0", "Level beta0 (%)", ("0.00", "16.00", "0.05")),
-        ("beta1", "Slope beta1 (%)", ("-8.00", "8.00", "0.05")),
-        ("beta2", "Curvature beta2 (%)", ("-8.00", "8.00", "0.05")),
-        ("lambda", "Decay lambda (yr)", ("0.10", "6.00", "0.05")),
-    ];
+    let (attr, specs): (&str, &[SliderSpec]) = match preset {
+        SimPreset::YieldCurveTreasurySpreads => ("data-ns-sliders", &F05_SLIDERS),
+        SimPreset::CompoundInterestRule72 => ("data-ci-sliders", &F06_SLIDERS),
+    };
+    let _ = grid.set_attribute(attr, "");
     let mut out = Vec::new();
-    for (key, lbl, bounds) in specs {
+    for &(key, lbl, bounds) in specs {
         if let Some(b) = build_one_slider(doc, &grid, key, lbl, bounds) {
             out.push(b);
         }
@@ -283,8 +324,8 @@ fn mount_one(
     };
     let spec_el = q_sel(&scope, "[data-apr-spec]").and_then(|e| e.dyn_into().ok());
     let share_el = q_sel(&scope, "[data-apr-share-url]").and_then(|e| e.dyn_into().ok());
-    let regime_sel = build_regime_select(doc, &scope);
-    let sliders = build_ns_sliders(doc, &scope);
+    let regime_sel = build_preset_select(doc, &scope, preset);
+    let sliders = build_preset_sliders(doc, &scope, preset);
 
     let mut mounted = MountedSim {
         window: window.clone(),
@@ -339,7 +380,7 @@ fn bind_ns_controls(state: &Rc<RefCell<MountedSim>>) {
         let on_change = Closure::<dyn FnMut(Event)>::new(move |_| {
             let idx = sel_c.value().parse::<usize>().unwrap_or(0);
             if let Ok(mut m) = st.try_borrow_mut() {
-                m.ctrl.select_regime(idx);
+                m.ctrl.select_option(idx);
                 sync_spec_after_ctrl_op(&mut m);
                 m.render();
                 m.sync_ui(true, 0.0);
@@ -356,7 +397,7 @@ fn bind_ns_controls(state: &Rc<RefCell<MountedSim>>) {
                 return;
             };
             if let Ok(mut m) = st.try_borrow_mut() {
-                m.ctrl.set_ns_param(key, val);
+                m.ctrl.set_param(key, val);
                 sync_spec_after_ctrl_op(&mut m);
                 m.render();
                 m.sync_ui(true, 0.0);

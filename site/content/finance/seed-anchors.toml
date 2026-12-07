@@ -164,3 +164,35 @@ license = "US-Gov-PD"
 label = "Nelson, C. R. & Siegel, A. F. (1987), Parsimonious Modeling of Yield Curves, Journal of Business 60(4), 473-489"
 url = ""
 license = "US-Gov-PD"
+
+[[finance]]
+slug = "compound-interest-rule-of-72"
+finance_id = "F06"
+preset = "compound_interest_rule_of_72"
+bundle = "finance-pack-03"
+seed = 72
+featured = true
+title = "Compound Interest, Continuous Limit & Rule of 72 Error"
+summary = "Exact f64 discrete compounding A(m,t) = P*(1 + r/m)^(m*t) across annual, quarterly, monthly, weekly, and daily frequencies approaching the continuous limit P*exp(r*t), paired with exact doubling-time error curves for the Rules of 72, 70, and 69.3 across 1%-25% annual rates."
+equation_label = "Discrete-to-continuous compounding limit & exact doubling time"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>A</mi><mo>(</mo><mi>m</mi><mo>,</mo><mi>t</mi><mo>)</mo><mo>=</mo><mi>P</mi><msup><mfenced><mrow><mn>1</mn><mo>+</mo><mfrac><mi>r</mi><mi>m</mi></mfrac></mrow></mfenced><mrow><mi>m</mi><mi>t</mi></mrow></msup><mo>&#x2192;</mo><mi>P</mi><msup><mi>e</mi><mrow><mi>r</mi><mi>t</mi></mrow></msup><mo>,</mo><mspace width=\"1em\"/><msub><mi>t</mi><mtext>exact</mtext></msub><mo>(</mo><mi>r</mi><mo>,</mo><mi>m</mi><mo>)</mo><mo>=</mo><mfrac><mrow><mi>ln</mi><mn>2</mn></mrow><mrow><mi>m</mi><mspace width=\"0.167em\"/><mi>ln</mi><mo>(</mo><mn>1</mn><mo>+</mo><mi>r</mi><mo>/</mo><mi>m</mi><mo>)</mo></mrow></mfrac></math>"
+default_spec = """principal=1000.00
+rate_pct=8.0000
+freq_m=12
+years=20.00"""
+contract = "A(1,t) < A(4,t) < A(12,t) < A(365,t) < A_inf(t) strictly in f64 for r > 0, t > 0; exact doubling time t_exact(r,m) = ln(2)/(m*ln(1+r/m)) > ln(2)/r compared against Rules of 72, 70, and 69.3."
+falsification = "Set rate_pct <= 0.0, rate_pct > 50.0, freq_m < 1, or years <= 0.0 -> FALSIFIED -> Repair projects parameters into the valid positive-rate domain."
+vintage_date = "2026-12-07"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "ea009cf4fde3a70f88f8dba2aee7674e2ec25196eb70791b3ea191b5630ca6fc"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Synthetic pedagogical exact mathematical model (CC0-1.0): discrete compounding A(m,t) = P*(1 + r/m)^(m*t) and continuous limit P*exp(r*t) in IEEE 754 f64"
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Bernoulli, J. (1683), continuous compounding limit e = lim_{m->inf}(1 + 1/m)^m; Pacioli, L. (1494), Summa de arithmetica (Rule of 72)"
+url = ""
+license = "CC0-1.0"

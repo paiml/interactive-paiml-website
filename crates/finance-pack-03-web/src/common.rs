@@ -7,6 +7,7 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimPreset {
     YieldCurveTreasurySpreads,
+    CompoundInterestRule72,
 }
 
 impl SimPreset {
@@ -15,6 +16,9 @@ impl SimPreset {
             "yield_curve_treasury_spreads" | "yield-curve-treasury-spreads" => {
                 Some(Self::YieldCurveTreasurySpreads)
             }
+            "compound_interest_rule_of_72" | "compound-interest-rule-of-72" => {
+                Some(Self::CompoundInterestRule72)
+            }
             _ => None,
         }
     }
@@ -22,6 +26,9 @@ impl SimPreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::YieldCurveTreasurySpreads => "US TREASURY YIELD CURVE & 10Y-2Y SPREADS (F05)",
+            Self::CompoundInterestRule72 => {
+                "COMPOUND INTEREST, CONTINUOUS LIMIT & RULE OF 72 (F06)"
+            }
         }
     }
 }
@@ -422,10 +429,21 @@ mod tests {
             SimPreset::from_attr("yield-curve-treasury-spreads"),
             Some(SimPreset::YieldCurveTreasurySpreads)
         );
+        assert_eq!(
+            SimPreset::from_attr("compound_interest_rule_of_72"),
+            Some(SimPreset::CompoundInterestRule72)
+        );
+        assert_eq!(
+            SimPreset::from_attr("compound-interest-rule-of-72"),
+            Some(SimPreset::CompoundInterestRule72)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert!(SimPreset::YieldCurveTreasurySpreads
             .hud_title()
             .contains("F05"));
+        assert!(SimPreset::CompoundInterestRule72
+            .hud_title()
+            .contains("F06"));
 
         assert!(check_tol(true, "ok").is_ok());
         assert!(check_tol(false, "bad").is_err());
