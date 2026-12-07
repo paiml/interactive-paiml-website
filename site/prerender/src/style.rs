@@ -28,8 +28,9 @@ pub fn render_css(t: &Tokens) -> String {
          img, svg, canvas {{ max-width: 100%; height: auto; display: block; }}\n\
          a {{ color: var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }}\n\
          a:hover, a:focus-visible {{ color: var(--text-primary); outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
-         .skip-link {{ position: absolute; left: -9999px; top: 0; padding: 12px 16px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }}\n\
-         .skip-link:focus {{ left: 16px; top: 16px; z-index: 100; }}\n\
+         .skip-link {{ position: absolute; left: -9999px; top: 0; padding: 12px 16px; background: var(--accent); color: var(--accent-ink); font-weight: 700; opacity: 0; pointer-events: none; }}\n\
+         .skip-link:focus {{ left: 16px; top: 16px; z-index: 100; opacity: 1; pointer-events: auto; }}\n\
+         input[type=\"range\"] {{ width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; accent-color: var(--accent); }}\n\
          .wrap {{ max-width: 1200px; margin: 0 auto; padding: 0 20px; }}\n\
          .site-header {{ border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface); }}\n\
          .nav-bar {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; }}\n\
@@ -80,8 +81,8 @@ pub fn render_css(t: &Tokens) -> String {
          .sim-stage-wrap:focus-visible, [data-sim-root]:focus-visible, .sim-controls button:focus-visible, .sim-controls select:focus-visible, .touch-pad button:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .sim-stage canvas {{ width: 100%; aspect-ratio: 16 / 9; background: var(--bg-ground); touch-action: none; user-select: none; -webkit-user-select: none; }}\n\
          .sim-poster {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-ground); }}\n\
-         .sim-controls {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }}\n\
-         .sim-controls button, .sim-controls select {{ min-height: 44px; padding: 8px 14px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; cursor: pointer; }}\n\
+         .sim-controls {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; max-width: 100%; min-width: 0; }}\n\
+         .sim-controls button, .sim-controls select {{ min-height: 44px; max-width: 100%; min-width: 0; padding: 8px 14px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; cursor: pointer; }}\n\
          .sim-controls button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); }}\n\
          .sim-controls label {{ color: var(--text-muted); font-size: 0.85rem; }}\n\
          .touch-pad {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; max-width: 100%; }}\n\
@@ -131,7 +132,7 @@ pub fn render_css(t: &Tokens) -> String {
          .studio-field label {{ color: var(--text-secondary); font-weight: 700; display: flex; justify-content: space-between; gap: 8px; }}\n\
          .studio-field select, .studio-field button {{ min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.86rem; cursor: pointer; width: 100%; max-width: 100%; min-width: 0; }}\n\
          .studio-field select:focus-visible, .studio-field button:focus-visible, .studio-slider:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
-         .studio-slider {{ width: 100%; min-height: 44px; accent-color: var(--accent); cursor: pointer; margin: 0; }}\n\
+         .studio-slider {{ width: 100%; max-width: 100%; min-width: 0; min-height: 44px; accent-color: var(--accent); cursor: pointer; margin: 0; }}\n\
          .studio-workbench {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; border-top: 1px solid var(--border-subtle); padding-top: 12px; min-width: 0; overflow-wrap: anywhere; }}\n\
          [data-studio-brain-sha], [data-studio-brain-status] {{ overflow-wrap: anywhere; word-break: break-word; }}\n\
          .studio-btn-row {{ display: flex; flex-wrap: wrap; gap: 8px; }}\n\
@@ -160,7 +161,16 @@ pub fn render_css(t: &Tokens) -> String {
          .contract-table th {{ color: var(--accent); font-size: 0.78rem; text-transform: uppercase; }}\n\
          .contract-table button {{ min-height: 44px; min-width: 88px; padding: 6px 10px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; cursor: pointer; }}\n\
          .contract-table button[aria-pressed=\"true\"] {{ border-color: var(--coral); color: var(--coral); }}\n\
-         .contract-table button:disabled {{ opacity: 0.4; cursor: not-allowed; }}\n",
+         .contract-table button:disabled {{ opacity: 0.4; cursor: not-allowed; }}\n\
+         @media (max-width: 640px) {{\n\
+           .contract-table {{ table-layout: fixed; font-size: 0.76rem; }}\n\
+           .contract-table th, .contract-table td {{ padding: 6px 4px; overflow-wrap: anywhere; word-break: break-word; }}\n\
+           .contract-table th:nth-child(1), .contract-table td:nth-child(1) {{ width: 38%; }}\n\
+           .contract-table th:nth-child(2), .contract-table td:nth-child(2) {{ width: 16%; }}\n\
+           .contract-table th:nth-child(3), .contract-table td:nth-child(3) {{ width: 22%; }}\n\
+           .contract-table th:nth-child(4), .contract-table td:nth-child(4) {{ width: 24%; }}\n\
+           .contract-table button {{ min-width: 0; width: 100%; max-width: 100%; padding: 6px 4px; font-size: 0.75rem; }}\n\
+         }}\n",
         bg_ground = t.bg_ground,
         bg_surface = t.bg_surface,
         bg_elev = t.bg_elev,
