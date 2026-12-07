@@ -461,11 +461,7 @@ fn check_pack_budget(
     wasm_gz: usize,
     findings: &mut Vec<Finding>,
 ) -> usize {
-    if matches!(
-        pack,
-        "math2" | "apr_rt" | "chaos" | "quant" | "opt" | "labs"
-    ) && wasm_gz > MAX_MATH2_WASM_GZ
-    {
+    if matches!(pack, "math2" | "chaos" | "quant" | "opt" | "labs") && wasm_gz > MAX_MATH2_WASM_GZ {
         findings.push(Finding::new(
             "budget",
             pack,
@@ -488,7 +484,8 @@ fn check_pack_budget(
             MAX_GAMES3D_WASM_GZ,
             findings,
         )
-    } else if pack.starts_with("arcade-pack-")
+    } else if pack == "apr_rt"
+        || pack.starts_with("arcade-pack-")
         || pack.starts_with("arcade3d-pack-")
         || pack.starts_with("sim-pack-")
         || pack.starts_with("sim3d-pack-")
@@ -560,7 +557,7 @@ fn check_receipt_lock(
 
 fn pack_tier(pack: &str) -> BundleTier {
     match pack {
-        "apr_rt" | "math2" | "chaos" | "quant" | "opt" | "labs" => BundleTier::Compact,
+        "math2" | "chaos" | "quant" | "opt" | "labs" => BundleTier::Compact,
         "games2d" => BundleTier::Games2d,
         "games3d" | "dracula3d" => BundleTier::Games3d,
         _ => BundleTier::Standard,
