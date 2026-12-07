@@ -1836,6 +1836,8 @@ dependencies = [
  "chromiumoxide",
  "futures",
  "image",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

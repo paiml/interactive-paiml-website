@@ -1,5 +1,7 @@
 //! Loopback static server and isolated headless Chrome helpers for `interactive.paiml.com` E2E tests.
 
+pub mod layout_audit;
+
 use chromiumoxide::browser::{Browser as CdpBrowser, BrowserConfig as CdpConfig};
 use chromiumoxide::cdp::browser_protocol::page::CaptureScreenshotFormat;
 use chromiumoxide::cdp::js_protocol::runtime::{

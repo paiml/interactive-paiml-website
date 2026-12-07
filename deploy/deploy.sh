@@ -6,9 +6,12 @@ set -euo pipefail
 BUCKET="${S3_BUCKET:-interactive.paiml.com-production-mces4cme}"
 REGION="${AWS_REGION:-us-east-1}"
 DIST_ID="${CF_DIST_ID:-ELY820FVFXAFF}"
+LIVE_URL="${LIVE_URL:-https://interactive.paiml.com}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "${SCRIPT_DIR}")"
 PUBLIC_DIR="${ROOT_DIR}/site/public"
+E2E_MANIFEST="${ROOT_DIR}/site/e2e/Cargo.toml"
+PLAYBOOK_FILE="${ROOT_DIR}/playbooks/site-e2e.yaml"
 DRY_RUN=0
 TMP_WORK=""
 
@@ -127,11 +130,84 @@ validate_public_dir() {
     fi
 }
 
+run_pre_deploy_layout_gate() {
+    local dir="$1"
+    local manifest="${2:-${E2E_MANIFEST}}"
+    local playbook="${3:-${PLAYBOOK_FILE}}"
+    validate_safe_path "${dir}"
+    validate_safe_path "${manifest}"
+    validate_safe_path "${playbook}"
+    if [ ! -d "${dir}" ]; then
+        warn_fail "pre-deploy gate refused: missing public dir ${dir}"
+        return 1
+    fi
+    local route_count
+    route_count="$(find "${dir}" -name 'index.html' | wc -l | tr -d ' ')"
+    if [ "${route_count}" -lt 1 ]; then
+        warn_fail "pre-deploy gate refused: anti-vacuity found 0 index.html routes in ${dir}"
+        return 1
+    fi
+    if [ ! -f "${manifest}" ]; then
+        warn_fail "pre-deploy gate refused: missing E2E manifest ${manifest}"
+        return 1
+    fi
+    if [ ! -f "${playbook}" ]; then
+        warn_fail "pre-deploy gate refused: missing probar playbook ${playbook}"
+        return 1
+    fi
+    if [ "${DRY_RUN}" -eq 0 ]; then
+        if ! command -v probador >/dev/null 2>&1; then
+            warn_fail "pre-deploy gate refused: probador not found on PATH"
+            return 1
+        fi
+        if ! command -v cargo >/dev/null 2>&1; then
+            warn_fail "pre-deploy gate refused: cargo not found on PATH"
+            return 1
+        fi
+    fi
+    run_cmd probador playbook "${playbook}" --fail-fast --mutate -o "${ROOT_DIR}/target/probar/playbooks"
+    run_cmd env LAYOUT_AUDIT_PUBLIC_DIR="${dir}" cargo test --locked --manifest-path "${manifest}"
+}
+
+run_post_deploy_layout_gate() {
+    local dir="$1"
+    local url="${2:-${LIVE_URL}}"
+    local manifest="${3:-${E2E_MANIFEST}}"
+    validate_safe_path "${dir}"
+    validate_safe_path "${manifest}"
+    case "${url}" in
+        https://*|http://*) ;;
+        *)
+            warn_fail "post-deploy gate refused: invalid LIVE_URL ${url}"
+            return 1
+            ;;
+    esac
+    if [ ! -f "${manifest}" ]; then
+        warn_fail "post-deploy gate refused: missing E2E manifest ${manifest}"
+        return 1
+    fi
+    if [ "${DRY_RUN}" -eq 0 ]; then
+        if ! command -v curl >/dev/null 2>&1; then
+            warn_fail "post-deploy gate refused: curl not found on PATH"
+            return 1
+        fi
+        if ! command -v cargo >/dev/null 2>&1; then
+            warn_fail "post-deploy gate refused: cargo not found on PATH"
+            return 1
+        fi
+    fi
+    run_cmd curl -fsSI "${url}/"
+    run_cmd env LAYOUT_AUDIT_PUBLIC_DIR="${dir}" LAYOUT_AUDIT_BASE_URL="${url}" \
+        cargo test --locked --manifest-path "${manifest}" --test layout_audit
+}
+
 deploy_site() {
     local dir="$1"
     validate_safe_path "${dir}"
     validate_safe_path "${BUCKET}"
     validate_public_dir "${dir}"
+    # 0. Mandatory pre-deploy probar + 100%-route LayoutAudit gate (no bypass flag)
+    run_pre_deploy_layout_gate "${dir}"
     if [ "${DRY_RUN}" -eq 0 ] && ! command -v aws >/dev/null 2>&1; then
         die "aws CLI not found on PATH"
     fi
@@ -265,6 +341,9 @@ deploy_site() {
     run_cmd aws cloudfront create-invalidation \
         --distribution-id "${DIST_ID}" \
         --paths "/*"
+
+    # 5. Post-deploy live smoke + 100%-route LayoutAudit verification
+    run_post_deploy_layout_gate "${dir}" "${LIVE_URL}"
 }
 
 self_test() {
@@ -342,7 +421,27 @@ self_test() {
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: vacuous build accepted"
     fi
-    # 5. Dry-run succeeds on valid >= 100 HTML fixture with zero AWS calls
+    # 5. Pre-deploy and post-deploy gates fail closed on known-bad inputs
+    mkdir -p "${work}/no-routes"
+    if ! must_fail run_pre_deploy_layout_gate "${work}/nope"; then
+        die "self-test failed: pre-deploy gate accepted missing dir"
+    fi
+    if ! must_fail run_pre_deploy_layout_gate "${work}/no-routes"; then
+        die "self-test failed: pre-deploy gate accepted 0-route dir"
+    fi
+    if ! must_fail run_pre_deploy_layout_gate "${work}/empty" "${work}/missing-Cargo.toml"; then
+        die "self-test failed: pre-deploy gate accepted missing E2E manifest"
+    fi
+    if ! must_fail run_pre_deploy_layout_gate "${work}/empty" "${E2E_MANIFEST}" "${work}/missing.yaml"; then
+        die "self-test failed: pre-deploy gate accepted missing probar playbook"
+    fi
+    if ! must_fail run_post_deploy_layout_gate "${work}/empty" "not-a-url"; then
+        die "self-test failed: post-deploy gate accepted invalid LIVE_URL"
+    fi
+    if ! must_fail bash "${SCRIPT_DIR}/deploy.sh" --skip-e2e; then
+        die "self-test failed: --skip-e2e backdoor was not refused"
+    fi
+    # 6. Dry-run succeeds on valid >= 100 HTML fixture with zero AWS calls
     local i=1
     while [ "${i}" -le 105 ]; do
         printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/p${i}.html"
