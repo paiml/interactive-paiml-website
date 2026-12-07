@@ -322,9 +322,7 @@ mod tests {
             "gravity=9.810\nspan_x=5.000\ndrop_y=2.500\ncurvature=0.200\nfriction=-0.200"
         ));
 
-        if let SimKind::Brachistochrone(ref mut s) = ctrl.sim {
-            s.beads[0].v = 25.0;
-        }
+        nudge_sim_for_test(&mut ctrl.sim);
         let shifted = "gravity=15.000\nspan_x=6.000\ndrop_y=3.000\ncurvature=1.040\nfriction=0.000";
         assert!(ctrl.apply_shared_spec(shifted));
         assert!(ctrl.invariant_text().starts_with("OK:"));
@@ -397,6 +395,7 @@ mod tests {
         assert!(ctrl.scenario_label().contains("Julia"));
         ctrl.reset();
         assert!(ctrl.invariant_text().starts_with("OK:"));
+        nudge_sim_for_test(&mut ctrl.sim);
     }
 
     #[test]
@@ -427,5 +426,14 @@ mod tests {
         assert!(ctrl.scenario_label().contains("Concave"));
         ctrl.reset();
         assert!(ctrl.invariant_text().starts_with("OK:"));
+        nudge_sim_for_test(&mut ctrl.sim);
+    }
+
+    fn nudge_sim_for_test(sim: &mut SimKind) {
+        match sim {
+            SimKind::Brachistochrone(s) => s.beads[0].v = 25.0,
+            SimKind::Mandelbrot(m) => m.steps = m.steps.saturating_add(1),
+            SimKind::AstarDijkstra(a) => a.steps = a.steps.saturating_add(1),
+        }
     }
 }

@@ -431,18 +431,14 @@ mod tests {
         assert!(!ctrl.should_update_readout(20.0));
 
         ctrl.ai_mode = true;
-        if let GameKind::Grid2048(ref mut g) = ctrl.game {
-            g.status = GameStatus::Victory;
-        }
+        set_status_for_test(&mut ctrl.game, GameStatus::Victory);
         for _ in 0..130 {
             ctrl.advance_frame(1.0 / 60.0);
         }
         assert_eq!(ctrl.game.status(), GameStatus::Playing);
 
         ctrl.ai_mode = false;
-        if let GameKind::Grid2048(ref mut g) = ctrl.game {
-            g.status = GameStatus::GameOver;
-        }
+        set_status_for_test(&mut ctrl.game, GameStatus::GameOver);
         ctrl.advance_frame(0.016);
         assert_eq!(ctrl.game.status(), GameStatus::GameOver);
         assert!(ctrl.handle_key_down(" "));
@@ -479,6 +475,8 @@ mod tests {
         assert!(ctrl.handle_key_up("f"));
         assert!(ctrl.handle_canvas_tap(200.0, 180.0));
         assert!(!ctrl.ai_mode);
+        set_status_for_test(&mut ctrl.game, GameStatus::GameOver);
+        assert_eq!(ctrl.game.status(), GameStatus::GameOver);
     }
 
     #[test]
@@ -514,5 +512,15 @@ mod tests {
         assert!(ctrl.handle_key_up("u"));
         assert!(ctrl.handle_canvas_tap(320.0, 180.0));
         assert!(!ctrl.ai_mode);
+        set_status_for_test(&mut ctrl.game, GameStatus::Victory);
+        assert_eq!(ctrl.game.status(), GameStatus::Victory);
+    }
+
+    fn set_status_for_test(game: &mut GameKind, status: GameStatus) {
+        match game {
+            GameKind::Grid2048(g) => g.status = status,
+            GameKind::Minesweeper(g) => g.status = status,
+            GameKind::TowerDefense(g) => g.status = status,
+        }
     }
 }

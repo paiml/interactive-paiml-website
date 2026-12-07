@@ -344,9 +344,7 @@ mod tests {
         assert!(!ctrl
             .apply_shared_spec("kp=-5.00\nki=2.50\nkd=0.00\npolicy_w0=99.00\npolicy_bias=0.00"));
 
-        if let SimKind::CartPole(ref mut s) = ctrl.sim {
-            s.theta = 1.4;
-        }
+        corrupt_sim_for_test(&mut ctrl.sim);
         assert!(ctrl.apply_shared_spec(&spec));
         assert!(ctrl.invariant_text().starts_with("OK:"));
 
@@ -401,9 +399,7 @@ mod tests {
         assert!(fixed.contains("dt=0.0291"));
         assert!(ctrl.invariant_text().starts_with("OK:"));
 
-        if let SimKind::Wave2d(ref mut w) = ctrl.sim {
-            w.u[0] = f64::NAN;
-        }
+        corrupt_sim_for_test(&mut ctrl.sim);
         assert!(ctrl.apply_shared_spec(&spec));
         assert!(ctrl.invariant_text().starts_with("OK:"));
 
@@ -433,9 +429,7 @@ mod tests {
         assert!(fixed.contains("f=0.0900"));
         assert!(ctrl.invariant_text().starts_with("OK:"));
 
-        if let SimKind::ReactionDiffusion(ref mut rd) = ctrl.sim {
-            rd.u[0] = 1.8;
-        }
+        corrupt_sim_for_test(&mut ctrl.sim);
         assert!(ctrl.apply_shared_spec(&spec));
         assert!(ctrl.invariant_text().starts_with("OK:"));
 
@@ -448,5 +442,13 @@ mod tests {
         assert_eq!(ctrl.scenario_label(), "Scenario: Mitosis Spots");
         ctrl.reset();
         assert!(ctrl.invariant_text().starts_with("OK:"));
+    }
+
+    fn corrupt_sim_for_test(sim: &mut SimKind) {
+        match sim {
+            SimKind::CartPole(s) => s.theta = 1.4,
+            SimKind::Wave2d(w) => w.u[0] = f64::NAN,
+            SimKind::ReactionDiffusion(rd) => rd.u[0] = 1.8,
+        }
     }
 }

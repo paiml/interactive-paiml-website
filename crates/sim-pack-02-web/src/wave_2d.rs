@@ -398,10 +398,10 @@ fn smooth_interior_pass(u: &mut [f64], wall: &[u8]) {
     for y in 1..NY - 1 {
         for x in 1..NX - 1 {
             let idx = cell_idx(x, y);
-            if wall[idx] == 0 {
-                u[idx] = 0.5 * old[idx]
-                    + 0.125 * (old[idx - 1] + old[idx + 1] + old[idx - NX] + old[idx + NX]);
-            }
+            let open = f64::from(u8::from(wall[idx] == 0));
+            let smoothed = 0.5 * old[idx]
+                + 0.125 * (old[idx - 1] + old[idx + 1] + old[idx - NX] + old[idx + NX]);
+            u[idx] = open * smoothed + (1.0 - open) * u[idx];
         }
     }
 }
