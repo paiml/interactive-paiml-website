@@ -200,6 +200,7 @@ pub fn render_css(t: &Tokens) -> String {
            body, html {{ background: var(--bg-ground); }}\n\
            .cheatsheet-board {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }}\n\
            .sheet-panel {{ break-inside: avoid; page-break-inside: avoid; }}\n\
+           pre, .sheet-snippet {{ white-space: pre-wrap; overflow-wrap: anywhere; }}\n\
          }}\n",
         bg_ground = t.bg_ground,
         bg_surface = t.bg_surface,

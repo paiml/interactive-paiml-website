@@ -125,7 +125,7 @@ badge = "WORKFLOW"
 rows = [
   { cmd = "pv lint contracts/", desc = "Run combined validate + audit + score gates on every pull request." },
   { cmd = "pv obligations", desc = "Verify every contract validates, hides no test, and binds each applies_to target." },
-  { cmd = "pv check-symbolic", desc = "Check stated invariants against equation formulas; unparsed formulas fail loudly." },
+  { cmd = "pv check-symbolic <contract.yaml>", desc = "Check stated invariants against equation formulas; unparsed formulas fail loudly." },
   { cmd = "pv coverage", desc = "Report cross-contract obligation coverage and block merges below threshold." },
 ]
 

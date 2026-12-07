@@ -39,9 +39,9 @@ heading = "SHACL Core & RDF Graph Gates"
 badge = "SHACL"
 rows = [
   { cmd = "pv extract", desc = "Export the contract corpus as sorted N-Triples (contracts.nt) and SHACL shapes.ttl." },
-  { cmd = "pv shape-validate <data.nt> <shapes.yaml>", desc = "Judge an N-Triples data graph: exit 0 conforms, 1 violations, 2 unreadable, 3 empty." },
+  { cmd = "pv shape-validate --shapes <shapes.yaml> <data.nt>", desc = "Judge an N-Triples data graph: exit 0 conforms, 1 violations, 2 unreadable, 3 empty." },
   { cmd = "pv census", desc = "Report corpus cardinality grouped by anchoring and entity type." },
-  { cmd = "pv ontology", desc = "Emit the contract schema ontology as OWL plus advisory TBox definitions." },
+  { cmd = "pv ontology --help", desc = "Inspect ontology subcommands to emit the contract schema as OWL plus advisory TBox." },
 ]
 
 [[cheatsheet.panels]]
@@ -56,14 +56,14 @@ rows = [
 snippet = """# Full contract-to-harness CI sequence
 pv validate contracts/softmax.yaml
 pv audit contracts/softmax.yaml
-pv shape-validate build/site.nt contracts/site.shapes.yaml"""
+pv shape-validate --shapes contracts/site.shapes.yaml build/site.nt"""
 
 [[cheatsheet.panels]]
 heading = "Numerical & Parity Invariants"
 badge = "CONTRACT"
 rows = [
   { cmd = "pv check-parity <matrix.yaml>", desc = "Execute cross_check_command per row of a parity-matrix semantic gate." },
-  { cmd = "pv roofline <contract.yaml>", desc = "Compute arithmetic-intensity roofline ceilings from contract equations." },
+  { cmd = "pv roofline --params <params>", desc = "Compute arithmetic-intensity roofline ceilings from contract equations." },
   { cmd = "Simplex tolerance (<= 1e-6)", desc = "Verify all probabilities lie in [0, 1], are finite, and sum to 1.0 +/- 1e-6." },
   { cmd = "pv obligations", desc = "Enforce that every contract validates, hides no falsification test, and binds cleanly." },
 ]
@@ -96,7 +96,7 @@ receipt_version = "cheatsheets v1.2.0"
 heading = "bashrs Shell Safety & Purification"
 badge = "SHELL"
 rows = [
-  { cmd = "bashrs lint --strict <script.sh>", desc = "Fail on any unquoted expansion, non-deterministic construct, or POSIX hazard." },
+  { cmd = "bashrs --strict lint <script.sh>", desc = "Fail on any unquoted expansion, non-deterministic construct, or POSIX hazard." },
   { cmd = "bashrs purify <script.sh>", desc = "Rewrite shell scripts for determinism, idempotency, and safe variable quoting." },
   { cmd = "bashrs safety-check <script.sh>", desc = "Run combined lint findings and safety classification across bash, Makefile, Dockerfile." },
   { cmd = "bashrs comply / bashrs gate", desc = "Enforce repository shell compliance rules and CI quality gates." },
@@ -110,8 +110,8 @@ rows = [
   { cmd = "pmat analyze complexity --max-cyclomatic 30 --max-cognitive 25", desc = "Enforce strict function-level cyclomatic and cognitive complexity ceilings." },
   { cmd = "pmat context", desc = "Generate AST-grounded project context summarizing modules, symbols, and dependencies." },
   { cmd = "pmat query \"<intent>\"", desc = "Run semantic code search with quality annotations across the workspace." },
-  { cmd = "pmat validate-docs / validate-readme", desc = "Verify internal documentation links and catch stale or ungrounded README claims." },
-  { cmd = "pmat red-team", desc = "Audit commits and code for unverified claims or hallucinated APIs." },
+  { cmd = "pmat validate-readme --targets <README.md> --deep-context <context.md>", desc = "Verify documentation claims against deep AST context and catch stale README statements." },
+  { cmd = "pmat red-team analyze", desc = "Audit commits and code for unverified claims or hallucinated APIs." },
 ]
 
 [[cheatsheet.panels]]
@@ -175,8 +175,8 @@ rows = [
 heading = "Convergence & Oracle Repair"
 badge = "WORKFLOW"
 rows = [
-  { cmd = "depyler converge <dir>", desc = "Run automated convergence loop across a Python corpus toward target compile rate." },
-  { cmd = "depyler repair <file.rs>", desc = "Repair emitted type errors using Oracle-learned constraint rules." },
+  { cmd = "depyler converge --input-dir <dir>", desc = "Run automated convergence loop across a Python corpus toward target compile rate." },
+  { cmd = "depyler repair <file.py>", desc = "Repair type errors in Python lift targets using Oracle-learned constraint rules." },
   { cmd = "depyler train / depyler utol", desc = "Train the Oracle on a local corpus or execute the Unified Training Oracle Loop." },
   { cmd = "depyler report / dashboard", desc = "Emit deterministic corpus analysis reports and stack coverage dashboards." },
 ]
@@ -345,7 +345,7 @@ badge = "POLICY"
 rows = [
   { cmd = "forjar policy / policy-coverage", desc = "Evaluate compliance policy rules against the manifest and measure rule coverage." },
   { cmd = "forjar graph / forjar show", desc = "Inspect the resource dependency DAG and fully expanded recipe templates." },
-  { cmd = "forjar codegen", desc = "Emit the exact POSIX shell scripts generated for apply, check, and state-query." },
+  { cmd = "forjar codegen --resource <id>", desc = "Emit the exact POSIX shell scripts generated for apply, check, and state-query." },
   { cmd = "forjar make <goal>", desc = "Execute DAG-scheduled build goals and prerequisites directly from forjar.yaml." },
 ]
 
@@ -379,21 +379,21 @@ rows = [
   { cmd = "apr validate <model.apr>", desc = "Verify tensor CRC/SHA-256 checksums, shape bounds, and numerical integrity." },
   { cmd = "apr tensors <model.apr>", desc = "List every tensor name, dtype, quantization format, and byte offset." },
   { cmd = "apr diff <a.apr> <b.apr>", desc = "Compare two .apr models layer-by-layer to catch weight or metadata drift." },
-  { cmd = "apr manifest <files...>", desc = "Emit a deterministic SHA-256 manifest of model artifacts for release gates." },
+  { cmd = "apr manifest --output <manifest.json> <files...>", desc = "Emit a deterministic SHA-256 JSON manifest of model artifacts for release gates." },
 ]
 
 [[cheatsheet.panels]]
 heading = "Quantize, Export & Compile"
 badge = "MODEL"
 rows = [
-  { cmd = "apr quantize <in.apr> -o <out.apr>", desc = "Quantize model weights (Q4_K / Q8_0) while preserving contract tolerance bounds." },
+  { cmd = "apr quantize <in.apr> -o <out.apr>", desc = "Quantize model weights (int8, int4, fp16, q4k) while preserving contract tolerance bounds." },
   { cmd = "apr import / apr export", desc = "Convert between HuggingFace/SafeTensors/GGUF and canonical .apr v2 format." },
   { cmd = "apr trace <model.apr>", desc = "Run layer-by-layer activation trace to localize NaN or precision divergence." },
   { cmd = "apr canary / apr beat-run", desc = "Run regression canary tests and evaluate BeatBenchmark throughput contracts." },
 ]
 snippet = """# Verify .apr artifact + gzipped WASM size budget
 apr validate model.apr
-apr manifest model.apr > SHA256SUMS
+apr manifest --output manifest.json model.apr
 gzip -9 -c target/wasm32-unknown-unknown/release/kernel.wasm | wc -c"""
 
 [[cheatsheet.panels]]
