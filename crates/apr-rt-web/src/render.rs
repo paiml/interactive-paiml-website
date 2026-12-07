@@ -150,6 +150,28 @@ const CORAL: &str = "#ff5d3b";
 
 #[cfg(target_arch = "wasm32")]
 fn tint_rgba(hue: u8, strength: f32) -> &'static str {
+    const TABLE: [[&str; 3]; 4] = [
+        [
+            "rgba(255,176,0,0.10)",
+            "rgba(255,176,0,0.24)",
+            "rgba(255,176,0,0.42)",
+        ],
+        [
+            "rgba(124,196,255,0.10)",
+            "rgba(124,196,255,0.24)",
+            "rgba(124,196,255,0.42)",
+        ],
+        [
+            "rgba(107,217,104,0.10)",
+            "rgba(107,217,104,0.24)",
+            "rgba(107,217,104,0.42)",
+        ],
+        [
+            "rgba(255,93,59,0.10)",
+            "rgba(255,93,59,0.24)",
+            "rgba(255,93,59,0.42)",
+        ],
+    ];
     let tier = if strength < 0.28 {
         0
     } else if strength < 0.55 {
@@ -157,20 +179,7 @@ fn tint_rgba(hue: u8, strength: f32) -> &'static str {
     } else {
         2
     };
-    match (hue % 4, tier) {
-        (0, 0) => "rgba(255,176,0,0.10)",
-        (0, 1) => "rgba(255,176,0,0.24)",
-        (0, _) => "rgba(255,176,0,0.42)",
-        (1, 0) => "rgba(124,196,255,0.10)",
-        (1, 1) => "rgba(124,196,255,0.24)",
-        (1, _) => "rgba(124,196,255,0.42)",
-        (2, 0) => "rgba(107,217,104,0.10)",
-        (2, 1) => "rgba(107,217,104,0.24)",
-        (2, _) => "rgba(107,217,104,0.42)",
-        (_, 0) => "rgba(255,93,59,0.10)",
-        (_, 1) => "rgba(255,93,59,0.24)",
-        _ => "rgba(255,93,59,0.42)",
-    }
+    TABLE[(hue % 4) as usize][tier]
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -459,6 +468,59 @@ fn draw_heatmap_and_contour(
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn render_model_group_a(
+    ctx: &CanvasRenderingContext2d,
+    w: f32,
+    h: f32,
+    bounds: &PlotBounds,
+    model: &AprModel,
+    params: RenderParams,
+) {
+    match model {
+        AprModel::Ols(m) => render_ols(ctx, w, h, bounds, m, params.query),
+        AprModel::KMeans(m) => render_kmeans(ctx, w, h, bounds, m, params.query),
+        AprModel::Mlp(m) => render_mlp(ctx, w, h, bounds, m, params),
+        AprModel::Linear1D(m) => render_linear1d(ctx, w, h, bounds, m, params.query),
+        _ => {}
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_model_group_b(
+    ctx: &CanvasRenderingContext2d,
+    w: f32,
+    h: f32,
+    bounds: &PlotBounds,
+    model: &AprModel,
+    params: RenderParams,
+) {
+    match model {
+        AprModel::Linear2D(m) => render_linear2d(ctx, w, h, bounds, m, params),
+        AprModel::Tree(m) => render_tree(ctx, w, h, bounds, m, params),
+        AprModel::Cluster(m) => render_cluster(ctx, w, h, bounds, m, params.query),
+        AprModel::Neural(m) => render_neural(ctx, w, h, bounds, m, params),
+        _ => {}
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_model_group_c(
+    ctx: &CanvasRenderingContext2d,
+    w: f32,
+    h: f32,
+    bounds: &PlotBounds,
+    model: &AprModel,
+    params: RenderParams,
+) {
+    match model {
+        AprModel::TimeSeries(m) => render_timeseries(ctx, w, h, bounds, m, params.query),
+        AprModel::Bayesian(m) => render_bayesian(ctx, w, h, bounds, m, params),
+        AprModel::Nlp(m) => render_nlp(ctx, w, h, m, params.query),
+        _ => {}
+    }
+}
+
 /// Render the full 2-panel Model Studio diagnostic canvas.
 #[cfg(target_arch = "wasm32")]
 pub fn render_model(
@@ -473,19 +535,9 @@ pub fn render_model(
     let (xl, yl, show_grid) = axis_labels(model);
     draw_background_and_axes(ctx, left_w, h, &bounds, xl, yl, show_grid);
 
-    match model {
-        AprModel::Ols(m) => render_ols(ctx, left_w, h, &bounds, m, params.query),
-        AprModel::KMeans(m) => render_kmeans(ctx, left_w, h, &bounds, m, params.query),
-        AprModel::Mlp(m) => render_mlp(ctx, left_w, h, &bounds, m, params),
-        AprModel::Linear1D(m) => render_linear1d(ctx, left_w, h, &bounds, m, params.query),
-        AprModel::Linear2D(m) => render_linear2d(ctx, left_w, h, &bounds, m, params),
-        AprModel::Tree(m) => render_tree(ctx, left_w, h, &bounds, m, params),
-        AprModel::Cluster(m) => render_cluster(ctx, left_w, h, &bounds, m, params.query),
-        AprModel::Neural(m) => render_neural(ctx, left_w, h, &bounds, m, params),
-        AprModel::TimeSeries(m) => render_timeseries(ctx, left_w, h, &bounds, m, params.query),
-        AprModel::Bayesian(m) => render_bayesian(ctx, left_w, h, &bounds, m, params),
-        AprModel::Nlp(m) => render_nlp(ctx, left_w, h, m, params.query),
-    }
+    render_model_group_a(ctx, left_w, h, &bounds, model, params);
+    render_model_group_b(ctx, left_w, h, &bounds, model, params);
+    render_model_group_c(ctx, left_w, h, &bounds, model, params);
 
     if show_grid {
         if let Some(hov) = params.hover {
@@ -502,14 +554,32 @@ pub fn render_model(
 }
 
 #[cfg(target_arch = "wasm32")]
+fn axis_labels_special(model: &AprModel) -> Option<(&'static str, &'static str, bool)> {
+    match model {
+        AprModel::Neural(m) => (m.variant != 2).then_some(("feature / token", "response", false)),
+        AprModel::Bayesian(m) => {
+            (m.variant == 2 || m.variant == 3).then_some(("arm", "rate", false))
+        }
+        AprModel::Nlp(_) => Some(("score", "token", false)),
+        _ => None,
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 fn axis_labels(model: &AprModel) -> (&'static str, &'static str, bool) {
+    if let Some(lbl) = axis_labels_special(model) {
+        return lbl;
+    }
     match model {
         AprModel::Ols(_) | AprModel::Linear1D(_) => ("x", "y", true),
-        AprModel::Tree(m) if m.is_1d() => ("x", "y", true),
+        AprModel::Tree(m) => {
+            if m.is_1d() {
+                ("x", "y", true)
+            } else {
+                ("x1", "x2", true)
+            }
+        }
         AprModel::TimeSeries(_) => ("step t", "value", true),
-        AprModel::Neural(m) if m.variant != 2 => ("feature / token", "response", false),
-        AprModel::Bayesian(m) if matches!(m.variant, 2 | 3) => ("arm", "rate", false),
-        AprModel::Nlp(_) => ("score", "token", false),
         _ => ("x1", "x2", true),
     }
 }
@@ -866,6 +936,69 @@ fn render_neural_quant(ctx: &CanvasRenderingContext2d, w: f32, h: f32, model: &N
 }
 
 #[cfg(target_arch = "wasm32")]
+fn render_neural_lora(
+    ctx: &CanvasRenderingContext2d,
+    w: f32,
+    h: f32,
+    bounds: &PlotBounds,
+    model: &NeuralNetModel,
+    params: RenderParams,
+) {
+    draw_heatmap_and_contour(
+        ctx,
+        w,
+        h,
+        bounds,
+        26,
+        Some(params.threshold),
+        &mut |x, y| {
+            let p1 = model.lora_forward(x, y, true)[1];
+            (p1, if p1 >= params.threshold { 2 } else { 0 })
+        },
+    );
+    if let Some(pt) = params.query {
+        draw_query_dot(ctx, bounds, w, h, pt);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_neural_mel(ctx: &CanvasRenderingContext2d, w: f32, h: f32, model: &NeuralNetModel) {
+    let (cw, ch) = ((w as f64 - 44.0) / 24.0, (h as f64 - 56.0) / 16.0);
+    for t in 0..24 {
+        for m in 0..16 {
+            let val = model.w_a.get(t * 16 + m).copied().unwrap_or(0.0);
+            ctx.set_fill_style_str(tint_rgba(1, val * 0.55));
+            ctx.fill_rect(
+                24.0 + t as f64 * cw,
+                28.0 + (15 - m) as f64 * ch,
+                cw - 1.0,
+                ch - 1.0,
+            );
+        }
+    }
+    draw_text(ctx, "Log-Mel Spectrogram (24x16)", 24.0, 18.0, TEXT_PRIMARY);
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_neural_bars(ctx: &CanvasRenderingContext2d, w: f32, h: f32, model: &NeuralNetModel) {
+    let n = model.labels.len().clamp(1, 8);
+    let row_h = ((h as f64 - 52.0) / n as f64).max(16.0);
+    for (i, lbl) in model.labels.iter().take(n).enumerate() {
+        let v = model
+            .w_a
+            .get(i)
+            .copied()
+            .unwrap_or(0.5)
+            .abs()
+            .clamp(0.08, 1.0) as f64;
+        let y = 26.0 + i as f64 * row_h;
+        draw_text(ctx, lbl, 8.0, y + row_h * 0.62, TEXT_PRIMARY);
+        ctx.set_fill_style_str(palette_color(i));
+        ctx.fill_rect(64.0, y + 3.0, v * (w as f64 - 88.0).max(20.0), row_h - 7.0);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 fn render_neural(
     ctx: &CanvasRenderingContext2d,
     w: f32,
@@ -875,60 +1008,18 @@ fn render_neural(
     params: RenderParams,
 ) {
     let q = params.query.unwrap_or([0.0, 0.0]);
+    if model.variant <= 2 {
+        match model.variant {
+            0 => render_neural_cnn(ctx, w, h, model, q),
+            1 => render_neural_attn(ctx, w, h, model, q),
+            _ => render_neural_lora(ctx, w, h, bounds, model, params),
+        }
+        return;
+    }
     match model.variant {
-        0 => render_neural_cnn(ctx, w, h, model, q),
-        1 => render_neural_attn(ctx, w, h, model, q),
-        2 => {
-            draw_heatmap_and_contour(
-                ctx,
-                w,
-                h,
-                bounds,
-                26,
-                Some(params.threshold),
-                &mut |x, y| {
-                    let p1 = model.lora_forward(x, y, true)[1];
-                    (p1, if p1 >= params.threshold { 2 } else { 0 })
-                },
-            );
-            if let Some(pt) = params.query {
-                draw_query_dot(ctx, bounds, w, h, pt);
-            }
-        }
         3 | 4 => render_neural_quant(ctx, w, h, model),
-        5 => {
-            let (cw, ch) = ((w as f64 - 44.0) / 24.0, (h as f64 - 56.0) / 16.0);
-            for t in 0..24 {
-                for m in 0..16 {
-                    let val = model.w_a.get(t * 16 + m).copied().unwrap_or(0.0);
-                    ctx.set_fill_style_str(tint_rgba(1, val * 0.55));
-                    ctx.fill_rect(
-                        24.0 + t as f64 * cw,
-                        28.0 + (15 - m) as f64 * ch,
-                        cw - 1.0,
-                        ch - 1.0,
-                    );
-                }
-            }
-            draw_text(ctx, "Log-Mel Spectrogram (24x16)", 24.0, 18.0, TEXT_PRIMARY);
-        }
-        _ => {
-            let n = model.labels.len().clamp(1, 8);
-            let row_h = ((h as f64 - 52.0) / n as f64).max(16.0);
-            for (i, lbl) in model.labels.iter().take(n).enumerate() {
-                let v = model
-                    .w_a
-                    .get(i)
-                    .copied()
-                    .unwrap_or(0.5)
-                    .abs()
-                    .clamp(0.08, 1.0) as f64;
-                let y = 26.0 + i as f64 * row_h;
-                draw_text(ctx, lbl, 8.0, y + row_h * 0.62, TEXT_PRIMARY);
-                ctx.set_fill_style_str(palette_color(i));
-                ctx.fill_rect(64.0, y + 3.0, v * (w as f64 - 88.0).max(20.0), row_h - 7.0);
-            }
-        }
+        5 => render_neural_mel(ctx, w, h, model),
+        _ => render_neural_bars(ctx, w, h, model),
     }
 }
 
@@ -997,6 +1088,116 @@ fn render_timeseries(
 }
 
 #[cfg(target_arch = "wasm32")]
+fn render_bayesian_gp(
+    ctx: &CanvasRenderingContext2d,
+    w: f32,
+    h: f32,
+    bounds: &PlotBounds,
+    model: &BayesianModel,
+    query: Option<[f32; 2]>,
+) {
+    draw_band_fn(ctx, w, h, bounds, 28, "rgba(124,196,255,0.16)", &mut |x| {
+        let (mu, sd) = model.gp_predict(x);
+        (
+            (mu - 1.96 * sd).clamp(0.2, 9.8),
+            (mu + 1.96 * sd).clamp(0.2, 9.8),
+        )
+    });
+    draw_curve(ctx, w, h, bounds, 28, ACCENT, &mut |x| {
+        model.gp_predict(x).0.clamp(0.2, 9.8)
+    });
+    for &[x, y, _] in &model.points {
+        let (px, py) = bounds.to_px(x, y, w, h);
+        fill_circle(ctx, px, py, 3.8, BLUE);
+    }
+    if let Some([qx, qy]) = query {
+        draw_residual_query(ctx, w, h, bounds, qx, qy, model.gp_predict(qx).0);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_bayesian_bandit(ctx: &CanvasRenderingContext2d, w: f32, h: f32, model: &BayesianModel) {
+    let n = model.points.len().max(1);
+    let bw = (w as f64 - 44.0) / n as f64;
+    for (i, &[a, b, _]) in model.points.iter().enumerate() {
+        let val = if model.variant == 2 {
+            a / (a + b).max(1.0)
+        } else {
+            a
+        };
+        let bh = (val.clamp(0.05, 1.0) as f64) * (h as f64 - 72.0);
+        let x = 22.0 + i as f64 * bw;
+        ctx.set_fill_style_str(palette_color(i));
+        ctx.fill_rect(x, h as f64 - 30.0 - bh, bw * 0.72, bh);
+        let mut lbl = String::from("A");
+        push_u64(&mut lbl, i as u64);
+        draw_text(ctx, &lbl, x + 2.0, h as f64 - 16.0, TEXT_MUTED);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_bayesian_viterbi(
+    ctx: &CanvasRenderingContext2d,
+    w: f32,
+    h: f32,
+    bounds: &PlotBounds,
+    model: &BayesianModel,
+) {
+    ctx.set_stroke_style_str(ACCENT);
+    ctx.set_line_width(2.2);
+    ctx.begin_path();
+    for (t, &[_, s, _]) in model.points.iter().enumerate() {
+        let (px, py) = bounds.to_px(t as f32 * 1.2 + 0.8, s * 2.2 + 1.5, w, h);
+        if t == 0 {
+            ctx.move_to(px, py);
+        } else {
+            ctx.line_to(px, py);
+        }
+    }
+    ctx.stroke();
+    for (t, &[_, s, _]) in model.points.iter().enumerate() {
+        let (px, py) = bounds.to_px(t as f32 * 1.2 + 0.8, s * 2.2 + 1.5, w, h);
+        fill_circle(ctx, px, py, 5.0, BLUE);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_bayesian_mcmc(
+    ctx: &CanvasRenderingContext2d,
+    w: f32,
+    h: f32,
+    bounds: &PlotBounds,
+    model: &BayesianModel,
+    query: Option<[f32; 2]>,
+) {
+    for (i, &[x, y, _]) in model.points.iter().enumerate() {
+        let (px, py) = bounds.to_px(x, y, w, h);
+        fill_circle(ctx, px, py, 3.6, palette_color(i));
+    }
+    if let Some(q) = query {
+        draw_query_dot(ctx, bounds, w, h, q);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_bayesian_nb(
+    ctx: &CanvasRenderingContext2d,
+    w: f32,
+    h: f32,
+    bounds: &PlotBounds,
+    model: &BayesianModel,
+    query: Option<[f32; 2]>,
+) {
+    draw_heatmap_and_contour(ctx, w, h, bounds, 24, None, &mut |x, y| {
+        (0.22, model.nb_posterior(x, y).0 as u8)
+    });
+    draw_pts3(ctx, w, h, bounds, &model.points, false, false);
+    if let Some(q) = query {
+        draw_query_dot(ctx, bounds, w, h, q);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 fn render_bayesian(
     ctx: &CanvasRenderingContext2d,
     w: f32,
@@ -1006,79 +1207,11 @@ fn render_bayesian(
     params: RenderParams,
 ) {
     match model.variant {
-        0 => {
-            draw_heatmap_and_contour(ctx, w, h, bounds, 24, None, &mut |x, y| {
-                (0.22, model.nb_posterior(x, y).0 as u8)
-            });
-            draw_pts3(ctx, w, h, bounds, &model.points, false, false);
-            if let Some(q) = params.query {
-                draw_query_dot(ctx, bounds, w, h, q);
-            }
-        }
-        1 => {
-            draw_band_fn(ctx, w, h, bounds, 28, "rgba(124,196,255,0.16)", &mut |x| {
-                let (mu, sd) = model.gp_predict(x);
-                (
-                    (mu - 1.96 * sd).clamp(0.2, 9.8),
-                    (mu + 1.96 * sd).clamp(0.2, 9.8),
-                )
-            });
-            draw_curve(ctx, w, h, bounds, 28, ACCENT, &mut |x| {
-                model.gp_predict(x).0.clamp(0.2, 9.8)
-            });
-            for &[x, y, _] in &model.points {
-                let (px, py) = bounds.to_px(x, y, w, h);
-                fill_circle(ctx, px, py, 3.8, BLUE);
-            }
-            if let Some([qx, qy]) = params.query {
-                draw_residual_query(ctx, w, h, bounds, qx, qy, model.gp_predict(qx).0);
-            }
-        }
-        2 | 3 => {
-            let n = model.points.len().max(1);
-            let bw = (w as f64 - 44.0) / n as f64;
-            for (i, &[a, b, _]) in model.points.iter().enumerate() {
-                let val = if model.variant == 2 {
-                    a / (a + b).max(1.0)
-                } else {
-                    a
-                };
-                let bh = (val.clamp(0.05, 1.0) as f64) * (h as f64 - 72.0);
-                let x = 22.0 + i as f64 * bw;
-                ctx.set_fill_style_str(palette_color(i));
-                ctx.fill_rect(x, h as f64 - 30.0 - bh, bw * 0.72, bh);
-                let mut lbl = String::from("A");
-                push_u64(&mut lbl, i as u64);
-                draw_text(ctx, &lbl, x + 2.0, h as f64 - 16.0, TEXT_MUTED);
-            }
-        }
-        4 => {
-            ctx.set_stroke_style_str(ACCENT);
-            ctx.set_line_width(2.2);
-            ctx.begin_path();
-            for (t, &[_, s, _]) in model.points.iter().enumerate() {
-                let (px, py) = bounds.to_px(t as f32 * 1.2 + 0.8, s * 2.2 + 1.5, w, h);
-                if t == 0 {
-                    ctx.move_to(px, py);
-                } else {
-                    ctx.line_to(px, py);
-                }
-            }
-            ctx.stroke();
-            for (t, &[_, s, _]) in model.points.iter().enumerate() {
-                let (px, py) = bounds.to_px(t as f32 * 1.2 + 0.8, s * 2.2 + 1.5, w, h);
-                fill_circle(ctx, px, py, 5.0, BLUE);
-            }
-        }
-        _ => {
-            for (i, &[x, y, _]) in model.points.iter().enumerate() {
-                let (px, py) = bounds.to_px(x, y, w, h);
-                fill_circle(ctx, px, py, 3.6, palette_color(i));
-            }
-            if let Some(q) = params.query {
-                draw_query_dot(ctx, bounds, w, h, q);
-            }
-        }
+        0 => render_bayesian_nb(ctx, w, h, bounds, model, params.query),
+        1 => render_bayesian_gp(ctx, w, h, bounds, model, params.query),
+        2 | 3 => render_bayesian_bandit(ctx, w, h, model),
+        4 => render_bayesian_viterbi(ctx, w, h, bounds, model),
+        _ => render_bayesian_mcmc(ctx, w, h, bounds, model, params.query),
     }
 }
 
@@ -1161,42 +1294,154 @@ fn render_linear2d_cm(
 }
 
 #[cfg(target_arch = "wasm32")]
+fn regression_pairs_linear(model: &AprModel) -> Option<(&'static str, Vec<[f32; 2]>)> {
+    match model {
+        AprModel::Ols(m) => Some((
+            "Pred vs Actual (OLS)",
+            m.points
+                .iter()
+                .map(|&[px, py]| [py, m.predict(px)])
+                .collect(),
+        )),
+        AprModel::Linear1D(m) => Some((
+            "Pred vs Actual",
+            m.points
+                .iter()
+                .map(|&[px, py, _]| [py, m.predict(px)])
+                .collect(),
+        )),
+        _ => None,
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn regression_pairs_for_model(model: &AprModel) -> Option<(&'static str, Vec<[f32; 2]>)> {
+    if let Some(pair) = regression_pairs_linear(model) {
+        return Some(pair);
+    }
+    match model {
+        AprModel::Tree(m) if m.is_1d() => Some((
+            "Tree Pred vs Actual",
+            m.points
+                .iter()
+                .map(|&[px, _, py]| [py, m.predict_full(px, 0.0).0])
+                .collect(),
+        )),
+        AprModel::Bayesian(m) if m.variant == 1 => Some((
+            "GP Pred vs Actual",
+            m.points
+                .iter()
+                .map(|&[px, py, _]| [py, m.gp_predict(px).0])
+                .collect(),
+        )),
+        _ => None,
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 fn render_right_regression(
     ctx: &CanvasRenderingContext2d,
     rect: [f32; 4],
     model: &AprModel,
 ) -> bool {
-    let [x, y, w, h] = rect;
-    let mut pairs = Vec::new();
-    let title = match model {
-        AprModel::Ols(m) => {
-            for &[px, py] in &m.points {
-                pairs.push([py, m.predict(px)]);
-            }
-            "Pred vs Actual (OLS)"
-        }
-        AprModel::Linear1D(m) => {
-            for &[px, py, _] in &m.points {
-                pairs.push([py, m.predict(px)]);
-            }
-            "Pred vs Actual"
-        }
-        AprModel::Tree(m) if m.is_1d() => {
-            for &[px, _, py] in &m.points {
-                pairs.push([py, m.predict_full(px, 0.0).0]);
-            }
-            "Tree Pred vs Actual"
-        }
-        AprModel::Bayesian(m) if m.variant == 1 => {
-            for &[px, py, _] in &m.points {
-                pairs.push([py, m.gp_predict(px).0]);
-            }
-            "GP Pred vs Actual"
-        }
-        _ => return false,
+    let Some((title, pairs)) = regression_pairs_for_model(model) else {
+        return false;
     };
+    let [x, y, w, h] = rect;
     draw_pred_vs_actual(ctx, x, y, w, h, &pairs, title);
     true
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_right_tree_cm(
+    ctx: &CanvasRenderingContext2d,
+    rect: [f32; 4],
+    m: &TreeEnsembleModel,
+    threshold: f32,
+) {
+    let mut cm = vec![0u32; 4];
+    for &[px, py, lbl] in &m.points {
+        let pred = usize::from(m.predict_full(px, py).0 >= threshold);
+        cm[usize::from(lbl > 0.5) * 2 + pred] += 1;
+    }
+    draw_confusion_matrix(ctx, rect, 2, &cm, "Confusion Matrix");
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_right_nb_cm(ctx: &CanvasRenderingContext2d, rect: [f32; 4], m: &BayesianModel) {
+    let mut cm = vec![0u32; 9];
+    for &[px, py, lbl] in &m.points {
+        cm[(lbl as usize).min(2) * 3 + m.nb_posterior(px, py).0.min(2)] += 1;
+    }
+    draw_confusion_matrix(ctx, rect, 3, &cm, "GaussianNB Matrix");
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_right_quant_hist(ctx: &CanvasRenderingContext2d, rect: [f32; 4], m: &NeuralNetModel) {
+    let [x, y, w, h] = rect;
+    let (errs, cos, mae, _) = quant_errors(m);
+    let mut title = String::from("|W_fp-W_q| cos=");
+    push_fp(&mut title, cos, 4);
+    title.push_str(" mae=");
+    push_fp(&mut title, mae, 4);
+    draw_hist_panel(ctx, x, y, w, h, &errs, &title);
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_right_ts_resid(ctx: &CanvasRenderingContext2d, rect: [f32; 4], m: &TimeSeriesModel) {
+    let [x, y, w, h] = rect;
+    let resids: Vec<f32> = m
+        .series
+        .iter()
+        .zip(&m.secondary)
+        .map(|(a, b)| a - b)
+        .collect();
+    draw_hist_panel(ctx, x, y, w, h, &resids, "Residual Distribution");
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_right_bars(
+    ctx: &CanvasRenderingContext2d,
+    rect: [f32; 4],
+    model: &AprModel,
+    params: RenderParams,
+) {
+    let [x, y, w, h] = rect;
+    let bars = model.gauge_bars(params.query, params.threshold);
+    draw_diag_bars(ctx, x, y, w, h, &bars, "Live Diagnostic");
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_right_extra(
+    ctx: &CanvasRenderingContext2d,
+    rect: [f32; 4],
+    model: &AprModel,
+    params: RenderParams,
+) {
+    match model {
+        AprModel::Bayesian(m) if m.variant == 0 => render_right_nb_cm(ctx, rect, m),
+        AprModel::Neural(m) if m.variant == 3 || m.variant == 4 => {
+            render_right_quant_hist(ctx, rect, m)
+        }
+        AprModel::TimeSeries(m) => render_right_ts_resid(ctx, rect, m),
+        _ => render_right_bars(ctx, rect, model, params),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_right_primary(
+    ctx: &CanvasRenderingContext2d,
+    rect: [f32; 4],
+    model: &AprModel,
+    params: RenderParams,
+) {
+    let [x, y, w, h] = rect;
+    match model {
+        AprModel::Mlp(m) => draw_mlp_history(ctx, x, y, w, h, m),
+        AprModel::Linear2D(m) => render_linear2d_cm(ctx, rect, m, params.threshold),
+        AprModel::Tree(m) if m.variant != 6 => render_right_tree_cm(ctx, rect, m, params.threshold),
+        _ => render_right_extra(ctx, rect, model, params),
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1222,46 +1467,9 @@ fn render_right_diagnostic(
     );
     ctx.set_font("10px ui-monospace, monospace");
 
-    if render_right_regression(ctx, [x, y, w, h], model) {
-        return;
-    }
-    match model {
-        AprModel::Mlp(m) => draw_mlp_history(ctx, x, y, w, h, m),
-        AprModel::Linear2D(m) => render_linear2d_cm(ctx, [x, y, w, h], m, params.threshold),
-        AprModel::Tree(m) if m.variant != 6 => {
-            let mut cm = vec![0u32; 4];
-            for &[px, py, lbl] in &m.points {
-                let pred = usize::from(m.predict_full(px, py).0 >= params.threshold);
-                cm[usize::from(lbl > 0.5) * 2 + pred] += 1;
-            }
-            draw_confusion_matrix(ctx, [x, y, w, h], 2, &cm, "Confusion Matrix");
-        }
-        AprModel::Bayesian(m) if m.variant == 0 => {
-            let mut cm = vec![0u32; 9];
-            for &[px, py, lbl] in &m.points {
-                cm[(lbl as usize).min(2) * 3 + m.nb_posterior(px, py).0.min(2)] += 1;
-            }
-            draw_confusion_matrix(ctx, [x, y, w, h], 3, &cm, "GaussianNB Matrix");
-        }
-        AprModel::Neural(m) if matches!(m.variant, 3 | 4) => {
-            let (errs, cos, mae, _) = quant_errors(m);
-            let mut title = String::from("|W_fp-W_q| cos=");
-            push_fp(&mut title, cos, 4);
-            title.push_str(" mae=");
-            push_fp(&mut title, mae, 4);
-            draw_hist_panel(ctx, x, y, w, h, &errs, &title);
-        }
-        AprModel::TimeSeries(m) => {
-            let mut resids = Vec::with_capacity(m.series.len());
-            for (a, b) in m.series.iter().zip(&m.secondary) {
-                resids.push(a - b);
-            }
-            draw_hist_panel(ctx, x, y, w, h, &resids, "Residual Distribution");
-        }
-        _ => {
-            let bars = model.gauge_bars(params.query, params.threshold);
-            draw_diag_bars(ctx, x, y, w, h, &bars, "Live Diagnostic");
-        }
+    let rect = [x, y, w, h];
+    if !render_right_regression(ctx, rect, model) {
+        render_right_primary(ctx, rect, model, params);
     }
 }
 

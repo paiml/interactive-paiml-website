@@ -806,28 +806,35 @@ impl TreeEnsembleModel {
         })
     }
 
+    fn format_query_metric(&self, name: &str, x: f32, y: f32) -> String {
+        let (p, a, b) = self.predict_full(x, y);
+        match self.variant {
+            6 => kv(name, &[("s", p, 4), ("depth", a, 2), ("c", b, 2)]),
+            7 => kv(name, &[("q10", a, 3), ("q50", p, 3), ("q90", b, 3)]),
+            3 | 4 => kv(name, &[("x", x, 2), ("y_hat", p, 3)]),
+            _ => kv(
+                name,
+                &[("class", if p >= 0.5 { 1.0 } else { 0.0 }, 1), ("P1", p, 4)],
+            ),
+        }
+    }
+
     pub fn format_metric(&self, query: Option<[f32; 2]>) -> String {
-        let name = match self.variant {
-            0 => "CART",
-            1 => "RandomForest",
-            2 => "ExtraTrees",
-            3 => "GBDT",
-            4 => "HistGBM",
-            5 => "AdaBoost",
-            6 => "IsolationForest",
-            _ => "QuantileForest",
-        };
+        const NAMES: [&str; 7] = [
+            "CART",
+            "RandomForest",
+            "ExtraTrees",
+            "GBDT",
+            "HistGBM",
+            "AdaBoost",
+            "IsolationForest",
+        ];
+        let name = NAMES
+            .get(self.variant as usize)
+            .copied()
+            .unwrap_or("QuantileForest");
         if let Some([x, y]) = query {
-            let (p, a, b) = self.predict_full(x, y);
-            match self.variant {
-                6 => kv(name, &[("s", p, 4), ("depth", a, 2), ("c", b, 2)]),
-                7 => kv(name, &[("q10", a, 3), ("q50", p, 3), ("q90", b, 3)]),
-                3 | 4 => kv(name, &[("x", x, 2), ("y_hat", p, 3)]),
-                _ => kv(
-                    name,
-                    &[("class", if p >= 0.5 { 1.0 } else { 0.0 }, 1), ("P1", p, 4)],
-                ),
-            }
+            self.format_query_metric(name, x, y)
         } else {
             kv(
                 name,
@@ -981,17 +988,17 @@ impl ClusterManifoldModel {
     }
 
     pub fn format_metric(&self, query: Option<[f32; 2]>) -> String {
-        let name = match self.variant {
-            0 => "KMeans++",
-            1 => "DBSCAN",
-            2 => "HDBSCAN",
-            3 => "Ward",
-            4 => "GMM",
-            5 => "Spectral",
-            6 => "PCA",
-            7 => "TruncatedSVD",
-            _ => "UMAP",
-        };
+        const NAMES: [&str; 8] = [
+            "KMeans++",
+            "DBSCAN",
+            "HDBSCAN",
+            "Ward",
+            "GMM",
+            "Spectral",
+            "PCA",
+            "TruncatedSVD",
+        ];
+        let name = NAMES.get(self.variant as usize).copied().unwrap_or("UMAP");
         if let Some([x, y]) = query {
             let (lbl, a, b) = self.query_cluster(x, y);
             match self.variant {
@@ -1227,8 +1234,7 @@ impl NeuralNetModel {
         })
     }
 
-    pub fn format_metric(&self, query: Option<[f32; 2]>) -> String {
-        let q = query.unwrap_or([0.0, 0.0]);
+    fn format_metric_low(&self, q: [f32; 2]) -> String {
         match self.variant {
             0 => {
                 let d = ((q[0] + 2.0) * 0.9).clamp(0.0, 3.9) as usize;
@@ -1256,7 +1262,7 @@ impl NeuralNetModel {
                     ],
                 )
             }
-            2 => {
+            _ => {
                 let p_base = self.lora_forward(q[0], q[1], false);
                 let p_lora = self.lora_forward(q[0], q[1], true);
                 kv(
@@ -1268,6 +1274,11 @@ impl NeuralNetModel {
                     ],
                 )
             }
+        }
+    }
+
+    fn format_metric_high(&self, q: [f32; 2]) -> String {
+        match self.variant {
             3 | 4 => {
                 let (fp, qv, cos) = self.quant_dot_compare(q[0], q[1]);
                 let tag = if self.variant == 3 { "Q4_K" } else { "Q8_0" };
@@ -1300,6 +1311,15 @@ impl NeuralNetModel {
                 let (_, sim) = self.embed_cosine(idx);
                 kv("Embed", &[("norm", self.metric, 6), ("cos", sim, 4)])
             }
+        }
+    }
+
+    pub fn format_metric(&self, query: Option<[f32; 2]>) -> String {
+        let q = query.unwrap_or([0.0, 0.0]);
+        if self.variant <= 2 {
+            self.format_metric_low(q)
+        } else {
+            self.format_metric_high(q)
         }
     }
 }
@@ -1516,7 +1536,7 @@ impl BayesianModel {
         })
     }
 
-    pub fn format_metric(&self, query: Option<[f32; 2]>) -> String {
+    fn format_metric_low(&self, query: Option<[f32; 2]>) -> String {
         match self.variant {
             0 => {
                 if let Some([x, y]) = query {
@@ -1543,7 +1563,7 @@ impl BayesianModel {
                     ],
                 )
             }
-            2 => {
+            _ => {
                 let arm = query.map_or(0, |[x, _]| ((x / 10.0) * 8.0).clamp(0.0, 7.9) as usize);
                 let p = self.points.get(arm).copied().unwrap_or([1.0, 1.0, 0.5]);
                 let mean = p[0] / (p[0] + p[1]).max(1.0);
@@ -1556,6 +1576,11 @@ impl BayesianModel {
                     ],
                 )
             }
+        }
+    }
+
+    fn format_metric_high(&self, query: Option<[f32; 2]>) -> String {
+        match self.variant {
             3 => {
                 let arm = query.map_or(0, |[x, _]| ((x / 10.0) * 8.0).clamp(0.0, 7.9) as usize);
                 let p = self.points.get(arm).copied().unwrap_or([0.5, 1.0, 1.0]);
@@ -1587,6 +1612,14 @@ impl BayesianModel {
                     kv("MCMC", &[("R_hat", r_hat, 4), ("ESS", ess, 1)])
                 }
             }
+        }
+    }
+
+    pub fn format_metric(&self, query: Option<[f32; 2]>) -> String {
+        if self.variant <= 2 {
+            self.format_metric_low(query)
+        } else {
+            self.format_metric_high(query)
         }
     }
 }
@@ -1694,23 +1727,21 @@ pub enum AprModel {
 
 impl AprModel {
     fn decode_payload_for_kind(kind: ModelKind, payload: &[u8]) -> Result<Self, AprError> {
-        match kind {
-            ModelKind::OlsLinear => Ok(Self::Ols(OlsModel::decode_payload(payload)?)),
-            ModelKind::KMeansLloyd => Ok(Self::KMeans(KMeansModel::decode_payload(payload)?)),
-            ModelKind::TinyMlp => Ok(Self::Mlp(MlpModel::decode_payload(payload)?)),
-            ModelKind::Linear1D => Ok(Self::Linear1D(Linear1DModel::decode_payload(payload)?)),
-            ModelKind::Linear2D => Ok(Self::Linear2D(Linear2DModel::decode_payload(payload)?)),
-            ModelKind::TreeEnsemble => Ok(Self::Tree(TreeEnsembleModel::decode_payload(payload)?)),
-            ModelKind::ClusterManifold => Ok(Self::Cluster(ClusterManifoldModel::decode_payload(
-                payload,
-            )?)),
-            ModelKind::NeuralNet => Ok(Self::Neural(NeuralNetModel::decode_payload(payload)?)),
-            ModelKind::TimeSeries => {
-                Ok(Self::TimeSeries(TimeSeriesModel::decode_payload(payload)?))
-            }
-            ModelKind::Bayesian => Ok(Self::Bayesian(BayesianModel::decode_payload(payload)?)),
-            ModelKind::NlpSparse => Ok(Self::Nlp(NlpSparseModel::decode_payload(payload)?)),
-        }
+        type PayloadDecoder = fn(&[u8]) -> Result<AprModel, AprError>;
+        const DECODERS: [PayloadDecoder; 11] = [
+            |p| Ok(AprModel::Ols(OlsModel::decode_payload(p)?)),
+            |p| Ok(AprModel::KMeans(KMeansModel::decode_payload(p)?)),
+            |p| Ok(AprModel::Mlp(MlpModel::decode_payload(p)?)),
+            |p| Ok(AprModel::Linear1D(Linear1DModel::decode_payload(p)?)),
+            |p| Ok(AprModel::Linear2D(Linear2DModel::decode_payload(p)?)),
+            |p| Ok(AprModel::Tree(TreeEnsembleModel::decode_payload(p)?)),
+            |p| Ok(AprModel::Cluster(ClusterManifoldModel::decode_payload(p)?)),
+            |p| Ok(AprModel::Neural(NeuralNetModel::decode_payload(p)?)),
+            |p| Ok(AprModel::TimeSeries(TimeSeriesModel::decode_payload(p)?)),
+            |p| Ok(AprModel::Bayesian(BayesianModel::decode_payload(p)?)),
+            |p| Ok(AprModel::Nlp(NlpSparseModel::decode_payload(p)?)),
+        ];
+        DECODERS[(kind as usize) - 1](payload)
     }
 
     /// Verify SHA-256 integrity and decode an `.apr` byte buffer against an optional `ModelSpec`.
@@ -1749,77 +1780,110 @@ impl AprModel {
         Self::decode_payload_for_kind(header.model_kind, payload)
     }
 
-    /// Format live inference readout for `[data-apr-metric]`.
-    pub fn format_metric(&self, query: Option<[f32; 2]>) -> String {
-        match self {
-            Self::Ols(m) => match query {
-                None => kv(
+    fn format_ols_metric(m: &OlsModel, query: Option<[f32; 2]>) -> String {
+        match query {
+            None => kv(
+                "OLS",
+                &[
+                    ("w", m.w, 3),
+                    ("b", m.b, 3),
+                    ("R2", m.r2, 4),
+                    ("MSE", m.mse, 4),
+                ],
+            ),
+            Some([x, y]) => {
+                let q = m.predict_query(x, y);
+                kv(
                     "OLS",
                     &[
-                        ("w", m.w, 3),
-                        ("b", m.b, 3),
+                        ("x", q.x, 2),
+                        ("y_hat", q.y_hat, 3),
+                        ("resid", q.residual, 3),
                         ("R2", m.r2, 4),
-                        ("MSE", m.mse, 4),
                     ],
-                ),
-                Some([x, y]) => {
-                    let q = m.predict_query(x, y);
-                    kv(
-                        "OLS",
-                        &[
-                            ("x", q.x, 2),
-                            ("y_hat", q.y_hat, 3),
-                            ("resid", q.residual, 3),
-                            ("R2", m.r2, 4),
-                        ],
-                    )
-                }
-            },
-            Self::KMeans(m) => match query {
-                None => kv(
+                )
+            }
+        }
+    }
+
+    fn format_kmeans_metric(m: &KMeansModel, query: Option<[f32; 2]>) -> String {
+        match query {
+            None => kv(
+                "KMeans",
+                &[
+                    ("K", m.centroids.len() as f32, 1),
+                    ("inertia", m.inertia, 2),
+                ],
+            ),
+            Some([x, y]) => {
+                let q = m.assign(x, y);
+                kv(
                     "KMeans",
                     &[
-                        ("K", m.centroids.len() as f32, 1),
+                        ("C", q.cluster as f32, 1),
+                        ("d", q.dist, 3),
                         ("inertia", m.inertia, 2),
                     ],
-                ),
-                Some([x, y]) => {
-                    let q = m.assign(x, y);
-                    kv(
-                        "KMeans",
-                        &[
-                            ("C", q.cluster as f32, 1),
-                            ("d", q.dist, 3),
-                            ("inertia", m.inertia, 2),
-                        ],
-                    )
-                }
-            },
-            Self::Mlp(m) => match query {
-                None => kv("MLP", &[("acc_pct", m.train_accuracy() * 100.0, 1)]),
-                Some([x, y]) => {
-                    let p = m.forward(x, y);
-                    let cls = usize::from(p[1] > p[0]);
-                    kv(
-                        "MLP",
-                        &[
-                            ("class", cls as f32, 1),
-                            ("P0", p[0], 6),
-                            ("P1", p[1], 6),
-                            ("sum", p[0] + p[1], 6),
-                        ],
-                    )
-                }
-            },
-            Self::Linear1D(m) => m.format_metric(query),
-            Self::Linear2D(m) => m.format_metric(query),
-            Self::Tree(m) => m.format_metric(query),
-            Self::Cluster(m) => m.format_metric(query),
-            Self::Neural(m) => m.format_metric(query),
-            Self::TimeSeries(m) => m.format_metric(query),
-            Self::Bayesian(m) => m.format_metric(query),
-            Self::Nlp(m) => m.format_metric(query),
+                )
+            }
         }
+    }
+
+    fn format_mlp_metric(m: &MlpModel, query: Option<[f32; 2]>) -> String {
+        match query {
+            None => kv("MLP", &[("acc_pct", m.train_accuracy() * 100.0, 1)]),
+            Some([x, y]) => {
+                let p = m.forward(x, y);
+                let cls = usize::from(p[1] > p[0]);
+                kv(
+                    "MLP",
+                    &[
+                        ("class", cls as f32, 1),
+                        ("P0", p[0], 6),
+                        ("P1", p[1], 6),
+                        ("sum", p[0] + p[1], 6),
+                    ],
+                )
+            }
+        }
+    }
+
+    fn format_metric_group_a(&self, query: Option<[f32; 2]>, out: &mut String) {
+        match self {
+            Self::Ols(m) => *out = Self::format_ols_metric(m, query),
+            Self::KMeans(m) => *out = Self::format_kmeans_metric(m, query),
+            Self::Mlp(m) => *out = Self::format_mlp_metric(m, query),
+            Self::Linear1D(m) => *out = m.format_metric(query),
+            _ => {}
+        }
+    }
+
+    fn format_metric_group_b(&self, query: Option<[f32; 2]>, out: &mut String) {
+        match self {
+            Self::Linear2D(m) => *out = m.format_metric(query),
+            Self::Tree(m) => *out = m.format_metric(query),
+            Self::Cluster(m) => *out = m.format_metric(query),
+            Self::Neural(m) => *out = m.format_metric(query),
+            _ => {}
+        }
+    }
+
+    fn format_metric_group_c(&self, query: Option<[f32; 2]>, out: &mut String) {
+        match self {
+            Self::TimeSeries(m) => *out = m.format_metric(query),
+            Self::Bayesian(m) => *out = m.format_metric(query),
+            Self::Nlp(m) => *out = m.format_metric(query),
+            _ => {}
+        }
+    }
+
+    /// Format live inference readout for `[data-apr-metric]`.
+    pub fn format_metric(&self, query: Option<[f32; 2]>) -> String {
+        let mut out = String::new();
+        self.format_metric_group_a(query, &mut out);
+        self.format_metric_group_b(query, &mut out);
+        self.format_metric_group_c(query, &mut out);
+        out
     }
 }
 
@@ -1831,8 +1895,7 @@ mod tests {
     use crate::train;
 
     #[test]
-    fn covers_all_models_and_error_branches() {
-        // Wave-1 models + empty/edge fallbacks
+    fn covers_wave1_ols_and_kmeans_error_branches() {
         let mut ols = train::build_ols_model();
         let orig_boot = ols.bootstrap.clone();
         ols.bootstrap.clear();
@@ -1892,7 +1955,10 @@ mod tests {
             KMeansModel::decode_payload(&km3.encode_payload()).err(),
             Some(AprError::InvalidModelData)
         );
+    }
 
+    #[test]
+    fn covers_mlp_and_linear_error_branches() {
         let mut mlp = train::build_mlp_model();
         assert!(!AprModel::Mlp(mlp.clone()).format_metric(None).is_empty());
         mlp.points[0].label = 7;
@@ -1926,7 +1992,6 @@ mod tests {
         mlp_hist.history.clear();
         assert!(MlpModel::decode_payload(&mlp_hist.encode_payload()).is_ok());
 
-        // Edge cases on generalized models
         let mut l1 = train::build_linear1d(0);
         l1.band.clear();
         assert_eq!(l1.band_at(5.0), (l1.predict(5.0), l1.predict(5.0)));
@@ -1951,7 +2016,10 @@ mod tests {
             Linear2DModel::decode_payload(&l2.encode_payload()).err(),
             Some(AprError::InvalidModelData)
         );
+    }
 
+    #[test]
+    fn covers_tree_and_cluster_error_branches() {
         let mut tree = train::build_tree_ensemble(6);
         let empty_tree = TreeEnsembleModel {
             variant: 0,
@@ -1998,7 +2066,10 @@ mod tests {
             ClusterManifoldModel::decode_payload(&cm.encode_payload()).err(),
             Some(AprError::InvalidModelData)
         );
+    }
 
+    #[test]
+    fn covers_neural_and_timeseries_error_branches() {
         let empty_nn = NeuralNetModel {
             variant: 0,
             metric: 1.0,
@@ -2046,7 +2117,10 @@ mod tests {
             TimeSeriesModel::decode_payload(&ts.encode_payload()).err(),
             Some(AprError::InvalidModelData)
         );
+    }
 
+    #[test]
+    fn covers_bayesian_and_nlp_error_branches() {
         let mut bay = train::build_bayesian(0);
         let empty_bay = BayesianModel {
             variant: 1,
@@ -2089,7 +2163,30 @@ mod tests {
             Some(AprError::InvalidModelData)
         );
 
-        // Check from_bytes / from_bytes_spec mismatch + all 55 format_metric(None/Some)
+        let mut unnorm = train::build_neural_net(7);
+        for v in &mut unnorm.w_a {
+            *v *= 5.0;
+        }
+        let (_, cos) = unnorm.embed_cosine(0);
+        assert!((-1.0..=1.0).contains(&cos));
+
+        let biased_nb = BayesianModel {
+            variant: 0,
+            params: vec![
+                5.0, 1.0, 5.0, 1.0, 0.0, // class 0 high prior
+                5.0, 1.0, 5.0, 1.0, -5.0, // class 1 low prior
+                5.0, 1.0, 5.0, 1.0, -5.0, // class 2 low prior
+            ],
+            points: vec![[5.0, 5.0, 0.0]],
+        };
+        let (best_c, probs) = biased_nb.nb_posterior(5.0, 5.0);
+        assert_eq!(best_c, 0);
+        assert!(probs[0] > 0.95);
+    }
+
+    #[test]
+    fn covers_from_bytes_and_reader_error_branches() {
+        let ols = train::build_ols_model();
         let blob_ols = encode_apr(ModelKind::OlsLinear, &ols.encode_payload());
         let h_ols = hex_encode(&sha256(&blob_ols));
         assert!(AprModel::from_bytes(&blob_ols, Some(&h_ols), Some(ModelKind::OlsLinear)).is_ok());
@@ -2139,7 +2236,6 @@ mod tests {
                 .err(),
             Some(AprError::UnexpectedEof)
         );
-        // Trigger str block trailing/eof errors
         assert_eq!(
             PayloadReader::new(&[1, 0, 0, 0, 1, b'a', 0, 0, 0, 0, 0, 0, 0, 0])
                 .read_str_block(0, 8)
@@ -2158,27 +2254,5 @@ mod tests {
             PayloadReader::new(&[0, 0, 0, 0]).read_pairs(1, 5).err(),
             Some(AprError::InvalidModelData)
         );
-
-        // Verify embed_cosine divides by norms for unnormalized vectors
-        let mut unnorm = train::build_neural_net(7);
-        for v in &mut unnorm.w_a {
-            *v *= 5.0;
-        }
-        let (_, cos) = unnorm.embed_cosine(0);
-        assert!((-1.0..=1.0).contains(&cos));
-
-        // Verify nb_posterior respects stored log-priors
-        let biased_nb = BayesianModel {
-            variant: 0,
-            params: vec![
-                5.0, 1.0, 5.0, 1.0, 0.0, // class 0 high prior
-                5.0, 1.0, 5.0, 1.0, -5.0, // class 1 low prior
-                5.0, 1.0, 5.0, 1.0, -5.0, // class 2 low prior
-            ],
-            points: vec![[5.0, 5.0, 0.0]],
-        };
-        let (best_c, probs) = biased_nb.nb_posterior(5.0, 5.0);
-        assert_eq!(best_c, 0);
-        assert!(probs[0] > 0.95);
     }
 }

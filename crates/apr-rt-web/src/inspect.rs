@@ -27,38 +27,50 @@ pub struct LayerNode {
     pub macs: usize,
 }
 
+fn parse_int_part(s: &[u8], i: &mut usize) -> (f64, u32) {
+    let mut val = 0.0f64;
+    let mut digits = 0u32;
+    while *i < s.len() && s[*i].is_ascii_digit() {
+        val = val * 10.0 + f64::from(s[*i] - b'0');
+        digits += 1;
+        *i += 1;
+    }
+    (val, digits)
+}
+
+fn parse_frac_part(s: &[u8], i: &mut usize) -> (f64, u32) {
+    if *i >= s.len() || s[*i] != b'.' {
+        return (0.0, 0);
+    }
+    *i += 1;
+    let mut val = 0.0f64;
+    let mut scale = 0.1f64;
+    let mut digits = 0u32;
+    while *i < s.len() && s[*i].is_ascii_digit() {
+        val += f64::from(s[*i] - b'0') * scale;
+        scale *= 0.1;
+        digits += 1;
+        *i += 1;
+    }
+    (val, digits)
+}
+
 /// Lightweight ASCII decimal `f32` parser (avoids `core::num::dec2flt` ~35 KB WASM tables).
 #[inline(never)]
 pub(crate) fn parse_f32(raw: &str) -> Option<f32> {
     let s = raw.trim().as_bytes();
-    if s.is_empty() {
-        return None;
-    }
-    let (neg, mut i) = match s[0] {
+    let &first = s.first()?;
+    let (neg, mut i) = match first {
         b'-' => (true, 1usize),
         b'+' => (false, 1usize),
         _ => (false, 0usize),
     };
-    let mut val = 0.0f64;
-    let mut digits = 0u32;
-    while i < s.len() && s[i].is_ascii_digit() {
-        val = val * 10.0 + f64::from(s[i] - b'0');
-        digits += 1;
-        i += 1;
-    }
-    if i < s.len() && s[i] == b'.' {
-        i += 1;
-        let mut scale = 0.1f64;
-        while i < s.len() && s[i].is_ascii_digit() {
-            val += f64::from(s[i] - b'0') * scale;
-            scale *= 0.1;
-            digits += 1;
-            i += 1;
-        }
-    }
-    if digits == 0 || i != s.len() {
+    let (int_v, int_d) = parse_int_part(s, &mut i);
+    let (frac_v, frac_d) = parse_frac_part(s, &mut i);
+    if int_d + frac_d == 0 || i != s.len() {
         return None;
     }
+    let val = int_v + frac_v;
     let res = if neg { -val } else { val } as f32;
     res.is_finite().then_some(res)
 }
@@ -295,7 +307,19 @@ fn push_neural_tensors(out: &mut Vec<RawTensor>, m: &NeuralNetModel) {
     }
 }
 
-fn neural_gauge_bars(m: &NeuralNetModel, q: [f32; 2], out: &mut Vec<(String, f32)>) {
+fn push_labeled_bars(
+    out: &mut Vec<(String, f32)>,
+    labels: &[String],
+    probs: impl IntoIterator<Item = f32>,
+    fallback: &str,
+) {
+    for (i, p) in probs.into_iter().enumerate() {
+        let lbl = labels.get(i).map_or(fallback, String::as_str);
+        out.push((lbl.to_string(), p));
+    }
+}
+
+fn neural_gauge_bars_low(m: &NeuralNetModel, q: [f32; 2], out: &mut Vec<(String, f32)>) {
     match m.variant {
         0 => {
             let d = ((q[0] + 2.0) * 0.9).clamp(0.0, 3.9) as usize;
@@ -305,25 +329,29 @@ fn neural_gauge_bars(m: &NeuralNetModel, q: [f32; 2], out: &mut Vec<(String, f32
         }
         1 => {
             let r = ((q[0] + 2.0) * 2.0).clamp(0.0, 7.9) as usize;
-            for (i, p) in m.attention_row(r).into_iter().take(4).enumerate() {
-                let lbl = m.labels.get(i).map_or("tok", String::as_str);
-                out.push((lbl.to_string(), p));
-            }
+            push_labeled_bars(
+                out,
+                &m.labels,
+                m.attention_row(r).into_iter().take(4),
+                "tok",
+            );
         }
-        2 => {
+        _ => {
             out.push(("Base P1".into(), m.lora_forward(q[0], q[1], false)[1]));
             out.push(("LoRA P1".into(), m.lora_forward(q[0], q[1], true)[1]));
         }
+    }
+}
+
+fn neural_gauge_bars_high(m: &NeuralNetModel, q: [f32; 2], out: &mut Vec<(String, f32)>) {
+    match m.variant {
         3 | 4 => out.push((
             "Cosine".into(),
             m.quant_dot_compare(q[0], q[1]).2.clamp(0.0, 1.0),
         )),
         5 => {
             let f = ((q[0] + 2.0) * 6.0).clamp(0.0, 23.9) as usize;
-            for (i, p) in m.whisper_frame_probs(f).into_iter().enumerate() {
-                let lbl = m.labels.get(i).map_or("ph", String::as_str);
-                out.push((lbl.to_string(), p));
-            }
+            push_labeled_bars(out, &m.labels, m.whisper_frame_probs(f), "ph");
         }
         6 => {
             for (l, &w) in m.labels.iter().zip(&m.w_a).take(4) {
@@ -337,6 +365,25 @@ fn neural_gauge_bars(m: &NeuralNetModel, q: [f32; 2], out: &mut Vec<(String, f32
             out.push((lbl.to_string(), sim.clamp(0.0, 1.0)));
             out.push(("Norm".into(), m.metric.clamp(0.0, 1.0)));
         }
+    }
+}
+
+fn neural_gauge_bars(m: &NeuralNetModel, q: [f32; 2], out: &mut Vec<(String, f32)>) {
+    if m.variant <= 2 {
+        neural_gauge_bars_low(m, q, out);
+    } else {
+        neural_gauge_bars_high(m, q, out);
+    }
+}
+
+fn bayesian_arm_bars(m: &crate::models::BayesianModel, out: &mut Vec<(String, f32)>) {
+    for (i, p) in m.points.iter().take(4).enumerate() {
+        let v = if m.variant == 2 {
+            p[0] / (p[0] + p[1]).max(1.0)
+        } else {
+            p[0].abs() / 10.0
+        };
+        push_idx_bar(out, "Arm ", i, v);
     }
 }
 
@@ -356,154 +403,445 @@ fn bayesian_gauge_bars(
             out.push(("mu/10".into(), (mu / 10.0).clamp(0.0, 1.0)));
             out.push(("sigma/2".into(), (sd / 2.0).clamp(0.0, 1.0)));
         }
-        _ => {
-            for (i, p) in m.points.iter().take(4).enumerate() {
-                let v = if m.variant == 2 {
-                    p[0] / (p[0] + p[1]).max(1.0)
-                } else {
-                    p[0].abs() / 10.0
-                };
-                push_idx_bar(out, "Arm ", i, v);
-            }
-        }
+        _ => bayesian_arm_bars(m, out),
     }
 }
 
+const CONTRACT_RULES: [(&str, usize, f32, f32, &str); 4] = [
+    (
+        "x1",
+        0,
+        -20.0,
+        20.0,
+        "FALSIFIED: x1 out of domain [-20, 20]",
+    ),
+    (
+        "x2",
+        1,
+        -20.0,
+        20.0,
+        "FALSIFIED: x2 out of domain [-20, 20]",
+    ),
+    (
+        "threshold",
+        2,
+        0.05,
+        0.95,
+        "FALSIFIED: threshold must lie in [0.05, 0.95]",
+    ),
+    (
+        "param",
+        3,
+        0.05,
+        10.0,
+        "FALSIFIED: param must lie in [0.05, 10.0]",
+    ),
+];
+
 fn apply_contract_kv(k: &str, num: f32, vals: &mut [f32; 4]) -> Result<(), String> {
-    match k {
-        "x1" if (-20.0..=20.0).contains(&num) => vals[0] = num,
-        "x1" => return Err("FALSIFIED: x1 out of domain [-20, 20]".into()),
-        "x2" if (-20.0..=20.0).contains(&num) => vals[1] = num,
-        "x2" => return Err("FALSIFIED: x2 out of domain [-20, 20]".into()),
-        "threshold" if (0.05..=0.95).contains(&num) => vals[2] = num,
-        "threshold" => return Err("FALSIFIED: threshold must lie in [0.05, 0.95]".into()),
-        "param" if (0.05..=10.0).contains(&num) => vals[3] = num,
-        "param" => return Err("FALSIFIED: param must lie in [0.05, 10.0]".into()),
-        _ => return Err("FALSIFIED: unknown contract parameter key".into()),
+    for &(key, idx, lo, hi, err_msg) in &CONTRACT_RULES {
+        if k == key {
+            if (lo..=hi).contains(&num) {
+                vals[idx] = num;
+                return Ok(());
+            }
+            return Err(err_msg.into());
+        }
     }
-    Ok(())
+    Err("FALSIFIED: unknown contract parameter key".into())
+}
+
+fn flatten_arrays<const N: usize>(rows: &[[f32; N]]) -> Vec<f32> {
+    let mut out = Vec::with_capacity(rows.len() * N);
+    for r in rows {
+        out.extend_from_slice(r);
+    }
+    out
+}
+
+fn push_ols_tensors(out: &mut Vec<RawTensor>, m: &crate::models::OlsModel) {
+    push_f32_tensor(out, "weights", shape_1d(2), vec![m.w, m.b]);
+    push_f32_tensor(
+        out,
+        "bootstrap",
+        shape_2d(m.bootstrap.len(), 2),
+        flatten_arrays(&m.bootstrap),
+    );
+    push_f32_tensor(
+        out,
+        "points",
+        shape_2d(m.points.len(), 2),
+        flatten_arrays(&m.points),
+    );
+}
+
+fn push_kmeans_tensors(out: &mut Vec<RawTensor>, m: &crate::models::KMeansModel) {
+    push_f32_tensor(
+        out,
+        "centroids",
+        shape_2d(m.centroids.len(), 2),
+        flatten_arrays(&m.centroids),
+    );
+    let mut pts = Vec::with_capacity(m.points.len() * 2);
+    for p in &m.points {
+        pts.extend_from_slice(&[p.x, p.y]);
+    }
+    push_f32_tensor(out, "points", shape_2d(m.points.len(), 2), pts);
+}
+
+fn push_mlp_tensors(out: &mut Vec<RawTensor>, m: &crate::models::MlpModel) {
+    push_f32_tensor(out, "w1", shape_2d(8, 2), m.w1.to_vec());
+    push_f32_tensor(out, "b1", shape_1d(8), m.b1.to_vec());
+    push_f32_tensor(out, "w2", shape_2d(2, 8), m.w2.to_vec());
+    push_f32_tensor(out, "b2", shape_1d(2), m.b2.to_vec());
+    let hist: Vec<f32> = m.history.iter().map(|h| h[0]).collect();
+    push_f32_tensor(out, "loss_history", shape_1d(hist.len()), hist);
+}
+
+fn push_cluster_tensors(out: &mut Vec<RawTensor>, m: &crate::models::ClusterManifoldModel) {
+    push_f32_tensor(
+        out,
+        "prototypes",
+        shape_2d(m.protos.len(), 5),
+        flatten_arrays(&m.protos),
+    );
+    let mut pts = Vec::with_capacity(m.points.len() * 2);
+    for p in &m.points {
+        pts.extend_from_slice(&[p[0], p[1]]);
+    }
+    push_f32_tensor(out, "points", shape_2d(m.points.len(), 2), pts);
+}
+
+fn push_nlp_tensors(out: &mut Vec<RawTensor>, m: &crate::models::NlpSparseModel) {
+    push_f32_tensor(out, "weights", shape_1d(m.weights.len()), m.weights.clone());
+    if !m.matrix.is_empty() {
+        push_f32_tensor(out, "matrix", shape_1d(m.matrix.len()), m.matrix.clone());
+    }
+}
+
+fn neural_graph_layers_low(m: &NeuralNetModel) -> Vec<LayerNode> {
+    match m.variant {
+        0 => vec![
+            layer(
+                "conv2d",
+                shape_2d(8, 8),
+                "Conv3x3+ReLU",
+                shape_1d(12),
+                27,
+                108,
+            ),
+            layer(
+                "fc_head",
+                shape_1d(12),
+                "Linear+Softmax",
+                shape_1d(4),
+                48,
+                48,
+            ),
+        ],
+        1 => vec![
+            layer(
+                "qk_dot",
+                shape_2d(8, 4),
+                "ScaledDotAttn",
+                shape_2d(8, 8),
+                64,
+                256,
+            ),
+            layer(
+                "causal_sm",
+                shape_2d(8, 8),
+                "CausalSoftmax",
+                shape_2d(8, 8),
+                0,
+                64,
+            ),
+        ],
+        _ => vec![
+            layer("base_mlp", shape_1d(2), "FrozenMLP", shape_1d(6), 32, 24),
+            layer("lora_delta", shape_1d(6), "LowRankAdd", shape_1d(2), 13, 12),
+        ],
+    }
+}
+
+fn neural_graph_layers_high(m: &NeuralNetModel) -> Vec<LayerNode> {
+    match m.variant {
+        3 | 4 => {
+            let op = if m.variant == 3 {
+                "DequantQ4K+Dot"
+            } else {
+                "DequantQ8+Dot"
+            };
+            vec![layer("quant_gemv", shape_1d(64), op, shape_1d(1), 64, 64)]
+        }
+        5 => vec![
+            layer(
+                "mel_proj",
+                shape_1d(16),
+                "LogMelLinear",
+                shape_1d(4),
+                64,
+                64,
+            ),
+            layer("phoneme", shape_1d(4), "Softmax", shape_1d(4), 0, 4),
+        ],
+        6 => vec![layer(
+            "bpe_merge",
+            shape_1d(8),
+            "BytePairMerge",
+            shape_1d(8),
+            m.w_a.len(),
+            m.w_a.len(),
+        )],
+        _ => vec![layer(
+            "cos_sim",
+            shape_1d(16),
+            "L2NormDot",
+            shape_1d(8),
+            128,
+            128,
+        )],
+    }
+}
+
+fn neural_graph_layers(m: &NeuralNetModel) -> Vec<LayerNode> {
+    if m.variant <= 2 {
+        neural_graph_layers_low(m)
+    } else {
+        neural_graph_layers_high(m)
+    }
+}
+
+fn cluster_graph_layer(m: &crate::models::ClusterManifoldModel) -> LayerNode {
+    const OPS: [&str; 8] = [
+        "NearestProto",
+        "EpsRadius",
+        "EpsRadius",
+        "NearestProto",
+        "GaussMix",
+        "NearestProto",
+        "OrthoProj",
+        "OrthoProj",
+    ];
+    let k = m.protos.len().max(1);
+    let op = OPS
+        .get(m.variant as usize)
+        .copied()
+        .unwrap_or("NearestProto");
+    layer("manifold", shape_1d(2), op, shape_1d(k), k * 5, k * 4)
+}
+
+fn timeseries_graph_layer(m: &crate::models::TimeSeriesModel) -> LayerNode {
+    const OPS: [&str; 5] = [
+        "AR2Forecast",
+        "HoltWintersETS",
+        "KalmanGain",
+        "RadixDFT",
+        "BrownSynth",
+    ];
+    let n = m.series.len();
+    let op = OPS
+        .get(m.variant as usize)
+        .copied()
+        .unwrap_or("WaveletSmooth");
+    layer("signal_op", shape_1d(n), op, shape_1d(n), 6, n * 3)
+}
+
+fn bayesian_graph_layer(m: &crate::models::BayesianModel) -> LayerNode {
+    const OPS: [&str; 5] = [
+        "LogGaussianNB",
+        "RbfCholeskyGP",
+        "BetaThompson",
+        "UCB1Bound",
+        "ViterbiDP",
+    ];
+    let op = OPS
+        .get(m.variant as usize)
+        .copied()
+        .unwrap_or("MetropolisRW");
+    layer(
+        "posterior",
+        shape_1d(2),
+        op,
+        shape_1d(m.points.len().min(8)),
+        m.params.len(),
+        m.params.len().max(8),
+    )
+}
+
+fn tree_graph_layers(m: &crate::models::TreeEnsembleModel) -> Vec<LayerNode> {
+    let nodes: usize = m.trees.iter().map(|t| t.nodes.len()).sum();
+    vec![
+        layer(
+            "forest_traverse",
+            shape_1d(2),
+            "TreeWalk",
+            shape_1d(m.trees.len()),
+            nodes * 4,
+            m.trees.len() * 4,
+        ),
+        layer(
+            "aggregate",
+            shape_1d(m.trees.len()),
+            "WeightedSum",
+            shape_1d(1),
+            m.trees.len(),
+            m.trees.len(),
+        ),
+    ]
+}
+
+fn timeseries_gauge_bars(
+    m: &crate::models::TimeSeriesModel,
+    q: [f32; 2],
+    out: &mut Vec<(String, f32)>,
+) {
+    let idx = ((q[0] / 10.0).clamp(0.0, 0.999) * m.series.len().max(1) as f32) as usize;
+    let v0 = m.series.get(idx).copied().unwrap_or(0.0);
+    let v1 = m.secondary.get(idx).copied().unwrap_or(0.0);
+    let scale = m
+        .series
+        .iter()
+        .chain(&m.secondary)
+        .fold(1.0f32, |acc, &v| acc.max(v.abs()));
+    out.push(("Obs".into(), (v0.abs() / scale).clamp(0.0, 1.0)));
+    out.push(("Est".into(), (v1.abs() / scale).clamp(0.0, 1.0)));
+}
+
+fn nlp_gauge_bars(m: &crate::models::NlpSparseModel, out: &mut Vec<(String, f32)>) {
+    let mx = m.weights.iter().fold(0.5f32, |acc, &v| acc.max(v.abs()));
+    for (l, &w) in m.labels.iter().zip(&m.weights).take(4) {
+        out.push((l.clone(), (w.abs() / mx).clamp(0.0, 1.0)));
+    }
+}
+
+fn tree_gauge_bars(
+    m: &crate::models::TreeEnsembleModel,
+    q: [f32; 2],
+    threshold: f32,
+    out: &mut Vec<(String, f32)>,
+) {
+    let (p, _, _) = m.predict_full(q[0], q[1]);
+    if m.is_1d() {
+        out.push(("R2".into(), m.metric.clamp(0.0, 1.0)));
+        out.push(("y_hat/20".into(), (p / 20.0).clamp(0.0, 1.0)));
+    } else {
+        out.push(("Score".into(), p.clamp(0.0, 1.0)));
+        out.push(("Threshold".into(), threshold.clamp(0.0, 1.0)));
+    }
+}
+
+fn linear1d_graph_layer(m: &crate::models::Linear1DModel) -> LayerNode {
+    let op = if m.variant == 3 {
+        "ExpLink"
+    } else {
+        "Linear1D"
+    };
+    layer("estimator", shape_1d(1), op, shape_1d(1), 2, 1)
+}
+
+fn linear2d_graph_layer(m: &crate::models::Linear2DModel) -> LayerNode {
+    let k = m.classes.len().max(1);
+    let op = if m.variant == 0 {
+        "MatMul+Sigmoid"
+    } else {
+        "MatMul+Softmax"
+    };
+    layer("linear_head", shape_1d(2), op, shape_1d(k), k * 3, k * 2)
+}
+
+fn linear2d_gauge_bars(
+    m: &crate::models::Linear2DModel,
+    q: [f32; 2],
+    out: &mut Vec<(String, f32)>,
+) {
+    for (i, p) in m.predict_probs(q[0], q[1]).into_iter().enumerate() {
+        push_idx_bar(out, "C", i, p);
+    }
+}
+
+fn cluster_gauge_bars(
+    m: &crate::models::ClusterManifoldModel,
+    q: [f32; 2],
+    out: &mut Vec<(String, f32)>,
+) {
+    let (c, a, _) = m.query_cluster(q[0], q[1]);
+    out.push(("Metric".into(), m.scalar.abs().clamp(0.0, 1.0)));
+    out.push((
+        if c < 0 { "Noise" } else { "Proximity" }.into(),
+        (1.0 / (1.0 + a.abs() * 0.4)).clamp(0.0, 1.0),
+    ));
+}
+
+fn kmeans_gauge_bars(m: &crate::models::KMeansModel, q: [f32; 2], out: &mut Vec<(String, f32)>) {
+    for (i, &[cx, cy]) in m.centroids.iter().enumerate() {
+        let d = ((q[0] - cx).powi(2) + (q[1] - cy).powi(2)).sqrt();
+        push_idx_bar(out, "C", i, 1.0 / (1.0 + d * 0.4));
+    }
 }
 
 impl AprModel {
-    #[inline(never)]
-    fn raw_tensors(&self) -> Vec<RawTensor> {
-        let mut out = Vec::new();
+    fn raw_tensors_group_a(&self, out: &mut Vec<RawTensor>) {
         match self {
-            Self::Ols(m) => {
-                push_f32_tensor(&mut out, "weights", shape_1d(2), vec![m.w, m.b]);
-                let mut boot = Vec::with_capacity(m.bootstrap.len() * 2);
-                for &[a, b] in &m.bootstrap {
-                    boot.extend_from_slice(&[a, b]);
-                }
-                push_f32_tensor(&mut out, "bootstrap", shape_2d(m.bootstrap.len(), 2), boot);
-                let mut pts = Vec::with_capacity(m.points.len() * 2);
-                for &[x, y] in &m.points {
-                    pts.extend_from_slice(&[x, y]);
-                }
-                push_f32_tensor(&mut out, "points", shape_2d(m.points.len(), 2), pts);
-            }
-            Self::KMeans(m) => {
-                let mut cents = Vec::with_capacity(m.centroids.len() * 2);
-                for c in &m.centroids {
-                    cents.extend_from_slice(c);
-                }
-                push_f32_tensor(&mut out, "centroids", shape_2d(m.centroids.len(), 2), cents);
-                let mut pts = Vec::with_capacity(m.points.len() * 2);
-                for p in &m.points {
-                    pts.extend_from_slice(&[p.x, p.y]);
-                }
-                push_f32_tensor(&mut out, "points", shape_2d(m.points.len(), 2), pts);
-            }
-            Self::Mlp(m) => {
-                push_f32_tensor(&mut out, "w1", shape_2d(8, 2), m.w1.to_vec());
-                push_f32_tensor(&mut out, "b1", shape_1d(8), m.b1.to_vec());
-                push_f32_tensor(&mut out, "w2", shape_2d(2, 8), m.w2.to_vec());
-                push_f32_tensor(&mut out, "b2", shape_1d(2), m.b2.to_vec());
-                let mut hist = Vec::with_capacity(m.history.len());
-                for h in &m.history {
-                    hist.push(h[0]);
-                }
-                push_f32_tensor(&mut out, "loss_history", shape_1d(hist.len()), hist);
-            }
+            Self::Ols(m) => push_ols_tensors(out, m),
+            Self::KMeans(m) => push_kmeans_tensors(out, m),
+            Self::Mlp(m) => push_mlp_tensors(out, m),
             Self::Linear1D(m) => {
-                push_f32_tensor(
-                    &mut out,
-                    "coef",
-                    shape_1d(4),
-                    vec![m.w, m.b, m.aux1, m.aux2],
-                );
-                let mut pts = Vec::with_capacity(m.points.len());
-                for p in &m.points {
-                    pts.push(p[1]);
-                }
-                push_f32_tensor(&mut out, "targets", shape_1d(pts.len()), pts);
+                push_f32_tensor(out, "coef", shape_1d(4), vec![m.w, m.b, m.aux1, m.aux2]);
+                let pts: Vec<f32> = m.points.iter().map(|p| p[1]).collect();
+                push_f32_tensor(out, "targets", shape_1d(pts.len()), pts);
             }
-            Self::Linear2D(m) => {
-                let mut w = Vec::with_capacity(m.classes.len() * 3);
-                for c in &m.classes {
-                    w.extend_from_slice(c);
-                }
-                push_f32_tensor(&mut out, "class_weights", shape_2d(m.classes.len(), 3), w);
-            }
-            Self::Tree(m) => push_tree_tensors(&mut out, m),
-            Self::Cluster(m) => {
-                let mut pr = Vec::with_capacity(m.protos.len() * 5);
-                for row in &m.protos {
-                    pr.extend_from_slice(row);
-                }
-                push_f32_tensor(&mut out, "prototypes", shape_2d(m.protos.len(), 5), pr);
-                let mut pts = Vec::with_capacity(m.points.len() * 2);
-                for p in &m.points {
-                    pts.extend_from_slice(&[p[0], p[1]]);
-                }
-                push_f32_tensor(&mut out, "points", shape_2d(m.points.len(), 2), pts);
-            }
-            Self::Neural(m) => push_neural_tensors(&mut out, m),
+            _ => {}
+        }
+    }
+
+    fn raw_tensors_group_b(&self, out: &mut Vec<RawTensor>) {
+        match self {
+            Self::Linear2D(m) => push_f32_tensor(
+                out,
+                "class_weights",
+                shape_2d(m.classes.len(), 3),
+                flatten_arrays(&m.classes),
+            ),
+            Self::Tree(m) => push_tree_tensors(out, m),
+            Self::Cluster(m) => push_cluster_tensors(out, m),
+            Self::Neural(m) => push_neural_tensors(out, m),
+            _ => {}
+        }
+    }
+
+    fn raw_tensors_group_c(&self, out: &mut Vec<RawTensor>) {
+        match self {
             Self::TimeSeries(m) => {
-                push_f32_tensor(&mut out, "params", shape_1d(6), m.params.to_vec());
+                push_f32_tensor(out, "params", shape_1d(6), m.params.to_vec());
+                push_f32_tensor(out, "series", shape_1d(m.series.len()), m.series.clone());
                 push_f32_tensor(
-                    &mut out,
-                    "series",
-                    shape_1d(m.series.len()),
-                    m.series.clone(),
-                );
-                push_f32_tensor(
-                    &mut out,
+                    out,
                     "forecast",
                     shape_1d(m.secondary.len()),
                     m.secondary.clone(),
                 );
             }
             Self::Bayesian(m) => {
+                push_f32_tensor(out, "params", shape_1d(m.params.len()), m.params.clone());
                 push_f32_tensor(
-                    &mut out,
-                    "params",
-                    shape_1d(m.params.len()),
-                    m.params.clone(),
+                    out,
+                    "samples",
+                    shape_2d(m.points.len(), 3),
+                    flatten_arrays(&m.points),
                 );
-                let mut pts = Vec::with_capacity(m.points.len() * 3);
-                for p in &m.points {
-                    pts.extend_from_slice(p);
-                }
-                push_f32_tensor(&mut out, "samples", shape_2d(m.points.len(), 3), pts);
             }
-            Self::Nlp(m) => {
-                push_f32_tensor(
-                    &mut out,
-                    "weights",
-                    shape_1d(m.weights.len()),
-                    m.weights.clone(),
-                );
-                if !m.matrix.is_empty() {
-                    push_f32_tensor(
-                        &mut out,
-                        "matrix",
-                        shape_1d(m.matrix.len()),
-                        m.matrix.clone(),
-                    );
-                }
-            }
+            Self::Nlp(m) => push_nlp_tensors(out, m),
+            _ => {}
         }
+    }
+
+    #[inline(never)]
+    fn raw_tensors(&self) -> Vec<RawTensor> {
+        let mut out = Vec::new();
+        self.raw_tensors_group_a(&mut out);
+        self.raw_tensors_group_b(&mut out);
+        self.raw_tensors_group_c(&mut out);
         out
     }
 
@@ -529,220 +867,91 @@ impl AprModel {
         }
     }
 
-    /// Return the directed inference graph (layers, shapes, parameter counts, MACs).
-    #[inline(never)]
-    pub fn graph_layers(&self) -> Vec<LayerNode> {
+    fn graph_layers_group_a(&self, out: &mut Vec<LayerNode>) {
         match self {
-            Self::Ols(m) => vec![
-                layer("linear", shape_1d(1), "Affine", shape_1d(1), 2, 1),
-                layer(
+            Self::Ols(m) => {
+                out.push(layer("linear", shape_1d(1), "Affine", shape_1d(1), 2, 1));
+                out.push(layer(
                     "bootstrap_ci",
                     shape_1d(1),
                     "Quantile95",
                     shape_1d(2),
                     m.bootstrap.len() * 2,
                     m.bootstrap.len(),
-                ),
-            ],
+                ));
+            }
             Self::KMeans(m) => {
                 let k = m.centroids.len();
-                vec![
-                    layer("l2_dist", shape_1d(2), "SqDist", shape_1d(k), k * 2, k * 2),
-                    layer("assign", shape_1d(k), "ArgMin", shape_1d(1), 0, k),
-                ]
-            }
-            Self::Mlp(_) => vec![
-                layer("fc1", shape_1d(2), "Linear+Tanh", shape_1d(8), 24, 16),
-                layer("fc2", shape_1d(8), "Linear+Softmax", shape_1d(2), 18, 16),
-            ],
-            Self::Linear1D(m) => {
-                let op = if m.variant == 3 {
-                    "ExpLink"
-                } else {
-                    "Linear1D"
-                };
-                vec![layer("estimator", shape_1d(1), op, shape_1d(1), 2, 1)]
-            }
-            Self::Linear2D(m) => {
-                let k = m.classes.len().max(1);
-                let op = if m.variant == 0 {
-                    "MatMul+Sigmoid"
-                } else {
-                    "MatMul+Softmax"
-                };
-                vec![layer(
-                    "linear_head",
+                out.push(layer(
+                    "l2_dist",
                     shape_1d(2),
-                    op,
+                    "SqDist",
                     shape_1d(k),
-                    k * 3,
                     k * 2,
-                )]
+                    k * 2,
+                ));
+                out.push(layer("assign", shape_1d(k), "ArgMin", shape_1d(1), 0, k));
             }
-            Self::Tree(m) => {
-                let mut nodes = 0usize;
-                for t in &m.trees {
-                    nodes += t.nodes.len();
-                }
-                vec![
-                    layer(
-                        "forest_traverse",
-                        shape_1d(2),
-                        "TreeWalk",
-                        shape_1d(m.trees.len()),
-                        nodes * 4,
-                        m.trees.len() * 4,
-                    ),
-                    layer(
-                        "aggregate",
-                        shape_1d(m.trees.len()),
-                        "WeightedSum",
-                        shape_1d(1),
-                        m.trees.len(),
-                        m.trees.len(),
-                    ),
-                ]
-            }
-            Self::Cluster(m) => {
-                let k = m.protos.len().max(1);
-                let op = match m.variant {
-                    1 | 2 => "EpsRadius",
-                    4 => "GaussMix",
-                    6 | 7 => "OrthoProj",
-                    _ => "NearestProto",
-                };
-                vec![layer(
-                    "manifold",
+            Self::Mlp(_) => {
+                out.push(layer(
+                    "fc1",
                     shape_1d(2),
-                    op,
-                    shape_1d(k),
-                    k * 5,
-                    k * 4,
-                )]
-            }
-            Self::Neural(m) => match m.variant {
-                0 => vec![
-                    layer(
-                        "conv2d",
-                        shape_2d(8, 8),
-                        "Conv3x3+ReLU",
-                        shape_1d(12),
-                        27,
-                        108,
-                    ),
-                    layer(
-                        "fc_head",
-                        shape_1d(12),
-                        "Linear+Softmax",
-                        shape_1d(4),
-                        48,
-                        48,
-                    ),
-                ],
-                1 => vec![
-                    layer(
-                        "qk_dot",
-                        shape_2d(8, 4),
-                        "ScaledDotAttn",
-                        shape_2d(8, 8),
-                        64,
-                        256,
-                    ),
-                    layer(
-                        "causal_sm",
-                        shape_2d(8, 8),
-                        "CausalSoftmax",
-                        shape_2d(8, 8),
-                        0,
-                        64,
-                    ),
-                ],
-                2 => vec![
-                    layer("base_mlp", shape_1d(2), "FrozenMLP", shape_1d(6), 32, 24),
-                    layer("lora_delta", shape_1d(6), "LowRankAdd", shape_1d(2), 13, 12),
-                ],
-                3 | 4 => {
-                    let op = if m.variant == 3 {
-                        "DequantQ4K+Dot"
-                    } else {
-                        "DequantQ8+Dot"
-                    };
-                    vec![layer("quant_gemv", shape_1d(64), op, shape_1d(1), 64, 64)]
-                }
-                5 => vec![
-                    layer(
-                        "mel_proj",
-                        shape_1d(16),
-                        "LogMelLinear",
-                        shape_1d(4),
-                        64,
-                        64,
-                    ),
-                    layer("phoneme", shape_1d(4), "Softmax", shape_1d(4), 0, 4),
-                ],
-                6 => vec![layer(
-                    "bpe_merge",
+                    "Linear+Tanh",
                     shape_1d(8),
-                    "BytePairMerge",
+                    24,
+                    16,
+                ));
+                out.push(layer(
+                    "fc2",
                     shape_1d(8),
-                    m.w_a.len(),
-                    m.w_a.len(),
-                )],
-                _ => vec![layer(
-                    "cos_sim",
-                    shape_1d(16),
-                    "L2NormDot",
-                    shape_1d(8),
-                    128,
-                    128,
-                )],
-            },
-            Self::TimeSeries(m) => {
-                let n = m.series.len();
-                let op = match m.variant {
-                    0 => "AR2Forecast",
-                    1 => "HoltWintersETS",
-                    2 => "KalmanGain",
-                    3 => "RadixDFT",
-                    4 => "BrownSynth",
-                    _ => "WaveletSmooth",
-                };
-                vec![layer("signal_op", shape_1d(n), op, shape_1d(n), 6, n * 3)]
-            }
-            Self::Bayesian(m) => {
-                let op = match m.variant {
-                    0 => "LogGaussianNB",
-                    1 => "RbfCholeskyGP",
-                    2 => "BetaThompson",
-                    3 => "UCB1Bound",
-                    4 => "ViterbiDP",
-                    _ => "MetropolisRW",
-                };
-                vec![layer(
-                    "posterior",
+                    "Linear+Softmax",
                     shape_1d(2),
-                    op,
-                    shape_1d(m.points.len().min(8)),
-                    m.params.len(),
-                    m.params.len().max(8),
-                )]
+                    18,
+                    16,
+                ));
             }
-            Self::Nlp(m) => vec![layer(
+            Self::Linear1D(m) => out.push(linear1d_graph_layer(m)),
+            _ => {}
+        }
+    }
+
+    fn graph_layers_group_b(&self, out: &mut Vec<LayerNode>) {
+        match self {
+            Self::Linear2D(m) => out.push(linear2d_graph_layer(m)),
+            Self::Tree(m) => out.extend(tree_graph_layers(m)),
+            Self::Cluster(m) => out.push(cluster_graph_layer(m)),
+            Self::Neural(m) => out.extend(neural_graph_layers(m)),
+            _ => {}
+        }
+    }
+
+    fn graph_layers_group_c(&self, out: &mut Vec<LayerNode>) {
+        match self {
+            Self::TimeSeries(m) => out.push(timeseries_graph_layer(m)),
+            Self::Bayesian(m) => out.push(bayesian_graph_layer(m)),
+            Self::Nlp(m) => out.push(layer(
                 "sparse_score",
                 shape_1d(m.labels.len()),
                 "SparseRank",
                 shape_1d(m.labels.len()),
                 m.weights.len() + m.matrix.len(),
                 m.weights.len(),
-            )],
+            )),
+            _ => {}
         }
     }
 
-    /// Compute labeled `[0, 1]` gauge bars for `[data-apr-bars]`.
+    /// Return the directed inference graph (layers, shapes, parameter counts, MACs).
     #[inline(never)]
-    pub fn gauge_bars(&self, query: Option<[f32; 2]>, threshold: f32) -> Vec<(String, f32)> {
-        let q = query.unwrap_or([0.0, 0.0]);
+    pub fn graph_layers(&self) -> Vec<LayerNode> {
         let mut out = Vec::new();
+        self.graph_layers_group_a(&mut out);
+        self.graph_layers_group_b(&mut out);
+        self.graph_layers_group_c(&mut out);
+        out
+    }
+
+    fn gauge_bars_group_a(&self, q: [f32; 2], threshold: f32, out: &mut Vec<(String, f32)>) {
         match self {
             Self::Ols(m) => {
                 out.push(("R2".into(), m.r2.clamp(0.0, 1.0)));
@@ -752,64 +961,44 @@ impl AprModel {
                 out.push(("R2".into(), m.r2.clamp(0.0, 1.0)));
                 out.push(("y_hat/20".into(), (m.predict(q[0]) / 20.0).clamp(0.0, 1.0)));
             }
-            Self::Linear2D(m) => {
-                for (i, p) in m.predict_probs(q[0], q[1]).into_iter().enumerate() {
-                    push_idx_bar(&mut out, "C", i, p);
-                }
-            }
             Self::Mlp(m) => {
                 let p = m.forward(q[0], q[1]);
                 out.push(("Class 0".into(), p[0]));
                 out.push(("Class 1".into(), p[1]));
                 out.push(("Threshold".into(), threshold.clamp(0.0, 1.0)));
             }
-            Self::Tree(m) => {
-                let (p, _, _) = m.predict_full(q[0], q[1]);
-                if m.is_1d() {
-                    out.push(("R2".into(), m.metric.clamp(0.0, 1.0)));
-                    out.push(("y_hat/20".into(), (p / 20.0).clamp(0.0, 1.0)));
-                } else {
-                    out.push(("Score".into(), p.clamp(0.0, 1.0)));
-                    out.push(("Threshold".into(), threshold.clamp(0.0, 1.0)));
-                }
-            }
-            Self::KMeans(m) => {
-                for (i, &[cx, cy]) in m.centroids.iter().enumerate() {
-                    let d = ((q[0] - cx).powi(2) + (q[1] - cy).powi(2)).sqrt();
-                    push_idx_bar(&mut out, "C", i, 1.0 / (1.0 + d * 0.4));
-                }
-            }
-            Self::Cluster(m) => {
-                let (c, a, _) = m.query_cluster(q[0], q[1]);
-                out.push(("Metric".into(), m.scalar.abs().clamp(0.0, 1.0)));
-                out.push((
-                    if c < 0 { "Noise" } else { "Proximity" }.into(),
-                    (1.0 / (1.0 + a.abs() * 0.4)).clamp(0.0, 1.0),
-                ));
-            }
-            Self::Neural(m) => neural_gauge_bars(m, q, &mut out),
-            Self::TimeSeries(m) => {
-                let idx = ((q[0] / 10.0).clamp(0.0, 0.999) * m.series.len().max(1) as f32) as usize;
-                let v0 = m.series.get(idx).copied().unwrap_or(0.0);
-                let v1 = m.secondary.get(idx).copied().unwrap_or(0.0);
-                let mut scale = 1.0f32;
-                for &v in m.series.iter().chain(&m.secondary) {
-                    scale = scale.max(v.abs());
-                }
-                out.push(("Obs".into(), (v0.abs() / scale).clamp(0.0, 1.0)));
-                out.push(("Est".into(), (v1.abs() / scale).clamp(0.0, 1.0)));
-            }
-            Self::Bayesian(m) => bayesian_gauge_bars(m, q, &mut out),
-            Self::Nlp(m) => {
-                let mut mx = 0.5f32;
-                for &v in &m.weights {
-                    mx = mx.max(v.abs());
-                }
-                for (l, &w) in m.labels.iter().zip(&m.weights).take(4) {
-                    out.push((l.clone(), (w.abs() / mx).clamp(0.0, 1.0)));
-                }
-            }
+            Self::Tree(m) => tree_gauge_bars(m, q, threshold, out),
+            _ => {}
         }
+    }
+
+    fn gauge_bars_group_b(&self, q: [f32; 2], out: &mut Vec<(String, f32)>) {
+        match self {
+            Self::Linear2D(m) => linear2d_gauge_bars(m, q, out),
+            Self::KMeans(m) => kmeans_gauge_bars(m, q, out),
+            Self::Cluster(m) => cluster_gauge_bars(m, q, out),
+            Self::Neural(m) => neural_gauge_bars(m, q, out),
+            _ => {}
+        }
+    }
+
+    fn gauge_bars_group_c(&self, q: [f32; 2], out: &mut Vec<(String, f32)>) {
+        match self {
+            Self::TimeSeries(m) => timeseries_gauge_bars(m, q, out),
+            Self::Bayesian(m) => bayesian_gauge_bars(m, q, out),
+            Self::Nlp(m) => nlp_gauge_bars(m, out),
+            _ => {}
+        }
+    }
+
+    /// Compute labeled `[0, 1]` gauge bars for `[data-apr-bars]`.
+    #[inline(never)]
+    pub fn gauge_bars(&self, query: Option<[f32; 2]>, threshold: f32) -> Vec<(String, f32)> {
+        let q = query.unwrap_or([0.0, 0.0]);
+        let mut out = Vec::new();
+        self.gauge_bars_group_a(q, threshold, &mut out);
+        self.gauge_bars_group_b(q, &mut out);
+        self.gauge_bars_group_c(q, &mut out);
         out
     }
 
@@ -856,27 +1045,31 @@ mod tests {
     use crate::format::MODEL_CATALOG;
     use crate::train;
 
+    fn assert_model_inspectable(spec: crate::format::ModelSpec, bytes: &[u8]) {
+        let model = AprModel::from_bytes_spec(bytes, None, Some(spec)).expect("decode");
+        let inv = model.tensor_inventory();
+        let graph = model.graph_layers();
+        assert!(!inv.is_empty(), "empty tensors for {}", spec.slug);
+        assert!(!graph.is_empty(), "empty graph for {}", spec.slug);
+        for (idx, t) in inv.iter().enumerate() {
+            assert!(t.min.is_finite() && t.max.is_finite() && t.std >= 0.0);
+            let vals = model.tensor_values(idx);
+            let (bins, mn, mx) = histogram_24(&vals);
+            assert!(mn <= mx);
+            assert_eq!(bins.iter().sum::<u32>() as usize, vals.len());
+        }
+        let bars = model.gauge_bars(Some([1.2, 2.3]), 0.5);
+        assert!(!bars.is_empty(), "empty bars for {}", spec.slug);
+        for (_, v) in bars {
+            assert!((0.0..=1.0).contains(&v));
+        }
+    }
+
     #[test]
     fn inspector_covers_all_55_models_non_empty() {
         let blobs = train::generate_all_blobs();
         for (spec, (_, bytes)) in MODEL_CATALOG.iter().zip(&blobs) {
-            let model = AprModel::from_bytes_spec(bytes, None, Some(*spec)).expect("decode");
-            let inv = model.tensor_inventory();
-            let graph = model.graph_layers();
-            assert!(!inv.is_empty(), "empty tensors for {}", spec.slug);
-            assert!(!graph.is_empty(), "empty graph for {}", spec.slug);
-            for (idx, t) in inv.iter().enumerate() {
-                assert!(t.min.is_finite() && t.max.is_finite() && t.std >= 0.0);
-                let vals = model.tensor_values(idx);
-                let (bins, mn, mx) = histogram_24(&vals);
-                assert!(mn <= mx);
-                assert_eq!(bins.iter().sum::<u32>() as usize, vals.len());
-            }
-            let bars = model.gauge_bars(Some([1.2, 2.3]), 0.5);
-            assert!(!bars.is_empty(), "empty bars for {}", spec.slug);
-            for (_, v) in bars {
-                assert!((0.0..=1.0).contains(&v));
-            }
+            assert_model_inspectable(*spec, bytes);
         }
         let empty = tensor_stats("empty", shape_1d(0), "F32", 0, &[]);
         assert_eq!(empty.zero_pct, 100.0);

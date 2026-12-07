@@ -653,9 +653,8 @@ fn finish_mount(targets: MountTargets, bytes: &[u8], expected_sha: &str, expecte
     }
 }
 
-fn attach_canvas_events(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>>) {
+fn attach_pointer_down(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>>) {
     let canvas_down = canvas.clone();
-    let st_down = Rc::clone(&state);
     let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
         let rect = canvas_down.get_bounding_client_rect();
         let (css_w, css_h) = css_dimensions(&canvas_down);
@@ -665,7 +664,7 @@ fn attach_canvas_events(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>
         if px > lw {
             return;
         }
-        if let Ok(mut st) = st_down.try_borrow_mut() {
+        if let Ok(mut st) = state.try_borrow_mut() {
             let bounds = PlotBounds::for_model(&st.model);
             st.params.query = Some(bounds.from_px(px, py, lw, css_h as f32));
             st.redraw();
@@ -675,46 +674,53 @@ fn attach_canvas_events(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>
     let _ =
         canvas.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
     on_down.forget();
+}
 
+fn schedule_hover_raf(state: &Rc<RefCell<LiveState>>, st: &mut LiveState) {
+    if st.raf_pending {
+        return;
+    }
+    st.raf_pending = true;
+    let st_raf = Rc::clone(state);
+    let cb = Closure::once(move || {
+        if let Ok(mut inner) = st_raf.try_borrow_mut() {
+            inner.raf_pending = false;
+            inner.params.hover = inner.pending_hover;
+            inner.redraw();
+        }
+    });
+    let _ = st
+        .window
+        .request_animation_frame(cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn attach_pointer_move(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>>) {
     let canvas_move = canvas.clone();
-    let st_move = Rc::clone(&state);
     let on_move = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
         let rect = canvas_move.get_bounding_client_rect();
         let (css_w, css_h) = css_dimensions(&canvas_move);
         let lw = left_panel_width(css_w as f32);
         let px = (f64::from(ev.client_x()) - rect.left()) as f32;
         let py = (f64::from(ev.client_y()) - rect.top()) as f32;
-        if let Ok(mut st) = st_move.try_borrow_mut() {
+        if let Ok(mut st) = state.try_borrow_mut() {
             st.pending_hover = if px <= lw {
                 let bounds = PlotBounds::for_model(&st.model);
                 Some(bounds.from_px(px, py, lw, css_h as f32))
             } else {
                 None
             };
-            if !st.raf_pending {
-                st.raf_pending = true;
-                let st_raf = Rc::clone(&st_move);
-                let cb = Closure::once(move || {
-                    if let Ok(mut inner) = st_raf.try_borrow_mut() {
-                        inner.raf_pending = false;
-                        inner.params.hover = inner.pending_hover;
-                        inner.redraw();
-                    }
-                });
-                let _ = st
-                    .window
-                    .request_animation_frame(cb.as_ref().unchecked_ref());
-                cb.forget();
-            }
+            schedule_hover_raf(&state, &mut st);
         }
     });
     let _ =
         canvas.add_event_listener_with_callback("pointermove", on_move.as_ref().unchecked_ref());
     on_move.forget();
+}
 
-    let st_leave = Rc::clone(&state);
+fn attach_pointer_leave(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>>) {
     let on_leave = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-        if let Ok(mut st) = st_leave.try_borrow_mut() {
+        if let Ok(mut st) = state.try_borrow_mut() {
             st.pending_hover = None;
             st.params.hover = None;
             st.redraw();
@@ -723,7 +729,9 @@ fn attach_canvas_events(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>
     let _ =
         canvas.add_event_listener_with_callback("pointerleave", on_leave.as_ref().unchecked_ref());
     on_leave.forget();
+}
 
+fn attach_canvas_keys(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>>) {
     let on_key = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
         let key = ev.key();
         let (dx, dy) = match key.as_str() {
@@ -746,6 +754,13 @@ fn attach_canvas_events(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>
     });
     let _ = canvas.add_event_listener_with_callback("keydown", on_key.as_ref().unchecked_ref());
     on_key.forget();
+}
+
+fn attach_canvas_events(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>>) {
+    attach_pointer_down(canvas, Rc::clone(&state));
+    attach_pointer_move(canvas, Rc::clone(&state));
+    attach_pointer_leave(canvas, Rc::clone(&state));
+    attach_canvas_keys(canvas, state);
 }
 
 fn attach_resize_redraw(window: &Window, state: Rc<RefCell<LiveState>>) {

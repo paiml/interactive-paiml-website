@@ -327,20 +327,22 @@ pub const MODEL_CATALOG: &[ModelSpec] = &[
 impl ModelKind {
     /// Decode a wire `u8` tag into `ModelKind`.
     pub fn from_u8(v: u8) -> Result<Self, AprError> {
-        match v {
-            1 => Ok(Self::OlsLinear),
-            2 => Ok(Self::KMeansLloyd),
-            3 => Ok(Self::TinyMlp),
-            4 => Ok(Self::Linear1D),
-            5 => Ok(Self::Linear2D),
-            6 => Ok(Self::TreeEnsemble),
-            7 => Ok(Self::ClusterManifold),
-            8 => Ok(Self::NeuralNet),
-            9 => Ok(Self::TimeSeries),
-            10 => Ok(Self::Bayesian),
-            11 => Ok(Self::NlpSparse),
-            _ => Err(AprError::UnknownModelKind(v)),
-        }
+        const KINDS: [ModelKind; 11] = [
+            ModelKind::OlsLinear,
+            ModelKind::KMeansLloyd,
+            ModelKind::TinyMlp,
+            ModelKind::Linear1D,
+            ModelKind::Linear2D,
+            ModelKind::TreeEnsemble,
+            ModelKind::ClusterManifold,
+            ModelKind::NeuralNet,
+            ModelKind::TimeSeries,
+            ModelKind::Bayesian,
+            ModelKind::NlpSparse,
+        ];
+        v.checked_sub(1)
+            .and_then(|i| KINDS.get(i as usize).copied())
+            .ok_or(AprError::UnknownModelKind(v))
     }
 
     /// Look up the full `(ModelKind, variant)` specification for any of the 55 slugs.
