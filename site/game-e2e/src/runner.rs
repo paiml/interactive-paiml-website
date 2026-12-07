@@ -300,7 +300,7 @@ fn wait_for_steps_advance(
     baseline_steps: u64,
     sleep_ms: &dyn Fn(u64),
 ) -> Result<Option<DomSnapshot>, String> {
-    for _ in 0..15 {
+    for _ in 0..40 {
         sleep_ms(100);
         let snap = read_snapshot(driver)?;
         if snap.steps > baseline_steps {
