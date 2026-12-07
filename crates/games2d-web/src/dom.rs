@@ -38,10 +38,7 @@ struct MountedSim {
 }
 
 impl MountedSim {
-    fn sync_ui(&mut self, force: bool, now_ms: f64) {
-        if !force && !self.ctrl.should_update_readout(now_ms) {
-            return;
-        }
+    fn sync_readouts(&self) {
         if let Some(el) = &self.steps_el {
             el.set_text_content(Some(&self.ctrl.game.steps().to_string()));
         }
@@ -51,6 +48,9 @@ impl MountedSim {
         if let Some(el) = &self.metric_el {
             el.set_text_content(Some(&self.ctrl.game.metric_text(self.ctrl.ai_mode)));
         }
+    }
+
+    fn sync_buttons(&self) {
         if let Some(btn) = &self.toggle_btn {
             let playing = self.ctrl.is_playing();
             btn.set_text_content(Some(if playing { "Pause" } else { "Play" }));
@@ -59,6 +59,14 @@ impl MountedSim {
         if let Some(btn) = &self.scenario_btn {
             btn.set_text_content(Some(self.ctrl.scenario_label()));
         }
+    }
+
+    fn sync_ui(&mut self, force: bool, now_ms: f64) {
+        if !force && !self.ctrl.should_update_readout(now_ms) {
+            return;
+        }
+        self.sync_readouts();
+        self.sync_buttons();
     }
 
     fn render(&mut self) {
@@ -665,6 +673,28 @@ fn observe_visibility(canvas: &HtmlCanvasElement, state: &Rc<RefCell<MountedSim>
     cb.forget();
 }
 
+fn schedule_next_frame(win: &Window, slot: &RafCb) {
+    if let Some(cb) = slot.borrow().as_ref() {
+        let _ = win.request_animation_frame(cb.as_ref().unchecked_ref());
+    }
+}
+
+fn tick_mounted(m: &mut MountedSim, ts: f64) -> bool {
+    if !m.canvas.is_connected() {
+        return false;
+    }
+    let dt = m.last_ts.map_or(0.016, |p| (ts - p) * 0.001);
+    m.last_ts = Some(ts);
+    if m.visible && m.ctrl.is_playing() {
+        m.ctrl.advance_frame(dt);
+    }
+    if m.ctrl.should_render() {
+        m.render();
+        m.sync_ui(false, ts);
+    }
+    true
+}
+
 fn start_raf(state: Rc<RefCell<MountedSim>>) {
     let win = state.borrow().window.clone();
     let f: RafCb = Rc::new(RefCell::new(None));
@@ -672,32 +702,11 @@ fn start_raf(state: Rc<RefCell<MountedSim>>) {
     let win_inner = win.clone();
 
     *g.borrow_mut() = Some(Closure::new(move |ts: f64| {
-        let keep = {
-            let Ok(mut m) = state.try_borrow_mut() else {
-                if let Some(cb) = f.borrow().as_ref() {
-                    let _ = win_inner.request_animation_frame(cb.as_ref().unchecked_ref());
-                }
-                return;
-            };
-            if !m.canvas.is_connected() {
-                false
-            } else {
-                let dt = m.last_ts.map_or(0.016, |p| (ts - p) * 0.001);
-                m.last_ts = Some(ts);
-                if m.visible && m.ctrl.is_playing() {
-                    m.ctrl.advance_frame(dt);
-                }
-                if m.ctrl.should_render() {
-                    m.render();
-                    m.sync_ui(false, ts);
-                }
-                true
-            }
-        };
+        let keep = state
+            .try_borrow_mut()
+            .map_or(true, |mut m| tick_mounted(&mut m, ts));
         if keep {
-            if let Some(cb) = f.borrow().as_ref() {
-                let _ = win_inner.request_animation_frame(cb.as_ref().unchecked_ref());
-            }
+            schedule_next_frame(&win_inner, &f);
         } else {
             f.borrow_mut().take();
         }

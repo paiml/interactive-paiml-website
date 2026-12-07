@@ -4,4 +4,4 @@ aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
 [sha256]
 "games2d_boot.js" = "6d33a10db4dd927631d5726b3448ad90d9771907f67300b902b053acf1933b9b"
 "games2d_web.js" = "faf61f4f431ef82245421f1ab218cd6ca72919a3acfbf62cd2e9f87f1dbd6821"
-"games2d_web_bg.wasm" = "92262cff726d01ae7bcf4f0888418d5ff8c3817fe8831df2de3175510c665c01"
+"games2d_web_bg.wasm" = "09fac64e3c5ee8a3a7a2e628e45ac43569629989ba8f6ff03e76a494275502c5"

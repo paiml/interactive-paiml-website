@@ -348,25 +348,16 @@ impl BreakoutGame {
         self.trail.push(self.ball_x, self.ball_y);
     }
 
-    pub fn step(&mut self, dt: f64, ai_mode: bool, input: InputState) {
-        if self.status != GameStatus::Playing {
-            return;
+    fn step_attached(&mut self, dt: f64, ai_mode: bool, input: InputState) {
+        self.ball_x = self.pad_x;
+        self.ball_y = PAD_Y - BALL_R - 1.0;
+        self.attach_timer -= dt;
+        if (ai_mode && self.attach_timer <= 0.0) || (!ai_mode && input.was_pressed(Key::Action)) {
+            self.launch();
         }
-        let dt = dt.clamp(0.0, 0.05);
-        self.steps += 1;
-        self.hit_flash = (self.hit_flash - dt).max(0.0);
-        step_sparks(&mut self.sparks, dt);
-        self.update_paddle(dt, ai_mode, input);
-        if self.attached {
-            self.ball_x = self.pad_x;
-            self.ball_y = PAD_Y - BALL_R - 1.0;
-            self.attach_timer -= dt;
-            if (ai_mode && self.attach_timer <= 0.0) || (!ai_mode && input.was_pressed(Key::Action))
-            {
-                self.launch();
-            }
-            return;
-        }
+    }
+
+    fn bounce_paddle_if_hit(&mut self) {
         if (self.ball_x - self.pad_x).abs() <= PAD_W * 0.5 + BALL_R
             && self.ball_y >= PAD_Y - BALL_R
             && self.ball_y <= PAD_Y + PAD_H
@@ -380,6 +371,22 @@ impl BreakoutGame {
             self.combo = 0;
             self.hit_flash = 0.1;
         }
+    }
+
+    pub fn step(&mut self, dt: f64, ai_mode: bool, input: InputState) {
+        if self.status != GameStatus::Playing {
+            return;
+        }
+        let dt = dt.clamp(0.0, 0.05);
+        self.steps += 1;
+        self.hit_flash = (self.hit_flash - dt).max(0.0);
+        step_sparks(&mut self.sparks, dt);
+        self.update_paddle(dt, ai_mode, input);
+        if self.attached {
+            self.step_attached(dt, ai_mode, input);
+            return;
+        }
+        self.bounce_paddle_if_hit();
         self.advance_substeps(dt);
     }
 

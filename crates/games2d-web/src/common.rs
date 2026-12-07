@@ -226,14 +226,7 @@ pub enum Key {
 
 impl Key {
     fn bit(self) -> u8 {
-        match self {
-            Self::Up => 1 << 0,
-            Self::Down => 1 << 1,
-            Self::Left => 1 << 2,
-            Self::Right => 1 << 3,
-            Self::Action => 1 << 4,
-            Self::AltAction => 1 << 5,
-        }
+        1 << (self as u8)
     }
 
     /// Map a `KeyboardEvent.key` string into a logical game input.
