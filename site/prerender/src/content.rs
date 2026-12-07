@@ -387,6 +387,24 @@ pub struct ParetoBacklog {
     pub item: Vec<BacklogItem>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TerminalEntry {
+    pub slug: String,
+    pub title: String,
+    pub tool: String,
+    pub command: String,
+    pub exit_code: i32,
+    pub sha256: String,
+    pub output: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TerminalsFile {
+    terminal: Vec<TerminalEntry>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Content {
     pub tokens: Tokens,
@@ -397,6 +415,7 @@ pub struct Content {
     pub cheatsheets: Vec<CheatSheetEntry>,
     pub math: Vec<MathEntry>,
     pub games: Vec<GameEntry>,
+    pub terminals: Vec<TerminalEntry>,
     pub game_studio: GameStudioEntry,
     pub receipts: BTreeMap<String, ReceiptLockEntry>,
 }
@@ -745,6 +764,59 @@ fn validate_game_studio(g: &GameStudioEntry) -> Result<(), String> {
     Ok(())
 }
 
+fn is_lower_hex64(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn validate_one_terminal(t: &TerminalEntry) -> Result<(), String> {
+    validate_slug(&t.slug, &t.tool)?;
+    let fields = [&t.title, &t.tool, &t.command, &t.output];
+    if fields.iter().any(|v| v.trim().is_empty()) || !is_lower_hex64(&t.sha256) {
+        return Err(format!("{}: invalid terminal entry metadata", t.slug));
+    }
+    if fields
+        .iter()
+        .any(|v| v.to_ascii_lowercase().contains("proven"))
+    {
+        return Err(format!("{}: forbidden substring 'proven'", t.slug));
+    }
+    Ok(())
+}
+
+fn validate_terminals(entries: &[TerminalEntry]) -> Result<(), String> {
+    if entries.len() < 6 {
+        return Err(format!(
+            "terminals catalog has {} entries, need >= 6",
+            entries.len()
+        ));
+    }
+    let mut slugs = BTreeSet::new();
+    for t in entries {
+        validate_one_terminal(t)?;
+        if !slugs.insert(&t.slug) {
+            return Err(format!("duplicate terminal slug: {}", t.slug));
+        }
+    }
+    Ok(())
+}
+
+fn load_terminals(content_dir: &Path) -> Result<Vec<TerminalEntry>, String> {
+    let dir = content_dir.join("terminals");
+    let mut paths: Vec<_> = fmt_err(&dir, fs::read_dir(&dir))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("toml"))
+        .collect();
+    paths.sort();
+    let mut terminals = Vec::new();
+    for path in paths {
+        let file: TerminalsFile = read_toml(&path)?;
+        terminals.extend(file.terminal);
+    }
+    validate_terminals(&terminals)?;
+    Ok(terminals)
+}
+
 fn interpolate_site_counts(site: &mut SiteMeta, counts: &[(&str, usize)]) {
     for field in [
         &mut site.description,
@@ -831,6 +903,7 @@ pub fn unshipped_backlog<'a>(
     non_wave_slugs.extend(c.solutions.iter().map(|s| s.slug.as_str()));
     non_wave_slugs.extend(c.cheatsheets.iter().map(|s| s.slug.as_str()));
     non_wave_slugs.extend(c.math.iter().map(|m| m.slug.as_str()));
+    non_wave_slugs.extend(c.terminals.iter().map(|t| t.slug.as_str()));
     non_wave_slugs.insert(c.game_studio.slug.as_str());
 
     let mut unshipped = Vec::new();
@@ -875,6 +948,7 @@ pub fn catalog_slugs(c: &Content) -> BTreeSet<String> {
     slugs.extend(c.cheatsheets.iter().map(|s| s.slug.clone()));
     slugs.extend(c.math.iter().map(|m| m.slug.clone()));
     slugs.extend(c.games.iter().map(|g| g.slug.clone()));
+    slugs.extend(c.terminals.iter().map(|t| t.slug.clone()));
     slugs.insert(c.game_studio.slug.clone());
     slugs
 }
@@ -925,12 +999,14 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     validate_games(&games)?;
     let game_studio: GameStudioEntry = read_toml(&content_dir.join("games/studio.toml"))?;
     validate_game_studio(&game_studio)?;
+    let terminals = load_terminals(content_dir)?;
     let total = models.len()
         + simulations.len()
         + solutions.len()
         + cheatsheets.len()
         + math_file.math.len()
-        + games.len();
+        + games.len()
+        + terminals.len();
     interpolate_site_counts(
         &mut site,
         &[
@@ -941,6 +1017,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
             ("{cheatsheets}", cheatsheets.len()),
             ("{math}", math_file.math.len()),
             ("{games}", games.len()),
+            ("{terminals}", terminals.len()),
             ("{model_families}", MODEL_FAMILIES.len()),
             ("{sim_domains}", SIM_DOMAINS.len()),
         ],
@@ -954,6 +1031,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         cheatsheets,
         math: math_file.math,
         games,
+        terminals,
         game_studio,
         receipts: BTreeMap::new(),
     })
@@ -982,6 +1060,7 @@ mod tests {
         assert!(c.cheatsheets.len() >= 10);
         assert!(c.math.len() >= 6);
         assert!(c.games.len() >= 11);
+        assert!(c.terminals.len() >= 6);
         let mut g2d = c.games.iter().find(|g| !g.is_3d()).unwrap().clone();
         g2d.era.clear();
         g2d.genre.clear();
@@ -1168,6 +1247,17 @@ mod tests {
         let mut bad_gs = c.game_studio.clone();
         bad_gs.seed = 0;
         assert!(validate_game_studio(&bad_gs).is_err());
+
+        assert!(validate_terminals(&c.terminals[..2]).is_err());
+        let mut dup_term = c.terminals.clone();
+        dup_term[1].slug = dup_term[0].slug.clone();
+        assert!(validate_terminals(&dup_term).is_err());
+        let mut bad_term_sha = c.terminals.clone();
+        bad_term_sha[0].sha256 = "short".into();
+        assert!(validate_terminals(&bad_term_sha).is_err());
+        let mut proven_term = c.terminals.clone();
+        proven_term[0].output = "this is proven".into();
+        assert!(validate_terminals(&proven_term).is_err());
 
         let mut bad_bl = load_backlog(&root).unwrap();
         let mut bad_hdr = bad_bl.clone();

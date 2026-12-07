@@ -2,7 +2,8 @@
 //! Every color is drawn exclusively from `Tokens`; zero active SVG content.
 
 use crate::content::{
-    CheatSheetEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry, Tokens,
+    CheatSheetEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
+    TerminalEntry, Tokens,
 };
 use crate::html::escape_text;
 
@@ -910,6 +911,36 @@ pub fn studio_poster(g: &crate::content::GameStudioEntry, t: &Tokens) -> String 
     wrap_poster(t, &badge, &g.title, &footer, &body)
 }
 
+/// Generate a deterministic SVG poster for an OSS CLI terminal loop (`<= 4,000 B`).
+pub fn terminal_poster(term: &TerminalEntry, t: &Tokens) -> String {
+    let short_sha: String = term.sha256.chars().take(16).collect();
+    let cmd_preview: String = term.command.chars().take(48).collect();
+    let cmd_esc = escape_text(&cmd_preview);
+    let body = format!(
+        "<rect x=\"48\" y=\"74\" width=\"544\" height=\"204\" rx=\"6\" fill=\"{ground}\" stroke=\"{bdr}\" stroke-width=\"1.5\"/>\
+         <line x1=\"48\" y1=\"104\" x2=\"592\" y2=\"104\" stroke=\"{bdr}\"/>\
+         <circle cx=\"70\" cy=\"89\" r=\"5\" fill=\"{cor}\"/>\
+         <circle cx=\"88\" cy=\"89\" r=\"5\" fill=\"{acc}\"/>\
+         <circle cx=\"106\" cy=\"89\" r=\"5\" fill=\"{grn}\"/>\
+         <text x=\"68\" y=\"134\" fill=\"{acc}\" font-family=\"monospace\" font-size=\"13\" font-weight=\"700\">$ {cmd_esc}</text>\
+         <rect x=\"68\" y=\"152\" width=\"340\" height=\"10\" rx=\"2\" fill=\"{sec}\"/>\
+         <rect x=\"68\" y=\"174\" width=\"420\" height=\"10\" rx=\"2\" fill=\"{blu}\"/>\
+         <rect x=\"68\" y=\"196\" width=\"280\" height=\"10\" rx=\"2\" fill=\"{mut}\"/>\
+         <rect x=\"68\" y=\"224\" width=\"220\" height=\"12\" rx=\"2\" fill=\"{grn}\"/>",
+        ground = t.bg_ground,
+        bdr = t.border_subtle,
+        cor = t.coral,
+        acc = t.accent,
+        grn = t.green,
+        sec = t.text_secondary,
+        blu = t.blue,
+        mut = t.text_muted,
+    );
+    let badge = format!("TERM // {}", term.tool.to_ascii_uppercase());
+    let footer = format!("exit {} | sha256:{short_sha}", term.exit_code);
+    wrap_poster(t, &badge, &term.title, &footer, &body)
+}
+
 /// Generate `favicon.svg` using strictly design-token colors.
 pub fn favicon(t: &Tokens) -> String {
     format!(
@@ -969,5 +1000,10 @@ mod tests {
         let st = studio_poster(&c.game_studio, &c.tokens);
         assert!(st.len() <= 4_000, "studio poster too large: {}", st.len());
         assert_eq!(st, studio_poster(&c.game_studio, &c.tokens));
+        for term in &c.terminals {
+            let svg = terminal_poster(term, &c.tokens);
+            assert!(svg.len() <= 4_000, "{} poster too large", term.slug);
+            assert_eq!(svg, terminal_poster(term, &c.tokens));
+        }
     }
 }

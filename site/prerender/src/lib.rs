@@ -6,6 +6,7 @@ pub mod html;
 pub mod page;
 pub mod poster;
 pub mod style;
+pub mod termtape;
 pub mod vendor;
 
 use std::collections::BTreeMap;
@@ -37,6 +38,33 @@ fn resolve_apr_sha<'a>(
         .get(stem)
         .ok_or_else(|| format!("{slug}: missing .apr sha256 for '{blob}'"))?;
     Ok(Some(sha.as_str()))
+}
+
+fn emit_terminals(
+    c: &content::Content,
+    boots: &page::BootScripts,
+    files: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    files.insert(
+        "terminals/index.html".into(),
+        html::render_doc(&page::terminals_index_page(c)).into_bytes(),
+    );
+    let termsim_boot = boots.require("termsim")?;
+    for term in &c.terminals {
+        files.insert(
+            format!("posters/terminals/{}.svg", term.slug),
+            poster::terminal_poster(term, &c.tokens).into_bytes(),
+        );
+        files.insert(
+            format!("terminals/{}/tape.termtape", term.slug),
+            termtape::encode_terminal_tape(term),
+        );
+        files.insert(
+            format!("terminals/{}/index.html", term.slug),
+            html::render_doc(&page::terminal_detail_page(c, term, termsim_boot)).into_bytes(),
+        );
+    }
+    Ok(())
 }
 
 /// Build the complete deterministic `interactive.paiml.com` output into `out_dir`.
@@ -191,6 +219,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         "games/studio/index.html".into(),
         html::render_doc(&page::studio_page(&c, &game_apr_assets, gamestudio_boot)).into_bytes(),
     );
+    emit_terminals(&c, &boots, &mut files)?;
 
     if out_dir.exists() {
         check_io(out_dir, fs::remove_dir_all(out_dir))?;
@@ -389,6 +418,12 @@ mod tests {
         );
         assert!(out_a.join("posters/games/studio.svg").exists());
         assert!(out_a.join("games/studio/index.html").exists());
+        assert!(out_a.join("terminals/index.html").exists());
+        assert!(out_a.join("terminals/apr-sim-verify/index.html").exists());
+        assert!(out_a
+            .join("terminals/apr-sim-verify/tape.termtape")
+            .exists());
+        assert!(out_a.join("posters/terminals/apr-sim-verify.svg").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
         let loaded = content::load(&site.join("content")).unwrap();
         let expected_items = loaded.models.len()
@@ -397,6 +432,7 @@ mod tests {
             + loaded.cheatsheets.len()
             + loaded.math.len()
             + loaded.games.len()
+            + loaded.terminals.len()
             + 1;
         assert_eq!(count, expected_items);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());

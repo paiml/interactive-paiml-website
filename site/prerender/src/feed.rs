@@ -3,7 +3,7 @@
 
 use crate::content::{
     CheatSheetEntry, Content, GameEntry, GameStudioEntry, MathEntry, ModelEntry, SimulationEntry,
-    SolutionEntry,
+    SolutionEntry, TerminalEntry,
 };
 use crate::html::url_encode;
 use serde::{Deserialize, Serialize};
@@ -266,6 +266,28 @@ fn studio_item(origin: &str, g: &GameStudioEntry) -> FeedItem {
     }
 }
 
+fn terminal_item(origin: &str, t: &TerminalEntry) -> FeedItem {
+    let url = format!("{origin}terminals/{}/", t.slug);
+    let (share_x_url, share_linkedin_url) = share_urls(&t.title, &url);
+    FeedItem {
+        kind: "terminal".into(),
+        id: format!("TERM-{}", t.tool.to_ascii_uppercase()),
+        slug: t.slug.clone(),
+        title: t.title.clone(),
+        summary: format!(
+            "Deterministic Canvas2D/WASM terminal loop for `{}` (exit {}).",
+            t.command, t.exit_code
+        ),
+        poster_url: format!("{origin}posters/terminals/{}.svg", t.slug),
+        url,
+        contract: format!("command: {} | exit_code: {}", t.command, t.exit_code),
+        receipt_sha256: t.sha256.clone(),
+        share_x_url,
+        share_linkedin_url,
+        cta_links: ctas(),
+    }
+}
+
 /// Emit deterministic `marketing-feed.json` covering all canonical catalog items.
 pub fn render_marketing_feed(c: &Content) -> String {
     let origin = &c.site.origin;
@@ -275,6 +297,7 @@ pub fn render_marketing_feed(c: &Content) -> String {
         + c.cheatsheets.len()
         + c.math.len()
         + c.games.len()
+        + c.terminals.len()
         + 1;
     let mut items = Vec::with_capacity(cap);
     for m in &c.models {
@@ -294,6 +317,9 @@ pub fn render_marketing_feed(c: &Content) -> String {
     }
     for g in &c.games {
         items.push(game_item(origin, g));
+    }
+    for term in &c.terminals {
+        items.push(terminal_item(origin, term));
     }
     items.push(studio_item(origin, &c.game_studio));
     let feed = MarketingFeed {
@@ -524,6 +550,7 @@ mod tests {
             + c.cheatsheets.len()
             + c.math.len()
             + c.games.len()
+            + c.terminals.len()
             + 1;
         assert!(expected >= 174);
         assert_eq!(v["items"].as_array().unwrap().len(), expected);
