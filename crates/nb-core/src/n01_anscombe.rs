@@ -234,16 +234,16 @@ fn build_anscombe_plot(
             layers.push(Layer::points(dim_x, dim_y, TEXT_MUTED));
         }
         layers.push(Layer::points(sel_x, sel_y, discrete_color(q_idx)));
-        if let Some(f) = fit {
-            layers.push(Layer::segments(
+        layers.extend(fit.map(|f| {
+            Layer::segments(
                 vec![3.0],
                 vec![f.intercept + f.slope * 3.0],
                 vec![20.0],
                 vec![f.intercept + f.slope * 20.0],
                 ACCENT,
                 true,
-            ));
-        }
+            )
+        }));
         panels.push(PanelSpec {
             title: label.into(),
             x_domain: Domain::new(3.0, 20.0),
