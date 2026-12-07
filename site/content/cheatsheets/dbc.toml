@@ -24,6 +24,54 @@ command = "pv validate sheets/dbc-start/contract.yaml --test"
 result_output = "pv: SHEET-003 CONFORMS (precondition + postcondition invariants verified)"
 receipt_version = "cheatsheets v1.2.0"
 
+[[cheatsheet.panels]]
+heading = "Core DbC Triplet (Meyer)"
+badge = "CONTRACT"
+rows = [
+  { cmd = "Precondition (requires)", desc = "Caller obligation checked at function entry; reject invalid inputs with typed Err, never panic." },
+  { cmd = "Postcondition (ensures)", desc = "Callee guarantee verified before return (finiteness, bounds, conservation, monotonicity)." },
+  { cmd = "Class / Type Invariant", desc = "Property that holds after construction and across every public method transition." },
+  { cmd = "Frame Condition", desc = "Explicitly bound what state may change so pure helpers remain side-effect free." },
+]
+
+[[cheatsheet.panels]]
+heading = "Rust Enforcement Patterns"
+badge = "RUST"
+rows = [
+  { cmd = "Newtype wrappers (NonZeroUsize)", desc = "Encode preconditions in the type system so invalid states cannot even be constructed." },
+  { cmd = "Result<T, E> over unwrap()", desc = "Return explicit domain errors on boundary violations instead of panicking in production." },
+  { cmd = "debug_assert!(invariant)", desc = "Check expensive structural invariants in dev/test builds with zero release overhead." },
+  { cmd = "TryFrom<Raw> for Validated", desc = "Parse-dont-validate at I/O boundaries; keep inner logic total and branch-minimal." },
+]
+snippet = """pub struct Probability(f64);
+impl TryFrom<f64> for Probability {
+    type Error = &'static str;
+    fn try_from(v: f64) -> Result<Self, Self::Error> {
+        if v.is_finite() && (0.0..=1.0).contains(&v) { Ok(Self(v)) }
+        else { Err("probability must be finite in [0.0, 1.0]") }
+    }
+}"""
+
+[[cheatsheet.panels]]
+heading = "Boundary Test Matrix"
+badge = "VERIFY"
+rows = [
+  { cmd = "Zero / Negative / Empty", desc = "Test empty slices, den == 0.0, and negative lengths to verify precondition rejection." },
+  { cmd = "NaN / +Inf / -Inf", desc = "Always fuzz floating-point inputs with IEEE-754 non-finite values." },
+  { cmd = "Off-by-one (min, min+1, max)", desc = "Probe inclusive vs exclusive bounds on every range check and buffer index." },
+  { cmd = "Overflow (u64::MAX, i64::MIN)", desc = "Prefer checked_add / saturating_sub where wrap-around would break invariants." },
+]
+
+[[cheatsheet.panels]]
+heading = "YAML Contract Authoring (pv)"
+badge = "CLI"
+rows = [
+  { cmd = "pv validate contract.yaml", desc = "Validate contract schema, equation syntax, and required precondition/postcondition fields." },
+  { cmd = "pv scaffold contract.yaml", desc = "Generate Rust trait signatures and unit test stubs directly from the YAML contract." },
+  { cmd = "pv codegen contract.yaml", desc = "Emit Rust debug_assert!() guards synchronized with the contract equations." },
+  { cmd = "pv audit contract.yaml", desc = "Trace every stated invariant back to a bound Rust function and test case." },
+]
+
 [[cheatsheet]]
 slug = "dbc-recap"
 sheet_id = "SHEET-004"
@@ -46,3 +94,47 @@ verified_code = """pub fn assert_non_vacuous(count: usize, min: usize) -> Result
 command = "pv validate sheets/dbc-recap/contract.yaml --anti-vacuity"
 result_output = "pv: SHEET-004 CONFORMS (anti-vacuity + 3 falsification tests PASS)"
 receipt_version = "cheatsheets v1.2.0"
+
+[[cheatsheet.panels]]
+heading = "Popperian Falsification Protocol"
+badge = "VERIFY"
+rows = [
+  { cmd = "State a refutable claim", desc = "Every contract rule must specify the exact counterexample that would falsify it." },
+  { cmd = "Negative test first", desc = "Feed known-bad data to the gate and assert non-zero exit before trusting any green run." },
+  { cmd = "Deterministic seeds", desc = "Pin PRNG seeds in property tests so any falsifying counterexample replays identically." },
+  { cmd = "Zero silent skips", desc = "Unparsed equations or missing fixtures must fail the gate rather than passing vacuously." },
+]
+
+[[cheatsheet.panels]]
+heading = "Anti-Vacuity Guards"
+badge = "GUARDRAIL"
+rows = [
+  { cmd = "count >= expected_min", desc = "Fail if a glob or directory scan finds 0 files; empty loops must never report PASS." },
+  { cmd = "Self-test mode (--self-test)", desc = "Every CI checker verifies its own rejection paths against synthetic bad inputs." },
+  { cmd = "Exact exit-code mapping", desc = "Reserve exit 0 for conforms, 1 for violations, 2 for unreadable input, 3 for nothing judged." },
+  { cmd = "100% branch & line coverage", desc = "Ensure every error branch in validators is exercised by a dedicated negative unit test." },
+]
+snippet = """// Anti-vacuity: 0 matched artifacts is a hard error, never a pass.
+if checked == 0 {
+    return Err("vacuous gate: 0 artifacts checked".into());
+}"""
+
+[[cheatsheet.panels]]
+heading = "Jidoka Stop-the-Line CI Gates"
+badge = "WORKFLOW"
+rows = [
+  { cmd = "pv lint contracts/", desc = "Run combined validate + audit + score gates on every pull request." },
+  { cmd = "pv obligations", desc = "Verify every contract validates, hides no test, and binds each applies_to target." },
+  { cmd = "pv check-symbolic <contract.yaml>", desc = "Check stated invariants against equation formulas; unparsed formulas fail loudly." },
+  { cmd = "pv coverage", desc = "Report cross-contract obligation coverage and block merges below threshold." },
+]
+
+[[cheatsheet.panels]]
+heading = "Common Contract Anti-Patterns"
+badge = "PITFALLS"
+rows = [
+  { cmd = "Testing only the happy path", desc = "A gate that never sees a mutant or bad fixture can silently regress into a no-op." },
+  { cmd = "Tautological assertions", desc = "Avoid asserting output == compute(input) using the same buggy implementation." },
+  { cmd = "Floating-point == equality", desc = "Use explicit absolute/relative tolerances (e.g. <= 1e-6) plus finiteness checks." },
+  { cmd = "Warning-only gates", desc = "Downgrading contract failures to warnings hides drift until production." },
+]

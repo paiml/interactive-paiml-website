@@ -1,9 +1,9 @@
 //! Pure-Rust HTML, sitemap, and robots.txt page renderers for interactive.paiml.com.
 
 use crate::content::{
-    CheatSheetEntry, Content, GameEntry, MapsDatasetLock, MathEntry, ModelEntry, SimulationEntry,
-    SolutionEntry, CHEATSHEET_CATEGORIES, GAME_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS,
-    SOLUTION_TOOLS,
+    CheatSheetEntry, CheatSheetPanel, Content, GameEntry, MapsDatasetLock, MathEntry, ModelEntry,
+    SimulationEntry, SolutionEntry, CHEATSHEET_CATEGORIES, GAME_CATEGORIES, MODEL_FAMILIES,
+    SIM_DOMAINS, SOLUTION_TOOLS,
 };
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
@@ -1886,7 +1886,32 @@ pub fn cheatsheets_index_page(c: &Content) -> El {
     shell(c, &url, &title, intro, None, main)
 }
 
-/// Render `/cheatsheets/<slug>/index.html` (0 scripts) with companion code, contract, and receipt.
+fn cheatsheet_panel(p: &CheatSheetPanel) -> El {
+    let rows = el("dl")
+        .class("sheet-rows")
+        .children(p.rows.iter().map(|r| {
+            el("div")
+                .class("sheet-row")
+                .child(el("dt").class("sheet-cmd").child(el("code").text(&r.cmd)))
+                .child(el("dd").class("sheet-desc").text(&r.desc))
+        }));
+    let snippet = p
+        .snippet
+        .as_deref()
+        .map(|code| el("pre").class("code-block sheet-snippet").text(code));
+    el("section")
+        .class("sheet-panel")
+        .child(
+            el("div")
+                .class("sheet-panel-head")
+                .child(el("h2").text(&p.heading))
+                .child(el("span").class("sheet-badge").text(&p.badge)),
+        )
+        .child(rows)
+        .maybe_child(snippet)
+}
+
+/// Render `/cheatsheets/<slug>/index.html` (0 scripts) with structured panels, contract, and receipt.
 pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
     let url = format!("{}cheatsheets/{}/", c.site.origin, s.slug);
     let title = format!("{} ({}) — {}", s.title, s.sheet_id, c.site.site_name);
@@ -1895,6 +1920,11 @@ pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
         .receipts
         .get(&s.slug)
         .map_or(s.receipt_version.as_str(), |r| r.tool_version.as_str());
+
+    let board = el("div")
+        .class("cheatsheet-board")
+        .attr("data-cheatsheet-board", "")
+        .children(s.panels.iter().map(cheatsheet_panel));
 
     let receipt = el("dl")
         .class("meta-grid")
@@ -1934,14 +1964,7 @@ pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
             .child(el("h1").text(&s.title))
             .child(el("p").class("lede").text(&s.summary))
             .child(share_menu(&url, &title, "Share this cheat sheet"))
-            .child(
-                el("img")
-                    .class("poster-img")
-                    .attr("src", format!("/posters/cheatsheets/{}.svg", s.slug))
-                    .attr("alt", format!("{} cheat sheet preview", s.title))
-                    .attr("width", "640")
-                    .attr("height", "360"),
-            )
+            .child(board)
             .child(receipt)
             .child(el("h2").text("Verified Companion Code"))
             .child(el("pre").class("code-block").text(&s.verified_code))
@@ -3568,6 +3591,12 @@ mod tests {
         assert!(maps_pg.contains("[State-Level, N=51]"));
         assert!(maps_pg.contains("Ecological fallacy"));
         assert!(!maps_pg.to_ascii_lowercase().contains("proven"));
+        let cs_html = crate::html::render_doc(&cheatsheet_detail_page(&c, &c.cheatsheets[0]));
+        assert!(cs_html.contains("data-cheatsheet-board"));
+        assert!(cs_html.contains("class=\"sheet-panel\""));
+        assert!(!cs_html.contains("class=\"poster-img\""));
+        assert!(cs_html
+            .contains("og:image\" content=\"https://interactive.paiml.com/posters/cheatsheets/"));
     }
 
     #[test]
