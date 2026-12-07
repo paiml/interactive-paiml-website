@@ -647,7 +647,7 @@ fn verify_solutions_sheets_math(
         let svg_gz = acc.check_poster(&format!("posters/cheatsheets/{}.svg", sh.slug))?;
         let path = format!("cheatsheets/{}/index.html", sh.slug);
         acc.check_page(&path, ScriptPolicy::Zero, true, svg_gz)?;
-        let html = read_text(&built_dir.join(&path))?;
+        let html = read_text(&acc.built_dir.join(&path))?;
         acc.findings.extend(check_cheatsheet_detail(&html, &path));
     }
 
