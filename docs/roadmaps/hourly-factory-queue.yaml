@@ -264,7 +264,7 @@ terminal_queue:
     tool: bashrs
     route: /terminals/bashrs-strict-lint-autofix/
     title: "bashrs strict POSIX shell lint & deterministic autofix loop"
-    status: queued
+    status: shipped
   - id: T02
     slug: pmat-comply-quality-gate
     tool: pmat
