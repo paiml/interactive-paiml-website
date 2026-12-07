@@ -182,7 +182,26 @@ pub fn render_css(t: &Tokens) -> String {
          input[data-apr-share-url] {{ width: 100%; max-width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
          details.apr-editor > summary:focus-visible, textarea[data-apr-spec]:focus-visible, button[data-apr-fix]:focus-visible, input[data-apr-share-url]:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .touch-pad button.touch-flag {{ min-width: 64px; border-color: var(--blue); color: var(--blue); }}\n\
-         .sim-stage-wrap:fullscreen details.apr-editor, .sim-stage-wrap.is-fullscreen details.apr-editor {{ display: none; }}\n",
+         .sim-stage-wrap:fullscreen details.apr-editor, .sim-stage-wrap.is-fullscreen details.apr-editor {{ display: none; }}\n\
+         .cheatsheet-board {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 18px; margin: 20px 0 28px; }}\n\
+         .sheet-panel {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 100%; }}\n\
+         .sheet-panel-head {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 10px; min-width: 0; }}\n\
+         .sheet-panel-head h2 {{ margin: 0; font-size: 1.05rem; color: var(--text-primary); overflow-wrap: anywhere; }}\n\
+         .sheet-badge {{ flex-shrink: 0; padding: 2px 8px; border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--accent); color: var(--accent); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }}\n\
+         .sheet-rows {{ margin: 0; display: grid; gap: 10px; min-width: 0; }}\n\
+         .sheet-row {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); min-width: 0; }}\n\
+         .sheet-row:last-child {{ border-bottom: none; padding-bottom: 0; }}\n\
+         .sheet-cmd {{ margin: 0; min-width: 0; max-width: 100%; }}\n\
+         .sheet-cmd code {{ display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--border-subtle); color: var(--green); font-size: 0.84rem; overflow-wrap: anywhere; word-break: break-word; }}\n\
+         .sheet-desc {{ margin: 0; color: var(--text-secondary); font-size: 0.86rem; line-height: 1.45; overflow-wrap: anywhere; }}\n\
+         .sheet-snippet {{ margin: 4px 0 0; font-size: 0.82rem; max-width: 100%; overflow-x: auto; }}\n\
+         @media print {{\n\
+           .site-header, details.share-menu, .actions, footer.share-brand {{ display: none; }}\n\
+           body, html {{ background: var(--bg-ground); }}\n\
+           .cheatsheet-board {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }}\n\
+           .sheet-panel {{ break-inside: avoid; page-break-inside: avoid; }}\n\
+           pre, .sheet-snippet {{ white-space: pre-wrap; overflow-wrap: anywhere; }}\n\
+         }}\n",
         bg_ground = t.bg_ground,
         bg_surface = t.bg_surface,
         bg_elev = t.bg_elev,
@@ -231,5 +250,8 @@ mod tests {
         assert!(css.contains("input[data-apr-share-url]"));
         assert!(!css.contains('\\'));
         assert!(css.contains("\n.kbd-legend {"));
+        assert!(css.contains(".cheatsheet-board"));
+        assert!(css.contains(".sheet-panel"));
+        assert!(css.contains("@media print"));
     }
 }
