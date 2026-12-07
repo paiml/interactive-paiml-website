@@ -1,5 +1,8 @@
-//! Unified controller for `sim-pack-03-web` managing Brachistochrone Race, Mandelbrot & Julia Explorer, and apr-editor recovery.
+//! Unified controller for `sim-pack-03-web` managing Brachistochrone Race, Mandelbrot & Julia Explorer, A* vs Dijkstra Maze Lab, and apr-editor recovery.
 
+use crate::astar_dijkstra::{
+    project_and_recover as fix_astar_dijkstra, AstarDijkstraSim, AstarParams, AstarScenario,
+};
 use crate::brachistochrone::{
     project_and_recover as fix_brachistochrone, BrachistochroneParams, BrachistochroneScenario,
     BrachistochroneSim,
@@ -15,6 +18,7 @@ pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 pub enum SimKind {
     Brachistochrone(Box<BrachistochroneSim>),
     Mandelbrot(Box<MandelbrotSim>),
+    AstarDijkstra(Box<AstarDijkstraSim>),
 }
 
 impl SimKind {
@@ -26,6 +30,9 @@ impl SimKind {
             SimPreset::MandelbrotZoom => Self::Mandelbrot(Box::new(MandelbrotSim::new(
                 MandelbrotScenario::MandelbrotSeahorse,
             ))),
+            SimPreset::AstarDijkstraLab => Self::AstarDijkstra(Box::new(AstarDijkstraSim::new(
+                AstarScenario::WeightedSwamp,
+            ))),
         }
     }
 
@@ -33,6 +40,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.reset(),
             Self::Mandelbrot(s) => s.reset(),
+            Self::AstarDijkstra(s) => s.reset(),
         }
     }
 
@@ -40,6 +48,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.cycle_scenario(),
             Self::Mandelbrot(s) => s.cycle_scenario(),
+            Self::AstarDijkstra(s) => s.cycle_scenario(),
         }
     }
 
@@ -47,6 +56,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.scenario.label(),
             Self::Mandelbrot(s) => s.scenario.label(),
+            Self::AstarDijkstra(s) => s.scenario.label(),
         }
     }
 
@@ -56,6 +66,7 @@ impl SimKind {
                 BrachistochroneParams::from_spec(raw).map(|p| s.apply_params(p))
             }
             Self::Mandelbrot(s) => MandelbrotParams::from_spec(raw).map(|p| s.apply_params(p)),
+            Self::AstarDijkstra(s) => AstarParams::from_spec(raw).map(|p| s.apply_params(p)),
         }
     }
 
@@ -63,6 +74,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.params.bounds_valid(),
             Self::Mandelbrot(s) => s.params.bounds_valid(),
+            Self::AstarDijkstra(s) => s.params.bounds_valid(),
         }
     }
 
@@ -70,6 +82,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.invariant_ok(),
             Self::Mandelbrot(s) => s.invariant_ok(),
+            Self::AstarDijkstra(s) => s.invariant_ok(),
         }
     }
 
@@ -85,6 +98,11 @@ impl SimKind {
                 fix_mandelbrot(&mut p, s);
                 p.to_spec()
             }
+            Self::AstarDijkstra(s) => {
+                let mut p = s.params;
+                fix_astar_dijkstra(&mut p, s);
+                p.to_spec()
+            }
         }
     }
 
@@ -92,6 +110,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.params.to_spec(),
             Self::Mandelbrot(s) => s.params.to_spec(),
+            Self::AstarDijkstra(s) => s.params.to_spec(),
         }
     }
 
@@ -99,6 +118,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.invariant_text(),
             Self::Mandelbrot(s) => s.invariant_text(),
+            Self::AstarDijkstra(s) => s.invariant_text(),
         }
     }
 
@@ -106,6 +126,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.metric_text(),
             Self::Mandelbrot(s) => s.metric_text(),
+            Self::AstarDijkstra(s) => s.metric_text(),
         }
     }
 
@@ -113,6 +134,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.steps,
             Self::Mandelbrot(s) => s.steps,
+            Self::AstarDijkstra(s) => s.steps,
         }
     }
 
@@ -120,6 +142,7 @@ impl SimKind {
         match self {
             Self::Brachistochrone(s) => s.step(dt_sec),
             Self::Mandelbrot(s) => s.step(dt_sec),
+            Self::AstarDijkstra(s) => s.step(dt_sec),
         }
     }
 }
@@ -372,6 +395,36 @@ mod tests {
         assert!(ctrl.metric_text().contains("zoom="));
         ctrl.cycle_scenario();
         assert!(ctrl.scenario_label().contains("Julia"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+    }
+
+    #[test]
+    fn controller_drives_astar_dijkstra_live_edit_and_recovery() {
+        let mut ctrl = SimPack03Controller::new(SimPreset::AstarDijkstraLab, false);
+        assert!(ctrl.invariant_text().starts_with("OK: w=1.000"));
+        assert!(ctrl.spec_text().contains("w=1.000"));
+
+        ctrl.apply_spec_str(
+            "w=2.500\nstep_cost=1.000\nmud_cost=4.000\nsteps_hz=18.000\nmax_expansions=200",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        assert!(!ctrl.apply_shared_spec(
+            "w=2.500\nstep_cost=1.000\nmud_cost=4.000\nsteps_hz=18.000\nmax_expansions=200"
+        ));
+
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("w=1.000"));
+        assert!(ctrl.invariant_text().starts_with("OK: w=1.000"));
+        assert!(ctrl.apply_shared_spec(&fixed));
+
+        for _ in 0..24 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 24);
+        assert!(ctrl.metric_text().contains("A* cost="));
+        ctrl.cycle_scenario();
+        assert!(ctrl.scenario_label().contains("Concave"));
         ctrl.reset();
         assert!(ctrl.invariant_text().starts_with("OK:"));
     }

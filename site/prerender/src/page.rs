@@ -1205,6 +1205,14 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "mandelbrot_zoom",
         "escape_radius=4.000\ncenter_x=-0.550\ncenter_y=0.000\nzoom=1.000\nmax_iter=64",
     ),
+    (
+        "tower_defense_2d",
+        "tower_dps=12.00\nmax_dps_budget=72.00\ntower_cost=25\nblock_exit=0\nai_hz=4.00",
+    ),
+    (
+        "astar_dijkstra_lab",
+        "w=1.000\nstep_cost=1.000\nmud_cost=4.000\nsteps_hz=18.000\nmax_expansions=200",
+    ),
 ];
 
 fn default_apr_spec(preset: &str) -> &'static str {
@@ -2165,6 +2173,12 @@ fn game_touch_pad_for(preset: &str) -> El {
             "Reveal cell at cursor",
             Some(("touch-flag", "f", "FLAG", "Toggle flag at cursor")),
         ),
+        (
+            "tower_defense_2d",
+            "PLACE",
+            "Place tower at cursor",
+            Some(("touch-flag", "u", "UPGRADE", "Upgrade tower at cursor")),
+        ),
     ];
     let (_, sym, aria, extra) = MAP
         .iter()
@@ -2998,6 +3012,8 @@ mod tests {
         assert!(default_apr_spec("minesweeper_2d").contains("mine_count="));
         assert!(default_apr_spec("brachistochrone_lab").contains("curvature="));
         assert!(default_apr_spec("mandelbrot_zoom").contains("escape_radius="));
+        assert!(default_apr_spec("tower_defense_2d").contains("max_dps_budget="));
+        assert!(default_apr_spec("astar_dijkstra_lab").contains("mud_cost="));
         let g_mc = c
             .games
             .iter()
@@ -3051,6 +3067,14 @@ mod tests {
         let ms_html = crate::html::render_doc(&game_detail_page(&c, g_ms, &boots, None));
         assert!(ms_html.contains(">REVEAL</button>"));
         assert!(ms_html.contains(">FLAG</button>"));
+        let g_td = c
+            .games
+            .iter()
+            .find(|g| g.preset == "tower_defense_2d")
+            .expect("tower-defense-2d shipped");
+        let td_html = crate::html::render_doc(&game_detail_page(&c, g_td, &boots, None));
+        assert!(td_html.contains(">PLACE</button>"));
+        assert!(td_html.contains(">UPGRADE</button>"));
         assert_eq!(default_apr_spec("unknown"), "");
     }
 }

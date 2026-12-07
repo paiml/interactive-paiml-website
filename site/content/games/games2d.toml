@@ -606,3 +606,49 @@ action = "Toggle Human or AI"
 [[game.controls]]
 key = "Esc"
 action = "Release focus"
+
+[[game]]
+slug = "tower-defense-2d"
+game_id = "GAME-2D-016"
+title = "Tower Defense Pathing"
+category = "games2d"
+bundle = "arcade-pack-03"
+preset = "tower_defense_2d"
+seed = 8016
+featured = true
+summary = "Deterministic Tower Defense arena enforcing a BFS spawn-to-exit path connectivity invariant alongside total DPS cap and exact gold resource conservation, with >=48px touch D-pad Place/Upgrade controls and client-side manifold projection."
+emc_ref = "EMC-GAME-016 (Graph connectivity invariant & DPS/gold budget conservation)"
+contract = "bfs_shortest_path(spawn, exit).is_some() with path.len() >= 2, block_exit == 0, tower_levels * tower_dps <= max_dps_budget in [16.00, 120.00], and gold + spent_gold == initial_gold + earned_gold == sum(paid) + gold."
+falsification = "Falsified if block_exit != 0 disconnects spawn from exit or total_dps > max_dps_budget; project_and_recover restores bounded parameters, clears barriers, evicts newest towers until BFS path and DPS budgets hold, and restores gold accounting."
+equation_label = "BFS Connectivity & Resource Conservation"
+equation_mathml = "<math display=\"block\"><mrow><mi>dist</mi><mo>(</mo><mi>s</mi><mo>,</mo><mi>t</mi><mo>)</mo><mo>&lt;</mo><mo>&#x221E;</mo><mo>,</mo><mspace width=\"0.5em\"/><munder><mo>&#x2211;</mo><mi>i</mi></munder><msub><mi>lvl</mi><mi>i</mi></msub><mo>&#xB7;</mo><mi>d</mi><mo>&#x2264;</mo><msub><mi>D</mi><mi>max</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mi>g</mi><mo>+</mo><msub><mi>g</mi><mi>spent</mi></msub><mo>=</mo><msub><mi>g</mi><mn>0</mn></msub><mo>+</mo><msub><mi>g</mi><mi>earned</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Move tower cursor"
+
+[[game.controls]]
+key = "Space"
+action = "Place tower at cursor"
+
+[[game.controls]]
+key = "U"
+action = "Upgrade tower at cursor"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset arena"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"

@@ -3,7 +3,7 @@ name = "arcade-pack-03-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Hourly Pareto arcade pack 03 (2048 Merge Grid & Minesweeper Logic) in standalone zero-JS Rust+WASM Canvas2D"
+description = "Hourly Pareto arcade pack 03 (2048 Merge Grid, Minesweeper Logic & Tower Defense Pathing) in standalone zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 

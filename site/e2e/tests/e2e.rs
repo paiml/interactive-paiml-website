@@ -243,6 +243,8 @@ async fn verifies_static_indexes_and_live_wasm_canvases() {
     verify_hour7_viewport(&page, &log, &srv, 375, 812, true).await;
     verify_hour8_viewport(&page, &log, &srv, 1440, 900, false).await;
     verify_hour8_viewport(&page, &log, &srv, 375, 812, true).await;
+    verify_hour9_viewport(&page, &log, &srv, 1440, 900, false).await;
+    verify_hour9_viewport(&page, &log, &srv, 375, 812, true).await;
 
     session.close().await;
 }
@@ -1778,4 +1780,280 @@ async fn verify_hour8_viewport(
     set_viewport(page, width, height, mobile).await;
     verify_minesweeper_stage(page, log, srv, width).await;
     verify_mandelbrot_stage(page, log, srv, width).await;
+}
+
+async fn verify_tower_defense_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/games/tower-defense-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-games-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: path="),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    assert_touch_pad_geometry(page, width as f64, route).await;
+    let m_before = page
+        .find_element("[data-sim-metric]")
+        .await
+        .expect("td initial metric")
+        .inner_text()
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    click_element(page, route, "[data-touch-key=\"ArrowRight\"]").await;
+    click_element(page, route, "canvas[data-sim-canvas]").await;
+    click_element(page, route, "[data-touch-key=\"u\"]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Human"),
+    )
+    .await;
+    click_element(page, route, "[data-touch-key=\"ArrowLeft\"]").await;
+    click_element(page, route, "[data-touch-key=\"Space\"]").await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-metric]",
+        Duration::from_secs(3),
+        |t| t.contains("GOLD") && t != m_before,
+    )
+    .await;
+    click_element(page, route, "button[data-sim-scenario]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("AI"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Project to Verified Manifold",
+    )
+    .await;
+    replace_textarea_text(
+        page,
+        route,
+        "textarea[data-apr-spec]",
+        "tower_dps=14.00\nmax_dps_budget=96.00\ntower_cost=25\nblock_exit=0\nai_hz=4.00",
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: path=") && t.contains("/96.00"),
+    )
+    .await;
+    replace_textarea_text(
+        page,
+        route,
+        "textarea[data-apr-spec]",
+        "tower_dps=45.00\nmax_dps_budget=72.00\ntower_cost=25\nblock_exit=0\nai_hz=4.00",
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("FALSIFIED: total_dps="),
+    )
+    .await;
+    click_element(page, route, "button[data-apr-fix]").await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: path="),
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "tower_dps=12.00\nmax_dps_budget=72.00\ntower_cost=25\nblock_exit=1\nai_hz=4.00",
+        "disconnected",
+        "block_exit=0",
+        ("canvas[data-sim-canvas]", "data-games-mounted", "1"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: path="),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_astar_dijkstra_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/simulations/astar-dijkstra-lab/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-sim-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: w="),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    let touch_pads = page
+        .find_elements("[data-touch-pad]")
+        .await
+        .expect("query touch-pad on sim");
+    assert!(
+        touch_pads.is_empty(),
+        "{route}: A* vs Dijkstra simulation must not render [data-touch-pad]"
+    );
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    click_element(page, route, "button[data-sim-scenario]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Concave"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Project to Verified Manifold",
+    )
+    .await;
+    replace_textarea_text(
+        page,
+        route,
+        "textarea[data-apr-spec]",
+        "w=0.500\nstep_cost=1.000\nmud_cost=4.000\nsteps_hz=18.000\nmax_expansions=200",
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: w=0.500"),
+    )
+    .await;
+    replace_textarea_text(
+        page,
+        route,
+        "textarea[data-apr-spec]",
+        "w=1.000\nstep_cost=1.000\nmud_cost=4.000\nsteps_hz=18.000\nmax_expansions=64",
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("FALSIFIED:"),
+    )
+    .await;
+    click_element(page, route, "button[data-apr-fix]").await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: w="),
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "w=2.500\nstep_cost=1.000\nmud_cost=4.000\nsteps_hz=18.000\nmax_expansions=200",
+        "suboptimal cost",
+        "w=1.000",
+        ("canvas[data-sim-canvas]", "data-sim-mounted", "1"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: w="),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_hour9_viewport(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+    height: i64,
+    mobile: bool,
+) {
+    set_viewport(page, width, height, mobile).await;
+    verify_tower_defense_stage(page, log, srv, width).await;
+    verify_astar_dijkstra_stage(page, log, srv, width).await;
 }

@@ -1,9 +1,13 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for Brachistochrone Race & Mandelbrot & Julia Explorer.
+//! HiDPI Canvas2D renderer (`wasm32` only) for Brachistochrone Race, Mandelbrot & Julia Explorer & A* vs Dijkstra Maze Lab.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
+use crate::astar_dijkstra::{
+    AstarDijkstraSim, MazeCell, SearchTrace, GOAL_IDX, GRID_COLS as AD_COLS, GRID_ROWS as AD_ROWS,
+    START_IDX,
+};
 use crate::brachistochrone::{
     descent_time, eval_track, BrachistochroneSim, HISTORY_LEN, PODIUM_HOLD_SECS,
 };
@@ -79,6 +83,10 @@ impl Canvas2dRenderer {
             SimKind::Mandelbrot(sim) => {
                 draw_mandelbrot_stage(ctx, &self.pal, sim);
                 draw_mandelbrot_scope(ctx, &self.pal, sim);
+            }
+            SimKind::AstarDijkstra(sim) => {
+                draw_astar_stage(ctx, &self.pal, sim);
+                draw_astar_scope(ctx, &self.pal, sim);
             }
         }
         draw_hud(ctx, &self.pal, ctrl);
@@ -486,6 +494,170 @@ fn draw_mandelbrot_scope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Ma
     draw_meter_rows_at(ctx, pal, (sx, sy, sw, 38.0), rows);
 }
 
+fn draw_maze_panel(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &AstarDijkstraSim,
+    trace: &SearchTrace,
+    geom: (f64, f64, f64, f64),
+    accent: Rgb,
+    title: &str,
+) {
+    let (mx, my, mw, mh) = geom;
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.85));
+    ctx.fill_rect(mx, my, mw, mh);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.set_line_width(1.2);
+    ctx.stroke_rect(mx, my, mw, mh);
+
+    let cell = (mw / AD_COLS as f64).min((mh - 20.0) / AD_ROWS as f64);
+    let ox = mx + (mw - cell * AD_COLS as f64) * 0.5;
+    let oy = my + 20.0;
+    let shown = (sim.anim_step.floor() as usize).min(trace.visited.len());
+    for (idx, &kind) in sim.grid.iter().enumerate() {
+        let r = idx / AD_COLS;
+        let c = idx % AD_COLS;
+        let x = ox + (c as f64) * cell + 0.8;
+        let y = oy + (r as f64) * cell + 0.8;
+        let sz = cell - 1.6;
+        let fill = match kind {
+            MazeCell::Wall => pal.border_subtle.css_rgb(),
+            MazeCell::Mud => pal.coral.css_rgba(0.28),
+            MazeCell::Open => pal.bg_surface.css_rgb(),
+        };
+        ctx.set_fill_style_str(&fill);
+        ctx.fill_rect(x, y, sz, sz);
+    }
+    for (order, &idx) in trace.visited.iter().take(shown).enumerate() {
+        let r = idx / AD_COLS;
+        let c = idx % AD_COLS;
+        let alpha = if order + 1 == shown { 0.85 } else { 0.34 };
+        ctx.set_fill_style_str(&accent.css_rgba(alpha));
+        ctx.fill_rect(
+            ox + (c as f64) * cell + 2.0,
+            oy + (r as f64) * cell + 2.0,
+            cell - 4.0,
+            cell - 4.0,
+        );
+    }
+    if shown >= trace.visited.len() && !trace.path.is_empty() {
+        ctx.begin_path();
+        for (i, &idx) in trace.path.iter().enumerate() {
+            let px = ox + ((idx % AD_COLS) as f64 + 0.5) * cell;
+            let py = oy + ((idx / AD_COLS) as f64 + 0.5) * cell;
+            if i == 0 {
+                ctx.move_to(px, py);
+            } else {
+                ctx.line_to(px, py);
+            }
+        }
+        ctx.set_stroke_style_str(&accent.css_rgb());
+        ctx.set_line_width(2.6);
+        ctx.stroke();
+    }
+    for (idx, col) in [(START_IDX, pal.blue), (GOAL_IDX, pal.green)] {
+        let px = ox + ((idx % AD_COLS) as f64 + 0.5) * cell;
+        let py = oy + ((idx / AD_COLS) as f64 + 0.5) * cell;
+        ctx.begin_path();
+        let _ = ctx.arc(px, py, cell * 0.28, 0.0, TAU);
+        ctx.set_fill_style_str(&col.css_rgb());
+        ctx.fill();
+    }
+    ctx.set_font("700 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&accent.css_rgb());
+    let _ = ctx.fill_text(title, mx + 8.0, my + 14.0);
+}
+
+fn draw_astar_stage(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &AstarDijkstraSim) {
+    let ok = sim.invariant_ok();
+    let a_col = if ok { pal.green } else { pal.coral };
+    draw_maze_panel(
+        ctx,
+        pal,
+        sim,
+        &sim.astar,
+        (20.0, 42.0, 292.0, 214.0),
+        a_col,
+        &format!(
+            "A* (w={}) | cost={} | exp={}",
+            fmt_fixed3(sim.params.w),
+            fmt_fixed3(sim.astar.total_cost),
+            sim.astar.expanded
+        ),
+    );
+    draw_maze_panel(
+        ctx,
+        pal,
+        sim,
+        &sim.dijkstra,
+        (328.0, 42.0, 292.0, 214.0),
+        pal.blue,
+        &format!(
+            "DIJKSTRA (w=0) | cost={} | exp={}",
+            fmt_fixed3(sim.dijkstra.total_cost),
+            sim.dijkstra.expanded
+        ),
+    );
+}
+
+fn draw_astar_scope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &AstarDijkstraSim) {
+    let ok = sim.invariant_ok();
+    let (sx, sy, sw, sh) = (20.0, 266.0, ARENA_W - 40.0, 76.0);
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.65));
+    ctx.fill_rect(sx, sy, sw, sh);
+    ctx.set_stroke_style_str(&if ok { pal.border_subtle } else { pal.coral }.css_rgb());
+    ctx.stroke_rect(sx, sy, sw, sh);
+
+    let opt_ratio = if sim.dijkstra.total_cost.is_finite()
+        && sim.astar.total_cost.is_finite()
+        && sim.astar.total_cost > 0.0
+    {
+        (sim.dijkstra.total_cost / sim.astar.total_cost).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let saved = if sim.dijkstra.expanded > 0 {
+        1.0 - (sim.astar.expanded as f64 / sim.dijkstra.expanded as f64).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let w_bar = (sim.params.w / 3.0).clamp(0.0, 1.0);
+    let col_w = (sw - 32.0) / 3.0;
+    for (i, (lbl, val, col)) in [
+        (
+            "Optimal Ratio c*/c_A*",
+            opt_ratio,
+            if ok { pal.green } else { pal.coral },
+        ),
+        ("Expansions Saved", saved, pal.blue),
+        (
+            "Heuristic w (<=1)",
+            w_bar,
+            if sim.params.w <= 1.0 {
+                pal.accent
+            } else {
+                pal.coral
+            },
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let bx = sx + 12.0 + (i as f64) * (col_w + 4.0);
+        ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+        ctx.set_text_align("left");
+        ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+        let _ = ctx.fill_text(lbl, bx, sy + 22.0);
+        ctx.set_fill_style_str(&col.css_rgb());
+        let _ = ctx.fill_text(&fmt_fixed3(val), bx, sy + 40.0);
+        ctx.set_fill_style_str(&pal.bg_surface.css_rgb());
+        ctx.fill_rect(bx, sy + 48.0, col_w - 14.0, 10.0);
+        ctx.set_fill_style_str(&col.css_rgb());
+        ctx.fill_rect(bx, sy + 48.0, (col_w - 14.0) * val.clamp(0.0, 1.0), 10.0);
+    }
+}
+
 fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &SimPack03Controller) {
     ctx.set_font("700 12px ui-monospace, SFMono-Regular, Menlo, monospace");
     ctx.set_text_align("left");
@@ -513,6 +685,11 @@ fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &SimPack03Contr
             "STEPS {} | R={} | {status}",
             ctrl.steps(),
             fmt_fixed3(s.params.escape_radius)
+        ),
+        SimKind::AstarDijkstra(s) => format!(
+            "STEPS {} | w={} | {status}",
+            ctrl.steps(),
+            fmt_fixed3(s.params.w)
         ),
     };
     let _ = ctx.fill_text(&text, ARENA_W - 20.0, 26.0);

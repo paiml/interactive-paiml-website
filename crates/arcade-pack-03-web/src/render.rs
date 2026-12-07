@@ -1,13 +1,17 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for 2048 Merge Grid & Minesweeper Logic.
+//! HiDPI Canvas2D renderer (`wasm32` only) for 2048 Merge Grid, Minesweeper Logic & Tower Defense Pathing.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
-use crate::common::{bounded_canvas_dims, GameStatus, Palette, Rgb, ARENA_H, ARENA_W};
+use crate::common::{bounded_canvas_dims, fmt_fixed2, GameStatus, Palette, Rgb, ARENA_H, ARENA_W};
 use crate::grid_2048::{Grid2048Game, GRID_SIDE};
 use crate::minesweeper::{MinesweeperGame, BOARD_BOX_H, BOARD_BOX_W, BOARD_BOX_X, BOARD_BOX_Y};
 use crate::sim::{ArcadePack03Controller, GameKind};
+use crate::tower_defense::{
+    cell_center, CellKind, TowerDefenseGame, EXIT_IDX, GRID_COLS as TD_COLS, GRID_ROWS as TD_ROWS,
+    SPAWN_IDX, TD_BOARD_H, TD_BOARD_W, TD_BOARD_X, TD_BOARD_Y, TD_CELL_PX,
+};
 
 const BOARD_X: f64 = 44.0;
 const BOARD_Y: f64 = 44.0;
@@ -78,6 +82,7 @@ impl Canvas2dRenderer {
         match &ctrl.game {
             GameKind::Grid2048(g) => draw_grid_2048(ctx, &self.pal, g),
             GameKind::Minesweeper(g) => draw_minesweeper(ctx, &self.pal, g),
+            GameKind::TowerDefense(g) => draw_tower_defense(ctx, &self.pal, g),
         }
         draw_hud(ctx, &self.pal, ctrl);
     }
@@ -180,6 +185,21 @@ fn draw_sidebar_card(
     draw_sidebar_card_at(ctx, pal, (sx, y, sw), label, value, col);
 }
 
+fn draw_pulse_dot(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    rect: (f64, f64, f64),
+    phase: f64,
+    ok: bool,
+) {
+    let (sx, y, sw) = rect;
+    let pulse_x = sx + 22.0 + 0.5 * (1.0 + phase.sin()) * (sw - 44.0);
+    ctx.begin_path();
+    let _ = ctx.arc(pulse_x, y, 4.5, 0.0, TAU);
+    ctx.set_fill_style_str(&if ok { pal.green } else { pal.coral }.css_rgb());
+    ctx.fill();
+}
+
 fn draw_grid_2048(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &Grid2048Game) {
     let ok = g.invariant_ok();
     ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.8));
@@ -244,11 +264,7 @@ fn draw_grid_2048(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &Grid2048Gam
     ctx.set_fill_style_str(&if ok { pal.accent } else { pal.coral }.css_rgb());
     ctx.fill_rect(sx + 12.0, bar_y + 30.0, (sw - 24.0) * pct, 14.0);
 
-    let pulse_x = sx + 22.0 + 0.5 * (1.0 + g.pulse_phase.sin()) * (sw - 44.0);
-    ctx.begin_path();
-    let _ = ctx.arc(pulse_x, bar_y + 60.0, 4.5, 0.0, TAU);
-    ctx.set_fill_style_str(&if ok { pal.green } else { pal.coral }.css_rgb());
-    ctx.fill();
+    draw_pulse_dot(ctx, pal, (sx, bar_y + 60.0, sw), g.pulse_phase, ok);
 }
 
 fn clue_color(pal: &Palette, clue: i8, ok: bool) -> Rgb {
@@ -390,11 +406,187 @@ fn draw_minesweeper(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &Minesweep
     ctx.fill_rect(sx + 12.0, bar_y + 30.0, sw - 24.0, 14.0);
     ctx.set_fill_style_str(&if ok { pal.accent } else { pal.coral }.css_rgb());
     ctx.fill_rect(sx + 12.0, bar_y + 30.0, (sw - 24.0) * pct, 14.0);
-    let pulse_x = sx + 22.0 + 0.5 * (1.0 + g.pulse_phase.sin()) * (sw - 44.0);
-    ctx.begin_path();
-    let _ = ctx.arc(pulse_x, bar_y + 60.0, 4.5, 0.0, TAU);
-    ctx.set_fill_style_str(&if ok { pal.green } else { pal.coral }.css_rgb());
-    ctx.fill();
+    draw_pulse_dot(ctx, pal, (sx, bar_y + 60.0, sw), g.pulse_phase, ok);
+}
+
+fn draw_td_cell(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &TowerDefenseGame, idx: usize) {
+    let c = idx % TD_COLS;
+    let r = idx / TD_COLS;
+    let x = TD_BOARD_X + (c as f64) * TD_CELL_PX + 1.5;
+    let y = TD_BOARD_Y + (r as f64) * TD_CELL_PX + 1.5;
+    let sz = TD_CELL_PX - 3.0;
+    let cell = g.cells[idx];
+    let fill = match cell {
+        CellKind::Rock => pal.border_subtle.css_rgba(0.85),
+        CellKind::Barrier => pal.coral.css_rgba(0.45),
+        CellKind::Tower(_) => pal.blue.css_rgba(0.24),
+        CellKind::Empty if idx == SPAWN_IDX => pal.green.css_rgba(0.26),
+        CellKind::Empty if idx == EXIT_IDX => pal.accent.css_rgba(0.26),
+        CellKind::Empty => pal
+            .bg_surface
+            .css_rgba((0.75 + g.flash[idx] * 0.2).min(1.0)),
+    };
+    ctx.set_fill_style_str(&fill);
+    ctx.fill_rect(x, y, sz, sz);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.set_line_width(1.0);
+    ctx.stroke_rect(x, y, sz, sz);
+
+    let (cx, cy) = (x + sz * 0.5, y + sz * 0.5);
+    if let CellKind::Tower(lvl) = cell {
+        ctx.begin_path();
+        let _ = ctx.arc(cx, cy, sz * 0.34, 0.0, TAU);
+        ctx.set_fill_style_str(&if lvl >= 3 { pal.accent } else { pal.blue }.css_rgba(0.45));
+        ctx.fill();
+        ctx.set_font("700 11px ui-monospace, SFMono-Regular, Menlo, monospace");
+        ctx.set_text_align("center");
+        ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+        let _ = ctx.fill_text(&format!("T{lvl}"), cx, cy + 4.0);
+    } else if idx == SPAWN_IDX || idx == EXIT_IDX {
+        ctx.set_font("700 11px ui-monospace, SFMono-Regular, Menlo, monospace");
+        ctx.set_text_align("center");
+        ctx.set_fill_style_str(
+            &if idx == SPAWN_IDX {
+                pal.green
+            } else {
+                pal.accent
+            }
+            .css_rgb(),
+        );
+        let _ = ctx.fill_text(if idx == SPAWN_IDX { "IN" } else { "EX" }, cx, cy + 4.0);
+    }
+    if r == g.cursor_r && c == g.cursor_c {
+        ctx.set_stroke_style_str(&pal.accent.css_rgb());
+        ctx.set_line_width(2.2);
+        ctx.stroke_rect(x + 1.0, y + 1.0, sz - 2.0, sz - 2.0);
+    }
+}
+
+fn draw_td_entities(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &TowerDefenseGame, ok: bool) {
+    if !g.path.is_empty() {
+        ctx.begin_path();
+        for (i, &idx) in g.path.iter().enumerate() {
+            let (px, py) = cell_center(idx);
+            if i == 0 {
+                ctx.move_to(px, py);
+            } else {
+                ctx.line_to(px, py);
+            }
+        }
+        ctx.set_stroke_style_str(&if ok { pal.green } else { pal.coral }.css_rgba(0.65));
+        ctx.set_line_width(2.4);
+        ctx.stroke();
+    }
+    ctx.set_stroke_style_str(&pal.accent.css_rgb());
+    ctx.set_line_width(2.0);
+    for &(x0, y0, x1, y1) in &g.beams {
+        ctx.begin_path();
+        ctx.move_to(x0, y0);
+        ctx.line_to(x1, y1);
+        ctx.stroke();
+    }
+    for e in &g.enemies {
+        let (ex, ey) = g.enemy_pos(e.path_pos);
+        ctx.begin_path();
+        let _ = ctx.arc(ex, ey, 6.5, 0.0, TAU);
+        ctx.set_fill_style_str(&pal.coral.css_rgb());
+        ctx.fill();
+        let frac = (e.hp / e.max_hp.max(1.0)).clamp(0.0, 1.0);
+        ctx.set_fill_style_str(&pal.bg_ground.css_rgb());
+        ctx.fill_rect(ex - 8.0, ey - 12.0, 16.0, 3.0);
+        ctx.set_fill_style_str(&pal.green.css_rgb());
+        ctx.fill_rect(ex - 8.0, ey - 12.0, 16.0 * frac, 3.0);
+    }
+}
+
+fn draw_tower_defense(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &TowerDefenseGame) {
+    let ok = g.invariant_ok();
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.8));
+    ctx.fill_rect(TD_BOARD_X, TD_BOARD_Y, TD_BOARD_W, TD_BOARD_H);
+    ctx.set_stroke_style_str(&if ok { pal.border_subtle } else { pal.coral }.css_rgb());
+    ctx.set_line_width(1.5);
+    ctx.stroke_rect(TD_BOARD_X, TD_BOARD_Y, TD_BOARD_W, TD_BOARD_H);
+
+    for idx in 0..(TD_COLS * TD_ROWS) {
+        draw_td_cell(ctx, pal, g, idx);
+    }
+    draw_td_entities(ctx, pal, g, ok);
+
+    let sx = TD_BOARD_X + TD_BOARD_W + 16.0;
+    let sw = ARENA_W - sx - 20.0;
+    draw_sidebar_card_at(
+        ctx,
+        pal,
+        (sx, 42.0, sw),
+        "BFS PATH / KILLS",
+        &format!("{} | {}", g.path.len(), g.kills),
+        if g.path.len() >= 2 {
+            pal.green
+        } else {
+            pal.coral
+        },
+    );
+    draw_sidebar_card_at(
+        ctx,
+        pal,
+        (sx, 96.0, sw),
+        "DPS / BUDGET",
+        &format!(
+            "{} / {}",
+            fmt_fixed2(g.total_dps()),
+            fmt_fixed2(g.params.max_dps_budget)
+        ),
+        if ok { pal.accent } else { pal.coral },
+    );
+    draw_sidebar_card_at(
+        ctx,
+        pal,
+        (sx, 150.0, sw),
+        "GOLD CONSERVATION",
+        &format!(
+            "{}+{}={}",
+            g.gold,
+            g.spent_gold,
+            g.initial_gold + g.earned_gold
+        ),
+        pal.blue,
+    );
+    draw_sidebar_card_at(
+        ctx,
+        pal,
+        (sx, 204.0, sw),
+        "WAVE / LIVES",
+        &format!("W{} | {} HP", g.wave, g.lives),
+        pal.text_primary,
+    );
+
+    let (bx, by, bw, bh) = (TD_BOARD_X, 290.0, TD_BOARD_W, 50.0);
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.75));
+    ctx.fill_rect(bx, by, bw, bh);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(bx, by, bw, bh);
+    let pct = (g.total_dps() / g.params.max_dps_budget.max(1.0)).clamp(0.0, 1.0);
+    ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text("DPS BUDGET LOAD & PATH VERIFIER", bx + 12.0, by + 18.0);
+    ctx.set_fill_style_str(&pal.bg_surface.css_rgb());
+    ctx.fill_rect(bx + 12.0, by + 26.0, bw - 24.0, 12.0);
+    ctx.set_fill_style_str(&if ok { pal.accent } else { pal.coral }.css_rgb());
+    ctx.fill_rect(bx + 12.0, by + 26.0, (bw - 24.0) * pct, 12.0);
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.75));
+    ctx.fill_rect(sx, 260.0, sw, 80.0);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(sx, 260.0, sw, 80.0);
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text("COST / REJECTS", sx + 12.0, 280.0);
+    ctx.set_fill_style_str(&pal.blue.css_rgb());
+    let _ = ctx.fill_text(
+        &format!("G={} | BLK={}", g.params.tower_cost, g.blocked_rejects),
+        sx + 12.0,
+        298.0,
+    );
+    draw_pulse_dot(ctx, pal, (sx, 322.0, sw), g.pulse_phase, ok);
 }
 
 fn active_status_label(status: GameStatus, ai_mode: bool, target_tile: u32) -> String {
@@ -421,6 +613,7 @@ fn hud_status_tag(ctrl: &ArcadePack03Controller) -> String {
     match &ctrl.game {
         GameKind::Grid2048(g) => active_status_label(g.status, ctrl.ai_mode, g.params.target_tile),
         GameKind::Minesweeper(g) => active_status_label(g.status, ctrl.ai_mode, g.actual_mines()),
+        GameKind::TowerDefense(g) => active_status_label(g.status, ctrl.ai_mode, g.wave),
     }
 }
 
@@ -435,6 +628,15 @@ fn hud_stats_text(ctrl: &ArcadePack03Controller, status_tag: &str) -> String {
                 g.actual_mines(),
                 g.revealed_safe_count(),
                 g.total_safe_count(),
+                status_tag
+            )
+        }
+        GameKind::TowerDefense(g) => {
+            format!(
+                "PATH {} | KILLS {} | GOLD {} | {}",
+                g.path.len(),
+                g.kills,
+                g.gold,
                 status_tag
             )
         }

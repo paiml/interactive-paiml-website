@@ -179,6 +179,14 @@ machine:
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_tower_defense_stage:
+      id: "game_tower_defense_stage"
+      description: "Live Tower Defense Pathing WASM stage (/games/tower-defense-2d/) enforcing BFS spawn-to-exit connectivity and DPS/gold budget conservation, >=48px touch D-pad + PLACE + UPGRADE, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Tower Defense Pathing runs live canvas, >=48px touch D-pad + PLACE/UPGRADE, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     sim_coupled_oscillators_stage:
       id: "sim_coupled_oscillators_stage"
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
@@ -240,6 +248,14 @@ machine:
       description: "Live Mandelbrot & Julia Explorer WASM stage (/simulations/mandelbrot-zoom/) verifying |z| > 2 escape-radius soundness and smooth iteration coloring with apr-editor manifold recovery"
       invariants:
         - description: "Mandelbrot & Julia Explorer satisfies escape_radius >= 2.0 and supports sub-2 falsification and manifold projection"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_astar_dijkstra_stage:
+      id: "sim_astar_dijkstra_stage"
+      description: "Live A* vs Dijkstra Maze Lab WASM stage (/simulations/astar-dijkstra-lab/) verifying heuristic admissibility h(n) <= h*(n) and optimal path cost with apr-editor manifold recovery"
+      invariants:
+        - description: "A* vs Dijkstra Maze Lab satisfies h(n) <= h*(n) optimality and supports w > 1.0 falsification and admissible projection"
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -347,8 +363,17 @@ machine:
           selector: "canvas[data-sim-canvas][data-sim-preset=\"mandelbrot_zoom\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "mandelbrot_to_solutions"
+    - id: "mandelbrot_to_astar_dijkstra"
       from: "sim_mandelbrot_stage"
+      to: "sim_astar_dijkstra_stage"
+      event: "open_astar_dijkstra_lab"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"astar_dijkstra_lab\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "astar_dijkstra_to_solutions"
+      from: "sim_astar_dijkstra_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -500,8 +525,21 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"f\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "minesweeper_to_battlezone"
+    - id: "minesweeper_to_tower_defense"
       from: "game_minesweeper_stage"
+      to: "game_tower_defense_stage"
+      event: "open_tower_defense_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"tower_defense_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"u\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "tower_defense_to_battlezone"
+      from: "game_tower_defense_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:

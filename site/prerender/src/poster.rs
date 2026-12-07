@@ -252,6 +252,17 @@ fn sim_wave_chaos_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <path d=\"M 338 174 Q 312 134 288 174 Q 312 214 338 174\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>",
             elev = t.bg_elev, bdr = t.border_subtle, grn = t.green, blu = t.blue, acc = t.accent, cor = t.coral
         )),
+        "astar-dijkstra-lab" => Some(format!(
+            "<rect x=\"84\" y=\"92\" width=\"212\" height=\"164\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <rect x=\"344\" y=\"92\" width=\"212\" height=\"164\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <rect x=\"152\" y=\"132\" width=\"46\" height=\"64\" fill=\"{cor}\" fill-opacity=\"0.26\" stroke=\"{cor}\"/>\
+             <rect x=\"412\" y=\"132\" width=\"46\" height=\"64\" fill=\"{cor}\" fill-opacity=\"0.26\" stroke=\"{cor}\"/>\
+             <polyline points=\"104,174 134,174 134,114 272,114 272,174\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"2.5\"/>\
+             <polyline points=\"364,174 394,174 394,114 532,114 532,174\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2.5\"/>\
+             <circle cx=\"104\" cy=\"174\" r=\"6\" fill=\"{grn}\"/><circle cx=\"272\" cy=\"174\" r=\"6\" fill=\"{acc}\"/>\
+             <circle cx=\"364\" cy=\"174\" r=\"6\" fill=\"{blu}\"/><circle cx=\"532\" cy=\"174\" r=\"6\" fill=\"{acc}\"/>",
+            elev = t.bg_elev, bdr = t.border_subtle, cor = t.coral, grn = t.green, blu = t.blue, acc = t.accent
+        )),
         _ => None,
     }
 }
@@ -668,6 +679,24 @@ fn mid_arcade_graphic(preset: &str, t: &Tokens) -> Option<String> {
     }
 }
 
+fn late_arcade_graphic(preset: &str, t: &Tokens) -> Option<String> {
+    match preset {
+        "tower_defense_2d" => Some(format!(
+            "<polyline points=\"110,178 214,178 214,118 426,118 426,198 530,198\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"3\"/>\
+             <rect x=\"156\" y=\"132\" width=\"34\" height=\"34\" rx=\"4\" fill=\"{blu}\" fill-opacity=\"0.28\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <rect x=\"302\" y=\"146\" width=\"34\" height=\"34\" rx=\"4\" fill=\"{acc}\" fill-opacity=\"0.28\" stroke=\"{acc}\" stroke-width=\"2\"/>\
+             <circle cx=\"173\" cy=\"149\" r=\"8\" fill=\"{blu}\"/><circle cx=\"319\" cy=\"163\" r=\"8\" fill=\"{acc}\"/>\
+             <circle cx=\"110\" cy=\"178\" r=\"7\" fill=\"{grn}\"/><circle cx=\"530\" cy=\"198\" r=\"7\" fill=\"{acc}\"/>\
+             <circle cx=\"264\" cy=\"118\" r=\"7\" fill=\"{cor}\"/>",
+            grn = t.green,
+            blu = t.blue,
+            acc = t.accent,
+            cor = t.coral
+        )),
+        _ => None,
+    }
+}
+
 fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
     let mut b = format!(
         "<rect x=\"54\" y=\"72\" width=\"532\" height=\"212\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>",
@@ -676,6 +705,7 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
     let extra = if let Some(svg) = early_arcade_graphic(&g.preset, t)
         .or_else(|| classic_raster_graphic(&g.preset, t))
         .or_else(|| mid_arcade_graphic(&g.preset, t))
+        .or_else(|| late_arcade_graphic(&g.preset, t))
     {
         svg
     } else {

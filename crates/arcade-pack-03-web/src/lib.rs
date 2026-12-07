@@ -1,9 +1,10 @@
-//! `arcade-pack-03-web` — 2048 Merge Grid & Minesweeper Logic in zero-JS Rust+WASM Canvas2D.
+//! `arcade-pack-03-web` — 2048 Merge Grid, Minesweeper Logic & Tower Defense Pathing in zero-JS Rust+WASM Canvas2D.
 
 pub mod common;
 pub mod grid_2048;
 pub mod minesweeper;
 pub mod sim;
+pub mod tower_defense;
 
 #[cfg(target_arch = "wasm32")]
 mod dom;

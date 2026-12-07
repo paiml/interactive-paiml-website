@@ -1,7 +1,7 @@
 # Machine-generated WASM runtime bundle (arcade-pack-03).
-aprender_rev = "2c955ce89d0ad3d55b150db32bf3ba3e43f68fe7"
+aprender_rev = "9a2f34898cf4d9e4d2be1a8eed603890bffbba58"
 
 [sha256]
 "arcade_pack_03_boot.js" = "9fb3b958bf3caaee1499024b16252ecf243227f24fb22f71e10cb38a9398ae72"
-"arcade_pack_03_web.js" = "1f6b6cd5158f062210fdb5e1538170770a43f62affa5d5c5c8a08e7e97068650"
-"arcade_pack_03_web_bg.wasm" = "6da14d0a4d0ad358bcdbf3408e818d24894bd22a71cca5d50505fe843e95bd42"
+"arcade_pack_03_web.js" = "90958f309ee248d5fdb4e94f2349f9c50b4db5ad74f2ffdd54b12de8c64c2856"
+"arcade_pack_03_web_bg.wasm" = "fe37388c15eaf515ba2c369b1abeb19efc9699bad7cd159eeac5fd7f6f8d38b2"

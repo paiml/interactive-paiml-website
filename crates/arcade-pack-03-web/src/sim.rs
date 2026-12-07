@@ -1,4 +1,4 @@
-//! Unified controller for `arcade-pack-03-web` managing 2048 Merge Grid, Minesweeper Logic, touch/key inputs, and apr-editor recovery.
+//! Unified controller for `arcade-pack-03-web` managing 2048 Merge Grid, Minesweeper Logic, Tower Defense Pathing, touch/key inputs, and apr-editor recovery.
 
 use crate::common::{
     base64url_decode, base64url_encode, DragDirs, GamePreset, GameStatus, InputState, Key,
@@ -7,6 +7,9 @@ use crate::grid_2048::{project_and_recover as fix_grid_2048, Grid2048Game, Grid2
 use crate::minesweeper::{
     project_and_recover as fix_minesweeper, MinesweeperGame, MinesweeperParams,
 };
+use crate::tower_defense::{
+    project_and_recover as fix_tower_defense, TowerDefenseGame, TowerDefenseParams,
+};
 
 pub const AUTO_RESET_SECS: f64 = 2.0;
 
@@ -14,6 +17,7 @@ pub const AUTO_RESET_SECS: f64 = 2.0;
 pub enum GameKind {
     Grid2048(Box<Grid2048Game>),
     Minesweeper(Box<MinesweeperGame>),
+    TowerDefense(Box<TowerDefenseGame>),
 }
 
 impl GameKind {
@@ -22,6 +26,7 @@ impl GameKind {
         match preset {
             GamePreset::Grid2048 => Self::Grid2048(Box::new(Grid2048Game::new(seed))),
             GamePreset::Minesweeper2d => Self::Minesweeper(Box::new(MinesweeperGame::new(seed))),
+            GamePreset::TowerDefense2d => Self::TowerDefense(Box::new(TowerDefenseGame::new(seed))),
         }
     }
 
@@ -33,6 +38,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => g.reset(seed),
             Self::Minesweeper(g) => g.reset(seed),
+            Self::TowerDefense(g) => g.reset(seed),
         }
     }
 
@@ -40,6 +46,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => g.apply_params(Grid2048Params::default()),
             Self::Minesweeper(g) => g.apply_params(MinesweeperParams::default()),
+            Self::TowerDefense(g) => g.apply_params(TowerDefenseParams::default()),
         }
     }
 
@@ -47,6 +54,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => g.invariant_ok(),
             Self::Minesweeper(g) => g.invariant_ok(),
+            Self::TowerDefense(g) => g.invariant_ok(),
         }
     }
 
@@ -54,6 +62,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => Grid2048Params::from_spec(raw).map(|p| g.apply_params(p)),
             Self::Minesweeper(g) => MinesweeperParams::from_spec(raw).map(|p| g.apply_params(p)),
+            Self::TowerDefense(g) => TowerDefenseParams::from_spec(raw).map(|p| g.apply_params(p)),
         }
     }
 
@@ -69,6 +78,11 @@ impl GameKind {
                 fix_minesweeper(&mut p, g);
                 p.to_spec()
             }
+            Self::TowerDefense(g) => {
+                let mut p = g.params;
+                fix_tower_defense(&mut p, g);
+                p.to_spec()
+            }
         }
     }
 
@@ -76,6 +90,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => g.params.to_spec(),
             Self::Minesweeper(g) => g.params.to_spec(),
+            Self::TowerDefense(g) => g.params.to_spec(),
         }
     }
 
@@ -83,6 +98,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => g.step(dt, ai_mode, input),
             Self::Minesweeper(g) => g.step(dt, ai_mode, input),
+            Self::TowerDefense(g) => g.step(dt, ai_mode, input),
         }
     }
 
@@ -90,6 +106,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => g.steps,
             Self::Minesweeper(g) => g.steps,
+            Self::TowerDefense(g) => g.steps,
         }
     }
 
@@ -97,6 +114,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => g.status,
             Self::Minesweeper(g) => g.status,
+            Self::TowerDefense(g) => g.status,
         }
     }
 
@@ -104,6 +122,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => g.invariant_text(),
             Self::Minesweeper(g) => g.invariant_text(),
+            Self::TowerDefense(g) => g.invariant_text(),
         }
     }
 
@@ -111,6 +130,7 @@ impl GameKind {
         match self {
             Self::Grid2048(g) => g.metric_text(ai_mode),
             Self::Minesweeper(g) => g.metric_text(ai_mode),
+            Self::TowerDefense(g) => g.metric_text(ai_mode),
         }
     }
 
@@ -118,6 +138,7 @@ impl GameKind {
         match self {
             Self::Grid2048(_) => false,
             Self::Minesweeper(g) => g.handle_canvas_tap(arena_x, arena_y),
+            Self::TowerDefense(g) => g.handle_canvas_tap(arena_x, arena_y),
         }
     }
 }
@@ -296,7 +317,11 @@ impl ArcadePack03Controller {
     }
 
     pub fn advance_frame(&mut self, dt: f64) {
-        let dt = dt.clamp(0.0, 0.05);
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, 0.05)
+        } else {
+            0.0
+        };
         if self.game.status() == GameStatus::Playing {
             self.game.step(dt, self.ai_mode, self.input);
             self.input.consume_edges();
@@ -453,6 +478,41 @@ mod tests {
         assert!(ctrl.handle_key_down("f"));
         assert!(ctrl.handle_key_up("f"));
         assert!(ctrl.handle_canvas_tap(200.0, 180.0));
+        assert!(!ctrl.ai_mode);
+    }
+
+    #[test]
+    fn tower_defense_controller_lifecycle_edit_tap_and_recovery_work() {
+        let mut ctrl = ArcadePack03Controller::new(GamePreset::TowerDefense2d, false);
+        assert!(ctrl.invariant_text().starts_with("OK: path="));
+        assert!(ctrl.spec_text().contains("tower_dps=12.00"));
+
+        ctrl.apply_spec_str(
+            "tower_dps=45.00\nmax_dps_budget=72.00\ntower_cost=25\nblock_exit=1\nai_hz=4.00",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK: path="));
+
+        ctrl.apply_spec_str(
+            "tower_dps=45.00\nmax_dps_budget=72.00\ntower_cost=25\nblock_exit=1\nai_hz=4.00",
+        );
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("block_exit=0"));
+        assert!(fixed.contains("tower_dps=30.00"));
+        assert!(ctrl.invariant_text().starts_with("OK: path="));
+
+        for _ in 0..40 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 40);
+        assert!(ctrl.metric_text().contains("GOLD"));
+        ctrl.advance_frame(f64::NAN);
+        assert!(ctrl.handle_key_down("ArrowRight"));
+        assert!(ctrl.handle_key_down(" "));
+        assert!(ctrl.handle_key_down("u"));
+        assert!(ctrl.handle_key_up("u"));
+        assert!(ctrl.handle_canvas_tap(320.0, 180.0));
         assert!(!ctrl.ai_mode);
     }
 }

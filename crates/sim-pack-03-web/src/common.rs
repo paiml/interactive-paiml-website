@@ -8,6 +8,7 @@ pub const ARENA_H: f64 = 360.0;
 pub enum SimPreset {
     BrachistochroneLab,
     MandelbrotZoom,
+    AstarDijkstraLab,
 }
 
 impl SimPreset {
@@ -15,6 +16,7 @@ impl SimPreset {
         match s.trim() {
             "brachistochrone_lab" => Some(Self::BrachistochroneLab),
             "mandelbrot_zoom" => Some(Self::MandelbrotZoom),
+            "astar_dijkstra_lab" => Some(Self::AstarDijkstraLab),
             _ => None,
         }
     }
@@ -23,6 +25,7 @@ impl SimPreset {
         match self {
             Self::BrachistochroneLab => "BRACHISTOCHRONE RACE",
             Self::MandelbrotZoom => "MANDELBROT & JULIA",
+            Self::AstarDijkstraLab => "A* VS DIJKSTRA MAZE LAB",
         }
     }
 }
@@ -342,12 +345,20 @@ mod tests {
             SimPreset::from_attr("mandelbrot_zoom"),
             Some(SimPreset::MandelbrotZoom)
         );
+        assert_eq!(
+            SimPreset::from_attr("astar_dijkstra_lab"),
+            Some(SimPreset::AstarDijkstraLab)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert_eq!(
             SimPreset::BrachistochroneLab.hud_title(),
             "BRACHISTOCHRONE RACE"
         );
         assert_eq!(SimPreset::MandelbrotZoom.hud_title(), "MANDELBROT & JULIA");
+        assert_eq!(
+            SimPreset::AstarDijkstraLab.hud_title(),
+            "A* VS DIJKSTRA MAZE LAB"
+        );
 
         assert_eq!(fmt_fixed2(-1.234), "-1.23");
         assert_eq!(fmt_fixed2(f64::NAN), "NaN");

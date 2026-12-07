@@ -1,5 +1,6 @@
-//! `sim-pack-03-web` — Brachistochrone Race & Mandelbrot & Julia Explorer in zero-JS Rust+WASM Canvas2D.
+//! `sim-pack-03-web` — Brachistochrone Race, Mandelbrot & Julia Explorer & A* vs Dijkstra Maze Lab in zero-JS Rust+WASM Canvas2D.
 
+pub mod astar_dijkstra;
 pub mod brachistochrone;
 pub mod common;
 pub mod mandelbrot;

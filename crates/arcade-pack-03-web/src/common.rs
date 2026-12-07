@@ -8,6 +8,7 @@ pub const ARENA_H: f64 = 360.0;
 pub enum GamePreset {
     Grid2048,
     Minesweeper2d,
+    TowerDefense2d,
 }
 
 impl GamePreset {
@@ -16,6 +17,7 @@ impl GamePreset {
         match s.trim() {
             "grid_2048" => Some(Self::Grid2048),
             "minesweeper_2d" => Some(Self::Minesweeper2d),
+            "tower_defense_2d" => Some(Self::TowerDefense2d),
             _ => None,
         }
     }
@@ -25,6 +27,7 @@ impl GamePreset {
         match self {
             Self::Grid2048 => 8014,
             Self::Minesweeper2d => 8015,
+            Self::TowerDefense2d => 8016,
         }
     }
 
@@ -33,13 +36,14 @@ impl GamePreset {
         match self {
             Self::Grid2048 => "2048 MERGE GRID",
             Self::Minesweeper2d => "MINESWEEPER LOGIC",
+            Self::TowerDefense2d => "TOWER DEFENSE PATHING",
         }
     }
 
     /// Direct canvas drag axes supported on touch devices.
     pub fn drag_axes(self) -> DragAxes {
         match self {
-            Self::Grid2048 | Self::Minesweeper2d => DragAxes::Cardinal2D,
+            Self::Grid2048 | Self::Minesweeper2d | Self::TowerDefense2d => DragAxes::Cardinal2D,
         }
     }
 }
@@ -174,6 +178,7 @@ pub enum Key {
     Right,
     Action,
     Flag,
+    Upgrade,
 }
 
 impl Key {
@@ -185,6 +190,7 @@ impl Key {
             Self::Right => 1 << 3,
             Self::Action => 1 << 4,
             Self::Flag => 1 << 5,
+            Self::Upgrade => 1 << 6,
         }
     }
 
@@ -208,6 +214,8 @@ impl Key {
             ("Space", Key::Action),
             ("f", Key::Flag),
             ("F", Key::Flag),
+            ("u", Key::Upgrade),
+            ("U", Key::Upgrade),
         ];
         KEY_MAP
             .iter()
@@ -592,13 +600,23 @@ mod tests {
             GamePreset::from_attr("minesweeper_2d"),
             Some(GamePreset::Minesweeper2d)
         );
+        assert_eq!(
+            GamePreset::from_attr("tower_defense_2d"),
+            Some(GamePreset::TowerDefense2d)
+        );
         assert_eq!(GamePreset::from_attr("unknown"), None);
         assert_eq!(GamePreset::Grid2048.default_seed(), 8014);
         assert_eq!(GamePreset::Minesweeper2d.default_seed(), 8015);
+        assert_eq!(GamePreset::TowerDefense2d.default_seed(), 8016);
         assert_eq!(GamePreset::Grid2048.hud_title(), "2048 MERGE GRID");
         assert_eq!(GamePreset::Minesweeper2d.hud_title(), "MINESWEEPER LOGIC");
+        assert_eq!(
+            GamePreset::TowerDefense2d.hud_title(),
+            "TOWER DEFENSE PATHING"
+        );
         assert_eq!(GamePreset::Grid2048.drag_axes(), DragAxes::Cardinal2D);
         assert_eq!(GamePreset::Minesweeper2d.drag_axes(), DragAxes::Cardinal2D);
+        assert_eq!(GamePreset::TowerDefense2d.drag_axes(), DragAxes::Cardinal2D);
 
         let mut rng = Rng::new(42);
         let a = rng.next_f64();
@@ -612,6 +630,8 @@ mod tests {
         assert_eq!(Key::from_dom_key("Space"), Some(Key::Action));
         assert_eq!(Key::from_dom_key("f"), Some(Key::Flag));
         assert_eq!(Key::from_dom_key("F"), Some(Key::Flag));
+        assert_eq!(Key::from_dom_key("u"), Some(Key::Upgrade));
+        assert_eq!(Key::from_dom_key("U"), Some(Key::Upgrade));
         assert_eq!(Key::from_dom_key("Escape"), None);
 
         let mut input = InputState::default();
