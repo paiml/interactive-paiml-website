@@ -8,6 +8,7 @@ pub const ARENA_H: f64 = 360.0;
 pub enum GamePreset {
     Frogger2d,
     PacMaze2d,
+    MissileCommand2d,
 }
 
 impl GamePreset {
@@ -16,6 +17,7 @@ impl GamePreset {
         match s.trim() {
             "frogger_2d" => Some(Self::Frogger2d),
             "pac_maze_2d" => Some(Self::PacMaze2d),
+            "missile_command_2d" => Some(Self::MissileCommand2d),
             _ => None,
         }
     }
@@ -25,6 +27,7 @@ impl GamePreset {
         match self {
             Self::Frogger2d => 8008,
             Self::PacMaze2d => 8009,
+            Self::MissileCommand2d => 8010,
         }
     }
 
@@ -33,13 +36,14 @@ impl GamePreset {
         match self {
             Self::Frogger2d => "FROGGER CROSSING",
             Self::PacMaze2d => "PAC-MAZE GHOST AI",
+            Self::MissileCommand2d => "MISSILE COMMAND",
         }
     }
 
     /// Direct canvas drag axes supported on touch devices.
     pub fn drag_axes(self) -> DragAxes {
         match self {
-            Self::Frogger2d | Self::PacMaze2d => DragAxes::Cardinal2D,
+            Self::Frogger2d | Self::PacMaze2d | Self::MissileCommand2d => DragAxes::Cardinal2D,
         }
     }
 }
@@ -302,6 +306,38 @@ pub fn fmt_fixed2(val: f64) -> String {
     format!("{sign}{}.{:02}", a / 100, a % 100)
 }
 
+/// Convert a finite non-negative integer-valued `f64` to `u32`.
+pub fn f64_to_u32_exact(n: f64) -> Option<u32> {
+    (n.is_finite() && n >= 0.0 && (n - n.round()).abs() < 1e-9).then_some(n.round() as u32)
+}
+
+/// Quantize a finite `f64` to 2 decimal places.
+pub fn quantize_2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+/// Clamp finite `v` to `[lo, hi]` quantized to 2 decimals, or return `fallback` on non-finite.
+pub fn clamp_f64_or(v: f64, lo: f64, hi: f64, fallback: f64) -> f64 {
+    quantize_2(if v.is_finite() {
+        v.max(lo).min(hi)
+    } else {
+        fallback
+    })
+}
+
+/// Check that `val` is finite and within `[lo, hi]`, returning an ASCII reason on failure.
+pub fn check_param_range(name: &str, val: f64, lo: f64, hi: f64) -> Result<(), String> {
+    if !val.is_finite() || !(lo..=hi).contains(&val) {
+        return Err(format!(
+            "{name}={} out of [{}, {}]",
+            fmt_fixed2(val),
+            fmt_fixed2(lo),
+            fmt_fixed2(hi)
+        ));
+    }
+    Ok(())
+}
+
 fn parse_mantissa(rest: &[u8]) -> Option<f64> {
     if rest.is_empty() {
         return None;
@@ -537,13 +573,23 @@ mod tests {
             GamePreset::from_attr("pac_maze_2d"),
             Some(GamePreset::PacMaze2d)
         );
+        assert_eq!(
+            GamePreset::from_attr("missile_command_2d"),
+            Some(GamePreset::MissileCommand2d)
+        );
         assert_eq!(GamePreset::from_attr("unknown"), None);
         assert_eq!(GamePreset::Frogger2d.default_seed(), 8008);
         assert_eq!(GamePreset::PacMaze2d.default_seed(), 8009);
+        assert_eq!(GamePreset::MissileCommand2d.default_seed(), 8010);
         assert_eq!(GamePreset::Frogger2d.hud_title(), "FROGGER CROSSING");
         assert_eq!(GamePreset::PacMaze2d.hud_title(), "PAC-MAZE GHOST AI");
+        assert_eq!(GamePreset::MissileCommand2d.hud_title(), "MISSILE COMMAND");
         assert_eq!(GamePreset::Frogger2d.drag_axes(), DragAxes::Cardinal2D);
         assert_eq!(GamePreset::PacMaze2d.drag_axes(), DragAxes::Cardinal2D);
+        assert_eq!(
+            GamePreset::MissileCommand2d.drag_axes(),
+            DragAxes::Cardinal2D
+        );
 
         let mut rng = Rng::new(42);
         let a = rng.next_f64();
@@ -599,6 +645,12 @@ mod tests {
         assert_eq!(fmt_fixed2(-1.234), "-1.23");
         assert_eq!(fmt_fixed2(2.4), "2.40");
         assert_eq!(fmt_fixed2(f64::NAN), "NaN");
+        assert_eq!(f64_to_u32_exact(3.0), Some(3));
+        assert_eq!(f64_to_u32_exact(-1.0), None);
+        assert_eq!(clamp_f64_or(f64::NAN, 1.0, 5.0, 2.5), 2.5);
+        assert_eq!(clamp_f64_or(9.0, 1.0, 5.0, 2.5), 5.0);
+        assert!(check_param_range("x", 2.0, 1.0, 5.0).is_ok());
+        assert!(check_param_range("x", 9.0, 1.0, 5.0).is_err());
 
         assert_eq!(parse_f64_decimal("2.40"), Some(2.4));
         assert_eq!(parse_f64_decimal("-0.5"), Some(-0.5));

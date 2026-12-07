@@ -1095,7 +1095,7 @@ fn touch_key_button(class_name: &str, key: &str, label: &str, symbol: &str) -> E
         .text(symbol)
 }
 
-fn touch_arcade_pad() -> El {
+fn touch_arcade_pad(action_sym: &str, action_aria: &str) -> El {
     el("div")
         .class("touch-pad")
         .attr("data-touch-pad", "")
@@ -1127,21 +1127,43 @@ fn touch_arcade_pad() -> El {
         .child(el("div").class("touch-actions").child(touch_key_button(
             "touch-fire",
             "Space",
-            "Hop or action",
-            "HOP",
+            action_aria,
+            action_sym,
         )))
 }
 
+const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
+    (
+        "frogger_2d",
+        "lane_speed=2.20\nmin_safe_gap=2.40\nhop_cooldown=0.12\nlives=3",
+    ),
+    (
+        "pac_maze_2d",
+        "policy_w0=3.20\npolicy_bias=0.25\nastar_weight=1.00\nghost_speed=4.20\nlives=3",
+    ),
+    (
+        "missile_command_2d",
+        "blast_radius=36.00\ninterceptor_speed=260.00\nenemy_speed=48.00\nwave_missiles=10",
+    ),
+    (
+        "coupled_oscillators_2d",
+        "k=4.000\nkc=0.350\nm=1.000\nc=0.000\ne0=2.175",
+    ),
+    (
+        "game_of_life_2d",
+        "born_mask=8\nsurvive_mask=12\ntick_hz=12\ngrid_w=48\ngrid_h=28",
+    ),
+    (
+        "mdp_value_iteration",
+        "gamma=0.900\nslip_prob=0.200\nstep_cost=-0.040\ngoal_reward=1.000\nsweeps_hz=6",
+    ),
+];
+
 fn default_apr_spec(preset: &str) -> &'static str {
-    match preset {
-        "frogger_2d" => "lane_speed=2.20\nmin_safe_gap=2.40\nhop_cooldown=0.12\nlives=3",
-        "pac_maze_2d" => {
-            "policy_w0=3.20\npolicy_bias=0.25\nastar_weight=1.00\nghost_speed=4.20\nlives=3"
-        }
-        "coupled_oscillators_2d" => "k=4.000\nkc=0.350\nm=1.000\nc=0.000\ne0=2.175",
-        "game_of_life_2d" => "born_mask=8\nsurvive_mask=12\ntick_hz=12\ngrid_w=48\ngrid_h=28",
-        _ => "",
-    }
+    DEFAULT_APR_SPECS
+        .iter()
+        .find_map(|&(k, v)| (k == preset).then_some(v))
+        .unwrap_or("")
 }
 
 fn apr_editor(spec: &str, fix_label: &str) -> El {
@@ -2087,7 +2109,12 @@ pub fn game_detail_page(
         )
         .child(controls);
     if is_arcade_pack {
-        stage = stage.child(touch_arcade_pad());
+        let (sym, aria) = if g.preset == "missile_command_2d" {
+            ("FIRE", "Fire counter-missile")
+        } else {
+            ("HOP", "Hop or action")
+        };
+        stage = stage.child(touch_arcade_pad(sym, aria));
     }
     stage = stage
         .child(
@@ -2830,8 +2857,19 @@ mod tests {
         assert!(gapr_html.contains("data-apr-url=\"/games-apr/pac-maze-ghost.apr\""));
         assert!(default_apr_spec("frogger_2d").contains("min_safe_gap"));
         assert!(default_apr_spec("pac_maze_2d").contains("policy_w0="));
+        assert!(default_apr_spec("missile_command_2d").contains("blast_radius="));
         assert!(default_apr_spec("coupled_oscillators_2d").contains("e0="));
         assert!(default_apr_spec("game_of_life_2d").contains("born_mask="));
+        assert!(default_apr_spec("mdp_value_iteration").contains("gamma="));
+        let g_mc = c
+            .games
+            .iter()
+            .find(|g| g.preset == "missile_command_2d")
+            .expect("missile-command-2d shipped");
+        assert!(
+            crate::html::render_doc(&game_detail_page(&c, g_mc, &boots, None))
+                .contains(">FIRE</button>")
+        );
         assert_eq!(default_apr_spec("unknown"), "");
     }
 }

@@ -1,4 +1,4 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for Frogger Crossing & Pac-Maze Ghost AI.
+//! HiDPI Canvas2D renderer (`wasm32` only) for Frogger Crossing, Pac-Maze Ghost AI & Missile Command.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
@@ -6,6 +6,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use crate::common::{bounded_canvas_dims, GameStatus, Palette, Rgb, ARENA_H, ARENA_W};
 use crate::frogger::{FroggerGame, LaneKind, COLS, COLS_F, GOAL_COLS};
+use crate::missile_command::{MissileCommandGame, CITY_XS, GROUND_Y, SKY_TOP};
 use crate::pac_maze::{PacMazeGame, Tile, COLS as PM_COLS, ROWS as PM_ROWS};
 use crate::sim::{ArcadePack01Controller, GameKind};
 
@@ -81,6 +82,7 @@ impl Canvas2dRenderer {
         match &ctrl.game {
             GameKind::Frogger(g) => draw_frogger(ctx, &self.pal, g),
             GameKind::PacMaze(g) => draw_pac_maze(ctx, &self.pal, g),
+            GameKind::MissileCommand(g) => draw_missile_command(ctx, &self.pal, g),
         }
         draw_hud(ctx, &self.pal, ctrl);
     }
@@ -305,6 +307,84 @@ fn draw_pac_man(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &PacMazeGame) 
     stroke_glow(ctx, pac_col, 1.8);
 }
 
+fn draw_missile_ground(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &MissileCommandGame) {
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.65));
+    ctx.fill_rect(14.0, SKY_TOP, ARENA_W - 28.0, GROUND_Y - SKY_TOP);
+    ctx.begin_path();
+    ctx.move_to(14.0, GROUND_Y);
+    ctx.line_to(ARENA_W - 14.0, GROUND_Y);
+    stroke_glow(ctx, pal.accent, 1.8);
+
+    for (idx, &cx) in CITY_XS.iter().enumerate() {
+        let alive = g.cities_alive[idx];
+        let col = if alive { pal.blue } else { pal.border_subtle };
+        let h = if alive { 16.0 } else { 4.0 };
+        ctx.set_fill_style_str(&col.css_rgba(if alive { 0.32 } else { 0.25 }));
+        ctx.fill_rect(cx - 14.0, GROUND_Y - h, 28.0, h);
+        ctx.begin_path();
+        ctx.rect(cx - 14.0, GROUND_Y - h, 28.0, h);
+        stroke_glow(ctx, col, 1.2);
+    }
+
+    for bat in &g.batteries {
+        let col = if bat.ammo > 0 { pal.green } else { pal.coral };
+        ctx.begin_path();
+        ctx.move_to(bat.x - 16.0, GROUND_Y);
+        ctx.line_to(bat.x, GROUND_Y - 16.0);
+        ctx.line_to(bat.x + 16.0, GROUND_Y);
+        ctx.close_path();
+        ctx.set_fill_style_str(&col.css_rgba(0.35));
+        ctx.fill();
+        stroke_glow(ctx, col, 1.6);
+    }
+}
+
+fn draw_missile_trails(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &MissileCommandGame) {
+    for e in &g.enemies {
+        ctx.begin_path();
+        ctx.move_to(e.start_x, e.start_y);
+        ctx.line_to(e.x, e.y);
+        stroke_glow(ctx, pal.coral, 1.4);
+        ctx.begin_path();
+        let _ = ctx.arc(e.x, e.y, 2.8, 0.0, TAU);
+        ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+        ctx.fill();
+    }
+    for ic in &g.interceptors {
+        ctx.begin_path();
+        ctx.move_to(ic.start_x, ic.start_y);
+        ctx.line_to(ic.x, ic.y);
+        stroke_glow(ctx, pal.green, 1.4);
+        ctx.begin_path();
+        let _ = ctx.arc(ic.target_x, ic.target_y, 3.0, 0.0, TAU);
+        stroke_glow(ctx, pal.green, 1.0);
+    }
+}
+
+fn draw_missile_command(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &MissileCommandGame) {
+    draw_missile_ground(ctx, pal, g);
+    draw_missile_trails(ctx, pal, g);
+
+    let ok = g.invariant_ok();
+    let blast_col = if ok { pal.accent } else { pal.coral };
+    for b in &g.blasts {
+        ctx.begin_path();
+        let _ = ctx.arc(b.x, b.y, b.radius.max(2.0), 0.0, TAU);
+        ctx.set_fill_style_str(&blast_col.css_rgba(0.28));
+        ctx.fill();
+        stroke_glow(ctx, blast_col, 1.8);
+    }
+
+    let ccol = if ok { pal.accent } else { pal.coral };
+    ctx.begin_path();
+    ctx.move_to(g.cursor_x - 10.0, g.cursor_y);
+    ctx.line_to(g.cursor_x + 10.0, g.cursor_y);
+    ctx.move_to(g.cursor_x, g.cursor_y - 10.0);
+    ctx.line_to(g.cursor_x, g.cursor_y + 10.0);
+    let _ = ctx.arc(g.cursor_x, g.cursor_y, 7.0, 0.0, TAU);
+    stroke_glow(ctx, ccol, 1.4);
+}
+
 fn tri_wave(cycles: f64) -> f64 {
     let frac = cycles - cycles.floor();
     1.0 - 2.0 * (2.0 * frac - 1.0).abs()
@@ -351,6 +431,12 @@ fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &ArcadePack01Co
         GameKind::PacMaze(g) => format!(
             "SCORE {} | PELLETS {} | {}",
             g.score, g.pellets_remaining, status_tag
+        ),
+        GameKind::MissileCommand(g) => format!(
+            "SCORE {} | AMMO {} | {}",
+            g.score,
+            g.total_ammo(),
+            status_tag
         ),
     };
     let _ = ctx.fill_text(&hud_stats, ARENA_W - 20.0, 26.0);

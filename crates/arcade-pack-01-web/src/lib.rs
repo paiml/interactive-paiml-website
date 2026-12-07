@@ -1,8 +1,9 @@
-//! `arcade-pack-01-web` — Frogger Crossing & Pac-Maze Ghost AI in zero-JS Rust+WASM Canvas2D.
+//! `arcade-pack-01-web` — Frogger Crossing, Pac-Maze Ghost AI & Missile Command in zero-JS Rust+WASM Canvas2D.
 
 pub mod apr;
 pub mod common;
 pub mod frogger;
+pub mod missile_command;
 pub mod pac_maze;
 pub mod sim;
 

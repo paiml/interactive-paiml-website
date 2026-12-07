@@ -163,6 +163,23 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
             t.bg_elev, t.border_subtle, acc = t.accent, grn = t.green, blu = t.blue
         );
     }
+    if s.slug == "mdp-value-iteration" {
+        return format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <rect x=\"136\" y=\"96\" width=\"58\" height=\"36\" fill=\"{acc}\" fill-opacity=\"0.22\" stroke=\"{bdr}\"/>\
+             <rect x=\"202\" y=\"96\" width=\"58\" height=\"36\" fill=\"{acc}\" fill-opacity=\"0.35\" stroke=\"{bdr}\"/>\
+             <rect x=\"268\" y=\"96\" width=\"58\" height=\"36\" fill=\"{acc}\" fill-opacity=\"0.55\" stroke=\"{bdr}\"/>\
+             <rect x=\"446\" y=\"96\" width=\"58\" height=\"36\" fill=\"{grn}\" fill-opacity=\"0.45\" stroke=\"{grn}\"/>\
+             <rect x=\"446\" y=\"142\" width=\"58\" height=\"36\" fill=\"{cor}\" fill-opacity=\"0.40\" stroke=\"{cor}\"/>\
+             <polyline points=\"165,244 165,114 475,114\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"2.5\"/>\
+             <circle cx=\"165\" cy=\"244\" r=\"7\" fill=\"{acc}\"/><circle cx=\"475\" cy=\"114\" r=\"8\" fill=\"{grn}\"/>",
+            elev = t.bg_elev,
+            bdr = t.border_subtle,
+            acc = t.accent,
+            grn = t.green,
+            cor = t.coral
+        );
+    }
     let h = hash_seed(&s.slug);
     let rx = 140 + (h % 45) as i32;
     let ry = 65 + (h % 25) as i32;
@@ -491,6 +508,20 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             pri = t.text_primary,
             cor = t.coral,
             grn = t.green
+        ),
+        "missile_command_2d" => format!(
+            "<line x1=\"74\" y1=\"256\" x2=\"566\" y2=\"256\" stroke=\"{acc}\" stroke-width=\"2\"/>\
+             <rect x=\"144\" y=\"238\" width=\"34\" height=\"18\" fill=\"{blu}\"/><rect x=\"212\" y=\"238\" width=\"34\" height=\"18\" fill=\"{blu}\"/>\
+             <rect x=\"394\" y=\"238\" width=\"34\" height=\"18\" fill=\"{blu}\"/><rect x=\"462\" y=\"238\" width=\"34\" height=\"18\" fill=\"{blu}\"/>\
+             <polygon points=\"304,256 320,236 336,256\" fill=\"{grn}\"/>\
+             <line x1=\"140\" y1=\"90\" x2=\"260\" y2=\"168\" stroke=\"{cor}\" stroke-width=\"2\"/>\
+             <line x1=\"490\" y1=\"90\" x2=\"428\" y2=\"218\" stroke=\"{cor}\" stroke-width=\"2\"/>\
+             <line x1=\"320\" y1=\"236\" x2=\"260\" y2=\"168\" stroke=\"{grn}\" stroke-width=\"2\"/>\
+             <circle cx=\"260\" cy=\"168\" r=\"28\" fill=\"{acc}\" fill-opacity=\"0.28\" stroke=\"{acc}\" stroke-width=\"2\"/>",
+            acc = t.accent,
+            blu = t.blue,
+            grn = t.green,
+            cor = t.coral
         ),
         _ => format!(
             "<rect x=\"214\" y=\"82\" width=\"212\" height=\"194\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\

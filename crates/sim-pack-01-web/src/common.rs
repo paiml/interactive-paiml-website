@@ -8,6 +8,7 @@ pub const ARENA_H: f64 = 360.0;
 pub enum SimPreset {
     CoupledOscillators2d,
     GameOfLife2d,
+    MdpValueIteration,
 }
 
 impl SimPreset {
@@ -15,6 +16,7 @@ impl SimPreset {
         match s.trim() {
             "coupled_oscillators_2d" => Some(Self::CoupledOscillators2d),
             "game_of_life_2d" => Some(Self::GameOfLife2d),
+            "mdp_value_iteration" => Some(Self::MdpValueIteration),
             _ => None,
         }
     }
@@ -23,6 +25,7 @@ impl SimPreset {
         match self {
             Self::CoupledOscillators2d => "COUPLED OSCILLATORS",
             Self::GameOfLife2d => "CONWAY GAME OF LIFE",
+            Self::MdpValueIteration => "MDP VALUE ITERATION",
         }
     }
 }
@@ -36,6 +39,33 @@ pub fn fmt_fixed3(val: f64) -> String {
     let a = v.unsigned_abs();
     let sign = if v < 0 { "-" } else { "" };
     format!("{sign}{}.{:03}", a / 1000, a % 1000)
+}
+
+/// Quantize a finite `f64` to 3 decimal places.
+pub fn quantize_3(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}
+
+/// Clamp finite `v` to `[lo, hi]` quantized to 3 decimals, or return `fallback` on non-finite.
+pub fn clamp_f64_or_3(v: f64, lo: f64, hi: f64, fallback: f64) -> f64 {
+    quantize_3(if v.is_finite() {
+        v.max(lo).min(hi)
+    } else {
+        fallback
+    })
+}
+
+/// Check that `val` is finite and within `[lo, hi]`, returning an ASCII reason on failure.
+pub fn check_param_range_3(name: &str, val: f64, lo: f64, hi: f64) -> Result<(), String> {
+    if !val.is_finite() || !(lo..=hi).contains(&val) {
+        return Err(format!(
+            "{name}={} out of [{}, {}]",
+            fmt_fixed3(val),
+            fmt_fixed3(lo),
+            fmt_fixed3(hi)
+        ));
+    }
+    Ok(())
 }
 
 /// Format finite `f64` to 4 decimal places without pulling `core::fmt::float`.
@@ -358,15 +388,27 @@ mod tests {
             SimPreset::from_attr("game_of_life_2d"),
             Some(SimPreset::GameOfLife2d)
         );
+        assert_eq!(
+            SimPreset::from_attr("mdp_value_iteration"),
+            Some(SimPreset::MdpValueIteration)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert_eq!(
             SimPreset::CoupledOscillators2d.hud_title(),
             "COUPLED OSCILLATORS"
         );
         assert_eq!(SimPreset::GameOfLife2d.hud_title(), "CONWAY GAME OF LIFE");
+        assert_eq!(
+            SimPreset::MdpValueIteration.hud_title(),
+            "MDP VALUE ITERATION"
+        );
 
         assert_eq!(fmt_fixed3(-0.125), "-0.125");
         assert_eq!(fmt_fixed3(f64::NAN), "NaN");
+        assert_eq!(clamp_f64_or_3(f64::NAN, 0.1, 1.0, 0.5), 0.5);
+        assert_eq!(clamp_f64_or_3(2.0, 0.1, 1.0, 0.5), 1.0);
+        assert!(check_param_range_3("g", 0.5, 0.1, 1.0).is_ok());
+        assert!(check_param_range_3("g", 1.5, 0.1, 1.0).is_err());
         assert_eq!(fmt_fixed4(2.175), "2.1750");
         assert_eq!(fmt_fixed4(-1.0), "-1.0000");
         assert_eq!(fmt_fixed4(f64::INFINITY), "NaN");

@@ -3,7 +3,10 @@
 use std::collections::VecDeque;
 
 use crate::apr::{PolicyMlp, B2_OFF, POLICY_WEIGHT_COUNT};
-use crate::common::{fmt_fixed2, parse_f64_decimal, parse_kv_pairs, GameStatus, InputState, Key};
+use crate::common::{
+    check_param_range, clamp_f64_or, f64_to_u32_exact, fmt_fixed2, parse_f64_decimal,
+    parse_kv_pairs, GameStatus, InputState, Key,
+};
 
 pub const COLS: usize = 19;
 pub const ROWS: usize = 11;
@@ -102,9 +105,7 @@ impl PacMazeParams {
                 .ok_or_else(|| format!("unknown key '{k}'"))?;
             slots[idx] = parse_f64_decimal(&v);
         }
-        let lives = slots[4].and_then(|n| {
-            (n.is_finite() && n >= 0.0 && (n - n.round()).abs() < 1e-9).then_some(n.round() as u32)
-        });
+        let lives = slots[4].and_then(f64_to_u32_exact);
         Ok(Self {
             policy_w0: slots[0].ok_or("missing/invalid policy_w0")?,
             policy_bias: slots[1].ok_or("missing/invalid policy_bias")?,
@@ -703,10 +704,10 @@ impl PacMazeGame {
                 ));
             }
         }
-        check_range("policy_w0", self.params.policy_w0, -6.0, 6.0)?;
-        check_range("policy_bias", self.params.policy_bias, -6.0, 6.0)?;
-        check_range("astar_weight", self.params.astar_weight, 0.25, 1.0)?;
-        check_range("ghost_speed", self.params.ghost_speed, 1.5, 5.5)?;
+        check_param_range("policy_w0", self.params.policy_w0, -6.0, 6.0)?;
+        check_param_range("policy_bias", self.params.policy_bias, -6.0, 6.0)?;
+        check_param_range("astar_weight", self.params.astar_weight, 0.25, 1.0)?;
+        check_param_range("ghost_speed", self.params.ghost_speed, 1.5, 5.5)?;
         if !(1..=5).contains(&self.params.lives) {
             return Err(format!("lives={} out of 1..=5", self.params.lives));
         }
@@ -791,30 +792,6 @@ fn human_dir(input: InputState) -> Option<(i32, i32)> {
     BINDINGS
         .into_iter()
         .find_map(|(k, d)| input.was_pressed(k).then_some(d))
-}
-
-fn check_range(name: &str, val: f64, lo: f64, hi: f64) -> Result<(), String> {
-    if !val.is_finite() || !(lo..=hi).contains(&val) {
-        return Err(format!(
-            "{name}={} out of [{}, {}]",
-            fmt_fixed2(val),
-            fmt_fixed2(lo),
-            fmt_fixed2(hi)
-        ));
-    }
-    Ok(())
-}
-
-fn quantize_2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
-}
-
-fn clamp_f64_or(v: f64, lo: f64, hi: f64, fallback: f64) -> f64 {
-    quantize_2(if v.is_finite() {
-        v.max(lo).min(hi)
-    } else {
-        fallback
-    })
 }
 
 fn recover_brain_weights(params: &PacMazeParams, game: &mut PacMazeGame) {

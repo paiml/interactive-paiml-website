@@ -1,7 +1,8 @@
 //! Frogger Crossing (`game-frogger-v1`): lane-occupancy exclusion & solvable safe-gap corridor.
 
 use crate::common::{
-    fmt_fixed2, parse_f64_decimal, parse_kv_pairs, GameStatus, InputState, Key, Rng,
+    check_param_range, clamp_f64_or, f64_to_u32_exact, fmt_fixed2, parse_f64_decimal,
+    parse_kv_pairs, GameStatus, InputState, Key, Rng,
 };
 
 pub const COLS: usize = 13;
@@ -30,10 +31,6 @@ impl Default for FroggerParams {
             lives: 3,
         }
     }
-}
-
-fn f64_to_u32_exact(n: f64) -> Option<u32> {
-    (n.is_finite() && n >= 0.0 && (n - n.round()).abs() < 1e-9).then_some(n.round() as u32)
 }
 
 impl FroggerParams {
@@ -557,39 +554,11 @@ fn human_hop(input: InputState) -> Option<(f64, i32)> {
         .find_map(|(key, delta)| input.was_pressed(key).then_some(delta))
 }
 
-fn check_param_range(name: &str, val: f64, lo: f64, hi: f64) -> Result<(), String> {
-    if !val.is_finite() || !(lo..=hi).contains(&val) {
-        return Err(format!(
-            "{name}={} out of [{}, {}]",
-            fmt_fixed2(val),
-            fmt_fixed2(lo),
-            fmt_fixed2(hi)
-        ));
-    }
-    Ok(())
-}
-
-fn quantize_2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
-}
-
 /// Project both parameters and dynamical game state onto the verified Frogger safe-gap manifold.
 pub fn project_and_recover(params: &mut FroggerParams, game: &mut FroggerGame) {
-    params.hop_cooldown = quantize_2(if params.hop_cooldown.is_finite() {
-        params.hop_cooldown.clamp(0.04, 0.35)
-    } else {
-        0.12
-    });
-    params.lane_speed = quantize_2(if params.lane_speed.is_finite() {
-        params.lane_speed.clamp(0.5, 6.0)
-    } else {
-        2.20
-    });
-    params.min_safe_gap = quantize_2(if params.min_safe_gap.is_finite() {
-        params.min_safe_gap.clamp(1.5, 6.0)
-    } else {
-        2.40
-    });
+    params.hop_cooldown = clamp_f64_or(params.hop_cooldown, 0.04, 0.35, 0.12);
+    params.lane_speed = clamp_f64_or(params.lane_speed, 0.5, 6.0, 2.20);
+    params.min_safe_gap = clamp_f64_or(params.min_safe_gap, 1.5, 6.0, 2.40);
     let min_req = params.lane_speed * params.hop_cooldown + 1.0;
     if params.safe_window() < 1.0 - 1e-9 {
         params.min_safe_gap = ((min_req * 100.0).ceil() / 100.0).clamp(1.5, 6.0);

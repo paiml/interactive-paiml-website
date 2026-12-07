@@ -1,10 +1,13 @@
-//! Unified controller for `arcade-pack-01-web` managing Frogger, Pac-Maze, touch/key inputs, and apr-editor recovery.
+//! Unified controller for `arcade-pack-01-web` managing Frogger, Pac-Maze, Missile Command, touch/key inputs, and apr-editor recovery.
 
 use crate::apr::PolicyMlp;
 use crate::common::{
     base64url_decode, base64url_encode, DragDirs, GamePreset, GameStatus, InputState, Key,
 };
 use crate::frogger::{project_and_recover as fix_frogger, FroggerGame, FroggerParams};
+use crate::missile_command::{
+    project_and_recover as fix_missile, MissileCommandGame, MissileParams,
+};
 use crate::pac_maze::{
     default_ghost_policy, project_and_recover as fix_pac_maze, PacMazeGame, PacMazeParams,
 };
@@ -15,6 +18,18 @@ pub const AUTO_RESET_SECS: f64 = 2.0;
 pub enum GameKind {
     Frogger(FroggerGame),
     PacMaze(Box<PacMazeGame>),
+    MissileCommand(Box<MissileCommandGame>),
+}
+
+fn reset_pac_maze(g: &mut PacMazeGame, seed: u64) {
+    if !g.invariant_ok() {
+        g.apr_error = None;
+        if !g.apr_verified {
+            g.brain = default_ghost_policy();
+        }
+        g.apply_params(PacMazeParams::default());
+    }
+    g.reset(seed);
 }
 
 impl GameKind {
@@ -23,6 +38,9 @@ impl GameKind {
         match preset {
             GamePreset::Frogger2d => Self::Frogger(FroggerGame::new(seed)),
             GamePreset::PacMaze2d => Self::PacMaze(Box::new(PacMazeGame::new(seed))),
+            GamePreset::MissileCommand2d => {
+                Self::MissileCommand(Box::new(MissileCommandGame::new(seed)))
+            }
         }
     }
 
@@ -35,13 +53,10 @@ impl GameKind {
                 }
                 g.reset(seed);
             }
-            Self::PacMaze(g) => {
+            Self::PacMaze(g) => reset_pac_maze(g, seed),
+            Self::MissileCommand(g) => {
                 if !g.invariant_ok() {
-                    g.apr_error = None;
-                    if !g.apr_verified {
-                        g.brain = default_ghost_policy();
-                    }
-                    g.apply_params(PacMazeParams::default());
+                    g.apply_params(MissileParams::default());
                 }
                 g.reset(seed);
             }
@@ -52,6 +67,7 @@ impl GameKind {
         match self {
             Self::Frogger(g) => FroggerParams::from_spec(raw).map(|p| g.apply_params(p)),
             Self::PacMaze(g) => PacMazeParams::from_spec(raw).map(|p| g.apply_params(p)),
+            Self::MissileCommand(g) => MissileParams::from_spec(raw).map(|p| g.apply_params(p)),
         }
     }
 
@@ -67,6 +83,11 @@ impl GameKind {
                 fix_pac_maze(&mut p, g);
                 p.to_spec()
             }
+            Self::MissileCommand(g) => {
+                let mut p = g.params;
+                fix_missile(&mut p, g);
+                p.to_spec()
+            }
         }
     }
 
@@ -74,6 +95,7 @@ impl GameKind {
         match self {
             Self::Frogger(g) => g.params.to_spec(),
             Self::PacMaze(g) => g.params.to_spec(),
+            Self::MissileCommand(g) => g.params.to_spec(),
         }
     }
 
@@ -81,6 +103,7 @@ impl GameKind {
         match self {
             Self::Frogger(g) => g.step(dt, ai_mode, input),
             Self::PacMaze(g) => g.step(dt, ai_mode, input),
+            Self::MissileCommand(g) => g.step(dt, ai_mode, input),
         }
     }
 
@@ -88,6 +111,7 @@ impl GameKind {
         match self {
             Self::Frogger(g) => g.steps,
             Self::PacMaze(g) => g.steps,
+            Self::MissileCommand(g) => g.steps,
         }
     }
 
@@ -95,6 +119,7 @@ impl GameKind {
         match self {
             Self::Frogger(g) => g.status,
             Self::PacMaze(g) => g.status,
+            Self::MissileCommand(g) => g.status,
         }
     }
 
@@ -102,6 +127,7 @@ impl GameKind {
         match self {
             Self::Frogger(g) => g.invariant_text(),
             Self::PacMaze(g) => g.invariant_text(),
+            Self::MissileCommand(g) => g.invariant_text(),
         }
     }
 
@@ -109,6 +135,7 @@ impl GameKind {
         match self {
             Self::Frogger(g) => g.metric_text(ai_mode),
             Self::PacMaze(g) => g.metric_text(ai_mode),
+            Self::MissileCommand(g) => g.metric_text(ai_mode),
         }
     }
 
@@ -456,5 +483,34 @@ mod tests {
         }
         assert!(ctrl.steps() == 20);
         assert!(ctrl.metric_text().contains("PELLETS"));
+    }
+
+    #[test]
+    fn missile_command_controller_edit_fire_and_recovery_work() {
+        let mut ctrl = ArcadePack01Controller::new(GamePreset::MissileCommand2d, false);
+        assert!(ctrl.spec_text().contains("blast_radius=36.00"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        ctrl.apply_spec_str(
+            "blast_radius=120.00\ninterceptor_speed=140.00\nenemy_speed=90.00\nwave_missiles=10",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("blast_radius=64.00"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        ctrl.apply_spec_str(
+            "blast_radius=120.00\ninterceptor_speed=260.00\nenemy_speed=48.00\nwave_missiles=10",
+        );
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        for _ in 0..20 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 20);
+        assert!(ctrl.metric_text().contains("CITIES"));
+        assert!(ctrl.handle_key_down(" "));
+        assert!(!ctrl.ai_mode);
     }
 }

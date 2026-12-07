@@ -3,7 +3,7 @@ name = "arcade-pack-01-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Hourly Pareto arcade pack 01 (Frogger Crossing, Pac-Maze Ghost AI) in standalone zero-JS Rust+WASM Canvas2D"
+description = "Hourly Pareto arcade pack 01 (Frogger Crossing, Pac-Maze Ghost AI, Missile Command) in standalone zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 

@@ -1,4 +1,4 @@
-# Classic 2D Arcade Games (9 Canvas2D Rust+WASM builds)
+# Classic 2D Arcade Games (10 Canvas2D Rust+WASM builds)
 
 [[game]]
 slug = "pong"
@@ -346,6 +346,48 @@ action = "Pause or resume"
 [[game.controls]]
 key = "R"
 action = "Reset maze"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
+
+[[game]]
+slug = "missile-command-2d"
+game_id = "GAME-2D-010"
+title = "Missile Command"
+category = "games2d"
+bundle = "arcade-pack-01"
+preset = "missile_command_2d"
+seed = 8010
+featured = true
+summary = "Ballistic missile defense arcade classic with lead-predictive AI interception, three battery silos, expanding shockwave blast envelopes, battery ammo conservation, and client-side contract projection."
+emc_ref = "EMC-GAME-010 (Ballistic intercept geometry & bounded blast-radius conservation)"
+contract = "Blast radius lies in [16, 64], interceptor_speed >= 2.20 * enemy_speed, no ICBM survives inside an active detonation radius, and sum(battery.ammo) + wave_shots_fired == 30."
+falsification = "Falsified if blast_radius leaves [16, 64], interceptor_speed < 2.20*enemy_speed makes waves uninterceptable, ammo conservation drifts, or an ICBM persists inside an active blast."
+equation_label = "Ballistic Intercept & Blast-Radius Envelope"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>v</mi><mi>int</mi></msub><mo>&#x2265;</mo><mn>2.2</mn><msub><mi>v</mi><mi>icbm</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mo>‖</mo><msub><mi>x</mi><mi>m</mi></msub><mo>-</mo><msub><mi>x</mi><mi>b</mi></msub><mo>‖</mo><mo>&#x2264;</mo><msub><mi>R</mi><mi>blast</mi></msub><mo>&#x2208;</mo><mo>[</mo><mn>16</mn><mo>,</mo><mn>64</mn><mo>]</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Aim targeting crosshair"
+
+[[game.controls]]
+key = "Space"
+action = "Fire counter-missile"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset wave"
 
 [[game.controls]]
 key = "M"

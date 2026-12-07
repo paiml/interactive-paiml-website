@@ -1,6 +1,9 @@
 //! Coupled Oscillators (`sim-coupled-oscillators-v1`): exact modal energy conservation `E1 + E2 == E0`.
 
-use crate::common::{fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_kv_pairs};
+use crate::common::{
+    check_param_range_3, clamp_f64_or_3, fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal,
+    parse_kv_pairs,
+};
 
 pub const HISTORY_LEN: usize = 128;
 
@@ -272,24 +275,12 @@ impl CoupledOscillatorsSim {
         self.record_history();
     }
 
-    fn check_param(name: &str, val: f64, lo: f64, hi: f64) -> Result<(), String> {
-        if !val.is_finite() || !(lo..=hi).contains(&val) {
-            return Err(format!(
-                "{name}={} out of [{}, {}]",
-                fmt_fixed3(val),
-                fmt_fixed3(lo),
-                fmt_fixed3(hi)
-            ));
-        }
-        Ok(())
-    }
-
     pub fn contract_error(&self) -> Result<(), String> {
         let p = &self.params;
-        Self::check_param("k", p.k, 0.5, 25.0)?;
-        Self::check_param("kc", p.kc, 0.05, 15.0)?;
-        Self::check_param("m", p.m, 0.2, 10.0)?;
-        Self::check_param("e0", p.e0, 0.1, 100.0)?;
+        check_param_range_3("k", p.k, 0.5, 25.0)?;
+        check_param_range_3("kc", p.kc, 0.05, 15.0)?;
+        check_param_range_3("m", p.m, 0.2, 10.0)?;
+        check_param_range_3("e0", p.e0, 0.1, 100.0)?;
         if !p.c.is_finite() || p.c < 0.0 || p.c > 1e-9 {
             return Err(format!(
                 "damping c={} != 0 violates E1+E2==E0",
@@ -337,34 +328,14 @@ impl CoupledOscillatorsSim {
     }
 }
 
-fn quantize_3(v: f64) -> f64 {
-    (v * 1000.0).round() / 1000.0
-}
-
 /// Project both parameters (`c = 0`) and dynamical state (`v1, v2` rescaled so `E1 + E2 == E0`)
 /// back onto the verified energy-conserving Hamiltonian manifold.
 pub fn project_and_recover(params: &mut CoupledParams, sim: &mut CoupledOscillatorsSim) {
-    params.k = quantize_3(if params.k.is_finite() {
-        params.k.clamp(0.5, 25.0)
-    } else {
-        4.0
-    });
-    params.kc = quantize_3(if params.kc.is_finite() {
-        params.kc.clamp(0.05, 15.0)
-    } else {
-        0.35
-    });
-    params.m = quantize_3(if params.m.is_finite() {
-        params.m.clamp(0.2, 10.0)
-    } else {
-        1.0
-    });
+    params.k = clamp_f64_or_3(params.k, 0.5, 25.0, 4.0);
+    params.kc = clamp_f64_or_3(params.kc, 0.05, 15.0, 0.35);
+    params.m = clamp_f64_or_3(params.m, 0.2, 10.0, 1.0);
     params.c = 0.0;
-    params.e0 = quantize_3(if params.e0.is_finite() {
-        params.e0.clamp(0.1, 100.0)
-    } else {
-        2.175
-    });
+    params.e0 = clamp_f64_or_3(params.e0, 0.1, 100.0, 2.175);
 
     if ![sim.x1, sim.x2, sim.v1, sim.v2]
         .iter()

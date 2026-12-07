@@ -1,4 +1,4 @@
-//! Unified controller for `sim-pack-01-web` managing Coupled Oscillators, Conway's Game of Life, and apr-editor recovery.
+//! Unified controller for `sim-pack-01-web` managing Coupled Oscillators, Conway's Game of Life, MDP Value Iteration, and apr-editor recovery.
 
 use crate::common::{base64url_decode, base64url_encode, SimPreset};
 use crate::coupled_oscillators::{
@@ -7,6 +7,9 @@ use crate::coupled_oscillators::{
 use crate::game_of_life::{
     project_and_recover as fix_life, GameOfLifeSim, LifeParams, LifeScenario,
 };
+use crate::mdp_value_iter::{
+    project_and_recover as fix_mdp, MdpParams, MdpScenario, MdpValueIterSim,
+};
 
 pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 
@@ -14,6 +17,7 @@ pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 pub enum SimKind {
     CoupledOscillators(Box<CoupledOscillatorsSim>),
     GameOfLife(Box<GameOfLifeSim>),
+    MdpValueIter(Box<MdpValueIterSim>),
 }
 
 impl SimKind {
@@ -25,6 +29,9 @@ impl SimKind {
             SimPreset::GameOfLife2d => {
                 Self::GameOfLife(Box::new(GameOfLifeSim::new(LifeScenario::GliderGun)))
             }
+            SimPreset::MdpValueIteration => {
+                Self::MdpValueIter(Box::new(MdpValueIterSim::new(MdpScenario::ClassicGrid)))
+            }
         }
     }
 
@@ -32,6 +39,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.reset(),
             Self::GameOfLife(s) => s.reset(),
+            Self::MdpValueIter(s) => s.reset(),
         }
     }
 
@@ -39,6 +47,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.cycle_scenario(),
             Self::GameOfLife(s) => s.cycle_scenario(),
+            Self::MdpValueIter(s) => s.cycle_scenario(),
         }
     }
 
@@ -46,6 +55,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.scenario.label(),
             Self::GameOfLife(s) => s.scenario.label(),
+            Self::MdpValueIter(s) => s.scenario.label(),
         }
     }
 
@@ -53,6 +63,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => CoupledParams::from_spec(raw).map(|p| s.apply_params(p)),
             Self::GameOfLife(s) => LifeParams::from_spec(raw).map(|p| s.apply_params(p)),
+            Self::MdpValueIter(s) => MdpParams::from_spec(raw).map(|p| s.apply_params(p)),
         }
     }
 
@@ -60,6 +71,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.params.bounds_valid(),
             Self::GameOfLife(s) => s.params.bounds_valid(),
+            Self::MdpValueIter(s) => s.params.bounds_valid(),
         }
     }
 
@@ -67,6 +79,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.invariant_ok(),
             Self::GameOfLife(s) => s.invariant_ok(),
+            Self::MdpValueIter(s) => s.invariant_ok(),
         }
     }
 
@@ -82,6 +95,11 @@ impl SimKind {
                 fix_life(&mut p, s);
                 p.to_spec()
             }
+            Self::MdpValueIter(s) => {
+                let mut p = s.params;
+                fix_mdp(&mut p, s);
+                p.to_spec()
+            }
         }
     }
 
@@ -89,6 +107,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.params.to_spec(),
             Self::GameOfLife(s) => s.params.to_spec(),
+            Self::MdpValueIter(s) => s.params.to_spec(),
         }
     }
 
@@ -96,6 +115,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.invariant_text(),
             Self::GameOfLife(s) => s.invariant_text(),
+            Self::MdpValueIter(s) => s.invariant_text(),
         }
     }
 
@@ -103,6 +123,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.metric_text(),
             Self::GameOfLife(s) => s.metric_text(),
+            Self::MdpValueIter(s) => s.metric_text(),
         }
     }
 
@@ -110,6 +131,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.steps,
             Self::GameOfLife(s) => s.steps,
+            Self::MdpValueIter(s) => s.steps,
         }
     }
 
@@ -117,6 +139,7 @@ impl SimKind {
         match self {
             Self::CoupledOscillators(s) => s.step(dt_sec),
             Self::GameOfLife(s) => s.step(dt_sec),
+            Self::MdpValueIter(s) => s.step(dt_sec),
         }
     }
 }
@@ -349,6 +372,38 @@ mod tests {
         assert!(ctrl.metric_text().contains("GEN"));
         ctrl.cycle_scenario();
         assert_eq!(ctrl.scenario_label(), "Scenario: R-Pentomino");
+        ctrl.reset();
+    }
+
+    #[test]
+    fn mdp_controller_live_edit_and_banach_recovery_work() {
+        let mut ctrl = SimPack01Controller::new(SimPreset::MdpValueIteration, false);
+        assert!(ctrl.spec_text().contains("gamma=0.900"));
+        assert!(ctrl.invariant_text().starts_with("OK: gamma=0.900 < 1"));
+        assert!(ctrl.sim.bounds_valid());
+        assert!(ctrl.sim.invariant_ok());
+
+        ctrl.apply_spec_str(
+            "gamma=1.050\nslip_prob=0.200\nstep_cost=-0.040\ngoal_reward=1.000\nsweeps_hz=6",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("gamma=0.990"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        assert!(
+            ctrl.apply_shared_spec(
+                "gamma=0.950\nslip_prob=0.200\nstep_cost=-0.040\ngoal_reward=1.000\nsweeps_hz=6"
+            ) || ctrl.invariant_text().starts_with("OK:")
+        );
+
+        for _ in 0..30 {
+            ctrl.advance_frame(0.05);
+        }
+        assert_eq!(ctrl.steps(), 30);
+        assert!(ctrl.metric_text().contains("SWEEP"));
+        ctrl.cycle_scenario();
+        assert_eq!(ctrl.scenario_label(), "Scenario: Stochastic Cliff Walk");
         ctrl.reset();
     }
 }
