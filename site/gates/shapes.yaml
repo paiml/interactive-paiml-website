@@ -1,0 +1,202 @@
+shapes:
+  - id: site-summary
+    targetClass: ont:Site
+    properties:
+      - path: site:totalHtmlCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 183
+        maxInclusive: 183
+      - path: site:sitemapUrlCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 182
+        maxInclusive: 182
+      - path: site:feedItemCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 175
+        maxInclusive: 175
+      - path: site:wasmBundleCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 20
+        maxInclusive: 20
+      - path: site:posterCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 175
+        maxInclusive: 175
+      - path: site:aprModelCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 59
+        maxInclusive: 59
+      - path: site:receiptCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 40
+        maxInclusive: 40
+      - path: site:robotsValid
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+      - path: site:feedDeterministic
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+
+  - id: site-page-core
+    targetClass: ont:Page
+    properties:
+      - path: site:pageBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1
+        maxInclusive: 819200
+      - path: site:forbiddenScriptCount
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 0
+      - path: site:inlineHandlerCount
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 0
+      - path: site:provenLiteralCount
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 0
+      - path: site:ogComplete
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+      - path: site:a11yValid
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+      - path: site:shareFooterCount
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 7
+        maxInclusive: 7
+      - path: site:internalLinkBrokenCount
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 0
+
+  - id: site-static-page
+    targetClass: ont:StaticPage
+    properties:
+      - path: site:scriptCount
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 0
+
+  - id: site-scripted-page
+    targetClass: ont:ScriptedPage
+    properties:
+      - path: site:scriptCount
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 1
+        maxInclusive: 1
+
+  - id: site-wasm-bundle
+    targetClass: ont:WasmBundle
+    properties:
+      - path: site:wasmGzBytes
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 1
+        maxInclusive: 66560
+      - path: site:bundleClean
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+
+  - id: site-compact-wasm-bundle
+    targetClass: ont:CompactWasmBundle
+    properties:
+      - path: site:wasmGzBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 51200
+
+  - id: site-games2d-bundle
+    targetClass: ont:Games2dBundle
+    properties:
+      - path: site:wasmGzBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 56320
+      - path: site:totalGzBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 65000
+
+  - id: site-games3d-bundle
+    targetClass: ont:Games3dBundle
+    properties:
+      - path: site:wasmGzBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 58368
+      - path: site:totalGzBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 65000
+
+  - id: site-poster-svg
+    targetClass: ont:PosterSvg
+    properties:
+      - path: site:posterBytes
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 1
+        maxInclusive: 4000
+      - path: site:svgValid
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+
+  - id: site-outbound-link
+    targetClass: ont:OutboundLink
+    properties:
+      - path: site:linkStatus
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 200
+        maxInclusive: 200
+      - path: site:linkFinalMatches
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+
+  - id: site-receipt
+    targetClass: ont:Receipt
+    properties:
+      - path: site:receiptExitCode
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 0
+        maxInclusive: 0
+      - path: site:receiptShaValid
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+
+  - id: site-apr-model
+    targetClass: ont:AprModel
+    properties:
+      - path: site:aprShaValid
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true

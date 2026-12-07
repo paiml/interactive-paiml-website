@@ -6,8 +6,8 @@ set -euo pipefail
 BUCKET="${S3_BUCKET:-interactive.paiml.com-production-mces4cme}"
 REGION="${AWS_REGION:-us-east-1}"
 DIST_ID="${CF_DIST_ID:-ELY820FVFXAFF}"
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(dirname "${SCRIPT_DIR}")"
 PUBLIC_DIR="${ROOT_DIR}/site/public"
 DRY_RUN=0
 TMP_WORK=""
@@ -24,6 +24,25 @@ die() {
     exit 1
 }
 
+warn_fail() {
+    printf 'deploy: %s\n' "$1" >&2
+    return 1
+}
+
+validate_safe_path() {
+    case "$1" in
+        *..*) printf 'deploy: unsafe traversal sequence in path: %s\n' "$1" >&2; return 1 ;;
+    esac
+    return 0
+}
+
+must_fail() {
+    if "$@" >/dev/null 2>&1; then
+        return 1
+    fi
+    return 0
+}
+
 run_cmd() {
     if [ "${DRY_RUN}" -eq 1 ]; then
         printf '[dry-run] %s\n' "$*"
@@ -34,23 +53,28 @@ run_cmd() {
 
 require_glob() {
     local dir="$1"
-    local pattern="$2"
+    local glob_pat="$2"
+    validate_safe_path "${dir}"
+    local search_path="${dir}/${glob_pat}"
     local found
-    found="$(find "${dir}" -maxdepth 2 -path "${dir}/${pattern}" | wc -l | tr -d ' ')"
+    found="$(find "${dir}" -maxdepth 2 -path "${search_path}" | wc -l | tr -d ' ')"
     if [ "${found}" -lt 1 ]; then
-        die "missing required asset matching ${pattern} in ${dir}"
+        warn_fail "missing required asset matching ${glob_pat} in ${dir}"
+        return 1
     fi
 }
 
 validate_public_dir() {
     local dir="$1"
     if [ ! -d "${dir}" ]; then
-        die "missing build directory: ${dir}"
+        warn_fail "missing build directory: ${dir}"
+        return 1
     fi
     local req
     for req in index.html sitemap.xml marketing-feed.json robots.txt site.css favicon.svg img/paiml-logo.svg; do
         if [ ! -s "${dir}/${req}" ]; then
-            die "missing or empty required file: ${dir}/${req}"
+            warn_fail "missing or empty required file: ${dir}/${req}"
+            return 1
         fi
     done
     require_glob "${dir}" "sim/sim_*.js"
@@ -98,21 +122,22 @@ validate_public_dir() {
     local html_count
     html_count="$(find "${dir}" -name '*.html' | wc -l | tr -d ' ')"
     if [ "${html_count}" -lt 100 ]; then
-        die "anti-vacuity refusal: found ${html_count} HTML files in ${dir}, expected >= 100"
+        warn_fail "anti-vacuity refusal: found ${html_count} HTML files in ${dir}, expected >= 100"
+        return 1
     fi
 }
 
 deploy_site() {
     local dir="$1"
+    validate_safe_path "${dir}"
+    validate_safe_path "${BUCKET}"
     validate_public_dir "${dir}"
     if [ "${DRY_RUN}" -eq 0 ] && ! command -v aws >/dev/null 2>&1; then
         die "aws CLI not found on PATH"
     fi
 
-    local stamp
-    if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
-        stamp="${SOURCE_DATE_EPOCH}"
-    else
+    local stamp="${SOURCE_DATE_EPOCH:-}"
+    if [ -z "${stamp}" ]; then
         stamp="$(date -u +%Y%m%dT%H%M%SZ)" # bashrs disable-line=DET002
     fi
     local backup_prefix="s3://${BUCKET}/_backups/pre-cutover-${stamp}/"
@@ -224,6 +249,7 @@ deploy_site() {
     local sw_file
     sw_file="$(mktemp)"
     TMP_WORK="${sw_file}"
+    validate_safe_path "${sw_file}"
     printf '%s\n' \
         'self.addEventListener("install",()=>self.skipWaiting());' \
         'self.addEventListener("activate",e=>e.waitUntil(self.registration.unregister()));' \
@@ -246,7 +272,7 @@ self_test() {
     work="$(mktemp -d)"
     TMP_WORK="${work}"
     # 1. Missing directory refused
-    if (validate_public_dir "${work}/nope") >/dev/null 2>&1; then
+    if ! must_fail validate_public_dir "${work}/nope"; then
         die "self-test failed: missing dir accepted"
     fi
     # 2. Missing index.html / robots.txt refused
@@ -259,7 +285,7 @@ self_test() {
     printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/index.html"
     printf '<urlset/>\n' > "${work}/empty/sitemap.xml"
     printf '{"items":[]}\n' > "${work}/empty/marketing-feed.json"
-    if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
+    if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing robots.txt accepted"
     fi
     # 3. Missing WASM bundle refused
@@ -267,7 +293,7 @@ self_test() {
     printf 'body{}\n' > "${work}/empty/site.css"
     printf '<svg/>\n' > "${work}/empty/favicon.svg"
     printf '<svg/>\n' > "${work}/empty/img/paiml-logo.svg"
-    if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
+    if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing WASM bundle accepted"
     fi
     # 4. Anti-vacuity (< 100 HTML pages) refused
@@ -313,7 +339,7 @@ self_test() {
     printf 'wasm' > "${work}/empty/gamestudio/gamestudio_web_bg.0123456789abcdef.wasm"
     printf 'APR1' > "${work}/empty/apr/ols-regression.apr"
     printf 'APR1' > "${work}/empty/games-apr/game-hunter.apr"
-    if (validate_public_dir "${work}/empty") >/dev/null 2>&1; then
+    if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: vacuous build accepted"
     fi
     # 5. Dry-run succeeds on valid >= 100 HTML fixture with zero AWS calls

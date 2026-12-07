@@ -1,0 +1,40 @@
+entity:
+  type: cli-receipt
+  ref: "site/content/receipts.lock.toml"
+  properties:
+    receipt_count: 40
+    apr_model_count: 59
+    required_exit_code: 0
+
+metadata:
+  version: "1.0.0"
+  description: "Cryptographic SHA-256 verification for 40 CLI receipts and 59 .apr v2 artifacts."
+  references:
+    - "site/content/receipts.lock.toml"
+    - "site/assets/apr/SHA256SUMS"
+    - "site/assets/games-apr/SHA256SUMS"
+  kind: pattern
+
+equations:
+  cli_receipt_integrity:
+    formula: "receiptExitCode(r) == 0 && receiptShaValid(r) == true"
+    domain: "r in Receipt"
+    invariants:
+      - "All 40 verified receipts match content_sha256 with exit_code == 0 and non-empty cli_output_sha256"
+  apr_model_integrity:
+    formula: "aprShaValid(m) == true"
+    domain: "m in AprModel"
+    invariants:
+      - "All 59 .apr binaries in site/assets/apr (55) and site/assets/games-apr (4) match SHA256SUMS"
+
+proof_obligations:
+  - id: PO-SITE-RECEIPTS-001
+    type: invariant
+    property: "All 40 CLI execution receipts and 59 .apr artifacts verify cryptographically"
+    formal: "∀r ∈ Receipt: receiptExitCode(r) == 0 ∧ receiptShaValid(r) == true ∧ ∀m ∈ AprModel: aprShaValid(m) == true"
+
+falsification_tests:
+  - id: FALSIFY-SITE-RECEIPTS-001
+    rule: "receipt_sha_match"
+    prediction: "Modifying a solution, cheatsheet, or math contract without updating receipts.lock.toml fails site-gates"
+    if_fails: "Rendered content diverged from verified CLI receipt hash"

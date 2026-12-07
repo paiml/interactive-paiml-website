@@ -1,5 +1,8 @@
 /site/target/
 /site/public/
 /site/coverage.json
+/site/e2e/target/
+/crates/*/target/
+/target/
 *.profraw
 *.profdata

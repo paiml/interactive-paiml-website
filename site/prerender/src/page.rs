@@ -52,6 +52,22 @@ const DEMO_PRESETS: &[(&str, &str)] = &[
     ("sir_epidemic", "SIR Epidemic"),
 ];
 
+fn default_og_image(origin: &str, url: &str) -> String {
+    let rel = url.strip_prefix(origin).unwrap_or("");
+    let mut parts = rel.split('/').filter(|s| !s.is_empty());
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(sec), Some(slug), None)
+            if matches!(
+                sec,
+                "models" | "simulations" | "solutions" | "cheatsheets" | "math" | "games"
+            ) =>
+        {
+            format!("{origin}posters/{sec}/{slug}.svg")
+        }
+        _ => format!("{origin}img/paiml-logo.svg"),
+    }
+}
+
 fn head(c: &Content, url: &str, title: &str, description: &str, boot_script: Option<&str>) -> El {
     let script_el = boot_script.map(|src| {
         el("script")
@@ -99,6 +115,11 @@ fn head(c: &Content, url: &str, title: &str, description: &str, boot_script: Opt
                 .attr("content", description),
         )
         .child(el("meta").attr("property", "og:url").attr("content", url))
+        .child(
+            el("meta")
+                .attr("property", "og:image")
+                .attr("content", default_og_image(&c.site.origin, url)),
+        )
         .maybe_child(script_el)
 }
 
@@ -2634,6 +2655,8 @@ mod tests {
         assert!(games_idx.contains("games/battlezone-3d/"));
         assert!(games_idx.contains("games/dracula-boss-3d/"));
         assert!(games_idx.contains("LIVE CANVAS2D"));
+        assert!(games_idx
+            .contains("og:image\" content=\"https://interactive.paiml.com/img/paiml-logo.svg\""));
         let g3d = c.games.iter().find(|g| g.is_3d()).unwrap();
         let g2d = c.games.iter().find(|g| g.bundle == "games2d").unwrap();
         let drac = c.games.iter().find(|g| g.bundle == "dracula3d").unwrap();
@@ -2646,5 +2669,8 @@ mod tests {
         let d_html = crate::html::render_doc(&game_detail_page(&c, drac, &boots));
         assert!(d_html.contains("games/dracula-boss-3d/"));
         assert!(d_html.contains("/gd"));
+        assert!(
+            g2_html.contains("og:image\" content=\"https://interactive.paiml.com/posters/games/")
+        );
     }
 }

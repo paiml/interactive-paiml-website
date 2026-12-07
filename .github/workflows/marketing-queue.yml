@@ -24,14 +24,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: Generate daily rotating marketing draft
         id: pick
         env:
           INPUT_DATE: ${{ github.event.inputs.date }}
         run: |
           DATE="${INPUT_DATE:-$(date -u +%Y-%m-%d)}"
-          DRAFT="$(cargo run --manifest-path site/Cargo.toml --bin site-prerender -- --pick site marketing-queue "${DATE}")"
+          DRAFT="$(cargo run --locked --manifest-path site/Cargo.toml --bin site-prerender -- --pick site marketing-queue "${DATE}")"
           printf 'date=%s\n' "${DATE}" >> "${GITHUB_OUTPUT}"
           printf 'draft=%s\n' "${DRAFT}" >> "${GITHUB_OUTPUT}"
       - name: Open review PR

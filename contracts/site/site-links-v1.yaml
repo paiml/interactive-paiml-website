@@ -1,0 +1,32 @@
+entity:
+  type: outbound-link
+  ref: "site/content/links.lock.toml"
+  properties:
+    required_status: 200
+
+metadata:
+  version: "1.0.0"
+  description: "Internal href/src resolution and locked HTTP-200 outbound URL verification."
+  references:
+    - "site/content/links.lock.toml"
+  kind: pattern
+
+equations:
+  outbound_link_status:
+    formula: "linkStatus(l) == 200 && linkFinalMatches(l) == true"
+    domain: "l in OutboundLink"
+    invariants:
+      - "Every external non-share href across built HTML appears in site/content/links.lock.toml with status == 200"
+      - "Normalized final_url matches normalized href so zero silent redirects or 404s ship"
+
+proof_obligations:
+  - id: PO-SITE-LINKS-001
+    type: invariant
+    property: "Zero broken or unverified outbound links across all built HTML pages"
+    formal: "∀l ∈ OutboundLink: linkStatus(l) == 200 ∧ linkFinalMatches(l) == true"
+
+falsification_tests:
+  - id: FALSIFY-SITE-LINKS-001
+    rule: "links_lock_verified"
+    prediction: "Adding an unlocked external URL or a 404 entry fails site-gates and SHACL"
+    if_fails: "External href missing from links.lock.toml or recorded with non-200 status"

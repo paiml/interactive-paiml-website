@@ -1,0 +1,49 @@
+entity:
+  type: site-page
+  ref: "site/public"
+  properties:
+    total_html: 182
+    sitemap_urls: 181
+    catalog_items: 174
+
+metadata:
+  version: "1.0.0"
+  description: "100% route coverage, sitemap completeness, marketing feed determinism, and canonical/OG integrity."
+  references:
+    - "CLAUDE.md"
+    - "site/prerender/src/page.rs"
+  kind: pattern
+
+equations:
+  canonical_and_og:
+    formula: "ogComplete(p) == true"
+    domain: "p in Page"
+    invariants:
+      - "Every page emits rel='canonical', og:site_name, og:title, og:description, og:url, and og:image"
+      - "og:url matches canonical URL and og:image resolves to an existing SVG asset in built/"
+  sitemap_coverage:
+    formula: "sitemapUrlPresent(s) == true"
+    domain: "s in SitemapEntry"
+    invariants:
+      - "sitemap.xml contains all 181 canonical routes plus 404.html totals 182 built HTML files"
+      - "marketing-feed.json emits all 174 catalog items deterministically"
+
+proof_obligations:
+  - id: PO-SITE-ROUTES-001
+    type: completeness
+    property: "Every canonical sitemap route renders an HTML page with complete Open Graph metadata"
+    formal: "∀s ∈ SitemapEntry: sitemapUrlPresent(s) == true ∧ ∀p ∈ Page: ogComplete(p) == true"
+  - id: PO-SITE-ROUTES-002
+    type: determinism
+    property: "Prerender outputs are byte-identical across repeated builds"
+    formal: "render_all(site, out1) == render_all(site, out2)"
+
+falsification_tests:
+  - id: FALSIFY-SITE-ROUTES-001
+    rule: "og_metadata_complete"
+    prediction: "Missing og:image or mismatched og:url fails SHACL shape validation"
+    if_fails: "Page omitted canonical or Open Graph metadata"
+  - id: FALSIFY-SITE-ROUTES-002
+    rule: "sitemap_exact_count"
+    prediction: "Dropping any of the 181 routes breaks sitemap completeness"
+    if_fails: "Route missing from sitemap.xml or built HTML directory"

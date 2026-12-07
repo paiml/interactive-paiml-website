@@ -1,12 +1,20 @@
 //! Full-site conformance gate for interactive.paiml.com.
 
 pub mod checks;
+pub mod links;
+pub mod shacl;
 
 use checks::{
-    check_html_page, check_marketing_feed, check_palette_colors, check_svg_poster, gz_len, Finding,
-    ScriptPolicy,
+    check_marketing_feed, check_palette_colors, check_svg_poster, gz_len, inspect_html_page,
+    Finding, ScriptPolicy,
 };
+use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
+use sha2::{Digest, Sha256};
+use shacl::{
+    validate_site, AprFact, BundleFact, BundleTier, PageFact, PosterFact, ReceiptFact,
+    SiteTelemetry,
+};
 use site_prerender::content::{self, Content, ReceiptLockEntry};
 use site_prerender::feed::{
     cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256,
@@ -97,7 +105,7 @@ fn check_game_bundle_gz(
     wasm_gz: usize,
     max_wasm_gz: usize,
     findings: &mut Vec<Finding>,
-) {
+) -> usize {
     if wasm_gz > max_wasm_gz {
         findings.push(Finding::new(
             "budget",
@@ -106,7 +114,7 @@ fn check_game_bundle_gz(
         ));
     }
     let Ok(entries) = fs::read_dir(dir) else {
-        return;
+        return 0;
     };
     let mut bundle_gz = 0usize;
     for entry in entries.flatten() {
@@ -123,6 +131,7 @@ fn check_game_bundle_gz(
             format!("{name} bundle .js+.wasm gz {bundle_gz} B exceeds {MAX_GAME_BUNDLE_GZ} B"),
         ));
     }
+    bundle_gz
 }
 
 fn expected_canonical_urls(c: &Content) -> Vec<String> {
@@ -164,9 +173,14 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
     urls
 }
 
-fn check_sitemap(built_dir: &Path, c: &Content, findings: &mut Vec<Finding>) -> Result<(), String> {
+fn check_sitemap(
+    built_dir: &Path,
+    c: &Content,
+    findings: &mut Vec<Finding>,
+) -> Result<(usize, bool), String> {
     let robots = read_text(&built_dir.join("robots.txt"))?;
-    if robots.trim().is_empty() {
+    let robots_valid = !robots.trim().is_empty();
+    if !robots_valid {
         findings.push(Finding::new("sitemap", "robots.txt", "robots.txt is empty"));
     }
     let xml = read_text(&built_dir.join("sitemap.xml"))?;
@@ -189,7 +203,7 @@ fn check_sitemap(built_dir: &Path, c: &Content, findings: &mut Vec<Finding>) -> 
             ));
         }
     }
-    Ok(())
+    Ok((locs, robots_valid))
 }
 
 fn collect_tree(
@@ -244,11 +258,73 @@ pub fn check_determinism(site_dir: &Path) -> Result<Vec<Finding>, String> {
     Ok(compare_trees(&tree_a, &tree_b))
 }
 
-fn verify_top_pages(
-    built_dir: &Path,
+struct GateAccum<'a> {
+    built_dir: &'a Path,
     shared_gz: usize,
-    findings: &mut Vec<Finding>,
-) -> Result<(), String> {
+    allowed: &'a BTreeSet<String>,
+    pages: Vec<PageFact>,
+    posters: Vec<PosterFact>,
+    receipts: Vec<ReceiptFact>,
+    ext_urls: BTreeSet<String>,
+    findings: Vec<Finding>,
+}
+
+impl<'a> GateAccum<'a> {
+    fn check_page(
+        &mut self,
+        rel: &str,
+        policy: ScriptPolicy,
+        req_share: bool,
+        extra_gz: usize,
+    ) -> Result<(), String> {
+        let html = read_text(&self.built_dir.join(rel))?;
+        let (m, pf) = inspect_html_page(&html, rel, policy, req_share, self.built_dir);
+        self.findings.extend(pf);
+        let broken_internal_links = collect_page_links(
+            &m.doc,
+            rel,
+            self.built_dir,
+            &mut self.ext_urls,
+            &mut self.findings,
+        );
+        check_page_budget(
+            rel,
+            html.as_bytes(),
+            self.shared_gz,
+            extra_gz,
+            &mut self.findings,
+        );
+        self.pages.push(PageFact {
+            path: rel.to_string(),
+            scripted: !matches!(policy, ScriptPolicy::Zero),
+            bytes: html.len(),
+            script_count: m.script_count,
+            forbidden_script_count: m.forbidden_script_count,
+            inline_handler_count: m.inline_handler_count,
+            proven_literal_count: m.proven_literal_count,
+            og_complete: m.og_complete,
+            a11y_valid: m.a11y_valid,
+            share_footer_count: m.share_footer_count,
+            broken_internal_links,
+        });
+        Ok(())
+    }
+
+    fn check_poster(&mut self, rel: &str) -> Result<usize, String> {
+        let svg = read_text(&self.built_dir.join(rel))?;
+        let sf = check_svg_poster(&svg, rel, self.allowed);
+        let valid = sf.is_empty();
+        self.findings.extend(sf);
+        self.posters.push(PosterFact {
+            path: rel.to_string(),
+            bytes: svg.len(),
+            valid,
+        });
+        Ok(gz_len(svg.as_bytes()))
+    }
+}
+
+fn verify_top_pages(acc: &mut GateAccum<'_>) -> Result<(), String> {
     for (rel, req_share) in [
         ("index.html", true),
         ("models/index.html", true),
@@ -259,17 +335,50 @@ fn verify_top_pages(
         ("games/index.html", true),
         ("404.html", false),
     ] {
-        let html = read_text(&built_dir.join(rel))?;
-        findings.extend(check_html_page(
-            &html,
-            rel,
-            ScriptPolicy::Zero,
-            req_share,
-            built_dir,
-        ));
-        check_page_budget(rel, html.as_bytes(), shared_gz, 0, findings);
+        acc.check_page(rel, ScriptPolicy::Zero, req_share, 0)?;
     }
     Ok(())
+}
+
+fn check_apr_sha256sums(
+    site_dir: &Path,
+    built_dir: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Vec<AprFact>, String> {
+    let mut facts = Vec::new();
+    for (lock_rel, built_subdir) in [
+        ("assets/apr/SHA256SUMS", "apr"),
+        ("assets/games-apr/SHA256SUMS", "games-apr"),
+    ] {
+        let raw = read_text(&site_dir.join(lock_rel))?;
+        for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let (expected, file) = line
+                .split_once(char::is_whitespace)
+                .map(|(h, f)| (h, f.trim()))
+                .unwrap_or((line, ""));
+            let actual_hex = fs::read(built_dir.join(built_subdir).join(file))
+                .map(|bytes| {
+                    Sha256::digest(&bytes)
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<String>()
+                })
+                .unwrap_or_default();
+            let ok = actual_hex == expected;
+            if !ok {
+                findings.push(Finding::new(
+                    "apr-sha256",
+                    format!("{built_subdir}/{file}"),
+                    format!("SHA-256 mismatch or missing built {built_subdir}/{file}"),
+                ));
+            }
+            facts.push(AprFact {
+                file: format!("{built_subdir}/{file}"),
+                sha_valid: ok,
+            });
+        }
+    }
+    Ok(facts)
 }
 
 fn is_hex64(s: &str) -> bool {
@@ -307,15 +416,20 @@ fn check_receipt_lock(
     expected_sha: &str,
     entry: Option<&ReceiptLockEntry>,
     findings: &mut Vec<Finding>,
-) {
+) -> ReceiptFact {
     let Some(r) = entry else {
         findings.push(Finding::new(
             "receipt-lock",
             "receipts.lock.toml",
             format!("missing receipt lock for '{slug}'"),
         ));
-        return;
+        return ReceiptFact {
+            slug: slug.to_string(),
+            exit_code: 1,
+            sha_valid: false,
+        };
     };
+    let before = findings.len();
     if r.kind != expected_kind || r.tool != expected_tool {
         findings.push(Finding::new(
             "receipt-lock",
@@ -340,10 +454,104 @@ fn check_receipt_lock(
             format!("'{slug}' content_sha256 mismatch or invalid cli_output_sha256"),
         ));
     }
+    ReceiptFact {
+        slug: slug.to_string(),
+        exit_code: u64::from(r.exit_code.max(0) as u32),
+        sha_valid: findings.len() == before,
+    }
+}
+
+fn collect_all_bundles(
+    built_dir: &Path,
+    findings: &mut Vec<Finding>,
+) -> (BTreeMap<&'static str, usize>, Vec<BundleFact>) {
+    let specs: [(&'static str, BundleTier); 20] = [
+        ("sim", BundleTier::Standard),
+        ("demos", BundleTier::Standard),
+        ("agents", BundleTier::Standard),
+        ("cloud", BundleTier::Standard),
+        ("apr_rt", BundleTier::Compact),
+        ("bashrs", BundleTier::Standard),
+        ("math", BundleTier::Standard),
+        ("math2", BundleTier::Compact),
+        ("energy", BundleTier::Standard),
+        ("bio", BundleTier::Standard),
+        ("aero", BundleTier::Standard),
+        ("tierb", BundleTier::Standard),
+        ("chaos", BundleTier::Compact),
+        ("quant", BundleTier::Compact),
+        ("opt", BundleTier::Compact),
+        ("labs", BundleTier::Compact),
+        ("games2d", BundleTier::Games2d),
+        ("games3d", BundleTier::Games3d),
+        ("dracula3d", BundleTier::Games3d),
+        ("gamestudio", BundleTier::Standard),
+    ];
+    let mut map = BTreeMap::new();
+    let mut facts = Vec::with_capacity(specs.len());
+    for (name, tier) in specs {
+        let dir = built_dir.join(name);
+        let before = findings.len();
+        let wasm_gz = find_single_wasm_gz(&dir, name, findings);
+        let total_gz = match tier {
+            BundleTier::Compact => {
+                if wasm_gz > MAX_MATH2_WASM_GZ {
+                    findings.push(Finding::new(
+                        "budget",
+                        name,
+                        format!("{name} WASM gz {wasm_gz} B exceeds {MAX_MATH2_WASM_GZ} B"),
+                    ));
+                }
+                wasm_gz
+            }
+            BundleTier::Games2d => {
+                check_game_bundle_gz(&dir, name, wasm_gz, MAX_GAMES2D_WASM_GZ, findings)
+            }
+            BundleTier::Games3d => {
+                check_game_bundle_gz(&dir, name, wasm_gz, MAX_GAMES3D_WASM_GZ, findings)
+            }
+            BundleTier::Standard => wasm_gz,
+        };
+        map.insert(name, wasm_gz);
+        facts.push(BundleFact {
+            prefix: name.to_string(),
+            tier,
+            wasm_gz_bytes: wasm_gz,
+            total_gz_bytes: total_gz,
+            clean: findings.len() == before,
+        });
+    }
+    (map, facts)
+}
+
+fn sim_policy_and_gz(bundle: &str, gz: &BTreeMap<&'static str, usize>) -> (ScriptPolicy, usize) {
+    match bundle {
+        "sim" => (ScriptPolicy::SimBoot, gz["sim"]),
+        "demos" => (ScriptPolicy::DemosBoot, gz["demos"]),
+        "agents" => (ScriptPolicy::AgentsBoot, gz["agents"]),
+        "cloud" => (ScriptPolicy::CloudBoot, gz["cloud"]),
+        "energy" => (ScriptPolicy::EnergyBoot, gz["energy"]),
+        "bio" => (ScriptPolicy::BioBoot, gz["bio"]),
+        "aero" => (ScriptPolicy::AeroBoot, gz["aero"]),
+        "tierb" => (ScriptPolicy::TierbBoot, gz["tierb"]),
+        "chaos" => (ScriptPolicy::ChaosBoot, gz["chaos"]),
+        "quant" => (ScriptPolicy::QuantBoot, gz["quant"]),
+        "opt" => (ScriptPolicy::OptBoot, gz["opt"]),
+        _ => (ScriptPolicy::LabsBoot, gz["labs"]),
+    }
 }
 
 /// Run the complete conformance gate over `built_dir` against `site_dir/content`.
 pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String> {
+    verify_with_nt(site_dir, built_dir, None)
+}
+
+/// Run the full conformance gate plus SHACL validation, optionally emitting N-Triples to `nt_out`.
+pub fn verify_with_nt(
+    site_dir: &Path,
+    built_dir: &Path,
+    nt_out: Option<&Path>,
+) -> Result<Vec<Finding>, String> {
     let c = content::load(&site_dir.join("content"))?;
     let allowed: BTreeSet<String> = c.tokens.palette().into_iter().collect();
     let mut findings = Vec::new();
@@ -352,255 +560,115 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
     findings.extend(check_palette_colors(&css, "site.css", &allowed));
     let fav = read_text(&built_dir.join("favicon.svg"))?;
     findings.extend(check_svg_poster(&fav, "favicon.svg", &allowed));
-    let logo_gz = gz_len(&read_bytes(&built_dir.join("img/paiml-logo.svg"))?);
-    let shared_gz = gz_len(css.as_bytes()) + logo_gz;
+    let shared_gz =
+        gz_len(css.as_bytes()) + gz_len(&read_bytes(&built_dir.join("img/paiml-logo.svg"))?);
 
-    let sim_wasm_gz = find_single_wasm_gz(&built_dir.join("sim"), "sim", &mut findings);
-    let demos_wasm_gz = find_single_wasm_gz(&built_dir.join("demos"), "demos", &mut findings);
-    let agents_wasm_gz = find_single_wasm_gz(&built_dir.join("agents"), "agents", &mut findings);
-    let cloud_wasm_gz = find_single_wasm_gz(&built_dir.join("cloud"), "cloud", &mut findings);
-    let apr_rt_wasm_gz = find_single_wasm_gz(&built_dir.join("apr_rt"), "apr_rt", &mut findings);
-    let bashrs_wasm_gz = find_single_wasm_gz(&built_dir.join("bashrs"), "bashrs", &mut findings);
-    let math_wasm_gz = find_single_wasm_gz(&built_dir.join("math"), "math", &mut findings);
-    let math2_wasm_gz = find_single_wasm_gz(&built_dir.join("math2"), "math2", &mut findings);
-    let energy_wasm_gz = find_single_wasm_gz(&built_dir.join("energy"), "energy", &mut findings);
-    let bio_wasm_gz = find_single_wasm_gz(&built_dir.join("bio"), "bio", &mut findings);
-    let aero_wasm_gz = find_single_wasm_gz(&built_dir.join("aero"), "aero", &mut findings);
-    let tierb_wasm_gz = find_single_wasm_gz(&built_dir.join("tierb"), "tierb", &mut findings);
-    let chaos_wasm_gz = find_single_wasm_gz(&built_dir.join("chaos"), "chaos", &mut findings);
-    let quant_wasm_gz = find_single_wasm_gz(&built_dir.join("quant"), "quant", &mut findings);
-    let opt_wasm_gz = find_single_wasm_gz(&built_dir.join("opt"), "opt", &mut findings);
-    let labs_wasm_gz = find_single_wasm_gz(&built_dir.join("labs"), "labs", &mut findings);
-    let games2d_wasm_gz = find_single_wasm_gz(&built_dir.join("games2d"), "games2d", &mut findings);
-    check_game_bundle_gz(
-        &built_dir.join("games2d"),
-        "games2d",
-        games2d_wasm_gz,
-        MAX_GAMES2D_WASM_GZ,
-        &mut findings,
-    );
-    let games3d_wasm_gz = find_single_wasm_gz(&built_dir.join("games3d"), "games3d", &mut findings);
-    check_game_bundle_gz(
-        &built_dir.join("games3d"),
-        "games3d",
-        games3d_wasm_gz,
-        MAX_GAMES3D_WASM_GZ,
-        &mut findings,
-    );
-    let dracula3d_wasm_gz =
-        find_single_wasm_gz(&built_dir.join("dracula3d"), "dracula3d", &mut findings);
-    check_game_bundle_gz(
-        &built_dir.join("dracula3d"),
-        "dracula3d",
-        dracula3d_wasm_gz,
-        MAX_GAME_BUNDLE_GZ,
-        &mut findings,
-    );
-    let gamestudio_wasm_gz =
-        find_single_wasm_gz(&built_dir.join("gamestudio"), "gamestudio", &mut findings);
-    for (name, gz) in [
-        ("math2", math2_wasm_gz),
-        ("apr_rt", apr_rt_wasm_gz),
-        ("chaos", chaos_wasm_gz),
-        ("quant", quant_wasm_gz),
-        ("opt", opt_wasm_gz),
-        ("labs", labs_wasm_gz),
-    ] {
-        if gz > MAX_MATH2_WASM_GZ {
-            findings.push(Finding::new(
-                "budget",
-                name,
-                format!("{name} WASM gz {gz} B exceeds {MAX_MATH2_WASM_GZ} B"),
-            ));
-        }
-    }
+    let (wasm_gz, bundle_facts) = collect_all_bundles(built_dir, &mut findings);
+    let aprs = check_apr_sha256sums(site_dir, built_dir, &mut findings)?;
 
-    verify_top_pages(built_dir, shared_gz, &mut findings)?;
+    let mut acc = GateAccum {
+        built_dir,
+        shared_gz,
+        allowed: &allowed,
+        pages: Vec::new(),
+        posters: Vec::new(),
+        receipts: Vec::new(),
+        ext_urls: BTreeSet::new(),
+        findings,
+    };
+
+    verify_top_pages(&mut acc)?;
 
     for m in &c.models {
-        let svg_rel = format!("posters/models/{}.svg", m.slug);
-        let svg = read_text(&built_dir.join(&svg_rel))?;
-        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
-        let rel = format!("models/{}/index.html", m.slug);
-        let html = read_text(&built_dir.join(&rel))?;
-        let (policy, extra) = (ScriptPolicy::AprRtBoot, apr_rt_wasm_gz);
-        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
-        check_page_budget(
-            &rel,
-            html.as_bytes(),
-            shared_gz,
-            gz_len(svg.as_bytes()) + extra,
-            &mut findings,
-        );
+        let svg_gz = acc.check_poster(&format!("posters/models/{}.svg", m.slug))?;
+        let path = format!("models/{}/index.html", m.slug);
+        let extra = svg_gz + wasm_gz["apr_rt"];
+        acc.check_page(&path, ScriptPolicy::AprRtBoot, true, extra)?;
     }
 
     for s in &c.simulations {
-        let svg_rel = format!("posters/simulations/{}.svg", s.slug);
-        let svg = read_text(&built_dir.join(&svg_rel))?;
-        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
-        let rel = format!("simulations/{}/index.html", s.slug);
-        let html = read_text(&built_dir.join(&rel))?;
-        let (policy, wasm_gz) = match s.bundle.as_str() {
-            "sim" => (ScriptPolicy::SimBoot, sim_wasm_gz),
-            "demos" => (ScriptPolicy::DemosBoot, demos_wasm_gz),
-            "agents" => (ScriptPolicy::AgentsBoot, agents_wasm_gz),
-            "cloud" => (ScriptPolicy::CloudBoot, cloud_wasm_gz),
-            "energy" => (ScriptPolicy::EnergyBoot, energy_wasm_gz),
-            "bio" => (ScriptPolicy::BioBoot, bio_wasm_gz),
-            "aero" => (ScriptPolicy::AeroBoot, aero_wasm_gz),
-            "tierb" => (ScriptPolicy::TierbBoot, tierb_wasm_gz),
-            "chaos" => (ScriptPolicy::ChaosBoot, chaos_wasm_gz),
-            "quant" => (ScriptPolicy::QuantBoot, quant_wasm_gz),
-            "opt" => (ScriptPolicy::OptBoot, opt_wasm_gz),
-            _ => (ScriptPolicy::LabsBoot, labs_wasm_gz),
-        };
-        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
-        check_page_budget(
-            &rel,
-            html.as_bytes(),
-            shared_gz,
-            gz_len(svg.as_bytes()) + wasm_gz,
-            &mut findings,
-        );
+        let svg_gz = acc.check_poster(&format!("posters/simulations/{}.svg", s.slug))?;
+        let (policy, wg) = sim_policy_and_gz(&s.bundle, &wasm_gz);
+        let path = format!("simulations/{}/index.html", s.slug);
+        acc.check_page(&path, policy, true, svg_gz + wg)?;
     }
 
     for sol in &c.solutions {
-        let expected_sha = solution_receipt_sha256(sol);
-        let expected_tool = if sol.tool == "aprender-contracts" {
+        let tool = if sol.tool == "aprender-contracts" {
             "pv"
         } else {
             sol.tool.as_str()
         };
-        check_receipt_lock(
+        let rf = check_receipt_lock(
             &sol.slug,
             "solution",
-            expected_tool,
-            &expected_sha,
+            tool,
+            &solution_receipt_sha256(sol),
             c.receipts.get(&sol.slug),
-            &mut findings,
+            &mut acc.findings,
         );
-        let svg_rel = format!("posters/solutions/{}.svg", sol.slug);
-        let svg = read_text(&built_dir.join(&svg_rel))?;
-        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
-        let rel = format!("solutions/{}/index.html", sol.slug);
-        let html = read_text(&built_dir.join(&rel))?;
-        let (policy, extra) = if sol.slug == "bashrs-strict-ci-gate" {
-            (ScriptPolicy::BashrsBoot, bashrs_wasm_gz)
+        acc.receipts.push(rf);
+        let svg_gz = acc.check_poster(&format!("posters/solutions/{}.svg", sol.slug))?;
+        let (policy, wg) = if sol.slug == "bashrs-strict-ci-gate" {
+            (ScriptPolicy::BashrsBoot, wasm_gz["bashrs"])
         } else {
             (ScriptPolicy::Zero, 0)
         };
-        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
-        check_page_budget(
-            &rel,
-            html.as_bytes(),
-            shared_gz,
-            gz_len(svg.as_bytes()) + extra,
-            &mut findings,
-        );
+        let path = format!("solutions/{}/index.html", sol.slug);
+        acc.check_page(&path, policy, true, svg_gz + wg)?;
     }
 
     for sh in &c.cheatsheets {
-        let expected_sha = cheatsheet_receipt_sha256(sh);
-        check_receipt_lock(
+        let rf = check_receipt_lock(
             &sh.slug,
             "cheatsheet",
             expected_sheet_tool(&sh.slug),
-            &expected_sha,
+            &cheatsheet_receipt_sha256(sh),
             c.receipts.get(&sh.slug),
-            &mut findings,
+            &mut acc.findings,
         );
-        let svg_rel = format!("posters/cheatsheets/{}.svg", sh.slug);
-        let svg = read_text(&built_dir.join(&svg_rel))?;
-        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
-        let rel = format!("cheatsheets/{}/index.html", sh.slug);
-        let html = read_text(&built_dir.join(&rel))?;
-        findings.extend(check_html_page(
-            &html,
-            &rel,
-            ScriptPolicy::Zero,
-            true,
-            built_dir,
-        ));
-        check_page_budget(
-            &rel,
-            html.as_bytes(),
-            shared_gz,
-            gz_len(svg.as_bytes()),
-            &mut findings,
-        );
+        acc.receipts.push(rf);
+        let svg_gz = acc.check_poster(&format!("posters/cheatsheets/{}.svg", sh.slug))?;
+        let path = format!("cheatsheets/{}/index.html", sh.slug);
+        acc.check_page(&path, ScriptPolicy::Zero, true, svg_gz)?;
     }
 
     for m in &c.math {
-        let expected_sha = math_receipt_sha256(m);
-        check_receipt_lock(
+        let rf = check_receipt_lock(
             &m.slug,
             "math",
             "pv",
-            &expected_sha,
+            &math_receipt_sha256(m),
             c.receipts.get(&m.slug),
-            &mut findings,
+            &mut acc.findings,
         );
-        let svg_rel = format!("posters/math/{}.svg", m.slug);
-        let svg = read_text(&built_dir.join(&svg_rel))?;
-        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
-        let rel = format!("math/{}/index.html", m.slug);
-        let html = read_text(&built_dir.join(&rel))?;
-        let (policy, extra) = if m.bundle == "math2" {
-            (ScriptPolicy::Math2Boot, math2_wasm_gz)
+        acc.receipts.push(rf);
+        let svg_gz = acc.check_poster(&format!("posters/math/{}.svg", m.slug))?;
+        let (policy, wg) = if m.bundle == "math2" {
+            (ScriptPolicy::Math2Boot, wasm_gz["math2"])
         } else {
-            (ScriptPolicy::MathBoot, math_wasm_gz)
+            (ScriptPolicy::MathBoot, wasm_gz["math"])
         };
-        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
-        check_page_budget(
-            &rel,
-            html.as_bytes(),
-            shared_gz,
-            gz_len(svg.as_bytes()) + extra,
-            &mut findings,
-        );
+        let path = format!("math/{}/index.html", m.slug);
+        acc.check_page(&path, policy, true, svg_gz + wg)?;
     }
 
     for g in &c.games {
-        let svg_rel = format!("posters/games/{}.svg", g.slug);
-        let svg = read_text(&built_dir.join(&svg_rel))?;
-        findings.extend(check_svg_poster(&svg, &svg_rel, &allowed));
-        let rel = format!("games/{}/index.html", g.slug);
-        let html = read_text(&built_dir.join(&rel))?;
-        let (policy, extra) = game_gate_spec(
+        let svg_gz = acc.check_poster(&format!("posters/games/{}.svg", g.slug))?;
+        let path = format!("games/{}/index.html", g.slug);
+        let (policy, wg) = game_gate_spec(
             &g.bundle,
-            games2d_wasm_gz,
-            games3d_wasm_gz,
-            dracula3d_wasm_gz,
+            wasm_gz["games2d"],
+            wasm_gz["games3d"],
+            wasm_gz["dracula3d"],
         );
-        findings.extend(check_html_page(&html, &rel, policy, true, built_dir));
-        check_page_budget(
-            &rel,
-            html.as_bytes(),
-            shared_gz,
-            gz_len(svg.as_bytes()) + extra,
-            &mut findings,
-        );
+        acc.check_page(&path, policy, true, svg_gz + wg)?;
     }
 
-    let gs_svg_rel = "posters/games/studio.svg";
-    let gs_svg = read_text(&built_dir.join(gs_svg_rel))?;
-    findings.extend(check_svg_poster(&gs_svg, gs_svg_rel, &allowed));
-    let gs_rel = "games/studio/index.html";
-    let gs_html = read_text(&built_dir.join(gs_rel))?;
-    findings.extend(check_html_page(
-        &gs_html,
-        gs_rel,
-        ScriptPolicy::GameStudioBoot,
-        true,
-        built_dir,
-    ));
-    check_page_budget(
-        gs_rel,
-        gs_html.as_bytes(),
-        shared_gz,
-        gz_len(gs_svg.as_bytes()) + gamestudio_wasm_gz,
-        &mut findings,
-    );
+    let gs_svg_gz = acc.check_poster("posters/games/studio.svg")?;
+    let gs_extra = gs_svg_gz + wasm_gz["gamestudio"];
+    let (gs_path, gs_pol) = ("games/studio/index.html", ScriptPolicy::GameStudioBoot);
+    acc.check_page(gs_path, gs_pol, true, gs_extra)?;
 
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
     let expected_feed = c.models.len()
@@ -610,10 +678,30 @@ pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String>
         + c.math.len()
         + c.games.len()
         + 1;
-    findings.extend(check_marketing_feed(&feed_raw, expected_feed));
+    let (feed_items, feed_findings) = check_marketing_feed(&feed_raw, expected_feed);
+    acc.findings.extend(feed_findings);
 
-    check_sitemap(built_dir, &c, &mut findings)?;
-    Ok(findings)
+    let (sitemap_urls, robots_valid) = check_sitemap(built_dir, &c, &mut acc.findings)?;
+    let links = verify_links_lock(site_dir, &acc.ext_urls, &mut acc.findings)?;
+    let det_findings = check_determinism(site_dir)?;
+    let feed_deterministic =
+        det_findings.is_empty() && feed_raw == site_prerender::feed::render_marketing_feed(&c);
+    acc.findings.extend(det_findings);
+
+    let telemetry = SiteTelemetry {
+        sitemap_urls,
+        feed_items,
+        robots_valid,
+        feed_deterministic,
+        pages: acc.pages,
+        bundles: bundle_facts,
+        posters: acc.posters,
+        links,
+        receipts: acc.receipts,
+        aprs,
+    };
+    acc.findings.extend(validate_site(&telemetry, nt_out)?);
+    Ok(acc.findings)
 }
 
 #[cfg(test)]
@@ -695,6 +783,7 @@ mod tests {
                 }
             }
         }
+        fs::write(out.join("apr/ols-regression.apr"), b"tampered").unwrap();
         check_game_bundle_gz(
             &out.join("nonexistent"),
             "games2d",
@@ -709,6 +798,8 @@ mod tests {
         assert!(bad.iter().any(|x| x.path == "games2d"));
         assert!(bad.iter().any(|x| x.path == "games3d"));
         assert!(bad.iter().any(|x| x.path == "dracula3d"));
+        assert!(bad.iter().any(|x| x.rule == "apr-sha256"));
+        assert!(bad.iter().any(|x| x.rule == "shacl"));
 
         assert_eq!(
             game_gate_spec("games2d", 10, 20, 30),

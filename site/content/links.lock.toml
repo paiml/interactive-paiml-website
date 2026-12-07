@@ -1,0 +1,141 @@
+# Committed outbound URL verification lockfile for interactive.paiml.com.
+# Generated from live HTTP verification; enforced offline by site-gates and SHACL.
+schema_version = "1.0"
+
+[[url]]
+href = "https://cs.uwaterloo.ca/~csk/hat/"
+status = 200
+final_url = "https://cs.uwaterloo.ca/~csk/hat/"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/bbchallenge/bbchallenge-proofs"
+status = 200
+final_url = "https://github.com/bbchallenge/bbchallenge-proofs"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/google-deepmind/alphatensor"
+status = 200
+final_url = "https://github.com/google-deepmind/alphatensor"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml"
+status = 200
+final_url = "https://github.com/paiml"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/aprender"
+status = 200
+final_url = "https://github.com/paiml/aprender"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/bashrs"
+status = 200
+final_url = "https://github.com/paiml/bashrs"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/cheatsheets/"
+status = 200
+final_url = "https://github.com/paiml/cheatsheets/"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/cheatsheets/tree/main/claude-code"
+status = 200
+final_url = "https://github.com/paiml/cheatsheets/tree/main/claude-code"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/cheatsheets/tree/main/claude-code-recap"
+status = 200
+final_url = "https://github.com/paiml/cheatsheets/tree/main/claude-code-recap"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/cheatsheets/tree/main/dbc-recap"
+status = 200
+final_url = "https://github.com/paiml/cheatsheets/tree/main/dbc-recap"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/cheatsheets/tree/main/dbc-start"
+status = 200
+final_url = "https://github.com/paiml/cheatsheets/tree/main/dbc-start"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/depyler"
+status = 200
+final_url = "https://github.com/paiml/depyler"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/forjar"
+status = 200
+final_url = "https://github.com/paiml/forjar"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/paiml-mcp-agent-toolkit"
+status = 200
+final_url = "https://github.com/paiml/paiml-mcp-agent-toolkit"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/paiml/xpile"
+status = 200
+final_url = "https://github.com/paiml/xpile"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/teorth/pfr"
+status = 200
+final_url = "https://github.com/teorth/pfr"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/thefundamentaltheor3m/Sphere-Packing-Lean"
+status = 200
+final_url = "https://github.com/thefundamentaltheor3m/Sphere-Packing-Lean"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://github.com/yang-song/score_sde"
+status = 200
+final_url = "https://github.com/yang-song/score_sde"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://noahgift.com/"
+status = 200
+final_url = "https://noahgift.com/"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://noahgift.com/#newsletter"
+status = 200
+final_url = "https://noahgift.com/"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://noahgift.com/courses/"
+status = 200
+final_url = "https://noahgift.com/courses/"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://noahgift.com/simulations/"
+status = 200
+final_url = "https://noahgift.com/simulations/"
+checked_at = "2026-12-06"
+
+[[url]]
+href = "https://paiml.com/"
+status = 200
+final_url = "https://paiml.com/"
+checked_at = "2026-12-06"

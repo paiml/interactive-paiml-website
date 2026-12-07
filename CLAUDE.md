@@ -25,5 +25,18 @@
 5. **Accessibility, Budgets & Complexity**:
    - Strict heading hierarchy (`h1 -> h2 -> h3`, `levelJump <= 1`; `<h2>` outside `<summary>`).
    - `>= 44px` tap targets, non-empty `img[alt]`, labelled `<select>`/`<input>`.
+<<<<<<< HEAD
    - `<= 800 KB` gzipped page transfer, `<= 65 KB` gzipped WASM (`<= 50 KB` gz for `apr_rt`, `math2`, `chaos`, `quant`, `opt`, `labs`; `<= 55 KB` gz WASM & `<= 65,000 B` `.js+.wasm` gz for `games2d`; `<= 57 KB` gz WASM & `<= 65,000 B` `.js+.wasm` gz for `games3d`; `<= 65,000 B` `.js+.wasm` gz for `dracula3d`), `<= 4,000 B` SVG posters, `174` canonical catalog items (+ Game Studio), `182` sitemap URLs, verified `receipts.lock.toml` (40 entries), 55 verified `.apr` model binaries, and validated `marketing-feed.json`.
+=======
+   - `<= 800 KB` gzipped page transfer, `<= 65 KB` gzipped WASM (`<= 50 KB` gz for `apr_rt`, `math2`, `chaos`, `quant`, `opt`, `labs`; `<= 55 KB` gz WASM & `<= 65,000 B` `.js+.wasm` gz for `games2d`; `<= 57 KB` gz WASM & `<= 65,000 B` `.js+.wasm` gz for `games3d`), `<= 4,000 B` SVG posters, `174` canonical catalog items, `181` sitemap URLs, verified `receipts.lock.toml` (40 entries), `59` verified `.apr` binaries (55 model + 4 game policy), and validated `marketing-feed.json`.
+>>>>>>> origin/main
    - PMAT complexity: Cyclomatic <= 30, Cognitive <= 25, 0 SATD.
+6. **Sovereign Quality Gate (`SOVEREIGN-GATE-001`) & Provable Contracts**:
+   - All contract specs live in `contracts/site/*.yaml` (bound to `contracts/site/ontology.yaml`),
+     validated cleanly by `pv validate`, `pv lint --gate sigma`, and `pv extract --check`.
+   - `site-gates` validates built HTML, Canonical/OG metadata, `links.lock.toml`, `receipts.lock.toml`,
+     and `site/gates/shapes.yaml` (SHACL Core via `aprender-contracts`, also checked via `pv shape-validate`).
+   - `probador playbook` (`playbooks/site-e2e.yaml`) and `site/e2e` run headless Chrome E2E verification
+     across core indexes, interactive WASM stages, and non-blank canvas rendering.
+   - `pmat comply check`, unconditional `bashrs lint` across all `.sh` files and `Makefile`, and
+     `cargo llvm-cov --workspace --show-missing-lines --fail-under-lines 100` are mandatory blocking gates.
