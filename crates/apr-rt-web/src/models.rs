@@ -4,6 +4,7 @@
 use crate::format::{decode_apr, AprError, ModelKind, ModelSpec, PayloadReader};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::format::{push_f32, push_short_str, push_u16, push_u32};
+pub use crate::inspect::{LayerNode, TensorMeta};
 
 #[inline(never)]
 fn read_triples(
@@ -32,7 +33,7 @@ fn push_triples(out: &mut Vec<u8>, pts: &[[f32; 3]]) {
     }
 }
 
-fn push_u64(out: &mut String, mut v: u64) {
+pub(crate) fn push_u64(out: &mut String, mut v: u64) {
     let mut buf = [0u8; 20];
     let mut i = 20;
     loop {
@@ -48,7 +49,7 @@ fn push_u64(out: &mut String, mut v: u64) {
     }
 }
 
-fn push_fp(out: &mut String, v: f32, dp: u8) {
+pub(crate) fn push_fp(out: &mut String, v: f32, dp: u8) {
     let scale = match dp {
         1 => 10u64,
         2 => 100,
@@ -238,8 +239,6 @@ pub struct KMeansModel {
     pub centroids: Vec<[f32; 2]>,
     pub inertia: f32,
     pub points: Vec<KMeansPoint>,
-    pub grid_dim: u32,
-    pub margin_grid: Vec<f32>,
 }
 
 /// Live K-Means assignment output for a query point.
@@ -285,10 +284,6 @@ impl KMeansModel {
             push_f32(&mut out, p.y);
             push_u32(&mut out, p.cluster);
         }
-        push_u32(&mut out, self.grid_dim);
-        for &m in &self.margin_grid {
-            push_f32(&mut out, m);
-        }
         out
     }
 
@@ -320,18 +315,11 @@ impl KMeansModel {
             }
             points.push(KMeansPoint { x, y, cluster });
         }
-        let grid_dim = r.read_u32()?;
-        if grid_dim == 0 || grid_dim > 128 {
-            return Err(AprError::InvalidModelData);
-        }
-        let margin_grid = r.read_f32_vec((grid_dim as usize) * (grid_dim as usize))?;
         r.finish()?;
         Ok(Self {
             centroids,
             inertia,
             points,
-            grid_dim,
-            margin_grid,
         })
     }
 }
@@ -1176,13 +1164,16 @@ impl NeuralNetModel {
         }
         let idx = anchor_idx % n;
         let a = &self.w_a[idx * d..(idx + 1) * d];
+        let norm_a = a.iter().map(|u| u * u).sum::<f32>().sqrt();
         let (mut best_j, mut best_sim) = (0usize, -1.0f32);
         for j in 0..n {
             if j == idx {
                 continue;
             }
             let b = &self.w_a[j * d..(j + 1) * d];
-            let sim: f32 = a.iter().zip(b).map(|(u, v)| u * v).sum();
+            let ab: f32 = a.iter().zip(b).map(|(u, v)| u * v).sum();
+            let norm_b = b.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let sim = (ab / (norm_a * norm_b).max(1e-12)).clamp(-1.0, 1.0);
             if sim > best_sim {
                 best_sim = sim;
                 best_j = j;
@@ -1451,24 +1442,23 @@ pub struct BayesianModel {
 
 impl BayesianModel {
     pub fn nb_posterior(&self, x: f32, y: f32) -> (usize, Vec<f32>) {
-        let mut likes = [0.0f32; 3];
-        let mut sum = 0.0f32;
-        for (c, like) in likes.iter_mut().enumerate() {
+        let n_cls = (self.params.len() / 5).min(3);
+        if n_cls == 0 {
+            return (0, vec![1.0 / 3.0; 3]);
+        }
+        let mut log_likes = Vec::with_capacity(n_cls);
+        for c in 0..n_cls {
             let base = c * 5;
-            if self.params.len() < base + 5 {
-                break;
-            }
             let mx = self.params[base];
             let vx = self.params[base + 1].max(0.05);
             let my = self.params[base + 2];
             let vy = self.params[base + 3].max(0.05);
+            let log_prior = self.params[base + 4];
             let (dx, dy) = (x - mx, y - my);
-            let p = (-0.5 * ((dx * dx) / vx + (dy * dy) / vy)).exp() / (vx * vy).sqrt();
-            *like = p;
-            sum += p;
+            let lp = log_prior - 0.5 * ((dx * dx) / vx + (dy * dy) / vy + (vx * vy).ln());
+            log_likes.push(lp);
         }
-        let inv = 1.0 / sum.max(1e-12);
-        let probs: Vec<f32> = likes.iter().map(|&p| p * inv).collect();
+        let probs = softmax_vec(&log_likes);
         (argmax(&probs), probs)
     }
 
@@ -1663,7 +1653,7 @@ impl NlpSparseModel {
     pub fn format_metric(&self, query: Option<[f32; 2]>) -> String {
         let n = self.labels.len().max(1);
         let row = query.map_or(0, |[_, y]| {
-            ((1.0 - y / 10.0) * n as f32).clamp(0.0, (n - 1) as f32) as usize
+            ((1.0 - y / 10.0) * n as f32).max(0.0).min((n - 1) as f32) as usize
         });
         let lbl = self.labels.get(row).map_or("entry", String::as_str);
         let val = self.score_row(row);
@@ -1703,19 +1693,8 @@ pub enum AprModel {
 }
 
 impl AprModel {
-    /// Verify SHA-256 integrity and decode an `.apr` byte buffer against an optional `ModelSpec`.
-    pub fn from_bytes_spec(
-        bytes: &[u8],
-        expected_file_sha256: Option<&str>,
-        expected_spec: Option<ModelSpec>,
-    ) -> Result<Self, AprError> {
-        let (header, payload) = decode_apr(bytes, expected_file_sha256)?;
-        if let Some(spec) = expected_spec {
-            if header.model_kind != spec.kind || header.variant != spec.variant {
-                return Err(AprError::UnknownModelKind(header.model_kind as u8));
-            }
-        }
-        match header.model_kind {
+    fn decode_payload_for_kind(kind: ModelKind, payload: &[u8]) -> Result<Self, AprError> {
+        match kind {
             ModelKind::OlsLinear => Ok(Self::Ols(OlsModel::decode_payload(payload)?)),
             ModelKind::KMeansLloyd => Ok(Self::KMeans(KMeansModel::decode_payload(payload)?)),
             ModelKind::TinyMlp => Ok(Self::Mlp(MlpModel::decode_payload(payload)?)),
@@ -1734,19 +1713,40 @@ impl AprModel {
         }
     }
 
-    /// Backwards-compatible decoder checking only `ModelKind`.
+    /// Verify SHA-256 integrity and decode an `.apr` byte buffer against an optional `ModelSpec`.
+    pub fn from_bytes_spec(
+        bytes: &[u8],
+        expected_file_sha256: Option<&str>,
+        expected_spec: Option<ModelSpec>,
+    ) -> Result<Self, AprError> {
+        let (header, payload) = decode_apr(bytes, expected_file_sha256)?;
+        if let Some(spec) = expected_spec {
+            if header.model_kind != spec.kind {
+                return Err(AprError::UnknownModelKind(header.model_kind as u8));
+            }
+            if header.variant != spec.variant {
+                return Err(AprError::VariantMismatch {
+                    expected: spec.variant,
+                    actual: header.variant,
+                });
+            }
+        }
+        Self::decode_payload_for_kind(header.model_kind, payload)
+    }
+
+    /// Backwards-compatible decoder checking only `ModelKind` (single-pass SHA-256).
     pub fn from_bytes(
         bytes: &[u8],
         expected_file_sha256: Option<&str>,
         expected_kind: Option<ModelKind>,
     ) -> Result<Self, AprError> {
-        let (header, _) = decode_apr(bytes, expected_file_sha256)?;
+        let (header, payload) = decode_apr(bytes, expected_file_sha256)?;
         if let Some(kind) = expected_kind {
             if header.model_kind != kind {
                 return Err(AprError::UnknownModelKind(header.model_kind as u8));
             }
         }
-        Self::from_bytes_spec(bytes, expected_file_sha256, None)
+        Self::decode_payload_for_kind(header.model_kind, payload)
     }
 
     /// Format live inference readout for `[data-apr-metric]`.
@@ -1890,13 +1890,6 @@ mod tests {
         km3.points[0].cluster = 99;
         assert_eq!(
             KMeansModel::decode_payload(&km3.encode_payload()).err(),
-            Some(AprError::InvalidModelData)
-        );
-        let mut km4 = train::build_kmeans_model();
-        km4.grid_dim = 0;
-        km4.margin_grid.clear();
-        assert_eq!(
-            KMeansModel::decode_payload(&km4.encode_payload()).err(),
             Some(AprError::InvalidModelData)
         );
 
@@ -2111,6 +2104,13 @@ mod tests {
         );
         assert_eq!(
             AprModel::from_bytes_spec(&blob_v1, None, Some(MODEL_CATALOG[1])).err(),
+            Some(AprError::VariantMismatch {
+                expected: 0,
+                actual: 1
+            })
+        );
+        assert_eq!(
+            AprModel::from_bytes_spec(&blob_v1, None, Some(MODEL_CATALOG[0])).err(),
             Some(AprError::UnknownModelKind(ModelKind::Linear1D as u8))
         );
         let bad_tree = TreeEnsembleModel {
@@ -2158,5 +2158,27 @@ mod tests {
             PayloadReader::new(&[0, 0, 0, 0]).read_pairs(1, 5).err(),
             Some(AprError::InvalidModelData)
         );
+
+        // Verify embed_cosine divides by norms for unnormalized vectors
+        let mut unnorm = train::build_neural_net(7);
+        for v in &mut unnorm.w_a {
+            *v *= 5.0;
+        }
+        let (_, cos) = unnorm.embed_cosine(0);
+        assert!((-1.0..=1.0).contains(&cos));
+
+        // Verify nb_posterior respects stored log-priors
+        let biased_nb = BayesianModel {
+            variant: 0,
+            params: vec![
+                5.0, 1.0, 5.0, 1.0, 0.0, // class 0 high prior
+                5.0, 1.0, 5.0, 1.0, -5.0, // class 1 low prior
+                5.0, 1.0, 5.0, 1.0, -5.0, // class 2 low prior
+            ],
+            points: vec![[5.0, 5.0, 0.0]],
+        };
+        let (best_c, probs) = biased_nb.nb_posterior(5.0, 5.0);
+        assert_eq!(best_c, 0);
+        assert!(probs[0] > 0.95);
     }
 }

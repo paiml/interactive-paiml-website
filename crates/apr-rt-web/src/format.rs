@@ -375,6 +375,7 @@ pub enum AprError {
     BadMagic,
     UnsupportedVersion(u8),
     UnknownModelKind(u8),
+    VariantMismatch { expected: u8, actual: u8 },
     UnknownModelSlug,
     LengthMismatch { expected: usize, actual: usize },
     PayloadHashMismatch,
@@ -391,6 +392,7 @@ impl AprError {
             Self::BadMagic => "APR1 error: invalid magic bytes",
             Self::UnsupportedVersion(_) => "APR1 error: unsupported version",
             Self::UnknownModelKind(_) => "APR1 error: unknown model_kind",
+            Self::VariantMismatch { .. } => "APR1 error: model variant mismatch",
             Self::UnknownModelSlug => "APR1 error: unknown data-apr-model slug",
             Self::LengthMismatch { .. } => "APR1 error: payload_len mismatch",
             Self::PayloadHashMismatch => "APR1 error: payload SHA-256 verification failed",
@@ -746,6 +748,10 @@ mod tests {
             AprError::BadMagic,
             AprError::UnsupportedVersion(2),
             AprError::UnknownModelKind(99),
+            AprError::VariantMismatch {
+                expected: 0,
+                actual: 1,
+            },
             AprError::UnknownModelSlug,
             AprError::LengthMismatch {
                 expected: 1,

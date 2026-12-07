@@ -1,6 +1,7 @@
 //! `apr-rt-web` — Model Zoo live `.apr` (`APR1`) WASM inference runtime.
 
 pub mod format;
+pub mod inspect;
 pub mod models;
 pub mod render;
 pub mod sha256;
