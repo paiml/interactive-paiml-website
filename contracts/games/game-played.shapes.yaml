@@ -1,0 +1,151 @@
+shapes:
+  - id: game-suite
+    targetClass: ont:GameSuite
+    closed: true
+    properties:
+      - path: ont:hasGameRun
+        nodeKind: IRI
+        class: ont:GameRun
+        minCount: 1
+      - path: game:deployedGameCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1
+      - path: game:testedGameCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1
+        equals: game:deployedGameCount
+      - path: game:wasmBinaryCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1
+      - path: game:validatedWasmCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1
+        equals: game:wasmBinaryCount
+
+  - id: game-played
+    targetClass: ont:GameRun
+    closed: true
+    properties:
+      - path: ont:usesWasmModule
+        nodeKind: IRI
+        class: ont:WasmModule
+        minCount: 1
+      - path: game:slug
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        minLength: 1
+      - path: game:wasmCompiled
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:consoleErrorCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 0
+        maxInclusive: 0
+      - path: game:httpErrorCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 0
+        maxInclusive: 0
+      - path: game:posterHidden
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:canvasNonBlank
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:canvasAnimated
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:stepsAdvanced
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:inputResponded
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:humanAiToggled
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:keyActionResponded
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:pauseFrozeSteps
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:resumeAdvancedSteps
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:resetClean
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:invariantOk
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:frameHashBefore
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        pattern: "^[0-9a-f]{64}$"
+      - path: game:frameHashAfter
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        pattern: "^[0-9a-f]{64}$"
+    not:
+      properties:
+        - path: game:frameHashBefore
+          equals: game:frameHashAfter
+
+  - id: wasm-module
+    targetClass: ont:WasmModule
+    closed: true
+    properties:
+      - path: game:wasmValid
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:wasmSha256
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        pattern: "^[0-9a-f]{64}$"
+      - path: game:wasmBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1

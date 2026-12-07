@@ -23,9 +23,13 @@ pub use math::{
     capped_dpr, Camera3D, SceneBatch, Vec3, Xorshift64, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
 };
 pub use rocket::{
-    atmosphere_density, initial_total_mass, FlightStage, RocketScenario, RocketSim, G0,
-    STAGE1_DRY_KG, STAGE1_ISP_S, STAGE1_PROP_KG, STAGE2_DRY_KG, STAGE2_ISP_S, STAGE2_PROP_KG,
+    atmosphere_density, initial_total_mass, FlightStage, RocketScenario, RocketSim,
+    CONTRACT_TSIOLKOVSKY_ENERGY_V1, EARTH_MU, G0, STAGE1_DRY_KG, STAGE1_ISP_S, STAGE1_PROP_KG,
+    STAGE2_DRY_KG, STAGE2_ISP_S, STAGE2_PROP_KG, TSIOLKOVSKY_TOL,
 };
+
+/// Allowed simulation playback speed multipliers (`0.25x` to `4x`).
+pub const SPEED_STEPS: [f32; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 
 /// Default `wasm-bindgen --target web` loader filename.
 pub const DEFAULT_LOADER_FILENAME: &str = "aero_web.js";
@@ -88,6 +92,7 @@ pub struct AeroController {
     sim: SimKind,
     batch: SceneBatch,
     flags: u8,
+    speed_idx: usize,
     last_readout_ms: f64,
 }
 
@@ -113,6 +118,7 @@ impl AeroController {
             sim,
             batch: SceneBatch::new(),
             flags,
+            speed_idx: 2, // 1.0x default
             last_readout_ms: -DEFAULT_READOUT_INTERVAL_MS,
         }
     }
@@ -188,6 +194,29 @@ impl AeroController {
         self.flags |= FLAG_DIRTY;
     }
 
+    /// Current playback speed multiplier (`0.25x` to `4x`).
+    #[must_use]
+    pub const fn speed_multiplier(&self) -> f32 {
+        SPEED_STEPS[self.speed_idx]
+    }
+
+    /// Cycle playback speed through `0.25x -> 0.5x -> 1x -> 2x -> 4x -> 0.25x`.
+    pub fn cycle_speed(&mut self) {
+        self.speed_idx = (self.speed_idx + 1) % SPEED_STEPS.len();
+        self.flags |= FLAG_DIRTY;
+    }
+
+    #[must_use]
+    pub const fn speed_label(&self) -> &'static str {
+        match self.speed_idx {
+            0 => "Speed: 0.25x",
+            1 => "Speed: 0.5x",
+            2 => "Speed: 1x",
+            3 => "Speed: 2x",
+            _ => "Speed: 4x",
+        }
+    }
+
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         match &mut self.sim {
             SimKind::Rocket(s) => {
@@ -228,9 +257,10 @@ impl AeroController {
             return;
         }
         let dragging = (self.flags & FLAG_DRAGGING) != 0;
+        let speed = self.speed_multiplier();
         match &mut self.sim {
             SimKind::Rocket(s) => {
-                s.advance_frame(dt_sec);
+                s.advance_frame_scaled(dt_sec, speed);
                 if !dragging {
                     s.camera.orbit(dt_sec * 0.09, 0.0);
                 }
@@ -381,9 +411,20 @@ mod tests {
             assert!(ctrl.should_render_frame());
             ctrl.advance_frame(1.0 / 60.0);
             assert!(ctrl.steps() >= 1);
-            assert!(!ctrl.invariant_readout().is_empty());
-            assert!(!ctrl.metric_readout().is_empty());
+            assert_ne!(ctrl.invariant_readout(), "");
+            assert_ne!(ctrl.metric_readout(), "");
             ctrl.cycle_scenario();
+            ctrl.cycle_speed();
+            assert_eq!(ctrl.speed_multiplier(), 2.0);
+            assert_eq!(ctrl.speed_label(), "Speed: 2x");
+            ctrl.cycle_speed();
+            assert_eq!(ctrl.speed_multiplier(), 4.0);
+            ctrl.cycle_speed();
+            assert_eq!(ctrl.speed_multiplier(), 0.25);
+            ctrl.cycle_speed();
+            assert_eq!(ctrl.speed_multiplier(), 0.5);
+            ctrl.cycle_speed();
+            assert_eq!(ctrl.speed_multiplier(), 1.0);
             ctrl.reset();
             ctrl.mark_frame_rendered();
             assert!(ctrl.has_rendered_first_frame());

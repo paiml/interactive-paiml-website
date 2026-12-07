@@ -11,7 +11,7 @@ seed = 10001
 featured = false
 summary = "Two-stage orbital launch trajectory integrating Tsiolkovsky mass depletion, exponential atmospheric drag, and Max-Q aerodynamic pressure."
 emc_ref = "EMC-AER-001 (Tsiolkovsky rocket equation & Max-Q bound)"
-contract = "Vehicle mass m(t) >= m_dry strictly; vacuum delta-v matches I_sp * g_0 * ln(m_0 / m_f) within 0.5%."
+contract = "Named runtime-enforced contract staged-rocket-tsiolkovsky-energy-v1: vehicle mass m(t) >= m_dry strictly; accumulated delta-v matches ve * ln(m_0 / m_f) within 1e-6; specific orbital energy E = 0.5*v^2 - mu/r remains finite."
 falsification = "Falsified if propellant mass goes negative or delta-v violates Tsiolkovsky conservation."
 equation_label = "Tsiolkovsky Rocket Equation"
 equation_mathml = "<math display=\"block\"><mrow><mi>Δ</mi><mi>v</mi><mo>=</mo><msub><mi>I</mi><mi>sp</mi></msub><msub><mi>g</mi><mn>0</mn></msub><mo>ln</mo><mrow><mo>(</mo><mfrac><msub><mi>m</mi><mn>0</mn></msub><msub><mi>m</mi><mi>f</mi></msub></mfrac><mo>)</mo></mrow></mrow></math>"

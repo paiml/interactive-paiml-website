@@ -1,0 +1,166 @@
+schema: "ont-001/1"
+
+metadata:
+  version: "1.0.0"
+  description: "Domain ontology Sigma for live E2E WASM game playability verification on interactive.paiml.com."
+
+concepts:
+  GameSuite:
+    doc: "Full discovered game deployment set under site/content/games/ and vendored WASM bundles."
+  GameRun:
+    doc: "Single live headless-browser gameplay verification run for a deployed /games/<slug>/ route."
+  WasmModule:
+    doc: "Vendored WebAssembly binary verified by static bytecode validation and live Chrome compilation."
+
+roles:
+  hasGameRun:
+    domain: GameSuite
+    range: GameRun
+    doc: "GameSuite includes a verified live GameRun for every deployed game."
+  usesWasmModule:
+    domain: GameRun
+    range: WasmModule
+    doc: "GameRun boots and executes a validated WebAssembly module."
+
+symbols:
+  - name: "∀"
+    kind: operator
+    doc: "Universal quantifier"
+  - name: "∈"
+    kind: operator
+    doc: "Set membership"
+  - name: "∧"
+    kind: operator
+    doc: "Logical conjunction"
+  - name: "→"
+    kind: operator
+    doc: "Logical implication"
+  - name: "=="
+    kind: operator
+    doc: "Equality predicate"
+  - name: "!="
+    kind: operator
+    doc: "Inequality predicate"
+  - name: ">="
+    kind: operator
+    doc: "Greater than or equal bound"
+  - name: ">"
+    kind: operator
+    doc: "Strictly greater bound"
+  - name: wasmCompiled
+    kind: predicate
+    doc: "True when the game WASM binary compiled and mounted cleanly in headless Chrome"
+  - name: consoleErrorCount
+    kind: function
+    doc: "Count of browser console.error and uncaught runtime exception events during gameplay"
+  - name: httpErrorCount
+    kind: function
+    doc: "Count of HTTP >= 400 responses observed while loading and playing the game route"
+  - name: posterHidden
+    kind: predicate
+    doc: "True when the static fallback poster is hidden after WASM render mount"
+  - name: canvasNonBlank
+    kind: predicate
+    doc: "True when the rendered game canvas has nonzero size and >= 6 distinct non-background colors"
+  - name: canvasAnimated
+    kind: predicate
+    doc: "True when frameHashBefore differs from frameHashAfter across active gameplay"
+  - name: stepsAdvanced
+    kind: predicate
+    doc: "True when [data-sim-steps] increases monotonically during active execution"
+  - name: inputResponded
+    kind: predicate
+    doc: "True when Human/AI toggle, directional/action keys, Pause, Resume, and Reset all respond"
+  - name: invariantOk
+    kind: predicate
+    doc: "True when [data-sim-invariant] reports valid non-failing ASCII telemetry"
+  - name: testedGameCount
+    kind: function
+    doc: "Number of games verified end-to-end in the test suite"
+  - name: deployedGameCount
+    kind: function
+    doc: "Total number of games discovered in site/content/games/"
+  - name: wasmBinaryCount
+    kind: function
+    doc: "Total number of deployed .wasm binaries discovered under site/public/"
+  - name: validatedWasmCount
+    kind: function
+    doc: "Total number of .wasm binaries passing WebAssembly bytecode validation"
+  - name: wasmValid
+    kind: predicate
+    doc: "True when a .wasm binary passes WebAssembly validation without invalid opcodes or value types"
+  - name: frameHashBefore
+    kind: function
+    doc: "SHA-256 hex digest of captured game canvas pixels before gameplay input"
+  - name: frameHashAfter
+    kind: function
+    doc: "SHA-256 hex digest of captured game canvas pixels after gameplay input"
+  - name: humanAiToggled
+    kind: predicate
+    doc: "True when clicking [data-sim-scenario] toggles Human/AI control mode"
+  - name: keyActionResponded
+    kind: predicate
+    doc: "True when real keyboard directional and action events mutate game state/canvas"
+  - name: pauseFrozeSteps
+    kind: predicate
+    doc: "True when clicking Pause freezes [data-sim-steps]"
+  - name: resumeAdvancedSteps
+    kind: predicate
+    doc: "True when clicking Resume restarts simulation steps"
+  - name: resetClean
+    kind: predicate
+    doc: "True when clicking Reset restores clean gameplay state with zero errors"
+
+worlds:
+  RenderedSite:
+    doc: "Static built artifacts under site/public produced by site-prerender."
+  HeadlessChromium:
+    doc: "Live chrome-headless-shell / Chrome CDP session with SwiftShader WebGL2 and Canvas2D."
+
+agents:
+  - game-e2e
+  - chrome-headless-shell
+  - pv
+
+extractors:
+  - name: game-e2e
+    reader: "site/game-e2e/src/rdf.rs"
+    implemented: true
+
+entity_types:
+  - name: game-played
+    extractor: game-e2e
+    implemented: true
+  - name: wasm-binary
+    extractor: game-e2e
+    implemented: true
+
+entity_type_target_class:
+  game-played: "ont:GameRun"
+  wasm-binary: "ont:WasmModule"
+
+not_expressible:
+  - key: symbols
+    reader: "ontology/owl.rs"
+  - key: worlds
+    reader: "ontology/owl.rs"
+  - key: agents
+    reader: "ontology/owl.rs"
+  - key: extractors
+    reader: "ontology/owl.rs"
+  - key: entity_types
+    reader: "ontology/owl.rs"
+  - key: entity_type_target_class
+    reader: "ontology/owl.rs"
+
+readers:
+  concepts: "pv lint --gate sigma"
+  roles: "pv lint --gate sigma"
+  symbols: "pv lint --gate sigma"
+  worlds: "site/game-e2e"
+  agents: "Makefile"
+  extractors: "pv lint --gate sigma"
+  entity_types: "pv lint --gate sigma"
+  entity_type_target_class: "contracts/games/game-played.shapes.yaml"
+  not_expressible: "site/game-e2e/src/rdf.rs"
+  metadata: "pv validate"
