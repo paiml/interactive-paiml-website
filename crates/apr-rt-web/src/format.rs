@@ -327,20 +327,22 @@ pub const MODEL_CATALOG: &[ModelSpec] = &[
 impl ModelKind {
     /// Decode a wire `u8` tag into `ModelKind`.
     pub fn from_u8(v: u8) -> Result<Self, AprError> {
-        match v {
-            1 => Ok(Self::OlsLinear),
-            2 => Ok(Self::KMeansLloyd),
-            3 => Ok(Self::TinyMlp),
-            4 => Ok(Self::Linear1D),
-            5 => Ok(Self::Linear2D),
-            6 => Ok(Self::TreeEnsemble),
-            7 => Ok(Self::ClusterManifold),
-            8 => Ok(Self::NeuralNet),
-            9 => Ok(Self::TimeSeries),
-            10 => Ok(Self::Bayesian),
-            11 => Ok(Self::NlpSparse),
-            _ => Err(AprError::UnknownModelKind(v)),
-        }
+        const KINDS: [ModelKind; 11] = [
+            ModelKind::OlsLinear,
+            ModelKind::KMeansLloyd,
+            ModelKind::TinyMlp,
+            ModelKind::Linear1D,
+            ModelKind::Linear2D,
+            ModelKind::TreeEnsemble,
+            ModelKind::ClusterManifold,
+            ModelKind::NeuralNet,
+            ModelKind::TimeSeries,
+            ModelKind::Bayesian,
+            ModelKind::NlpSparse,
+        ];
+        v.checked_sub(1)
+            .and_then(|i| KINDS.get(i as usize).copied())
+            .ok_or(AprError::UnknownModelKind(v))
     }
 
     /// Look up the full `(ModelKind, variant)` specification for any of the 55 slugs.
@@ -375,6 +377,7 @@ pub enum AprError {
     BadMagic,
     UnsupportedVersion(u8),
     UnknownModelKind(u8),
+    VariantMismatch { expected: u8, actual: u8 },
     UnknownModelSlug,
     LengthMismatch { expected: usize, actual: usize },
     PayloadHashMismatch,
@@ -391,6 +394,7 @@ impl AprError {
             Self::BadMagic => "APR1 error: invalid magic bytes",
             Self::UnsupportedVersion(_) => "APR1 error: unsupported version",
             Self::UnknownModelKind(_) => "APR1 error: unknown model_kind",
+            Self::VariantMismatch { .. } => "APR1 error: model variant mismatch",
             Self::UnknownModelSlug => "APR1 error: unknown data-apr-model slug",
             Self::LengthMismatch { .. } => "APR1 error: payload_len mismatch",
             Self::PayloadHashMismatch => "APR1 error: payload SHA-256 verification failed",
@@ -746,6 +750,10 @@ mod tests {
             AprError::BadMagic,
             AprError::UnsupportedVersion(2),
             AprError::UnknownModelKind(99),
+            AprError::VariantMismatch {
+                expected: 0,
+                actual: 1,
+            },
             AprError::UnknownModelSlug,
             AprError::LengthMismatch {
                 expected: 1,

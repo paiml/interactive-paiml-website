@@ -141,27 +141,107 @@ pub fn build_kmeans_model() -> KMeansModel {
             cluster: c as u32,
         });
     }
-    let grid_dim = 36u32;
-    let mut margin_grid = Vec::with_capacity((grid_dim * grid_dim) as usize);
-    for gy in 0..grid_dim {
-        let y = (gy as f32 + 0.5) * (10.0 / grid_dim as f32);
-        for gx in 0..grid_dim {
-            let x = (gx as f32 + 0.5) * (10.0 / grid_dim as f32);
-            let mut dists: Vec<f32> = centroids
-                .iter()
-                .map(|&[cx, cy]| ((x - cx).powi(2) + (y - cy).powi(2)).sqrt())
-                .collect();
-            dists.sort_by(|a, b| a.total_cmp(b));
-            margin_grid.push(dists[1] - dists[0]);
-        }
-    }
     KMeansModel {
         centroids,
         inertia,
         points,
-        grid_dim,
-        margin_grid,
     }
+}
+
+fn roc_auc_binary(pairs: &[(f32, bool)]) -> f32 {
+    let mut pos = Vec::new();
+    let mut neg = Vec::new();
+    for &(s, is_pos) in pairs {
+        if is_pos {
+            pos.push(s);
+        } else {
+            neg.push(s);
+        }
+    }
+    let total = pos.len() * neg.len();
+    if total == 0 {
+        return 0.5;
+    }
+    let mut concordant = 0.0f32;
+    for &p in &pos {
+        for &n in &neg {
+            if p > n {
+                concordant += 1.0;
+            } else if (p - n).abs() <= 1e-7 {
+                concordant += 0.5;
+            }
+        }
+    }
+    concordant / total as f32
+}
+
+fn point_silhouette(i: usize, valid: &[[f32; 3]]) -> Option<f32> {
+    let [xi, yi, li] = valid[i];
+    let (mut same_sum, mut same_cnt) = (0.0f32, 0usize);
+    let (mut other_sums, mut other_cnts) = ([0.0f32; 8], [0usize; 8]);
+    let ci = (li as usize).min(7);
+    for (j, &[xj, yj, lj]) in valid.iter().enumerate() {
+        if i == j {
+            continue;
+        }
+        let d = ((xi - xj).powi(2) + (yi - yj).powi(2)).sqrt();
+        let cj = (lj as usize).min(7);
+        if cj == ci {
+            same_sum += d;
+            same_cnt += 1;
+        } else {
+            other_sums[cj] += d;
+            other_cnts[cj] += 1;
+        }
+    }
+    let a = if same_cnt > 0 {
+        same_sum / same_cnt as f32
+    } else {
+        0.0
+    };
+    let mut b = f32::INFINITY;
+    for c in 0..8 {
+        if other_cnts[c] > 0 {
+            b = b.min(other_sums[c] / other_cnts[c] as f32);
+        }
+    }
+    b.is_finite().then(|| (b - a) / a.max(b).max(1e-6))
+}
+
+fn silhouette_score(pts: &[[f32; 3]]) -> f32 {
+    let valid: Vec<[f32; 3]> = pts.iter().copied().filter(|p| p[2] >= 0.0).collect();
+    if valid.len() < 2 {
+        return 0.0;
+    }
+    let (mut sum, mut used) = (0.0f32, 0usize);
+    for i in 0..valid.len() {
+        if let Some(s) = point_silhouette(i, &valid) {
+            sum += s;
+            used += 1;
+        }
+    }
+    if used == 0 {
+        0.0
+    } else {
+        sum / used as f32
+    }
+}
+
+fn series_r2(obs: &[f32], pred: &[f32]) -> f32 {
+    let n = obs.len().min(pred.len());
+    if n == 0 {
+        return 0.0;
+    }
+    let mean = obs[..n].iter().sum::<f32>() / n as f32;
+    let mut sr = 0.0f32;
+    let mut st = 0.0f32;
+    for i in 0..n {
+        let r = obs[i] - pred[i];
+        let d = obs[i] - mean;
+        sr += r * r;
+        st += d * d;
+    }
+    1.0 - sr / st.max(1e-6)
 }
 
 struct MlpGrads {
@@ -729,14 +809,22 @@ fn build_tree_1d(variant: u8, rng: &mut XorShift64) -> TreeEnsembleModel {
         }
         trees.push(TreeItem { weight: eta, nodes });
     }
-    TreeEnsembleModel {
+    let mut model = TreeEnsembleModel {
         variant,
         base,
         extra: eta,
-        metric: 0.91,
+        metric: 0.0,
         trees,
         points: pts,
-    }
+    };
+    let obs: Vec<f32> = model.points.iter().map(|p| p[2]).collect();
+    let pred: Vec<f32> = model
+        .points
+        .iter()
+        .map(|p| model.predict_full(p[0], 0.0).0)
+        .collect();
+    model.metric = series_r2(&obs, &pred);
+    model
 }
 
 fn build_isoforest(variant: u8, rng: &mut XorShift64) -> TreeEnsembleModel {
@@ -758,14 +846,21 @@ fn build_isoforest(variant: u8, rng: &mut XorShift64) -> TreeEnsembleModel {
     }
     let n = pts.len() as f32;
     let c_n = 2.0 * ((n - 1.0).ln() + 0.577_215_7) - 2.0 * (n - 1.0) / n;
-    TreeEnsembleModel {
+    let mut model = TreeEnsembleModel {
         variant,
         base: 0.0,
         extra: c_n,
-        metric: 0.94,
+        metric: 0.0,
         trees,
         points: pts,
-    }
+    };
+    let pairs: Vec<(f32, bool)> = model
+        .points
+        .iter()
+        .map(|p| (model.predict_full(p[0], p[1]).0, p[2] > 0.5))
+        .collect();
+    model.metric = roc_auc_binary(&pairs);
+    model
 }
 
 fn build_tree_2d(variant: u8, rng: &mut XorShift64) -> TreeEnsembleModel {
@@ -818,14 +913,21 @@ fn build_tree_2d(variant: u8, rng: &mut XorShift64) -> TreeEnsembleModel {
             trees.push(TreeItem { weight: 1.0, nodes });
         }
     }
-    TreeEnsembleModel {
+    let mut model = TreeEnsembleModel {
         variant,
         base: 0.0,
         extra: 0.0,
-        metric: 0.93,
+        metric: 0.0,
         trees,
         points: pts,
-    }
+    };
+    let hits = model
+        .points
+        .iter()
+        .filter(|p| (model.predict_full(p[0], p[1]).0 >= 0.5) == (p[2] > 0.5))
+        .count();
+    model.metric = hits as f32 / model.points.len().max(1) as f32;
+    model
 }
 
 pub fn build_tree_ensemble(variant: u8) -> TreeEnsembleModel {
@@ -889,9 +991,10 @@ fn build_moons_cluster(variant: u8, rng: &mut XorShift64) -> ClusterManifoldMode
         pts.push([0.6 + rng.next_f32() * 8.8, 0.6 + rng.next_f32() * 8.8, -1.0]);
     }
     let eps = if variant == 1 { 0.85 } else { 0.95 };
+    let sil = silhouette_score(&pts);
     ClusterManifoldModel {
         variant,
-        scalar: 0.94,
+        scalar: sil,
         aux: eps,
         protos: vec![[3.6, 6.5, eps, 0.0, 0.0], [6.2, 3.5, eps, 0.0, 1.0]],
         points: pts,
@@ -915,9 +1018,20 @@ fn build_gmm_cluster(variant: u8, rng: &mut XorShift64) -> ClusterManifoldModel 
             ]);
         }
     }
+    let mut ll_sum = 0.0f32;
+    for &[x, y, _] in &pts {
+        let mut p_mix = 0.0f32;
+        for &[mx, my, sx, sy, pi] in &comps {
+            let zx = (x - mx) / sx;
+            let zy = (y - my) / sy;
+            p_mix += pi * (-0.5 * (zx * zx + zy * zy)).exp() / (std::f32::consts::TAU * sx * sy);
+        }
+        ll_sum += p_mix.max(1e-12).ln();
+    }
+    let mean_ll = ll_sum / pts.len() as f32;
     ClusterManifoldModel {
         variant,
-        scalar: -2.14,
+        scalar: mean_ll,
         aux: 4.0,
         protos: comps.to_vec(),
         points: pts,
@@ -935,11 +1049,24 @@ fn build_pca_cluster(variant: u8, rng: &mut XorShift64) -> ClusterManifoldModel 
             if u >= 0.0 { 1.0 } else { 0.0 },
         ]);
     }
+    let mx = pts.iter().map(|p| p[0]).sum::<f32>() / pts.len() as f32;
+    let my = pts.iter().map(|p| p[1]).sum::<f32>() / pts.len() as f32;
+    let mut var1 = 0.0f32;
+    let mut var2 = 0.0f32;
+    for &[x, y, _] in &pts {
+        let (dx, dy) = (x - mx, y - my);
+        let z1 = dx * ct + dy * st;
+        let z2 = -dx * st + dy * ct;
+        var1 += z1 * z1;
+        var2 += z2 * z2;
+    }
+    let ev1 = var1 / (var1 + var2).max(1e-6);
+    let ev2 = 1.0 - ev1;
     ClusterManifoldModel {
         variant,
-        scalar: 0.934,
-        aux: 1e-6,
-        protos: vec![[5.0, 5.0, ct, st, 0.934], [0.0, 0.0, -st, ct, 0.066]],
+        scalar: ev1,
+        aux: ev2,
+        protos: vec![[mx, my, ct, st, ev1], [0.0, 0.0, -st, ct, ev2]],
         points: pts,
     }
 }
@@ -976,9 +1103,18 @@ fn build_centroid_cluster(variant: u8, rng: &mut XorShift64) -> ClusterManifoldM
         .enumerate()
         .map(|(i, &[cx, cy])| [cx, cy, 0.0, 0.0, i as f32])
         .collect();
+    let scalar = if variant == 0 {
+        let mut inertia = 0.0f32;
+        for &[x, y, _] in &pts {
+            inertia += nearest_centroid(x, y, &centers).1;
+        }
+        inertia
+    } else {
+        silhouette_score(&pts)
+    };
     ClusterManifoldModel {
         variant,
-        scalar: if variant == 8 { 0.952 } else { 41.8 },
+        scalar,
         aux: centers.len() as f32,
         protos,
         points: pts,
@@ -1041,6 +1177,17 @@ fn build_cnn_net(variant: u8, _rng: &mut XorShift64) -> NeuralNetModel {
             }
         }
     }
+    let hits = (0..4)
+        .filter(|&d| {
+            let p = model.cnn_classify(d);
+            p.iter()
+                .enumerate()
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .map_or(9, |(i, _)| i)
+                == d
+        })
+        .count();
+    model.metric = hits as f32 / 4.0;
     model
 }
 
@@ -1058,15 +1205,17 @@ fn build_q4k_net(variant: u8, rng: &mut XorShift64) -> NeuralNetModel {
             q_bytes[b * 8 + i / 2] |= if i % 2 == 0 { q } else { q << 4 };
         }
     }
-    NeuralNetModel {
+    let mut model = NeuralNetModel {
         variant,
-        metric: 0.996,
+        metric: 0.0,
         aux: 4.5,
         w_a,
         w_b,
         q_bytes,
         labels: vec!["Q4_K".into(), "FP32".into()],
-    }
+    };
+    model.metric = model.quant_dot_compare(0.0, 0.0).2;
+    model
 }
 
 fn build_q8_net(variant: u8, rng: &mut XorShift64) -> NeuralNetModel {
@@ -1080,15 +1229,17 @@ fn build_q8_net(variant: u8, rng: &mut XorShift64) -> NeuralNetModel {
             q_bytes.push(((w / s).round().clamp(-127.0, 127.0) as i8) as u8);
         }
     }
-    NeuralNetModel {
+    let mut model = NeuralNetModel {
         variant,
-        metric: 0.9999,
+        metric: 0.0,
         aux: 8.5,
         w_a,
         w_b,
         q_bytes,
         labels: vec!["Q8_0".into(), "FP32".into()],
-    }
+    };
+    model.metric = model.quant_dot_compare(0.0, 0.0).2;
+    model
 }
 
 fn build_whisper_net(variant: u8) -> NeuralNetModel {
@@ -1104,15 +1255,26 @@ fn build_whisper_net(variant: u8) -> NeuralNetModel {
         .iter()
         .map(|c| format!("/{c}/"))
         .collect();
-    NeuralNetModel {
+    let mut model = NeuralNetModel {
         variant,
-        metric: 7.4,
+        metric: 0.0,
         aux: 0.12,
         w_a,
         w_b,
         q_bytes: vec![],
         labels,
-    }
+    };
+    let mean_conf: f32 = (0..24)
+        .map(|t| {
+            model
+                .whisper_frame_probs(t)
+                .into_iter()
+                .fold(0.0f32, f32::max)
+        })
+        .sum::<f32>()
+        / 24.0;
+    model.metric = mean_conf;
+    model
 }
 
 fn build_embed_net(variant: u8) -> NeuralNetModel {
@@ -1132,10 +1294,20 @@ fn build_embed_net(variant: u8) -> NeuralNetModel {
             w_a.push(x * inv);
         }
     }
+    let mean_norm: f32 = (0..8)
+        .map(|i| {
+            w_a[i * 16..(i + 1) * 16]
+                .iter()
+                .map(|x| x * x)
+                .sum::<f32>()
+                .sqrt()
+        })
+        .sum::<f32>()
+        / 8.0;
     NeuralNetModel {
         variant,
-        metric: 1.0,
-        aux: 384.0,
+        metric: mean_norm,
+        aux: 16.0,
         w_a,
         w_b: vec![],
         q_bytes: vec![],
@@ -1147,18 +1319,25 @@ pub fn build_neural_net(variant: u8) -> NeuralNetModel {
     let mut rng = XorShift64(0x5EED_4E00 + u64::from(variant) * 53);
     match variant {
         0 => build_cnn_net(variant, &mut rng),
-        1 => NeuralNetModel {
-            variant,
-            metric: 1.0,
-            aux: 8.0,
-            w_a: (0..96).map(|i| (i as f32 * 0.37).sin() * 0.9).collect(),
-            w_b: vec![],
-            q_bytes: vec![],
-            labels: ["fn", "main", "(", ")", "{", "let", "x", "="]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-        },
+        1 => {
+            let mut m = NeuralNetModel {
+                variant,
+                metric: 0.0,
+                aux: 8.0,
+                w_a: (0..96).map(|i| (i as f32 * 0.37).sin() * 0.9).collect(),
+                w_b: vec![],
+                q_bytes: vec![],
+                labels: ["fn", "main", "(", ")", "{", "let", "x", "="]
+                    .into_iter()
+                    .map(String::from)
+                    .collect(),
+            };
+            m.metric = (0..8)
+                .map(|r| m.attention_row(r).into_iter().fold(0.0f32, f32::max))
+                .sum::<f32>()
+                / 8.0;
+            m
+        }
         2 => {
             let w_a: Vec<f32> = (0..32).map(|i| (i as f32 * 0.43).cos() * 0.85).collect();
             let mut w_b: Vec<f32> = (0..12).map(|i| (i as f32 * 0.61).sin() * 0.6).collect();
@@ -1177,20 +1356,24 @@ pub fn build_neural_net(variant: u8) -> NeuralNetModel {
         3 => build_q4k_net(variant, &mut rng),
         4 => build_q8_net(variant, &mut rng),
         5 => build_whisper_net(variant),
-        6 => NeuralNetModel {
-            variant,
-            metric: 3.42,
-            aux: 50300.0,
-            w_a: (0..16).map(|i| 1.0 - (i as f32) * 0.055).collect(),
-            w_b: vec![],
-            q_bytes: vec![],
-            labels: [
+        6 => {
+            let labels: Vec<String> = [
                 "apr", "rust", "wasm", "simd", "pmat", "bash", "sha256", "forjar",
             ]
             .into_iter()
             .map(String::from)
-            .collect(),
-        },
+            .collect();
+            let ratio = labels.iter().map(String::len).sum::<usize>() as f32 / labels.len() as f32;
+            NeuralNetModel {
+                variant,
+                metric: ratio,
+                aux: labels.len() as f32,
+                w_a: (0..16).map(|i| 1.0 - (i as f32) * 0.055).collect(),
+                w_b: vec![],
+                q_bytes: vec![],
+                labels,
+            }
+        }
         _ => build_embed_net(variant),
     }
 }
@@ -1222,9 +1405,10 @@ fn build_arima_ts(variant: u8, n: usize, rng: &mut XorShift64) -> TimeSeriesMode
         y2 = y1;
         y1 = y;
     }
+    let r2 = series_r2(&s[..34], &hat[..34]);
     TimeSeriesModel {
         variant,
-        params: [0.72, -0.18, 0.35, 0.0, 0.94, 34.0],
+        params: [0.72, -0.18, 0.35, 0.0, r2, 34.0],
         series: s,
         secondary: hat,
         band_lo: lo,
@@ -1257,9 +1441,10 @@ fn build_ets_ts(variant: u8, n: usize, rng: &mut XorShift64) -> TimeSeriesModel 
         lo.push(pred - 0.55);
         hi.push(pred + 0.55);
     }
+    let r2 = series_r2(&s, &hat);
     TimeSeriesModel {
         variant,
-        params: [alpha, beta, gamma, 12.0, 0.96, 0.0],
+        params: [alpha, beta, gamma, 12.0, r2, 0.0],
         series: s,
         secondary: hat,
         band_lo: lo,
@@ -1345,9 +1530,16 @@ pub fn build_timeseries(variant: u8) -> TimeSeriesModel {
                 })
                 .collect();
             let peak = s.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+            let mean = s.iter().sum::<f32>() / n as f32;
+            let (mut num, mut den) = (0.0f32, 0.0f32);
+            for i in 1..n {
+                num += (s[i] - mean) * (s[i - 1] - mean);
+                den += (s[i - 1] - mean).powi(2);
+            }
+            let acf1 = num / den.max(1e-6);
             TimeSeriesModel {
                 variant,
-                params: [0.96, 0.0, 0.0, 0.0, -6.02, peak],
+                params: [0.96, 0.0, 0.0, 0.0, acf1, peak],
                 series: s,
                 secondary: (1..=n).map(|k| 1.0 / (k as f32)).collect(),
                 band_lo: vec![0.0; n],
@@ -1366,9 +1558,16 @@ pub fn build_timeseries(variant: u8) -> TimeSeriesModel {
             for i in 1..(n - 1) {
                 den[i] = 0.25 * s[i - 1] + 0.5 * s[i] + 0.25 * s[i + 1];
             }
+            let rmse = (s
+                .iter()
+                .zip(&den)
+                .map(|(a, b)| (a - b) * (a - b))
+                .sum::<f32>()
+                / n as f32)
+                .sqrt();
             TimeSeriesModel {
                 variant,
-                params: [5.0, 0.45, 0.0, 0.0, 1e-7, 0.0],
+                params: [5.0, 0.45, 0.0, 0.0, rmse, 0.0],
                 series: s,
                 secondary: den,
                 band_lo: vec![0.0; n],
@@ -1569,9 +1768,29 @@ fn build_mcmc_bayesian(variant: u8, rng: &mut XorShift64) -> BayesianModel {
             pts.push([x, y, lp]);
         }
     }
+    let half = pts.len() / 2;
+    let m1 = pts[..half].iter().map(|p| p[0]).sum::<f32>() / half.max(1) as f32;
+    let m2 = pts[half..].iter().map(|p| p[0]).sum::<f32>() / (pts.len() - half).max(1) as f32;
+    let v1 = pts[..half].iter().map(|p| (p[0] - m1).powi(2)).sum::<f32>()
+        / (half.saturating_sub(1)).max(1) as f32;
+    let v2 = pts[half..].iter().map(|p| (p[0] - m2).powi(2)).sum::<f32>()
+        / (pts.len() - half).saturating_sub(1).max(1) as f32;
+    let w_var = (0.5 * (v1 + v2)).max(1e-6);
+    let b_var = 0.5 * (m1 - m2).powi(2) * half as f32;
+    let r_hat = (((half as f32 - 1.0) / half as f32) + b_var / (half as f32 * w_var))
+        .max(1.0)
+        .sqrt();
+    let mean_all = pts.iter().map(|p| p[0]).sum::<f32>() / pts.len() as f32;
+    let (mut ac_num, mut ac_den) = (0.0f32, 0.0f32);
+    for i in 1..pts.len() {
+        ac_num += (pts[i][0] - mean_all) * (pts[i - 1][0] - mean_all);
+        ac_den += (pts[i - 1][0] - mean_all).powi(2);
+    }
+    let rho1 = (ac_num / ac_den.max(1e-6)).clamp(-0.95, 0.95);
+    let ess = (pts.len() as f32 * (1.0 - rho1) / (1.0 + rho1)).max(1.0);
     BayesianModel {
         variant,
-        params: vec![1.004, 1420.0],
+        params: vec![r_hat, ess],
         points: pts,
     }
 }
@@ -1588,7 +1807,7 @@ pub fn build_bayesian(variant: u8) -> BayesianModel {
 }
 
 pub fn build_nlp_sparse(variant: u8) -> NlpSparseModel {
-    let (labels, weights, metric, matrix): (Vec<&str>, Vec<f32>, f32, Vec<f32>) = match variant {
+    let (labels, weights, matrix): (Vec<&str>, Vec<f32>, Vec<f32>) = match variant {
         0 => (
             vec![
                 "pure rust simd",
@@ -1601,7 +1820,6 @@ pub fn build_nlp_sparse(variant: u8) -> NlpSparseModel {
                 "broken pipeline",
             ],
             vec![2.1, 1.8, 1.6, 1.4, -1.3, -1.8, -2.0, -2.2],
-            0.93,
             vec![],
         ),
         1 => (
@@ -1616,7 +1834,6 @@ pub fn build_nlp_sparse(variant: u8) -> NlpSparseModel {
                 "wasm zero-js",
             ],
             vec![0.94, 0.88, 0.76, 0.71, 0.65, 0.58, 0.49, 0.42],
-            0.94,
             vec![],
         ),
         2 => (
@@ -1631,7 +1848,6 @@ pub fn build_nlp_sparse(variant: u8) -> NlpSparseModel {
                 "forjar apply iac",
             ],
             vec![4.82, 4.15, 3.64, 3.21, 2.75, 2.38, 1.92, 1.44],
-            0.91,
             vec![],
         ),
         3 => (
@@ -1646,7 +1862,6 @@ pub fn build_nlp_sparse(variant: u8) -> NlpSparseModel {
                 "pmat analyze",
             ],
             vec![0.38, 0.24, 0.16, 0.09, 0.06, 0.03, 0.02, 0.02],
-            0.84,
             vec![],
         ),
         4 => (
@@ -1661,7 +1876,6 @@ pub fn build_nlp_sparse(variant: u8) -> NlpSparseModel {
                 "Rust [B-ORG]",
             ],
             vec![4.2, 3.8, 4.5, 4.1, 3.9, 4.4, 3.7, 4.0],
-            1.0,
             vec![1.0, 0.0, 1.0, 1.0, 1.0, 1.0],
         ),
         _ => (
@@ -1676,9 +1890,15 @@ pub fn build_nlp_sparse(variant: u8) -> NlpSparseModel {
                 "apr inference",
             ],
             vec![-0.42, -0.51, -0.68, -0.74, -0.89, -1.04, -1.18, -1.35],
-            3.84,
             vec![14.2, 7.9, 5.1, 3.84],
         ),
+    };
+    let metric = match variant {
+        0 => weights.iter().map(|w| w.tanh().abs()).sum::<f32>() / weights.len() as f32,
+        1 | 2 => weights.iter().sum::<f32>() / weights.len() as f32,
+        3 => weights.iter().take(3).sum::<f32>(),
+        4 => matrix.iter().sum::<f32>() / matrix.len().max(1) as f32,
+        _ => (-weights.iter().sum::<f32>() / weights.len() as f32).exp(),
     };
     NlpSparseModel {
         variant,
@@ -1776,5 +1996,15 @@ mod tests {
         let (mu, sd) = gp.gp_predict(gp.points[0][0]);
         assert!((mu - gp.points[0][1]).abs() < 1.5);
         assert!(sd > 0.0);
+    }
+
+    #[test]
+    fn metric_helpers_cover_edge_cases() {
+        assert!((roc_auc_binary(&[]) - 0.5).abs() < 1e-6);
+        assert!((roc_auc_binary(&[(0.5, true), (0.5, false)]) - 0.5).abs() < 1e-6);
+        assert!((silhouette_score(&[]) - 0.0).abs() < 1e-6);
+        assert!(silhouette_score(&[[0.0, 0.0, 0.0], [5.0, 5.0, 1.0]]) > 0.9);
+        assert!((silhouette_score(&[[0.0, 0.0, 0.0], [1.0, 1.0, 0.0]]) - 0.0).abs() < 1e-6);
+        assert!((series_r2(&[], &[]) - 0.0).abs() < 1e-6);
     }
 }
