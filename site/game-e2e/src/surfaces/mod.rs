@@ -15,6 +15,7 @@ use crate::runner::verify_game_with_driver;
 use crate::server::StaticServer;
 use crate::wasm_check::validate_all_wasm;
 use crate::CliConfig;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -127,16 +128,23 @@ fn detect_wasm_bundle(html: &str, fallback: &str) -> String {
     fallback.to_string()
 }
 
+/// Discovered interactive surface targets plus true pre-truncation total count.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoveredSurfaces {
+    pub targets: Vec<SurfaceTarget>,
+    pub total_deployed: usize,
+}
+
 fn discover_dir_surface(
     public_dir: &Path,
     dir_name: &str,
     kind: SurfaceKind,
     fallback_bundle: &str,
     max_items: Option<usize>,
-) -> Result<Vec<SurfaceTarget>, String> {
+) -> Result<(Vec<SurfaceTarget>, usize), String> {
     let root = public_dir.join(dir_name);
     if !root.is_dir() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
     let entries = ctx_err(&root.display().to_string(), fs::read_dir(&root))?;
     let mut slugs: Vec<String> = entries
@@ -145,9 +153,8 @@ fn discover_dir_surface(
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     slugs.sort();
-    if let Some(limit) = max_items {
-        slugs.truncate(limit);
-    }
+    let total = slugs.len();
+    slugs.truncate(max_items.unwrap_or(usize::MAX));
     let mut out = Vec::with_capacity(slugs.len());
     for (idx, slug) in slugs.into_iter().enumerate() {
         let html_path = root.join(&slug).join("index.html");
@@ -160,7 +167,14 @@ fn discover_dir_surface(
             slug,
         });
     }
-    Ok(out)
+    Ok((out, total))
+}
+
+fn check_non_empty_surface(name: &str, count: usize, enforce: bool) -> Result<(), String> {
+    if enforce && count == 0 {
+        return Err(format!("empty required surface discovered: {name}"));
+    }
+    Ok(())
 }
 
 /// Discover all interactive targets across all 8 deployed surfaces under `site_dir`/`public_dir`.
@@ -168,12 +182,12 @@ pub fn discover_all_surfaces(
     site_dir: &Path,
     public_dir: &Path,
     max_per_surface: Option<usize>,
-) -> Result<Vec<SurfaceTarget>, String> {
+) -> Result<DiscoveredSurfaces, String> {
+    let enforce_non_empty = max_per_surface.is_some();
     let mut out = Vec::new();
     let mut games = discover_games(site_dir)?;
-    if let Some(limit) = max_per_surface {
-        games.truncate(limit);
-    }
+    let mut total_deployed = games.len();
+    games.truncate(max_per_surface.unwrap_or(usize::MAX));
     for g in games {
         out.push(SurfaceTarget {
             surface: SurfaceKind::Games,
@@ -191,13 +205,17 @@ pub fn discover_all_surfaces(
         ("models", SurfaceKind::Models, "apr_rt"),
         ("math", SurfaceKind::Math, "math"),
     ] {
-        let found = discover_dir_surface(public_dir, dir, kind, fb, max_per_surface)?;
+        let (found, count) = discover_dir_surface(public_dir, dir, kind, fb, max_per_surface)?;
+        check_non_empty_surface(dir, count, enforce_non_empty)?;
+        total_deployed += count;
         out.extend(found);
     }
-    if public_dir
+    let has_bashrs = public_dir
         .join("solutions/bashrs-strict-ci-gate/index.html")
-        .is_file()
-    {
+        .is_file();
+    check_non_empty_surface("bashrs", usize::from(has_bashrs), enforce_non_empty)?;
+    if has_bashrs {
+        total_deployed += 1;
         out.push(SurfaceTarget {
             surface: SurfaceKind::Bashrs,
             slug: "bashrs-strict-ci-gate".into(),
@@ -206,7 +224,10 @@ pub fn discover_all_surfaces(
             seed: 9700,
         });
     }
-    Ok(out)
+    Ok(DiscoveredSurfaces {
+        targets: out,
+        total_deployed,
+    })
 }
 
 fn verify_game_as_playback(
@@ -288,6 +309,38 @@ pub fn format_playback_table(runs: &[PlaybackRunTelemetry], shape_verdict: &str)
     out
 }
 
+fn check_playback_preconditions(report: &PlaybackSuiteReport) -> Result<(), String> {
+    let invalid_wasm: Vec<String> = report
+        .wasm_checks
+        .iter()
+        .filter(|w| !w.valid)
+        .map(|w| {
+            format!(
+                "{} ({})",
+                w.rel_path,
+                w.error.as_deref().unwrap_or("invalid")
+            )
+        })
+        .collect();
+    if !invalid_wasm.is_empty() {
+        return Err(format!("invalid .wasm binary detected: {invalid_wasm:?}"));
+    }
+    if report.runs.len() != report.deployed_slug_count {
+        return Err(format!(
+            "incomplete surface coverage: tested {} of {} deployed routes",
+            report.runs.len(),
+            report.deployed_slug_count
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for r in &report.runs {
+        if !seen.insert((r.surface.as_str(), r.slug.as_str())) {
+            return Err(format!("duplicate playback run: {}/{}", r.surface, r.slug));
+        }
+    }
+    Ok(())
+}
+
 /// Evaluate all `--all-surfaces` runs and enforce 100% pass rate + `pv shape-validate`.
 pub fn finalize_playback_suite(
     report: &PlaybackSuiteReport,
@@ -295,6 +348,7 @@ pub fn finalize_playback_suite(
     shapes_path: &Path,
     out_nt: &Path,
 ) -> Result<String, String> {
+    check_playback_preconditions(report)?;
     let failed: Vec<&str> = report
         .runs
         .iter()
@@ -310,7 +364,7 @@ pub fn finalize_playback_suite(
 
 /// Execute the full `--all-surfaces` CLI pipeline (all 8 surfaces + Surface 7a CDP fixture).
 pub fn run_all_surfaces_cli(cfg: &CliConfig) -> Result<String, String> {
-    let targets = discover_all_surfaces(&cfg.site_dir, &cfg.public_dir, cfg.max_per_surface)?;
+    let discovered = discover_all_surfaces(&cfg.site_dir, &cfg.public_dir, cfg.max_per_surface)?;
     let wasm_paths = discover_wasm_files(&cfg.public_dir)?;
     let wasm_checks = validate_all_wasm(&cfg.public_dir, &wasm_paths)?;
 
@@ -320,8 +374,8 @@ pub fn run_all_surfaces_cli(cfg: &CliConfig) -> Result<String, String> {
     let mut client = chrome.connect_page()?;
     client.add_init_script(VIRTUAL_CLOCK_INIT_JS)?;
 
-    let mut runs = Vec::with_capacity(targets.len() + 1);
-    for t in &targets {
+    let mut runs = Vec::with_capacity(discovered.targets.len() + 1);
+    for t in &discovered.targets {
         runs.push(verify_surface_target(&mut client, &server, t)?);
     }
 
@@ -335,8 +389,11 @@ pub fn run_all_surfaces_cli(cfg: &CliConfig) -> Result<String, String> {
     drop(srv_7a);
     let _ = fs::remove_dir_all(&tmp_7a);
 
+    let deployed_slug_count = cfg
+        .max_per_surface
+        .map_or(discovered.total_deployed + 1, |_| runs.len());
     let report = PlaybackSuiteReport {
-        deployed_slug_count: runs.len(),
+        deployed_slug_count,
         runs,
         wasm_checks,
     };

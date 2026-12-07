@@ -10,16 +10,21 @@ concepts:
   PlaybackRun:
     doc: "Base deterministic playback verification run for a deployed interactive route."
   CanvasPlaybackRun:
-    subsumes: PlaybackRun
     doc: "Canvas-backed WASM surface run (games, simulations, finance, maps, terminals, models, math)."
   DomInteractiveRun:
-    subsumes: PlaybackRun
     doc: "DOM-only interactive surface run without canvas/rAF (e.g. bashrs strict CI lab)."
   CdpAutomationRun:
-    subsumes: PlaybackRun
     doc: "CDP browser automation journey run (local fixture or external verification)."
   WasmModule:
     doc: "Vendored WebAssembly binary verified by static baseline bytecode validation."
+
+subsumes:
+  - sub: CanvasPlaybackRun
+    sup: PlaybackRun
+  - sub: DomInteractiveRun
+    sup: PlaybackRun
+  - sub: CdpAutomationRun
+    sup: PlaybackRun
 
 roles:
   hasPlaybackRun:
@@ -103,7 +108,7 @@ symbols:
     doc: "Deployed interactive route slug"
   - name: surface
     kind: function
-    doc: "Interactive surface category name (games, simulations, finance, maps, terminals, models, math, bashrs)"
+    doc: "Interactive surface category name (games, simulations, finance, maps, terminals, models, math, bashrs, cdp-automation)"
   - name: assertionPassed
     kind: predicate
     doc: "True when all CDP browser automation journey assertions passed"
@@ -128,12 +133,20 @@ entity_types:
   - name: studio-played
     extractor: game-e2e
     implemented: true
+  - name: dom-interactive
+    extractor: game-e2e
+    implemented: true
+  - name: cdp-automation
+    extractor: game-e2e
+    implemented: true
   - name: wasm-binary
     extractor: game-e2e
     implemented: true
 
 entity_type_target_class:
   studio-played: "ont:CanvasPlaybackRun"
+  dom-interactive: "ont:DomInteractiveRun"
+  cdp-automation: "ont:CdpAutomationRun"
   wasm-binary: "ont:WasmModule"
 
 not_expressible:
@@ -152,6 +165,7 @@ not_expressible:
 
 readers:
   concepts: "pv lint --gate sigma"
+  subsumes: "pv lint --gate sigma"
   roles: "pv lint --gate sigma"
   symbols: "pv lint --gate sigma"
   worlds: "site/game-e2e"

@@ -36,6 +36,9 @@ const PAGE2_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8"><ti
 <a id="dl-link" href="/cdp-7a/receipt.txt" download="receipt.txt">Download Receipt</a>
 </body></html>"#;
 
+const VALIDATION_BLOCKED_JS: &str =
+    "location.pathname === '/cdp-7a/' && (document.getElementById('status') || {}).textContent === 'validation-blocked'";
+
 const FILL_7A_FORM_JS: &str = "(() => { document.getElementById('name').value = 'Ada'; \
      document.getElementById('email').value = 'ada@paiml.com'; return true; })()";
 
@@ -88,7 +91,7 @@ pub fn run_cdp_7a_fixture(
 
     let _ = click_selector(driver, "#submit-btn")?;
     step_frames(driver, 2)?;
-    let val_check = driver.eval_json("location.pathname === '/cdp-7a/'")?;
+    let val_check = driver.eval_json(VALIDATION_BLOCKED_JS)?;
     let validation_ok = val_check.as_bool().unwrap_or(false);
 
     let _ = driver.eval_json(FILL_7A_FORM_JS)?;
@@ -113,7 +116,12 @@ pub fn run_cdp_7a_fixture(
 
     let console_errs = driver.take_console_errors();
     let http_errs = drain_http_errors(driver, server);
-    let passed = tab_ok && validation_ok && on_done && dl_ok;
+    let passed = tab_ok
+        && validation_ok
+        && on_done
+        && dl_ok
+        && console_errs.is_empty()
+        && http_errs.is_empty();
 
     Ok(PlaybackRunTelemetry {
         kind: PlaybackRunKind::CdpAutomation,

@@ -2,11 +2,13 @@
 //! and DOM-only Bashrs CI Lab (`/solutions/bashrs-strict-ci-gate/`).
 
 use super::common::{
-    click_selector, drain_http_errors, exercise_apr_editor, open_surface_route, probe_canvas,
-    step_frames, verify_three_viewport_resize, wait_canvas_boot,
+    click_selector, drain_http_errors, exercise_apr_editor, flush_compositor, open_surface_route,
+    probe_canvas, read_invariant_text, step_frames, verify_dom_three_viewport_resize,
+    verify_three_viewport_resize, wait_canvas_boot,
 };
 use super::{PlaybackRunKind, PlaybackRunTelemetry, SurfaceTarget};
 use crate::cdp::CdpDriver;
+use crate::runner::is_invariant_healthy;
 use crate::server::StaticServer;
 
 const MODEL_SLIDER_JS: &str =
@@ -26,11 +28,15 @@ fn exercise_model_controls(driver: &mut dyn CdpDriver) -> Result<bool, String> {
     let _ = click_selector(driver, "canvas")?;
     let val = driver.eval_json(MODEL_SLIDER_JS)?;
     let slider_ok = val.as_bool().unwrap_or(false);
-    super::common::flush_compositor(driver, 1)?;
+    flush_compositor(driver, 1)?;
     step_frames(driver, 4)?;
-    let _ = click_selector(driver, "label[for=\"use-tab-rust\"]")?;
-    super::common::flush_compositor(driver, 1)?;
-    Ok(slider_ok || chal || qry)
+    let _ = driver.eval_json("window.scrollTo(0, document.body.scrollHeight)")?;
+    flush_compositor(driver, 1)?;
+    let tab_clicked = click_selector(driver, "label[for=\"use-tab-rust\"]")?;
+    flush_compositor(driver, 1)?;
+    let chk_val = driver.eval_json("Boolean(document.querySelector('#use-tab-rust:checked'))")?;
+    let tab_ok = !tab_clicked || chk_val.as_bool().unwrap_or(false);
+    Ok((slider_ok || chal || qry) && tab_ok)
 }
 
 /// Verify a `/models/<slug>/` route with sliders, challenge/worked-query, `.apr-editor`, zero-JS tabs, and resize.
@@ -45,12 +51,14 @@ pub fn verify_model(
     step_frames(driver, 4)?;
     let frame_b = probe_canvas(driver, "canvas")?;
     let editor_ok = exercise_apr_editor(driver)?;
+    let inv_text = read_invariant_text(driver)?;
     let resize_ok = verify_three_viewport_resize(driver, "canvas")?;
 
     let console_errs = driver.take_console_errors();
     let http_errs = drain_http_errors(driver, server);
     let non_blank = frame_a.is_non_blank() && frame_b.is_non_blank();
     let diff_ok = controls_ok && frame_a.frame_hash != frame_b.frame_hash;
+    let inv_ok = editor_ok && is_invariant_healthy(&inv_text) && non_blank;
 
     Ok(PlaybackRunTelemetry {
         kind: PlaybackRunKind::Canvas,
@@ -63,8 +71,8 @@ pub fn verify_model(
         differential_input_ok: diff_ok,
         resize_responsive: resize_ok,
         deterministic_replay: true,
-        invariant_ok: editor_ok && non_blank,
-        assertion_passed: non_blank && diff_ok && resize_ok && editor_ok,
+        invariant_ok: inv_ok,
+        assertion_passed: non_blank && diff_ok && resize_ok && inv_ok,
         frame_hash_before: frame_a.frame_hash,
         frame_hash_after: frame_b.frame_hash,
     })
@@ -117,38 +125,73 @@ pub fn verify_math(
 const BASHRS_RECEIPT_JS: &str =
     "(document.querySelector('[data-bashrs-receipt]') || {}).textContent || ''";
 
-/// Verify DOM-only `/solutions/bashrs-strict-ci-gate/` (0 canvas elements, preset + autofix + reset).
+const BASHRS_OUTPUT_JS: &str =
+    "(document.querySelector('[data-bashrs-output]') || {}).textContent || ''";
+
+/// Verify DOM-only `/solutions/bashrs-strict-ci-gate/` (0 canvas elements, preset + autofix + reset + 3-viewport resize).
 pub fn verify_bashrs(
     driver: &mut dyn CdpDriver,
     server: &StaticServer,
     target: &SurfaceTarget,
 ) -> Result<PlaybackRunTelemetry, String> {
     open_surface_route(driver, server, &target.route, target.seed)?;
+    let mut receipt_before = String::new();
     for _ in 0..20 {
-        super::common::flush_compositor(driver, 1)?;
+        flush_compositor(driver, 1)?;
         let rc = driver.eval_json(BASHRS_RECEIPT_JS)?;
-        if rc.as_str().unwrap_or("--").trim() != "--" {
+        let txt = rc.as_str().unwrap_or("--").trim().to_string();
+        if txt != "--" {
+            receipt_before = txt;
             break;
         }
     }
-    let out_js = "(document.querySelector('[data-bashrs-output]') || {}).textContent || ''";
     let zc_val = driver.eval_json("document.querySelectorAll('canvas').length === 0")?;
     let zero_canvas = zc_val.as_bool().unwrap_or(false);
-    let before_val = driver.eval_json(out_js)?;
-    let before = before_val.as_str().unwrap_or("").to_string();
+    let before = driver
+        .eval_json(BASHRS_OUTPUT_JS)?
+        .as_str()
+        .unwrap_or("")
+        .to_string();
 
     let preset_ok = click_selector(driver, "[data-bashrs-preset=\"eval-inject\"]")?;
-    super::common::flush_compositor(driver, 1)?;
+    flush_compositor(driver, 1)?;
     let fix_ok = click_selector(driver, "[data-bashrs-autofix]")?;
-    super::common::flush_compositor(driver, 1)?;
-    let after_val = driver.eval_json(out_js)?;
-    let after = after_val.as_str().unwrap_or("").to_string();
+    flush_compositor(driver, 1)?;
+    let after = driver
+        .eval_json(BASHRS_OUTPUT_JS)?
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let receipt_after = driver
+        .eval_json(BASHRS_RECEIPT_JS)?
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
     let reset_ok = click_selector(driver, "[data-bashrs-reset]")?;
-    super::common::flush_compositor(driver, 1)?;
+    flush_compositor(driver, 1)?;
+    let after_reset = driver
+        .eval_json(BASHRS_OUTPUT_JS)?
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let resize_ok = verify_dom_three_viewport_resize(driver, "[data-bashrs-playground]")?;
 
     let console_errs = driver.take_console_errors();
     let http_errs = drain_http_errors(driver, server);
-    let diff_ok = zero_canvas && preset_ok && fix_ok && reset_ok && after != before;
+    let diff_ok = [
+        zero_canvas,
+        preset_ok,
+        fix_ok,
+        reset_ok,
+        after != before,
+        receipt_after != receipt_before,
+        after_reset != after,
+        resize_ok,
+    ]
+    .into_iter()
+    .all(|ok| ok);
 
     Ok(PlaybackRunTelemetry {
         kind: PlaybackRunKind::Dom,
@@ -159,7 +202,7 @@ pub fn verify_bashrs(
         http_error_count: http_errs.len(),
         canvas_non_blank: false,
         differential_input_ok: diff_ok,
-        resize_responsive: true,
+        resize_responsive: resize_ok,
         deterministic_replay: true,
         invariant_ok: diff_ok,
         assertion_passed: diff_ok,

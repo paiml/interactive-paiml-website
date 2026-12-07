@@ -5,6 +5,7 @@ use crate::clock::{
     flush_compositor_js, probe_canvas_js, reseed_js, step_frames_js, CanvasProbe, DEFAULT_DT_MS,
 };
 use crate::ctx_err;
+use crate::runner::is_invariant_healthy;
 use crate::server::StaticServer;
 use serde_json::json;
 
@@ -29,12 +30,17 @@ pub fn probe_canvas(driver: &mut dyn CdpDriver, selector: &str) -> Result<Canvas
     ctx_err("decode surface canvas probe", serde_json::from_value(val))
 }
 
-/// Scroll `selector` into view and click its viewport center via trusted CDP mouse events.
+/// Scroll `selector` into view, flush 1 compositor frame, and click its viewport center via CDP.
 /// Returns `Ok(true)` if the element existed and was clicked, `Ok(false)` if absent.
 pub fn click_selector(driver: &mut dyn CdpDriver, selector: &str) -> Result<bool, String> {
+    let scroll_js = format!(
+        "(() => {{ const el = document.querySelector({}); if (el) el.scrollIntoView({{ block: 'center', behavior: 'instant' }}); return Boolean(el); }})()",
+        json!(selector)
+    );
+    let _ = driver.eval_json(&scroll_js)?;
+    flush_compositor(driver, 1)?;
     let js = format!(
         "(() => {{ const el = document.querySelector({}); if (!el) return null; \
-         el.scrollIntoView({{ block: 'center', behavior: 'instant' }}); \
          const r = el.getBoundingClientRect(); \
          return (r.width > 0 && r.height > 0) ? {{ x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 }} : null; }})()",
         json!(selector)
@@ -135,18 +141,60 @@ const APR_EDITOR_FALSIFY_JS: &str =
      const t = d && d.querySelector('textarea[data-apr-spec]'); \
      if (t) { t.value = 'invalid_contract = ['; t.dispatchEvent(new Event('input', { bubbles: true })); } return true; })()";
 
+const INVARIANT_TEXT_JS: &str =
+    "(() => { const el = document.querySelector('[data-sim-invariant]') || document.querySelector('[data-apr-status]'); \
+     return el ? (el.textContent || '').trim() : ''; })()";
+
+/// Read `[data-sim-invariant]` or `[data-apr-status]` text from the active page.
+pub fn read_invariant_text(driver: &mut dyn CdpDriver) -> Result<String, String> {
+    let val = driver.eval_json(INVARIANT_TEXT_JS)?;
+    Ok(val.as_str().unwrap_or("").trim().to_string())
+}
+
+/// Run the live 3-viewport resize check on a DOM-only container (`width > 0 && height > 0`).
+pub fn verify_dom_three_viewport_resize(
+    driver: &mut dyn CdpDriver,
+    selector: &str,
+) -> Result<bool, String> {
+    let check = format!(
+        "(() => {{ const el = document.querySelector({}); if (!el) return false; \
+         el.scrollIntoView({{ block: 'center', behavior: 'instant' }}); \
+         const r = el.getBoundingClientRect(); return r.width > 100 && r.height > 50; }})()",
+        json!(selector)
+    );
+    let mut all_ok = true;
+    for &(w, h) in RESIZE_VIEWPORTS {
+        driver.set_viewport(w, h, 1.0)?;
+        flush_compositor(driver, 2)?;
+        let val = driver.eval_json(&check)?;
+        if !val.as_bool().unwrap_or(false) {
+            all_ok = false;
+        }
+    }
+    driver.set_viewport(1280, 900, 1.0)?;
+    flush_compositor(driver, 1)?;
+    Ok(all_ok)
+}
+
 /// Exercise `details[data-apr-editor]` falsify -> repair flow when present on a page.
-/// Returns `Ok(true)` if absent or if falsify + repair succeeded.
+/// Returns `Ok(true)` if absent, or iff invalid spec triggers `FALSIFIED` and fix restores healthy `OK`.
 pub fn exercise_apr_editor(driver: &mut dyn CdpDriver) -> Result<bool, String> {
     let val = driver.eval_json(APR_EDITOR_PRESENT_JS)?;
     if !val.as_bool().unwrap_or(false) {
         return Ok(true);
     }
     let _ = driver.eval_json(APR_EDITOR_FALSIFY_JS)?;
+    flush_compositor(driver, 1)?;
     step_frames(driver, 4)?;
-    let _ = click_selector(driver, "details[data-apr-editor] button[data-apr-fix]")?;
+    let bad_inv = read_invariant_text(driver)?;
+    let falsified = bad_inv.to_ascii_uppercase().contains("FALSIFIED");
+
+    let fix_clicked = click_selector(driver, "details[data-apr-editor] button[data-apr-fix]")?;
+    flush_compositor(driver, 1)?;
     step_frames(driver, 4)?;
-    Ok(true)
+    let fixed_inv = read_invariant_text(driver)?;
+    let repaired = is_invariant_healthy(&fixed_inv);
+    Ok(falsified && fix_clicked && repaired)
 }
 
 /// Drain combined CDP `Network.*` + `StaticServer` HTTP error lists.

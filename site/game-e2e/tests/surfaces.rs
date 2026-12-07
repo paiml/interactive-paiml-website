@@ -36,6 +36,7 @@ struct AllSurfaceMockDriver {
     blank_mobile: bool,
     viewport_w: u32,
     apr_editor_present: bool,
+    apr_falsified: bool,
     has_missing_btn: bool,
     receipt_polls: Cell<u32>,
     done_polls: Cell<u32>,
@@ -57,13 +58,17 @@ impl AllSurfaceMockDriver {
             blank_mobile: false,
             viewport_w: 1280,
             apr_editor_present: true,
+            apr_falsified: false,
             has_missing_btn: false,
             receipt_polls: Cell::new(0),
             done_polls: Cell::new(0),
         }
     }
     fn eval_click_probe(&mut self, expr: &str) -> Option<Value> {
-        if !(expr.contains("scrollIntoView") && expr.contains("getBoundingClientRect")) {
+        if expr.contains("scrollIntoView") && expr.contains("return true") {
+            return Some(json!(!self.has_missing_btn));
+        }
+        if !expr.contains("r.left + r.width * 0.5") || expr.contains("data-sim-steps") {
             return None;
         }
         if self.has_missing_btn {
@@ -76,6 +81,12 @@ impl AllSurfaceMockDriver {
         }
         if expr.contains("data-bashrs-autofix") || expr.contains("data-bashrs-preset") {
             self.bashrs_fixed = true;
+        }
+        if expr.contains("data-bashrs-reset") {
+            self.bashrs_fixed = false;
+        }
+        if expr.contains("data-apr-fix") {
+            self.apr_falsified = false;
         }
         Some(json!({ "x": 50.0, "y": 50.0 }))
     }
@@ -103,7 +114,29 @@ impl AllSurfaceMockDriver {
         })
     }
 
-    fn eval_dom_probe(&self, expr: &str) -> Option<Value> {
+    fn eval_stateful_probe(&mut self, expr: &str) -> Option<Value> {
+        if expr.contains("invalid_contract") {
+            self.apr_falsified = true;
+            return Some(json!(true));
+        }
+        if expr.contains("data-sim-invariant") && expr.contains("data-apr-status") {
+            let txt = if self.apr_falsified {
+                "FALSIFIED: parse error"
+            } else {
+                "OK: contract bounds satisfied"
+            };
+            return Some(json!(txt));
+        }
+        if expr.contains("r.width > 100 && r.height > 50") {
+            return Some(json!(!(self.blank_mobile && self.viewport_w < 500)));
+        }
+        if expr.contains("details[data-apr-editor]") {
+            return Some(json!(self.apr_editor_present));
+        }
+        None
+    }
+
+    fn eval_dom_probe(&mut self, expr: &str) -> Option<Value> {
         const TRUE_EXPRS: &[&str] = &[
             "scrollIntoView",
             "__studioClock.reseed",
@@ -111,12 +144,12 @@ impl AllSurfaceMockDriver {
             "data-maps-year",
             "data-apr-slider",
             "#use-tab-rust:checked",
-            "location.pathname === '/cdp-7a/'",
+            "validation-blocked",
             "document.getElementById('name').value",
             "data-sim-speed",
         ];
-        if expr.contains("details[data-apr-editor]") {
-            return Some(json!(self.apr_editor_present));
+        if let Some(v) = self.eval_stateful_probe(expr) {
+            return Some(v);
         }
         if expr.contains("done-heading") {
             let p = self.done_polls.get();
@@ -126,7 +159,12 @@ impl AllSurfaceMockDriver {
         if expr.contains("data-bashrs-receipt") {
             let p = self.receipt_polls.get();
             self.receipt_polls.set(p + 1);
-            return Some(json!(if p == 0 { "--" } else { "SHA256:ok" }));
+            let txt = match (p, self.bashrs_fixed) {
+                (0, _) => "--",
+                (_, true) => "SHA256:fixed",
+                (_, false) => "SHA256:initial",
+            };
+            return Some(json!(txt));
         }
         if expr.contains("data-bashrs-output") {
             let txt = if self.bashrs_fixed {
@@ -139,10 +177,10 @@ impl AllSurfaceMockDriver {
         if expr.contains("activeElement") {
             return Some(json!(if self.tab_focused { "name" } else { "" }));
         }
-        if TRUE_EXPRS.iter().any(|k| expr.contains(k)) {
-            return Some(json!(true));
-        }
-        None
+        TRUE_EXPRS
+            .iter()
+            .any(|k| expr.contains(k))
+            .then_some(json!(true))
     }
 
     fn default_snapshot(&self) -> Value {
@@ -257,59 +295,64 @@ fn spawn_all_surfaces_mock_cdp() -> (u16, thread::JoinHandle<()>) {
     let http_listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let http_port = http_listener.local_addr().unwrap().port();
     thread::spawn(move || {
-        let (mut s, _) = http_listener.accept().unwrap();
-        let mut buf = [0u8; 512];
-        let _ = s.read(&mut buf);
-        let body = format!(
-            r#"[{{"type":"page","webSocketDebuggerUrl":"ws://127.0.0.1:{ws_port}/devtools/page/1"}}]"#
-        );
-        let resp = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        let _ = s.write_all(resp.as_bytes());
+        for _ in 0..2 {
+            let (mut s, _) = http_listener.accept().unwrap();
+            let mut buf = [0u8; 512];
+            let _ = s.read(&mut buf);
+            let body = format!(
+                r#"[{{"type":"page","webSocketDebuggerUrl":"ws://127.0.0.1:{ws_port}/devtools/page/1"}}]"#
+            );
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = s.write_all(resp.as_bytes());
+        }
     });
     let ws_thread = thread::spawn(move || {
-        let (stream, _) = ws_listener.accept().unwrap();
-        let mut ws = tungstenite::accept(stream).unwrap();
-        let mut drv = AllSurfaceMockDriver::new();
-        while let Ok(msg) = ws.read() {
-            let txt = msg.into_text().unwrap();
-            let req: Value = serde_json::from_str(&txt).unwrap();
-            let id = req["id"].as_u64().unwrap();
-            let method = req["method"].as_str().unwrap();
-            let res = match method {
-                "Page.navigate" => {
-                    let _ = drv.navigate(req["params"]["url"].as_str().unwrap_or(""));
-                    json!({})
-                }
-                "Browser.setDownloadBehavior" => {
-                    let p = req["params"]["downloadPath"].as_str().unwrap_or("");
-                    let _ = drv.set_download_dir(Path::new(p));
-                    json!({})
-                }
-                "Runtime.evaluate" => {
-                    let expr = req["params"]["expression"].as_str().unwrap_or("");
-                    if expr.contains("document.readyState") {
-                        json!({"result":{"value":true}})
-                    } else {
-                        let v = drv.eval_json(expr).unwrap();
-                        json!({"result":{"value":v}})
+        for _ in 0..2 {
+            let (stream, _) = ws_listener.accept().unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let mut drv = AllSurfaceMockDriver::new();
+            while let Ok(msg) = ws.read() {
+                let txt = msg.into_text().unwrap();
+                let req: Value = serde_json::from_str(&txt).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap();
+                let res = match method {
+                    "Page.navigate" => {
+                        let _ = drv.navigate(req["params"]["url"].as_str().unwrap_or(""));
+                        json!({})
                     }
-                }
-                "Input.dispatchMouseEvent" if req["params"]["type"] == "mousePressed" => {
-                    let _ = drv.click(req["params"]["x"].as_f64().unwrap_or(0.0), 0.0);
-                    json!({})
-                }
-                "Input.dispatchKeyEvent" => {
-                    let _ = drv.key_event("", req["params"]["key"].as_str().unwrap_or(""), "", 0);
-                    json!({})
-                }
-                _ => json!({}),
-            };
-            let _ = ws.send(tungstenite::Message::Text(
-                json!({"id":id,"result":res}).to_string().into(),
-            ));
+                    "Browser.setDownloadBehavior" => {
+                        let p = req["params"]["downloadPath"].as_str().unwrap_or("");
+                        let _ = drv.set_download_dir(Path::new(p));
+                        json!({})
+                    }
+                    "Runtime.evaluate" => {
+                        let expr = req["params"]["expression"].as_str().unwrap_or("");
+                        if expr.contains("document.readyState") {
+                            json!({"result":{"value":true}})
+                        } else {
+                            let v = drv.eval_json(expr).unwrap();
+                            json!({"result":{"value":v}})
+                        }
+                    }
+                    "Input.dispatchMouseEvent" if req["params"]["type"] == "mousePressed" => {
+                        let _ = drv.click(req["params"]["x"].as_f64().unwrap_or(0.0), 0.0);
+                        json!({})
+                    }
+                    "Input.dispatchKeyEvent" => {
+                        let _ =
+                            drv.key_event("", req["params"]["key"].as_str().unwrap_or(""), "", 0);
+                        json!({})
+                    }
+                    _ => json!({}),
+                };
+                let _ = ws.send(tungstenite::Message::Text(
+                    json!({"id":id,"result":res}).to_string().into(),
+                ));
+            }
         }
     });
     (http_port, ws_thread)
@@ -325,6 +368,11 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     .expect("parse");
     assert!(cfg.all_surfaces);
     assert_eq!(cfg.max_per_surface, Some(2));
+    assert_eq!(
+        cfg.shapes_path,
+        PathBuf::from("contracts/playback/studio-played.shapes.yaml")
+    );
+    assert_eq!(cfg.out_nt, PathBuf::from("studio-played.nt"));
     assert!(parse_args(&["--max-per-surface".into()]).is_err());
     assert!(parse_args(&["--max-per-surface".into(), "nope".into()]).is_err());
 
@@ -374,16 +422,20 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
         .unwrap();
     }
 
-    let targets = discover_all_surfaces(&site_dir, &pub_dir, Some(1)).expect("discover");
-    assert_eq!(targets.len(), 8);
+    let discovered = discover_all_surfaces(&site_dir, &pub_dir, Some(1)).expect("discover");
+    assert_eq!(discovered.targets.len(), 8);
+    assert_eq!(discovered.total_deployed, 8);
+    let targets = discovered.targets;
     let empty_pub = tmp.join("empty-pub");
     fs::create_dir_all(&empty_pub).unwrap();
     assert_eq!(
         discover_all_surfaces(&site_dir, &empty_pub, None)
             .unwrap()
+            .targets
             .len(),
         1
     );
+    assert!(discover_all_surfaces(&site_dir, &empty_pub, Some(1)).is_err());
     assert_eq!(SurfaceKind::Games.as_str(), "games");
     assert_eq!(SurfaceKind::Maps.as_str(), "maps");
     assert_eq!(SurfaceKind::Terminals.as_str(), "terminals");
@@ -400,12 +452,14 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
         runs.push(r);
     }
 
-    // Exercise no-apr-editor branch, blank mobile resize, missing button, boot error, and timeout.
+    // Exercise no-apr-editor branch, blank mobile resize (canvas + DOM), missing button, boot error, and timeout.
     drv.apr_editor_present = false;
     drv.blank_mobile = true;
     let r_mob = verify_surface_target(&mut drv, &srv, &targets[1]).expect("mobile fail");
     assert!(!r_mob.resize_responsive);
     assert!(!r_mob.all_passed());
+    let r_dom_mob = verify_surface_target(&mut drv, &srv, &targets[7]).expect("dom mobile fail");
+    assert!(!r_dom_mob.resize_responsive);
     let tbl_fail = format_playback_table(std::slice::from_ref(&r_mob), "v");
     assert!(tbl_fail.contains("FAIL"));
 
@@ -454,16 +508,39 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     assert!(summary.contains("PLAYED"));
     assert!(summary.contains("conforms"));
 
-    let mut bad_runs = runs;
+    let mut bad_runs = runs.clone();
     bad_runs[0].console_error_count = 1;
     let bad_rep = PlaybackSuiteReport {
         deployed_slug_count: bad_runs.len(),
         runs: bad_runs,
-        wasm_checks: wasms,
+        wasm_checks: wasms.clone(),
     };
     assert!(finalize_playback_suite(&bad_rep, Path::new("/bin/true"), &shapes, &out_nt).is_err());
 
-    // Exercise run_cli --all-surfaces end-to-end against mock CDP!
+    let short_rep = PlaybackSuiteReport {
+        deployed_slug_count: runs.len() + 1,
+        runs: runs.clone(),
+        wasm_checks: wasms.clone(),
+    };
+    assert!(finalize_playback_suite(&short_rep, Path::new("pv"), &shapes, &out_nt).is_err());
+
+    let dup_rep = PlaybackSuiteReport {
+        deployed_slug_count: 2,
+        runs: vec![runs[0].clone(), runs[0].clone()],
+        wasm_checks: wasms.clone(),
+    };
+    assert!(finalize_playback_suite(&dup_rep, Path::new("pv"), &shapes, &out_nt).is_err());
+
+    let mut bad_wasm = wasms;
+    bad_wasm[0].valid = false;
+    let bad_wasm_rep = PlaybackSuiteReport {
+        deployed_slug_count: runs.len(),
+        runs,
+        wasm_checks: bad_wasm,
+    };
+    assert!(finalize_playback_suite(&bad_wasm_rep, Path::new("pv"), &shapes, &out_nt).is_err());
+
+    // Exercise run_cli --all-surfaces end-to-end against mock CDP (both capped and uncapped)!
     let (http_port, ws_thread) = spawn_all_surfaces_mock_cdp();
     let fake_chrome = tmp.join("chrome-all");
     fs::write(
@@ -474,8 +551,6 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     fs::set_permissions(&fake_chrome, fs::Permissions::from_mode(0o755)).unwrap();
     let cli_out = run_cli(&[
         "--all-surfaces".into(),
-        "--max-per-surface".into(),
-        "1".into(),
         "--site".into(),
         site_dir.to_string_lossy().into_owned(),
         "--public".into(),
@@ -489,6 +564,23 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     ])
     .expect("run_cli --all-surfaces");
     assert!(cli_out.contains("PLAYED"));
+    let cli_capped = run_cli(&[
+        "--all-surfaces".into(),
+        "--max-per-surface".into(),
+        "1".into(),
+        "--site".into(),
+        site_dir.to_string_lossy().into_owned(),
+        "--public".into(),
+        pub_dir.to_string_lossy().into_owned(),
+        "--shapes".into(),
+        shapes.to_string_lossy().into_owned(),
+        "--out-nt".into(),
+        tmp.join("cli-studio2.nt").to_string_lossy().into_owned(),
+        "--chrome".into(),
+        fake_chrome.to_string_lossy().into_owned(),
+    ])
+    .expect("run_cli --all-surfaces capped");
+    assert!(cli_capped.contains("PLAYED"));
     assert!(run_cli(&[
         "--all-surfaces".into(),
         "--site".into(),

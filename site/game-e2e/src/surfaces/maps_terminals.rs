@@ -39,7 +39,7 @@ fn exercise_map_controls(driver: &mut dyn CdpDriver) -> Result<bool, String> {
     }
     let reset_clicked = click_selector(driver, "button[data-maps-reset]")?;
     step_frames(driver, 6)?;
-    Ok(changed || reset_clicked)
+    Ok(changed && reset_clicked)
 }
 
 /// Verify `/maps/us-economic-atlas/` with year/metric controls, zoom keys, Reset, and 3-viewport resize.

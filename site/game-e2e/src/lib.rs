@@ -92,9 +92,20 @@ fn apply_bool_flag(cfg: &mut CliConfig, flag: &str) -> bool {
     true
 }
 
+fn apply_all_surfaces_defaults(cfg: &mut CliConfig, shapes_set: bool, out_nt_set: bool) {
+    if cfg.all_surfaces && !shapes_set {
+        cfg.shapes_path = PathBuf::from("contracts/playback/studio-played.shapes.yaml");
+    }
+    if cfg.all_surfaces && !out_nt_set {
+        cfg.out_nt = PathBuf::from("studio-played.nt");
+    }
+}
+
 /// Parse CLI arguments into `CliConfig`.
 pub fn parse_args(args: &[String]) -> Result<CliConfig, String> {
     let mut cfg = CliConfig::default();
+    let mut shapes_set = false;
+    let mut out_nt_set = false;
     let mut idx = 0;
     while idx < args.len() {
         let arg = args[idx].as_str();
@@ -114,12 +125,15 @@ pub fn parse_args(args: &[String]) -> Result<CliConfig, String> {
                 let val = args
                     .get(idx + 1)
                     .ok_or_else(|| format!("missing value after {arg}"))?;
+                shapes_set |= arg == "--shapes";
+                out_nt_set |= arg == "--out-nt";
                 apply_value_flag(&mut cfg, arg, val);
                 idx += 2;
             }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
+    apply_all_surfaces_defaults(&mut cfg, shapes_set, out_nt_set);
     Ok(cfg)
 }
 
