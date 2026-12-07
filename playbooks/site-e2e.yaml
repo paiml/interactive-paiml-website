@@ -26,7 +26,7 @@ machine:
 
     simulations_index:
       id: "simulations_index"
-      description: "68 interactive physics, ODE, quantum, and optimization simulations catalog"
+      description: "74 interactive physics, ODE, quantum, and optimization simulations catalog"
       invariants:
         - description: "Zero scripts on /simulations/ index"
           condition: "script_count == 0"
@@ -101,7 +101,7 @@ machine:
 
     games_index:
       id: "games_index"
-      description: "10 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
+      description: "16 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
       invariants:
         - description: "Zero scripts on /games/ index"
           condition: "script_count == 0"
@@ -112,6 +112,166 @@ machine:
       description: "Live Pong WASM arcade canvas (/games/pong/) running attract mode with non-blank pixels"
       invariants:
         - description: "Pong attract mode steps > 0 with poster dismissed and non-blank canvas"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_frogger_stage:
+      id: "game_frogger_stage"
+      description: "Live Frogger Crossing WASM stage (/games/frogger-2d/) with >=48px touch D-pad, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Frogger Crossing runs live canvas, >=48px touch D-pad, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_pac_maze_stage:
+      id: "game_pac_maze_stage"
+      description: "Live Pac-Maze Ghost AI WASM stage (/games/pac-maze-2d/) with APR1 PolicyMlp SHA-256 verification, >=48px touch D-pad, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Pac-Maze Ghost AI verifies 412B APR1 blob, runs live canvas, >=48px touch D-pad, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_missile_command_stage:
+      id: "game_missile_command_stage"
+      description: "Live Missile Command WASM stage (/games/missile-command-2d/) with ballistic intercept geometry, >=48px touch D-pad + FIRE, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Missile Command runs live canvas, >=48px touch D-pad + FIRE, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_centipede_stage:
+      id: "game_centipede_stage"
+      description: "Live Centipede Arcade WASM stage (/games/centipede-2d/) with segment chain adjacency topology, mushroom grid bounds, >=48px touch D-pad + FIRE, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Centipede Arcade runs live canvas, >=48px touch D-pad + FIRE, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_flappy_physics_stage:
+      id: "game_flappy_physics_stage"
+      description: "Live Flappy Physics WASM stage (/games/flappy-physics-2d/) with parabolic jump impulse, solvable pipe gap height invariant, >=48px touch FLAP + D-pad, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Flappy Physics runs live canvas, >=48px touch FLAP, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_galaga_stage:
+      id: "game_galaga_stage"
+      description: "Live Galaga Formation WASM stage (/games/galaga-2d/) with cubic Bezier dive-path bounds, active projectile conservation, >=48px touch D-pad + FIRE, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Galaga Formation runs live canvas, >=48px touch D-pad + FIRE, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_2048_stage:
+      id: "game_2048_stage"
+      description: "Live 2048 Merge Grid WASM stage (/games/grid-2048/) enforcing sum(tiles) == sum(spawned_tiles), monotone merges, >=48px touch D-pad + STEP, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "2048 Merge Grid runs live canvas, >=48px touch D-pad, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_minesweeper_stage:
+      id: "game_minesweeper_stage"
+      description: "Live Minesweeper Logic WASM stage (/games/minesweeper-2d/) enforcing mine-count conservation, clue consistency, zero-guess solver, >=48px touch D-pad + REVEAL + FLAG, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Minesweeper Logic runs live canvas, >=48px touch D-pad + REVEAL/FLAG, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_tower_defense_stage:
+      id: "game_tower_defense_stage"
+      description: "Live Tower Defense Pathing WASM stage (/games/tower-defense-2d/) enforcing BFS spawn-to-exit connectivity and DPS/gold budget conservation, >=48px touch D-pad + PLACE + UPGRADE, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Tower Defense Pathing runs live canvas, >=48px touch D-pad + PLACE/UPGRADE, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_pinball_stage:
+      id: "game_pinball_stage"
+      description: "Live Pinball Bumper Physics WASM stage (/games/pinball-2d/) enforcing passive restitution e <= 1.0 and swept-circle bumper/flipper collision, >=48px touch L-FLIP/R-FLIP/PLUNGE, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Pinball Bumper Physics runs live canvas, >=48px touch flippers/plunger, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_coupled_oscillators_stage:
+      id: "sim_coupled_oscillators_stage"
+      description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
+      invariants:
+        - description: "Coupled Oscillators conserves modal energy and supports apr-editor falsification/recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_game_of_life_stage:
+      id: "sim_game_of_life_stage"
+      description: "Live Conway's Game of Life WASM stage (/simulations/game-of-life-2d/) with Gosper Glider Gun, B3/S23 rule bounds, and apr-editor manifold recovery"
+      invariants:
+        - description: "Game of Life evolves deterministically and supports apr-editor B/S falsification/recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_mdp_value_iter_stage:
+      id: "sim_mdp_value_iter_stage"
+      description: "Live MDP Value Iteration WASM stage (/simulations/mdp-value-iteration/) verifying Banach contraction gamma < 1 with apr-editor manifold recovery"
+      invariants:
+        - description: "MDP Value Iteration satisfies Banach contraction and supports gamma >= 1 falsification/recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_cartpole_stage:
+      id: "sim_cartpole_stage"
+      description: "Live Cart-Pole PID + APR1 PolicyMlp WASM stage (/simulations/pid-inverted-pendulum/) verifying Lyapunov safe basin and 412 B APR1 SHA-256 with apr-editor manifold recovery"
+      invariants:
+        - description: "Cart-Pole verifies 412B APR1 PolicyMlp blob, satisfies Lyapunov basin, and supports gain/weight falsification and safe-basin recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_wave_2d_stage:
+      id: "sim_wave_2d_stage"
+      description: "Live 2D Wave Ripple Tank WASM stage (/simulations/wave-equation-2d/) verifying 2D CFL c*dt/dx <= 0.7071 and wave energy bound with apr-editor manifold recovery"
+      invariants:
+        - description: "2D Wave Ripple Tank satisfies 2D CFL <= 0.7071 and supports c/dt falsification and wave-field manifold recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_reaction_diffusion_stage:
+      id: "sim_reaction_diffusion_stage"
+      description: "Live Gray-Scott Reaction-Diffusion WASM stage (/simulations/reaction-diffusion-gs/) verifying u,v in [0,1] and (F,k) diffusion stability with apr-editor manifold recovery"
+      invariants:
+        - description: "Gray-Scott satisfies u,v in [0,1] and supports (F,k)/diffusion falsification and manifold recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_brachistochrone_stage:
+      id: "sim_brachistochrone_stage"
+      description: "Live Brachistochrone Race WASM stage (/simulations/brachistochrone-lab/) verifying cycloid T_cyc < T_para < T_line optimality and E == E0 energy conservation with apr-editor manifold recovery"
+      invariants:
+        - description: "Brachistochrone Race satisfies T_cyc < T_para < T_line and supports friction/curvature falsification and cycloid manifold recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_mandelbrot_stage:
+      id: "sim_mandelbrot_stage"
+      description: "Live Mandelbrot & Julia Explorer WASM stage (/simulations/mandelbrot-zoom/) verifying |z| > 2 escape-radius soundness and smooth iteration coloring with apr-editor manifold recovery"
+      invariants:
+        - description: "Mandelbrot & Julia Explorer satisfies escape_radius >= 2.0 and supports sub-2 falsification and manifold projection"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_astar_dijkstra_stage:
+      id: "sim_astar_dijkstra_stage"
+      description: "Live A* vs Dijkstra Maze Lab WASM stage (/simulations/astar-dijkstra-lab/) verifying heuristic admissibility h(n) <= h*(n) and optimal path cost with apr-editor manifold recovery"
+      invariants:
+        - description: "A* vs Dijkstra Maze Lab satisfies h(n) <= h*(n) optimality and supports w > 1.0 falsification and admissible projection"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_spatial_seir_stage:
+      id: "sim_spatial_seir_stage"
+      description: "Live Spatial SEIR Grid WASM stage (/simulations/epidemic-seir-spatial/) verifying 2D per-cell simplex S+E+I+R == N and conservative non-negative diffusion with apr-editor manifold recovery"
+      invariants:
+        - description: "Spatial SEIR Grid conserves S+E+I+R == N and supports negative rate / non-conservative diffusion falsification and simplex re-normalization"
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -147,8 +307,98 @@ machine:
       assertions:
         - type: element_exists
           selector: "canvas[data-sim-canvas]"
-    - id: "sim_to_solutions"
+    - id: "simulation_to_coupled_oscillators"
       from: "simulation_stage"
+      to: "sim_coupled_oscillators_stage"
+      event: "open_coupled_oscillators_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"coupled_oscillators_2d\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "coupled_oscillators_to_life"
+      from: "sim_coupled_oscillators_stage"
+      to: "sim_game_of_life_stage"
+      event: "open_game_of_life_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"game_of_life_2d\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "life_to_mdp"
+      from: "sim_game_of_life_stage"
+      to: "sim_mdp_value_iter_stage"
+      event: "open_mdp_value_iteration"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"mdp_value_iteration\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "mdp_to_cartpole"
+      from: "sim_mdp_value_iter_stage"
+      to: "sim_cartpole_stage"
+      event: "open_pid_inverted_pendulum"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"pid_inverted_pendulum\"][data-apr-url=\"/games-apr/cartpole-policy.apr\"][data-apr-sha256]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "cartpole_to_wave_2d"
+      from: "sim_cartpole_stage"
+      to: "sim_wave_2d_stage"
+      event: "open_wave_equation_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"wave_equation_2d\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "wave_2d_to_reaction_diffusion"
+      from: "sim_wave_2d_stage"
+      to: "sim_reaction_diffusion_stage"
+      event: "open_reaction_diffusion_gs"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"reaction_diffusion_gs\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "reaction_diffusion_to_brachistochrone"
+      from: "sim_reaction_diffusion_stage"
+      to: "sim_brachistochrone_stage"
+      event: "open_brachistochrone_lab"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"brachistochrone_lab\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "brachistochrone_to_mandelbrot"
+      from: "sim_brachistochrone_stage"
+      to: "sim_mandelbrot_stage"
+      event: "open_mandelbrot_zoom"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"mandelbrot_zoom\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "mandelbrot_to_astar_dijkstra"
+      from: "sim_mandelbrot_stage"
+      to: "sim_astar_dijkstra_stage"
+      event: "open_astar_dijkstra_lab"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"astar_dijkstra_lab\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "astar_dijkstra_to_spatial_seir"
+      from: "sim_astar_dijkstra_stage"
+      to: "sim_spatial_seir_stage"
+      event: "open_epidemic_seir_spatial"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"epidemic_seir_spatial\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "spatial_seir_to_solutions"
+      from: "sim_spatial_seir_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -210,8 +460,126 @@ machine:
       assertions:
         - type: element_exists
           selector: "canvas[data-sim-canvas]"
-    - id: "pong_to_battlezone"
+    - id: "pong_to_frogger"
       from: "game_pong_stage"
+      to: "game_frogger_stage"
+      event: "open_frogger_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"frogger_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"ArrowUp\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "frogger_to_pac_maze"
+      from: "game_frogger_stage"
+      to: "game_pac_maze_stage"
+      event: "open_pac_maze_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"pac_maze_2d\"][data-apr-url=\"/games-apr/pac-maze-ghost.apr\"][data-apr-sha256]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"ArrowRight\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "pac_maze_to_missile_command"
+      from: "game_pac_maze_stage"
+      to: "game_missile_command_stage"
+      event: "open_missile_command_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"missile_command_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "missile_command_to_centipede"
+      from: "game_missile_command_stage"
+      to: "game_centipede_stage"
+      event: "open_centipede_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"centipede_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "centipede_to_flappy"
+      from: "game_centipede_stage"
+      to: "game_flappy_physics_stage"
+      event: "open_flappy_physics_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"flappy_physics_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "flappy_to_galaga"
+      from: "game_flappy_physics_stage"
+      to: "game_galaga_stage"
+      event: "open_galaga_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"galaga_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "galaga_to_2048"
+      from: "game_galaga_stage"
+      to: "game_2048_stage"
+      event: "open_grid_2048"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"grid_2048\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"ArrowLeft\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "grid_2048_to_minesweeper"
+      from: "game_2048_stage"
+      to: "game_minesweeper_stage"
+      event: "open_minesweeper_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"minesweeper_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"f\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "minesweeper_to_tower_defense"
+      from: "game_minesweeper_stage"
+      to: "game_tower_defense_stage"
+      event: "open_tower_defense_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"tower_defense_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"u\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "tower_defense_to_pinball"
+      from: "game_tower_defense_stage"
+      to: "game_pinball_stage"
+      event: "open_pinball_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"pinball_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"ArrowLeft\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"ArrowRight\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "pinball_to_battlezone"
+      from: "game_pinball_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:

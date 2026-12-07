@@ -1,0 +1,248 @@
+# Deduplicated Top-12 Pareto Wave Backlog (12 Hourly Drops = 12 Games + 12 Simulations)
+# Verified collision-free against the Phase 0 catalog.
+
+schema_version = "1.0"
+wave = "pareto-top-12"
+
+[[item]]
+hour = "H01"
+kind = "game"
+pack = "arcade-pack-01"
+slug = "frogger-2d"
+title = "Frogger Crossing"
+renderer = "canvas2d"
+contract = "Lane-occupancy exclusion & solvable safe-gap corridor"
+live_edit_recovery = "Edit lane speed or gap below safe window -> FALSIFIED; project speed/gap to solvable window and reset frog to safe bank"
+
+[[item]]
+hour = "H01"
+kind = "simulation"
+pack = "sim-pack-01"
+slug = "coupled-oscillators-2d"
+title = "Coupled Oscillators"
+renderer = "canvas2d"
+contract = "Modal energy conservation E1 + E2 == E0"
+live_edit_recovery = "Edit damping c > 0 -> FALSIFIED; project c = 0 and rescale velocities so E == E0"
+
+[[item]]
+hour = "H02"
+kind = "game"
+pack = "arcade-pack-01"
+slug = "pac-maze-2d"
+title = "Pac-Maze Ghost AI"
+renderer = "canvas2d"
+contract = "BFS/A* graph connectivity + APR1 PolicyMlp ghost steering"
+live_edit_recovery = "Edit APR1 ghost weights -> FALSIFIED; project valid finite PolicyMlp weights onto bounded manifold"
+apr_blob = "pac-maze-ghost.apr"
+
+[[item]]
+hour = "H02"
+kind = "simulation"
+pack = "sim-pack-01"
+slug = "game-of-life-2d"
+title = "Conway's Game of Life"
+renderer = "canvas2d"
+contract = "Deterministic Moore neighborhood B/S rule & finite grid bounds"
+live_edit_recovery = "Edit illegal B/S rule bitmask -> FALSIFIED; project valid Born/Survive masks and clamp cell grid"
+
+[[item]]
+hour = "H03"
+kind = "game"
+pack = "arcade-pack-01"
+slug = "missile-command-2d"
+title = "Missile Command"
+renderer = "canvas2d"
+contract = "Ballistic intercept geometry & bounded blast-radius conservation"
+live_edit_recovery = "Edit blast radius or speed beyond bounds -> FALSIFIED; project parameters to valid defensive envelope"
+
+[[item]]
+hour = "H03"
+kind = "simulation"
+pack = "sim-pack-01"
+slug = "mdp-value-iteration"
+title = "MDP Value Iteration"
+renderer = "canvas2d"
+contract = "Banach contraction mapping discount gamma < 1"
+live_edit_recovery = "Edit gamma >= 1.0 -> FALSIFIED; project gamma < 1.0 and re-converge fixed point V*"
+
+[[item]]
+hour = "H04"
+kind = "game"
+pack = "arcade-pack-02"
+slug = "centipede-2d"
+title = "Centipede Arcade"
+renderer = "canvas2d"
+contract = "Segment chain adjacency topology & bounded playfield grid"
+live_edit_recovery = "Edit segment link invariant or speed past grid step -> FALSIFIED; project step and repair chain topology"
+
+[[item]]
+hour = "H04"
+kind = "simulation"
+pack = "sim-pack-02"
+slug = "pid-inverted-pendulum"
+title = "Cart-Pole PID + APR1 PolicyMlp"
+renderer = "canvas2d"
+contract = "Upright basin stability & APR1 PolicyMlp finite-gain control"
+live_edit_recovery = "Edit (Kp, Ki, Kd) or PolicyMlp weights -> FALSIFIED; project gains and recover upright safe basin"
+apr_blob = "cartpole-policy.apr"
+
+[[item]]
+hour = "H05"
+kind = "game"
+pack = "arcade-pack-02"
+slug = "flappy-physics-2d"
+title = "Flappy Physics"
+renderer = "canvas2d"
+contract = "Parabolic jump impulse & solvable pipe-gap reachability"
+live_edit_recovery = "Edit gap < ship clearance or gravity sign -> FALSIFIED; project solvable gap and safe vertical velocity"
+
+[[item]]
+hour = "H05"
+kind = "simulation"
+pack = "sim-pack-02"
+slug = "wave-equation-2d"
+title = "2D Wave Ripple Tank"
+renderer = "canvas2d"
+contract = "2D Courant-Friedrichs-Lewy bound c*dt/dx <= 0.7071"
+live_edit_recovery = "Edit c or dt past 2D CFL -> FALSIFIED; project dt within CFL and sanitize 2D wave field"
+
+[[item]]
+hour = "H06"
+kind = "game"
+pack = "arcade-pack-02"
+slug = "galaga-2d"
+title = "Galaga Formation"
+renderer = "canvas2d"
+contract = "Bezier dive-path bounds & active projectile conservation"
+live_edit_recovery = "Edit projectile cap or dive path outside arena -> FALSIFIED; project path bounds and cap projectiles"
+
+[[item]]
+hour = "H06"
+kind = "simulation"
+pack = "sim-pack-02"
+slug = "reaction-diffusion-gs"
+title = "Gray-Scott Reaction-Diffusion"
+renderer = "canvas2d"
+contract = "Chemical concentration simplex u, v in [0, 1]"
+live_edit_recovery = "Edit (F, k) outside stability -> FALSIFIED; project (F, k) and clamp (u, v) to [0, 1]"
+
+[[item]]
+hour = "H07"
+kind = "game"
+pack = "arcade-pack-03"
+slug = "grid-2048"
+title = "2048 Merge Grid"
+renderer = "canvas2d"
+contract = "Exact tile mass sum(tiles) == sum(spawned_tiles) & monotone merge"
+live_edit_recovery = "Edit spawn value or merge rule -> FALSIFIED; project power-of-two tiles and conserve tile sum"
+
+[[item]]
+hour = "H07"
+kind = "simulation"
+pack = "sim-pack-03"
+slug = "brachistochrone-lab"
+title = "Brachistochrone Race"
+renderer = "canvas2d"
+contract = "Cycloid minimum-time optimality & mechanical energy invariance"
+live_edit_recovery = "Edit ramp curvature or friction -> FALSIFIED; project to energy-conserving cycloid manifold"
+
+[[item]]
+hour = "H08"
+kind = "game"
+pack = "arcade-pack-03"
+slug = "minesweeper-2d"
+title = "Minesweeper Logic"
+renderer = "canvas2d"
+contract = "Exact mine-count conservation & adjacency clue consistency"
+live_edit_recovery = "Edit mine count or clue mismatch -> FALSIFIED; project valid mine placement and recompute clues"
+
+[[item]]
+hour = "H08"
+kind = "simulation"
+pack = "sim-pack-03"
+slug = "mandelbrot-zoom"
+title = "Mandelbrot & Julia Explorer"
+renderer = "canvas2d"
+contract = "Complex escape-radius soundness |z| > 2"
+live_edit_recovery = "Edit escape radius < 2 -> FALSIFIED; project escape radius >= 2.0"
+
+[[item]]
+hour = "H09"
+kind = "game"
+pack = "arcade-pack-03"
+slug = "tower-defense-2d"
+title = "Tower Defense Pathing"
+renderer = "canvas2d"
+contract = "Source-to-goal graph connectivity & bounded DPS resource budget"
+live_edit_recovery = "Block path or exceed DPS budget -> FALSIFIED; project connected path and clamp tower DPS"
+
+[[item]]
+hour = "H09"
+kind = "simulation"
+pack = "sim-pack-03"
+slug = "astar-dijkstra-lab"
+title = "A* vs Dijkstra Maze Lab"
+renderer = "canvas2d"
+contract = "Heuristic admissibility h(n) <= h*(n)"
+live_edit_recovery = "Edit heuristic weight w > 1 -> FALSIFIED; project w <= 1.0 and re-solve shortest path"
+
+[[item]]
+hour = "H10"
+kind = "game"
+pack = "arcade-pack-04"
+slug = "pinball-2d"
+title = "Pinball Bumper Physics"
+renderer = "canvas2d"
+contract = "Passive bumper restitution e <= 1 & table boundary enclosure"
+live_edit_recovery = "Edit restitution e > 1 -> FALSIFIED; project e <= 1.0 and rescale ball velocity"
+
+[[item]]
+hour = "H10"
+kind = "simulation"
+pack = "sim-pack-04"
+slug = "epidemic-seir-spatial"
+title = "Spatial SEIR Grid"
+renderer = "canvas2d"
+contract = "2D spatial compartment simplex S + E + I + R == N"
+live_edit_recovery = "Edit non-conservative rates -> FALSIFIED; project valid rates and re-normalize simplex"
+
+[[item]]
+hour = "H11"
+kind = "game"
+pack = "arcade-pack-04"
+slug = "tron-cycles-2d"
+title = "Tron Lightcycles"
+renderer = "canvas2d"
+contract = "Trail occupancy exclusion + APR1 PolicyMlp lookahead"
+live_edit_recovery = "Edit APR1 lookahead weights or trail check -> FALSIFIED; project finite weights and valid trail grid"
+apr_blob = "tron-lookahead.apr"
+
+[[item]]
+hour = "H11"
+kind = "simulation"
+pack = "sim-pack-04"
+slug = "heat-equation-2d"
+title = "2D Heat Plate"
+renderer = "canvas2d"
+contract = "2D discrete maximum principle min <= T <= max (4*alpha*dt/dx^2 <= 1)"
+live_edit_recovery = "Edit diffusivity past 4*alpha*dt/dx^2 > 1 -> FALSIFIED; project alpha within stability and clamp T"
+
+[[item]]
+hour = "H12"
+kind = "game"
+pack = "arcade3d-pack-01"
+slug = "tunnel-runner-3d"
+title = "3D Tunnel Runner"
+renderer = "webgl2"
+contract = "3D corridor bounds & guaranteed navigable lane existence"
+live_edit_recovery = "Edit obstacle density blocking all lanes -> FALSIFIED; project navigable corridor lane and clamp bounds"
+
+[[item]]
+hour = "H12"
+kind = "simulation"
+pack = "sim3d-pack-01"
+slug = "raymarch-sdf-3d"
+title = "Raymarching SDF 3D"
+renderer = "webgl2"
+contract = "Lipschitz step safety |nabla f| <= 1"
+live_edit_recovery = "Edit step multiplier > 1 -> FALSIFIED; project step multiplier <= 1.0"

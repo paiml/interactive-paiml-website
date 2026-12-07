@@ -7,31 +7,29 @@ use crate::content::{
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
 use crate::vendor::AprAssets;
+use std::collections::BTreeMap;
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
 
-/// Content-hashed boot script paths for all 18 vendored WASM bundles.
+/// Content-hashed boot script paths keyed by active WASM pack name.
+#[derive(Clone, Debug, Default)]
 pub struct BootScripts {
-    pub sim: String,
-    pub demos: String,
-    pub agents: String,
-    pub cloud: String,
-    pub apr_rt: String,
-    pub bashrs: String,
-    pub math: String,
-    pub math2: String,
-    pub energy: String,
-    pub bio: String,
-    pub aero: String,
-    pub tierb: String,
-    pub chaos: String,
-    pub quant: String,
-    pub opt: String,
-    pub labs: String,
-    pub games2d: String,
-    pub games3d: String,
-    pub dracula3d: String,
-    pub gamestudio: String,
+    boots: BTreeMap<String, String>,
+}
+
+impl BootScripts {
+    pub fn new(boots: BTreeMap<String, String>) -> Self {
+        Self { boots }
+    }
+
+    pub fn get(&self, pack: &str) -> Option<&str> {
+        self.boots.get(pack).map(String::as_str)
+    }
+
+    pub fn require(&self, pack: &str) -> Result<&str, String> {
+        self.get(pack)
+            .ok_or_else(|| format!("missing boot script for active pack '{pack}'"))
+    }
 }
 
 const ORBITAL_PRESETS: &[(&str, &str)] = &[
@@ -146,17 +144,25 @@ fn header(c: &Content) -> El {
                     el("nav")
                         .class("nav-links")
                         .attr("aria-label", "Primary navigation")
-                        .child(el("a").attr("href", "/models/").text(".apr Models (55)"))
+                        .child(
+                            el("a")
+                                .attr("href", "/models/")
+                                .text(format!(".apr Models ({})", c.models.len())),
+                        )
                         .child(
                             el("a")
                                 .attr("href", "/simulations/")
-                                .text("Simulations (68)"),
+                                .text(format!("Simulations ({})", c.simulations.len())),
                         )
-                        .child(el("a").attr("href", "/solutions/").text("Solutions (24)"))
+                        .child(
+                            el("a")
+                                .attr("href", "/solutions/")
+                                .text(format!("Solutions ({})", c.solutions.len())),
+                        )
                         .child(
                             el("a")
                                 .attr("href", "/cheatsheets/")
-                                .text("Cheat Sheets (10)"),
+                                .text(format!("Cheat Sheets ({})", c.cheatsheets.len())),
                         )
                         .child(
                             el("a")
@@ -366,14 +372,13 @@ fn sim_card(s: &SimulationEntry) -> El {
         "badge live"
     };
     let badge_lbl = match (s.bundle.as_str(), s.preset.as_str()) {
+        ("static", _) => "CONTRACT + POSTER",
         ("sim" | "agents" | "cloud", _)
         | ("aero", "rocket_ascent_3d" | "boids_swarm_3d")
         | ("tierb", "ligand_docking_3d" | "bouncing_ball_3d")
         | ("chaos", "keplerian_j2" | "figure_eight" | "lorenz") => "LIVE WEBGL2",
-        ("demos" | "energy" | "bio" | "aero" | "tierb" | "chaos" | "quant" | "opt" | "labs", _) => {
-            "LIVE WASM"
-        }
-        _ => "CONTRACT + POSTER",
+        (b, _) if b.starts_with("sim3d-pack-") => "LIVE WEBGL2",
+        _ => "LIVE WASM",
     };
     el("article")
         .class("card")
@@ -546,13 +551,13 @@ pub fn home_page(c: &Content) -> El {
                     el("a")
                         .class("button")
                         .attr("href", "/models/")
-                        .text("Browse 55 .apr Models"),
+                        .text(format!("Browse {} .apr Models", c.models.len())),
                 )
                 .child(
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("Browse 68 Simulations"),
+                        .text(format!("Browse {} Simulations", c.simulations.len())),
                 )
                 .child(
                     el("a")
@@ -577,7 +582,7 @@ pub fn home_page(c: &Content) -> El {
                 el("a")
                     .class("button")
                     .attr("href", "/models/")
-                    .text("View all 55 .apr models"),
+                    .text(format!("View all {} .apr models", c.models.len())),
             ),
         );
 
@@ -591,39 +596,41 @@ pub fn home_page(c: &Content) -> El {
                 el("a")
                     .class("button")
                     .attr("href", "/simulations/")
-                    .text("View all 68 simulations"),
+                    .text(format!("View all {} simulations", c.simulations.len())),
             ),
         );
 
     let sols_sec = el("section")
         .attr("id", "featured-solutions")
         .child(el("h2").text("Verified Open Source Solutions"))
-        .child(el("p").class("lede").text(
-            "24 receipt-backed Sovereign Stack solutions across bashrs, pmat, pv (aprender-contracts), depyler, xpile, and forjar.",
-        ))
+        .child(el("p").class("lede").text(format!(
+            "{} receipt-backed Sovereign Stack solutions across bashrs, pmat, pv (aprender-contracts), depyler, xpile, and forjar.",
+            c.solutions.len()
+        )))
         .child(el("div").class("grid").children(featured_solutions))
         .child(
             el("div").class("actions").child(
                 el("a")
                     .class("button")
                     .attr("href", "/solutions/")
-                    .text("View all 24 verified solutions"),
+                    .text(format!("View all {} verified solutions", c.solutions.len())),
             ),
         );
 
     let sheets_sec = el("section")
         .attr("id", "featured-cheatsheets")
         .child(el("h2").text("Verified Cheat Sheets"))
-        .child(el("p").class("lede").text(
-            "10 contract-backed cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and SHA-256 receipts.",
-        ))
+        .child(el("p").class("lede").text(format!(
+            "{} contract-backed cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and SHA-256 receipts.",
+            c.cheatsheets.len()
+        )))
         .child(el("div").class("grid").children(featured_sheets))
         .child(
             el("div").class("actions").child(
                 el("a")
                     .class("button")
                     .attr("href", "/cheatsheets/")
-                    .text("View all 10 verified cheat sheets"),
+                    .text(format!("View all {} verified cheat sheets", c.cheatsheets.len())),
             ),
         );
 
@@ -709,7 +716,8 @@ pub fn home_page(c: &Content) -> El {
 /// Render `/models/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn models_index_page(c: &Content) -> El {
     let url = format!("{}models/", c.site.origin);
-    let title = format!(".apr Models Catalog (55) — {}", c.site.site_name);
+    let count = c.models.len();
+    let title = format!(".apr Models Catalog ({count}) — {}", c.site.site_name);
     let pills = el("div")
         .class("pills")
         .children(MODEL_FAMILIES.iter().map(|(key, label)| {
@@ -749,7 +757,11 @@ pub fn models_index_page(c: &Content) -> El {
 
     let main = el("main").attr("id", "main").class("wrap").child(
         el("section")
-            .child(el("p").class("eyebrow").text("CATALOG // 55 .APR MODELS"))
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("CATALOG // {count} .APR MODELS")),
+            )
             .child(el("h1").text("Reproducible .apr Models"))
             .child(el("p").class("lede").text(&c.site.models_intro))
             .child(share_menu(&url, &title, "Share .apr Models Catalog"))
@@ -895,7 +907,7 @@ pub fn model_detail_page(
                     el("a")
                         .class("button secondary")
                         .attr("href", "/models/")
-                        .text("All 55 .apr models"),
+                        .text(format!("All {} .apr models", c.models.len())),
                 ),
             ),
     );
@@ -905,7 +917,8 @@ pub fn model_detail_page(
 /// Render `/simulations/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn simulations_index_page(c: &Content) -> El {
     let url = format!("{}simulations/", c.site.origin);
-    let title = format!("Reproducible Simulations (68) — {}", c.site.site_name);
+    let count = c.simulations.len();
+    let title = format!("Reproducible Simulations ({count}) — {}", c.site.site_name);
     let pills = el("div")
         .class("pills")
         .children(SIM_DOMAINS.iter().map(|(key, label)| {
@@ -946,7 +959,7 @@ pub fn simulations_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 68 REPRODUCIBLE SIMULATIONS"),
+                    .text(format!("CATALOG // {count} REPRODUCIBLE SIMULATIONS")),
             )
             .child(el("h1").text("Reproducible Simulations"))
             .child(el("p").class("lede").text(&c.site.sims_intro))
@@ -1067,6 +1080,202 @@ fn live_readouts(s: &SimulationEntry) -> El {
         )
 }
 
+fn fullscreen_button() -> El {
+    el("button")
+        .attr("type", "button")
+        .attr("data-sim-fullscreen", "")
+        .attr("aria-pressed", "false")
+        .text("Fullscreen")
+}
+
+fn touch_key_button(class_name: &str, key: &str, label: &str, symbol: &str) -> El {
+    el("button")
+        .attr("type", "button")
+        .class(class_name)
+        .attr("data-touch-key", key)
+        .attr("aria-label", label)
+        .text(symbol)
+}
+
+fn touch_arcade_pad(
+    action_sym: &str,
+    action_aria: &str,
+    extra_action: Option<(&str, &str, &str, &str)>,
+) -> El {
+    let mut actions = el("div").class("touch-actions").child(touch_key_button(
+        "touch-fire",
+        "Space",
+        action_aria,
+        action_sym,
+    ));
+    if let Some((cls, key, sym, aria)) = extra_action {
+        actions = actions.child(touch_key_button(cls, key, aria, sym));
+    }
+    el("div")
+        .class("touch-pad")
+        .attr("data-touch-pad", "")
+        .attr("role", "group")
+        .attr("aria-label", "Touch controls")
+        .child(
+            el("div")
+                .class("touch-dpad")
+                .child(touch_key_button("touch-up", "ArrowUp", "Move up", "^"))
+                .child(touch_key_button(
+                    "touch-left",
+                    "ArrowLeft",
+                    "Move left",
+                    "<",
+                ))
+                .child(touch_key_button(
+                    "touch-down",
+                    "ArrowDown",
+                    "Move down",
+                    "v",
+                ))
+                .child(touch_key_button(
+                    "touch-right",
+                    "ArrowRight",
+                    "Move right",
+                    ">",
+                )),
+        )
+        .child(actions)
+}
+
+const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
+    (
+        "frogger_2d",
+        "lane_speed=2.20\nmin_safe_gap=2.40\nhop_cooldown=0.12\nlives=3",
+    ),
+    (
+        "pac_maze_2d",
+        "policy_w0=3.20\npolicy_bias=0.25\nastar_weight=1.00\nghost_speed=4.20\nlives=3",
+    ),
+    (
+        "missile_command_2d",
+        "blast_radius=36.00\ninterceptor_speed=260.00\nenemy_speed=48.00\nwave_missiles=10",
+    ),
+    (
+        "centipede_2d",
+        "centipede_speed=8.00\nlink_stride=1\nmushroom_count=24\nbolt_speed=22.00\nlives=3",
+    ),
+    (
+        "flappy_physics_2d",
+        "gravity=980.00\nflap_impulse=340.00\npipe_gap=112.00\npipe_speed=155.00\nlives=3",
+    ),
+    (
+        "galaga_2d",
+        "dive_speed=135.00\ndive_span=110.00\ndive_max_y=286.00\nshot_cap=2\nlives=3",
+    ),
+    (
+        "coupled_oscillators_2d",
+        "k=4.000\nkc=0.350\nm=1.000\nc=0.000\ne0=2.175",
+    ),
+    (
+        "game_of_life_2d",
+        "born_mask=8\nsurvive_mask=12\ntick_hz=12\ngrid_w=48\ngrid_h=28",
+    ),
+    (
+        "mdp_value_iteration",
+        "gamma=0.900\nslip_prob=0.200\nstep_cost=-0.040\ngoal_reward=1.000\nsweeps_hz=6",
+    ),
+    (
+        "pid_inverted_pendulum",
+        "kp=42.00\nki=2.50\nkd=10.50\npolicy_w0=3.20\npolicy_bias=0.00",
+    ),
+    (
+        "wave_equation_2d",
+        "c=12.000\ndt=0.0400\ndx=1.000\ndamping=0.005\nmax_energy=40.000",
+    ),
+    (
+        "reaction_diffusion_gs",
+        "f=0.0545\nk=0.0620\ndu=0.1600\ndv=0.0800\ndt=1.000",
+    ),
+    (
+        "grid_2048",
+        "spawn_base=2\nmerge_ratio=2\nfour_prob=0.10\ntarget_tile=2048\nai_hz=6.00",
+    ),
+    (
+        "minesweeper_2d",
+        "cols=12\nrows=9\nmine_count=16\nclue_offset=0\nai_hz=5.00",
+    ),
+    (
+        "brachistochrone_lab",
+        "gravity=9.810\nspan_x=5.000\ndrop_y=2.500\ncurvature=1.000\nfriction=0.000",
+    ),
+    (
+        "mandelbrot_zoom",
+        "escape_radius=4.000\ncenter_x=-0.550\ncenter_y=0.000\nzoom=1.000\nmax_iter=64",
+    ),
+    (
+        "tower_defense_2d",
+        "tower_dps=12.00\nmax_dps_budget=72.00\ntower_cost=25\nblock_exit=0\nai_hz=4.00",
+    ),
+    (
+        "astar_dijkstra_lab",
+        "w=1.000\nstep_cost=1.000\nmud_cost=4.000\nsteps_hz=18.000\nmax_expansions=200",
+    ),
+    (
+        "pinball_2d",
+        "restitution=0.90\ngravity=420.00\nbumper_radius=18.00\nmax_ball_speed=520.00\nflipper_omega=16.00",
+    ),
+    (
+        "epidemic_seir_spatial",
+        "beta=0.720\nsigma=0.320\ngamma=0.140\ndiff=0.180\ndt=0.250",
+    ),
+];
+
+fn default_apr_spec(preset: &str) -> &'static str {
+    DEFAULT_APR_SPECS
+        .iter()
+        .find_map(|&(k, v)| (k == preset).then_some(v))
+        .unwrap_or("")
+}
+
+fn apr_editor(spec: &str, fix_label: &str) -> El {
+    el("details")
+        .class("apr-editor")
+        .attr("data-apr-editor", "")
+        .child(el("summary").text("Editable APR Contract (key=value)"))
+        .child(
+            el("div")
+                .class("apr-editor-body")
+                .child(
+                    el("label")
+                        .attr("for", "apr-spec")
+                        .text("Model Parameters (key=value)"),
+                )
+                .child(
+                    el("textarea")
+                        .attr("id", "apr-spec")
+                        .attr("data-apr-spec", "")
+                        .attr("rows", "5")
+                        .text(spec),
+                )
+                .child(
+                    el("div").class("apr-editor-actions").child(
+                        el("button")
+                            .attr("type", "button")
+                            .attr("data-apr-fix", "")
+                            .text(fix_label),
+                    ),
+                )
+                .child(
+                    el("label")
+                        .attr("for", "apr-share-url")
+                        .text("Shareable Parameter Hash (#p=...)"),
+                )
+                .child(
+                    el("input")
+                        .attr("id", "apr-share-url")
+                        .attr("type", "text")
+                        .attr("readonly", "")
+                        .attr("data-apr-share-url", "")
+                        .attr("value", ""),
+                ),
+        )
+}
+
 fn wave1_controls(s: &SimulationEntry) -> El {
     let action_btn = match s.bundle.as_str() {
         "agents" => el("button")
@@ -1136,82 +1345,94 @@ fn wave1_readouts(s: &SimulationEntry) -> El {
         )
 }
 
+fn simulation_stage_canvas(s: &SimulationEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
+    let mut canvas = el("canvas")
+        .attr("data-sim-canvas", "")
+        .attr("data-sim-preset", &s.preset)
+        .attr("data-sim-seed", s.seed.to_string())
+        .attr("width", "960")
+        .attr("height", "540")
+        .attr("role", "img")
+        .attr("aria-label", format!("{} interactive canvas", s.title));
+    if let Some(blob) = s.apr_blob.as_deref() {
+        canvas = canvas.attr("data-apr-url", format!("/games-apr/{blob}"));
+    }
+    if let Some(sha) = apr_sha {
+        canvas = canvas.attr("data-apr-sha256", sha);
+    }
+    el("div").class("sim-stage").child(canvas).child(
+        el("div")
+            .class("sim-poster")
+            .attr("data-sim-poster", "")
+            .child(
+                el("img")
+                    .class("poster-img")
+                    .attr("src", poster_src)
+                    .attr("alt", format!("{} poster preview", s.title))
+                    .attr("width", "640")
+                    .attr("height", "360"),
+            ),
+    )
+}
+
+fn simulation_stage_controls(s: &SimulationEntry, is_wave: bool, is_sim_pack: bool) -> El {
+    if !is_wave {
+        return live_controls(s);
+    }
+    let controls = wave1_controls(s);
+    if is_sim_pack {
+        controls.child(fullscreen_button())
+    } else {
+        controls
+    }
+}
+
+fn simulation_stage_editor(s: &SimulationEntry) -> El {
+    let fix_label = if s.apr_blob.is_some() {
+        "Fix .apr Policy & Contract"
+    } else {
+        "Project to Verified Manifold"
+    };
+    apr_editor(default_apr_spec(&s.preset), fix_label)
+}
+
+/// Render the interactive simulation canvas stage, controls, readouts, and `.apr` editor.
+fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
+    let is_wave = !matches!(s.bundle.as_str(), "sim" | "demos");
+    let is_sim_pack = s.bundle.starts_with("sim-pack-") || s.bundle.starts_with("sim3d-pack-");
+    let controls = simulation_stage_controls(s, is_wave, is_sim_pack);
+    let readouts = if is_wave {
+        wave1_readouts(s)
+    } else {
+        live_readouts(s)
+    };
+    let stage = simulation_stage_canvas(s, poster_src, apr_sha);
+    let mut root = el("div").attr("data-sim-root", "");
+    if is_sim_pack {
+        root = root.class("sim-stage-wrap");
+    }
+    root = root.child(stage).child(controls).child(readouts);
+    if is_sim_pack {
+        root = root.child(simulation_stage_editor(s));
+    }
+    root
+}
+
 /// Render `/simulations/<slug>/index.html`.
-pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScripts) -> El {
+pub fn simulation_detail_page(
+    c: &Content,
+    s: &SimulationEntry,
+    boots: &BootScripts,
+    apr_sha: Option<&str>,
+) -> El {
     let url = format!("{}simulations/{}/", c.site.origin, s.slug);
     let title = format!("{} ({}) — {}", s.title, s.experiment_id, c.site.site_name);
     let poster_src = format!("/posters/simulations/{}.svg", s.slug);
 
-    let boot = match s.bundle.as_str() {
-        "sim" => Some(boots.sim.as_str()),
-        "demos" => Some(boots.demos.as_str()),
-        "agents" => Some(boots.agents.as_str()),
-        "cloud" => Some(boots.cloud.as_str()),
-        "energy" => Some(boots.energy.as_str()),
-        "bio" => Some(boots.bio.as_str()),
-        "aero" => Some(boots.aero.as_str()),
-        "tierb" => Some(boots.tierb.as_str()),
-        "chaos" => Some(boots.chaos.as_str()),
-        "quant" => Some(boots.quant.as_str()),
-        "opt" => Some(boots.opt.as_str()),
-        "labs" => Some(boots.labs.as_str()),
-        _ => None,
-    };
+    let boot = boots.get(&s.bundle);
 
     let stage_block = if boot.is_some() {
-        let is_wave = matches!(
-            s.bundle.as_str(),
-            "agents"
-                | "cloud"
-                | "energy"
-                | "bio"
-                | "aero"
-                | "tierb"
-                | "chaos"
-                | "quant"
-                | "opt"
-                | "labs"
-        );
-        let controls = if is_wave {
-            wave1_controls(s)
-        } else {
-            live_controls(s)
-        };
-        let readouts = if is_wave {
-            wave1_readouts(s)
-        } else {
-            live_readouts(s)
-        };
-        el("div")
-            .attr("data-sim-root", "")
-            .child(
-                el("div")
-                    .class("sim-stage")
-                    .child(
-                        el("canvas")
-                            .attr("data-sim-canvas", "")
-                            .attr("data-sim-preset", &s.preset)
-                            .attr("width", "960")
-                            .attr("height", "540")
-                            .attr("role", "img")
-                            .attr("aria-label", format!("{} interactive canvas", s.title)),
-                    )
-                    .child(
-                        el("div")
-                            .class("sim-poster")
-                            .attr("data-sim-poster", "")
-                            .child(
-                                el("img")
-                                    .class("poster-img")
-                                    .attr("src", &poster_src)
-                                    .attr("alt", format!("{} poster preview", s.title))
-                                    .attr("width", "640")
-                                    .attr("height", "360"),
-                            ),
-                    ),
-            )
-            .child(controls)
-            .child(readouts)
+        simulation_live_stage(s, &poster_src, apr_sha)
     } else {
         el("img")
             .class("poster-img")
@@ -1269,7 +1490,7 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
                     el("a")
                         .class("button secondary")
                         .attr("href", "/simulations/")
-                        .text("All 68 simulations"),
+                        .text(format!("All {} simulations", c.simulations.len())),
                 ),
             ),
     );
@@ -1279,8 +1500,14 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
 /// Render `/solutions/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn solutions_index_page(c: &Content) -> El {
     let url = format!("{}solutions/", c.site.origin);
-    let title = format!("Verified Open Source Solutions (24) — {}", c.site.site_name);
-    let intro = "24 runnable, contract-verified Sovereign Stack solutions with deterministic SHA-256 build receipts across bashrs, pmat, aprender-contracts (pv), depyler, xpile, and forjar.";
+    let count = c.solutions.len();
+    let title = format!(
+        "Verified Open Source Solutions ({count}) — {}",
+        c.site.site_name
+    );
+    let intro = format!(
+        "{count} runnable, contract-verified Sovereign Stack solutions with deterministic SHA-256 build receipts across bashrs, pmat, aprender-contracts (pv), depyler, xpile, and forjar."
+    );
     let pills =
         el("div")
             .class("pills")
@@ -1325,15 +1552,15 @@ pub fn solutions_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 24 VERIFIED SOLUTIONS"),
+                    .text(format!("CATALOG // {count} VERIFIED SOLUTIONS")),
             )
             .child(el("h1").text("Open Source Solutions Gallery"))
-            .child(el("p").class("lede").text(intro))
+            .child(el("p").class("lede").text(&intro))
             .child(share_menu(&url, &title, "Share Solutions Gallery"))
             .child(pills)
             .children(groups),
     );
-    shell(c, &url, &title, intro, None, main)
+    shell(c, &url, &title, &intro, None, main)
 }
 
 fn bashrs_playground(initial: &str) -> El {
@@ -1500,7 +1727,7 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry, bashrs_boot: &str) -
                     el("a")
                         .class("button secondary")
                         .attr("href", "/solutions/")
-                        .text("All 24 verified solutions"),
+                        .text(format!("All {} verified solutions", c.solutions.len())),
                 ),
             ),
     );
@@ -1510,7 +1737,8 @@ pub fn solution_detail_page(c: &Content, s: &SolutionEntry, bashrs_boot: &str) -
 /// Render `/cheatsheets/index.html` with 0 scripts and collapsible `<details class="group">`.
 pub fn cheatsheets_index_page(c: &Content) -> El {
     let url = format!("{}cheatsheets/", c.site.origin);
-    let title = format!("Verified Cheat Sheets (10) — {}", c.site.site_name);
+    let count = c.cheatsheets.len();
+    let title = format!("Verified Cheat Sheets ({count}) — {}", c.site.site_name);
     let intro = "Contract-verified cheat sheets from paiml/cheatsheets with runnable companion code, sheet.contract.toml rules, and deterministic SHA-256 build receipts.";
     let pills = el("div")
         .class("pills")
@@ -1558,7 +1786,7 @@ pub fn cheatsheets_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text("CATALOG // 10 VERIFIED CHEAT SHEETS"),
+                    .text(format!("CATALOG // {count} VERIFIED CHEAT SHEETS")),
             )
             .child(el("h1").text("Verified Cheat Sheets Gallery"))
             .child(el("p").class("lede").text(intro))
@@ -1650,7 +1878,7 @@ pub fn cheatsheet_detail_page(c: &Content, s: &CheatSheetEntry) -> El {
                         el("a")
                             .class("button secondary")
                             .attr("href", "/cheatsheets/")
-                            .text("All 10 verified cheat sheets"),
+                            .text(format!("All {} verified cheat sheets", c.cheatsheets.len())),
                     ),
             ),
     );
@@ -1899,129 +2127,146 @@ pub fn games_index_page(c: &Content) -> El {
     shell(c, &url, &title, intro, None, main)
 }
 
-fn fullscreen_button() -> El {
-    el("button")
-        .attr("type", "button")
-        .attr("data-sim-fullscreen", "")
-        .attr("aria-pressed", "false")
-        .text("Fullscreen")
+fn game_detail_controls(g: &GameEntry) -> El {
+    el("div")
+        .class("sim-controls")
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-toggle", "")
+                .attr("aria-pressed", "true")
+                .text("Pause"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-reset", "")
+                .text("Reset"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-scenario", "")
+                .text("Human / AI"),
+        )
+        .child(fullscreen_button())
+        .child(
+            el("a")
+                .class("button secondary")
+                .attr("data-sim-remix", "")
+                .attr("href", format!("/games/studio/#remix={}", g.slug))
+                .text("Edit / Remix"),
+        )
 }
 
-fn touch_key_button(class_name: &str, key: &str, label: &str, aria: &str) -> El {
-    el("button")
-        .attr("type", "button")
-        .class(format!("touch-btn {class_name}"))
-        .attr("data-touch-key", key)
-        .attr("aria-label", aria)
-        .text(label)
+fn game_detail_canvas(g: &GameEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
+    let mut canvas = el("canvas")
+        .attr("data-sim-canvas", "")
+        .attr("data-sim-preset", &g.preset)
+        .attr("data-sim-seed", g.seed.to_string())
+        .attr("width", "960")
+        .attr("height", "540")
+        .attr("role", "img")
+        .attr(
+            "aria-label",
+            format!("{} interactive arcade canvas", g.title),
+        );
+    if let Some(blob) = g.apr_blob.as_deref() {
+        canvas = canvas.attr("data-apr-url", format!("/games-apr/{blob}"));
+    }
+    if let Some(sha) = apr_sha {
+        canvas = canvas.attr("data-apr-sha256", sha);
+    }
+    el("div").class("sim-stage").child(canvas).child(
+        el("div")
+            .class("sim-poster")
+            .attr("data-sim-poster", "")
+            .child(
+                el("img")
+                    .class("poster-img")
+                    .attr("src", poster_src)
+                    .attr("alt", format!("{} poster preview", g.title))
+                    .attr("width", "640")
+                    .attr("height", "360"),
+            ),
+    )
 }
 
-fn touch_arcade_pad() -> El {
+type TouchExtra = (&'static str, &'static str, &'static str, &'static str);
+type TouchMapEntry = (&'static str, &'static str, &'static str, Option<TouchExtra>);
+
+fn touch_pinball_pad() -> El {
     el("div")
         .class("touch-pad")
         .attr("data-touch-pad", "")
         .attr("role", "group")
-        .attr("aria-label", "Touch arcade controls")
+        .attr("aria-label", "Pinball touch controls")
+        .child(el("div").class("touch-actions").child(touch_key_button(
+            "touch-flag",
+            "ArrowLeft",
+            "Left flipper",
+            "L-FLIP",
+        )))
         .child(
             el("div")
-                .class("touch-dpad")
-                .child(touch_key_button("touch-up", "ArrowUp", "Up", "Move Up"))
+                .class("touch-actions")
                 .child(touch_key_button(
-                    "touch-left",
-                    "ArrowLeft",
-                    "Left",
-                    "Move Left",
+                    "touch-fire",
+                    "Space",
+                    "Charge and launch plunger",
+                    "PLUNGE",
                 ))
                 .child(touch_key_button(
-                    "touch-down",
-                    "ArrowDown",
-                    "Down",
-                    "Move Down",
-                ))
-                .child(touch_key_button(
-                    "touch-right",
+                    "touch-flag",
                     "ArrowRight",
-                    "Right",
-                    "Move Right",
+                    "Right flipper",
+                    "R-FLIP",
                 )),
         )
-        .child(el("div").class("touch-actions").child(touch_key_button(
-            "touch-fire",
-            "Space",
-            "Fire",
-            "Fire or Action",
-        )))
 }
 
-fn game_stage_panel(g: &GameEntry, poster_src: &str) -> El {
+fn game_touch_pad_for(preset: &str) -> El {
+    if preset == "pinball_2d" {
+        return touch_pinball_pad();
+    }
+    const MAP: &[TouchMapEntry] = &[
+        ("missile_command_2d", "FIRE", "Fire counter-missile", None),
+        ("centipede_2d", "FIRE", "Fire laser bolt", None),
+        ("flappy_physics_2d", "FLAP", "Flap impulse upward", None),
+        ("galaga_2d", "FIRE", "Fire plasma shot", None),
+        ("grid_2048", "STEP", "Step optimal merge", None),
+        (
+            "minesweeper_2d",
+            "REVEAL",
+            "Reveal cell at cursor",
+            Some(("touch-flag", "f", "FLAG", "Toggle flag at cursor")),
+        ),
+        (
+            "tower_defense_2d",
+            "PLACE",
+            "Place tower at cursor",
+            Some(("touch-flag", "u", "UPGRADE", "Upgrade tower at cursor")),
+        ),
+    ];
+    let (_, sym, aria, extra) = MAP
+        .iter()
+        .find(|&&(p, _, _, _)| p == preset)
+        .copied()
+        .unwrap_or(("", "FIRE", "Fire or Action", None));
+    touch_arcade_pad(sym, aria, extra)
+}
+
+fn game_detail_stage(g: &GameEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
+    let controls = game_detail_controls(g);
     el("div")
         .class("sim-stage-wrap game-stage-wrap")
         .attr("data-sim-root", "")
         .attr("tabindex", "0")
         .attr("role", "region")
         .attr("aria-label", format!("{} controls", g.title))
-        .child(
-            el("div")
-                .class("sim-stage")
-                .child(
-                    el("canvas")
-                        .attr("data-sim-canvas", "")
-                        .attr("data-sim-preset", &g.preset)
-                        .attr("data-sim-seed", g.seed.to_string())
-                        .attr("width", "960")
-                        .attr("height", "540")
-                        .attr("role", "img")
-                        .attr(
-                            "aria-label",
-                            format!("{} interactive arcade canvas", g.title),
-                        ),
-                )
-                .child(
-                    el("div")
-                        .class("sim-poster")
-                        .attr("data-sim-poster", "")
-                        .child(
-                            el("img")
-                                .class("poster-img")
-                                .attr("src", poster_src)
-                                .attr("alt", format!("{} poster preview", g.title))
-                                .attr("width", "640")
-                                .attr("height", "360"),
-                        ),
-                ),
-        )
-        .child(touch_arcade_pad())
-        .child(
-            el("div")
-                .class("sim-controls")
-                .child(
-                    el("button")
-                        .attr("type", "button")
-                        .attr("data-sim-toggle", "")
-                        .attr("aria-pressed", "true")
-                        .text("Pause"),
-                )
-                .child(
-                    el("button")
-                        .attr("type", "button")
-                        .attr("data-sim-reset", "")
-                        .text("Reset"),
-                )
-                .child(
-                    el("button")
-                        .attr("type", "button")
-                        .attr("data-sim-scenario", "")
-                        .text("Human / AI"),
-                )
-                .child(fullscreen_button())
-                .child(
-                    el("a")
-                        .class("button secondary")
-                        .attr("data-sim-remix", "")
-                        .attr("href", format!("/games/studio/#remix={}", g.slug))
-                        .text("Edit / Remix"),
-                ),
-        )
+        .child(game_detail_canvas(g, poster_src, apr_sha))
+        .child(game_touch_pad_for(&g.preset))
+        .child(controls)
         .child(
             el("div")
                 .class("kbd-legend")
@@ -2054,14 +2299,8 @@ fn game_stage_panel(g: &GameEntry, poster_src: &str) -> El {
         )
 }
 
-/// Render `/games/<slug>/index.html` with live WASM arcade stage, scoped keyboard focus, and MathML contract.
-pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
-    let url = format!("{}games/{}/", c.site.origin, g.slug);
-    let title = format!("{} ({}) — {}", g.title, g.game_id, c.site.site_name);
-    let poster_src = format!("/posters/games/{}.svg", g.slug);
-    let stage = game_stage_panel(g, &poster_src);
-
-    let (primary_dt, primary_dd, secondary_dt, secondary_dd, eyebrow) = if g.is_3d() {
+fn game_detail_meta_labels(g: &GameEntry) -> (&'static str, &str, &'static str, &str, String) {
+    if g.is_3d() {
         (
             "Arcade Era",
             g.era_label(),
@@ -2077,9 +2316,63 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
             g.category.as_str(),
             format!("{} // ARCADE WASM", g.game_id),
         )
-    };
+    }
+}
 
-    let meta = el("dl")
+/// Render `/games/<slug>/index.html` with live WASM arcade stage, scoped keyboard focus, and MathML contract.
+pub fn game_detail_page(
+    c: &Content,
+    g: &GameEntry,
+    boots: &BootScripts,
+    apr_sha: Option<&str>,
+) -> El {
+    let url = format!("{}games/{}/", c.site.origin, g.slug);
+    let title = format!("{} ({}) — {}", g.title, g.game_id, c.site.site_name);
+    let poster_src = format!("/posters/games/{}.svg", g.slug);
+    let is_arcade_pack =
+        g.bundle.starts_with("arcade-pack-") || g.bundle.starts_with("arcade3d-pack-");
+    let mut stage = game_detail_stage(g, &poster_src, apr_sha);
+    if is_arcade_pack {
+        let fix_label = if g.apr_blob.is_some() {
+            "Fix .apr Policy & Contract"
+        } else {
+            "Project to Verified Manifold"
+        };
+        stage = stage.child(apr_editor(default_apr_spec(&g.preset), fix_label));
+    }
+    let (primary_dt, primary_dd, secondary_dt, secondary_dd, eyebrow) = game_detail_meta_labels(g);
+    let meta = game_detail_meta(g, primary_dt, primary_dd, secondary_dt, secondary_dd);
+    let main = el("main")
+        .attr("id", "main")
+        .class("wrap game-page")
+        .child(
+            el("section")
+                .class("game-hero")
+                .child(el("p").class("eyebrow").text(eyebrow))
+                .child(el("h1").text(&g.title))
+                .child(el("p").class("lede").text(&g.summary))
+                .child(share_menu(&url, &title, "Share this arcade game")),
+        )
+        .child(
+            el("section")
+                .attr("id", "sim")
+                .class("game-hero")
+                .child(el("h2").text("Interactive Arcade Stage"))
+                .child(stage),
+        )
+        .child(game_detail_contract_section(c, g, meta));
+    let boot = boots.get(&g.bundle);
+    shell(c, &url, &title, &g.summary, boot, main)
+}
+
+fn game_detail_meta(
+    g: &GameEntry,
+    primary_dt: &str,
+    primary_dd: &str,
+    secondary_dt: &str,
+    secondary_dd: &str,
+) -> El {
+    el("dl")
         .class("meta-grid")
         .child(
             el("div")
@@ -2104,63 +2397,39 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                 .class("meta-item")
                 .child(el("dt").text("Runtime Bundle"))
                 .child(el("dd").text(&g.bundle)),
-        );
+        )
+}
 
-    let main = el("main")
-        .attr("id", "main")
-        .class("wrap game-page")
+fn game_detail_contract_section(c: &Content, g: &GameEntry, meta: El) -> El {
+    el("section")
+        .child(meta)
+        .child(el("h2").text("Governing Invariant & Equation"))
         .child(
-            el("section")
-                .class("game-hero")
-                .child(el("p").class("eyebrow").text(eyebrow))
-                .child(el("h1").text(&g.title))
-                .child(el("p").class("lede").text(&g.summary))
-                .child(share_menu(&url, &title, "Share this arcade game")),
+            el("div")
+                .class("math-box")
+                .child(el("p").class("muted").text(&g.equation_label))
+                .raw(&g.equation_mathml),
         )
+        .child(el("h2").text("Verification Contract & Falsification"))
+        .child(el("p").text(&g.contract))
+        .child(el("p").class("muted").text(&g.falsification))
         .child(
-            el("section")
-                .attr("id", "sim")
-                .class("game-hero")
-                .child(el("h2").text("Interactive Arcade Stage"))
-                .child(stage),
-        )
-        .child(
-            el("section")
-                .child(meta)
-                .child(el("h2").text("Governing Invariant & Equation"))
+            el("div")
+                .class("actions")
                 .child(
-                    el("div")
-                        .class("math-box")
-                        .child(el("p").class("muted").text(&g.equation_label))
-                        .raw(&g.equation_mathml),
+                    el("a")
+                        .class("button")
+                        .attr("href", &g.course_url)
+                        .attr("rel", "noopener")
+                        .text(&g.course_label),
                 )
-                .child(el("h2").text("Verification Contract & Falsification"))
-                .child(el("p").text(&g.contract))
-                .child(el("p").class("muted").text(&g.falsification))
                 .child(
-                    el("div")
-                        .class("actions")
-                        .child(
-                            el("a")
-                                .class("button")
-                                .attr("href", &g.course_url)
-                                .attr("rel", "noopener")
-                                .text(&g.course_label),
-                        )
-                        .child(
-                            el("a")
-                                .class("button secondary")
-                                .attr("href", "/games/")
-                                .text(format!("All {} arcade games", c.games.len())),
-                        ),
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", "/games/")
+                        .text(format!("All {} arcade games", c.games.len())),
                 ),
-        );
-    let boot = match g.bundle.as_str() {
-        "games3d" => boots.games3d.as_str(),
-        "dracula3d" => boots.dracula3d.as_str(),
-        _ => boots.games2d.as_str(),
-    };
-    shell(c, &url, &title, &g.summary, Some(boot), main)
+        )
 }
 
 /// Render `/404.html`.
@@ -2246,7 +2515,7 @@ fn studio_slider(
         )
 }
 
-fn studio_builder_pane(game_aprs: &AprAssets) -> El {
+fn studio_brain_select(game_aprs: &AprAssets) -> El {
     let mut brain_sel = el("select")
         .attr("id", "studio-brain")
         .attr("data-studio-brain", "");
@@ -2261,149 +2530,157 @@ fn studio_builder_pane(game_aprs: &AprAssets) -> El {
         }
         brain_sel = brain_sel.child(opt);
     }
-    el("aside")
+    brain_sel
+}
+
+fn attach_studio_spec_controls(pane: El) -> El {
+    pane.child(studio_select(
+        "studio-template",
+        "data-studio-template",
+        "Starter Template",
+        &[
+            ("elastic_duel", "2D Elastic Duel"),
+            ("torus_hunter", "2D Torus Hunter"),
+            ("pillar_boss_3d", "3D Pillar Boss Arena"),
+            ("blank_sandbox", "Blank Primitives Sandbox"),
+        ],
+        "pillar_boss_3d",
+    ))
+    .child(studio_select(
+        "studio-proj",
+        "data-studio-proj",
+        "Projection (Unified WebGL2)",
+        &[
+            ("ortho_2d", "2D Ortho"),
+            ("perspective_3d", "3D Perspective"),
+        ],
+        "perspective_3d",
+    ))
+    .child(studio_select(
+        "studio-topo",
+        "data-studio-topo",
+        "Topology",
+        &[
+            ("bounded_box", "Bounded Box"),
+            ("flat_torus", "Flat Torus [0, L)"),
+            ("gothic_nave", "Gothic Nave (4 Pillars)"),
+        ],
+        "gothic_nave",
+    ))
+    .child(studio_select(
+        "studio-phys",
+        "data-studio-phys",
+        "Physics Solver",
+        &[
+            ("swept_elastic", "Swept-AABB Elastic"),
+            ("gravity_thrust", "Gravity + Thrust"),
+            ("se2_ray_los", "SE(2) + Ray-Cylinder LOS"),
+        ],
+        "se2_ray_los",
+    ))
+    .child(studio_slider(
+        "studio-relics",
+        "data-studio-relics",
+        "relics",
+        "Relics / Phase",
+        ("0", "6", "1", "3"),
+    ))
+    .child(studio_slider(
+        "studio-boss",
+        "data-studio-boss",
+        "boss",
+        "Boss Phases",
+        ("0", "3", "1", "3"),
+    ))
+    .child(studio_slider(
+        "studio-speed",
+        "data-studio-speed",
+        "speed",
+        "Entity Speed",
+        ("4", "20", "1", "9"),
+    ))
+    .child(studio_slider(
+        "studio-obstacle",
+        "data-studio-obstacle",
+        "obstacle",
+        "Pillar Radius",
+        ("0.0", "2.2", "0.1", "1.1"),
+    ))
+}
+
+fn studio_builder_pane(game_aprs: &AprAssets) -> El {
+    let brain_sel = studio_brain_select(game_aprs);
+    let pane = el("aside")
         .class("studio-pane")
         .attr("aria-label", "Declarative Spec Builder and .apr Workbench")
-        .child(el("h2").text("Declarative Spec & .apr Workbench"))
-        .child(studio_select(
-            "studio-template",
-            "data-studio-template",
-            "Starter Template",
-            &[
-                ("elastic_duel", "2D Elastic Duel"),
-                ("torus_hunter", "2D Torus Hunter"),
-                ("pillar_boss_3d", "3D Pillar Boss Arena"),
-                ("blank_sandbox", "Blank Primitives Sandbox"),
-            ],
-            "pillar_boss_3d",
-        ))
-        .child(studio_select(
-            "studio-proj",
-            "data-studio-proj",
-            "Projection (Unified WebGL2)",
-            &[
-                ("ortho_2d", "2D Ortho"),
-                ("perspective_3d", "3D Perspective"),
-            ],
-            "perspective_3d",
-        ))
-        .child(studio_select(
-            "studio-topo",
-            "data-studio-topo",
-            "Topology",
-            &[
-                ("bounded_box", "Bounded Box"),
-                ("flat_torus", "Flat Torus [0, L)"),
-                ("gothic_nave", "Gothic Nave (4 Pillars)"),
-            ],
-            "gothic_nave",
-        ))
-        .child(studio_select(
-            "studio-phys",
-            "data-studio-phys",
-            "Physics Solver",
-            &[
-                ("swept_elastic", "Swept-AABB Elastic"),
-                ("gravity_thrust", "Gravity + Thrust"),
-                ("se2_ray_los", "SE(2) + Ray-Cylinder LOS"),
-            ],
-            "se2_ray_los",
-        ))
-        .child(studio_slider(
-            "studio-relics",
-            "data-studio-relics",
-            "relics",
-            "Relics / Phase",
-            ("0", "6", "1", "3"),
-        ))
-        .child(studio_slider(
-            "studio-boss",
-            "data-studio-boss",
-            "boss",
-            "Boss Phases",
-            ("0", "3", "1", "3"),
-        ))
-        .child(studio_slider(
-            "studio-speed",
-            "data-studio-speed",
-            "speed",
-            "Entity Speed",
-            ("4", "20", "1", "9"),
-        ))
-        .child(studio_slider(
-            "studio-obstacle",
-            "data-studio-obstacle",
-            "obstacle",
-            "Pillar Radius",
-            ("0.0", "2.2", "0.1", "1.1"),
-        ))
-        .child(
-            el("div")
-                .class("studio-workbench")
-                .child(el("h3").text(".apr PolicyMlp Workbench (APR1 412 B)"))
-                .child(
-                    el("div")
-                        .class("studio-field")
-                        .child(
-                            el("label")
-                                .attr("for", "studio-brain")
-                                .text("Pre-Trained .apr Brain"),
-                        )
-                        .child(brain_sel),
-                )
-                .child(
-                    el("p").class("muted").text("Digest: ").child(
-                        el("span")
-                            .attr("data-studio-brain-sha", "")
-                            .text("sha256:--"),
-                    ),
-                )
-                .child(
-                    el("p")
-                        .class("muted")
-                        .attr("aria-live", "polite")
-                        .attr("data-studio-brain-status", "")
-                        .text("Loading .apr binary..."),
-                )
-                .child(
-                    el("div")
-                        .class("studio-btn-row")
-                        .child(
-                            el("button")
-                                .attr("type", "button")
-                                .attr("data-studio-train", "")
-                                .text("Train +50 Episodes"),
-                        )
-                        .child(
-                            el("button")
-                                .attr("type", "button")
-                                .attr("data-studio-imitate", "")
-                                .text("Imitate Me"),
-                        )
-                        .child(
-                            el("button")
-                                .attr("type", "button")
-                                .attr("data-studio-export-apr", "")
-                                .text("Export .apr"),
-                        ),
-                )
-                .child(
-                    el("div")
-                        .class("studio-btn-row")
-                        .child(
-                            el("button")
-                                .attr("type", "button")
-                                .attr("data-studio-export-spec", "")
-                                .text("Export Spec JSON"),
-                        )
-                        .child(
-                            el("button")
-                                .attr("type", "button")
-                                .attr("data-studio-export-contract", "")
-                                .text("Export pv Contract"),
-                        ),
+        .child(el("h2").text("Declarative Spec & .apr Workbench"));
+    attach_studio_spec_controls(pane).child(
+        el("div")
+            .class("studio-workbench")
+            .child(el("h3").text(".apr PolicyMlp Workbench (APR1 412 B)"))
+            .child(
+                el("div")
+                    .class("studio-field")
+                    .child(
+                        el("label")
+                            .attr("for", "studio-brain")
+                            .text("Pre-Trained .apr Brain"),
+                    )
+                    .child(brain_sel),
+            )
+            .child(
+                el("p").class("muted").text("Digest: ").child(
+                    el("span")
+                        .attr("data-studio-brain-sha", "")
+                        .text("sha256:--"),
                 ),
-        )
+            )
+            .child(
+                el("p")
+                    .class("muted")
+                    .attr("aria-live", "polite")
+                    .attr("data-studio-brain-status", "")
+                    .text("Loading .apr binary..."),
+            )
+            .child(
+                el("div")
+                    .class("studio-btn-row")
+                    .child(
+                        el("button")
+                            .attr("type", "button")
+                            .attr("data-studio-train", "")
+                            .text("Train +50 Episodes"),
+                    )
+                    .child(
+                        el("button")
+                            .attr("type", "button")
+                            .attr("data-studio-imitate", "")
+                            .text("Imitate Me"),
+                    )
+                    .child(
+                        el("button")
+                            .attr("type", "button")
+                            .attr("data-studio-export-apr", "")
+                            .text("Export .apr"),
+                    ),
+            )
+            .child(
+                el("div")
+                    .class("studio-btn-row")
+                    .child(
+                        el("button")
+                            .attr("type", "button")
+                            .attr("data-studio-export-spec", "")
+                            .text("Export Spec JSON"),
+                    )
+                    .child(
+                        el("button")
+                            .attr("type", "button")
+                            .attr("data-studio-export-contract", "")
+                            .text("Export pv Contract"),
+                    ),
+            ),
+    )
 }
 
 fn studio_contracts_table() -> El {
@@ -2506,7 +2783,7 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
                                 ),
                         ),
                 )
-                .child(touch_arcade_pad())
+                .child(touch_arcade_pad("FIRE", "Fire or Action", None))
                 .child(
                     el("div")
                         .class("sim-controls")
@@ -2708,6 +2985,34 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    fn test_boot_map() -> BTreeMap<String, String> {
+        [
+            ("sim", "s"),
+            ("demos", "d"),
+            ("agents", "a"),
+            ("cloud", "c"),
+            ("apr_rt", "r"),
+            ("bashrs", "b"),
+            ("math", "m"),
+            ("math2", "m2"),
+            ("energy", "e"),
+            ("bio", "i"),
+            ("aero", "o"),
+            ("tierb", "t"),
+            ("chaos", "h"),
+            ("quant", "q"),
+            ("opt", "p"),
+            ("labs", "l"),
+            ("games2d", "g2"),
+            ("games3d", "g3"),
+            ("dracula3d", "gd"),
+            ("gamestudio", "g"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+    }
+
     #[test]
     fn fallback_static_render_paths_remain_sound() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
@@ -2715,32 +3020,41 @@ mod tests {
         let _ = crate::html::render_doc(&model_detail_page(&c, &c.models[0], None, ""));
         let mut s = c.simulations[0].clone();
         s.bundle = "static".into();
-        let boots = BootScripts {
-            sim: "s".into(),
-            demos: "d".into(),
-            agents: "a".into(),
-            cloud: "c".into(),
-            apr_rt: "r".into(),
-            bashrs: "b".into(),
-            math: "m".into(),
-            math2: "m2".into(),
-            energy: "e".into(),
-            bio: "i".into(),
-            aero: "o".into(),
-            tierb: "t".into(),
-            chaos: "h".into(),
-            quant: "q".into(),
-            opt: "p".into(),
-            labs: "l".into(),
-            games2d: "g2".into(),
-            games3d: "g3".into(),
-            dracula3d: "gd".into(),
-            gamestudio: "g".into(),
-        };
+        let boots_map = test_boot_map();
+        let boots = BootScripts::new(boots_map.clone());
+        assert!(boots.require("sim").is_ok());
+        assert!(boots.require("missing").is_err());
+
+        let mut s3d = s.clone();
+        s3d.bundle = "sim3d-pack-01".into();
+        let card3d = crate::html::render_doc(&el("div").child(sim_card(&s3d)));
+        assert!(card3d.contains("LIVE WEBGL2"));
         let card = crate::html::render_doc(&el("div").child(sim_card(&s)));
         assert!(card.contains("CONTRACT + POSTER"));
-        let page_html = crate::html::render_doc(&simulation_detail_page(&c, &s, &boots));
+        let page_html = crate::html::render_doc(&simulation_detail_page(&c, &s, &boots, None));
         assert!(page_html.contains("posters/simulations/"));
+        let mut s_apr = s.clone();
+        s_apr.bundle = "sim-pack-02".into();
+        s_apr.preset = "pid_inverted_pendulum".into();
+        s_apr.apr_blob = Some("cartpole-policy.apr".into());
+        let mut boots_with_sp02 = boots_map;
+        boots_with_sp02.insert("sim-pack-02".into(), "sp02".into());
+        let sp02_boots = BootScripts::new(boots_with_sp02);
+        let sapr_html = crate::html::render_doc(&simulation_detail_page(
+            &c,
+            &s_apr,
+            &sp02_boots,
+            Some(&"b".repeat(64)),
+        ));
+        assert!(sapr_html.contains("data-apr-url=\"/games-apr/cartpole-policy.apr\""));
+        assert!(sapr_html.contains("Fix .apr Policy &amp; Contract"));
+    }
+
+    #[test]
+    fn game_pages_and_default_apr_specs_remain_sound() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = crate::content::load(&root).expect("real content");
+        let boots = BootScripts::new(test_boot_map());
         let games_idx = crate::html::render_doc(&games_index_page(&c));
         assert!(games_idx.contains("games/pong/"));
         assert!(games_idx.contains("games/battlezone-3d/"));
@@ -2749,19 +3063,91 @@ mod tests {
         assert!(games_idx
             .contains("og:image\" content=\"https://interactive.paiml.com/img/paiml-logo.svg\""));
         let g3d = c.games.iter().find(|g| g.is_3d()).unwrap();
-        let g2d = c.games.iter().find(|g| g.bundle == "games2d").unwrap();
+        let g2d = c
+            .games
+            .iter()
+            .find(|g| !g.is_3d() && g.apr_blob.is_none())
+            .unwrap();
         let drac = c.games.iter().find(|g| g.bundle == "dracula3d").unwrap();
+        let g_apr = c.games.iter().find(|g| g.apr_blob.is_some()).unwrap();
         assert!(
-            crate::html::render_doc(&game_detail_page(&c, g3d, &boots)).contains("data-sim-root")
+            crate::html::render_doc(&game_detail_page(&c, g3d, &boots, None))
+                .contains("data-sim-root")
         );
-        let g2_html = crate::html::render_doc(&game_detail_page(&c, g2d, &boots));
+        let g2_html = crate::html::render_doc(&game_detail_page(&c, g2d, &boots, None));
         assert!(g2_html.contains("kbd-legend"));
         assert!(g2_html.contains("EMC Reference"));
-        let d_html = crate::html::render_doc(&game_detail_page(&c, drac, &boots));
+        let d_html = crate::html::render_doc(&game_detail_page(&c, drac, &boots, None));
         assert!(d_html.contains("games/dracula-boss-3d/"));
         assert!(d_html.contains("/gd"));
         assert!(
             g2_html.contains("og:image\" content=\"https://interactive.paiml.com/posters/games/")
         );
+        let gapr_html =
+            crate::html::render_doc(&game_detail_page(&c, g_apr, &boots, Some(&"a".repeat(64))));
+        assert!(gapr_html.contains("Fix .apr Policy &amp; Contract"));
+        assert!(gapr_html.contains("data-apr-url=\"/games-apr/pac-maze-ghost.apr\""));
+        for (preset, needle) in [
+            ("frogger_2d", "min_safe_gap"),
+            ("pac_maze_2d", "policy_w0="),
+            ("missile_command_2d", "blast_radius="),
+            ("centipede_2d", "link_stride="),
+            ("flappy_physics_2d", "pipe_gap="),
+            ("galaga_2d", "dive_max_y="),
+            ("coupled_oscillators_2d", "e0="),
+            ("game_of_life_2d", "born_mask="),
+            ("mdp_value_iteration", "gamma="),
+            ("pid_inverted_pendulum", "kp="),
+            ("wave_equation_2d", "max_energy="),
+            ("reaction_diffusion_gs", "du="),
+            ("grid_2048", "merge_ratio="),
+            ("minesweeper_2d", "mine_count="),
+            ("brachistochrone_lab", "curvature="),
+            ("mandelbrot_zoom", "escape_radius="),
+            ("tower_defense_2d", "max_dps_budget="),
+            ("astar_dijkstra_lab", "mud_cost="),
+            ("pinball_2d", "restitution="),
+            ("epidemic_seir_spatial", "diff="),
+        ] {
+            assert!(
+                default_apr_spec(preset).contains(needle),
+                "{preset} missing {needle}"
+            );
+        }
+        assert_eq!(default_apr_spec("unknown"), "");
+    }
+
+    #[test]
+    fn pack_game_touch_pads_render_expected_controls() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = crate::content::load(&root).expect("real content");
+        let boots = BootScripts::new(BTreeMap::new());
+        let expected: &[(&str, &[&str])] = &[
+            ("missile_command_2d", &[">FIRE</button>"]),
+            ("centipede_2d", &[">FIRE</button>"]),
+            ("flappy_physics_2d", &[">FLAP</button>"]),
+            ("galaga_2d", &[">FIRE</button>"]),
+            ("grid_2048", &[">STEP</button>"]),
+            ("minesweeper_2d", &[">REVEAL</button>", ">FLAG</button>"]),
+            (
+                "tower_defense_2d",
+                &[">PLACE</button>", ">UPGRADE</button>"],
+            ),
+            (
+                "pinball_2d",
+                &[">L-FLIP</button>", ">R-FLIP</button>", ">PLUNGE</button>"],
+            ),
+        ];
+        for (preset, tokens) in expected {
+            let g = c
+                .games
+                .iter()
+                .find(|g| g.preset == *preset)
+                .expect("expected game preset shipped");
+            let html = crate::html::render_doc(&game_detail_page(&c, g, &boots, None));
+            for tok in *tokens {
+                assert!(html.contains(tok), "{preset} missing {tok}");
+            }
+        }
     }
 }

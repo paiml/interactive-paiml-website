@@ -1,4 +1,4 @@
-# Combinatorial Optimization Simulations (8 simulations)
+# Combinatorial Optimization Simulations (10 simulations)
 
 [[simulation]]
 slug = "tsp-grasp-2opt"
@@ -127,3 +127,35 @@ contract = "Pruned node lower bound strictly exceeds incumbent upper bound; term
 falsification = "Falsified if any pruned branch contains a strictly better feasible integer solution."
 equation_label = "Facility Location Cost"
 equation_mathml = "<math display=\"block\"><mrow><mo>min</mo><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>f</mi><mi>i</mi></msub><msub><mi>y</mi><mi>i</mi></msub><mo>+</mo><munder><mo>∑</mo><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></munder><msub><mi>c</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>x</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mrow></math>"
+
+[[simulation]]
+slug = "mdp-value-iteration"
+experiment_id = "SIM-OPT-009"
+title = "MDP Value Iteration"
+domain = "optimization"
+bundle = "sim-pack-01"
+preset = "mdp_value_iteration"
+seed = 3009
+featured = true
+summary = "Synchronous Bellman optimality solver on stochastic 6x4 gridworlds demonstrating Banach contraction ||V_{k+1} - V_k||_inf <= gamma ||V_k - V_{k-1}||_inf, optimal policy extraction, and live gamma manifold projection."
+emc_ref = "EMC-OPT-009 (Banach contraction mapping & Bellman optimality)"
+contract = "Discount factor satisfies 0.05 <= gamma <= 0.99 < 1.0, step_cost <= 0, slip_prob in [0, 0.40], and synchronous Bellman sweeps satisfy ||V_{k+1} - V_k||_inf <= gamma * ||V_k - V_{k-1}||_inf."
+falsification = "Falsified if discount gamma >= 1.0 breaks contraction or value iterates diverge; project_and_recover projects gamma < 1.0 and re-converges fixed point V*."
+equation_label = "Bellman Contraction Mapping"
+equation_mathml = "<math display=\"block\"><mrow><msub><mrow><mo>‖</mo><mi>T</mi><msub><mi>V</mi><mi>k</mi></msub><mo>-</mo><mi>T</mi><msub><mi>V</mi><mrow><mi>k</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>‖</mo></mrow><mo>&#x221E;</mo></msub><mo>&#x2264;</mo><mi>&#x3B3;</mi><msub><mrow><mo>‖</mo><msub><mi>V</mi><mi>k</mi></msub><mo>-</mo><msub><mi>V</mi><mrow><mi>k</mi><mo>-</mo><mn>1</mn></mrow></msub><mo>‖</mo></mrow><mo>&#x221E;</mo></msub><mo>,</mo><mspace width=\"0.5em\"/><mi>&#x3B3;</mi><mo>&lt;</mo><mn>1</mn></mrow></math>"
+
+[[simulation]]
+slug = "astar-dijkstra-lab"
+experiment_id = "SIM-OPT-010"
+title = "A* vs Dijkstra Maze Lab"
+domain = "optimization"
+bundle = "sim-pack-03"
+preset = "astar_dijkstra_lab"
+seed = 3010
+featured = true
+summary = "Side-by-side graph search laboratory comparing weighted A* against Dijkstra over Weighted Swamp, Concave U-Trap, and Diagonal Labyrinth grids, auditing heuristic admissibility h(n) <= h*(n) live via backward Dijkstra cost-to-go."
+emc_ref = "EMC-OPT-010 (Heuristic admissibility h(n) <= h*(n) & A* optimality)"
+contract = "Heuristic weight w in [0.000, 1.000], step_cost in [0.500, 5.000], mud_cost >= step_cost, so h(n) = w * step_cost * manhattan(n, goal) <= h*(n) for every reachable cell n and A* path cost equals Dijkstra optimal cost."
+falsification = "Falsified if weighted heuristic w > 1.000 causes h(n) > h*(n) or yields suboptimal path cost > Dijkstra optimal cost; project_and_recover projects w <= 1.000 and re-solves optimal shortest path."
+equation_label = "Admissibility Bound & Optimal Search"
+equation_mathml = "<math display=\"block\"><mrow><mi>f</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>=</mo><mi>g</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>+</mo><mi>w</mi><mo>&#xB7;</mo><mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mi>w</mi><mo>&#xB7;</mo><mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>&#x2264;</mo><msup><mi>h</mi><mo>*</mo></msup><mo>(</mo><mi>n</mi><mo>)</mo><mspace width=\"0.25em\"/><mo>&#x21D2;</mo><mspace width=\"0.25em\"/><mi>cost</mi><mo>(</mo><msup><mi>A</mi><mo>*</mo></msup><mo>)</mo><mo>=</mo><msup><mi>cost</mi><mo>*</mo></msup></mrow></math>"

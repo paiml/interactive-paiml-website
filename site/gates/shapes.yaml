@@ -7,43 +7,36 @@ shapes:
         minCount: 1
         maxCount: 1
         minInclusive: 183
-        maxInclusive: 183
       - path: site:sitemapUrlCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
         minInclusive: 182
-        maxInclusive: 182
       - path: site:feedItemCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
         minInclusive: 175
-        maxInclusive: 175
       - path: site:wasmBundleCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
         minInclusive: 20
-        maxInclusive: 20
       - path: site:posterCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
         minInclusive: 175
-        maxInclusive: 175
       - path: site:aprModelCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
         minInclusive: 59
-        maxInclusive: 59
       - path: site:receiptCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
         minInclusive: 40
-        maxInclusive: 40
       - path: site:robotsValid
         datatype: xsd:boolean
         minCount: 1

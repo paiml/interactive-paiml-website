@@ -140,6 +140,70 @@ jobs:
         run: cargo test --manifest-path crates/gamestudio-web/Cargo.toml
       - name: GameStudio Coverage (100% lines)
         run: cargo llvm-cov --manifest-path crates/gamestudio-web/Cargo.toml --lib --show-missing-lines --fail-under-lines 100
+      - name: Arcade Pack 01 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/arcade-pack-01-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Sim Pack 01 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/sim-pack-01-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Arcade Pack 02 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/arcade-pack-02-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Sim Pack 02 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/sim-pack-02-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Arcade Pack 03 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/arcade-pack-03-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Sim Pack 03 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/sim-pack-03-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Arcade Pack 04 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/arcade-pack-04-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Sim Pack 04 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/sim-pack-04-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
       - name: E2E Playbook & Headless Chrome Probar Gate
         run: |
           probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out
