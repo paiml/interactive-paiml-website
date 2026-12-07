@@ -40,7 +40,7 @@ finance_queue:
     dataset: "FRED DGS10, DGS2, DTB3 (US-Gov-PD)"
     license_spdx: "US-Gov-PD"
     contract: "No-arbitrage Nelson-Siegel forward curve continuity; spread = y_10y - y_2y in f64."
-    status: queued
+    status: shipped
   - id: F06
     slug: compound-interest-rule-of-72
     pack: finance-pack-03
