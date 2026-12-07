@@ -4,8 +4,8 @@
 //! Forward 10Y real return scatter strictly capped at `2014` with Newey-West HAC disclosure.
 
 use crate::common::{
-    check_tol, fmt_fixed2, fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
-    parse_kv_pairs, quantize_4,
+    check_tol, fmt_fixed2, fmt_fixed3, fmt_fixed4, fmt_sci1, in_closed, in_closed_open,
+    in_open_closed, parse_kv_pairs, quantize_4, reject_unknown_keys, req_f64, req_i32,
 };
 use crate::data::{exact_cape10, shiller_row, CAPE_START_YEAR, FWD_10Y_MAX_YEAR, SHILLER_END_YEAR};
 
@@ -47,43 +47,24 @@ impl CapeParams {
     }
 
     pub fn from_spec(raw: &str) -> Result<Self, String> {
-        let mut year = None;
-        let mut d1 = None;
-        let mut buybacks1 = None;
-        let mut r = None;
-        let mut g = None;
-        for (key, val) in parse_kv_pairs(raw)? {
-            match key.as_str() {
-                "year" => year = parse_i32_decimal(&val),
-                "d1" => d1 = parse_f64_decimal(&val),
-                "buybacks1" => buybacks1 = parse_f64_decimal(&val),
-                "r" => r = parse_f64_decimal(&val),
-                "g" => g = parse_f64_decimal(&val),
-                _ => return Err(format!("unknown key '{key}'")),
-            }
-        }
+        let pairs = parse_kv_pairs(raw)?;
+        reject_unknown_keys(&pairs, &["year", "d1", "buybacks1", "r", "g"])?;
         Ok(Self {
-            year: year.ok_or("missing/invalid year")?,
-            d1: d1.ok_or("missing/invalid d1")?,
-            buybacks1: buybacks1.ok_or("missing/invalid buybacks1")?,
-            r: r.ok_or("missing/invalid r")?,
-            g: g.ok_or("missing/invalid g")?,
+            year: req_i32(&pairs, "year")?,
+            d1: req_f64(&pairs, "d1")?,
+            buybacks1: req_f64(&pairs, "buybacks1")?,
+            r: req_f64(&pairs, "r")?,
+            g: req_f64(&pairs, "g")?,
         })
     }
 
     pub fn bounds_valid(&self) -> bool {
         (CAPE_START_YEAR..=SHILLER_END_YEAR).contains(&self.year)
-            && self.d1.is_finite()
-            && (0.0..=MAX_PAYOUT).contains(&self.d1)
-            && self.buybacks1.is_finite()
-            && (0.0..=MAX_PAYOUT).contains(&self.buybacks1)
+            && in_closed(self.d1, 0.0, MAX_PAYOUT)
+            && in_closed(self.buybacks1, 0.0, MAX_PAYOUT)
             && (self.d1 + self.buybacks1) > 0.0
-            && self.r.is_finite()
-            && self.r > 0.005
-            && self.r <= 0.50
-            && self.g.is_finite()
-            && self.g >= -0.10
-            && self.g < self.r
+            && in_open_closed(self.r, 0.005, 0.50)
+            && in_closed_open(self.g, -0.10, self.r)
     }
 }
 

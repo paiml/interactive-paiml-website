@@ -4,8 +4,8 @@
 //! `|ln(TR_end/TR_start) - Σ[ln(1 + (P_t - P_{t-1} + D_t)/P_{t-1}) + ln(1 - f)]| <= 1e-9`.
 
 use crate::common::{
-    check_tol, fmt_fixed2, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
-    parse_kv_pairs, quantize_4,
+    check_tol, fmt_fixed2, fmt_fixed4, fmt_sci1, in_closed, in_open_closed, parse_kv_pairs,
+    quantize_4, reject_unknown_keys, req_f64, req_i32,
 };
 use crate::data::{shiller_row, SHILLER_END_YEAR, SHILLER_START_YEAR};
 
@@ -47,27 +47,23 @@ impl ShillerParams {
     }
 
     pub fn from_spec(raw: &str) -> Result<Self, String> {
-        let mut start_year = None;
-        let mut end_year = None;
-        let mut fee = None;
-        let mut real_mode = None;
-        let mut initial_capital = None;
-        for (key, val) in parse_kv_pairs(raw)? {
-            match key.as_str() {
-                "start_year" => start_year = parse_i32_decimal(&val),
-                "end_year" => end_year = parse_i32_decimal(&val),
-                "fee" => fee = parse_f64_decimal(&val),
-                "real_mode" => real_mode = parse_i32_decimal(&val),
-                "initial_capital" => initial_capital = parse_f64_decimal(&val),
-                _ => return Err(format!("unknown key '{key}'")),
-            }
-        }
+        let pairs = parse_kv_pairs(raw)?;
+        reject_unknown_keys(
+            &pairs,
+            &[
+                "start_year",
+                "end_year",
+                "fee",
+                "real_mode",
+                "initial_capital",
+            ],
+        )?;
         Ok(Self {
-            start_year: start_year.ok_or("missing/invalid start_year")?,
-            end_year: end_year.ok_or("missing/invalid end_year")?,
-            fee: fee.ok_or("missing/invalid fee")?,
-            real_mode: real_mode.ok_or("missing/invalid real_mode")?,
-            initial_capital: initial_capital.ok_or("missing/invalid initial_capital")?,
+            start_year: req_i32(&pairs, "start_year")?,
+            end_year: req_i32(&pairs, "end_year")?,
+            fee: req_f64(&pairs, "fee")?,
+            real_mode: req_i32(&pairs, "real_mode")?,
+            initial_capital: req_f64(&pairs, "initial_capital")?,
         })
     }
 
@@ -75,13 +71,9 @@ impl ShillerParams {
         (SHILLER_START_YEAR..SHILLER_END_YEAR).contains(&self.start_year)
             && (SHILLER_START_YEAR + 1..=SHILLER_END_YEAR).contains(&self.end_year)
             && self.start_year < self.end_year
-            && self.fee.is_finite()
-            && self.fee >= 0.0
-            && self.fee <= MAX_FEE
+            && in_closed(self.fee, 0.0, MAX_FEE)
             && matches!(self.real_mode, 0 | 1)
-            && self.initial_capital.is_finite()
-            && self.initial_capital > 0.0
-            && self.initial_capital <= 1_000_000.0
+            && in_open_closed(self.initial_capital, 0.0, 1_000_000.0)
     }
 }
 

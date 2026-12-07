@@ -40,6 +40,51 @@ pub fn check_tol(ok: bool, msg: &'static str) -> Result<(), String> {
     }
 }
 
+/// Check `v.is_finite() && v > lo && v <= hi`.
+pub fn in_open_closed(v: f64, lo: f64, hi: f64) -> bool {
+    v.is_finite() && v > lo && v <= hi
+}
+
+/// Check `v.is_finite() && v >= lo && v <= hi`.
+pub fn in_closed(v: f64, lo: f64, hi: f64) -> bool {
+    v.is_finite() && v >= lo && v <= hi
+}
+
+/// Check `v.is_finite() && v >= lo && v < hi`.
+pub fn in_closed_open(v: f64, lo: f64, hi: f64) -> bool {
+    v.is_finite() && v >= lo && v < hi
+}
+
+/// Reject any parsed spec key not listed in `allowed`.
+pub fn reject_unknown_keys(pairs: &[(String, String)], allowed: &[&str]) -> Result<(), String> {
+    for (key, _) in pairs {
+        if !allowed.contains(&key.as_str()) {
+            return Err(format!("unknown key '{key}'"));
+        }
+    }
+    Ok(())
+}
+
+/// Look up a required parsed `i32` field from parsed key-value pairs.
+pub fn req_i32(pairs: &[(String, String)], key: &str) -> Result<i32, String> {
+    pairs
+        .iter()
+        .rev()
+        .find(|(k, _)| k == key)
+        .and_then(|(_, v)| parse_i32_decimal(v))
+        .ok_or_else(|| format!("missing/invalid {key}"))
+}
+
+/// Look up a required parsed `f64` field from parsed key-value pairs.
+pub fn req_f64(pairs: &[(String, String)], key: &str) -> Result<f64, String> {
+    pairs
+        .iter()
+        .rev()
+        .find(|(k, _)| k == key)
+        .and_then(|(_, v)| parse_f64_decimal(v))
+        .ok_or_else(|| format!("missing/invalid {key}"))
+}
+
 /// Format finite `f64` to 2 decimal places without pulling `core::fmt::float`.
 pub fn fmt_fixed2(val: f64) -> String {
     if !val.is_finite() {
@@ -441,6 +486,8 @@ mod tests {
         assert!(parse_kv_pairs("=1").is_err());
         assert!(parse_kv_pairs("k=").is_err());
         assert!(parse_kv_pairs("k=1\nk=2").is_err());
+        assert!(req_i32(&[], "missing").is_err());
+        assert!(req_f64(&[], "missing").is_err());
 
         for s in [
             b"" as &[u8],

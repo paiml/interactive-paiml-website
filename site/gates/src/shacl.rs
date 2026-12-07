@@ -212,19 +212,22 @@ fn insert_page_nodes(g: &mut Graph, pages: &[PageFact]) {
     }
 }
 
+fn bundle_tier_class(tier: BundleTier) -> Option<(String, bool)> {
+    match tier {
+        BundleTier::Compact => Some((ont("CompactWasmBundle"), false)),
+        BundleTier::Games2d => Some((ont("Games2dBundle"), true)),
+        BundleTier::Games3d => Some((ont("Games3dBundle"), true)),
+        BundleTier::Standard => None,
+    }
+}
+
 fn insert_bundle_nodes(g: &mut Graph, bundles: &[BundleFact]) {
     let root = iri("site", "interactive-paiml");
     for b in bundles {
         let id = iri("wasm-bundle", &b.prefix);
         g.insert(&root, ont("hasWasmBundle"), Term::iri(id.clone()));
         g.insert(&id, RDF_TYPE, Term::iri(ont("WasmBundle")));
-        let extra_class = match b.tier {
-            BundleTier::Compact => Some((ont("CompactWasmBundle"), false)),
-            BundleTier::Games2d => Some((ont("Games2dBundle"), true)),
-            BundleTier::Games3d => Some((ont("Games3dBundle"), true)),
-            BundleTier::Standard => None,
-        };
-        if let Some((class_iri, emit_total)) = extra_class {
+        if let Some((class_iri, emit_total)) = bundle_tier_class(b.tier) {
             g.insert(&id, RDF_TYPE, Term::iri(class_iri));
             if emit_total {
                 g.insert(

@@ -88,18 +88,9 @@ fn draw_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, x: f64, y: f64, w: 
     ctx.stroke_rect(x, y, w, h);
 }
 
-fn draw_shiller_history(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &ShillerHistorySim) {
-    let (px, py, pw, ph) = (24.0, 52.0, 592.0, 250.0);
-    draw_panel(ctx, pal, px, py, pw, ph);
-    let (gx, gy, gw, gh) = (px + 42.0, py + 28.0, pw - 58.0, ph - 58.0);
-    let s = sim
-        .params
-        .start_year
-        .clamp(SHILLER_START_YEAR, SHILLER_END_YEAR - 1);
-    let e = sim.params.end_year.clamp(s + 1, SHILLER_END_YEAR);
+fn shiller_log_series(sim: &ShillerHistorySim, s: i32, e: i32) -> Vec<f64> {
     let fee_factor = (1.0 - sim.params.fee).clamp(0.01, 1.0);
     let cpi0 = shiller_row(s).cpi;
-
     let mut log_vals = Vec::with_capacity((e - s + 1) as usize);
     let mut tr = 1.0_f64;
     let mut prev = shiller_row(s);
@@ -116,6 +107,19 @@ fn draw_shiller_history(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Shi
         log_vals.push(v.max(1e-6).ln());
         prev = cur;
     }
+    log_vals
+}
+
+fn draw_shiller_history(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &ShillerHistorySim) {
+    let (px, py, pw, ph) = (24.0, 52.0, 592.0, 250.0);
+    draw_panel(ctx, pal, px, py, pw, ph);
+    let (gx, gy, gw, gh) = (px + 42.0, py + 28.0, pw - 58.0, ph - 58.0);
+    let s = sim
+        .params
+        .start_year
+        .clamp(SHILLER_START_YEAR, SHILLER_END_YEAR - 1);
+    let e = sim.params.end_year.clamp(s + 1, SHILLER_END_YEAR);
+    let log_vals = shiller_log_series(sim, s, e);
     let min_l = log_vals.iter().copied().fold(0.0_f64, f64::min) - 0.2;
     let max_l = log_vals.iter().copied().fold(1.0_f64, f64::max) + 0.2;
     let span = (e - s) as f64;

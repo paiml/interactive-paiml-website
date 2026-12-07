@@ -3250,6 +3250,18 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
     shell(c, &url, &title, &g.summary, Some(studio_boot), main)
 }
 
+fn push_section_urls<'a>(
+    urls: &mut Vec<String>,
+    origin: &str,
+    section: &str,
+    slugs: impl Iterator<Item = &'a str>,
+) {
+    urls.push(format!("{origin}{section}/"));
+    for slug in slugs {
+        urls.push(format!("{origin}{section}/{slug}/"));
+    }
+}
+
 /// Render `/sitemap.xml` listing all canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
     let cap = 9
@@ -3261,36 +3273,46 @@ pub fn sitemap_xml(c: &Content) -> String {
         + c.games.len()
         + c.finance.len();
     let mut urls = Vec::with_capacity(cap);
-    urls.push(c.site.origin.clone());
-    urls.push(format!("{}models/", c.site.origin));
-    for m in &c.models {
-        urls.push(format!("{}models/{}/", c.site.origin, m.slug));
-    }
-    urls.push(format!("{}simulations/", c.site.origin));
-    for s in &c.simulations {
-        urls.push(format!("{}simulations/{}/", c.site.origin, s.slug));
-    }
-    urls.push(format!("{}solutions/", c.site.origin));
-    for sol in &c.solutions {
-        urls.push(format!("{}solutions/{}/", c.site.origin, sol.slug));
-    }
-    urls.push(format!("{}cheatsheets/", c.site.origin));
-    for sh in &c.cheatsheets {
-        urls.push(format!("{}cheatsheets/{}/", c.site.origin, sh.slug));
-    }
-    urls.push(format!("{}math/", c.site.origin));
-    for m in &c.math {
-        urls.push(format!("{}math/{}/", c.site.origin, m.slug));
-    }
-    urls.push(format!("{}games/", c.site.origin));
-    for g in &c.games {
-        urls.push(format!("{}games/{}/", c.site.origin, g.slug));
-    }
-    urls.push(format!("{}games/studio/", c.site.origin));
-    urls.push(format!("{}finance/", c.site.origin));
-    for f in &c.finance {
-        urls.push(format!("{}finance/{}/", c.site.origin, f.slug));
-    }
+    let o = &c.site.origin;
+    urls.push(o.clone());
+    push_section_urls(
+        &mut urls,
+        o,
+        "models",
+        c.models.iter().map(|m| m.slug.as_str()),
+    );
+    push_section_urls(
+        &mut urls,
+        o,
+        "simulations",
+        c.simulations.iter().map(|s| s.slug.as_str()),
+    );
+    push_section_urls(
+        &mut urls,
+        o,
+        "solutions",
+        c.solutions.iter().map(|s| s.slug.as_str()),
+    );
+    push_section_urls(
+        &mut urls,
+        o,
+        "cheatsheets",
+        c.cheatsheets.iter().map(|s| s.slug.as_str()),
+    );
+    push_section_urls(&mut urls, o, "math", c.math.iter().map(|m| m.slug.as_str()));
+    push_section_urls(
+        &mut urls,
+        o,
+        "games",
+        c.games.iter().map(|g| g.slug.as_str()),
+    );
+    urls.push(format!("{o}games/studio/"));
+    push_section_urls(
+        &mut urls,
+        o,
+        "finance",
+        c.finance.iter().map(|f| f.slug.as_str()),
+    );
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
     for u in urls {
         out.push_str("  <url><loc>");

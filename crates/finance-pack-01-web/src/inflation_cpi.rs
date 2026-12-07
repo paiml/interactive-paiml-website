@@ -3,8 +3,8 @@
 //! Verifies exact `f64` Fisher equation `|(1+r_nom)/(1+i) - (1+r_real)| <= 1e-9` and purchasing power conservation.
 
 use crate::common::{
-    check_tol, fmt_fixed2, fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
-    parse_kv_pairs, quantize_4,
+    check_tol, fmt_fixed2, fmt_fixed3, fmt_fixed4, fmt_sci1, in_open_closed, parse_kv_pairs,
+    quantize_4, reject_unknown_keys, req_f64, req_i32,
 };
 use crate::data::{bls_cpi_u, CPI_END_YEAR, CPI_START_YEAR};
 
@@ -55,27 +55,23 @@ impl InflationParams {
     }
 
     pub fn from_spec(raw: &str) -> Result<Self, String> {
-        let mut start_year = None;
-        let mut end_year = None;
-        let mut nominal_amount = None;
-        let mut r_nom = None;
-        let mut infl_rate = None;
-        for (key, val) in parse_kv_pairs(raw)? {
-            match key.as_str() {
-                "start_year" => start_year = parse_i32_decimal(&val),
-                "end_year" => end_year = parse_i32_decimal(&val),
-                "nominal_amount" => nominal_amount = parse_f64_decimal(&val),
-                "r_nom" => r_nom = parse_f64_decimal(&val),
-                "infl_rate" => infl_rate = parse_f64_decimal(&val),
-                _ => return Err(format!("unknown key '{key}'")),
-            }
-        }
+        let pairs = parse_kv_pairs(raw)?;
+        reject_unknown_keys(
+            &pairs,
+            &[
+                "start_year",
+                "end_year",
+                "nominal_amount",
+                "r_nom",
+                "infl_rate",
+            ],
+        )?;
         Ok(Self {
-            start_year: start_year.ok_or("missing/invalid start_year")?,
-            end_year: end_year.ok_or("missing/invalid end_year")?,
-            nominal_amount: nominal_amount.ok_or("missing/invalid nominal_amount")?,
-            r_nom: r_nom.ok_or("missing/invalid r_nom")?,
-            infl_rate: infl_rate.ok_or("missing/invalid infl_rate")?,
+            start_year: req_i32(&pairs, "start_year")?,
+            end_year: req_i32(&pairs, "end_year")?,
+            nominal_amount: req_f64(&pairs, "nominal_amount")?,
+            r_nom: req_f64(&pairs, "r_nom")?,
+            infl_rate: req_f64(&pairs, "infl_rate")?,
         })
     }
 
@@ -83,15 +79,9 @@ impl InflationParams {
         (CPI_START_YEAR..CPI_END_YEAR).contains(&self.start_year)
             && (CPI_START_YEAR + 1..=CPI_END_YEAR).contains(&self.end_year)
             && self.start_year < self.end_year
-            && self.nominal_amount.is_finite()
-            && self.nominal_amount > 0.0
-            && self.nominal_amount <= 1_000_000.0
-            && self.r_nom.is_finite()
-            && self.r_nom > -1.0
-            && self.r_nom <= 10.0
-            && self.infl_rate.is_finite()
-            && self.infl_rate > -1.0
-            && self.infl_rate <= 10.0
+            && in_open_closed(self.nominal_amount, 0.0, 1_000_000.0)
+            && in_open_closed(self.r_nom, -1.0, 10.0)
+            && in_open_closed(self.infl_rate, -1.0, 10.0)
     }
 }
 

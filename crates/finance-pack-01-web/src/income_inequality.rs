@@ -3,8 +3,8 @@
 //! Verifies exact `f64` Lorenz-Gini trapezoid integral, density-slope `s_i / w_i` monotonicity, and Pareto tail `alpha > 1`.
 
 use crate::common::{
-    check_tol, fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
-    parse_kv_pairs, quantize_4,
+    check_tol, fmt_fixed3, fmt_fixed4, fmt_sci1, in_open_closed, parse_kv_pairs, quantize_4,
+    reject_unknown_keys, req_f64, req_i32,
 };
 use crate::data::{
     census_row, wid_row, CENSUS_END_YEAR, CENSUS_START_YEAR, WID_END_YEAR, WID_START_YEAR,
@@ -89,32 +89,29 @@ impl InequalityParams {
     }
 
     pub fn from_spec(raw: &str) -> Result<Self, String> {
-        let mut series = None;
-        let mut year = None;
-        let mut q = [None; 5];
-        let mut pareto_alpha = None;
-        for (key, val) in parse_kv_pairs(raw)? {
-            match key.as_str() {
-                "series" => series = parse_i32_decimal(&val),
-                "year" => year = parse_i32_decimal(&val),
-                "q1" => q[0] = parse_f64_decimal(&val),
-                "q2" => q[1] = parse_f64_decimal(&val),
-                "q3" => q[2] = parse_f64_decimal(&val),
-                "q4" => q[3] = parse_f64_decimal(&val),
-                "q5" => q[4] = parse_f64_decimal(&val),
-                "pareto_alpha" => pareto_alpha = parse_f64_decimal(&val),
-                _ => return Err(format!("unknown key '{key}'")),
-            }
-        }
+        let pairs = parse_kv_pairs(raw)?;
+        reject_unknown_keys(
+            &pairs,
+            &[
+                "series",
+                "year",
+                "q1",
+                "q2",
+                "q3",
+                "q4",
+                "q5",
+                "pareto_alpha",
+            ],
+        )?;
         Ok(Self {
-            series: series.ok_or("missing/invalid series")?,
-            year: year.ok_or("missing/invalid year")?,
-            q1: q[0].ok_or("missing/invalid q1")?,
-            q2: q[1].ok_or("missing/invalid q2")?,
-            q3: q[2].ok_or("missing/invalid q3")?,
-            q4: q[3].ok_or("missing/invalid q4")?,
-            q5: q[4].ok_or("missing/invalid q5")?,
-            pareto_alpha: pareto_alpha.ok_or("missing/invalid pareto_alpha")?,
+            series: req_i32(&pairs, "series")?,
+            year: req_i32(&pairs, "year")?,
+            q1: req_f64(&pairs, "q1")?,
+            q2: req_f64(&pairs, "q2")?,
+            q3: req_f64(&pairs, "q3")?,
+            q4: req_f64(&pairs, "q4")?,
+            q5: req_f64(&pairs, "q5")?,
+            pareto_alpha: req_f64(&pairs, "pareto_alpha")?,
         })
     }
 
@@ -128,19 +125,17 @@ impl InequalityParams {
 
     pub fn bounds_valid(&self) -> bool {
         let (y_lo, y_hi) = self.year_bounds();
-        let s = self.shares();
-        let sum = s.iter().sum::<f64>();
-        let all_pos = s.iter().all(|&v| v.is_finite() && v > 0.0 && v < 1.0);
-        let monotone = density_slopes_monotone(&[0.2; 5], &s);
         matches!(self.series, 0 | 1)
             && (y_lo..=y_hi).contains(&self.year)
-            && all_pos
-            && (sum - 1.0).abs() <= 1e-3
-            && monotone
-            && self.pareto_alpha.is_finite()
-            && self.pareto_alpha > 1.0
-            && self.pareto_alpha <= 10.0
+            && shares_valid(self.shares())
+            && in_open_closed(self.pareto_alpha, 1.0, 10.0)
     }
+}
+
+fn shares_valid(s: [f64; 5]) -> bool {
+    let sum = s.iter().sum::<f64>();
+    let all_pos = s.iter().all(|&v| v.is_finite() && v > 0.0 && v < 1.0);
+    all_pos && (sum - 1.0).abs() <= 1e-3 && density_slopes_monotone(&[0.2; 5], &s)
 }
 
 /// Check that bracket density slopes `s_i / w_i` are non-decreasing (`L'' >= 0`).
@@ -176,9 +171,7 @@ pub fn lorenz_trapezoid_gini(widths: &[f64], shares: &[f64]) -> (f64, f64, f64) 
     (g_trap, area, residual)
 }
 
-/// Project arbitrary quintile shares onto the positive monotone simplex (`s1 <= ... <= s5`, exact `sum = 1.0000`).
-pub fn project_monotone_simplex(raw: [f64; 5]) -> [f64; 5] {
-    // Pool Adjacent Violators Algorithm (PAVA) in f64, then exact integer basis-point simplex projection (10_000 bp = 1.0000).
+fn pava_monotone(raw: [f64; 5]) -> [f64; 5] {
     let mut blocks: [(f64, usize); 5] = [(0.0, 0); 5];
     let mut n_blocks = 0usize;
     for v in raw {
@@ -201,6 +194,10 @@ pub fn project_monotone_simplex(raw: [f64; 5]) -> [f64; 5] {
             pos += 1;
         }
     }
+    vals
+}
+
+fn quantize_simplex_bp(vals: [f64; 5]) -> [f64; 5] {
     let sum_f: f64 = vals.iter().sum();
     let mut bp = [0u32; 5];
     for i in 0..5 {
@@ -223,6 +220,12 @@ pub fn project_monotone_simplex(raw: [f64; 5]) -> [f64; 5] {
         sum_bp -= 1;
     }
     bp.map(|v| quantize_4(f64::from(v) / 10_000.0))
+}
+
+/// Project arbitrary quintile shares onto the positive monotone simplex (`s1 <= ... <= s5`, exact `sum = 1.0000`).
+pub fn project_monotone_simplex(raw: [f64; 5]) -> [f64; 5] {
+    // Pool Adjacent Violators Algorithm (PAVA) in f64, then exact integer basis-point simplex projection (10_000 bp = 1.0000).
+    quantize_simplex_bp(pava_monotone(raw))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -334,22 +337,8 @@ impl IncomeInequalitySim {
         1.0 / (2.0 * self.params.pareto_alpha - 1.0)
     }
 
-    pub fn contract_error(&self) -> Result<(), String> {
-        let p = &self.params;
-        if !matches!(p.series, 0 | 1) {
-            return Err(format!("series={} must be 0 (Census) or 1 (WID)", p.series));
-        }
-        let (y_lo, y_hi) = p.year_bounds();
-        if !(y_lo..=y_hi).contains(&p.year) {
-            return Err(format!("year={} out of [{y_lo}, {y_hi}]", p.year));
-        }
-        if !p.pareto_alpha.is_finite() || p.pareto_alpha <= 1.0 || p.pareto_alpha > 10.0 {
-            return Err(format!(
-                "pareto_alpha={} violates alpha > 1 (divergent mean)",
-                fmt_fixed3(p.pareto_alpha)
-            ));
-        }
-        let s = p.shares();
+    fn validate_shares_contract(&self) -> Result<(), String> {
+        let s = self.params.shares();
         if s.iter().any(|&v| !v.is_finite() || v <= 0.0 || v >= 1.0) {
             return Err("quintile share out of (0, 1)".into());
         }
@@ -366,6 +355,24 @@ impl IncomeInequalitySim {
             g_trap.is_finite() && (0.0..1.0).contains(&g_trap) && residual <= TOL_GINI,
             "Lorenz-Gini residual > 1e-9",
         )
+    }
+
+    pub fn contract_error(&self) -> Result<(), String> {
+        let p = &self.params;
+        if !matches!(p.series, 0 | 1) {
+            return Err(format!("series={} must be 0 (Census) or 1 (WID)", p.series));
+        }
+        let (y_lo, y_hi) = p.year_bounds();
+        if !(y_lo..=y_hi).contains(&p.year) {
+            return Err(format!("year={} out of [{y_lo}, {y_hi}]", p.year));
+        }
+        if !in_open_closed(p.pareto_alpha, 1.0, 10.0) {
+            return Err(format!(
+                "pareto_alpha={} violates alpha > 1 (divergent mean)",
+                fmt_fixed3(p.pareto_alpha)
+            ));
+        }
+        self.validate_shares_contract()
     }
 
     pub fn invariant_ok(&self) -> bool {

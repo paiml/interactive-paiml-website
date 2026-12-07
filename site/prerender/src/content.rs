@@ -774,29 +774,46 @@ fn validate_games(entries: &[GameEntry]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_one_finance(f: &FinanceEntry) -> Result<(), String> {
-    validate_slug(&f.slug, &f.finance_id)?;
-    validate_mathml(&f.equation_mathml, &f.finance_id)?;
-    let sha_ok = f.dataset_sha256.len() == 64
-        && f.dataset_sha256
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    let cites_ok = !f.citations.is_empty()
-        && f.citations.iter().all(|c| {
+fn is_valid_sha256_hex(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn finance_citations_valid(cites: &[FinanceCitation]) -> bool {
+    !cites.is_empty()
+        && cites.iter().all(|c| {
             !c.label.trim().is_empty()
                 && !c.license.trim().is_empty()
                 && (c.url.is_empty() || c.url.starts_with("https://"))
-        });
-    let fields_ok = !f.preset.trim().is_empty()
-        && !f.title.trim().is_empty()
-        && !f.summary.trim().is_empty()
-        && !f.default_spec.trim().is_empty()
-        && !f.contract.trim().is_empty()
-        && !f.falsification.trim().is_empty()
-        && !f.vintage_date.trim().is_empty()
-        && !f.license_spdx.trim().is_empty()
-        && !f.disclaimer.trim().is_empty();
-    if !is_finance_pack(&f.bundle) || f.seed == 0 || !sha_ok || !cites_ok || !fields_ok {
+        })
+}
+
+fn finance_fields_nonempty(f: &FinanceEntry) -> bool {
+    [
+        &f.preset,
+        &f.title,
+        &f.summary,
+        &f.default_spec,
+        &f.contract,
+        &f.falsification,
+        &f.vintage_date,
+        &f.license_spdx,
+        &f.disclaimer,
+    ]
+    .iter()
+    .all(|s| !s.trim().is_empty())
+}
+
+fn validate_one_finance(f: &FinanceEntry) -> Result<(), String> {
+    validate_slug(&f.slug, &f.finance_id)?;
+    validate_mathml(&f.equation_mathml, &f.finance_id)?;
+    let meta_ok = is_finance_pack(&f.bundle)
+        && f.seed != 0
+        && is_valid_sha256_hex(&f.dataset_sha256)
+        && finance_citations_valid(&f.citations)
+        && finance_fields_nonempty(f);
+    if !meta_ok {
         return Err(format!("{}: invalid finance entry metadata", f.slug));
     }
     Ok(())

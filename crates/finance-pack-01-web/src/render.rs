@@ -88,8 +88,7 @@ fn draw_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, x: f64, y: f64, w: 
     ctx.stroke_rect(x, y, w, h);
 }
 
-fn draw_inequality(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &IncomeInequalitySim) {
-    // Left panel: Lorenz Curve + Line of Equality
+fn draw_lorenz_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &IncomeInequalitySim) {
     let (lx, ly, lw, lh) = (24.0, 52.0, 276.0, 250.0);
     draw_panel(ctx, pal, lx, ly, lw, lh);
     let (px, py, pw, ph) = (lx + 34.0, ly + 22.0, lw - 48.0, lh - 48.0);
@@ -145,8 +144,13 @@ fn draw_inequality(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &IncomeIn
         lx + 10.0,
         ly + 15.0,
     );
+}
 
-    // Right panel: Historical Gini / Top-1% Trajectory (1967-2023)
+fn draw_inequality_history_panel(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &IncomeInequalitySim,
+) {
     let (rx, ry, rw, rh) = (314.0, 52.0, 302.0, 250.0);
     draw_panel(ctx, pal, rx, ry, rw, rh);
     let (gx, gy, gw, gh) = (rx + 36.0, ry + 26.0, rw - 50.0, rh - 52.0);
@@ -195,6 +199,11 @@ fn draw_inequality(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &IncomeIn
         rx + 10.0,
         ry + rh - 8.0,
     );
+}
+
+fn draw_inequality(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &IncomeInequalitySim) {
+    draw_lorenz_panel(ctx, pal, sim);
+    draw_inequality_history_panel(ctx, pal, sim);
 }
 
 fn draw_inflation(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &InflationCpiSim) {
