@@ -228,6 +228,23 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
             grn = t.green
         );
     }
+    if s.slug == "brachistochrone-lab" {
+        return format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <line x1=\"160\" y1=\"106\" x2=\"480\" y2=\"226\" stroke=\"{mut}\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/>\
+             <path d=\"M 160 106 Q 270 194 480 226\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2.4\"/>\
+             <path d=\"M 160 106 C 175 236 330 264 480 226\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"3\"/>\
+             <circle cx=\"288\" cy=\"154\" r=\"7\" fill=\"{mut}\"/>\
+             <circle cx=\"324\" cy=\"184\" r=\"7\" fill=\"{blu}\"/>\
+             <circle cx=\"362\" cy=\"234\" r=\"8\" fill=\"{grn}\"/>",
+            elev = t.bg_elev,
+            bdr = t.border_subtle,
+            mut = t.text_muted,
+            blu = t.blue,
+            acc = t.accent,
+            grn = t.green
+        );
+    }
     let h = hash_seed(&s.slug);
     let rx = 140 + (h % 45) as i32;
     let ry = 65 + (h % 25) as i32;
@@ -609,6 +626,27 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             blu = t.blue,
             cor = t.coral,
             acc = t.accent,
+            pri = t.text_primary
+        ),
+        "grid_2048" => format!(
+            "<rect x=\"222\" y=\"78\" width=\"196\" height=\"196\" rx=\"6\" fill=\"{elev}\" stroke=\"{bdr}\" stroke-width=\"2\"/>\
+             <rect x=\"229\" y=\"85\" width=\"41\" height=\"41\" rx=\"4\" fill=\"{cor}\" fill-opacity=\"0.42\" stroke=\"{cor}\"/>\
+             <rect x=\"276\" y=\"85\" width=\"41\" height=\"41\" rx=\"4\" fill=\"{acc}\" fill-opacity=\"0.38\" stroke=\"{acc}\"/>\
+             <rect x=\"323\" y=\"85\" width=\"41\" height=\"41\" rx=\"4\" fill=\"{grn}\" fill-opacity=\"0.34\" stroke=\"{grn}\"/>\
+             <rect x=\"370\" y=\"85\" width=\"41\" height=\"41\" rx=\"4\" fill=\"{blu}\" fill-opacity=\"0.30\" stroke=\"{blu}\"/>\
+             <rect x=\"229\" y=\"132\" width=\"41\" height=\"41\" rx=\"4\" fill=\"{grn}\" fill-opacity=\"0.34\" stroke=\"{grn}\"/>\
+             <rect x=\"276\" y=\"132\" width=\"41\" height=\"41\" rx=\"4\" fill=\"{blu}\" fill-opacity=\"0.30\" stroke=\"{blu}\"/>\
+             <rect x=\"323\" y=\"132\" width=\"41\" height=\"41\" rx=\"4\" fill=\"{mut}\" fill-opacity=\"0.24\" stroke=\"{mut}\"/>\
+             <rect x=\"229\" y=\"179\" width=\"41\" height=\"41\" rx=\"4\" fill=\"{blu}\" fill-opacity=\"0.30\" stroke=\"{blu}\"/>\
+             <text x=\"249\" y=\"110\" text-anchor=\"middle\" fill=\"{pri}\" font-family=\"monospace\" font-size=\"13\" font-weight=\"700\">2048</text>\
+             <text x=\"296\" y=\"110\" text-anchor=\"middle\" fill=\"{pri}\" font-family=\"monospace\" font-size=\"13\" font-weight=\"700\">512</text>",
+            elev = t.bg_elev,
+            bdr = t.border_subtle,
+            cor = t.coral,
+            acc = t.accent,
+            grn = t.green,
+            blu = t.blue,
+            mut = t.text_muted,
             pri = t.text_primary
         ),
         _ => format!(

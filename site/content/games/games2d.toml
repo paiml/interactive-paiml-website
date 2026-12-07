@@ -518,3 +518,45 @@ action = "Toggle Human or AI"
 [[game.controls]]
 key = "Esc"
 action = "Release focus"
+
+[[game]]
+slug = "grid-2048"
+game_id = "GAME-2D-014"
+title = "2048 Merge Grid"
+category = "games2d"
+bundle = "arcade-pack-03"
+preset = "grid_2048"
+seed = 8014
+featured = true
+summary = "Deterministic 4x4 sliding-tile puzzle enforcing exact tile mass conservation sum(tiles) == sum(spawned_tiles), monotone merges, corner-gradient AI attract mode, touch D-pad, and client-side manifold projection."
+emc_ref = "EMC-GAME-014 (Tile mass conservation sum(tiles) == sum(spawned_tiles) & monotone merge)"
+contract = "spawn_base lies in {2, 4}, merge_ratio == 2 guarantees sum(tiles) == sum(spawned_tiles) across every slide, every nonzero tile is a power of two, and sum(tiles) and max(tiles) increase monotonically."
+falsification = "Falsified if spawn_base is not in {2, 4}, merge_ratio != 2 breaks tile sum conservation, or any tile leaves the power-of-two manifold; project_and_recover snaps powers of two and reconciles spawned_sum."
+equation_label = "Tile Mass Conservation & Monotone Merge"
+equation_mathml = "<math display=\"block\"><mrow><munder><mo>&#x2211;</mo><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></munder><msub><mi>T</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>=</mo><munder><mo>&#x2211;</mo><mi>k</mi></munder><msub><mi>s</mi><mi>k</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mi>v</mi><mo>+</mo><mi>v</mi><mo>=</mo><mn>2</mn><mi>v</mi></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Slide all tiles"
+
+[[game.controls]]
+key = "Space"
+action = "Step optimal merge"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset grid"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"

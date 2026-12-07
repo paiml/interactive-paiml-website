@@ -163,6 +163,14 @@ machine:
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_2048_stage:
+      id: "game_2048_stage"
+      description: "Live 2048 Merge Grid WASM stage (/games/grid-2048/) enforcing sum(tiles) == sum(spawned_tiles), monotone merges, >=48px touch D-pad + STEP, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "2048 Merge Grid runs live canvas, >=48px touch D-pad, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     sim_coupled_oscillators_stage:
       id: "sim_coupled_oscillators_stage"
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
@@ -208,6 +216,14 @@ machine:
       description: "Live Gray-Scott Reaction-Diffusion WASM stage (/simulations/reaction-diffusion-gs/) verifying u,v in [0,1] and (F,k) diffusion stability with apr-editor manifold recovery"
       invariants:
         - description: "Gray-Scott satisfies u,v in [0,1] and supports (F,k)/diffusion falsification and manifold recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_brachistochrone_stage:
+      id: "sim_brachistochrone_stage"
+      description: "Live Brachistochrone Race WASM stage (/simulations/brachistochrone-lab/) verifying cycloid T_cyc < T_para < T_line optimality and E == E0 energy conservation with apr-editor manifold recovery"
+      invariants:
+        - description: "Brachistochrone Race satisfies T_cyc < T_para < T_line and supports friction/curvature falsification and cycloid manifold recovery"
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -297,8 +313,17 @@ machine:
           selector: "canvas[data-sim-canvas][data-sim-preset=\"reaction_diffusion_gs\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "reaction_diffusion_to_solutions"
+    - id: "reaction_diffusion_to_brachistochrone"
       from: "sim_reaction_diffusion_stage"
+      to: "sim_brachistochrone_stage"
+      event: "open_brachistochrone_lab"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"brachistochrone_lab\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "brachistochrone_to_solutions"
+      from: "sim_brachistochrone_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -426,8 +451,19 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "galaga_to_battlezone"
+    - id: "galaga_to_2048"
       from: "game_galaga_stage"
+      to: "game_2048_stage"
+      event: "open_grid_2048"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"grid_2048\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"ArrowLeft\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "grid_2048_to_battlezone"
+      from: "game_2048_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:

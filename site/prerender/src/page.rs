@@ -1181,6 +1181,14 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "reaction_diffusion_gs",
         "f=0.0545\nk=0.0620\ndu=0.1600\ndv=0.0800\ndt=1.000",
     ),
+    (
+        "grid_2048",
+        "spawn_base=2\nmerge_ratio=2\nfour_prob=0.10\ntarget_tile=2048\nai_hz=6.00",
+    ),
+    (
+        "brachistochrone_lab",
+        "gravity=9.810\nspan_x=5.000\ndrop_y=2.500\ncurvature=1.000\nfriction=0.000",
+    ),
 ];
 
 fn default_apr_spec(preset: &str) -> &'static str {
@@ -2148,6 +2156,7 @@ pub fn game_detail_page(
             "centipede_2d" => ("FIRE", "Fire laser bolt"),
             "flappy_physics_2d" => ("FLAP", "Flap impulse upward"),
             "galaga_2d" => ("FIRE", "Fire plasma shot"),
+            "grid_2048" => ("STEP", "Step optimal merge"),
             _ => ("HOP", "Hop or action"),
         };
         stage = stage.child(touch_arcade_pad(sym, aria));
@@ -2918,6 +2927,8 @@ mod tests {
         assert!(default_apr_spec("pid_inverted_pendulum").contains("kp="));
         assert!(default_apr_spec("wave_equation_2d").contains("max_energy="));
         assert!(default_apr_spec("reaction_diffusion_gs").contains("du="));
+        assert!(default_apr_spec("grid_2048").contains("merge_ratio="));
+        assert!(default_apr_spec("brachistochrone_lab").contains("curvature="));
         let g_mc = c
             .games
             .iter()
@@ -2953,6 +2964,15 @@ mod tests {
         assert!(
             crate::html::render_doc(&game_detail_page(&c, g_ga, &boots, None))
                 .contains(">FIRE</button>")
+        );
+        let g_2048 = c
+            .games
+            .iter()
+            .find(|g| g.preset == "grid_2048")
+            .expect("grid-2048 shipped");
+        assert!(
+            crate::html::render_doc(&game_detail_page(&c, g_2048, &boots, None))
+                .contains(">STEP</button>")
         );
         assert_eq!(default_apr_spec("unknown"), "");
     }

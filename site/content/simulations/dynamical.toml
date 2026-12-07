@@ -240,3 +240,19 @@ contract = "Chemical concentrations u, v remain finite in [0, 1] everywhere, fee
 falsification = "Falsified if (F, k) leaves the pattern stability region, diffusion rates violate 4*du*dt <= 0.9600 or dv > 0.90*du, or any concentration escapes [0, 1]; project_and_recover projects (F, k, du, dv, dt) and clamps (u, v) to [0, 1]."
 equation_label = "Gray-Scott Coupled Morphogenesis PDE"
 equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mo>&#x2202;</mo><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>D</mi><mi>u</mi></msub><msup><mo>&#x2207;</mo><mn>2</mn></msup><mi>u</mi><mo>-</mo><mi>u</mi><msup><mi>v</mi><mn>2</mn></msup><mo>+</mo><mi>F</mi><mo>(</mo><mn>1</mn><mo>-</mo><mi>u</mi><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mrow><mo>&#x2202;</mo><mi>v</mi></mrow><mrow><mo>&#x2202;</mo><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>D</mi><mi>v</mi></msub><msup><mo>&#x2207;</mo><mn>2</mn></msup><mi>v</mi><mo>+</mo><mi>u</mi><msup><mi>v</mi><mn>2</mn></msup><mo>-</mo><mo>(</mo><mi>F</mi><mo>+</mo><mi>k</mi><mo>)</mo><mi>v</mi></mrow></math>"
+
+[[simulation]]
+slug = "brachistochrone-lab"
+experiment_id = "SIM-DYN-016"
+title = "Brachistochrone Race"
+domain = "dynamical"
+bundle = "sim-pack-03"
+preset = "brachistochrone_lab"
+seed = 5016
+featured = true
+summary = "Real-time calculus-of-variations bead race comparing the exact cycloid brachistochrone against parabola and straight-line ramps while verifying T_cycloid < T_parabola < T_line and mechanical energy conservation E == E0."
+emc_ref = "EMC-DYN-016 (Cycloid minimum-time optimality & mechanical energy E == E0)"
+contract = "Frictionless cycloid curvature k in [0.950, 1.050] with mu == 0 guarantees T_cycloid < T_parabola < T_line and conserved mechanical energy E = 0.5*v^2 + g*(Y - y) == E0 across all three tracks."
+falsification = "Falsified if negative or nonzero friction breaks E == E0, or curvature deviates off the cycloid manifold; project_and_recover projects k = 1.000, mu = 0.000 and rescales bead velocities onto E == E0."
+equation_label = "Brachistochrone Functional & Energy Conservation"
+equation_mathml = "<math display=\"block\"><mrow><mi>T</mi><mo>=</mo><msubsup><mo>&#x222B;</mo><mn>0</mn><mi>X</mi></msubsup><msqrt><mfrac><mrow><mn>1</mn><mo>+</mo><msup><msup><mi>y</mi><mo>&#x2032;</mo></msup><mn>2</mn></msup></mrow><mrow><mn>2</mn><mi>g</mi><mi>y</mi></mrow></mfrac></msqrt><mspace width=\"0.2em\"/><mi>d</mi><mi>x</mi><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>v</mi><mn>2</mn></msup><mo>+</mo><mi>g</mi><mo>(</mo><mi>Y</mi><mo>-</mo><mi>y</mi><mo>)</mo><mo>=</mo><msub><mi>E</mi><mn>0</mn></msub></mrow></math>"
