@@ -1,4 +1,4 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for Centipede Arcade & Flappy Physics.
+//! HiDPI Canvas2D renderer (`wasm32` only) for Centipede Arcade, Flappy Physics & Galaga Formation.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
@@ -7,6 +7,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 use crate::centipede::{CentipedeGame, GRID_COLS, GRID_ROWS, PLAYER_MIN_ROW};
 use crate::common::{bounded_canvas_dims, GameStatus, Palette, Rgb, ARENA_H, ARENA_W};
 use crate::flappy::{FlappyGame, BIRD_RADIUS, BIRD_X, CEIL_Y, FLOOR_Y, PIPE_W};
+use crate::galaga::{GalagaGame, ARENA_MAX_X, ARENA_MAX_Y, ARENA_MIN_X, ARENA_MIN_Y, PLAYER_Y};
 use crate::sim::{ArcadePack02Controller, GameKind};
 
 const CELL_W: f64 = 24.0;
@@ -77,6 +78,7 @@ impl Canvas2dRenderer {
         match &ctrl.game {
             GameKind::Centipede(g) => draw_centipede(ctx, &self.pal, g),
             GameKind::Flappy(g) => draw_flappy(ctx, &self.pal, g),
+            GameKind::Galaga(g) => draw_galaga(ctx, &self.pal, g),
         }
         draw_hud(ctx, &self.pal, ctrl);
     }
@@ -316,6 +318,115 @@ fn draw_flappy(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &FlappyGame) {
     draw_flappy_bird_and_trail(ctx, pal, g, ok);
 }
 
+fn draw_galaga_arena(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &GalagaGame) {
+    let w = ARENA_MAX_X - ARENA_MIN_X;
+    let h = ARENA_MAX_Y - ARENA_MIN_Y;
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.8));
+    ctx.fill_rect(ARENA_MIN_X, ARENA_MIN_Y, w, h);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.set_line_width(1.2);
+    ctx.stroke_rect(ARENA_MIN_X, ARENA_MIN_Y, w, h);
+    ctx.set_fill_style_str(&pal.text_muted.css_rgba(0.5));
+    for i in 0..24 {
+        let sx = ARENA_MIN_X + 12.0 + (((i * 97 + 19) % 568) as f64);
+        let sy = ARENA_MIN_Y + 8.0 + (((i * 61 + g.steps as usize) % 268) as f64);
+        ctx.fill_rect(sx, sy, 2.0, 2.0);
+    }
+}
+
+fn draw_galaga_alien(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    a: &crate::galaga::Alien,
+    ok: bool,
+) {
+    if let Some(d) = &a.dive {
+        ctx.begin_path();
+        ctx.move_to(d.p0.x, d.p0.y);
+        ctx.bezier_curve_to(d.p1.x, d.p1.y, d.p2.x, d.p2.y, d.p3.x, d.p3.y);
+        ctx.set_stroke_style_str(&if ok { pal.blue } else { pal.coral }.css_rgba(0.32));
+        ctx.set_line_width(1.4);
+        ctx.stroke();
+    }
+    let col = if !ok {
+        pal.coral
+    } else if a.row == 0 {
+        if a.hp > 1 {
+            pal.green
+        } else {
+            pal.accent
+        }
+    } else if a.row == 1 {
+        pal.coral
+    } else {
+        pal.blue
+    };
+    ctx.begin_path();
+    ctx.move_to(a.x, a.y - 8.5);
+    ctx.line_to(a.x + 9.0, a.y + 1.5);
+    ctx.line_to(a.x + 4.5, a.y + 8.0);
+    ctx.line_to(a.x - 4.5, a.y + 8.0);
+    ctx.line_to(a.x - 9.0, a.y + 1.5);
+    ctx.close_path();
+    ctx.set_fill_style_str(&col.css_rgba(0.42));
+    ctx.fill();
+    stroke_glow(ctx, col, 1.5);
+}
+
+fn draw_galaga_dives_and_aliens(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    g: &GalagaGame,
+    ok: bool,
+) {
+    for a in g.aliens.iter().filter(|a| a.alive) {
+        draw_galaga_alien(ctx, pal, a, ok);
+    }
+}
+
+fn draw_galaga_bolts_and_ship(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    g: &GalagaGame,
+    ok: bool,
+) {
+    for b in &g.player_shots {
+        ctx.begin_path();
+        ctx.move_to(b.x, b.y - 7.0);
+        ctx.line_to(b.x, b.y + 5.0);
+        stroke_glow(ctx, pal.accent, 2.0);
+    }
+    for b in &g.enemy_shots {
+        ctx.begin_path();
+        ctx.move_to(b.x, b.y - 5.0);
+        ctx.line_to(b.x, b.y + 6.0);
+        stroke_glow(ctx, pal.coral, 2.0);
+    }
+    let ship_col = if !ok || g.invuln_timer > 0.0 {
+        pal.coral
+    } else {
+        pal.blue
+    };
+    let px = g.player_x;
+    ctx.begin_path();
+    ctx.move_to(px, PLAYER_Y - 11.0);
+    ctx.line_to(px + 11.0, PLAYER_Y + 9.0);
+    ctx.line_to(px + 3.5, PLAYER_Y + 5.0);
+    ctx.line_to(px - 3.5, PLAYER_Y + 5.0);
+    ctx.line_to(px - 11.0, PLAYER_Y + 9.0);
+    ctx.close_path();
+    ctx.set_fill_style_str(&ship_col.css_rgba(0.45));
+    ctx.fill();
+    stroke_glow(ctx, ship_col, 1.8);
+}
+
+fn draw_galaga(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &GalagaGame) {
+    let ok = g.invariant_ok();
+    draw_galaga_arena(ctx, pal, g);
+    draw_galaga_dives_and_aliens(ctx, pal, g, ok);
+    draw_galaga_bolts_and_ship(ctx, pal, g, ok);
+}
+
 fn active_status_label(status: GameStatus, ai_mode: bool) -> &'static str {
     match status {
         GameStatus::Playing => {
@@ -354,6 +465,7 @@ fn hud_stats_text(ctrl: &ArcadePack02Controller, status_tag: &str) -> String {
             g.params.pipe_gap.round() as i32,
             status_tag
         ),
+        GameKind::Galaga(g) => format!("SCORE {} | WAVE {} | {}", g.score, g.wave, status_tag),
     }
 }
 

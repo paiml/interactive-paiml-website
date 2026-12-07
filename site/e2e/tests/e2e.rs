@@ -237,6 +237,8 @@ async fn verifies_static_indexes_and_live_wasm_canvases() {
     verify_hour4_viewport(&page, &log, &srv, 375, 812, true).await;
     verify_hour5_viewport(&page, &log, &srv, 1440, 900, false).await;
     verify_hour5_viewport(&page, &log, &srv, 375, 812, true).await;
+    verify_hour6_viewport(&page, &log, &srv, 1440, 900, false).await;
+    verify_hour6_viewport(&page, &log, &srv, 375, 812, true).await;
 
     session.close().await;
 }
@@ -1240,4 +1242,170 @@ async fn verify_hour5_viewport(
     set_viewport(page, width, height, mobile).await;
     verify_flappy_physics_stage(page, log, srv, width).await;
     verify_wave_2d_stage(page, log, srv, width).await;
+}
+
+async fn verify_galaga_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/games/galaga-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-games-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: dive_y<="),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    assert_touch_pad_geometry(page, width as f64, route).await;
+    click_element(page, route, "[data-touch-key=\"Space\"]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Human"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Project to Verified Manifold",
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "dive_speed=135.00\ndive_span=240.00\ndive_max_y=390.00\nshot_cap=12\nlives=3",
+        "dive_span",
+        "dive_max_y=316.00",
+        ("canvas[data-sim-canvas]", "data-games-mounted", "1"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: dive_y<="),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_reaction_diffusion_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/simulations/reaction-diffusion-gs/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-sim-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: F="),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    let touch_pads = page
+        .find_elements("[data-touch-pad]")
+        .await
+        .expect("query touch-pad on sim");
+    assert!(
+        touch_pads.is_empty(),
+        "{route}: Gray-Scott PDE simulation must not render [data-touch-pad]"
+    );
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    click_element(page, route, "button[data-sim-scenario]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Mitosis Spots"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Project to Verified Manifold",
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "f=0.1600\nk=0.0950\ndu=0.4500\ndv=0.2500\ndt=1.500",
+        "f=0.1600",
+        "f=0.0900",
+        ("canvas[data-sim-canvas]", "data-sim-mounted", "1"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: F="),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_hour6_viewport(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+    height: i64,
+    mobile: bool,
+) {
+    set_viewport(page, width, height, mobile).await;
+    verify_galaga_stage(page, log, srv, width).await;
+    verify_reaction_diffusion_stage(page, log, srv, width).await;
 }

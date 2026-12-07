@@ -26,7 +26,7 @@ machine:
 
     simulations_index:
       id: "simulations_index"
-      description: "73 interactive physics, ODE, quantum, and optimization simulations catalog"
+      description: "74 interactive physics, ODE, quantum, and optimization simulations catalog"
       invariants:
         - description: "Zero scripts on /simulations/ index"
           condition: "script_count == 0"
@@ -101,7 +101,7 @@ machine:
 
     games_index:
       id: "games_index"
-      description: "15 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
+      description: "16 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
       invariants:
         - description: "Zero scripts on /games/ index"
           condition: "script_count == 0"
@@ -155,6 +155,14 @@ machine:
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_galaga_stage:
+      id: "game_galaga_stage"
+      description: "Live Galaga Formation WASM stage (/games/galaga-2d/) with cubic Bezier dive-path bounds, active projectile conservation, >=48px touch D-pad + FIRE, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Galaga Formation runs live canvas, >=48px touch D-pad + FIRE, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     sim_coupled_oscillators_stage:
       id: "sim_coupled_oscillators_stage"
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
@@ -192,6 +200,14 @@ machine:
       description: "Live 2D Wave Ripple Tank WASM stage (/simulations/wave-equation-2d/) verifying 2D CFL c*dt/dx <= 0.7071 and wave energy bound with apr-editor manifold recovery"
       invariants:
         - description: "2D Wave Ripple Tank satisfies 2D CFL <= 0.7071 and supports c/dt falsification and wave-field manifold recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_reaction_diffusion_stage:
+      id: "sim_reaction_diffusion_stage"
+      description: "Live Gray-Scott Reaction-Diffusion WASM stage (/simulations/reaction-diffusion-gs/) verifying u,v in [0,1] and (F,k) diffusion stability with apr-editor manifold recovery"
+      invariants:
+        - description: "Gray-Scott satisfies u,v in [0,1] and supports (F,k)/diffusion falsification and manifold recovery"
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -272,8 +288,17 @@ machine:
           selector: "canvas[data-sim-canvas][data-sim-preset=\"wave_equation_2d\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "wave_2d_to_solutions"
+    - id: "wave_2d_to_reaction_diffusion"
       from: "sim_wave_2d_stage"
+      to: "sim_reaction_diffusion_stage"
+      event: "open_reaction_diffusion_gs"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"reaction_diffusion_gs\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "reaction_diffusion_to_solutions"
+      from: "sim_reaction_diffusion_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -390,8 +415,19 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "flappy_to_battlezone"
+    - id: "flappy_to_galaga"
       from: "game_flappy_physics_stage"
+      to: "game_galaga_stage"
+      event: "open_galaga_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"galaga_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "galaga_to_battlezone"
+      from: "game_galaga_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:

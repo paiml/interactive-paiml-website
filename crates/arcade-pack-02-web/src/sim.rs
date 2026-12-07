@@ -1,10 +1,11 @@
-//! Unified controller for `arcade-pack-02-web` managing Centipede Arcade, Flappy Physics, touch/key inputs, and apr-editor recovery.
+//! Unified controller for `arcade-pack-02-web` managing Centipede Arcade, Flappy Physics, Galaga Formation, touch/key inputs, and apr-editor recovery.
 
 use crate::centipede::{project_and_recover as fix_centipede, CentipedeGame, CentipedeParams};
 use crate::common::{
     base64url_decode, base64url_encode, DragDirs, GamePreset, GameStatus, InputState, Key,
 };
 use crate::flappy::{project_and_recover as fix_flappy, FlappyGame, FlappyParams};
+use crate::galaga::{project_and_recover as fix_galaga, GalagaGame, GalagaParams};
 
 pub const AUTO_RESET_SECS: f64 = 2.0;
 
@@ -12,6 +13,7 @@ pub const AUTO_RESET_SECS: f64 = 2.0;
 pub enum GameKind {
     Centipede(Box<CentipedeGame>),
     Flappy(Box<FlappyGame>),
+    Galaga(Box<GalagaGame>),
 }
 
 impl GameKind {
@@ -20,24 +22,35 @@ impl GameKind {
         match preset {
             GamePreset::Centipede2d => Self::Centipede(Box::new(CentipedeGame::new(seed))),
             GamePreset::FlappyPhysics2d => Self::Flappy(Box::new(FlappyGame::new(seed))),
+            GamePreset::Galaga2d => Self::Galaga(Box::new(GalagaGame::new(seed))),
         }
     }
 
     pub fn reset_to_valid(&mut self, preset: GamePreset) {
         let seed = preset.default_seed();
+        if !self.invariant_ok() {
+            self.apply_default_params();
+        }
         match self {
-            Self::Centipede(g) => {
-                if !g.invariant_ok() {
-                    g.apply_params(CentipedeParams::default());
-                }
-                g.reset(seed);
-            }
-            Self::Flappy(g) => {
-                if !g.invariant_ok() {
-                    g.apply_params(FlappyParams::default());
-                }
-                g.reset(seed);
-            }
+            Self::Centipede(g) => g.reset(seed),
+            Self::Flappy(g) => g.reset(seed),
+            Self::Galaga(g) => g.reset(seed),
+        }
+    }
+
+    fn apply_default_params(&mut self) {
+        match self {
+            Self::Centipede(g) => g.apply_params(CentipedeParams::default()),
+            Self::Flappy(g) => g.apply_params(FlappyParams::default()),
+            Self::Galaga(g) => g.apply_params(GalagaParams::default()),
+        }
+    }
+
+    fn invariant_ok(&self) -> bool {
+        match self {
+            Self::Centipede(g) => g.invariant_ok(),
+            Self::Flappy(g) => g.invariant_ok(),
+            Self::Galaga(g) => g.invariant_ok(),
         }
     }
 
@@ -45,6 +58,7 @@ impl GameKind {
         match self {
             Self::Centipede(g) => CentipedeParams::from_spec(raw).map(|p| g.apply_params(p)),
             Self::Flappy(g) => FlappyParams::from_spec(raw).map(|p| g.apply_params(p)),
+            Self::Galaga(g) => GalagaParams::from_spec(raw).map(|p| g.apply_params(p)),
         }
     }
 
@@ -60,6 +74,11 @@ impl GameKind {
                 fix_flappy(&mut p, g);
                 p.to_spec()
             }
+            Self::Galaga(g) => {
+                let mut p = g.params;
+                fix_galaga(&mut p, g);
+                p.to_spec()
+            }
         }
     }
 
@@ -67,6 +86,7 @@ impl GameKind {
         match self {
             Self::Centipede(g) => g.params.to_spec(),
             Self::Flappy(g) => g.params.to_spec(),
+            Self::Galaga(g) => g.params.to_spec(),
         }
     }
 
@@ -74,6 +94,7 @@ impl GameKind {
         match self {
             Self::Centipede(g) => g.step(dt, ai_mode, input),
             Self::Flappy(g) => g.step(dt, ai_mode, input),
+            Self::Galaga(g) => g.step(dt, ai_mode, input),
         }
     }
 
@@ -81,6 +102,7 @@ impl GameKind {
         match self {
             Self::Centipede(g) => g.steps,
             Self::Flappy(g) => g.steps,
+            Self::Galaga(g) => g.steps,
         }
     }
 
@@ -88,6 +110,7 @@ impl GameKind {
         match self {
             Self::Centipede(g) => g.status,
             Self::Flappy(g) => g.status,
+            Self::Galaga(g) => g.status,
         }
     }
 
@@ -95,6 +118,7 @@ impl GameKind {
         match self {
             Self::Centipede(g) => g.invariant_text(),
             Self::Flappy(g) => g.invariant_text(),
+            Self::Galaga(g) => g.invariant_text(),
         }
     }
 
@@ -102,6 +126,7 @@ impl GameKind {
         match self {
             Self::Centipede(g) => g.metric_text(ai_mode),
             Self::Flappy(g) => g.metric_text(ai_mode),
+            Self::Galaga(g) => g.metric_text(ai_mode),
         }
     }
 }
@@ -426,5 +451,33 @@ mod tests {
         }
         assert_eq!(ctrl.steps(), 40);
         assert!(ctrl.metric_text().contains("SCORE"));
+    }
+
+    #[test]
+    fn galaga_controller_live_edit_and_recovery_work() {
+        let mut ctrl = ArcadePack02Controller::new(GamePreset::Galaga2d, false);
+        assert!(ctrl.invariant_text().starts_with("OK: dive_y<="));
+        assert!(ctrl.spec_text().contains("dive_max_y=286.00"));
+
+        ctrl.apply_spec_str(
+            "dive_speed=135.00\ndive_span=240.00\ndive_max_y=390.00\nshot_cap=12\nlives=3",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        ctrl.apply_spec_str(
+            "dive_speed=135.00\ndive_span=240.00\ndive_max_y=390.00\nshot_cap=12\nlives=3",
+        );
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("dive_max_y=316.00"));
+        assert!(fixed.contains("shot_cap=4"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        for _ in 0..45 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 45);
+        assert!(ctrl.metric_text().contains("SHOTS"));
     }
 }

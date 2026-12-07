@@ -1,4 +1,4 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for Cart-Pole PID + APR1 PolicyMlp & 2D Wave Ripple Tank.
+//! HiDPI Canvas2D renderer (`wasm32` only) for Cart-Pole PID + APR1 PolicyMlp, 2D Wave Ripple Tank & Gray-Scott Reaction-Diffusion.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
@@ -6,6 +6,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use crate::cart_pole::{CartPoleSim, HISTORY_LEN, THETA_SAFE, X_MAX};
 use crate::common::{bounded_canvas_dims, fmt_fixed3, fmt_fixed4, Palette, Rgb, ARENA_H, ARENA_W};
+use crate::reaction_diffusion::{ReactionDiffusionSim, DIFF_CFL_LIMIT, NX as GS_NX, NY as GS_NY};
 use crate::sim::{SimKind, SimPack02Controller};
 use crate::wave_2d::{Wave2dSim, CFL_2D_LIMIT, MAX_ABS_AMP, NX, NY};
 
@@ -77,6 +78,10 @@ impl Canvas2dRenderer {
             SimKind::Wave2d(sim) => {
                 draw_wave_tank(ctx, &self.pal, sim);
                 draw_wave_scope(ctx, &self.pal, sim);
+            }
+            SimKind::ReactionDiffusion(sim) => {
+                draw_gs_tank(ctx, &self.pal, sim);
+                draw_gs_scope(ctx, &self.pal, sim);
             }
         }
         draw_hud(ctx, &self.pal, ctrl);
@@ -226,15 +231,7 @@ fn draw_meter_rows(
 }
 
 fn draw_oscilloscope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &CartPoleSim) {
-    let (top, h, left_w) = (206.0, 134.0, 224.0);
-    let right_x = 24.0 + left_w + 14.0;
-    let right_w = ARENA_W - right_x - 24.0;
-    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.55));
-    ctx.fill_rect(24.0, top, left_w, h);
-    ctx.fill_rect(right_x, top, right_w, h);
-    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
-    ctx.stroke_rect(24.0, top, left_w, h);
-    ctx.stroke_rect(right_x, top, right_w, h);
+    let (top, h, left_w, right_x, right_w) = draw_scope_panels(ctx, pal);
 
     let ok = sim.invariant_ok();
     let v = sim.lyapunov_v();
@@ -320,12 +317,30 @@ fn draw_wave_cell(
     ctx.fill_rect(sx, sy, cw + 0.5, ch + 0.5);
 }
 
-fn draw_wave_tank(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Wave2dSim) {
+fn draw_tank_frame(ctx: &CanvasRenderingContext2d, pal: &Palette) -> (f64, f64, f64, f64) {
     let (px, py, pw, ph) = (24.0, 42.0, ARENA_W - 48.0, 152.0);
     ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.8));
     ctx.fill_rect(px, py, pw, ph);
     ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
     ctx.stroke_rect(px, py, pw, ph);
+    (px, py, pw, ph)
+}
+
+fn draw_scope_panels(ctx: &CanvasRenderingContext2d, pal: &Palette) -> (f64, f64, f64, f64, f64) {
+    let (top, h, left_w) = (206.0, 134.0, 224.0);
+    let right_x = 24.0 + left_w + 14.0;
+    let right_w = ARENA_W - right_x - 24.0;
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.55));
+    ctx.fill_rect(24.0, top, left_w, h);
+    ctx.fill_rect(right_x, top, right_w, h);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(24.0, top, left_w, h);
+    ctx.stroke_rect(right_x, top, right_w, h);
+    (top, h, left_w, right_x, right_w)
+}
+
+fn draw_wave_tank(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Wave2dSim) {
+    let (px, py, pw, ph) = draw_tank_frame(ctx, pal);
 
     let cw = pw / (NX as f64);
     let ch = ph / (NY as f64);
@@ -338,15 +353,7 @@ fn draw_wave_tank(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Wave2dSim
 }
 
 fn draw_wave_scope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Wave2dSim) {
-    let (top, h, left_w) = (206.0, 134.0, 224.0);
-    let right_x = 24.0 + left_w + 14.0;
-    let right_w = ARENA_W - right_x - 24.0;
-    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.55));
-    ctx.fill_rect(24.0, top, left_w, h);
-    ctx.fill_rect(right_x, top, right_w, h);
-    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
-    ctx.stroke_rect(24.0, top, left_w, h);
-    ctx.stroke_rect(right_x, top, right_w, h);
+    let (top, h, left_w, right_x, right_w) = draw_scope_panels(ctx, pal);
 
     let ok = sim.invariant_ok();
     let cfl_norm = sim.params.cfl() / CFL_2D_LIMIT;
@@ -392,6 +399,114 @@ fn draw_wave_scope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Wave2dSi
     ctx.stroke();
 }
 
+fn draw_gs_cell(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &ReactionDiffusionSim,
+    geom: (f64, f64, f64, f64),
+    x: usize,
+    y: usize,
+    ok: bool,
+) {
+    let (px, py, cw, ch) = geom;
+    let idx = y * GS_NX + x;
+    let u = sim.u[idx];
+    let v = sim.v[idx];
+    let bad = !ok || !u.is_finite() || !v.is_finite() || u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0;
+    let sx = px + (x as f64) * cw;
+    let sy = py + (y as f64) * ch;
+    if bad {
+        let strength = if v.is_finite() {
+            v.abs().clamp(0.15, 0.95)
+        } else {
+            0.95
+        };
+        ctx.set_fill_style_str(&pal.coral.css_rgba(strength));
+        ctx.fill_rect(sx, sy, cw + 0.5, ch + 0.5);
+        return;
+    }
+    if v <= 0.03 {
+        return;
+    }
+    let col = if v >= 0.22 { pal.accent } else { pal.blue };
+    ctx.set_fill_style_str(&col.css_rgba((v * 2.2).clamp(0.12, 0.95)));
+    ctx.fill_rect(sx, sy, cw + 0.5, ch + 0.5);
+}
+
+fn draw_gs_tank(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &ReactionDiffusionSim) {
+    let (px, py, pw, ph) = draw_tank_frame(ctx, pal);
+
+    let cw = pw / (GS_NX as f64);
+    let ch = ph / (GS_NY as f64);
+    let ok = sim.invariant_ok();
+    for y in 0..GS_NY {
+        for x in 0..GS_NX {
+            draw_gs_cell(ctx, pal, sim, (px, py, cw, ch), x, y, ok);
+        }
+    }
+}
+
+fn draw_gs_profile(
+    ctx: &CanvasRenderingContext2d,
+    right_x: f64,
+    right_w: f64,
+    base_y: f64,
+    field: &[f64],
+    col: Rgb,
+) {
+    let row_y = GS_NY / 2;
+    ctx.begin_path();
+    for x in 0..GS_NX {
+        let val = field[row_y * GS_NX + x];
+        let cval = if val.is_finite() {
+            val.clamp(0.0, 1.2)
+        } else {
+            1.2
+        };
+        let px = right_x + 8.0 + (x as f64 / (GS_NX - 1) as f64) * (right_w - 16.0);
+        let py = base_y - cval * 82.0;
+        if x == 0 {
+            ctx.move_to(px, py);
+        } else {
+            ctx.line_to(px, py);
+        }
+    }
+    ctx.set_stroke_style_str(&col.css_rgb());
+    ctx.set_line_width(2.0);
+    ctx.stroke();
+}
+
+fn draw_gs_scope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &ReactionDiffusionSim) {
+    let (top, h, left_w, right_x, right_w) = draw_scope_panels(ctx, pal);
+
+    let ok = sim.invariant_ok();
+    let vmax = sim.v_max();
+    let umin = sim.u_min();
+    let rows = [
+        (
+            "4*Du*dt/0.96",
+            sim.params.diff_number() / DIFF_CFL_LIMIT,
+            if ok { pal.green } else { pal.coral },
+        ),
+        (
+            "Peak v in [0,1]",
+            if vmax.is_finite() { vmax } else { 1.0 },
+            pal.accent,
+        ),
+        (
+            "Min u in [0,1]",
+            if umin.is_finite() { umin } else { 0.0 },
+            pal.blue,
+        ),
+    ];
+    draw_meter_rows(ctx, pal, top, left_w, rows);
+
+    let base_y = top + h - 18.0;
+    draw_gs_profile(ctx, right_x, right_w, base_y, &sim.u, pal.blue);
+    let v_col = if ok { pal.accent } else { pal.coral };
+    draw_gs_profile(ctx, right_x, right_w, base_y, &sim.v, v_col);
+}
+
 fn hud_stats_text(ctrl: &SimPack02Controller, status: &str) -> String {
     match &ctrl.sim {
         SimKind::CartPole(s) => {
@@ -407,6 +522,13 @@ fn hud_stats_text(ctrl: &SimPack02Controller, status: &str) -> String {
                 "STEPS {} | CFL={} | {status}",
                 ctrl.steps(),
                 fmt_fixed4(s.params.cfl())
+            )
+        }
+        SimKind::ReactionDiffusion(s) => {
+            format!(
+                "STEPS {} | F={} | {status}",
+                ctrl.steps(),
+                fmt_fixed4(s.params.f)
             )
         }
     }

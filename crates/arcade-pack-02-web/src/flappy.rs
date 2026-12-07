@@ -121,7 +121,7 @@ fn gap_y_bounds(gap_h: f64) -> (f64, f64) {
 fn next_gap_y(prev_y: f64, gap_h: f64, rng: &mut Rng) -> f64 {
     let (lo, hi) = gap_y_bounds(gap_h);
     let delta = (rng.next_f64() * 2.0 - 1.0) * MAX_PIPE_DY;
-    (prev_y + delta).clamp(lo, hi)
+    (prev_y + delta).max(lo).min(hi)
 }
 
 fn build_pipes(params: &FlappyParams, rng: &mut Rng) -> Vec<Pipe> {
@@ -207,7 +207,7 @@ impl FlappyGame {
             for p in &mut self.pipes {
                 p.gap_h = safe_gap;
                 if clamp_gap_y && p.gap_y.is_finite() {
-                    p.gap_y = p.gap_y.clamp(lo, hi);
+                    p.gap_y = p.gap_y.max(lo).min(hi);
                 }
             }
         }
@@ -510,7 +510,7 @@ impl FlappyGame {
 
 fn clamp_finite_range(v: f64, lo: f64, hi: f64, fallback: f64) -> f64 {
     if v.is_finite() {
-        v.clamp(lo, hi)
+        v.max(lo).min(hi)
     } else {
         fallback
     }
@@ -532,7 +532,10 @@ fn check_one_pipe(i: usize, p: &Pipe, prev: Option<&Pipe>) -> Result<(), String>
         return Err(format!("pipe[{i}] gap out of playfield ceiling/floor"));
     }
     if prev.is_some_and(|pr| (p.gap_y - pr.gap_y).abs() > MAX_PIPE_DY + 0.5) {
-        return Err(format!("pipe[{i}] vertical step exceeds {MAX_PIPE_DY}"));
+        return Err(format!(
+            "pipe[{i}] vertical step exceeds {}",
+            fmt_fixed2(MAX_PIPE_DY)
+        ));
     }
     Ok(())
 }
@@ -552,7 +555,7 @@ fn project_params(params: &mut FlappyParams) {
     let lo_q = ((v_low * 100.0).ceil() / 100.0).max(MIN_IMPULSE);
     let hi_q = ((v_high * 100.0).floor() / 100.0).min(MAX_IMPULSE);
     let hi_safe = hi_q.max(lo_q);
-    let fallback_imp = 340.0_f64.clamp(lo_q, hi_safe);
+    let fallback_imp = 340.0_f64.max(lo_q).min(hi_safe);
     params.flap_impulse = clamp_f64_or(params.flap_impulse, lo_q, hi_safe, fallback_imp);
 }
 
@@ -583,10 +586,10 @@ fn repair_pipes(params: &FlappyParams, game: &mut FlappyGame) {
         p.gap_h = params.pipe_gap;
         let base_y = clamp_finite_range(p.gap_y, lo, hi, (lo + hi) * 0.5);
         let bounded = match prev_y {
-            Some(py) => base_y.clamp(py - MAX_PIPE_DY, py + MAX_PIPE_DY),
+            Some(py) => base_y.max(py - MAX_PIPE_DY).min(py + MAX_PIPE_DY),
             None => base_y,
         };
-        p.gap_y = bounded.clamp(lo, hi);
+        p.gap_y = bounded.max(lo).min(hi);
         prev_y = Some(p.gap_y);
     }
 }
@@ -605,16 +608,14 @@ pub fn project_and_recover(params: &mut FlappyParams, game: &mut FlappyGame) {
             } else {
                 p.gap_y
             };
-            cur.clamp(
-                p.gap_y - half + BIRD_RADIUS + 4.0,
-                p.gap_y + half - BIRD_RADIUS - 4.0,
-            )
+            cur.max(p.gap_y - half + BIRD_RADIUS + 4.0)
+                .min(p.gap_y + half - BIRD_RADIUS - 4.0)
         }
         None => (CEIL_Y + FLOOR_Y) * 0.5,
     };
     game.bird_y = safe_y.clamp(CEIL_Y + BIRD_RADIUS + 6.0, FLOOR_Y - BIRD_RADIUS - 6.0);
     game.bird_vy = if game.bird_vy.is_finite() {
-        game.bird_vy.clamp(-params.flap_impulse, 320.0)
+        game.bird_vy.max(-params.flap_impulse).min(320.0)
     } else {
         0.0
     };

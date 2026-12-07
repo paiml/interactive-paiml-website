@@ -213,6 +213,21 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
             grn = t.green
         );
     }
+    if s.slug == "reaction-diffusion-gs" {
+        return format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <circle cx=\"215\" cy=\"144\" r=\"24\" fill=\"{acc}\" fill-opacity=\"0.24\" stroke=\"{acc}\" stroke-width=\"2\"/>\
+             <circle cx=\"290\" cy=\"192\" r=\"28\" fill=\"{blu}\" fill-opacity=\"0.22\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <circle cx=\"392\" cy=\"138\" r=\"22\" fill=\"{grn}\" fill-opacity=\"0.22\" stroke=\"{grn}\" stroke-width=\"2\"/>\
+             <path d=\"M 170 218 Q 225 170 280 218 T 390 198 T 470 220\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2.4\"/>\
+             <circle cx=\"215\" cy=\"144\" r=\"7\" fill=\"{acc}\"/><circle cx=\"392\" cy=\"138\" r=\"7\" fill=\"{grn}\"/>",
+            elev = t.bg_elev,
+            bdr = t.border_subtle,
+            acc = t.accent,
+            blu = t.blue,
+            grn = t.green
+        );
+    }
     let h = hash_seed(&s.slug);
     let rx = 140 + (h % 45) as i32;
     let ry = 65 + (h % 25) as i32;
@@ -578,6 +593,21 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
              <polygon points=\"194,165 204,168 194,171\" fill=\"{pri}\"/>",
             grn = t.green,
             blu = t.blue,
+            acc = t.accent,
+            pri = t.text_primary
+        ),
+        "galaga_2d" => format!(
+            "<polygon points=\"230,96 242,108 236,116 224,116 218,108\" fill=\"{grn}\"/>\
+             <polygon points=\"290,96 302,108 296,116 284,116 278,108\" fill=\"{grn}\"/>\
+             <polygon points=\"350,96 362,108 356,116 344,116 338,108\" fill=\"{grn}\"/>\
+             <polygon points=\"410,96 422,108 416,116 404,116 398,108\" fill=\"{grn}\"/>\
+             <path d=\"M 230 116 C 140 165 440 240 230 116\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"1.8\" stroke-dasharray=\"5 4\"/>\
+             <polygon points=\"368,184 380,196 374,204 362,204 356,196\" fill=\"{cor}\"/>\
+             <line x1=\"320\" y1=\"244\" x2=\"320\" y2=\"182\" stroke=\"{acc}\" stroke-width=\"3\"/>\
+             <polygon points=\"320,248 334,270 324,264 316,264 306,270\" fill=\"{blu}\" stroke=\"{pri}\" stroke-width=\"1.2\"/>",
+            grn = t.green,
+            blu = t.blue,
+            cor = t.coral,
             acc = t.accent,
             pri = t.text_primary
         ),

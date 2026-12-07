@@ -1,10 +1,13 @@
-//! Unified controller for `sim-pack-02-web` managing Cart-Pole PID + APR1 PolicyMlp, 2D Wave Ripple Tank, and apr-editor recovery.
+//! Unified controller for `sim-pack-02-web` managing Cart-Pole PID + APR1 PolicyMlp, 2D Wave Ripple Tank, Gray-Scott Reaction-Diffusion, and apr-editor recovery.
 
 use crate::apr::PolicyMlp;
 use crate::cart_pole::{
     project_and_recover as fix_cartpole, CartPoleParams, CartPoleScenario, CartPoleSim,
 };
 use crate::common::{base64url_decode, base64url_encode, SimPreset};
+use crate::reaction_diffusion::{
+    project_and_recover as fix_reaction, ReactionDiffusionSim, ReactionParams, ReactionScenario,
+};
 use crate::wave_2d::{project_and_recover as fix_wave2d, Wave2dParams, Wave2dSim, WaveScenario};
 
 pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
@@ -13,6 +16,7 @@ pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 pub enum SimKind {
     CartPole(Box<CartPoleSim>),
     Wave2d(Box<Wave2dSim>),
+    ReactionDiffusion(Box<ReactionDiffusionSim>),
 }
 
 impl SimKind {
@@ -24,6 +28,9 @@ impl SimKind {
             SimPreset::WaveEquation2d => {
                 Self::Wave2d(Box::new(Wave2dSim::new(WaveScenario::CentralDrop)))
             }
+            SimPreset::ReactionDiffusionGs => Self::ReactionDiffusion(Box::new(
+                ReactionDiffusionSim::new(ReactionScenario::CoralLabyrinth),
+            )),
         }
     }
 
@@ -31,6 +38,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.reset(),
             Self::Wave2d(s) => s.reset(),
+            Self::ReactionDiffusion(s) => s.reset(),
         }
     }
 
@@ -38,6 +46,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.cycle_scenario(),
             Self::Wave2d(s) => s.cycle_scenario(),
+            Self::ReactionDiffusion(s) => s.cycle_scenario(),
         }
     }
 
@@ -45,6 +54,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.scenario.label(),
             Self::Wave2d(s) => s.scenario.label(),
+            Self::ReactionDiffusion(s) => s.scenario.label(),
         }
     }
 
@@ -52,6 +62,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => CartPoleParams::from_spec(raw).map(|p| s.apply_params(p)),
             Self::Wave2d(s) => Wave2dParams::from_spec(raw).map(|p| s.apply_params(p)),
+            Self::ReactionDiffusion(s) => ReactionParams::from_spec(raw).map(|p| s.apply_params(p)),
         }
     }
 
@@ -59,6 +70,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.params.bounds_valid(),
             Self::Wave2d(s) => s.params.bounds_valid(),
+            Self::ReactionDiffusion(s) => s.params.bounds_valid(),
         }
     }
 
@@ -66,6 +78,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.invariant_ok(),
             Self::Wave2d(s) => s.invariant_ok(),
+            Self::ReactionDiffusion(s) => s.invariant_ok(),
         }
     }
 
@@ -81,6 +94,11 @@ impl SimKind {
                 fix_wave2d(&mut p, s);
                 p.to_spec()
             }
+            Self::ReactionDiffusion(s) => {
+                let mut p = s.params;
+                fix_reaction(&mut p, s);
+                p.to_spec()
+            }
         }
     }
 
@@ -88,6 +106,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.params.to_spec(),
             Self::Wave2d(s) => s.params.to_spec(),
+            Self::ReactionDiffusion(s) => s.params.to_spec(),
         }
     }
 
@@ -95,6 +114,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.invariant_text(),
             Self::Wave2d(s) => s.invariant_text(),
+            Self::ReactionDiffusion(s) => s.invariant_text(),
         }
     }
 
@@ -102,6 +122,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.metric_text(),
             Self::Wave2d(s) => s.metric_text(),
+            Self::ReactionDiffusion(s) => s.metric_text(),
         }
     }
 
@@ -109,6 +130,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.steps,
             Self::Wave2d(s) => s.steps,
+            Self::ReactionDiffusion(s) => s.steps,
         }
     }
 
@@ -116,6 +138,7 @@ impl SimKind {
         match self {
             Self::CartPole(s) => s.step(dt_sec),
             Self::Wave2d(s) => s.step(dt_sec),
+            Self::ReactionDiffusion(s) => s.step(dt_sec),
         }
     }
 
@@ -392,6 +415,37 @@ mod tests {
         assert!(ctrl.metric_text().contains("CFL="));
         ctrl.cycle_scenario();
         assert_eq!(ctrl.scenario_label(), "Scenario: Double-Slit Interference");
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+    }
+
+    #[test]
+    fn controller_drives_reaction_diffusion_live_edit_and_recovery() {
+        let mut ctrl = SimPack02Controller::new(SimPreset::ReactionDiffusionGs, false);
+        assert!(ctrl.invariant_text().starts_with("OK: F="));
+        let spec = ctrl.spec_text();
+        assert!(spec.contains("f=0.0545"));
+
+        ctrl.apply_spec_str("f=0.1600\nk=0.0950\ndu=0.4500\ndv=0.2500\ndt=1.500");
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("f=0.0900"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        if let SimKind::ReactionDiffusion(ref mut rd) = ctrl.sim {
+            rd.u[0] = 1.8;
+        }
+        assert!(ctrl.apply_shared_spec(&spec));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        for _ in 0..25 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 25);
+        assert!(ctrl.metric_text().contains("v_max="));
+        ctrl.cycle_scenario();
+        assert_eq!(ctrl.scenario_label(), "Scenario: Mitosis Spots");
         ctrl.reset();
         assert!(ctrl.invariant_text().starts_with("OK:"));
     }

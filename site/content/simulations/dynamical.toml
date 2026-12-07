@@ -224,3 +224,19 @@ contract = "2D Courant number c*dt/dx <= 0.7071 with finite amplitude |u| <= 2.5
 falsification = "Falsified if wave speed c or time-step dt exceeds 2D CFL c*dt/dx > 0.7071, wave peak exceeds 2.50, or energy blows up past max_energy; project_and_recover projects dt inside CFL and sanitizes 2D wave field u, u_prev."
 equation_label = "2D Scalar Wave PDE & 2D CFL Bound"
 equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><msup><mo>&#x2202;</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><msup><mi>t</mi><mn>2</mn></msup></mrow></mfrac><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup><mo>(</mo><mfrac><mrow><msup><mo>&#x2202;</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac><mo>+</mo><mfrac><mrow><msup><mo>&#x2202;</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><msup><mi>y</mi><mn>2</mn></msup></mrow></mfrac><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mrow><mi>c</mi><mi>&#x0394;</mi><mi>t</mi></mrow><mrow><mi>&#x0394;</mi><mi>x</mi></mrow></mfrac><mo>&#x2264;</mo><mfrac><mn>1</mn><msqrt><mn>2</mn></msqrt></mfrac><mo>&#x2248;</mo><mn>0.7071</mn></mrow></math>"
+
+[[simulation]]
+slug = "reaction-diffusion-gs"
+experiment_id = "SIM-DYN-015"
+title = "Gray-Scott Reaction-Diffusion"
+domain = "dynamical"
+bundle = "sim-pack-02"
+preset = "reaction_diffusion_gs"
+seed = 5015
+featured = true
+summary = "Periodic 2D Gray-Scott reaction-diffusion morphogenesis solver exhibiting Coral Labyrinth, Mitosis Spots, and Soliton Worms while enforcing u, v concentration bounds and (F, k) diffusion stability."
+emc_ref = "EMC-DYN-015 (Gray-Scott concentration simplex & diffusion stability)"
+contract = "Chemical concentrations u, v remain finite in [0, 1] everywhere, feed/kill rates (F, k) lie inside [0.0100, 0.0900] x [0.0300, 0.0750] with k <= 0.5*sqrt(F) - F + 0.013, dv <= 0.90*du, and 4*du*dt <= 0.9600."
+falsification = "Falsified if (F, k) leaves the pattern stability region, diffusion rates violate 4*du*dt <= 0.9600 or dv > 0.90*du, or any concentration escapes [0, 1]; project_and_recover projects (F, k, du, dv, dt) and clamps (u, v) to [0, 1]."
+equation_label = "Gray-Scott Coupled Morphogenesis PDE"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mo>&#x2202;</mo><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>D</mi><mi>u</mi></msub><msup><mo>&#x2207;</mo><mn>2</mn></msup><mi>u</mi><mo>-</mo><mi>u</mi><msup><mi>v</mi><mn>2</mn></msup><mo>+</mo><mi>F</mi><mo>(</mo><mn>1</mn><mo>-</mo><mi>u</mi><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mrow><mo>&#x2202;</mo><mi>v</mi></mrow><mrow><mo>&#x2202;</mo><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>D</mi><mi>v</mi></msub><msup><mo>&#x2207;</mo><mn>2</mn></msup><mi>v</mi><mo>+</mo><mi>u</mi><msup><mi>v</mi><mn>2</mn></msup><mo>-</mo><mo>(</mo><mi>F</mi><mo>+</mo><mi>k</mi><mo>)</mo><mi>v</mi></mrow></math>"

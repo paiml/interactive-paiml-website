@@ -3,7 +3,7 @@ name = "sim-pack-02-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Hourly Pareto simulation pack 02 (Cart-Pole PID + APR1 PolicyMlp & 2D Wave Ripple Tank) in zero-JS Rust+WASM Canvas2D"
+description = "Hourly Pareto simulation pack 02 (Cart-Pole PID + APR1 PolicyMlp, 2D Wave Ripple Tank & Gray-Scott Reaction-Diffusion) in zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 

@@ -476,3 +476,45 @@ action = "Toggle Human or AI"
 [[game.controls]]
 key = "Esc"
 action = "Release focus"
+
+[[game]]
+slug = "galaga-2d"
+game_id = "GAME-2D-013"
+title = "Galaga Formation"
+category = "games2d"
+bundle = "arcade-pack-02"
+preset = "galaga_2d"
+seed = 8013
+featured = true
+summary = "Formation starfighter arcade shooter featuring multi-HP Boss Galagas, cubic Bezier diving sorties bounded by the Bernstein convex hull, strict player/enemy projectile conservation, and client-side manifold projection."
+emc_ref = "EMC-GAME-013 (Bezier dive-path convex hull & active projectile conservation)"
+contract = "Cubic Bezier dive control points P0..P3 lie inside the arena [24, 616] x [40, 326] with dive_max_y in [140, 316], dive_span in [24, 160], ready_shots + active_shots == shot_cap in 1..=4, and fired == retired + active."
+falsification = "Falsified if dive_max_y or dive_span pushes Bezier dive trajectories outside arena bounds, shot_cap leaves 1..=4, or projectile accounting drifts; project_and_recover projects Bezier bounds and caps active shots."
+equation_label = "Bernstein Dive-Path Hull & Shot Conservation"
+equation_mathml = "<math display=\"block\"><mrow><mi>B</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><munderover><mo>&#x2211;</mo><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mn>3</mn></munderover><mrow><mo>(</mo><mfrac linethickness=\"0\"><mn>3</mn><mi>i</mi></mfrac><mo>)</mo></mrow><msup><mrow><mo>(</mo><mn>1</mn><mo>-</mo><mi>t</mi><mo>)</mo></mrow><mrow><mn>3</mn><mo>-</mo><mi>i</mi></mrow></msup><msup><mi>t</mi><mi>i</mi></msup><msub><mi>P</mi><mi>i</mi></msub><mo>&#x2208;</mo><msub><mi>&#x03A9;</mi><mi>arena</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>n</mi><mi>ready</mi></msub><mo>+</mo><msub><mi>n</mi><mi>active</mi></msub><mo>=</mo><msub><mi>C</mi><mi>shot</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Left / Right or A / D"
+action = "Move starfighter"
+
+[[game.controls]]
+key = "Space / Up"
+action = "Fire plasma shot"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset formation"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"

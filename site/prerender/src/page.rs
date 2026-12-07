@@ -1154,6 +1154,10 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "gravity=980.00\nflap_impulse=340.00\npipe_gap=112.00\npipe_speed=155.00\nlives=3",
     ),
     (
+        "galaga_2d",
+        "dive_speed=135.00\ndive_span=110.00\ndive_max_y=286.00\nshot_cap=2\nlives=3",
+    ),
+    (
         "coupled_oscillators_2d",
         "k=4.000\nkc=0.350\nm=1.000\nc=0.000\ne0=2.175",
     ),
@@ -1172,6 +1176,10 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
     (
         "wave_equation_2d",
         "c=12.000\ndt=0.0400\ndx=1.000\ndamping=0.005\nmax_energy=40.000",
+    ),
+    (
+        "reaction_diffusion_gs",
+        "f=0.0545\nk=0.0620\ndu=0.1600\ndv=0.0800\ndt=1.000",
     ),
 ];
 
@@ -2139,6 +2147,7 @@ pub fn game_detail_page(
             "missile_command_2d" => ("FIRE", "Fire counter-missile"),
             "centipede_2d" => ("FIRE", "Fire laser bolt"),
             "flappy_physics_2d" => ("FLAP", "Flap impulse upward"),
+            "galaga_2d" => ("FIRE", "Fire plasma shot"),
             _ => ("HOP", "Hop or action"),
         };
         stage = stage.child(touch_arcade_pad(sym, aria));
@@ -2902,11 +2911,13 @@ mod tests {
         assert!(default_apr_spec("missile_command_2d").contains("blast_radius="));
         assert!(default_apr_spec("centipede_2d").contains("link_stride="));
         assert!(default_apr_spec("flappy_physics_2d").contains("pipe_gap="));
+        assert!(default_apr_spec("galaga_2d").contains("dive_max_y="));
         assert!(default_apr_spec("coupled_oscillators_2d").contains("e0="));
         assert!(default_apr_spec("game_of_life_2d").contains("born_mask="));
         assert!(default_apr_spec("mdp_value_iteration").contains("gamma="));
         assert!(default_apr_spec("pid_inverted_pendulum").contains("kp="));
         assert!(default_apr_spec("wave_equation_2d").contains("max_energy="));
+        assert!(default_apr_spec("reaction_diffusion_gs").contains("du="));
         let g_mc = c
             .games
             .iter()
@@ -2933,6 +2944,15 @@ mod tests {
         assert!(
             crate::html::render_doc(&game_detail_page(&c, g_fp, &boots, None))
                 .contains(">FLAP</button>")
+        );
+        let g_ga = c
+            .games
+            .iter()
+            .find(|g| g.preset == "galaga_2d")
+            .expect("galaga-2d shipped");
+        assert!(
+            crate::html::render_doc(&game_detail_page(&c, g_ga, &boots, None))
+                .contains(">FIRE</button>")
         );
         assert_eq!(default_apr_spec("unknown"), "");
     }

@@ -3,11 +3,12 @@
 pub const ARENA_W: f64 = 640.0;
 pub const ARENA_H: f64 = 360.0;
 
-/// Supported arcade presets in `arcade-pack-02`.
+/// Supported presets in `arcade-pack-02`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GamePreset {
     Centipede2d,
     FlappyPhysics2d,
+    Galaga2d,
 }
 
 impl GamePreset {
@@ -16,6 +17,7 @@ impl GamePreset {
         match s.trim() {
             "centipede_2d" => Some(Self::Centipede2d),
             "flappy_physics_2d" => Some(Self::FlappyPhysics2d),
+            "galaga_2d" => Some(Self::Galaga2d),
             _ => None,
         }
     }
@@ -25,6 +27,7 @@ impl GamePreset {
         match self {
             Self::Centipede2d => 8011,
             Self::FlappyPhysics2d => 8012,
+            Self::Galaga2d => 8013,
         }
     }
 
@@ -33,13 +36,14 @@ impl GamePreset {
         match self {
             Self::Centipede2d => "CENTIPEDE ARCADE",
             Self::FlappyPhysics2d => "FLAPPY PHYSICS",
+            Self::Galaga2d => "GALAGA FORMATION",
         }
     }
 
     /// Direct canvas drag axes supported on touch devices.
     pub fn drag_axes(self) -> DragAxes {
         match self {
-            Self::Centipede2d | Self::FlappyPhysics2d => DragAxes::Cardinal2D,
+            Self::Centipede2d | Self::FlappyPhysics2d | Self::Galaga2d => DragAxes::Cardinal2D,
         }
     }
 }
@@ -587,16 +591,23 @@ mod tests {
             GamePreset::from_attr("flappy_physics_2d"),
             Some(GamePreset::FlappyPhysics2d)
         );
+        assert_eq!(
+            GamePreset::from_attr("galaga_2d"),
+            Some(GamePreset::Galaga2d)
+        );
         assert_eq!(GamePreset::from_attr("unknown"), None);
         assert_eq!(GamePreset::Centipede2d.default_seed(), 8011);
         assert_eq!(GamePreset::FlappyPhysics2d.default_seed(), 8012);
+        assert_eq!(GamePreset::Galaga2d.default_seed(), 8013);
         assert_eq!(GamePreset::Centipede2d.hud_title(), "CENTIPEDE ARCADE");
         assert_eq!(GamePreset::FlappyPhysics2d.hud_title(), "FLAPPY PHYSICS");
+        assert_eq!(GamePreset::Galaga2d.hud_title(), "GALAGA FORMATION");
         assert_eq!(GamePreset::Centipede2d.drag_axes(), DragAxes::Cardinal2D);
         assert_eq!(
             GamePreset::FlappyPhysics2d.drag_axes(),
             DragAxes::Cardinal2D
         );
+        assert_eq!(GamePreset::Galaga2d.drag_axes(), DragAxes::Cardinal2D);
 
         let mut rng = Rng::new(42);
         let a = rng.next_f64();

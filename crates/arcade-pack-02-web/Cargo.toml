@@ -3,7 +3,7 @@ name = "arcade-pack-02-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Hourly Pareto arcade pack 02 (Centipede Arcade & Flappy Physics) in standalone zero-JS Rust+WASM Canvas2D"
+description = "Hourly Pareto arcade pack 02 (Centipede Arcade, Flappy Physics & Galaga Formation) in standalone zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 

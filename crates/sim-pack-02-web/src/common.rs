@@ -8,6 +8,7 @@ pub const ARENA_H: f64 = 360.0;
 pub enum SimPreset {
     PidInvertedPendulum,
     WaveEquation2d,
+    ReactionDiffusionGs,
 }
 
 impl SimPreset {
@@ -15,6 +16,7 @@ impl SimPreset {
         match s.trim() {
             "pid_inverted_pendulum" => Some(Self::PidInvertedPendulum),
             "wave_equation_2d" => Some(Self::WaveEquation2d),
+            "reaction_diffusion_gs" => Some(Self::ReactionDiffusionGs),
             _ => None,
         }
     }
@@ -23,6 +25,7 @@ impl SimPreset {
         match self {
             Self::PidInvertedPendulum => "CART-POLE PID + APR1",
             Self::WaveEquation2d => "2D WAVE RIPPLE TANK",
+            Self::ReactionDiffusionGs => "GRAY-SCOTT REACTION-DIFFUSION",
         }
     }
 }
@@ -346,12 +349,20 @@ mod tests {
             SimPreset::from_attr("wave_equation_2d"),
             Some(SimPreset::WaveEquation2d)
         );
+        assert_eq!(
+            SimPreset::from_attr("reaction_diffusion_gs"),
+            Some(SimPreset::ReactionDiffusionGs)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert_eq!(
             SimPreset::PidInvertedPendulum.hud_title(),
             "CART-POLE PID + APR1"
         );
         assert_eq!(SimPreset::WaveEquation2d.hud_title(), "2D WAVE RIPPLE TANK");
+        assert_eq!(
+            SimPreset::ReactionDiffusionGs.hud_title(),
+            "GRAY-SCOTT REACTION-DIFFUSION"
+        );
 
         assert_eq!(fmt_fixed2(-1.234), "-1.23");
         assert_eq!(fmt_fixed2(f64::NAN), "NaN");
