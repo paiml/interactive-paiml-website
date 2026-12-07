@@ -215,6 +215,7 @@ pub fn build_scene(game: &DraculaGame, pal: &Palette, aspect: f32, batch: &mut S
     let cam = CameraFps::new(eye, game.player_yaw, safe_aspect);
 
     emit_nave_architecture(&cam, pal, batch);
+    emit_blood_moon(&cam, game.elapsed, batch);
     emit_pillars(&cam, pal, batch);
     emit_relics(game, &cam, pal, batch);
     emit_bats(game, &cam, pal, batch);
@@ -384,6 +385,181 @@ fn emit_bats(game: &DraculaGame, cam: &CameraFps, pal: &Palette, batch: &mut Sce
     }
 }
 
+const SPOOKY_CLOAK: [f32; 3] = [0.10, 0.05, 0.14];
+const SPOOKY_CRIMSON: [f32; 3] = [0.84, 0.08, 0.14];
+const SPOOKY_EYE_GLOW: [f32; 3] = [1.00, 0.06, 0.08];
+const SPOOKY_PALE_SKIN: [f32; 3] = [0.88, 0.85, 0.90];
+const SPOOKY_FANG: [f32; 3] = [0.98, 0.97, 0.96];
+const SPOOKY_BLOOD_MOON: [f32; 3] = [0.76, 0.09, 0.12];
+const SPOOKY_AURA: [f32; 3] = [0.58, 0.10, 0.72];
+
+fn emit_blood_moon(cam: &CameraFps, elapsed: f32, batch: &mut SceneBatch) {
+    let cx = 0.0_f32;
+    let cy = 6.2_f32;
+    let cz = -13.6_f32;
+    let pulse = 1.0 + 0.06 * (elapsed * 2.2).sin();
+    let r = 1.65 * pulse;
+    batch.emit_opaque_quad(
+        cam,
+        [
+            Vec3::new(cx - r, cy - r * 0.85, cz),
+            Vec3::new(cx + r, cy - r * 0.85, cz),
+            Vec3::new(cx + r, cy + r * 0.85, cz),
+            Vec3::new(cx - r, cy + r * 0.85, cz),
+        ],
+        SPOOKY_BLOOD_MOON,
+    );
+    let halo = LineStyle::fg(SPOOKY_CRIMSON, 0.82, 0.0);
+    for k in 0..16 {
+        let a0 = (k as f32) * (std::f32::consts::TAU / 16.0);
+        let a1 = ((k + 1) as f32) * (std::f32::consts::TAU / 16.0);
+        let hr = r * 1.32;
+        batch.emit_3d_line(
+            cam,
+            Vec3::new(cx + hr * a0.cos(), cy + hr * a0.sin(), cz + 0.05),
+            Vec3::new(cx + hr * a1.cos(), cy + hr * a1.sin(), cz + 0.05),
+            halo,
+        );
+    }
+}
+
+fn dracula_basis(game: &DraculaGame) -> (Vec3, Vec3, Vec3, f32) {
+    let hover = 0.22 * (game.elapsed * 3.0).sin();
+    let (sy, cy) = game.boss_yaw.sin_cos();
+    let right = Vec3::new(cy, 0.0, sy);
+    let fwd = Vec3::new(-sy, 0.0, cy);
+    let origin = Vec3::new(game.boss_x, hover, game.boss_z);
+    (origin, right, fwd, 0.28 * (game.elapsed * 5.2).sin())
+}
+
+fn dracula_pt(origin: Vec3, right: Vec3, fwd: Vec3, u: f32, y: f32, v: f32) -> Vec3 {
+    Vec3::new(
+        origin.x + right.x * u + fwd.x * v,
+        origin.y + y,
+        origin.z + right.z * u + fwd.z * v,
+    )
+}
+
+fn emit_dracula_cloak(
+    cam: &CameraFps,
+    origin: Vec3,
+    right: Vec3,
+    fwd: Vec3,
+    flap: f32,
+    vuln: bool,
+    batch: &mut SceneBatch,
+) {
+    let inner_col = if vuln {
+        SPOOKY_EYE_GLOW
+    } else {
+        SPOOKY_CRIMSON
+    };
+    let trim_col = if vuln { SPOOKY_FANG } else { SPOOKY_CRIMSON };
+    let span = 1.25 + flap;
+    // Filled obsidian torso + blood-crimson inner cape lining.
+    let torso = [
+        dracula_pt(origin, right, fwd, -0.52, 0.22, 0.02),
+        dracula_pt(origin, right, fwd, 0.52, 0.22, 0.02),
+        dracula_pt(origin, right, fwd, 0.62, 2.18, 0.02),
+        dracula_pt(origin, right, fwd, -0.62, 2.18, 0.02),
+    ];
+    batch.emit_opaque_quad(cam, torso, SPOOKY_CLOAK);
+
+    let wing_l = [
+        dracula_pt(origin, right, fwd, -span, 0.55, -0.18),
+        dracula_pt(origin, right, fwd, -0.46, 0.28, 0.0),
+        dracula_pt(origin, right, fwd, -0.58, 2.22, 0.0),
+        dracula_pt(origin, right, fwd, -span * 0.92, 1.85, -0.12),
+    ];
+    let wing_r = [
+        dracula_pt(origin, right, fwd, 0.46, 0.28, 0.0),
+        dracula_pt(origin, right, fwd, span, 0.55, -0.18),
+        dracula_pt(origin, right, fwd, span * 0.92, 1.85, -0.12),
+        dracula_pt(origin, right, fwd, 0.58, 2.22, 0.0),
+    ];
+    batch.emit_opaque_quad(cam, wing_l, inner_col);
+    batch.emit_opaque_quad(cam, wing_r, inner_col);
+
+    // High spiked Dracula gothic collar behind the pale visage.
+    let collar = [
+        dracula_pt(origin, right, fwd, -0.55, 2.15, -0.12),
+        dracula_pt(origin, right, fwd, 0.55, 2.15, -0.12),
+        dracula_pt(origin, right, fwd, 0.72, 3.05, -0.18),
+        dracula_pt(origin, right, fwd, -0.72, 3.05, -0.18),
+    ];
+    batch.emit_opaque_quad(cam, collar, SPOOKY_CLOAK);
+
+    let edge = LineStyle::fg(trim_col, 0.98, 0.0);
+    for (a, b) in [
+        (collar[0], collar[3]),
+        (collar[1], collar[2]),
+        (collar[3], dracula_pt(origin, right, fwd, 0.0, 2.82, -0.16)),
+        (collar[2], dracula_pt(origin, right, fwd, 0.0, 2.82, -0.16)),
+        (wing_l[0], wing_l[3]),
+        (wing_r[1], wing_r[2]),
+    ] {
+        batch.emit_3d_line(cam, a, b, edge);
+    }
+}
+
+fn emit_dracula_face(
+    cam: &CameraFps,
+    origin: Vec3,
+    right: Vec3,
+    fwd: Vec3,
+    elapsed: f32,
+    batch: &mut SceneBatch,
+) {
+    // Pale vampire skull/head with dark widow's peak.
+    let head = [
+        dracula_pt(origin, right, fwd, -0.26, 2.24, 0.08),
+        dracula_pt(origin, right, fwd, 0.26, 2.24, 0.08),
+        dracula_pt(origin, right, fwd, 0.28, 2.84, 0.08),
+        dracula_pt(origin, right, fwd, -0.28, 2.84, 0.08),
+    ];
+    batch.emit_opaque_quad(cam, head, SPOOKY_PALE_SKIN);
+
+    let hair = [
+        dracula_pt(origin, right, fwd, -0.28, 2.72, 0.11),
+        dracula_pt(origin, right, fwd, 0.0, 2.62, 0.11),
+        dracula_pt(origin, right, fwd, 0.28, 2.72, 0.11),
+        dracula_pt(origin, right, fwd, 0.0, 2.90, 0.11),
+    ];
+    batch.emit_opaque_quad(cam, hair, SPOOKY_CLOAK);
+
+    // Piercing glowing blood-red eyes (pulsing) + twin white fangs.
+    let eye_pulse = 0.85 + 0.15 * (elapsed * 7.0).sin();
+    let eye_col = [
+        SPOOKY_EYE_GLOW[0] * eye_pulse,
+        SPOOKY_EYE_GLOW[1],
+        SPOOKY_EYE_GLOW[2],
+    ];
+    for side in [-1.0_f32, 1.0_f32] {
+        let ex = side * 0.11;
+        let eye = [
+            dracula_pt(origin, right, fwd, ex - 0.055, 2.53, 0.13),
+            dracula_pt(origin, right, fwd, ex + 0.055, 2.53, 0.13),
+            dracula_pt(origin, right, fwd, ex + 0.045, 2.60, 0.13),
+            dracula_pt(origin, right, fwd, ex - 0.045, 2.60, 0.13),
+        ];
+        batch.emit_opaque_quad(cam, eye, eye_col);
+
+        let fx = side * 0.075;
+        batch.emit_3d_line(
+            cam,
+            dracula_pt(origin, right, fwd, fx, 2.39, 0.14),
+            dracula_pt(origin, right, fwd, fx * 0.85, 2.27, 0.14),
+            LineStyle::fg(SPOOKY_FANG, 1.0, 0.0),
+        );
+    }
+    batch.emit_3d_line(
+        cam,
+        dracula_pt(origin, right, fwd, -0.12, 2.38, 0.13),
+        dracula_pt(origin, right, fwd, 0.12, 2.38, 0.13),
+        LineStyle::fg(SPOOKY_CRIMSON, 0.95, 0.0),
+    );
+}
+
 fn emit_dracula(game: &DraculaGame, cam: &CameraFps, pal: &Palette, batch: &mut SceneBatch) {
     if game.state == GameState::Vanished {
         emit_vanish_sunburst(game, cam, pal, batch);
@@ -391,65 +567,25 @@ fn emit_dracula(game: &DraculaGame, cam: &CameraFps, pal: &Palette, batch: &mut 
     }
 
     let vuln = game.charge == 3;
-    let body_col = if vuln { pal.coral } else { pal.blue };
-    let trim_col = if vuln { pal.accent } else { pal.ink };
+    let (origin, right, fwd, flap) = dracula_basis(game);
+    emit_dracula_cloak(cam, origin, right, fwd, flap, vuln, batch);
+    emit_dracula_face(cam, origin, right, fwd, game.elapsed, batch);
 
-    let bx = game.boss_x;
-    let bz = game.boss_z;
-    let hover = 0.22 * (game.elapsed * 3.0).sin();
-    let (sy, cy) = game.boss_yaw.sin_cos();
-    let (rx, rz) = (cy, sy);
-    let cape_flap = 0.25 * (game.elapsed * 5.0).sin();
-
-    let base = Vec3::new(bx, 0.25 + hover, bz);
-    let neck = Vec3::new(bx, 2.25 + hover, bz);
-    let crown = Vec3::new(bx, 2.85 + hover, bz);
-    let sh_l = Vec3::new(bx - rx * 0.65, 2.15 + hover, bz - rz * 0.65);
-    let sh_r = Vec3::new(bx + rx * 0.65, 2.15 + hover, bz + rz * 0.65);
-    let wing_l = Vec3::new(
-        bx - rx * (1.1 + cape_flap),
-        0.75 + hover,
-        bz - rz * (1.1 + cape_flap),
-    );
-    let wing_r = Vec3::new(
-        bx + rx * (1.1 + cape_flap),
-        0.75 + hover,
-        bz + rz * (1.1 + cape_flap),
-    );
-    let collar_l = Vec3::new(bx - rx * 0.45, 2.65 + hover, bz - rz * 0.45);
-    let collar_r = Vec3::new(bx + rx * 0.45, 2.65 + hover, bz + rz * 0.45);
-
-    for (a, b, c) in [
-        (base, sh_l, body_col),
-        (base, sh_r, body_col),
-        (sh_l, sh_r, body_col),
-        (sh_l, wing_l, body_col),
-        (sh_r, wing_r, body_col),
-        (wing_l, base, trim_col),
-        (wing_r, base, trim_col),
-        (sh_l, collar_l, trim_col),
-        (sh_r, collar_r, trim_col),
-        (collar_l, crown, trim_col),
-        (collar_r, crown, trim_col),
-        (neck, crown, pal.coral),
-    ] {
-        batch.emit_3d_line(cam, a, b, LineStyle::fg(c, 0.98, 0.0));
-    }
-
-    let ring_s = LineStyle::fg(if vuln { pal.accent } else { pal.blue }, 0.88, 0.0);
-    let ring_y = 1.45 + hover;
+    let ring_col = if vuln { SPOOKY_EYE_GLOW } else { SPOOKY_AURA };
+    let ring_s = LineStyle::fg(ring_col, 0.88, 0.0);
+    let ring_y = 0.18 + origin.y * 0.4;
     for k in 0..12 {
         let a0 = game.elapsed * 1.4 + (k as f32) * (std::f32::consts::TAU / 12.0);
         let a1 = game.elapsed * 1.4 + ((k + 1) as f32) * (std::f32::consts::TAU / 12.0);
         let p0 = Vec3::new(
-            bx + BOSS_RADIUS * a0.cos(),
+            origin.x + BOSS_RADIUS * a0.cos(),
             ring_y,
-            bz + BOSS_RADIUS * a0.sin(),
+            origin.z + BOSS_RADIUS * a0.sin(),
         );
         let p1 = Vec3::new(
-            bx + BOSS_RADIUS * a1.cos(),
+            origin.x + BOSS_RADIUS * a1.cos(),
             ring_y,
-            bz + BOSS_RADIUS * a1.sin(),
+            origin.z + BOSS_RADIUS * a1.sin(),
         );
         batch.emit_3d_line(cam, p0, p1, ring_s);
     }
