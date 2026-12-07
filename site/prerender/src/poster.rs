@@ -1076,8 +1076,10 @@ mod tests {
 
     fn assert_posters<T>(items: &[T], slug: impl Fn(&T) -> &str, render: impl Fn(&T) -> String) {
         for item in items {
+            let name = slug(item);
+            assert!(!name.is_empty());
             let svg = render(item);
-            assert!(svg.len() <= 4_000, "{} poster too large", slug(item));
+            assert!(svg.len() <= 4_000, "{name} poster too large");
             assert_eq!(svg, render(item));
         }
     }
