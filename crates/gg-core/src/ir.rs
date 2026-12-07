@@ -474,6 +474,13 @@ mod tests {
             fill: ACCENT,
             stroke: Some(TEXT_PRIMARY),
         });
+        ir.push(PlotCmd::Circle {
+            cx: 170.0,
+            cy: 100.0,
+            r: 3.0,
+            fill: ACCENT,
+            stroke: None,
+        });
         ir.push(PlotCmd::Text {
             x: 160.0,
             y: 20.0,
