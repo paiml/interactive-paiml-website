@@ -265,7 +265,8 @@ run_canary_suite() {
 
     local end_s
     end_s="$(date +%s)"
-    local elapsed=$((end_s - start_s))
+    local elapsed
+    elapsed=$((end_s - start_s))
     printf 'canary-mutate: %s/%s mutants killed in %ss (budget <%ss)\n' "${killed}" "${total}" "${elapsed}" "${MAX_SECONDS}"
     if [ "${killed}" -ne "${total}" ]; then
         die "mutation kill-rate ${killed}/${total} below 100%"
