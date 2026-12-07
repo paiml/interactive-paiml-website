@@ -323,5 +323,7 @@ mod tests {
         assert!(stack.base_dirty);
         assert_eq!(stack.lens.width, 120 + pad);
         assert_eq!(stack.overlay.height, 90);
+        stack.overlay.resize(120, 90);
+        assert_eq!(stack.overlay.width, 120);
     }
 }
