@@ -6,15 +6,17 @@
 //! `IntersectionObserver`, `webglcontextlost`/`webglcontextrestored`, `Canvas2D` fallback, and
 //! `is_connected()`-bounded RAF.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use js_sys::{Function, Promise, Reflect};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{
     Document, Element, Event, EventTarget, HtmlCanvasElement, HtmlElement, IntersectionObserver,
-    IntersectionObserverEntry, IntersectionObserverInit, KeyboardEvent, WebGlContextEvent, Window,
+    IntersectionObserverEntry, IntersectionObserverInit, KeyboardEvent, PointerEvent,
+    WebGlContextEvent, Window,
 };
 
 use crate::webgl::ActiveRenderer;
@@ -323,7 +325,7 @@ fn mount_canvas(
     wire_context_events(canvas, &mount);
     wire_focus_and_keys(window, document, &root, canvas, &mount);
     wire_resize(window, &mount);
-    wire_controls(&root, &mount);
+    wire_controls(document, &root, &mount);
     observe_intersection(canvas, &mount);
 }
 
@@ -506,7 +508,206 @@ fn wire_focus_and_keys(
     attach_clear_listener(document.as_ref(), mount, "visibilitychange");
 }
 
-fn wire_controls(root: &Element, mount: &Rc<RefCell<DraculaMount>>) {
+fn invoke_async_void(target: &JsValue, method: &str, noop_cb: &Closure<dyn FnMut(JsValue)>) {
+    if let Ok(val) = Reflect::get(target, &JsValue::from_str(method)) {
+        if let Ok(func) = val.dyn_into::<Function>() {
+            if let Ok(res) = func.call0(target) {
+                if let Ok(prom) = res.dyn_into::<Promise>() {
+                    let _ = prom.then2(noop_cb, noop_cb);
+                }
+            }
+        }
+    }
+}
+
+fn is_fullscreen_active(doc: &Document, root: &Element) -> bool {
+    doc.fullscreen_element().is_some_and(|el| el == *root)
+        || root.class_list().contains("is-fullscreen")
+}
+
+fn sync_fullscreen_ui(doc: &Document, root: &Element) {
+    let active = is_fullscreen_active(doc, root);
+    if let Ok(Some(btn)) = root.query_selector("[data-sim-fullscreen]") {
+        let _ = btn.set_attribute("aria-pressed", if active { "true" } else { "false" });
+        btn.set_text_content(Some(if active {
+            "Exit Fullscreen"
+        } else {
+            "Fullscreen"
+        }));
+    }
+}
+
+fn toggle_fullscreen_state(inner: &mut DraculaMount, noop_cb: &Closure<dyn FnMut(JsValue)>) {
+    if is_fullscreen_active(&inner.document, &inner.root) {
+        let _ = inner.root.class_list().remove_1("is-fullscreen");
+        if inner.document.fullscreen_element().is_some() {
+            invoke_async_void(inner.document.as_ref(), "exitFullscreen", noop_cb);
+        }
+    } else {
+        let _ = inner.root.class_list().add_1("is-fullscreen");
+        if inner.document.fullscreen_enabled() {
+            invoke_async_void(inner.root.as_ref(), "requestFullscreen", noop_cb);
+        }
+    }
+    sync_fullscreen_ui(&inner.document, &inner.root);
+    inner.controller.mark_dirty();
+    inner.render_current_frame();
+}
+
+fn handle_fullscreen_change(inner: &mut DraculaMount) {
+    if inner
+        .document
+        .fullscreen_element()
+        .is_some_and(|el| el == inner.root)
+    {
+        let _ = inner.root.class_list().add_1("is-fullscreen");
+    } else if inner.document.fullscreen_element().is_none() {
+        let _ = inner.root.class_list().remove_1("is-fullscreen");
+    }
+    sync_fullscreen_ui(&inner.document, &inner.root);
+    inner.controller.mark_dirty();
+    inner.render_current_frame();
+}
+
+fn wire_fullscreen_click(root: &Element, mount: &Rc<RefCell<DraculaMount>>) {
+    let Ok(Some(btn)) = root.query_selector("[data-sim-fullscreen]") else {
+        return;
+    };
+    let noop_cb = Closure::<dyn FnMut(JsValue)>::new(|_: JsValue| {});
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m.try_borrow_mut() {
+            toggle_fullscreen_state(&mut inner, &noop_cb);
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn wire_fullscreen_escape(document: &Document, mount: &Rc<RefCell<DraculaMount>>) {
+    let m_esc = Rc::clone(mount);
+    let on_esc = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
+        if ev.key() != "Escape" && ev.code() != "Escape" {
+            return;
+        }
+        let Ok(mut inner) = m_esc.try_borrow_mut() else {
+            return;
+        };
+        if inner.document.fullscreen_element().is_none()
+            && inner.root.class_list().contains("is-fullscreen")
+        {
+            let _ = inner.root.class_list().remove_1("is-fullscreen");
+            sync_fullscreen_ui(&inner.document, &inner.root);
+            inner.controller.mark_dirty();
+            inner.render_current_frame();
+        }
+    });
+    let _ = document.add_event_listener_with_callback("keydown", on_esc.as_ref().unchecked_ref());
+    on_esc.forget();
+}
+
+fn wire_fullscreen(document: &Document, root: &Element, mount: &Rc<RefCell<DraculaMount>>) {
+    wire_fullscreen_click(root, mount);
+    let m_fs = Rc::clone(mount);
+    let on_fs = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m_fs.try_borrow_mut() {
+            handle_fullscreen_change(&mut inner);
+        }
+    });
+    let _ = document
+        .add_event_listener_with_callback("fullscreenchange", on_fs.as_ref().unchecked_ref());
+    on_fs.forget();
+    wire_fullscreen_escape(document, mount);
+}
+
+fn wire_touch_down(
+    btn: &Element,
+    key_name: String,
+    active_ptr: &Rc<Cell<Option<i32>>>,
+    mount: &Rc<RefCell<DraculaMount>>,
+) {
+    let m_down = Rc::clone(mount);
+    let btn_down = btn.clone();
+    let ptr_down = Rc::clone(active_ptr);
+    let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        ev.prevent_default();
+        if ptr_down.get().is_some() {
+            return;
+        }
+        let id = ev.pointer_id();
+        ptr_down.set(Some(id));
+        let _ = btn_down.set_pointer_capture(id);
+        let _ = btn_down.class_list().add_1("is-active");
+        if let Ok(mut inner) = m_down.try_borrow_mut() {
+            if inner
+                .controller
+                .handle_key(&key_name, &key_name, true, false)
+                .should_prevent_default
+            {
+                inner.sync_scenario_button();
+            }
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
+    on_down.forget();
+}
+
+fn wire_touch_release(
+    btn: &Element,
+    key_name: String,
+    active_ptr: &Rc<Cell<Option<i32>>>,
+    mount: &Rc<RefCell<DraculaMount>>,
+) {
+    let m_rel = Rc::clone(mount);
+    let btn_rel = btn.clone();
+    let ptr_rel = Rc::clone(active_ptr);
+    let on_rel = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        let id = ev.pointer_id();
+        if ptr_rel.get() != Some(id) {
+            return;
+        }
+        ev.prevent_default();
+        ptr_rel.set(None);
+        if btn_rel.has_pointer_capture(id) {
+            let _ = btn_rel.release_pointer_capture(id);
+        }
+        let _ = btn_rel.class_list().remove_1("is-active");
+        if let Ok(mut inner) = m_rel.try_borrow_mut() {
+            let _ = inner
+                .controller
+                .handle_key(&key_name, &key_name, false, false);
+        }
+    });
+    for ev_name in ["pointerup", "pointercancel", "pointerleave"] {
+        let _ = btn.add_event_listener_with_callback(ev_name, on_rel.as_ref().unchecked_ref());
+    }
+    on_rel.forget();
+}
+
+fn wire_touch_button(btn: &Element, key_name: String, mount: &Rc<RefCell<DraculaMount>>) {
+    let active_ptr = Rc::new(Cell::new(None::<i32>));
+    wire_touch_down(btn, key_name.clone(), &active_ptr, mount);
+    wire_touch_release(btn, key_name, &active_ptr, mount);
+}
+
+fn wire_touch_pad(root: &Element, mount: &Rc<RefCell<DraculaMount>>) {
+    let Ok(nodes) = root.query_selector_all("[data-sim-key]") else {
+        return;
+    };
+    for i in 0..nodes.length() {
+        let Some(btn) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) else {
+            continue;
+        };
+        let key_name = btn.get_attribute("data-sim-key").unwrap_or_default();
+        if !key_name.is_empty() {
+            wire_touch_button(&btn, key_name, mount);
+        }
+    }
+}
+
+fn wire_controls(document: &Document, root: &Element, mount: &Rc<RefCell<DraculaMount>>) {
+    wire_fullscreen(document, root, mount);
+    wire_touch_pad(root, mount);
     if let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") {
         let m = Rc::clone(mount);
         let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {

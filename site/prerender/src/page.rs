@@ -2013,7 +2013,14 @@ fn game_stage_panel(g: &GameEntry, poster_src: &str) -> El {
                         .attr("data-sim-scenario", "")
                         .text("Human / AI"),
                 )
-                .child(fullscreen_button()),
+                .child(fullscreen_button())
+                .child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("data-sim-remix", "")
+                        .attr("href", format!("/games/studio/#remix={}", g.slug))
+                        .text("Edit / Remix"),
+                ),
         )
         .child(
             el("div")
