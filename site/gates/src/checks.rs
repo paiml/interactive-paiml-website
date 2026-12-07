@@ -674,6 +674,7 @@ fn check_maps_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
         "input[type=\"range\"][data-maps-year]",
         "select[data-maps-lens]",
         "button[data-maps-play]",
+        "button[data-maps-reset]",
         "[data-maps-stats]",
         "[data-maps-sort]",
         "tbody[data-maps-table-body]",

@@ -3545,6 +3545,12 @@ fn maps_atlas_controls(m: &MapsDatasetLock) -> El {
                 .text("Play"),
         )
         .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-maps-reset", "")
+                .text("Reset"),
+        )
+        .child(
             el("span")
                 .class("badge")
                 .attr("data-maps-status", "")
@@ -3586,6 +3592,8 @@ fn maps_atlas_stage_col(m: &MapsDatasetLock) -> El {
         .child(el("span").text("Step Year"))
         .child(el("kbd").text("1-8"))
         .child(el("span").text("Switch Lens"))
+        .child(el("kbd").text("+/-/0"))
+        .child(el("span").text("Zoom / Reset View"))
         .child(el("kbd").text("Shift+Click"))
         .child(el("span").text("Brush Hex"))
         .child(el("kbd").text("Esc"))
