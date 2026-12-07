@@ -218,9 +218,9 @@ impl GameOfLifeSim {
     }
 
     fn set_cell(&mut self, x: usize, y: usize, val: u8) {
-        if x < self.active_w() && y < self.active_h() {
-            self.cells[y * MAX_W + x] = val;
-        }
+        let in_bounds = x < self.active_w() && y < self.active_h();
+        let idx = (y * MAX_W + x).min(self.cells.len() - 1);
+        self.cells[idx] = [self.cells[idx], val][usize::from(in_bounds)];
     }
 
     pub fn active_w(&self) -> usize {
