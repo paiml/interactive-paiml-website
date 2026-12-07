@@ -175,68 +175,62 @@ impl Canvas2dRenderer {
         Some(Self { ctx })
     }
 
-    #[must_use]
-    pub fn render(&self, palette: &Palette, w: u32, h: u32, batch: &SceneBatch) -> bool {
-        const TRI_FLOATS: usize = VERTEX_FLOATS * 3;
-        const LINE_FLOATS: usize = VERTEX_FLOATS * 2;
-        let fw = f64::from(w.max(1));
-        let fh = f64::from(h.max(1));
+    fn draw_c2d_prim(&self, prim: &C2dPrim, fw: f64, fh: f64) {
         let to_px = |ndc: [f32; 2]| -> (f64, f64) {
             (
                 (f64::from(ndc[0]) * 0.5 + 0.5) * fw,
                 (0.5 - f64::from(ndc[1]) * 0.5) * fh,
             )
         };
-
-        self.ctx.set_fill_style_str(&rgba_css(palette.bg, 1.0));
-        self.ctx.fill_rect(0.0, 0.0, fw, fh);
-        self.ctx.set_line_width(1.4);
-
-        for prim in &batch.c2d_3d {
-            match prim {
-                C2dPrim::BgLine { a, b, rgb, alpha }
-                | C2dPrim::Line {
-                    a, b, rgb, alpha, ..
-                } => {
-                    let (ax, ay) = to_px(*a);
-                    let (bx, by) = to_px(*b);
-                    self.ctx.set_stroke_style_str(&rgba_css(*rgb, *alpha));
-                    self.ctx.begin_path();
-                    self.ctx.move_to(ax, ay);
-                    self.ctx.line_to(bx, by);
-                    self.ctx.stroke();
+        match prim {
+            C2dPrim::BgLine { a, b, rgb, alpha }
+            | C2dPrim::Line {
+                a, b, rgb, alpha, ..
+            } => {
+                let (ax, ay) = to_px(*a);
+                let (bx, by) = to_px(*b);
+                self.ctx.set_stroke_style_str(&rgba_css(*rgb, *alpha));
+                self.ctx.begin_path();
+                self.ctx.move_to(ax, ay);
+                self.ctx.line_to(bx, by);
+                self.ctx.stroke();
+            }
+            C2dPrim::Poly {
+                pts, rgb, alpha, ..
+            } => {
+                if pts.len() < 3 {
+                    return;
                 }
-                C2dPrim::Poly {
-                    pts, rgb, alpha, ..
-                } => {
-                    if pts.len() < 3 {
-                        continue;
-                    }
-                    self.ctx.set_fill_style_str(&rgba_css(*rgb, *alpha));
-                    self.ctx.begin_path();
-                    let (x0, y0) = to_px(pts[0]);
-                    self.ctx.move_to(x0, y0);
-                    for &p in &pts[1..] {
-                        let (px, py) = to_px(p);
-                        self.ctx.line_to(px, py);
-                    }
-                    self.ctx.close_path();
-                    self.ctx.fill();
+                self.ctx.set_fill_style_str(&rgba_css(*rgb, *alpha));
+                self.ctx.begin_path();
+                let (x0, y0) = to_px(pts[0]);
+                self.ctx.move_to(x0, y0);
+                for &p in &pts[1..] {
+                    let (px, py) = to_px(p);
+                    self.ctx.line_to(px, py);
                 }
+                self.ctx.close_path();
+                self.ctx.fill();
             }
         }
+    }
 
+    fn draw_hud_prims(&self, batch: &SceneBatch, fw: f64, fh: f64) {
+        const TRI_FLOATS: usize = VERTEX_FLOATS * 3;
+        const LINE_FLOATS: usize = VERTEX_FLOATS * 2;
+        let to_px = |ndc: [f32; 2]| -> (f64, f64) {
+            (
+                (f64::from(ndc[0]) * 0.5 + 0.5) * fw,
+                (0.5 - f64::from(ndc[1]) * 0.5) * fh,
+            )
+        };
         for tri in batch.hud_triangles.as_chunks::<TRI_FLOATS>().0 {
-            let v0 = [tri[0], tri[1]];
-            let v1 = [tri[VERTEX_FLOATS], tri[VERTEX_FLOATS + 1]];
-            let v2 = [tri[VERTEX_FLOATS * 2], tri[VERTEX_FLOATS * 2 + 1]];
             let rgb = [tri[4], tri[5], tri[6]];
-            let alpha = tri[7];
-            self.ctx.set_fill_style_str(&rgba_css(rgb, alpha));
+            self.ctx.set_fill_style_str(&rgba_css(rgb, tri[7]));
             self.ctx.begin_path();
-            let (x0, y0) = to_px(v0);
-            let (x1, y1) = to_px(v1);
-            let (x2, y2) = to_px(v2);
+            let (x0, y0) = to_px([tri[0], tri[1]]);
+            let (x1, y1) = to_px([tri[VERTEX_FLOATS], tri[VERTEX_FLOATS + 1]]);
+            let (x2, y2) = to_px([tri[VERTEX_FLOATS * 2], tri[VERTEX_FLOATS * 2 + 1]]);
             self.ctx.move_to(x0, y0);
             self.ctx.line_to(x1, y1);
             self.ctx.line_to(x2, y2);
@@ -246,14 +240,26 @@ impl Canvas2dRenderer {
         for seg in batch.hud_lines.as_chunks::<LINE_FLOATS>().0 {
             let (ax, ay) = to_px([seg[0], seg[1]]);
             let (bx, by) = to_px([seg[VERTEX_FLOATS], seg[VERTEX_FLOATS + 1]]);
-            let rgb = [seg[4], seg[5], seg[6]];
-            let alpha = seg[7];
-            self.ctx.set_stroke_style_str(&rgba_css(rgb, alpha));
+            self.ctx
+                .set_stroke_style_str(&rgba_css([seg[4], seg[5], seg[6]], seg[7]));
             self.ctx.begin_path();
             self.ctx.move_to(ax, ay);
             self.ctx.line_to(bx, by);
             self.ctx.stroke();
         }
+    }
+
+    #[must_use]
+    pub fn render(&self, palette: &Palette, w: u32, h: u32, batch: &SceneBatch) -> bool {
+        let fw = f64::from(w.max(1));
+        let fh = f64::from(h.max(1));
+        self.ctx.set_fill_style_str(&rgba_css(palette.bg, 1.0));
+        self.ctx.fill_rect(0.0, 0.0, fw, fh);
+        self.ctx.set_line_width(1.4);
+        for prim in &batch.c2d_3d {
+            self.draw_c2d_prim(prim, fw, fh);
+        }
+        self.draw_hud_prims(batch, fw, fh);
         true
     }
 }

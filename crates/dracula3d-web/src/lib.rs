@@ -79,18 +79,21 @@ const HELD_BACK: u8 = 1 << 1;
 const HELD_LEFT: u8 = 1 << 2;
 const HELD_RIGHT: u8 = 1 << 3;
 
+const MOVE_BINDINGS: [(&str, &str, u8, bool); 8] = [
+    ("ArrowUp", "ArrowUp", HELD_FWD, true),
+    ("ArrowDown", "ArrowDown", HELD_BACK, true),
+    ("ArrowLeft", "ArrowLeft", HELD_LEFT, true),
+    ("ArrowRight", "ArrowRight", HELD_RIGHT, true),
+    ("w", "KeyW", HELD_FWD, false),
+    ("s", "KeyS", HELD_BACK, false),
+    ("a", "KeyA", HELD_LEFT, false),
+    ("d", "KeyD", HELD_RIGHT, false),
+];
+
 fn map_move_bit(key: &str, code: &str) -> Option<(u8, bool)> {
-    match (key, code) {
-        ("ArrowUp", _) | (_, "ArrowUp") => Some((HELD_FWD, true)),
-        ("ArrowDown", _) | (_, "ArrowDown") => Some((HELD_BACK, true)),
-        ("ArrowLeft", _) | (_, "ArrowLeft") => Some((HELD_LEFT, true)),
-        ("ArrowRight", _) | (_, "ArrowRight") => Some((HELD_RIGHT, true)),
-        ("w" | "W", _) | (_, "KeyW") => Some((HELD_FWD, false)),
-        ("s" | "S", _) | (_, "KeyS") => Some((HELD_BACK, false)),
-        ("a" | "A", _) | (_, "KeyA") => Some((HELD_LEFT, false)),
-        ("d" | "D", _) | (_, "KeyD") => Some((HELD_RIGHT, false)),
-        _ => None,
-    }
+    MOVE_BINDINGS.iter().find_map(|&(k, c, bit, prevent)| {
+        (key.eq_ignore_ascii_case(k) || code == c).then_some((bit, prevent))
+    })
 }
 
 /// Pure-Rust simulation controller bridging keyboard/controls, fixed-timestep loop, and rendering.

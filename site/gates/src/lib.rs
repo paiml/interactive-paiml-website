@@ -385,15 +385,20 @@ fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+const SHEET_TOOLS: [(&str, &str); 6] = [
+    ("claude-code-recap", "bashrs"),
+    ("bashrs-pmat-workflow", "bashrs"),
+    ("claude-code", "pmat"),
+    ("depyler-python-to-rust", "depyler"),
+    ("xpile-polyglot-transpile", "xpile"),
+    ("forjar-iac-converge", "forjar"),
+];
+
 fn expected_sheet_tool(slug: &str) -> &'static str {
-    match slug {
-        "claude-code-recap" | "bashrs-pmat-workflow" => "bashrs",
-        "claude-code" => "pmat",
-        "depyler-python-to-rust" => "depyler",
-        "xpile-polyglot-transpile" => "xpile",
-        "forjar-iac-converge" => "forjar",
-        _ => "pv",
-    }
+    SHEET_TOOLS
+        .iter()
+        .find_map(|&(s, t)| (s == slug).then_some(t))
+        .unwrap_or("pv")
 }
 
 fn game_gate_spec(

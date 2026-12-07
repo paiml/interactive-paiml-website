@@ -398,6 +398,36 @@ fn root_owns_focus(document: &Document, root: &Element) -> bool {
         .is_some_and(|active| active == *root)
 }
 
+fn apply_key_event(inner: &mut DraculaMount, ev: &KeyboardEvent, pressed: bool) {
+    let owns = root_owns_focus(&inner.document, &inner.root);
+    let out = inner
+        .controller
+        .handle_key(&ev.key(), &ev.code(), pressed, ev.repeat());
+    if pressed && out.effect == crate::KeyEffect::Escape {
+        inner.clear_input_state();
+        if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
+            let _ = el.blur();
+        }
+        return;
+    }
+    if pressed && owns && out.should_prevent_default {
+        ev.prevent_default();
+    }
+    apply_key_effect(inner, out.effect);
+}
+
+fn apply_key_effect(inner: &mut DraculaMount, effect: crate::KeyEffect) {
+    match effect {
+        crate::KeyEffect::ModeChanged => inner.sync_scenario_button(),
+        crate::KeyEffect::ActionTaken => {
+            inner.last_tick_ms = None;
+            inner.sync_toggle_button();
+            inner.update_readouts();
+        }
+        crate::KeyEffect::None | crate::KeyEffect::Escape => {}
+    }
+}
+
 fn attach_key_listener(
     root: &Element,
     mount: &Rc<RefCell<DraculaMount>>,
@@ -409,31 +439,8 @@ fn attach_key_listener(
         if ev.ctrl_key() || ev.meta_key() || ev.alt_key() || is_interactive_target(&ev) {
             return;
         }
-        let key = ev.key();
-        let code = ev.code();
-        let repeat = ev.repeat();
         if let Ok(mut inner) = m.try_borrow_mut() {
-            let owns = root_owns_focus(&inner.document, &inner.root);
-            let out = inner.controller.handle_key(&key, &code, pressed, repeat);
-            if pressed && out.effect == crate::KeyEffect::Escape {
-                inner.clear_input_state();
-                if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
-                    let _ = el.blur();
-                }
-                return;
-            }
-            if pressed && owns && out.should_prevent_default {
-                ev.prevent_default();
-            }
-            match out.effect {
-                crate::KeyEffect::ModeChanged => inner.sync_scenario_button(),
-                crate::KeyEffect::ActionTaken => {
-                    inner.last_tick_ms = None;
-                    inner.sync_toggle_button();
-                    inner.update_readouts();
-                }
-                crate::KeyEffect::None | crate::KeyEffect::Escape => {}
-            }
+            apply_key_event(&mut inner, &ev, pressed);
         }
     });
     let _ = root.add_event_listener_with_callback(ev_name, cb.as_ref().unchecked_ref());
@@ -544,6 +551,22 @@ fn wire_controls(root: &Element, mount: &Rc<RefCell<DraculaMount>>) {
     }
 }
 
+fn entries_intersect(entries: &js_sys::Array) -> bool {
+    (0..entries.length()).any(|idx| {
+        entries
+            .get(idx)
+            .dyn_into::<IntersectionObserverEntry>()
+            .is_ok_and(|entry| entry.is_intersecting())
+    })
+}
+
+fn boot_mounted_renderer(mount: &Rc<RefCell<DraculaMount>>) {
+    if let Ok(mut inner) = mount.try_borrow_mut() {
+        inner.init_renderer();
+    }
+    start_raf_loop(mount);
+}
+
 fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DraculaMount>>) {
     let options = IntersectionObserverInit::new();
     options.set_root_margin("200px");
@@ -551,21 +574,9 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DraculaMo
     let m_cb = Rc::clone(mount);
     let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
         move |entries: js_sys::Array, observer: IntersectionObserver| {
-            let mut hit = false;
-            for idx in 0..entries.length() {
-                if let Ok(entry) = entries.get(idx).dyn_into::<IntersectionObserverEntry>() {
-                    if entry.is_intersecting() {
-                        hit = true;
-                        break;
-                    }
-                }
-            }
-            if hit {
+            if entries_intersect(&entries) {
                 observer.disconnect();
-                if let Ok(mut inner) = m_cb.try_borrow_mut() {
-                    inner.init_renderer();
-                }
-                start_raf_loop(&m_cb);
+                boot_mounted_renderer(&m_cb);
             }
         },
     );
@@ -576,10 +587,7 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DraculaMo
         observer.observe(canvas);
         callback.forget();
     } else {
-        if let Ok(mut inner) = mount.try_borrow_mut() {
-            inner.init_renderer();
-        }
-        start_raf_loop(mount);
+        boot_mounted_renderer(mount);
     }
 }
 
@@ -597,23 +605,26 @@ fn schedule_raf(mount: &Rc<RefCell<DraculaMount>>, slot: &RafSlot) {
     }
 }
 
-fn raf_step(mount: &Rc<RefCell<DraculaMount>>, slot: &RafSlot, epoch: u32) {
-    let keep_going = match mount.try_borrow_mut() {
-        Ok(mut m) => m.raf_gen == epoch && m.tick(),
-        Err(_) => true,
-    };
-    if !keep_going {
-        if let Ok(mut m) = mount.try_borrow_mut() {
-            if m.raf_gen == epoch {
-                m.raf_running = false;
-            }
+fn stop_raf_epoch(mount: &Rc<RefCell<DraculaMount>>, slot: &RafSlot, epoch: u32) {
+    if let Ok(mut m) = mount.try_borrow_mut() {
+        if m.raf_gen == epoch {
+            m.raf_running = false;
         }
-        if let Ok(mut s) = slot.try_borrow_mut() {
-            *s = None;
-        }
-        return;
     }
-    schedule_raf(mount, slot);
+    if let Ok(mut s) = slot.try_borrow_mut() {
+        *s = None;
+    }
+}
+
+fn raf_step(mount: &Rc<RefCell<DraculaMount>>, slot: &RafSlot, epoch: u32) {
+    let keep_going = mount
+        .try_borrow_mut()
+        .map_or(true, |mut m| m.raf_gen == epoch && m.tick());
+    if keep_going {
+        schedule_raf(mount, slot);
+    } else {
+        stop_raf_epoch(mount, slot, epoch);
+    }
 }
 
 fn start_raf_loop(mount: &Rc<RefCell<DraculaMount>>) {

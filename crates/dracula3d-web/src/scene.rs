@@ -242,24 +242,7 @@ fn prim_sort_key(p: &C2dPrim) -> f32 {
     }
 }
 
-fn emit_nave_architecture(cam: &CameraFps, pal: &Palette, batch: &mut SceneBatch) {
-    let grid = LineStyle::bg(pal.grid, 0.7);
-    for idx in -3..=3 {
-        let g = (idx as f32) * 4.0;
-        batch.emit_3d_line(
-            cam,
-            Vec3::new(-ARENA_HALF, 0.0, g),
-            Vec3::new(ARENA_HALF, 0.0, g),
-            grid,
-        );
-        batch.emit_3d_line(
-            cam,
-            Vec3::new(g, 0.0, -ARENA_HALF),
-            Vec3::new(g, 0.0, ARENA_HALF),
-            grid,
-        );
-    }
-
+fn emit_nave_ribs(cam: &CameraFps, pal: &Palette, batch: &mut SceneBatch) {
     for idx in -2_i32..=2 {
         let span = (idx as f32) * 6.0;
         let col = if idx.abs() == 2 { pal.blue } else { pal.grid };
@@ -290,6 +273,26 @@ fn emit_nave_architecture(cam: &CameraFps, pal: &Palette, batch: &mut SceneBatch
             arch,
         );
     }
+}
+
+fn emit_nave_architecture(cam: &CameraFps, pal: &Palette, batch: &mut SceneBatch) {
+    let grid = LineStyle::bg(pal.grid, 0.7);
+    for idx in -3..=3 {
+        let g = (idx as f32) * 4.0;
+        batch.emit_3d_line(
+            cam,
+            Vec3::new(-ARENA_HALF, 0.0, g),
+            Vec3::new(ARENA_HALF, 0.0, g),
+            grid,
+        );
+        batch.emit_3d_line(
+            cam,
+            Vec3::new(g, 0.0, -ARENA_HALF),
+            Vec3::new(g, 0.0, ARENA_HALF),
+            grid,
+        );
+    }
+    emit_nave_ribs(cam, pal, batch);
     let trim = LineStyle::bg(pal.blue, 0.55);
     for &z in &[-ARENA_HALF, ARENA_HALF] {
         for &y in &[0.0, WALL_HEIGHT] {
@@ -514,7 +517,7 @@ fn emit_beam(game: &DraculaGame, cam: &CameraFps, pal: &Palette, batch: &mut Sce
     );
 }
 
-fn emit_crosshair_and_bars(game: &DraculaGame, pal: &Palette, aspect: f32, batch: &mut SceneBatch) {
+fn emit_crosshair(game: &DraculaGame, pal: &Palette, aspect: f32, batch: &mut SceneBatch) {
     let locked = game.reticle_locked_on_boss();
     let cross_col = if game.charge == 3 && locked {
         pal.coral
@@ -537,23 +540,24 @@ fn emit_crosshair_and_bars(game: &DraculaGame, pal: &Palette, aspect: f32, batch
         batch.emit_hud_line(0.0, -d, -dx, 0.0, pal.accent, 0.95);
         batch.emit_hud_line(-dx, 0.0, 0.0, d, pal.accent, 0.95);
     }
+}
 
+fn emit_charge_and_boss_bars(game: &DraculaGame, pal: &Palette, batch: &mut SceneBatch) {
     let bar_w = 0.42;
     let seg_w = bar_w / 3.0;
+    let charge_col = if game.charge == 3 {
+        pal.accent
+    } else {
+        pal.green
+    };
     for i in 0..3_u8 {
         let x0 = -0.5 * bar_w + f32::from(i) * seg_w + 0.008;
         let x1 = x0 + seg_w - 0.016;
         if i < game.charge {
-            let col = if game.charge == 3 {
-                pal.accent
-            } else {
-                pal.green
-            };
-            batch.emit_hud_rect(x0, -0.90, x1, -0.84, col, 0.9);
+            batch.emit_hud_rect(x0, -0.90, x1, -0.84, charge_col, 0.9);
         }
         batch.emit_hud_box_outline(x0, -0.90, x1, -0.84, pal.ink, 0.85);
     }
-
     for i in 0..3_u8 {
         let x0 = -0.92 + f32::from(i) * 0.14;
         let x1 = x0 + 0.125;
@@ -562,6 +566,9 @@ fn emit_crosshair_and_bars(game: &DraculaGame, pal: &Palette, aspect: f32, batch
         }
         batch.emit_hud_box_outline(x0, 0.85, x1, 0.91, pal.ink, 0.85);
     }
+}
+
+fn emit_life_pips(game: &DraculaGame, pal: &Palette, aspect: f32, batch: &mut SceneBatch) {
     for i in 0..3_u8 {
         let hx = -0.90 + f32::from(i) * 0.07;
         let hy = 0.77;
@@ -579,6 +586,12 @@ fn emit_crosshair_and_bars(game: &DraculaGame, pal: &Palette, aspect: f32, batch
         );
         batch.emit_hud_box_outline(hx - dx, hy - dy, hx + dx, hy + dy, col, 0.95);
     }
+}
+
+fn emit_crosshair_and_bars(game: &DraculaGame, pal: &Palette, aspect: f32, batch: &mut SceneBatch) {
+    emit_crosshair(game, pal, aspect, batch);
+    emit_charge_and_boss_bars(game, pal, batch);
+    emit_life_pips(game, pal, aspect, batch);
 }
 
 fn emit_mini_radar(game: &DraculaGame, pal: &Palette, aspect: f32, batch: &mut SceneBatch) {
