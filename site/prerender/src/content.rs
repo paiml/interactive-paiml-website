@@ -419,6 +419,44 @@ pub struct TerminalEntry {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct MapsLensEntry {
+    pub id: u8,
+    pub slug: String,
+    pub agency: String,
+    pub dataset_id: String,
+    pub raw_url: String,
+    pub retrieved_at: String,
+    pub license_spdx: String,
+    pub cpi_base_year: u16,
+    pub spatial_resolution: String,
+    pub aggregation_mode: String,
+    pub scale: String,
+    pub palette: String,
+    pub source_table_sha256: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MapsDatasetLock {
+    pub schema_version: u32,
+    pub atlas_route: String,
+    pub series_mode: String,
+    pub projection: String,
+    pub alaska_inset_linear_scale: f64,
+    pub alaska_inset_area_scale: f64,
+    pub jurisdiction_count: u32,
+    pub year_range: [u16; 2],
+    pub cpi_base_year: u16,
+    pub fips_crosswalk_vintage: String,
+    pub source_table_path: String,
+    pub source_table_sha256: String,
+    pub wasm_sha256: String,
+    pub bundle_sha256: String,
+    pub lens: Vec<MapsLensEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FinanceCitation {
     pub label: String,
     pub url: String,
@@ -473,6 +511,7 @@ pub struct Content {
     pub terminals: Vec<TerminalEntry>,
     pub finance: Vec<FinanceEntry>,
     pub game_studio: GameStudioEntry,
+    pub maps_atlas: MapsDatasetLock,
     pub receipts: BTreeMap<String, ReceiptLockEntry>,
 }
 
@@ -955,6 +994,13 @@ fn validate_one_terminal(t: &TerminalEntry) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_maps_atlas(m: &MapsDatasetLock) -> Result<(), String> {
+    if m.atlas_route.trim().is_empty() || m.lens.len() != 8 {
+        return Err("maps-datasets.lock.toml: invalid atlas metadata or lens count".into());
+    }
+    Ok(())
+}
+
 fn validate_terminals(entries: &[TerminalEntry]) -> Result<(), String> {
     if entries.len() < 6 {
         return Err(format!(
@@ -988,7 +1034,6 @@ fn load_terminals(content_dir: &Path) -> Result<Vec<TerminalEntry>, String> {
     validate_terminals(&terminals)?;
     Ok(terminals)
 }
-
 fn interpolate_site_counts(site: &mut SiteMeta, counts: &[(&str, usize)]) {
     for field in [
         &mut site.description,
@@ -1175,6 +1220,8 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     let game_studio: GameStudioEntry = read_toml(&content_dir.join("games/studio.toml"))?;
     validate_game_studio(&game_studio)?;
     let terminals = load_terminals(content_dir)?;
+    let maps_atlas: MapsDatasetLock = read_toml(&content_dir.join("maps/maps-datasets.lock.toml"))?;
+    validate_maps_atlas(&maps_atlas)?;
     let total = models.len()
         + simulations.len()
         + solutions.len()
@@ -1211,6 +1258,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         terminals,
         finance,
         game_studio,
+        maps_atlas,
         receipts: BTreeMap::new(),
     })
 }
@@ -1426,6 +1474,9 @@ mod tests {
         let mut bad_gs = c.game_studio.clone();
         bad_gs.seed = 0;
         assert!(validate_game_studio(&bad_gs).is_err());
+        let mut bad_maps = c.maps_atlas.clone();
+        bad_maps.lens.pop();
+        assert!(validate_maps_atlas(&bad_maps).is_err());
 
         assert!(validate_terminals(&c.terminals[..2]).is_err());
         let mut dup_term = c.terminals.clone();

@@ -260,6 +260,20 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     );
     emit_terminals(&c, &boots, &mut files)?;
 
+    let maps_boot = boots.require("maps")?;
+    files.insert(
+        "maps/index.html".into(),
+        html::render_doc(&page::maps_index_page(&c)).into_bytes(),
+    );
+    files.insert(
+        "posters/maps/us-economic-atlas.svg".into(),
+        poster::maps_atlas_poster(&c.maps_atlas, &c.tokens).into_bytes(),
+    );
+    files.insert(
+        "maps/us-economic-atlas/index.html".into(),
+        html::render_doc(&page::maps_atlas_page(&c, maps_boot)).into_bytes(),
+    );
+
     files.insert(
         "finance/index.html".into(),
         html::render_doc(&page::finance_index_page(&c)).into_bytes(),
@@ -484,6 +498,9 @@ mod tests {
             .join("terminals/apr-sim-verify/tape.termtape")
             .exists());
         assert!(out_a.join("posters/terminals/apr-sim-verify.svg").exists());
+        assert!(out_a.join("maps/index.html").exists());
+        assert!(out_a.join("posters/maps/us-economic-atlas.svg").exists());
+        assert!(out_a.join("maps/us-economic-atlas/index.html").exists());
         assert!(out_a.join("finance/index.html").exists());
         assert!(out_a
             .join("finance/income-inequality-gini/index.html")

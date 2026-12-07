@@ -207,6 +207,14 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test --locked
           cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Maps Atlas Crate Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/maps-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test
+          cargo llvm-cov --show-missing-lines --fail-under-lines 100
       - name: Finance Pack 01 Check, Clippy, Tests & Coverage (100% lines)
         working-directory: crates/finance-pack-01-web
         run: |

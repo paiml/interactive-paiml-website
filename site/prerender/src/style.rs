@@ -184,6 +184,19 @@ pub fn render_css(t: &Tokens) -> String {
          details.apr-editor > summary:focus-visible, textarea[data-apr-spec]:focus-visible, button[data-apr-fix]:focus-visible, input[data-apr-share-url]:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .touch-pad button.touch-flag {{ min-width: 64px; border-color: var(--blue); color: var(--blue); }}\n\
          .sim-stage-wrap:fullscreen details.apr-editor, .sim-stage-wrap.is-fullscreen details.apr-editor {{ display: none; }}\n\
+         .maps-layout {{ display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: 18px; align-items: start; outline: none; }}\n\
+         .maps-layout > * {{ min-width: 0; max-width: 100%; }}\n\
+         .maps-layout:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
+         .maps-stage canvas {{ width: 100%; aspect-ratio: 12 / 7; background: var(--bg-ground); touch-action: none; user-select: none; -webkit-user-select: none; }}\n\
+         .maps-dock {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 14px; display: grid; gap: 12px; min-width: 0; }}\n\
+         .maps-year-group {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 0; }}\n\
+         .maps-year-group input[type=\"range\"] {{ flex: 1 1 140px; min-height: 44px; }}\n\
+         .maps-table th button {{ min-height: 44px; min-width: 44px; padding: 6px 10px; background: var(--bg-elev); color: var(--accent); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; cursor: pointer; }}\n\
+         .maps-disclosure {{ font-size: 0.82rem; line-height: 1.45; }}\n\
+         @media (max-width: 820px) {{\n\
+           .maps-layout {{ grid-template-columns: minmax(0, 1fr); }}\n\
+           .maps-dock {{ border-radius: 12px 12px 8px 8px; border-top: 2px solid var(--accent); }}\n\
+         }}\n\
          .css-radio {{ position: absolute; opacity: 0; width: 0; height: 0; margin: 0; pointer-events: none; }}\n\
          .facet-bar {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 22px; }}\n\
          .pill {{ min-height: 44px; min-width: 44px; padding: 8px 14px; display: inline-flex; align-items: center; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; text-decoration: none; color: var(--text-secondary); font-size: 0.85rem; cursor: pointer; }}\n\
@@ -298,6 +311,8 @@ mod tests {
         assert!(css.contains("textarea[data-apr-spec]"));
         assert!(css.contains("button[data-apr-fix]"));
         assert!(css.contains("input[data-apr-share-url]"));
+        assert!(css.contains(".maps-layout"));
+        assert!(css.contains("@media (max-width: 820px)"));
         assert!(css.contains(".model-hub-grid"));
         assert!(css.contains(".facet-bar"));
         assert!(css.contains(".estimator-diagram"));

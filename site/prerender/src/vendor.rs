@@ -49,6 +49,9 @@ pub fn active_packs(c: &Content, apr_hashes: &BTreeMap<String, String>) -> BTree
     if !c.terminals.is_empty() {
         packs.insert("termsim".into());
     }
+    if !c.maps_atlas.atlas_route.is_empty() {
+        packs.insert("maps".into());
+    }
     packs
 }
 
@@ -297,6 +300,7 @@ mod tests {
         assert!(active.contains("finance-pack-02"));
         assert!(active.contains("gamestudio"));
         assert!(active.contains("termsim"));
+        assert!(active.contains("maps"));
 
         let mut c_min = c.clone();
         c_min
@@ -304,11 +308,13 @@ mod tests {
             .retain(|sol| sol.slug != "bashrs-strict-ci-gate");
         c_min.game_studio.slug.clear();
         c_min.terminals.clear();
+        c_min.maps_atlas.atlas_route.clear();
         let min_packs = active_packs(&c_min, &BTreeMap::new());
         assert!(!min_packs.contains("apr_rt"));
         assert!(!min_packs.contains("bashrs"));
         assert!(!min_packs.contains("gamestudio"));
         assert!(!min_packs.contains("termsim"));
+        assert!(!min_packs.contains("maps"));
         assert_eq!(pack_prefix("arcade-pack-01"), "arcade_pack_01");
         let manifest = render_active_bundles(&active);
         assert!(manifest.lines().count() == active.len());

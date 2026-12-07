@@ -628,6 +628,64 @@ fn check_bashrs_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
     }
 }
 
+fn check_maps_csp_and_disclosures(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
+    let csp_ok = doc
+        .select(&sel("meta[http-equiv=\"Content-Security-Policy\"]"))
+        .next()
+        .and_then(|m| m.value().attr("content"))
+        .is_some_and(|c| {
+            c.contains("script-src 'self' 'wasm-unsafe-eval'")
+                && c.contains("connect-src 'self' ws://127.0.0.1:* ws://localhost:*")
+                && c.contains("object-src 'none'")
+        });
+    if !csp_ok {
+        out.push(Finding::new(
+            "live-maps",
+            path,
+            "maps page missing strict Content-Security-Policy meta tag",
+        ));
+    }
+    for req in [
+        "0.35x",
+        "0.1225x",
+        "Ecological fallacy",
+        "[State-Level, N=51]",
+    ] {
+        if !html.contains(req) {
+            out.push(Finding::new(
+                "live-maps",
+                path,
+                format!("maps page missing mandatory disclosure '{req}'"),
+            ));
+        }
+    }
+}
+
+fn check_maps_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
+    for marker in [
+        "[data-maps-atlas]",
+        "[data-maps-atlas] canvas",
+        "[data-maps-poster]",
+        "[data-maps-status]",
+        "[data-maps-year-label]",
+        "input[type=\"range\"][data-maps-year]",
+        "select[data-maps-lens]",
+        "button[data-maps-play]",
+        "[data-maps-stats]",
+        "[data-maps-sort]",
+        "tbody[data-maps-table-body]",
+    ] {
+        if doc.select(&sel(marker)).next().is_none() {
+            out.push(Finding::new(
+                "live-maps",
+                path,
+                format!("live maps page missing {marker}"),
+            ));
+        }
+    }
+    check_maps_csp_and_disclosures(doc, path, html, out);
+}
+
 fn check_scripts(
     doc: &Html,
     html: &str,
@@ -654,6 +712,7 @@ fn check_pack_dom(
         "bashrs" => check_bashrs_dom(doc, path, out),
         "gamestudio" => check_gamestudio_dom(doc, path, html, built_dir, out),
         "termsim" => check_termsim_dom(doc, path, built_dir, out),
+        "maps" => check_maps_dom(doc, path, html, out),
         _ => check_live_sim_dom(doc, path, pack, html, built_dir, out),
     }
 }
@@ -1606,7 +1665,6 @@ mod tests {
         }
         assert_eq!(check_mobile_game_css("", "site.css").len(), 6);
         assert_eq!(check_mobile_game_css("\\", "site.css").len(), 7);
-
         let bad_term = "<!DOCTYPE html><html><body><h1>T</h1><div data-sim-root data-term-tape-url=\"/missing.termtape\" data-termsim-mounted=\"1\"></div></body></html>";
         let f_term = check_html_page(
             bad_term,
@@ -1621,6 +1679,22 @@ mod tests {
         assert!(f_term
             .iter()
             .any(|x| x.message.contains("missing or invalid .termtape")));
+        let bad_maps = check_html_page(
+            bad_games,
+            "maps.html",
+            ScriptPolicy::Pack("maps"),
+            false,
+            dir,
+        );
+        assert!(bad_maps
+            .iter()
+            .any(|x| x.rule == "live-maps" && x.message.contains("data-maps-atlas")));
+        assert!(bad_maps
+            .iter()
+            .any(|x| x.rule == "live-maps" && x.message.contains("Content-Security-Policy")));
+        assert!(bad_maps
+            .iter()
+            .any(|x| x.rule == "live-maps" && x.message.contains("0.35x")));
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! Pure-Rust HTML, sitemap, and robots.txt page renderers for interactive.paiml.com.
 
 use crate::content::{
-    CheatSheetEntry, CheatSheetPanel, Content, FinanceEntry, GameEntry, MathEntry, ModelEntry,
-    SimulationEntry, SolutionEntry, TerminalEntry, CHEATSHEET_CATEGORIES, GAME_CATEGORIES,
-    SIM_DOMAINS, SOLUTION_TOOLS,
+    CheatSheetEntry, CheatSheetPanel, Content, FinanceEntry, GameEntry, MapsDatasetLock, MathEntry,
+    ModelEntry, SimulationEntry, SolutionEntry, TerminalEntry, CHEATSHEET_CATEGORIES,
+    GAME_CATEGORIES, SIM_DOMAINS, SOLUTION_TOOLS,
 };
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
@@ -11,6 +11,18 @@ use crate::vendor::AprAssets;
 use std::collections::BTreeMap;
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
+const MAPS_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'";
+
+const MAPS_LENS_OPTIONS: &[(&str, &str)] = &[
+    ("0", "Median Household Income (2024 USD)"),
+    ("1", "Unemployment Rate (U/L)"),
+    ("2", "Income Inequality (Gini)"),
+    ("3", "Population Density (Pop/ALAND)"),
+    ("4", "Renewable Electricity Share [State-Level, N=51]"),
+    ("5", "Electricity Gen per Capita [State-Level, N=51]"),
+    ("6", "Temp Anomaly vs 1991-2020 Norm (C)"),
+    ("7", "Annual Precipitation (mm)"),
+];
 
 /// Content-hashed boot script paths keyed by active WASM pack name.
 #[derive(Clone, Debug, Default)]
@@ -65,6 +77,7 @@ fn default_og_image(origin: &str, url: &str) -> String {
                     | "math"
                     | "games"
                     | "terminals"
+                    | "maps"
                     | "finance"
             ) =>
         {
@@ -74,7 +87,19 @@ fn default_og_image(origin: &str, url: &str) -> String {
     }
 }
 
-fn head(c: &Content, url: &str, title: &str, description: &str, boot_script: Option<&str>) -> El {
+fn head(
+    c: &Content,
+    url: &str,
+    title: &str,
+    description: &str,
+    boot_script: Option<&str>,
+    csp: Option<&str>,
+) -> El {
+    let csp_el = csp.map(|policy| {
+        el("meta")
+            .attr("http-equiv", "Content-Security-Policy")
+            .attr("content", policy)
+    });
     let script_el = boot_script.map(|src| {
         el("script")
             .attr("type", "module")
@@ -87,6 +112,7 @@ fn head(c: &Content, url: &str, title: &str, description: &str, boot_script: Opt
                 .attr("name", "viewport")
                 .attr("content", "width=device-width, initial-scale=1"),
         )
+        .maybe_child(csp_el)
         .child(el("title").text(title))
         .child(
             el("meta")
@@ -182,6 +208,7 @@ fn header(c: &Content) -> El {
                                 .attr("href", "/games/")
                                 .text(format!("Games ({})", c.games.len())),
                         )
+                        .child(el("a").attr("href", "/maps/").text("Maps (1)"))
                         .child(el("a").attr("href", "/finance/").text("Finance"))
                         .child(
                             el("a")
@@ -307,6 +334,26 @@ pub(crate) fn share_menu(url: &str, title: &str, label: &str) -> El {
         )
 }
 
+fn shell_with_csp(
+    c: &Content,
+    url: &str,
+    title: &str,
+    description: &str,
+    boot_script: Option<&str>,
+    csp: Option<&str>,
+    main: El,
+) -> El {
+    el("html")
+        .attr("lang", "en")
+        .child(head(c, url, title, description, boot_script, csp))
+        .child(
+            el("body")
+                .child(header(c))
+                .child(main)
+                .child(share_brand_footer()),
+        )
+}
+
 pub(crate) fn shell(
     c: &Content,
     url: &str,
@@ -315,15 +362,7 @@ pub(crate) fn shell(
     boot_script: Option<&str>,
     main: El,
 ) -> El {
-    el("html")
-        .attr("lang", "en")
-        .child(head(c, url, title, description, boot_script))
-        .child(
-            el("body")
-                .child(header(c))
-                .child(main)
-                .child(share_brand_footer()),
-        )
+    shell_with_csp(c, url, title, description, boot_script, None, main)
 }
 
 fn model_card(m: &ModelEntry) -> El {
@@ -635,6 +674,12 @@ pub fn home_page(c: &Content) -> El {
                         .class("button secondary")
                         .attr("href", "/games/studio/")
                         .text("Open Game Studio"),
+                )
+                .child(
+                    el("a")
+                        .class("button secondary")
+                        .attr("href", "/maps/")
+                        .text("Explore U.S. Atlas"),
                 ),
         );
 
@@ -739,6 +784,49 @@ pub fn home_page(c: &Content) -> El {
             ),
         );
 
+    let maps_sec = el("section")
+        .attr("id", "featured-maps")
+        .child(el("h2").text("Interactive Maps & Geospatial Atlases"))
+        .child(el("p").class("lede").text("Pure-Rust WASM AlbersUsa hex choropleth exploring 8 U.S. Federal Public Domain (US-Gov-PD) economic, energy, and climate lenses across 50 states + DC (2000-2024)."))
+        .child(
+            el("div").class("grid").child(
+                el("article")
+                    .class("card")
+                    .child(
+                        el("img")
+                            .class("poster-img")
+                            .attr("src", "/posters/maps/us-economic-atlas.svg")
+                            .attr("alt", "U.S. Economic Atlas hex choropleth preview")
+                            .attr("width", "640")
+                            .attr("height", "360")
+                            .attr("loading", "lazy"),
+                    )
+                    .child(
+                        el("div")
+                            .class("card-meta")
+                            .child(el("span").class("badge").text("APR-MAP-001"))
+                            .child(el("span").class("badge live").text("LIVE CANVAS2D"))
+                            .child(el("span").class("badge").text("US-Gov-PD")),
+                    )
+                    .child(
+                        el("h3").child(
+                            el("a")
+                                .attr("href", "/maps/us-economic-atlas/")
+                                .text("U.S. Economic Atlas (2000-2024)"),
+                        ),
+                    )
+                    .child(el("p").class("muted").text("8 federal lenses (Census, BLS, EIA, NOAA) with 3-layer offscreen ImageData compositing, OKLab palettes, and cryptographic data lineage.")),
+            ),
+        )
+        .child(
+            el("div").class("actions").child(
+                el("a")
+                    .class("button")
+                    .attr("href", "/maps/")
+                    .text("Explore Maps gallery"),
+            ),
+        );
+
     let finance_sec = el("section")
         .attr("id", "featured-finance")
         .child(el("h2").text("Cited Financial Simulations (Rust + WASM)"))
@@ -793,6 +881,7 @@ pub fn home_page(c: &Content) -> El {
         .child(math_sec)
         .child(games_sec)
         .child(featured_terminals_section(c))
+        .child(maps_sec)
         .child(finance_sec)
         .child(ecosystem);
 
@@ -2838,8 +2927,9 @@ pub fn not_found_page(c: &Content) -> El {
                     .child(el("a").class("button secondary").attr("href", "/cheatsheets/").text("Browse Cheat Sheets"))
                     .child(el("a").class("button secondary").attr("href", "/math/").text("Browse Math"))
                     .child(el("a").class("button secondary").attr("href", "/games/").text("Browse Games"))
-                    .child(el("a").class("button secondary").attr("href", "/finance/").text("Browse Finance"))
                     .child(el("a").class("button secondary").attr("href", "/games/studio/").text("Open Game Studio"))
+                    .child(el("a").class("button secondary").attr("href", "/maps/").text("Browse Maps"))
+                    .child(el("a").class("button secondary").attr("href", "/finance/").text("Browse Finance"))
                     .child(el("a").class("button secondary").attr("href", "/terminals/").text("Browse Terminals")),
             ),
     );
@@ -3315,6 +3405,356 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
     shell(c, &url, &title, &g.summary, Some(studio_boot), main)
 }
 
+/// Render `/maps/index.html` (0 scripts, strict CSP, gallery landing page).
+pub fn maps_index_page(c: &Content) -> El {
+    let url = format!("{}maps/", c.site.origin);
+    let title = format!(
+        "Interactive Maps & Geospatial Atlases — {}",
+        c.site.site_name
+    );
+    let desc = "Pure-Rust WASM AlbersUsa hex choropleth maps backed by U.S. Federal Public Domain (US-Gov-PD) datasets with cryptographic source checksums.";
+    let m = &c.maps_atlas;
+    let lens_cards: Vec<El> = m
+        .lens
+        .iter()
+        .map(|l| {
+            let res_badge = if l.spatial_resolution == "state_level_only_n51" {
+                "[State-Level, N=51]"
+            } else {
+                "County Hex + State (N=51)"
+            };
+            el("article")
+                .class("card")
+                .child(
+                    el("div")
+                        .class("card-meta")
+                        .child(el("span").class("badge").text(&l.palette))
+                        .child(el("span").class("badge").text(res_badge))
+                        .child(el("span").class("badge").text(&l.license_spdx)),
+                )
+                .child(el("h3").text(&l.slug))
+                .child(el("p").class("muted").text(format!(
+                    "{} ({}) — scale {}, aggregation {}",
+                    l.agency, l.dataset_id, l.scale, l.aggregation_mode
+                )))
+        })
+        .collect();
+    let main = el("main")
+        .attr("id", "main")
+        .class("wrap")
+        .child(
+            el("section")
+                .child(el("p").class("eyebrow").text("APR-MAP-001 // GEOSPATIAL WASM"))
+                .child(el("h1").text("Interactive Maps & Geospatial Atlases"))
+                .child(el("p").class("lede").text(desc))
+                .child(share_menu(&url, &title, "Share Maps Gallery")),
+        )
+        .child(
+            el("section")
+                .attr("id", "featured-atlas")
+                .child(el("h2").text("Shipped Atlases"))
+                .child(
+                    el("div").class("grid").child(
+                        el("article")
+                            .class("card")
+                            .child(
+                                el("img")
+                                    .class("poster-img")
+                                    .attr("src", "/posters/maps/us-economic-atlas.svg")
+                                    .attr("alt", "U.S. Economic Atlas hex choropleth preview")
+                                    .attr("width", "640")
+                                    .attr("height", "360")
+                                    .attr("loading", "lazy"),
+                            )
+                            .child(
+                                el("div")
+                                    .class("card-meta")
+                                    .child(el("span").class("badge").text("APR-MAP-001"))
+                                    .child(el("span").class("badge live").text("LIVE CANVAS2D"))
+                                    .child(el("span").class("badge").text(format!(
+                                        "{}-{}",
+                                        m.year_range[0], m.year_range[1]
+                                    ))),
+                            )
+                            .child(
+                                el("h3").child(
+                                    el("a")
+                                        .attr("href", "/maps/us-economic-atlas/")
+                                        .text("U.S. Economic Atlas (50 States + DC)"),
+                                ),
+                            )
+                            .child(el("p").class("muted").text("8 US-Gov-PD federal lenses with 3-layer offscreen ImageData compositing, OKLab LUTs, 0.35x Alaska inset disclosure, and loopback-only live delta feed.")),
+                    ),
+                ),
+        )
+        .child(
+            el("section")
+                .attr("id", "lenses")
+                .child(el("h2").text("8 US-Gov-PD Federal Lenses"))
+                .child(el("div").class("grid").children(lens_cards)),
+        );
+    shell_with_csp(c, &url, &title, desc, None, Some(MAPS_CSP), main)
+}
+
+fn maps_atlas_controls(m: &MapsDatasetLock) -> El {
+    let mut lens_select = el("select")
+        .attr("id", "maps-lens-select")
+        .attr("data-maps-lens", "");
+    for &(val, label) in MAPS_LENS_OPTIONS {
+        let mut opt = el("option").attr("value", val).text(label);
+        if val == "0" {
+            opt = opt.attr("selected", "");
+        }
+        lens_select = lens_select.child(opt);
+    }
+    el("div")
+        .class("sim-controls")
+        .child(el("label").attr("for", "maps-lens-select").text("Lens"))
+        .child(lens_select)
+        .child(
+            el("div")
+                .class("maps-year-group")
+                .child(
+                    el("label")
+                        .attr("for", "maps-year-slider")
+                        .text("Year ")
+                        .child(el("span").attr("data-maps-year-label", "").text("2024")),
+                )
+                .child(
+                    el("input")
+                        .attr("type", "range")
+                        .attr("id", "maps-year-slider")
+                        .attr("data-maps-year", "")
+                        .attr("min", m.year_range[0].to_string())
+                        .attr("max", m.year_range[1].to_string())
+                        .attr("step", "1")
+                        .attr("value", m.year_range[1].to_string()),
+                ),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-maps-play", "")
+                .attr("aria-pressed", "false")
+                .text("Play"),
+        )
+        .child(
+            el("span")
+                .class("badge")
+                .attr("data-maps-status", "")
+                .text("Offline: static bundle"),
+        )
+}
+
+fn maps_atlas_stage_col(m: &MapsDatasetLock) -> El {
+    let stage = el("div")
+        .class("sim-stage maps-stage")
+        .child(
+            el("canvas")
+                .attr("role", "img")
+                .attr(
+                    "aria-label",
+                    "U.S. Economic Atlas 50-state plus DC hex choropleth",
+                )
+                .attr("width", "960")
+                .attr("height", "560"),
+        )
+        .child(
+            el("div")
+                .class("sim-poster")
+                .attr("data-maps-poster", "")
+                .child(
+                    el("img")
+                        .class("poster-img")
+                        .attr("src", "/posters/maps/us-economic-atlas.svg")
+                        .attr("alt", "U.S. Economic Atlas choropleth preview")
+                        .attr("width", "640")
+                        .attr("height", "360"),
+                ),
+        );
+    let kbd_legend = el("div")
+        .class("kbd-legend")
+        .child(el("kbd").text("Space"))
+        .child(el("span").text("Play/Pause"))
+        .child(el("kbd").text("Left/Right"))
+        .child(el("span").text("Step Year"))
+        .child(el("kbd").text("1-8"))
+        .child(el("span").text("Switch Lens"))
+        .child(el("kbd").text("Shift+Click"))
+        .child(el("span").text("Brush Hex"))
+        .child(el("kbd").text("Esc"))
+        .child(el("span").text("Clear Selection"));
+    el("div")
+        .class("maps-stage-col")
+        .child(maps_atlas_controls(m))
+        .child(stage)
+        .child(
+            el("p").class("notice maps-disclosure").text(format!(
+                "Projection disclosure ({}): Alaska inset scaled {}x linear ({}x area); spatial weights use true geographic ALAND (km2). Missing series (2000-2005 ACS B19083 Gini) render with 45-degree diagonal NA hatching.",
+                m.projection, m.alaska_inset_linear_scale, m.alaska_inset_area_scale
+            )),
+        )
+        .child(
+            el("div").class("sim-readouts").child(
+                el("p")
+                    .attr("data-maps-stats", "")
+                    .text("Median Household Income (2024 USD) | n=51 | 2000-2024 US-Gov-PD"),
+            ),
+        )
+        .child(kbd_legend)
+}
+
+fn maps_atlas_dock() -> El {
+    let sort_btn = |key: &str, label: &str| {
+        el("th").child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-maps-sort", key)
+                .text(label),
+        )
+    };
+    el("aside")
+        .class("maps-dock")
+        .attr("aria-label", "Jurisdiction rankings and methodology")
+        .child(el("h2").text("Jurisdiction Rankings (50 States + DC)"))
+        .child(
+            el("div")
+                .class("card-meta")
+                .child(el("span").class("badge").text("[State-Level, N=51]"))
+                .child(el("span").class("badge").text("EIA Energy Lenses")),
+        )
+        .child(
+            el("div").class("table-scroll").child(
+                el("table")
+                    .class("contract-table maps-table")
+                    .child(
+                        el("thead").child(
+                            el("tr")
+                                .child(el("th").text("#"))
+                                .child(sort_btn("state", "State"))
+                                .child(sort_btn("value", "Value"))
+                                .child(sort_btn("yoy", "YoY")),
+                        ),
+                    )
+                    .child(
+                        el("tbody").attr("data-maps-table-body", "").child(
+                            el("tr")
+                                .child(el("td").text("1"))
+                                .child(el("td").text("US"))
+                                .child(el("td").text("--"))
+                                .child(el("td").text("--")),
+                        ),
+                    ),
+            ),
+        )
+        .child(
+            el("p").class("notice maps-disclosure").text(
+                "Methodology disclosure: Ecological fallacy & Simpson's paradox apply to aggregated spatial units; Census ACS estimates carry 90% MOE; EIA electricity lenses (Renewable Share, MWh per Capita) are [State-Level, N=51] only.",
+            ),
+        )
+}
+
+fn maps_atlas_lineage(m: &MapsDatasetLock) -> El {
+    let lens_rows: Vec<El> = m
+        .lens
+        .iter()
+        .map(|l| {
+            let res = if l.spatial_resolution == "state_level_only_n51" {
+                "[State-Level, N=51]"
+            } else {
+                "County Hex + State (N=51)"
+            };
+            el("tr")
+                .child(el("td").text(&l.slug))
+                .child(el("td").text(&l.agency))
+                .child(el("td").text(&l.dataset_id))
+                .child(el("td").text(res))
+                .child(el("td").text(format!("{} / {}", l.scale, l.palette)))
+        })
+        .collect();
+    let meta_item = |label: &str, val: String| {
+        el("div")
+            .class("meta-item")
+            .child(el("dt").text(label))
+            .child(el("dd").text(val))
+    };
+    el("section")
+        .attr("id", "data-lineage")
+        .child(el("h2").text("Data Lineage & Source Checksums (US-Gov-PD)"))
+        .child(
+            el("dl")
+                .class("meta-grid")
+                .child(meta_item(
+                    "Projection & Crosswalk",
+                    format!(
+                        "{} | {} | CPI Base {}",
+                        m.projection, m.fips_crosswalk_vintage, m.cpi_base_year
+                    ),
+                ))
+                .child(meta_item(
+                    "Source Table SHA-256",
+                    m.source_table_sha256.clone(),
+                ))
+                .child(meta_item("WASM SHA-256", m.wasm_sha256.clone()))
+                .child(meta_item("Bundle SHA-256", m.bundle_sha256.clone())),
+        )
+        .child(
+            el("div").class("table-scroll").child(
+                el("table")
+                    .class("contract-table")
+                    .child(
+                        el("thead").child(
+                            el("tr")
+                                .child(el("th").text("Lens"))
+                                .child(el("th").text("Agency"))
+                                .child(el("th").text("Dataset ID"))
+                                .child(el("th").text("Resolution"))
+                                .child(el("th").text("Scale / Palette")),
+                        ),
+                    )
+                    .child(el("tbody").children(lens_rows)),
+            ),
+        )
+}
+
+/// Render `/maps/us-economic-atlas/index.html` booting `/maps/maps_boot.<16hex>.js` with strict CSP.
+pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
+    let url = format!("{}maps/us-economic-atlas/", c.site.origin);
+    let title = format!("U.S. Economic Atlas (2000-2024) — {}", c.site.site_name);
+    let desc = "Pure-Rust WASM AlbersUsa hex choropleth across 50 states + DC (2000-2024) with 8 US-Gov-PD lenses, OKLab palettes, Alaska 0.35x inset disclosure, and ecological fallacy methodology.";
+    let main = el("main")
+        .attr("id", "main")
+        .class("wrap")
+        .child(
+            el("section")
+                .child(
+                    el("p")
+                        .class("eyebrow")
+                        .text("APR-MAP-001 // PURE-RUST WASM ATLAS"),
+                )
+                .child(el("h1").text("U.S. Economic Atlas (2000-2024)"))
+                .child(el("p").class("lede").text(desc))
+                .child(share_menu(&url, &title, "Share U.S. Economic Atlas")),
+        )
+        .child(
+            el("section")
+                .attr("id", "atlas")
+                .class("maps-layout")
+                .attr("data-maps-atlas", "")
+                .attr("tabindex", "0")
+                .attr("role", "region")
+                .attr(
+                    "aria-label",
+                    "U.S. Economic Atlas interactive hex choropleth",
+                )
+                .child(maps_atlas_stage_col(&c.maps_atlas))
+                .child(maps_atlas_dock()),
+        )
+        .child(maps_atlas_lineage(&c.maps_atlas));
+
+    shell_with_csp(c, &url, &title, desc, Some(maps_boot), Some(MAPS_CSP), main)
+}
+
 fn push_section_urls<'a>(
     urls: &mut Vec<String>,
     origin: &str,
@@ -3329,7 +3769,7 @@ fn push_section_urls<'a>(
 
 /// Render `/sitemap.xml` listing all canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
-    let cap = 10
+    let cap = 12
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
@@ -3373,6 +3813,8 @@ pub fn sitemap_xml(c: &Content) -> String {
         c.games.iter().map(|g| g.slug.as_str()),
     );
     urls.push(format!("{o}games/studio/"));
+    urls.push(format!("{o}maps/"));
+    urls.push(format!("{o}maps/us-economic-atlas/"));
     push_section_urls(
         &mut urls,
         o,
@@ -3430,6 +3872,7 @@ mod tests {
             ("games3d", "g3"),
             ("dracula3d", "gd"),
             ("gamestudio", "g"),
+            ("maps", "mp"),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -3544,6 +3987,16 @@ mod tests {
             );
         }
         assert_eq!(default_apr_spec("unknown"), "");
+        let maps_idx = crate::html::render_doc(&maps_index_page(&c));
+        assert!(maps_idx.contains("/maps/us-economic-atlas/"));
+        assert!(maps_idx.contains("Content-Security-Policy"));
+        let maps_pg =
+            crate::html::render_doc(&maps_atlas_page(&c, "maps/maps_boot.0123456789abcdef.js"));
+        assert!(maps_pg.contains("data-maps-atlas"));
+        assert!(maps_pg.contains("0.35x"));
+        assert!(maps_pg.contains("[State-Level, N=51]"));
+        assert!(maps_pg.contains("Ecological fallacy"));
+        assert!(!maps_pg.to_ascii_lowercase().contains("proven"));
         let cs_html = crate::html::render_doc(&cheatsheet_detail_page(&c, &c.cheatsheets[0]));
         assert!(cs_html.contains("data-cheatsheet-board"));
         assert!(cs_html.contains("class=\"sheet-panel\""));
