@@ -2018,7 +2018,7 @@ fn game_stage_panel(g: &GameEntry, poster_src: &str) -> El {
                     el("a")
                         .class("button secondary")
                         .attr("data-sim-remix", "")
-                        .attr("href", format!("/games/studio/?remix={}", g.slug))
+                        .attr("href", format!("/games/studio/#remix={}", g.slug))
                         .text("Edit / Remix"),
                 ),
         )
