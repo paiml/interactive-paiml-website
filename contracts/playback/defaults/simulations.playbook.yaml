@@ -1,0 +1,22 @@
+schema: "playback-playbook/1"
+surface: simulations
+route_pattern: "/simulations/<slug>/"
+loop_model: persistent-raf
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 6
+controls:
+  - "button[data-sim-scenario]"
+  - "button[data-sim-inject-fail]"
+  - "[data-sim-action=\"zoom-in\"]"
+  - "[data-sim-toggle]"
+  - "[data-sim-action=\"toggle-play\"]"
+  - "[data-sim-reset]"
+  - "[data-sim-action=\"reset\"]"
+  - "details[data-apr-editor]"
+viewports: [[1440, 900], [768, 1024], [375, 812]]
+differential_assertions:
+  - "canvas_non_blank_64x36"
+  - "controls_and_stepped_frames_mutate_frame_hash"
+  - "apr_editor_falsify_and_repair_when_present"
+  - "three_viewport_resize_non_blank"

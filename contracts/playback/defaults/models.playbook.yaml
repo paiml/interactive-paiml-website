@@ -1,0 +1,19 @@
+schema: "playback-playbook/1"
+surface: models
+route_pattern: "/models/<slug>/"
+loop_model: event-driven
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 4
+controls:
+  - "input[data-apr-slider]"
+  - "button[data-apr-challenge]"
+  - "button[data-apr-query]"
+  - "details[data-apr-editor]"
+  - "label[for=\"use-tab-rust\"]"
+viewports: [[1440, 900], [768, 1024], [375, 812]]
+differential_assertions:
+  - "sliders_and_challenge_mutate_canvas_hash"
+  - "apr_editor_falsify_and_repair_restores_ok_status"
+  - "zero_js_radio_tab_checks_use_tab_rust"
+  - "three_viewport_resize_non_blank"

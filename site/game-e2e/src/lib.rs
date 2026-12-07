@@ -9,6 +9,7 @@ pub mod runner;
 pub mod selftest;
 pub mod selftest_cdp;
 pub mod server;
+pub mod surfaces;
 pub mod wasm_check;
 
 use catalog::{discover_games, discover_wasm_files};
@@ -22,6 +23,7 @@ use server::StaticServer;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+pub use surfaces::{finalize_playback_suite, format_playback_table};
 use wasm_check::validate_all_wasm;
 
 /// Format a contextual error uniformly without per-site closure duplication.
@@ -41,6 +43,8 @@ pub struct CliConfig {
     pub build_site: bool,
     pub self_test: bool,
     pub self_test_cdp: bool,
+    pub all_surfaces: bool,
+    pub max_per_surface: Option<usize>,
 }
 
 impl Default for CliConfig {
@@ -55,6 +59,8 @@ impl Default for CliConfig {
             build_site: false,
             self_test: false,
             self_test_cdp: false,
+            all_surfaces: false,
+            max_per_surface: None,
         }
     }
 }
@@ -75,24 +81,34 @@ fn apply_value_flag(cfg: &mut CliConfig, flag: &str, val: &str) {
     *slot = path;
 }
 
+fn apply_bool_flag(cfg: &mut CliConfig, flag: &str) -> bool {
+    match flag {
+        "--build" => cfg.build_site = true,
+        "--self-test" => cfg.self_test = true,
+        "--self-test-cdp" => cfg.self_test_cdp = true,
+        "--all-surfaces" => cfg.all_surfaces = true,
+        _ => return false,
+    }
+    true
+}
+
 /// Parse CLI arguments into `CliConfig`.
 pub fn parse_args(args: &[String]) -> Result<CliConfig, String> {
     let mut cfg = CliConfig::default();
     let mut idx = 0;
     while idx < args.len() {
         let arg = args[idx].as_str();
+        if apply_bool_flag(&mut cfg, arg) {
+            idx += 1;
+            continue;
+        }
         match arg {
-            "--build" => {
-                cfg.build_site = true;
-                idx += 1;
-            }
-            "--self-test" => {
-                cfg.self_test = true;
-                idx += 1;
-            }
-            "--self-test-cdp" => {
-                cfg.self_test_cdp = true;
-                idx += 1;
+            "--max-per-surface" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value after --max-per-surface".to_string())?;
+                cfg.max_per_surface = Some(ctx_err("parse --max-per-surface", val.parse())?);
+                idx += 2;
             }
             "--site" | "--public" | "--shapes" | "--out-nt" | "--pv" | "--chrome" => {
                 let val = args
@@ -194,7 +210,7 @@ pub fn finalize_suite(
     Ok(format_summary_table(&report.runs, &verdict))
 }
 
-/// Execute CLI workflow (`--self-test`, `--self-test-cdp`, or full live headless-Chrome E2E suite).
+/// Execute CLI workflow (`--self-test`, `--self-test-cdp`, `--all-surfaces`, or full live headless-Chrome games suite).
 pub fn run_cli(args: &[String]) -> Result<String, String> {
     let cfg = parse_args(args)?;
     if cfg.self_test {
@@ -208,6 +224,9 @@ pub fn run_cli(args: &[String]) -> Result<String, String> {
     }
     if cfg.build_site {
         site_prerender::build(&cfg.site_dir, &cfg.public_dir)?;
+    }
+    if cfg.all_surfaces {
+        return surfaces::run_all_surfaces_cli(&cfg);
     }
     let games = discover_games(&cfg.site_dir)?;
     let wasm_paths = discover_wasm_files(&cfg.public_dir)?;
@@ -274,6 +293,9 @@ mod tests {
             "--build",
             "--self-test",
             "--self-test-cdp",
+            "--all-surfaces",
+            "--max-per-surface",
+            "3",
             "--site",
             "s",
             "--public",
@@ -297,6 +319,8 @@ mod tests {
         assert_eq!(cfg.pv_bin, PathBuf::from("pv"));
 
         assert!(parse_args(&["--site".into()]).is_err());
+        assert!(parse_args(&["--max-per-surface".into()]).is_err());
+        assert!(parse_args(&["--max-per-surface".into(), "x".into()]).is_err());
         assert!(parse_args(&["--unknown".into()]).is_err());
 
         let shapes = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -367,6 +391,12 @@ mod tests {
             "--self-test-cdp".into(),
             "--chrome".into(),
             "/nonexistent-chrome-bin".into(),
+        ])
+        .is_err());
+        assert!(run_cli(&[
+            "--all-surfaces".into(),
+            "--site".into(),
+            "/nonexistent-site-dir".into(),
         ])
         .is_err());
 

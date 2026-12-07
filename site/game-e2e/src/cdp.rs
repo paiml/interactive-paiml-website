@@ -32,6 +32,10 @@ pub trait CdpDriver {
     fn set_emulated_media(&mut self, reduced_motion: &str) -> Result<(), String>;
     /// Resize viewport and device scale factor via `Emulation.setDeviceMetricsOverride`.
     fn set_viewport(&mut self, width: u32, height: u32, dpr: f64) -> Result<(), String>;
+    /// Grant `clipboardSanitizedWrite` permission for `origin` via `Browser.grantPermissions`.
+    fn grant_clipboard_permission(&mut self, origin: &str) -> Result<(), String>;
+    /// Configure browser download directory via `Browser.setDownloadBehavior`.
+    fn set_download_dir(&mut self, dir: &Path) -> Result<(), String>;
     /// Drain any console errors, uncaught exceptions, or browser error logs captured so far.
     fn take_console_errors(&mut self) -> Vec<String>;
     /// Drain any CDP `Network.*` HTTP >= 400, load failure, or WebSocket errors captured so far.
@@ -380,6 +384,29 @@ impl CdpDriver for WsCdpClient {
                 "height": height,
                 "deviceScaleFactor": dpr,
                 "mobile": width < 600
+            }),
+        )?;
+        Ok(())
+    }
+
+    fn grant_clipboard_permission(&mut self, origin: &str) -> Result<(), String> {
+        self.send_cmd(
+            "Browser.grantPermissions",
+            json!({
+                "origin": origin,
+                "permissions": ["clipboardSanitizedWrite"]
+            }),
+        )?;
+        Ok(())
+    }
+
+    fn set_download_dir(&mut self, dir: &Path) -> Result<(), String> {
+        self.send_cmd(
+            "Browser.setDownloadBehavior",
+            json!({
+                "behavior": "allow",
+                "downloadPath": dir.to_string_lossy(),
+                "eventsEnabled": true
             }),
         )?;
         Ok(())
@@ -861,6 +888,10 @@ mod tests {
         client.set_emulated_media("no-preference").unwrap();
         client.set_viewport(1440, 900, 1.0).unwrap();
         client.set_viewport(375, 812, 2.0).unwrap();
+        client
+            .grant_clipboard_permission("http://127.0.0.1:8080")
+            .unwrap();
+        client.set_download_dir(Path::new("/tmp")).unwrap();
 
         client.navigate("http://ok").expect("nav");
         assert!(client.navigate("http://fail-nav").is_err());
@@ -978,6 +1009,8 @@ mod tests {
         assert!(send_err.add_init_script("").is_err());
         assert!(send_err.set_emulated_media("reduce").is_err());
         assert!(send_err.set_viewport(375, 812, 1.0).is_err());
+        assert!(send_err.grant_clipboard_permission("http://x").is_err());
+        assert!(send_err.set_download_dir(Path::new("/tmp")).is_err());
         let mut closed = WsCdpClient::new(Box::new(ScriptedWs {
             replies: vec![],
             fail_send: false,

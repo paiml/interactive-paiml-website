@@ -12,24 +12,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-fn fixture_html(mode: &str) -> String {
-    let extra_boot = match mode {
-        "console-error" => "console.error('injected-cdp-defect');",
-        "http-404" => "fetch('/missing-cdp-asset.wasm');",
-        _ => "",
-    };
-    let frozen = if mode == "frozen-canvas" {
-        "true"
-    } else {
-        "false"
-    };
-    let swallow_keys = if mode == "swallowed-keydown" {
-        "true"
-    } else {
-        "false"
-    };
-    format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><title>{mode}</title></head>
+const FIXTURE_TEMPLATE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>__MODE__</title></head>
 <body>
 <div data-sim-poster style="display:none">poster</div>
 <canvas data-sim-canvas data-games-mounted="1" width="320" height="180" style="width:320px;height:180px;display:block"></canvas>
@@ -40,7 +23,7 @@ fn fixture_html(mode: &str) -> String {
 <button data-sim-toggle>Pause</button>
 <button data-sim-reset>Reset</button>
 <script>
-(() => {{
+(() => {
   const c = document.querySelector('canvas[data-sim-canvas]');
   const ctx = c.getContext('2d');
   const stepsEl = document.querySelector('[data-sim-steps]');
@@ -48,37 +31,53 @@ fn fixture_html(mode: &str) -> String {
   const togBtn = document.querySelector('[data-sim-toggle]');
   const rstBtn = document.querySelector('[data-sim-reset]');
   let steps = 0, paused = false, human = false, tick = 0;
-  const frozen = {frozen};
-  const swallowKeys = {swallow_keys};
-  {extra_boot}
-  const updateMode = () => {{ scenBtn.textContent = human ? 'Mode: Human (Switch)' : 'Mode: AI (Switch)'; }};
-  scenBtn.addEventListener('click', () => {{ human = !human; updateMode(); }});
-  togBtn.addEventListener('click', () => {{ paused = !paused; }});
-  rstBtn.addEventListener('click', () => {{ steps = 0; tick = 0; stepsEl.textContent = '0'; draw(0); }});
-  window.addEventListener('keydown', () => {{ if (!swallowKeys) {{ human = true; updateMode(); tick += 7; }} }});
-  const draw = (t) => {{
+  const frozen = __FROZEN__;
+  const swallowKeys = __SWALLOW__;
+  __EXTRA_BOOT__
+  const updateMode = () => { scenBtn.textContent = human ? 'Mode: Human (Switch)' : 'Mode: AI (Switch)'; };
+  scenBtn.addEventListener('click', () => { human = !human; updateMode(); });
+  togBtn.addEventListener('click', () => { paused = !paused; });
+  rstBtn.addEventListener('click', () => { steps = 0; tick = 0; stepsEl.textContent = '0'; draw(0); });
+  window.addEventListener('keydown', () => { if (!swallowKeys) { human = true; updateMode(); tick += 7; } });
+  const draw = (t) => {
     ctx.fillStyle = '#111827';
     ctx.fillRect(0, 0, c.width, c.height);
     const offset = frozen ? 0 : (t % 200);
-    for (let i = 0; i < 8; i++) {{
-      ctx.fillStyle = `rgb(${{30 + i * 28}}, ${{60 + i * 20}}, ${{90 + i * 18}})`;
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = `rgb(${30 + i * 28}, ${60 + i * 20}, ${90 + i * 18})`;
       ctx.fillRect((offset + i * 24) % 280, 20 + i * 16, 36, 18);
-    }}
-  }};
-  const loop = () => {{
-    if (!paused) {{
-      steps += 1;
-      tick += 1;
-      stepsEl.textContent = String(steps);
-      draw(tick);
-    }}
+    }
+  };
+  const loop = () => {
+    if (!paused) { steps += 1; tick += 1; stepsEl.textContent = String(steps); draw(tick); }
     requestAnimationFrame(loop);
-  }};
+  };
   draw(0);
   requestAnimationFrame(loop);
-}})();
-</script></body></html>"#
-    )
+})();
+</script></body></html>"#;
+
+fn fixture_html(mode: &str) -> String {
+    let extra = match mode {
+        "console-error" => "console.error('injected-cdp-defect');",
+        "http-404" => "fetch('/missing-cdp-asset.wasm');",
+        _ => "",
+    };
+    let frozen = if mode == "frozen-canvas" {
+        "true"
+    } else {
+        "false"
+    };
+    let swallow = if mode == "swallowed-keydown" {
+        "true"
+    } else {
+        "false"
+    };
+    FIXTURE_TEMPLATE
+        .replace("__MODE__", mode)
+        .replace("__FROZEN__", frozen)
+        .replace("__SWALLOW__", swallow)
+        .replace("__EXTRA_BOOT__", extra)
 }
 
 fn fixture_target(slug: &str) -> GameTarget {
@@ -177,6 +176,40 @@ mod tests {
         fail_positive: bool,
     }
 
+    impl FixtureMockDriver {
+        fn mock_probe(&self) -> serde_json::Value {
+            let is_frozen = self.route.contains("frozen-canvas") && !self.pass_mutants;
+            let v = if is_frozen { 0 } else { self.frame.get() };
+            self.frame.set(self.frame.get().wrapping_add(1));
+            json!({
+                "ok": true, "width": 320.0, "height": 180.0,
+                "backing_width": 320, "backing_height": 180,
+                "distinct_colors": 8, "non_bg_pixels": 400,
+                "frame_hash": format!("{v:02x}").repeat(32)
+            })
+        }
+
+        fn mock_snapshot(&self) -> serde_json::Value {
+            let inv = if self.fail_positive && self.route.contains("positive-control") {
+                "FAIL"
+            } else {
+                "fixture-v1 OK"
+            };
+            let scen = if self.human {
+                "Mode: Human (Switch)"
+            } else {
+                "Mode: AI (Switch)"
+            };
+            json!({
+                "steps": self.steps, "poster_hidden": true, "canvas_visible": true,
+                "wasm_mounted": true, "scenario_text": scen, "invariant_text": inv,
+                "metric_text": "SCORE 0", "canvas_clip": {"w":320.0,"h":180.0},
+                "canvas_center": {"x":160.0,"y":90.0}, "scenario_btn": {"x":10.0,"y":10.0},
+                "toggle_btn": {"x":20.0,"y":10.0}, "reset_btn": {"x":30.0,"y":10.0}
+            })
+        }
+    }
+
     impl CdpDriver for FixtureMockDriver {
         fn navigate(&mut self, url: &str) -> Result<(), String> {
             self.route = url.to_string();
@@ -198,33 +231,9 @@ mod tests {
                 return Ok(json!(1016.6667));
             }
             if expr.contains("__studioClock.probeCanvas") {
-                let is_frozen = self.route.contains("frozen-canvas") && !self.pass_mutants;
-                let v = if is_frozen { 0 } else { self.frame.get() };
-                self.frame.set(self.frame.get().wrapping_add(1));
-                return Ok(json!({
-                    "ok": true, "width": 320.0, "height": 180.0,
-                    "backing_width": 320, "backing_height": 180,
-                    "distinct_colors": 8, "non_bg_pixels": 400,
-                    "frame_hash": format!("{v:02x}").repeat(32)
-                }));
+                return Ok(self.mock_probe());
             }
-            let inv = if self.fail_positive && self.route.contains("positive-control") {
-                "FAIL"
-            } else {
-                "fixture-v1 OK"
-            };
-            let scen = if self.human {
-                "Mode: Human (Switch)"
-            } else {
-                "Mode: AI (Switch)"
-            };
-            Ok(json!({
-                "steps": self.steps, "poster_hidden": true, "canvas_visible": true,
-                "wasm_mounted": true, "scenario_text": scen, "invariant_text": inv,
-                "metric_text": "SCORE 0", "canvas_clip": {"w":320.0,"h":180.0},
-                "canvas_center": {"x":160.0,"y":90.0}, "scenario_btn": {"x":10.0,"y":10.0},
-                "toggle_btn": {"x":20.0,"y":10.0}, "reset_btn": {"x":30.0,"y":10.0}
-            }))
+            Ok(self.mock_snapshot())
         }
         fn click(&mut self, x: f64, _y: f64) -> Result<(), String> {
             if (x - 10.0).abs() < 1.0 {
@@ -258,6 +267,12 @@ mod tests {
             Ok(())
         }
         fn set_viewport(&mut self, _w: u32, _h: u32, _d: f64) -> Result<(), String> {
+            Ok(())
+        }
+        fn grant_clipboard_permission(&mut self, _o: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_download_dir(&mut self, _d: &Path) -> Result<(), String> {
             Ok(())
         }
         fn take_console_errors(&mut self) -> Vec<String> {
@@ -298,6 +313,8 @@ mod tests {
             .capture_clip_png(0.0, 0.0, 1.0, 1.0)
             .unwrap()
             .is_empty());
+        ok_drv.grant_clipboard_permission("http://x").unwrap();
+        ok_drv.set_download_dir(Path::new("/tmp")).unwrap();
 
         let mut bad_pos = FixtureMockDriver {
             route: String::new(),

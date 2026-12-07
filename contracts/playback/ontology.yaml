@@ -10,10 +10,13 @@ concepts:
   PlaybackRun:
     doc: "Base deterministic playback verification run for a deployed interactive route."
   CanvasPlaybackRun:
+    subsumes: PlaybackRun
     doc: "Canvas-backed WASM surface run (games, simulations, finance, maps, terminals, models, math)."
   DomInteractiveRun:
+    subsumes: PlaybackRun
     doc: "DOM-only interactive surface run without canvas/rAF (e.g. bashrs strict CI lab)."
   CdpAutomationRun:
+    subsumes: PlaybackRun
     doc: "CDP browser automation journey run (local fixture or external verification)."
   WasmModule:
     doc: "Vendored WebAssembly binary verified by static baseline bytecode validation."
@@ -83,6 +86,27 @@ symbols:
   - name: wasmValid
     kind: predicate
     doc: "True when a .wasm binary passes baseline WebAssembly validation"
+  - name: wasmBinaryCount
+    kind: function
+    doc: "Total number of deployed .wasm binaries discovered under site/public/"
+  - name: validatedWasmCount
+    kind: function
+    doc: "Total number of .wasm binaries passing WebAssembly bytecode validation"
+  - name: wasmSha256
+    kind: function
+    doc: "SHA-256 hex digest of a vendored .wasm binary"
+  - name: wasmBytes
+    kind: function
+    doc: "Byte length of a vendored .wasm binary"
+  - name: slug
+    kind: function
+    doc: "Deployed interactive route slug"
+  - name: surface
+    kind: function
+    doc: "Interactive surface category name (games, simulations, finance, maps, terminals, models, math, bashrs)"
+  - name: assertionPassed
+    kind: predicate
+    doc: "True when all CDP browser automation journey assertions passed"
 
 worlds:
   RenderedSite:
