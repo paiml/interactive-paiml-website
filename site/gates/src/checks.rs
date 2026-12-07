@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// A single conformance violation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +59,12 @@ pub fn gz_len(bytes: &[u8]) -> usize {
     let mut enc = GzEncoder::new(Vec::new(), Compression::best());
     let _ = enc.write_all(bytes);
     enc.finish().map_or(bytes.len(), |v| v.len())
+}
+
+fn contains_proven_word(text: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)\bproven\b").expect("valid regex"))
+        .is_match(text)
 }
 
 fn sel(css: &str) -> Selector {
@@ -275,7 +282,9 @@ fn is_arcade_pack(pack: &str) -> bool {
 }
 
 fn is_sim_pack(pack: &str) -> bool {
-    pack.starts_with("sim-pack-") || pack.starts_with("sim3d-pack-")
+    pack.starts_with("sim-pack-")
+        || pack.starts_with("sim3d-pack-")
+        || pack.starts_with("finance-pack-")
 }
 
 fn check_pack_specific_dom(doc: &Html, path: &str, pack: &str, html: &str, out: &mut Vec<Finding>) {
@@ -849,6 +858,11 @@ pub struct PageInspection {
     pub og_complete: bool,
     pub a11y_valid: bool,
     pub share_footer_count: usize,
+    pub finance_citation_count: usize,
+    pub finance_vintage_date: String,
+    pub finance_license_spdx: String,
+    pub finance_mathml_count: usize,
+    pub finance_disclaimer_present: bool,
 }
 
 /// Validate a single HTML page against zero-JS, S-A11Y, OG, live-sim DOM, and share rules.
@@ -869,7 +883,7 @@ pub fn inspect_html_page(
     let a11y_valid = !out[a11y_before..].iter().any(|f| f.rule == "s-a11y");
     let share_footer_count = check_share_template(&doc, path, require_share_menu, &mut out);
     let og_complete = check_og_metadata(&doc, path, built_dir, &mut out);
-    let proven_literal_count = usize::from(html.to_ascii_lowercase().contains("proven"));
+    let proven_literal_count = usize::from(contains_proven_word(html));
     if proven_literal_count > 0 {
         out.push(Finding::new(
             "proof-first",
@@ -877,6 +891,26 @@ pub fn inspect_html_page(
             "page copy contains forbidden word 'proven'",
         ));
     }
+    let finance_citation_count = doc.select(&sel("[data-finance-citation]")).count();
+    let finance_vintage_date = doc
+        .select(&sel("[data-finance-vintage]"))
+        .next()
+        .map(|n| n.text().collect::<String>().trim().to_string())
+        .unwrap_or_default();
+    let finance_license_spdx = doc
+        .select(&sel("[data-finance-license]"))
+        .next()
+        .map(|n| n.text().collect::<String>().trim().to_string())
+        .unwrap_or_default();
+    let finance_mathml_count = doc.select(&sel("math")).count();
+    let finance_disclaimer_present = doc
+        .select(&sel("[data-finance-disclaimer]"))
+        .next()
+        .is_some_and(|n| {
+            n.text()
+                .collect::<String>()
+                .contains("Educational simulation only")
+        });
     let metrics = PageInspection {
         doc,
         script_count,
@@ -886,6 +920,11 @@ pub fn inspect_html_page(
         og_complete,
         a11y_valid,
         share_footer_count,
+        finance_citation_count,
+        finance_vintage_date,
+        finance_license_spdx,
+        finance_mathml_count,
+        finance_disclaimer_present,
     };
     (metrics, out)
 }
@@ -1051,12 +1090,7 @@ fn check_feed_item(
         ));
     }
     for field in ["title", "summary", "contract"] {
-        if item[field]
-            .as_str()
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .contains("proven")
-        {
+        if contains_proven_word(item[field].as_str().unwrap_or("")) {
             out.push(Finding::new(
                 "proof-first",
                 "marketing-feed.json",
@@ -1140,12 +1174,11 @@ mod tests {
                 .0
                 .a11y_valid
         );
-        let ok_h = "<!DOCTYPE html><html><head></head><body><h1>A</h1><h2>B</h2></body></html>";
-        assert!(
-            inspect_html_page(ok_h, "ok.html", ScriptPolicy::Zero, false, dir)
-                .0
-                .a11y_valid
-        );
+        let ok_h = "<!DOCTYPE html><html><head></head><body><h1>A</h1><h2>B</h2><p>Data provenance verified.</p></body></html>";
+        let (ok_m, ok_f) = inspect_html_page(ok_h, "ok.html", ScriptPolicy::Zero, false, dir);
+        assert!(ok_m.a11y_valid);
+        assert_eq!(ok_m.proven_literal_count, 0);
+        assert!(!ok_f.iter().any(|x| x.rule == "proof-first"));
 
         let bad_sim = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <footer class=\"share-brand\" data-share-template=\"v1\"></footer></body></html>";
