@@ -1,0 +1,15 @@
+{
+  "url": "https://interactive.paiml.com/games/dracula-boss-3d/",
+  "duration_ms": 8000,
+  "initial_time_ms": 1796582400000,
+  "random_seed": 202691,
+  "typing_seed": 202691,
+  "actions": [
+    {"do": "click", "at_ms": 1200, "css": "[data-sim-canvas]", "label": "Focus Dracula Vanish stage"},
+    {"do": "key", "at_ms": 2000, "key": "d", "code": 68},
+    {"do": "key", "at_ms": 2800, "key": "w", "code": 87},
+    {"do": "key", "at_ms": 3600, "key": " ", "code": 32},
+    {"do": "click", "at_ms": 5200, "css": "button[data-sim-scenario]", "label": "Toggle Human and AI Attract Mode"},
+    {"do": "click", "at_ms": 6800, "css": "button[data-sim-reset]", "label": "Reset Dracula Vanish match"}
+  ]
+}

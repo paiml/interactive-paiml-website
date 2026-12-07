@@ -6,32 +6,32 @@ shapes:
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
-        minInclusive: 182
-        maxInclusive: 182
+        minInclusive: 183
+        maxInclusive: 183
       - path: site:sitemapUrlCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
-        minInclusive: 181
-        maxInclusive: 181
+        minInclusive: 182
+        maxInclusive: 182
       - path: site:feedItemCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
-        minInclusive: 174
-        maxInclusive: 174
+        minInclusive: 175
+        maxInclusive: 175
       - path: site:wasmBundleCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
-        minInclusive: 19
-        maxInclusive: 19
+        minInclusive: 20
+        maxInclusive: 20
       - path: site:posterCount
         datatype: xsd:integer
         minCount: 1
         maxCount: 1
-        minInclusive: 174
-        maxInclusive: 174
+        minInclusive: 175
+        maxInclusive: 175
       - path: site:aprModelCount
         datatype: xsd:integer
         minCount: 1

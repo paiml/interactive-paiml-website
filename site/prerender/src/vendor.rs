@@ -140,6 +140,13 @@ pub const GAMES3D: Spec<'static> = Spec {
     prefix: "games3d",
 };
 
+/// Dracula Vanish 3D WebGL2 boss arena (`site/vendor/dracula3d` -> `dracula3d/`).
+pub const DRACULA3D: Spec<'static> = Spec {
+    dir: "dracula3d",
+    out_dir: "dracula3d",
+    prefix: "dracula3d",
+};
+
 /// Declarative Dual-Pane 2D+3D Game Studio WASM bundle (`site/vendor/gamestudio` -> `gamestudio/`).
 pub const GAMESTUDIO: Spec<'static> = Spec {
     dir: "gamestudio",
@@ -342,6 +349,8 @@ mod tests {
             (&LABS, "labs/labs_boot."),
             (&GAMES2D, "games2d/games2d_boot."),
             (&GAMES3D, "games3d/games3d_boot."),
+            (&DRACULA3D, "dracula3d/dracula3d_boot."),
+            (&GAMESTUDIO, "gamestudio/gamestudio_boot."),
         ] {
             let b = load(&site, spec).expect("bundle loads");
             assert_eq!(b.files.len(), 3);

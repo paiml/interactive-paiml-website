@@ -1,0 +1,7 @@
+# Machine-generated First-Person 3D Arcade WASM runtime bundle (dracula3d).
+aprender_rev = "38eb8fb915c6bf2e198f70118dce5c6b1ed8840f"
+
+[sha256]
+"dracula3d_boot.js" = "a607c76137d4a2683a1bc75d6c9dc13cc988ff1d15db2753782a152dfaffc96a"
+"dracula3d_web.js" = "c3523f5289855e8a3e62c6ba091076f759dd8f9701d13b448097ab8bc7ae8fb7"
+"dracula3d_web_bg.wasm" = "60b2b290a0c970156fcc7e8041d4d95e12998e04bfcb49784b76bde8b8cd84f4"

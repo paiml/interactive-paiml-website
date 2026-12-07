@@ -9,6 +9,7 @@ MANIFEST := site/Cargo.toml
 E2E_MANIFEST := site/e2e/Cargo.toml
 G2D_MANIFEST := crates/games2d-web/Cargo.toml
 G3D_MANIFEST := crates/games3d-web/Cargo.toml
+DRAC_MANIFEST := crates/dracula3d-web/Cargo.toml
 GS_MANIFEST := crates/gamestudio-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 SITE_NT ?= /tmp/interactive-paiml-site.nt
@@ -46,6 +47,7 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(MANIFEST) --workspace --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --manifest-path $(G2D_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --manifest-path $(G3D_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --manifest-path $(DRAC_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --manifest-path $(GS_MANIFEST) --lib --show-missing-lines --fail-under-lines 100
 
 comply:
@@ -66,6 +68,10 @@ test: build gate
 	cargo clippy --manifest-path $(G3D_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --manifest-path $(G3D_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --manifest-path $(G3D_MANIFEST)
+	cargo fmt --manifest-path $(DRAC_MANIFEST) -- --check
+	cargo clippy --manifest-path $(DRAC_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(DRAC_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(DRAC_MANIFEST)
 	cargo fmt --manifest-path $(GS_MANIFEST) -- --check
 	cargo clippy --manifest-path $(GS_MANIFEST) --all-targets -- -D warnings
 	cargo test --manifest-path $(GS_MANIFEST)

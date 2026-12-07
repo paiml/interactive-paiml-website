@@ -61,6 +61,7 @@ pub const CHEATSHEET_CATEGORIES: &[(&str, &str)] = &[
 pub const GAME_CATEGORIES: &[(&str, &str)] = &[
     ("games2d", "Classic 2D Arcade Games"),
     ("classic3d", "Three-Dimensional WebGL2 Vector Classics"),
+    ("dracula3d", "First-Person 3D Arcade Games"),
 ];
 
 #[derive(Clone, Debug, Deserialize)]
@@ -613,7 +614,7 @@ fn validate_math(entries: &[MathEntry]) -> Result<(), String> {
 fn validate_one_game(g: &GameEntry) -> Result<(), String> {
     validate_slug(&g.slug, &g.game_id)?;
     validate_mathml(&g.equation_mathml, &g.game_id)?;
-    let valid_bundle = g.bundle == "games2d" || g.bundle == "games3d";
+    let valid_bundle = g.bundle == "games2d" || g.bundle == "games3d" || g.bundle == "dracula3d";
     let valid_cat = if g.is_3d() {
         !g.era.trim().is_empty() && !g.genre.trim().is_empty()
     } else {
@@ -636,9 +637,9 @@ fn validate_one_game(g: &GameEntry) -> Result<(), String> {
 }
 
 fn validate_games(entries: &[GameEntry]) -> Result<(), String> {
-    if entries.len() < 10 {
+    if entries.len() < 11 {
         return Err(format!(
-            "games catalog has {} entries, need >= 10",
+            "games catalog has {} entries, need >= 11",
             entries.len()
         ));
     }
@@ -749,7 +750,7 @@ mod tests {
         assert_eq!(c.solutions.len(), 24);
         assert_eq!(c.cheatsheets.len(), 10);
         assert_eq!(c.math.len(), 6);
-        assert!(c.games.len() == 10);
+        assert_eq!(c.games.len(), 11);
         let mut g2d = c.games.iter().find(|g| !g.is_3d()).unwrap().clone();
         g2d.era.clear();
         g2d.genre.clear();

@@ -1,0 +1,47 @@
+# Dracula Vanish — First-Person Gothic Nave Boss Arena
+
+[[game]]
+slug = "dracula-boss-3d"
+game_id = "GAME-DRAC-011"
+title = "Dracula Vanish"
+category = "dracula3d"
+bundle = "dracula3d"
+preset = "dracula_boss_3d"
+seed = 202691
+featured = true
+summary = "First-person Gothic nave arena in pure Rust and WebGL2 wireframe graphics with opaque pillar cover, analytical ray-cylinder Sunlight Vanish beam, three-phase Dracula boss loop, and deterministic tangent-detour AI."
+emc_ref = "EMC-GAME-DRAC-001 (SE(2) pillar exclusion, ray-cylinder occlusion & relic conservation)"
+contract = "game-dracula-v1: SE(2) arena R=12.0 with 4 pillars at (+-4.5, +-4.5) enforces mutual inward-yielding exclusion (player >= 1.7-1e-5, boss >= 2.1-1e-5, player-boss >= 1.6-1e-5), guarded ray-cylinder occlusion (max_range=40.0, residual < 1e-5), Playing-scoped relics_active + relics_collected == 3, and right-handed clip-space near-plane clipping (near=0.25, far=80.0)."
+falsification = "Falsified if player or boss clips into walls or pillars, behind-camera edges invert across NDC, beam damages Dracula through a pillar, or seeded attract mode fails to vanish Dracula within 1500 frames."
+equation_label = "SE(2) Pillar Exclusion, Guarded Ray-Cylinder Occlusion & Relic Conservation"
+equation_mathml = "<math display=\"block\"><mrow><msub><mrow><mo>&#x2225;</mo><msub><mi>p</mi><mrow><mi>x</mi><mi>z</mi></mrow></msub><mo>-</mo><msub><mi>c</mi><mrow><mi>i</mi></mrow></msub><mo>&#x2225;</mo></mrow><mn>2</mn></msub><mo>&#x2265;</mo><msub><mi>r</mi><mtext>p</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>pillar</mtext></msub><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>n</mi><mtext>act</mtext></msub><mo>+</mo><msub><mi>n</mi><mtext>col</mtext></msub><mo>=</mo><mn>3</mn></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "W / S or Up / Down"
+action = "Move forward / backward"
+
+[[game.controls]]
+key = "A / D or Left / Right"
+action = "Turn smoothly"
+
+[[game.controls]]
+key = "Space"
+action = "Fire Sunlight Vanish Beam"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset match"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI mode"
+
+[[game.controls]]
+key = "Escape"
+action = "Release keyboard focus"

@@ -49,6 +49,7 @@ pub enum ScriptPolicy {
     LabsBoot,
     Games2dBoot,
     Games3dBoot,
+    Dracula3dBoot,
     GameStudioBoot,
 }
 
@@ -119,6 +120,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::LabsBoot
             | ScriptPolicy::Games2dBoot
             | ScriptPolicy::Games3dBoot
+            | ScriptPolicy::Dracula3dBoot
     );
     if is_wave {
         for marker in [
@@ -150,6 +152,7 @@ fn check_live_sim_dom(
             | ScriptPolicy::LabsBoot
             | ScriptPolicy::Games2dBoot
             | ScriptPolicy::Games3dBoot
+            | ScriptPolicy::Dracula3dBoot
     ) && doc
         .select(&sel("button[data-sim-scenario]"))
         .next()
@@ -201,7 +204,7 @@ fn check_live_sim_dom(
     }
     if matches!(
         policy,
-        ScriptPolicy::Games2dBoot | ScriptPolicy::Games3dBoot
+        ScriptPolicy::Games2dBoot | ScriptPolicy::Games3dBoot | ScriptPolicy::Dracula3dBoot
     ) {
         check_game_dom(doc, path, html, out);
     }
@@ -457,6 +460,7 @@ fn check_scripts_inner(
         ScriptPolicy::LabsBoot => r"^/labs/labs_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::Games2dBoot => r"^/games2d/games2d_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::Games3dBoot => r"^/games3d/games3d_boot\.[0-9a-f]{16}\.js$",
+        ScriptPolicy::Dracula3dBoot => r"^/dracula3d/dracula3d_boot\.[0-9a-f]{16}\.js$",
         ScriptPolicy::GameStudioBoot => r"^/gamestudio/gamestudio_boot\.[0-9a-f]{16}\.js$",
     };
 
@@ -987,7 +991,11 @@ mod tests {
         let bad_games = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <canvas data-games-mounted=\"1\" tabindex=\"0\"></canvas>\
             <span data-sim-invariant>≤</span></body></html>";
-        for policy in [ScriptPolicy::Games2dBoot, ScriptPolicy::Games3dBoot] {
+        for policy in [
+            ScriptPolicy::Games2dBoot,
+            ScriptPolicy::Games3dBoot,
+            ScriptPolicy::Dracula3dBoot,
+        ] {
             let f_g = check_html_page(bad_games, "game.html", policy, false, dir);
             assert!(f_g
                 .iter()

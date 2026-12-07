@@ -385,26 +385,32 @@ fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+const SHEET_TOOLS: [(&str, &str); 6] = [
+    ("claude-code-recap", "bashrs"),
+    ("bashrs-pmat-workflow", "bashrs"),
+    ("claude-code", "pmat"),
+    ("depyler-python-to-rust", "depyler"),
+    ("xpile-polyglot-transpile", "xpile"),
+    ("forjar-iac-converge", "forjar"),
+];
+
 fn expected_sheet_tool(slug: &str) -> &'static str {
-    match slug {
-        "claude-code-recap" | "bashrs-pmat-workflow" => "bashrs",
-        "claude-code" => "pmat",
-        "depyler-python-to-rust" => "depyler",
-        "xpile-polyglot-transpile" => "xpile",
-        "forjar-iac-converge" => "forjar",
-        _ => "pv",
-    }
+    SHEET_TOOLS
+        .iter()
+        .find_map(|&(s, t)| (s == slug).then_some(t))
+        .unwrap_or("pv")
 }
 
 fn game_gate_spec(
     bundle: &str,
     games2d_wasm_gz: usize,
     games3d_wasm_gz: usize,
+    dracula3d_wasm_gz: usize,
 ) -> (ScriptPolicy, usize) {
-    if bundle == "games3d" {
-        (ScriptPolicy::Games3dBoot, games3d_wasm_gz)
-    } else {
-        (ScriptPolicy::Games2dBoot, games2d_wasm_gz)
+    match bundle {
+        "games3d" => (ScriptPolicy::Games3dBoot, games3d_wasm_gz),
+        "dracula3d" => (ScriptPolicy::Dracula3dBoot, dracula3d_wasm_gz),
+        _ => (ScriptPolicy::Games2dBoot, games2d_wasm_gz),
     }
 }
 
@@ -464,7 +470,7 @@ fn collect_all_bundles(
     built_dir: &Path,
     findings: &mut Vec<Finding>,
 ) -> (BTreeMap<&'static str, usize>, Vec<BundleFact>) {
-    let specs: [(&'static str, BundleTier); 19] = [
+    let specs: [(&'static str, BundleTier); 20] = [
         ("sim", BundleTier::Standard),
         ("demos", BundleTier::Standard),
         ("agents", BundleTier::Standard),
@@ -483,6 +489,7 @@ fn collect_all_bundles(
         ("labs", BundleTier::Compact),
         ("games2d", BundleTier::Games2d),
         ("games3d", BundleTier::Games3d),
+        ("dracula3d", BundleTier::Games3d),
         ("gamestudio", BundleTier::Standard),
     ];
     let mut map = BTreeMap::new();
@@ -654,7 +661,12 @@ pub fn verify_with_nt(
     for g in &c.games {
         let svg_gz = acc.check_poster(&format!("posters/games/{}.svg", g.slug))?;
         let path = format!("games/{}/index.html", g.slug);
-        let (policy, wg) = game_gate_spec(&g.bundle, wasm_gz["games2d"], wasm_gz["games3d"]);
+        let (policy, wg) = game_gate_spec(
+            &g.bundle,
+            wasm_gz["games2d"],
+            wasm_gz["games3d"],
+            wasm_gz["dracula3d"],
+        );
         acc.check_page(&path, policy, true, svg_gz + wg)?;
     }
 
@@ -768,10 +780,12 @@ mod tests {
                 fs::write(entry.path(), &noisy).unwrap();
             }
         }
-        fs::write(out.join("games2d/extra.txt"), b"ok").unwrap();
-        for entry in fs::read_dir(out.join("games2d")).unwrap().flatten() {
-            if entry.path().extension().and_then(|e| e.to_str()) == Some("wasm") {
-                fs::write(entry.path(), &noisy).unwrap();
+        for dir_name in ["games2d", "games3d", "dracula3d"] {
+            fs::write(out.join(format!("{dir_name}/extra.txt")), b"ok").unwrap();
+            for entry in fs::read_dir(out.join(dir_name)).unwrap().flatten() {
+                if entry.path().extension().and_then(|e| e.to_str()) == Some("wasm") {
+                    fs::write(entry.path(), &noisy).unwrap();
+                }
             }
         }
         fs::write(out.join("apr/ols-regression.apr"), b"tampered").unwrap();
@@ -787,16 +801,22 @@ mod tests {
         assert!(bad.iter().any(|x| x.rule == "sitemap"));
         assert!(bad.iter().any(|x| x.path == "math2"));
         assert!(bad.iter().any(|x| x.path == "games2d"));
+        assert!(bad.iter().any(|x| x.path == "games3d"));
+        assert!(bad.iter().any(|x| x.path == "dracula3d"));
         assert!(bad.iter().any(|x| x.rule == "apr-sha256"));
         assert!(bad.iter().any(|x| x.rule == "shacl"));
 
         assert_eq!(
-            game_gate_spec("games2d", 10, 20),
+            game_gate_spec("games2d", 10, 20, 30),
             (ScriptPolicy::Games2dBoot, 10)
         );
         assert_eq!(
-            game_gate_spec("games3d", 10, 20),
+            game_gate_spec("games3d", 10, 20, 30),
             (ScriptPolicy::Games3dBoot, 20)
+        );
+        assert_eq!(
+            game_gate_spec("dracula3d", 10, 20, 30),
+            (ScriptPolicy::Dracula3dBoot, 30)
         );
         let _ = fs::remove_dir_all(&out);
     }

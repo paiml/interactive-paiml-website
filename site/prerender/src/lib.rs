@@ -44,6 +44,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let labs_bundle = vendor::load(site_dir, &vendor::LABS)?;
     let games2d_bundle = vendor::load(site_dir, &vendor::GAMES2D)?;
     let games3d_bundle = vendor::load(site_dir, &vendor::GAMES3D)?;
+    let dracula3d_bundle = vendor::load(site_dir, &vendor::DRACULA3D)?;
     let gamestudio_bundle = vendor::load(site_dir, &vendor::GAMESTUDIO)?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
     let game_apr_assets = vendor::load_game_apr_assets(site_dir)?;
@@ -67,6 +68,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         labs: labs_bundle.boot,
         games2d: games2d_bundle.boot,
         games3d: games3d_bundle.boot,
+        dracula3d: dracula3d_bundle.boot,
         gamestudio: gamestudio_bundle.boot,
     };
 
@@ -92,6 +94,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     files.extend(labs_bundle.files);
     files.extend(games2d_bundle.files);
     files.extend(games3d_bundle.files);
+    files.extend(dracula3d_bundle.files);
     files.extend(gamestudio_bundle.files);
     files.extend(apr_assets.files);
     files.extend(game_apr_assets.files.clone());
@@ -394,6 +397,8 @@ mod tests {
         assert!(out_a.join("games/battlezone-3d/index.html").exists());
         assert!(out_a.join("games/tempest-3d/index.html").exists());
         assert!(out_a.join("games/star-raiders-3d/index.html").exists());
+        assert!(out_a.join("games/dracula-boss-3d/index.html").exists());
+        assert!(out_a.join("posters/games/dracula-boss-3d.svg").exists());
         assert!(out_a.join("apr/ols-regression.apr").exists());
         assert!(out_a.join("apr/SHA256SUMS").exists());
         assert!(out_a.join("games-apr/game-hunter.apr").exists());

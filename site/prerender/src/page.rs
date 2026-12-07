@@ -30,6 +30,7 @@ pub struct BootScripts {
     pub labs: String,
     pub games2d: String,
     pub games3d: String,
+    pub dracula3d: String,
     pub gamestudio: String,
 }
 
@@ -345,11 +346,13 @@ fn game_card(g: &GameEntry) -> El {
             el("div")
                 .class("card-meta")
                 .child(el("span").class("badge").text(&g.game_id))
-                .child(el("span").class("badge live").text(if g.is_3d() {
-                    "LIVE WEBGL2"
-                } else {
-                    "LIVE CANVAS2D"
-                })),
+                .child(el("span").class("badge live").text(
+                    if g.is_3d() || g.bundle == "dracula3d" {
+                        "LIVE WEBGL2"
+                    } else {
+                        "LIVE CANVAS2D"
+                    },
+                )),
         )
         .child(el("h3").child(el("a").attr("href", &href).text(&g.title)))
         .child(el("p").class("muted").text(&g.summary))
@@ -1866,9 +1869,9 @@ pub fn games_index_page(c: &Content) -> El {
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text(format!("CATALOG // {count} CLASSIC ARCADE GAMES")),
+                    .text(format!("CATALOG // {count} ARCADE WASM GAMES")),
             )
-            .child(el("h1").text("Classic Arcade Games in Rust & WASM"))
+            .child(el("h1").text("Classic & 3D Arcade Games in Rust & WASM"))
             .child(el("p").class("lede").text(intro))
             .child(share_menu(&url, &title, "Share Classic Arcade Games"))
             .child(
@@ -2074,10 +2077,10 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
                         ),
                 ),
         );
-    let boot = if g.is_3d() {
-        boots.games3d.as_str()
-    } else {
-        boots.games2d.as_str()
+    let boot = match g.bundle.as_str() {
+        "games3d" => boots.games3d.as_str(),
+        "dracula3d" => boots.dracula3d.as_str(),
+        _ => boots.games2d.as_str(),
     };
     shell(c, &url, &title, &g.summary, Some(boot), main)
 }
@@ -2640,6 +2643,7 @@ mod tests {
             labs: "l".into(),
             games2d: "g2".into(),
             games3d: "g3".into(),
+            dracula3d: "gd".into(),
             gamestudio: "g".into(),
         };
         let card = crate::html::render_doc(&el("div").child(sim_card(&s)));
@@ -2649,17 +2653,22 @@ mod tests {
         let games_idx = crate::html::render_doc(&games_index_page(&c));
         assert!(games_idx.contains("games/pong/"));
         assert!(games_idx.contains("games/battlezone-3d/"));
+        assert!(games_idx.contains("games/dracula-boss-3d/"));
         assert!(games_idx.contains("LIVE CANVAS2D"));
         assert!(games_idx
             .contains("og:image\" content=\"https://interactive.paiml.com/img/paiml-logo.svg\""));
         let g3d = c.games.iter().find(|g| g.is_3d()).unwrap();
-        let g2d = c.games.iter().find(|g| !g.is_3d()).unwrap();
+        let g2d = c.games.iter().find(|g| g.bundle == "games2d").unwrap();
+        let drac = c.games.iter().find(|g| g.bundle == "dracula3d").unwrap();
         assert!(
             crate::html::render_doc(&game_detail_page(&c, g3d, &boots)).contains("data-sim-root")
         );
         let g2_html = crate::html::render_doc(&game_detail_page(&c, g2d, &boots));
         assert!(g2_html.contains("kbd-legend"));
         assert!(g2_html.contains("EMC Reference"));
+        let d_html = crate::html::render_doc(&game_detail_page(&c, drac, &boots));
+        assert!(d_html.contains("games/dracula-boss-3d/"));
+        assert!(d_html.contains("/gd"));
         assert!(
             g2_html.contains("og:image\" content=\"https://interactive.paiml.com/posters/games/")
         );
