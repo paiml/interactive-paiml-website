@@ -740,7 +740,9 @@ mod tests {
     #[test]
     fn n06_edge_cases_and_falsification_work() {
         let def = N06Params::default();
-        // Edge cases (including ambiguous AA 'X' in Kyte-Doolittle)
+        // Edge cases (including ambiguous AA 'X' in Kyte-Doolittle and non-canonical FASTA chars)
+        assert_eq!(strip_fasta_protein(">h\nMV-1X\n"), b"MV");
+        assert_eq!(strip_fasta_dna(">h\nACGTN1\n"), b"ACGT");
         assert_eq!(gc_percent(b""), 0.0);
         assert!(top_canonical_kmers(b"AT", 3).is_empty());
         assert!(kyte_doolittle(b"MV", 5).is_empty());
