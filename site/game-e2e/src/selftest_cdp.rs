@@ -177,6 +177,40 @@ mod tests {
         fail_positive: bool,
     }
 
+    impl FixtureMockDriver {
+        fn probe_json(&self) -> serde_json::Value {
+            let is_frozen = self.route.contains("frozen-canvas") && !self.pass_mutants;
+            let v = if is_frozen { 0 } else { self.frame.get() };
+            self.frame.set(self.frame.get().wrapping_add(1));
+            json!({
+                "ok": true, "width": 320.0, "height": 180.0,
+                "backing_width": 320, "backing_height": 180,
+                "distinct_colors": 8, "non_bg_pixels": 400,
+                "frame_hash": format!("{v:02x}").repeat(32)
+            })
+        }
+
+        fn snapshot_json(&self) -> serde_json::Value {
+            let inv = if self.fail_positive && self.route.contains("positive-control") {
+                "FAIL"
+            } else {
+                "fixture-v1 OK"
+            };
+            let scen = if self.human {
+                "Mode: Human (Switch)"
+            } else {
+                "Mode: AI (Switch)"
+            };
+            json!({
+                "steps": self.steps, "poster_hidden": true, "canvas_visible": true,
+                "wasm_mounted": true, "scenario_text": scen, "invariant_text": inv,
+                "metric_text": "SCORE 0", "canvas_clip": {"w":320.0,"h":180.0},
+                "canvas_center": {"x":160.0,"y":90.0}, "scenario_btn": {"x":10.0,"y":10.0},
+                "toggle_btn": {"x":20.0,"y":10.0}, "reset_btn": {"x":30.0,"y":10.0}
+            })
+        }
+    }
+
     impl CdpDriver for FixtureMockDriver {
         fn navigate(&mut self, url: &str) -> Result<(), String> {
             self.route = url.to_string();
@@ -192,39 +226,13 @@ mod tests {
             if expr.contains("__studioClock.stepFrames")
                 || expr.contains("__studioClock.flushCompositorFrames")
             {
-                if !self.paused {
-                    self.steps += 4;
-                }
+                self.steps += u64::from(!self.paused) * 4;
                 return Ok(json!(1016.6667));
             }
             if expr.contains("__studioClock.probeCanvas") {
-                let is_frozen = self.route.contains("frozen-canvas") && !self.pass_mutants;
-                let v = if is_frozen { 0 } else { self.frame.get() };
-                self.frame.set(self.frame.get().wrapping_add(1));
-                return Ok(json!({
-                    "ok": true, "width": 320.0, "height": 180.0,
-                    "backing_width": 320, "backing_height": 180,
-                    "distinct_colors": 8, "non_bg_pixels": 400,
-                    "frame_hash": format!("{v:02x}").repeat(32)
-                }));
+                return Ok(self.probe_json());
             }
-            let inv = if self.fail_positive && self.route.contains("positive-control") {
-                "FAIL"
-            } else {
-                "fixture-v1 OK"
-            };
-            let scen = if self.human {
-                "Mode: Human (Switch)"
-            } else {
-                "Mode: AI (Switch)"
-            };
-            Ok(json!({
-                "steps": self.steps, "poster_hidden": true, "canvas_visible": true,
-                "wasm_mounted": true, "scenario_text": scen, "invariant_text": inv,
-                "metric_text": "SCORE 0", "canvas_clip": {"w":320.0,"h":180.0},
-                "canvas_center": {"x":160.0,"y":90.0}, "scenario_btn": {"x":10.0,"y":10.0},
-                "toggle_btn": {"x":20.0,"y":10.0}, "reset_btn": {"x":30.0,"y":10.0}
-            }))
+            Ok(self.snapshot_json())
         }
         fn click(&mut self, x: f64, _y: f64) -> Result<(), String> {
             if (x - 10.0).abs() < 1.0 {
