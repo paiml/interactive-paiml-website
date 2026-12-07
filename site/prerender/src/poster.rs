@@ -252,6 +252,12 @@ fn sim_wave_chaos_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <path d=\"M 338 174 Q 312 134 288 174 Q 312 214 338 174\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>",
             elev = t.bg_elev, bdr = t.border_subtle, grn = t.green, blu = t.blue, acc = t.accent, cor = t.coral
         )),
+        _ => None,
+    }
+}
+
+fn sim_path_bio_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    match slug {
         "astar-dijkstra-lab" => Some(format!(
             "<rect x=\"84\" y=\"92\" width=\"212\" height=\"164\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
              <rect x=\"344\" y=\"92\" width=\"212\" height=\"164\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
@@ -263,12 +269,23 @@ fn sim_wave_chaos_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <circle cx=\"364\" cy=\"174\" r=\"6\" fill=\"{blu}\"/><circle cx=\"532\" cy=\"174\" r=\"6\" fill=\"{acc}\"/>",
             elev = t.bg_elev, bdr = t.border_subtle, cor = t.coral, grn = t.green, blu = t.blue, acc = t.accent
         )),
+        "epidemic-seir-spatial" => Some(format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <circle cx=\"320\" cy=\"174\" r=\"72\" fill=\"{grn}\" fill-opacity=\"0.16\" stroke=\"{grn}\" stroke-width=\"1.8\"/>\
+             <circle cx=\"320\" cy=\"174\" r=\"46\" fill=\"{acc}\" fill-opacity=\"0.24\" stroke=\"{acc}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"320\" cy=\"174\" r=\"20\" fill=\"{cor}\" fill-opacity=\"0.42\" stroke=\"{cor}\" stroke-width=\"2.2\"/>\
+             <rect x=\"148\" y=\"104\" width=\"24\" height=\"24\" fill=\"{blu}\" fill-opacity=\"0.28\" stroke=\"{blu}\"/>\
+             <rect x=\"468\" y=\"218\" width=\"24\" height=\"24\" fill=\"{blu}\" fill-opacity=\"0.28\" stroke=\"{blu}\"/>",
+            elev = t.bg_elev, bdr = t.border_subtle, grn = t.green, acc = t.accent, cor = t.coral, blu = t.blue
+        )),
         _ => None,
     }
 }
 
 fn custom_sim_graphic(slug: &str, t: &Tokens) -> Option<String> {
-    sim_automata_graphic(slug, t).or_else(|| sim_wave_chaos_graphic(slug, t))
+    sim_automata_graphic(slug, t)
+        .or_else(|| sim_wave_chaos_graphic(slug, t))
+        .or_else(|| sim_path_bio_graphic(slug, t))
 }
 
 fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
@@ -692,6 +709,20 @@ fn late_arcade_graphic(preset: &str, t: &Tokens) -> Option<String> {
             blu = t.blue,
             acc = t.accent,
             cor = t.coral
+        )),
+        "pinball_2d" => Some(format!(
+            "<rect x=\"214\" y=\"78\" width=\"212\" height=\"196\" rx=\"10\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <circle cx=\"278\" cy=\"132\" r=\"16\" fill=\"{acc}\" fill-opacity=\"0.28\" stroke=\"{acc}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"354\" cy=\"132\" r=\"16\" fill=\"{acc}\" fill-opacity=\"0.28\" stroke=\"{acc}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"316\" cy=\"178\" r=\"16\" fill=\"{cor}\" fill-opacity=\"0.28\" stroke=\"{cor}\" stroke-width=\"2.2\"/>\
+             <line x1=\"244\" y1=\"238\" x2=\"298\" y2=\"256\" stroke=\"{grn}\" stroke-width=\"6\" stroke-linecap=\"round\"/>\
+             <line x1=\"388\" y1=\"238\" x2=\"334\" y2=\"256\" stroke=\"{grn}\" stroke-width=\"6\" stroke-linecap=\"round\"/>\
+             <circle cx=\"342\" cy=\"212\" r=\"7\" fill=\"{pri}\"/>",
+            blu = t.blue,
+            acc = t.accent,
+            cor = t.coral,
+            grn = t.green,
+            pri = t.text_primary
         )),
         _ => None,
     }

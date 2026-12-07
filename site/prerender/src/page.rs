@@ -1213,6 +1213,14 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "astar_dijkstra_lab",
         "w=1.000\nstep_cost=1.000\nmud_cost=4.000\nsteps_hz=18.000\nmax_expansions=200",
     ),
+    (
+        "pinball_2d",
+        "restitution=0.90\ngravity=420.00\nbumper_radius=18.00\nmax_ball_speed=520.00\nflipper_omega=16.00",
+    ),
+    (
+        "epidemic_seir_spatial",
+        "beta=0.720\nsigma=0.320\ngamma=0.140\ndiff=0.180\ndt=0.250",
+    ),
 ];
 
 fn default_apr_spec(preset: &str) -> &'static str {
@@ -1325,25 +1333,7 @@ fn wave1_readouts(s: &SimulationEntry) -> El {
         )
 }
 
-/// Render the interactive simulation canvas stage, controls, readouts, and `.apr` editor.
-fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
-    let is_wave = !matches!(s.bundle.as_str(), "sim" | "demos");
-    let is_sim_pack = s.bundle.starts_with("sim-pack-") || s.bundle.starts_with("sim3d-pack-");
-    let base_controls = if is_wave {
-        wave1_controls(s)
-    } else {
-        live_controls(s)
-    };
-    let controls = if is_wave && is_sim_pack {
-        base_controls.child(fullscreen_button())
-    } else {
-        base_controls
-    };
-    let readouts = if is_wave {
-        wave1_readouts(s)
-    } else {
-        live_readouts(s)
-    };
+fn simulation_stage_canvas(s: &SimulationEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
     let mut canvas = el("canvas")
         .attr("data-sim-canvas", "")
         .attr("data-sim-preset", &s.preset)
@@ -1358,7 +1348,7 @@ fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<
     if let Some(sha) = apr_sha {
         canvas = canvas.attr("data-apr-sha256", sha);
     }
-    let stage = el("div").class("sim-stage").child(canvas).child(
+    el("div").class("sim-stage").child(canvas).child(
         el("div")
             .class("sim-poster")
             .attr("data-sim-poster", "")
@@ -1370,19 +1360,48 @@ fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<
                     .attr("width", "640")
                     .attr("height", "360"),
             ),
-    );
+    )
+}
+
+fn simulation_stage_controls(s: &SimulationEntry, is_wave: bool, is_sim_pack: bool) -> El {
+    if !is_wave {
+        return live_controls(s);
+    }
+    let controls = wave1_controls(s);
+    if is_sim_pack {
+        controls.child(fullscreen_button())
+    } else {
+        controls
+    }
+}
+
+fn simulation_stage_editor(s: &SimulationEntry) -> El {
+    let fix_label = if s.apr_blob.is_some() {
+        "Fix .apr Policy & Contract"
+    } else {
+        "Project to Verified Manifold"
+    };
+    apr_editor(default_apr_spec(&s.preset), fix_label)
+}
+
+/// Render the interactive simulation canvas stage, controls, readouts, and `.apr` editor.
+fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
+    let is_wave = !matches!(s.bundle.as_str(), "sim" | "demos");
+    let is_sim_pack = s.bundle.starts_with("sim-pack-") || s.bundle.starts_with("sim3d-pack-");
+    let controls = simulation_stage_controls(s, is_wave, is_sim_pack);
+    let readouts = if is_wave {
+        wave1_readouts(s)
+    } else {
+        live_readouts(s)
+    };
+    let stage = simulation_stage_canvas(s, poster_src, apr_sha);
     let mut root = el("div").attr("data-sim-root", "");
     if is_sim_pack {
         root = root.class("sim-stage-wrap");
     }
     root = root.child(stage).child(controls).child(readouts);
     if is_sim_pack {
-        let fix_label = if s.apr_blob.is_some() {
-            "Fix .apr Policy & Contract"
-        } else {
-            "Project to Verified Manifold"
-        };
-        root = root.child(apr_editor(default_apr_spec(&s.preset), fix_label));
+        root = root.child(simulation_stage_editor(s));
     }
     root
 }
@@ -2160,7 +2179,40 @@ fn game_detail_canvas(g: &GameEntry, poster_src: &str, apr_sha: Option<&str>) ->
 type TouchExtra = (&'static str, &'static str, &'static str, &'static str);
 type TouchMapEntry = (&'static str, &'static str, &'static str, Option<TouchExtra>);
 
+fn touch_pinball_pad() -> El {
+    el("div")
+        .class("touch-pad")
+        .attr("data-touch-pad", "")
+        .attr("role", "group")
+        .attr("aria-label", "Pinball touch controls")
+        .child(el("div").class("touch-actions").child(touch_key_button(
+            "touch-flag",
+            "ArrowLeft",
+            "Left flipper",
+            "L-FLIP",
+        )))
+        .child(
+            el("div")
+                .class("touch-actions")
+                .child(touch_key_button(
+                    "touch-fire",
+                    "Space",
+                    "Charge and launch plunger",
+                    "PLUNGE",
+                ))
+                .child(touch_key_button(
+                    "touch-flag",
+                    "ArrowRight",
+                    "Right flipper",
+                    "R-FLIP",
+                )),
+        )
+}
+
 fn game_touch_pad_for(preset: &str) -> El {
+    if preset == "pinball_2d" {
+        return touch_pinball_pad();
+    }
     const MAP: &[TouchMapEntry] = &[
         ("missile_command_2d", "FIRE", "Fire counter-missile", None),
         ("centipede_2d", "FIRE", "Fire laser bolt", None),
@@ -2910,15 +2962,8 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    #[test]
-    fn fallback_static_render_paths_remain_sound() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
-        let c = crate::content::load(&root).expect("real content");
-        let _ = crate::html::render_doc(&model_detail_page(&c, &c.models[0], None, ""));
-        let mut s = c.simulations[0].clone();
-        s.bundle = "static".into();
-        let mut boots_map = BTreeMap::new();
-        for (k, v) in [
+    fn test_boot_map() -> BTreeMap<String, String> {
+        [
             ("sim", "s"),
             ("demos", "d"),
             ("agents", "a"),
@@ -2938,9 +2983,20 @@ mod tests {
             ("games2d", "g2"),
             ("games3d", "g3"),
             ("gamestudio", "g"),
-        ] {
-            boots_map.insert(k.to_string(), v.to_string());
-        }
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+    }
+
+    #[test]
+    fn fallback_static_render_paths_remain_sound() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = crate::content::load(&root).expect("real content");
+        let _ = crate::html::render_doc(&model_detail_page(&c, &c.models[0], None, ""));
+        let mut s = c.simulations[0].clone();
+        s.bundle = "static".into();
+        let boots_map = test_boot_map();
         let boots = BootScripts::new(boots_map.clone());
         assert!(boots.require("sim").is_ok());
         assert!(boots.require("missing").is_err());
@@ -2958,7 +3014,7 @@ mod tests {
         s_apr.bundle = "sim-pack-02".into();
         s_apr.preset = "pid_inverted_pendulum".into();
         s_apr.apr_blob = Some("cartpole-policy.apr".into());
-        let mut boots_with_sp02 = boots_map.clone();
+        let mut boots_with_sp02 = boots_map;
         boots_with_sp02.insert("sim-pack-02".into(), "sp02".into());
         let sp02_boots = BootScripts::new(boots_with_sp02);
         let sapr_html = crate::html::render_doc(&simulation_detail_page(
@@ -2969,6 +3025,13 @@ mod tests {
         ));
         assert!(sapr_html.contains("data-apr-url=\"/games-apr/cartpole-policy.apr\""));
         assert!(sapr_html.contains("Fix .apr Policy &amp; Contract"));
+    }
+
+    #[test]
+    fn game_pages_and_default_apr_specs_remain_sound() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = crate::content::load(&root).expect("real content");
+        let boots = BootScripts::new(test_boot_map());
         let games_idx = crate::html::render_doc(&games_index_page(&c));
         assert!(games_idx.contains("games/pong/"));
         assert!(games_idx.contains("games/battlezone-3d/"));
@@ -2996,85 +3059,67 @@ mod tests {
             crate::html::render_doc(&game_detail_page(&c, g_apr, &boots, Some(&"a".repeat(64))));
         assert!(gapr_html.contains("Fix .apr Policy &amp; Contract"));
         assert!(gapr_html.contains("data-apr-url=\"/games-apr/pac-maze-ghost.apr\""));
-        assert!(default_apr_spec("frogger_2d").contains("min_safe_gap"));
-        assert!(default_apr_spec("pac_maze_2d").contains("policy_w0="));
-        assert!(default_apr_spec("missile_command_2d").contains("blast_radius="));
-        assert!(default_apr_spec("centipede_2d").contains("link_stride="));
-        assert!(default_apr_spec("flappy_physics_2d").contains("pipe_gap="));
-        assert!(default_apr_spec("galaga_2d").contains("dive_max_y="));
-        assert!(default_apr_spec("coupled_oscillators_2d").contains("e0="));
-        assert!(default_apr_spec("game_of_life_2d").contains("born_mask="));
-        assert!(default_apr_spec("mdp_value_iteration").contains("gamma="));
-        assert!(default_apr_spec("pid_inverted_pendulum").contains("kp="));
-        assert!(default_apr_spec("wave_equation_2d").contains("max_energy="));
-        assert!(default_apr_spec("reaction_diffusion_gs").contains("du="));
-        assert!(default_apr_spec("grid_2048").contains("merge_ratio="));
-        assert!(default_apr_spec("minesweeper_2d").contains("mine_count="));
-        assert!(default_apr_spec("brachistochrone_lab").contains("curvature="));
-        assert!(default_apr_spec("mandelbrot_zoom").contains("escape_radius="));
-        assert!(default_apr_spec("tower_defense_2d").contains("max_dps_budget="));
-        assert!(default_apr_spec("astar_dijkstra_lab").contains("mud_cost="));
-        let g_mc = c
-            .games
-            .iter()
-            .find(|g| g.preset == "missile_command_2d")
-            .expect("missile-command-2d shipped");
-        assert!(
-            crate::html::render_doc(&game_detail_page(&c, g_mc, &boots, None))
-                .contains(">FIRE</button>")
-        );
-        let g_cp = c
-            .games
-            .iter()
-            .find(|g| g.preset == "centipede_2d")
-            .expect("centipede-2d shipped");
-        assert!(
-            crate::html::render_doc(&game_detail_page(&c, g_cp, &boots, None))
-                .contains(">FIRE</button>")
-        );
-        let g_fp = c
-            .games
-            .iter()
-            .find(|g| g.preset == "flappy_physics_2d")
-            .expect("flappy-physics-2d shipped");
-        assert!(
-            crate::html::render_doc(&game_detail_page(&c, g_fp, &boots, None))
-                .contains(">FLAP</button>")
-        );
-        let g_ga = c
-            .games
-            .iter()
-            .find(|g| g.preset == "galaga_2d")
-            .expect("galaga-2d shipped");
-        assert!(
-            crate::html::render_doc(&game_detail_page(&c, g_ga, &boots, None))
-                .contains(">FIRE</button>")
-        );
-        let g_2048 = c
-            .games
-            .iter()
-            .find(|g| g.preset == "grid_2048")
-            .expect("grid-2048 shipped");
-        assert!(
-            crate::html::render_doc(&game_detail_page(&c, g_2048, &boots, None))
-                .contains(">STEP</button>")
-        );
-        let g_ms = c
-            .games
-            .iter()
-            .find(|g| g.preset == "minesweeper_2d")
-            .expect("minesweeper-2d shipped");
-        let ms_html = crate::html::render_doc(&game_detail_page(&c, g_ms, &boots, None));
-        assert!(ms_html.contains(">REVEAL</button>"));
-        assert!(ms_html.contains(">FLAG</button>"));
-        let g_td = c
-            .games
-            .iter()
-            .find(|g| g.preset == "tower_defense_2d")
-            .expect("tower-defense-2d shipped");
-        let td_html = crate::html::render_doc(&game_detail_page(&c, g_td, &boots, None));
-        assert!(td_html.contains(">PLACE</button>"));
-        assert!(td_html.contains(">UPGRADE</button>"));
+        for (preset, needle) in [
+            ("frogger_2d", "min_safe_gap"),
+            ("pac_maze_2d", "policy_w0="),
+            ("missile_command_2d", "blast_radius="),
+            ("centipede_2d", "link_stride="),
+            ("flappy_physics_2d", "pipe_gap="),
+            ("galaga_2d", "dive_max_y="),
+            ("coupled_oscillators_2d", "e0="),
+            ("game_of_life_2d", "born_mask="),
+            ("mdp_value_iteration", "gamma="),
+            ("pid_inverted_pendulum", "kp="),
+            ("wave_equation_2d", "max_energy="),
+            ("reaction_diffusion_gs", "du="),
+            ("grid_2048", "merge_ratio="),
+            ("minesweeper_2d", "mine_count="),
+            ("brachistochrone_lab", "curvature="),
+            ("mandelbrot_zoom", "escape_radius="),
+            ("tower_defense_2d", "max_dps_budget="),
+            ("astar_dijkstra_lab", "mud_cost="),
+            ("pinball_2d", "restitution="),
+            ("epidemic_seir_spatial", "diff="),
+        ] {
+            assert!(
+                default_apr_spec(preset).contains(needle),
+                "{preset} missing {needle}"
+            );
+        }
         assert_eq!(default_apr_spec("unknown"), "");
+    }
+
+    #[test]
+    fn pack_game_touch_pads_render_expected_controls() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = crate::content::load(&root).expect("real content");
+        let boots = BootScripts::new(BTreeMap::new());
+        let expected: &[(&str, &[&str])] = &[
+            ("missile_command_2d", &[">FIRE</button>"]),
+            ("centipede_2d", &[">FIRE</button>"]),
+            ("flappy_physics_2d", &[">FLAP</button>"]),
+            ("galaga_2d", &[">FIRE</button>"]),
+            ("grid_2048", &[">STEP</button>"]),
+            ("minesweeper_2d", &[">REVEAL</button>", ">FLAG</button>"]),
+            (
+                "tower_defense_2d",
+                &[">PLACE</button>", ">UPGRADE</button>"],
+            ),
+            (
+                "pinball_2d",
+                &[">L-FLIP</button>", ">R-FLIP</button>", ">PLUNGE</button>"],
+            ),
+        ];
+        for (preset, tokens) in expected {
+            let g = c
+                .games
+                .iter()
+                .find(|g| g.preset == *preset)
+                .expect("expected game preset shipped");
+            let html = crate::html::render_doc(&game_detail_page(&c, g, &boots, None));
+            for tok in *tokens {
+                assert!(html.contains(tok), "{preset} missing {tok}");
+            }
+        }
     }
 }

@@ -652,3 +652,45 @@ action = "Toggle Human or AI"
 [[game.controls]]
 key = "Esc"
 action = "Release focus"
+
+[[game]]
+slug = "pinball-2d"
+game_id = "GAME-2D-017"
+title = "Pinball Bumper Physics"
+category = "games2d"
+bundle = "arcade-pack-04"
+preset = "pinball_2d"
+seed = 8017
+featured = true
+summary = "Deterministic 2D pinball table enforcing passive bumper restitution e <= 1.00, bounded kinetic energy, and zero-tunneling swept-circle collision across bumpers, targets, angled slingshots, and dual flippers, with >=48px touch Left/Right Flipper + Plunger controls and client-side manifold projection."
+emc_ref = "EMC-GAME-017 (Passive bumper restitution e <= 1 & swept-circle collision invariant)"
+contract = "Restitution e lies in [0.30, 1.00] (no passive energy gain E_after <= E_before), gravity in [150.00, 900.00], bumper_radius in [10.00, 28.00], ball speed |v| <= max_ball_speed in [220.00, 760.00], and ball remains inside the table enclosure outside all bumper interiors via swept-circle TOI collision."
+falsification = "Falsified if restitution e > 1.00 injects active bounce energy, speed exceeds max_ball_speed, or the ball penetrates a bumper or leaves table bounds; project_and_recover clamps parameters onto e <= 1.00, pushes out of overlaps, and rescales velocity."
+equation_label = "Passive Restitution Bound & Swept-Circle Collision"
+equation_mathml = "<math display=\"block\"><mrow><msubsup><mi>v</mi><mi>n</mi><mo>'</mo></msubsup><mo>=</mo><mo>-</mo><mi>e</mi><msub><mi>v</mi><mi>n</mi></msub><mo>,</mo><mspace width=\"0.4em\"/><mi>e</mi><mo>&#x2264;</mo><mn>1</mn><mo>&#x27F9;</mo><msub><mi>E</mi><mi>after</mi></msub><mo>&#x2264;</mo><msub><mi>E</mi><mi>before</mi></msub><mo>,</mo><mspace width=\"0.4em\"/><mo>‖</mo><mi>p</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>-</mo><msub><mi>c</mi><mi>k</mi></msub><mo>‖</mo><mo>&#x2265;</mo><mi>R</mi><mo>+</mo><msub><mi>r</mi><mi>b</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Left / Right or A / D"
+action = "Actuate Left / Right Flipper"
+
+[[game.controls]]
+key = "Space / Down"
+action = "Charge and release Plunger"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset table"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
