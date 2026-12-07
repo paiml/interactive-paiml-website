@@ -75,6 +75,12 @@ impl AeroMount {
         }
     }
 
+    fn sync_speed_button(&self) {
+        if let Ok(Some(btn)) = self.root.query_selector("[data-sim-speed]") {
+            btn.set_text_content(Some(self.controller.speed_label()));
+        }
+    }
+
     fn set_text(&self, selector: &str, value: &str) {
         if let Ok(Some(el)) = self.root.query_selector(selector) {
             el.set_text_content(Some(value));
@@ -106,6 +112,7 @@ impl AeroMount {
             self.paused_by_context_loss = false;
             self.sync_toggle_button();
             self.sync_scenario_button();
+            self.sync_speed_button();
             self.update_readouts();
         } else {
             self.controller.pause();
@@ -279,6 +286,7 @@ fn mount_canvas(
     if let Ok(m) = mount.try_borrow() {
         m.sync_toggle_button();
         m.sync_scenario_button();
+        m.sync_speed_button();
         m.update_readouts();
     }
 
@@ -440,6 +448,19 @@ fn wire_controls(root: &Element, mount: &Rc<RefCell<AeroMount>>) {
             if let Ok(mut inner) = m.try_borrow_mut() {
                 inner.controller.cycle_scenario();
                 inner.sync_scenario_button();
+                inner.update_readouts();
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+
+    if let Ok(Some(btn)) = root.query_selector("[data-sim-speed]") {
+        let m = Rc::clone(mount);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+            if let Ok(mut inner) = m.try_borrow_mut() {
+                inner.controller.cycle_speed();
+                inner.sync_speed_button();
                 inner.update_readouts();
             }
         });

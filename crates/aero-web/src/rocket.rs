@@ -5,10 +5,16 @@
 
 use crate::math::{Camera3D, SceneBatch, Vec3, Xorshift64, AMBER, CYAN, EMERALD};
 
+/// Named runtime-enforced Tsiolkovsky & mechanical energy accounting contract.
+pub const CONTRACT_TSIOLKOVSKY_ENERGY_V1: &str = "staged-rocket-tsiolkovsky-energy-v1";
+/// Allowed relative tolerance on `dv_spent == ve * ln(m0 / mf)` contract assertion.
+pub const TSIOLKOVSKY_TOL: f64 = 1e-6;
 /// Standard gravity `g0` (m/s^2).
 pub const G0: f64 = 9.806_65;
 /// Earth mean radius (m).
 pub const EARTH_RADIUS_M: f64 = 6_371_000.0;
+/// Earth standard gravitational parameter `mu = g0 * R_E^2` (m^3/s^2).
+pub const EARTH_MU: f64 = G0 * EARTH_RADIUS_M * EARTH_RADIUS_M;
 /// Sea-level atmospheric density (kg/m^3).
 const RHO0: f64 = 1.225;
 /// Atmospheric scale height (m).
@@ -38,10 +44,10 @@ const STAR_COUNT: usize = 72;
 /// Flight scenario mode toggled via `[data-sim-scenario]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RocketScenario {
-    /// Nominal 2-stage LEO gravity-turn ascent with atmosphere & gravity.
+    /// Nominal 2-stage LEO gravity-turn ascent with atmosphere, Max-Q, separation & orbit insertion.
     LeoGravityTurn = 0,
-    /// High-thrust Stage-1 ascent with elevated Max-Q dynamic pressure.
-    HighQExpress = 1,
+    /// Single-stage suborbital ballistic ascent (Stage 1 only, no Stage 2 ignition).
+    Suborbital1Stage = 1,
     /// Zero-gravity, zero-drag vacuum burn matching exact Tsiolkovsky Δv.
     VacuumTsiolkovsky = 2,
 }
@@ -50,8 +56,8 @@ impl RocketScenario {
     #[must_use]
     pub fn next(self) -> Self {
         match self {
-            Self::LeoGravityTurn => Self::HighQExpress,
-            Self::HighQExpress => Self::VacuumTsiolkovsky,
+            Self::LeoGravityTurn => Self::Suborbital1Stage,
+            Self::Suborbital1Stage => Self::VacuumTsiolkovsky,
             Self::VacuumTsiolkovsky => Self::LeoGravityTurn,
         }
     }
@@ -59,8 +65,8 @@ impl RocketScenario {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::LeoGravityTurn => "LEO Gravity Turn",
-            Self::HighQExpress => "High-Q Express",
+            Self::LeoGravityTurn => "2-Stage LEO",
+            Self::Suborbital1Stage => "1-Stage Suborbital",
             Self::VacuumTsiolkovsky => "Vacuum Tsiolkovsky",
         }
     }
@@ -105,8 +111,10 @@ pub struct RocketSim {
     stage2_start_mass: f64,
     stage1_dv_ideal: f64,
     stage2_dv_ideal: f64,
+    dv_spent: f64,
     dynamic_pressure_pa: f64,
     max_q_pa: f64,
+    orbit_inserted: bool,
     sim_time_s: f64,
     steps: u64,
     /// Separated booster world-space trail anchor `(x_m, y_m, vx, vy)`.
@@ -133,6 +141,13 @@ impl RocketSim {
             ));
         }
 
+        let (init_m, s2_prop) = match scenario {
+            RocketScenario::Suborbital1Stage => (STAGE1_DRY_KG + STAGE1_PROP_KG, 0.0),
+            RocketScenario::LeoGravityTurn | RocketScenario::VacuumTsiolkovsky => {
+                (initial_total_mass(), STAGE2_PROP_KG)
+            }
+        };
+
         let mut sim = Self {
             camera: Camera3D::new(0.48, 0.26, 4.6, Vec3::new(0.0, 0.45, 0.0)),
             scenario,
@@ -142,16 +157,18 @@ impl RocketSim {
                 y: 0.0,
                 vx: 0.0,
                 vy: 0.0,
-                m: initial_total_mass(),
+                m: init_m,
             },
             stage1_prop_left: STAGE1_PROP_KG,
-            stage2_prop_left: STAGE2_PROP_KG,
-            stage1_start_mass: initial_total_mass(),
-            stage2_start_mass: STAGE2_DRY_KG + STAGE2_PROP_KG,
+            stage2_prop_left: s2_prop,
+            stage1_start_mass: init_m,
+            stage2_start_mass: STAGE2_DRY_KG + s2_prop,
             stage1_dv_ideal: 0.0,
             stage2_dv_ideal: 0.0,
+            dv_spent: 0.0,
             dynamic_pressure_pa: 0.0,
             max_q_pa: 0.0,
+            orbit_inserted: false,
             sim_time_s: 0.0,
             steps: 0,
             booster: None,
@@ -207,6 +224,60 @@ impl RocketSim {
     }
 
     #[must_use]
+    pub const fn dynamic_pressure_pa(&self) -> f64 {
+        self.dynamic_pressure_pa
+    }
+
+    #[must_use]
+    pub const fn dv_spent_mps(&self) -> f64 {
+        self.dv_spent
+    }
+
+    #[must_use]
+    pub const fn orbit_inserted(&self) -> bool {
+        self.orbit_inserted
+    }
+
+    /// Specific orbital mechanical energy `E = 0.5 * v^2 - mu / (R_E + h)` (J/kg).
+    #[must_use]
+    pub fn specific_energy_j_per_kg(&self) -> f64 {
+        let v2 = self.state.vx * self.state.vx + self.state.vy * self.state.vy;
+        let r = EARTH_RADIUS_M + self.state.y.max(0.0);
+        0.5 * v2 - EARTH_MU / r
+    }
+
+    #[must_use]
+    fn dry_mass_floor(&self) -> f64 {
+        match self.scenario {
+            RocketScenario::Suborbital1Stage => STAGE1_DRY_KG,
+            RocketScenario::LeoGravityTurn | RocketScenario::VacuumTsiolkovsky => STAGE2_DRY_KG,
+        }
+    }
+
+    /// Runtime-enforced Tsiolkovsky & energy accounting contract (`CONTRACT_TSIOLKOVSKY_ENERGY_V1`).
+    fn enforce_contract(&self) {
+        let analytic_dv = self.tsiolkovsky_dv();
+        let tol = TSIOLKOVSKY_TOL * analytic_dv.max(1.0);
+        assert!(
+            (self.dv_spent - analytic_dv).abs() <= tol,
+            "{CONTRACT_TSIOLKOVSKY_ENERGY_V1} violated: dv_spent={} vs ve*ln(m0/mf)={} (tol={})",
+            self.dv_spent,
+            analytic_dv,
+            tol
+        );
+        assert!(
+            self.specific_energy_j_per_kg().is_finite(),
+            "{CONTRACT_TSIOLKOVSKY_ENERGY_V1} violated: non-finite specific mechanical energy"
+        );
+        assert!(
+            self.state.m >= self.dry_mass_floor() - 1e-6,
+            "{CONTRACT_TSIOLKOVSKY_ENERGY_V1} violated: vehicle mass {} below dry mass floor {}",
+            self.state.m,
+            self.dry_mass_floor()
+        );
+    }
+
+    #[must_use]
     pub const fn steps(&self) -> u64 {
         self.steps
     }
@@ -220,14 +291,7 @@ impl RocketSim {
     /// Current stage thrust (N), specific impulse (s), and drag area `Cd*A` (m^2).
     fn stage_params(&self) -> (f64, f64, f64) {
         match self.stage {
-            FlightStage::Stage1Burn => {
-                let scale = if self.scenario == RocketScenario::HighQExpress {
-                    1.30
-                } else {
-                    1.0
-                };
-                (STAGE1_THRUST_N * scale, STAGE1_ISP_S, 5.2)
-            }
+            FlightStage::Stage1Burn => (STAGE1_THRUST_N, STAGE1_ISP_S, 5.2),
             FlightStage::Stage2Burn => (STAGE2_THRUST_N, STAGE2_ISP_S, 3.2),
             FlightStage::OrbitCoast => (0.0, STAGE2_ISP_S, 2.0),
         }
@@ -311,7 +375,7 @@ impl RocketSim {
         }
 
         // Loop smoothly after long coast for continuous browser visualization.
-        if self.sim_time_s > 460.0 && self.scenario != RocketScenario::VacuumTsiolkovsky {
+        if self.sim_time_s > 520.0 && self.scenario != RocketScenario::VacuumTsiolkovsky {
             self.reset();
             return;
         }
@@ -332,7 +396,8 @@ impl RocketSim {
             y: (s0.y + (dt / 6.0) * (k1.dy + 2.0 * k2.dy + 2.0 * k3.dy + k4.dy)).max(0.0),
             vx: s0.vx + (dt / 6.0) * (k1.dvx + 2.0 * k2.dvx + 2.0 * k3.dvx + k4.dvx),
             vy: s0.vy + (dt / 6.0) * (k1.dvy + 2.0 * k2.dvy + 2.0 * k3.dvy + k4.dvy),
-            m: (s0.m + (dt / 6.0) * (k1.dm + 2.0 * k2.dm + 2.0 * k3.dm + k4.dm)).max(STAGE2_DRY_KG),
+            m: (s0.m + (dt / 6.0) * (k1.dm + 2.0 * k2.dm + 2.0 * k3.dm + k4.dm))
+                .max(self.dry_mass_floor()),
         };
         if next.x.is_finite()
             && next.y.is_finite()
@@ -346,17 +411,20 @@ impl RocketSim {
         let burned = (mdot * dt).max(0.0);
         match self.stage {
             FlightStage::Stage1Burn => {
+                let ve = STAGE1_ISP_S * G0;
+                self.dv_spent += ve * (s0.m / self.state.m).ln();
                 self.stage1_prop_left = (self.stage1_prop_left - burned).max(0.0);
-                self.stage1_dv_ideal =
-                    STAGE1_ISP_S * G0 * (self.stage1_start_mass / self.state.m).ln();
+                self.stage1_dv_ideal = ve * (self.stage1_start_mass / self.state.m).ln();
             }
             FlightStage::Stage2Burn => {
+                let ve = STAGE2_ISP_S * G0;
+                self.dv_spent += ve * (s0.m / self.state.m).ln();
                 self.stage2_prop_left = (self.stage2_prop_left - burned).max(0.0);
-                self.stage2_dv_ideal =
-                    STAGE2_ISP_S * G0 * (self.stage2_start_mass / self.state.m).ln();
+                self.stage2_dv_ideal = ve * (self.stage2_start_mass / self.state.m).ln();
             }
             FlightStage::OrbitCoast => {}
         }
+        self.enforce_contract();
 
         if let Some((bx, by, bvx, bvy)) = self.booster.as_mut() {
             let r = EARTH_RADIUS_M + (*by).max(0.0);
@@ -376,22 +444,35 @@ impl RocketSim {
         if self.dynamic_pressure_pa > self.max_q_pa {
             self.max_q_pa = self.dynamic_pressure_pa;
         }
+        let r = EARTH_RADIUS_M + self.state.y.max(0.0);
+        let v_circ = (EARTH_MU / r).sqrt();
+        if self.scenario == RocketScenario::LeoGravityTurn
+            && self.state.y >= 160_000.0
+            && self.state.vx >= 0.85 * v_circ
+        {
+            self.orbit_inserted = true;
+        }
         self.sim_time_s += dt;
     }
 
     fn check_stage_transition(&mut self) {
         match self.stage {
             FlightStage::Stage1Burn if self.stage1_prop_left <= 1e-6 => {
-                // Stage separation: drop Stage-1 dry mass cleanly.
-                self.booster = Some((
-                    self.state.x,
-                    self.state.y,
-                    self.state.vx * 0.94,
-                    self.state.vy * 0.92,
-                ));
-                self.state.m = STAGE2_DRY_KG + self.stage2_prop_left;
-                self.stage2_start_mass = self.state.m;
-                self.stage = FlightStage::Stage2Burn;
+                if self.scenario == RocketScenario::Suborbital1Stage {
+                    self.state.m = STAGE1_DRY_KG;
+                    self.stage = FlightStage::OrbitCoast;
+                } else {
+                    // Stage separation: drop Stage-1 dry mass cleanly.
+                    self.booster = Some((
+                        self.state.x,
+                        self.state.y,
+                        self.state.vx * 0.94,
+                        self.state.vy * 0.92,
+                    ));
+                    self.state.m = STAGE2_DRY_KG + self.stage2_prop_left;
+                    self.stage2_start_mass = self.state.m;
+                    self.stage = FlightStage::Stage2Burn;
+                }
             }
             FlightStage::Stage2Burn if self.stage2_prop_left <= 1e-6 => {
                 self.state.m = STAGE2_DRY_KG;
@@ -429,24 +510,28 @@ impl RocketSim {
         }
     }
 
-    /// Format `[data-sim-invariant]` readout.
+    /// Format `[data-sim-invariant]` readout (contract, stage, delta-v spent, specific energy).
     #[must_use]
     pub fn invariant_readout(&self) -> String {
-        let dv = self.tsiolkovsky_dv() * 0.001;
+        let dv = self.dv_spent * 0.001;
+        let e_mj = self.specific_energy_j_per_kg() * 1e-6;
         let stage_tag = match self.stage {
             FlightStage::Stage1Burn => "STG-1",
             FlightStage::Stage2Burn => "STG-2",
-            FlightStage::OrbitCoast => "ORBIT",
+            FlightStage::OrbitCoast if self.orbit_inserted => "LEO ORBIT",
+            FlightStage::OrbitCoast => "COAST",
         };
-        format!("{stage_tag} · Δv {dv:.2} km/s")
+        format!("{CONTRACT_TSIOLKOVSKY_ENERGY_V1} OK · {stage_tag} · Δv {dv:.3} km/s · E {e_mj:.2} MJ/kg")
     }
 
-    /// Format `[data-sim-metric]` readout.
+    /// Format `[data-sim-metric]` readout (altitude, velocity, dynamic pressure, Max-Q).
     #[must_use]
     pub fn metric_readout(&self) -> String {
         let alt_km = self.state.y * 0.001;
+        let vel_mps = self.speed_mps();
+        let q_kpa = self.dynamic_pressure_pa * 0.001;
         let max_q_kpa = self.max_q_pa * 0.001;
-        format!("Alt {alt_km:.1} km · Max-Q {max_q_kpa:.1} kPa")
+        format!("Alt {alt_km:.1} km · Vel {vel_mps:.0} m/s · Q {q_kpa:.1} kPa (Max-Q {max_q_kpa:.1})")
     }
 
     /// Emit 3D geometry for WebGL2 rendering.
@@ -690,15 +775,40 @@ mod tests {
     }
 
     #[test]
-    fn atmospheric_ascent_records_positive_finite_max_q() {
-        let mut sim = RocketSim::new(RocketScenario::HighQExpress);
-        for _ in 0..200 {
+    fn atmospheric_ascent_records_positive_finite_max_q_and_suborbital_preset() {
+        let mut sim = RocketSim::new(RocketScenario::Suborbital1Stage);
+        for _ in 0..400 {
             sim.step(0.5);
         }
         assert!(sim.max_q_pa().is_finite() && sim.max_q_pa() > 1_000.0);
+        assert!(sim.dynamic_pressure_pa().is_finite());
+        assert_eq!(sim.stage(), FlightStage::OrbitCoast);
+        assert!(!sim.orbit_inserted(), "1-stage suborbital must not insert into LEO");
+        assert!(sim.specific_energy_j_per_kg().is_finite());
+        let dv_err = (sim.dv_spent_mps() - sim.tsiolkovsky_dv()).abs();
+        assert!(dv_err <= TSIOLKOVSKY_TOL * sim.tsiolkovsky_dv().max(1.0));
         let mut batch = SceneBatch::new();
         sim.build_scene(&mut batch);
-        assert!(!batch.lines.is_empty());
-        assert!(!batch.triangles.is_empty());
+        assert_ne!(batch.lines.len(), 0);
+        assert_ne!(batch.triangles.len(), 0);
+    }
+
+    #[test]
+    fn two_stage_leo_inserts_into_orbit_and_formats_all_readouts() {
+        let mut sim = RocketSim::new(RocketScenario::LeoGravityTurn);
+        for _ in 0..920 {
+            sim.step(0.5);
+        }
+        assert_eq!(sim.stage(), FlightStage::OrbitCoast);
+        assert!(
+            sim.orbit_inserted(),
+            "2-stage LEO must achieve orbit insertion (alt={:.1} km, vel={:.1} m/s)",
+            sim.altitude_m() * 0.001,
+            sim.speed_mps()
+        );
+        let inv = sim.invariant_readout();
+        let met = sim.metric_readout();
+        assert!(inv.contains(CONTRACT_TSIOLKOVSKY_ENERGY_V1) && inv.contains("Δv") && inv.contains("MJ/kg"));
+        assert!(met.contains("Alt") && met.contains("Vel") && met.contains("Max-Q"));
     }
 }

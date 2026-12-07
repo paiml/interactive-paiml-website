@@ -486,6 +486,6 @@ mod tests {
             batch.triangles.len(),
             BOID_COUNT * 3 * crate::math::VERTEX_FLOATS
         );
-        assert!(!batch.lines.is_empty());
+        assert_ne!(batch.lines.len(), 0);
     }
 }

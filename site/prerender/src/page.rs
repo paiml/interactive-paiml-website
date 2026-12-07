@@ -1082,7 +1082,7 @@ fn wave1_controls(s: &SimulationEntry) -> El {
             .attr("data-sim-scenario", "")
             .text("Cycle Scenario"),
     };
-    el("div")
+    let controls = el("div")
         .class("sim-controls")
         .child(
             el("button")
@@ -1097,7 +1097,17 @@ fn wave1_controls(s: &SimulationEntry) -> El {
                 .attr("data-sim-reset", "")
                 .text("Reset"),
         )
-        .child(action_btn)
+        .child(action_btn);
+    if s.bundle == "aero" {
+        controls.child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-speed", "")
+                .text("Speed: 1x"),
+        )
+    } else {
+        controls
+    }
 }
 
 fn wave1_readouts(s: &SimulationEntry) -> El {
