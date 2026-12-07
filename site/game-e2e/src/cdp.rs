@@ -42,15 +42,28 @@ impl<S: Read + Write> WsTransport for WebSocket<S> {
 
     fn read_text(&mut self) -> Result<Option<String>, String> {
         loop {
-            match self.read() {
-                Ok(Message::Text(txt)) => return Ok(Some(txt.to_string())),
-                Ok(Message::Ping(payload)) => {
-                    let _ = self.send(Message::Pong(payload));
-                }
-                Ok(Message::Close(_)) => return Ok(None),
-                Ok(_) => {}
-                Err(e) => return Err(format!("cdp ws read: {e}")),
+            let msg = self.read().map_err(|e| format!("cdp ws read: {e}"))?;
+            if let Some(res) = self.classify_ws_msg(msg) {
+                return Ok(res);
             }
+        }
+    }
+}
+
+trait WsMsgClassifier {
+    fn classify_ws_msg(&mut self, msg: Message) -> Option<Option<String>>;
+}
+
+impl<S: Read + Write> WsMsgClassifier for WebSocket<S> {
+    fn classify_ws_msg(&mut self, msg: Message) -> Option<Option<String>> {
+        match msg {
+            Message::Text(txt) => Some(Some(txt.to_string())),
+            Message::Ping(payload) => {
+                let _ = self.send(Message::Pong(payload));
+                None
+            }
+            Message::Close(_) => Some(None),
+            _ => None,
         }
     }
 }
@@ -62,49 +75,60 @@ pub struct WsCdpClient {
     console_errors: Vec<String>,
 }
 
+fn format_console_api_error(params: &Value) -> Option<String> {
+    let kind = params.get("type").and_then(Value::as_str).unwrap_or("");
+    if kind != "error" && kind != "assert" {
+        return None;
+    }
+    let args: Vec<&str> = params
+        .get("args")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.get("value").and_then(Value::as_str))
+        .collect();
+    Some(format!("console.{kind}: {}", args.join(" ")))
+}
+
+fn format_exception_error(params: &Value) -> String {
+    let det = params.get("exceptionDetails").unwrap_or(&Value::Null);
+    let txt = det
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or("exception");
+    let desc = det
+        .get("exception")
+        .and_then(|e| e.get("description"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    format!("exception: {txt} {desc}")
+}
+
+fn format_log_entry_error(params: &Value) -> Option<String> {
+    let entry = params.get("entry").unwrap_or(&Value::Null);
+    if entry.get("level").and_then(Value::as_str) != Some("error") {
+        return None;
+    }
+    let txt = entry
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or("log error");
+    Some(format!("log.error: {txt}"))
+}
+
 fn record_cdp_event(console_errors: &mut Vec<String>, msg: &Value) {
     let Some(method) = msg.get("method").and_then(Value::as_str) else {
         return;
     };
     let params = msg.get("params").unwrap_or(&Value::Null);
-    match method {
-        "Runtime.consoleAPICalled" => {
-            let kind = params.get("type").and_then(Value::as_str).unwrap_or("");
-            if kind == "error" || kind == "assert" {
-                let args: Vec<&str> = params
-                    .get("args")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|a| a.get("value").and_then(Value::as_str))
-                    .collect();
-                console_errors.push(format!("console.{kind}: {}", args.join(" ")));
-            }
-        }
-        "Runtime.exceptionThrown" => {
-            let det = params.get("exceptionDetails").unwrap_or(&Value::Null);
-            let txt = det
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or("exception");
-            let desc = det
-                .get("exception")
-                .and_then(|e| e.get("description"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            console_errors.push(format!("exception: {txt} {desc}"));
-        }
-        "Log.entryAdded" => {
-            let entry = params.get("entry").unwrap_or(&Value::Null);
-            if entry.get("level").and_then(Value::as_str) == Some("error") {
-                let txt = entry
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("log error");
-                console_errors.push(format!("log.error: {txt}"));
-            }
-        }
-        _ => {}
+    let entry = match method {
+        "Runtime.consoleAPICalled" => format_console_api_error(params),
+        "Runtime.exceptionThrown" => Some(format_exception_error(params)),
+        "Log.entryAdded" => format_log_entry_error(params),
+        _ => None,
+    };
+    if let Some(err) = entry {
+        console_errors.push(err);
     }
 }
 
@@ -389,6 +413,19 @@ pub struct ChromeProcess {
     port: u16,
 }
 
+fn read_devtools_port_from_stderr(stderr: std::process::ChildStderr, tx: &mpsc::Sender<u16>) {
+    let reader = BufReader::new(stderr);
+    let mut sent = false;
+    for line in reader.lines().map_while(Result::ok) {
+        if !sent {
+            if let Some(p) = parse_devtools_port(&line) {
+                let _ = tx.send(p);
+                sent = true;
+            }
+        }
+    }
+}
+
 impl ChromeProcess {
     /// Launch `chrome_bin` with SwiftShader WebGL2 enabled and wait for its DevTools port.
     pub fn launch(chrome_bin: &str, timeout: Duration) -> Result<Self, String> {
@@ -427,18 +464,7 @@ impl ChromeProcess {
 
         let stderr = child.stderr.take().expect("piped stderr");
         let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            let reader = BufReader::new(stderr);
-            let mut sent = false;
-            for line in reader.lines().map_while(Result::ok) {
-                if !sent {
-                    if let Some(p) = parse_devtools_port(&line) {
-                        let _ = tx.send(p);
-                        sent = true;
-                    }
-                }
-            }
-        });
+        thread::spawn(move || read_devtools_port_from_stderr(stderr, &tx));
 
         match rx.recv_timeout(timeout) {
             Ok(port) => Ok(Self {
@@ -586,29 +612,88 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    fn mock_eval_reply(expr: &str, ready_polls: &mut u32) -> Value {
+        if expr.contains("document.readyState") {
+            *ready_polls += 1;
+            json!({"result":{"value": *ready_polls > 1}})
+        } else if expr == "throw" {
+            json!({"exceptionDetails":{"text":"SyntaxError"}})
+        } else {
+            json!({"result":{"value":42}})
+        }
+    }
+
     fn mock_cdp_reply(req: &Value, ready_polls: &mut u32) -> Value {
         match req["method"].as_str().unwrap() {
-            "Page.navigate" => {
-                if req["params"]["url"].as_str() == Some("http://fail-nav") {
-                    json!({"errorText": "net::ERR_FAILED"})
-                } else {
-                    json!({})
-                }
+            "Page.navigate" if req["params"]["url"].as_str() == Some("http://fail-nav") => {
+                json!({"errorText": "net::ERR_FAILED"})
             }
             "Runtime.evaluate" => {
                 let expr = req["params"]["expression"].as_str().unwrap_or("");
-                if expr.contains("document.readyState") {
-                    *ready_polls += 1;
-                    json!({"result":{"value": *ready_polls > 1}})
-                } else if expr == "throw" {
-                    json!({"exceptionDetails":{"text":"SyntaxError"}})
-                } else {
-                    json!({"result":{"value":42}})
-                }
+                mock_eval_reply(expr, ready_polls)
             }
             "Page.captureScreenshot" => json!({"data":"YWJj"}),
             _ => json!({}),
         }
+    }
+
+    fn send_page_enable_events(ws: &mut tungstenite::WebSocket<TcpStream>) {
+        let events = [
+            Message::Ping(vec![1, 2].into()),
+            Message::Binary(vec![0].into()),
+            Message::Text(
+                json!({"method":"Runtime.consoleAPICalled","params":{"type":"error","args":[{"value":"boom"}]}})
+                    .to_string()
+                    .into(),
+            ),
+            Message::Text(
+                json!({"method":"Runtime.exceptionThrown","params":{"exceptionDetails":{"text":"Uncaught","exception":{"description":"TypeError"}}}})
+                    .to_string()
+                    .into(),
+            ),
+            Message::Text(
+                json!({"method":"Log.entryAdded","params":{"entry":{"level":"error","text":"404"}}})
+                    .to_string()
+                    .into(),
+            ),
+        ];
+        for m in events {
+            let _ = ws.send(m);
+        }
+    }
+
+    fn handle_mock_ws_msg(
+        ws: &mut tungstenite::WebSocket<TcpStream>,
+        msg: Message,
+        ready_polls: &mut u32,
+    ) -> bool {
+        if msg.is_pong() {
+            return true;
+        }
+        let txt = msg.into_text().unwrap();
+        let req: Value = serde_json::from_str(&txt).unwrap();
+        let id = req["id"].as_u64().unwrap();
+        let method = req["method"].as_str().unwrap();
+        if method == "Page.enable" {
+            send_page_enable_events(ws);
+        }
+        if method == "Bad.cmd" {
+            let _ = ws.send(Message::Text(
+                json!({"id":id,"error":{"message":"bad"}})
+                    .to_string()
+                    .into(),
+            ));
+            return true;
+        }
+        if method == "Close.now" {
+            let _ = ws.send(Message::Close(None));
+            return false;
+        }
+        let res = mock_cdp_reply(&req, ready_polls);
+        let _ = ws.send(Message::Text(
+            json!({"id":id,"result":res}).to_string().into(),
+        ));
+        true
     }
 
     fn spawn_mock_ws_server() -> (u16, thread::JoinHandle<()>) {
@@ -619,40 +704,9 @@ mod tests {
             let mut ws = tungstenite::accept(stream).unwrap();
             let mut ready_polls = 0u32;
             while let Ok(msg) = ws.read() {
-                if msg.is_pong() {
-                    continue;
-                }
-                let txt = msg.into_text().unwrap();
-                let req: Value = serde_json::from_str(&txt).unwrap();
-                let id = req["id"].as_u64().unwrap();
-                let method = req["method"].as_str().unwrap();
-                if method == "Page.enable" {
-                    for m in [
-                            Message::Ping(vec![1, 2].into()),
-                            Message::Binary(vec![0].into()),
-                            Message::Text(json!({"method":"Runtime.consoleAPICalled","params":{"type":"error","args":[{"value":"boom"}]}}).to_string().into()),
-                            Message::Text(json!({"method":"Runtime.exceptionThrown","params":{"exceptionDetails":{"text":"Uncaught","exception":{"description":"TypeError"}}}}).to_string().into()),
-                            Message::Text(json!({"method":"Log.entryAdded","params":{"entry":{"level":"error","text":"404"}}}).to_string().into()),
-                        ] {
-                            let _ = ws.send(m);
-                        }
-                }
-                if method == "Bad.cmd" {
-                    let _ = ws.send(Message::Text(
-                        json!({"id":id,"error":{"message":"bad"}})
-                            .to_string()
-                            .into(),
-                    ));
-                    continue;
-                }
-                if method == "Close.now" {
-                    let _ = ws.send(Message::Close(None));
+                if !handle_mock_ws_msg(&mut ws, msg, &mut ready_polls) {
                     break;
                 }
-                let res = mock_cdp_reply(&req, &mut ready_polls);
-                let _ = ws.send(Message::Text(
-                    json!({"id":id,"result":res}).to_string().into(),
-                ));
             }
         });
         (port, srv)
@@ -685,7 +739,7 @@ mod tests {
     }
 
     #[test]
-    fn ws_cdp_client_handles_drop_reject_and_scripted_errors() {
+    fn ws_cdp_client_handles_drop_and_reject() {
         let bad_shot_ws = TcpListener::bind("127.0.0.1:0").unwrap();
         let bport = bad_shot_ws.local_addr().unwrap().port();
         let bsrv = thread::spawn(move || {
@@ -707,7 +761,22 @@ mod tests {
         assert!(bclient.capture_clip_png(0.0, 0.0, 1.0, 1.0).is_err());
         let _ = bsrv.join();
         assert!(bclient.send_cmd("After.drop", json!({})).is_err());
+        assert!(WsCdpClient::connect_page("bad://x").is_err());
+        assert!(WsCdpClient::connect_page(&format!("ws://127.0.0.1:{bport}")).is_err());
+        let reject_ws = TcpListener::bind("127.0.0.1:0").unwrap();
+        let rport = reject_ws.local_addr().unwrap().port();
+        let rsrv = thread::spawn(move || {
+            let (mut s, _) = reject_ws.accept().unwrap();
+            let mut buf = [0u8; 256];
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+        });
+        assert!(WsCdpClient::connect_page(&format!("ws://127.0.0.1:{rport}/p")).is_err());
+        let _ = rsrv.join();
+    }
 
+    #[test]
+    fn ws_cdp_client_handles_scripted_errors() {
         struct ScriptedWs {
             replies: Vec<Result<Option<String>, String>>,
             fail_send: bool,
@@ -768,17 +837,5 @@ mod tests {
             fail_send: false,
         }));
         assert!(closed.send_cmd("X", json!({})).is_err());
-        assert!(WsCdpClient::connect_page("bad://x").is_err());
-        assert!(WsCdpClient::connect_page(&format!("ws://127.0.0.1:{bport}")).is_err());
-        let reject_ws = TcpListener::bind("127.0.0.1:0").unwrap();
-        let rport = reject_ws.local_addr().unwrap().port();
-        let rsrv = thread::spawn(move || {
-            let (mut s, _) = reject_ws.accept().unwrap();
-            let mut buf = [0u8; 256];
-            let _ = s.read(&mut buf);
-            let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
-        });
-        assert!(WsCdpClient::connect_page(&format!("ws://127.0.0.1:{rport}/p")).is_err());
-        let _ = rsrv.join();
     }
 }

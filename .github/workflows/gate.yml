@@ -104,7 +104,7 @@ jobs:
       - name: Live Headless-Chrome Game E2E & SHACL Verification (100% Deployed Games)
         working-directory: site
         run: |
-          cargo run --locked -p game-e2e -- --self-test
+          cargo run --locked -p game-e2e -- --self-test --shapes ../contracts/games/game-played.shapes.yaml
           mkdir -p target
           cargo run --locked -p game-e2e -- --site . --public public --shapes ../contracts/games/game-played.shapes.yaml --out-nt target/game-played.nt
       - name: Coverage (100% lines)

@@ -53,12 +53,29 @@ impl Default for CliConfig {
     }
 }
 
+fn apply_value_flag(cfg: &mut CliConfig, flag: &str, val: &str) {
+    if flag == "--chrome" {
+        cfg.chrome_bin = Some(val.to_string());
+        return;
+    }
+    let path = PathBuf::from(val);
+    let slot = match flag {
+        "--site" => &mut cfg.site_dir,
+        "--public" => &mut cfg.public_dir,
+        "--shapes" => &mut cfg.shapes_path,
+        "--out-nt" => &mut cfg.out_nt,
+        _ => &mut cfg.pv_bin,
+    };
+    *slot = path;
+}
+
 /// Parse CLI arguments into `CliConfig`.
 pub fn parse_args(args: &[String]) -> Result<CliConfig, String> {
     let mut cfg = CliConfig::default();
     let mut idx = 0;
     while idx < args.len() {
-        match args[idx].as_str() {
+        let arg = args[idx].as_str();
+        match arg {
             "--build" => {
                 cfg.build_site = true;
                 idx += 1;
@@ -68,18 +85,10 @@ pub fn parse_args(args: &[String]) -> Result<CliConfig, String> {
                 idx += 1;
             }
             "--site" | "--public" | "--shapes" | "--out-nt" | "--pv" | "--chrome" => {
-                let flag = args[idx].as_str();
                 let val = args
                     .get(idx + 1)
-                    .ok_or_else(|| format!("missing value after {flag}"))?;
-                match flag {
-                    "--site" => cfg.site_dir = PathBuf::from(val),
-                    "--public" => cfg.public_dir = PathBuf::from(val),
-                    "--shapes" => cfg.shapes_path = PathBuf::from(val),
-                    "--out-nt" => cfg.out_nt = PathBuf::from(val),
-                    "--chrome" => cfg.chrome_bin = Some(val.clone()),
-                    _ => cfg.pv_bin = PathBuf::from(val),
-                }
+                    .ok_or_else(|| format!("missing value after {arg}"))?;
+                apply_value_flag(&mut cfg, arg, val);
                 idx += 2;
             }
             other => return Err(format!("unknown argument: {other}")),
@@ -363,60 +372,59 @@ mod tests {
         frame: u8,
     }
 
-    fn mock_page_reply(req: &serde_json::Value, st: &mut MockPageState) -> serde_json::Value {
-        match req["method"].as_str().unwrap() {
-            "Runtime.evaluate" => {
-                let expr = req["params"]["expression"].as_str().unwrap_or("");
-                if expr.contains("document.readyState") {
-                    serde_json::json!({"result":{"value":true}})
-                } else if expr.contains("scrollIntoView") {
-                    serde_json::json!({"result":{"value":true}})
-                } else {
-                    if !st.paused {
-                        st.steps += 4;
-                    }
-                    let scen = if st.human {
-                        "Mode: Human (Switch)"
-                    } else {
-                        "Mode: AI (Switch)"
-                    };
-                    serde_json::json!({"result":{"value":{
-                        "steps": st.steps,
-                        "poster_hidden": true,
-                        "canvas_visible": true,
-                        "wasm_mounted": true,
-                        "scenario_text": scen,
-                        "invariant_text": "game-pong-v1 OK",
-                        "metric_text": "SCORE 0-0",
-                        "canvas_clip": {"x":0.0,"y":0.0,"w":200.0,"h":120.0},
-                        "canvas_center": {"x":100.0,"y":60.0},
-                        "scenario_btn": {"x":10.0,"y":10.0},
-                        "toggle_btn": {"x":20.0,"y":10.0},
-                        "reset_btn": {"x":30.0,"y":10.0}
-                    }}})
-                }
-            }
-            "Input.dispatchMouseEvent" if req["params"]["type"] == "mousePressed" => {
-                let x = req["params"]["x"].as_f64().unwrap_or(0.0);
-                if (x - 10.0).abs() < 1.0 {
-                    st.human = !st.human;
-                } else if (x - 20.0).abs() < 1.0 {
-                    st.paused = !st.paused;
-                } else if (x - 30.0).abs() < 1.0 {
-                    st.steps = 0;
-                }
-                serde_json::json!({})
-            }
-            "Input.dispatchKeyEvent" => {
-                st.human = true;
-                serde_json::json!({})
-            }
-            "Page.captureScreenshot" => {
-                st.frame = st.frame.wrapping_add(1);
-                serde_json::json!({"data": mock_encode_png(st.frame)})
-            }
-            _ => serde_json::json!({}),
+    fn mock_eval_reply(expr: &str, st: &mut MockPageState) -> serde_json::Value {
+        if expr.contains("document.readyState") || expr.contains("scrollIntoView") {
+            return serde_json::json!({"result":{"value":true}});
         }
+        if !st.paused {
+            st.steps += 4;
+        }
+        let scen = if st.human {
+            "Mode: Human (Switch)"
+        } else {
+            "Mode: AI (Switch)"
+        };
+        serde_json::json!({"result":{"value":{
+            "steps": st.steps,
+            "poster_hidden": true,
+            "canvas_visible": true,
+            "wasm_mounted": true,
+            "scenario_text": scen,
+            "invariant_text": "game-pong-v1 OK",
+            "metric_text": "SCORE 0-0",
+            "canvas_clip": {"x":0.0,"y":0.0,"w":200.0,"h":120.0},
+            "canvas_center": {"x":100.0,"y":60.0},
+            "scenario_btn": {"x":10.0,"y":10.0},
+            "toggle_btn": {"x":20.0,"y":10.0},
+            "reset_btn": {"x":30.0,"y":10.0}
+        }}})
+    }
+
+    fn mock_mouse_press(x: f64, st: &mut MockPageState) {
+        if (x - 10.0).abs() < 1.0 {
+            st.human = !st.human;
+        } else if (x - 20.0).abs() < 1.0 {
+            st.paused = !st.paused;
+        } else if (x - 30.0).abs() < 1.0 {
+            st.steps = 0;
+        }
+    }
+
+    fn mock_page_reply(req: &serde_json::Value, st: &mut MockPageState) -> serde_json::Value {
+        let method = req["method"].as_str().unwrap();
+        if method == "Runtime.evaluate" {
+            let expr = req["params"]["expression"].as_str().unwrap_or("");
+            return mock_eval_reply(expr, st);
+        }
+        if method == "Input.dispatchMouseEvent" && req["params"]["type"] == "mousePressed" {
+            mock_mouse_press(req["params"]["x"].as_f64().unwrap_or(0.0), st);
+        } else if method == "Input.dispatchKeyEvent" {
+            st.human = true;
+        } else if method == "Page.captureScreenshot" {
+            st.frame = st.frame.wrapping_add(1);
+            return serde_json::json!({"data": mock_encode_png(st.frame)});
+        }
+        serde_json::json!({})
     }
 
     fn spawn_mock_cdp_page() -> (u16, std::thread::JoinHandle<()>) {

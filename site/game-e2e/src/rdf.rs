@@ -37,21 +37,25 @@ fn game_pred(local: &str) -> String {
     format!("{ONT_BASE}game/{local}")
 }
 
+const NT_ESCAPES: &[(char, &str)] = &[
+    ('\\', "\\\\"),
+    ('"', "\\\""),
+    ('\u{0008}', "\\b"),
+    ('\u{000c}', "\\f"),
+    ('\n', "\\n"),
+    ('\r', "\\r"),
+    ('\t', "\\t"),
+];
+
 fn escape_nt_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\u{0008}' => out.push_str("\\b"),
-            '\u{000c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => {
-                let _ = write!(out, "\\u{:04X}", c as u32);
-            }
-            c => out.push(c),
+        if let Some((_, esc)) = NT_ESCAPES.iter().find(|(c, _)| *c == ch) {
+            out.push_str(esc);
+        } else if ch.is_control() {
+            let _ = write!(out, "\\u{:04X}", ch as u32);
+        } else {
+            out.push(ch);
         }
     }
     out
@@ -73,6 +77,76 @@ fn add_int(triples: &mut BTreeSet<String>, s: &str, p: &str, val: usize) {
     triples.insert(format!("<{s}> <{p}> \"{val}\"^^<{XSD_INT}> ."));
 }
 
+fn emit_game_run_triples(
+    triples: &mut BTreeSet<String>,
+    suite: &str,
+    run: &GameRunTelemetry,
+    wasm_checks: &[WasmCheckResult],
+) {
+    let node = iri("game-run", &run.slug);
+    add_iri(triples, suite, &format!("{ONT_BASE}hasGameRun"), &node);
+    add_iri(triples, &node, RDF_TYPE, &format!("{ONT_BASE}GameRun"));
+    for wasm in wasm_checks {
+        if wasm.rel_path.split('/').next() == Some(run.bundle.as_str()) {
+            add_iri(
+                triples,
+                &node,
+                &format!("{ONT_BASE}usesWasmModule"),
+                &iri("wasm-module", &wasm.rel_path),
+            );
+        }
+    }
+    add_str(triples, &node, &game_pred("slug"), &run.slug);
+    add_int(
+        triples,
+        &node,
+        &game_pred("consoleErrorCount"),
+        run.console_error_count,
+    );
+    add_int(
+        triples,
+        &node,
+        &game_pred("httpErrorCount"),
+        run.http_error_count,
+    );
+    for (pred, val) in [
+        ("wasmCompiled", run.wasm_compiled),
+        ("posterHidden", run.poster_hidden),
+        ("canvasNonBlank", run.canvas_non_blank),
+        ("canvasAnimated", run.canvas_animated),
+        ("stepsAdvanced", run.steps_advanced),
+        ("inputResponded", run.input_responded),
+        ("humanAiToggled", run.human_ai_toggled),
+        ("keyActionResponded", run.key_action_responded),
+        ("pauseFrozeSteps", run.pause_froze_steps),
+        ("resumeAdvancedSteps", run.resume_advanced_steps),
+        ("resetClean", run.reset_clean),
+        ("invariantOk", run.invariant_ok),
+    ] {
+        add_bool(triples, &node, &game_pred(pred), val);
+    }
+    add_str(
+        triples,
+        &node,
+        &game_pred("frameHashBefore"),
+        &run.frame_hash_before,
+    );
+    add_str(
+        triples,
+        &node,
+        &game_pred("frameHashAfter"),
+        &run.frame_hash_after,
+    );
+}
+
+fn emit_wasm_triples(triples: &mut BTreeSet<String>, wasm: &WasmCheckResult) {
+    let node = iri("wasm-module", &wasm.rel_path);
+    add_iri(triples, &node, RDF_TYPE, &format!("{ONT_BASE}WasmModule"));
+    add_bool(triples, &node, &game_pred("wasmValid"), wasm.valid);
+    add_str(triples, &node, &game_pred("wasmSha256"), &wasm.sha256);
+    add_int(triples, &node, &game_pred("wasmBytes"), wasm.bytes);
+}
+
 impl SuiteReport {
     /// Emit deterministic, sorted, blank-node-free RDF N-Triples for `pv shape-validate`.
     #[must_use]
@@ -87,160 +161,20 @@ impl SuiteReport {
             RDF_TYPE,
             &format!("{ONT_BASE}GameSuite"),
         );
-        add_int(
-            &mut triples,
-            &suite,
-            &game_pred("deployedGameCount"),
-            self.deployed_game_count,
-        );
-        add_int(
-            &mut triples,
-            &suite,
-            &game_pred("testedGameCount"),
-            self.runs.len(),
-        );
-        add_int(
-            &mut triples,
-            &suite,
-            &game_pred("wasmBinaryCount"),
-            self.wasm_checks.len(),
-        );
-        add_int(
-            &mut triples,
-            &suite,
-            &game_pred("validatedWasmCount"),
-            validated_wasm,
-        );
-
-        for run in &self.runs {
-            let node = iri("game-run", &run.slug);
-            add_iri(
-                &mut triples,
-                &suite,
-                &format!("{ONT_BASE}hasGameRun"),
-                &node,
-            );
-            add_iri(&mut triples, &node, RDF_TYPE, &format!("{ONT_BASE}GameRun"));
-            for wasm in &self.wasm_checks {
-                if wasm.rel_path.split('/').next() == Some(run.bundle.as_str()) {
-                    add_iri(
-                        &mut triples,
-                        &node,
-                        &format!("{ONT_BASE}usesWasmModule"),
-                        &iri("wasm-module", &wasm.rel_path),
-                    );
-                }
-            }
-            add_str(&mut triples, &node, &game_pred("slug"), &run.slug);
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("wasmCompiled"),
-                run.wasm_compiled,
-            );
-            add_int(
-                &mut triples,
-                &node,
-                &game_pred("consoleErrorCount"),
-                run.console_error_count,
-            );
-            add_int(
-                &mut triples,
-                &node,
-                &game_pred("httpErrorCount"),
-                run.http_error_count,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("posterHidden"),
-                run.poster_hidden,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("canvasNonBlank"),
-                run.canvas_non_blank,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("canvasAnimated"),
-                run.canvas_animated,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("stepsAdvanced"),
-                run.steps_advanced,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("inputResponded"),
-                run.input_responded,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("humanAiToggled"),
-                run.human_ai_toggled,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("keyActionResponded"),
-                run.key_action_responded,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("pauseFrozeSteps"),
-                run.pause_froze_steps,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("resumeAdvancedSteps"),
-                run.resume_advanced_steps,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("resetClean"),
-                run.reset_clean,
-            );
-            add_bool(
-                &mut triples,
-                &node,
-                &game_pred("invariantOk"),
-                run.invariant_ok,
-            );
-            add_str(
-                &mut triples,
-                &node,
-                &game_pred("frameHashBefore"),
-                &run.frame_hash_before,
-            );
-            add_str(
-                &mut triples,
-                &node,
-                &game_pred("frameHashAfter"),
-                &run.frame_hash_after,
-            );
+        for (pred, val) in [
+            ("deployedGameCount", self.deployed_game_count),
+            ("testedGameCount", self.runs.len()),
+            ("wasmBinaryCount", self.wasm_checks.len()),
+            ("validatedWasmCount", validated_wasm),
+        ] {
+            add_int(&mut triples, &suite, &game_pred(pred), val);
         }
 
+        for run in &self.runs {
+            emit_game_run_triples(&mut triples, &suite, run, &self.wasm_checks);
+        }
         for wasm in &self.wasm_checks {
-            let node = iri("wasm-module", &wasm.rel_path);
-            add_iri(
-                &mut triples,
-                &node,
-                RDF_TYPE,
-                &format!("{ONT_BASE}WasmModule"),
-            );
-            add_bool(&mut triples, &node, &game_pred("wasmValid"), wasm.valid);
-            add_str(&mut triples, &node, &game_pred("wasmSha256"), &wasm.sha256);
-            add_int(&mut triples, &node, &game_pred("wasmBytes"), wasm.bytes);
+            emit_wasm_triples(&mut triples, wasm);
         }
 
         let mut out = String::new();

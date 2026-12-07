@@ -359,34 +359,45 @@ impl RocketSim {
             if remaining <= 1e-9 {
                 break;
             }
-            let (thrust, isp, cd_a) = self.stage_params();
-            let mdot = if thrust > 0.0 {
-                thrust / (isp * G0)
-            } else {
-                0.0
-            };
-
-            let burn_cap = match self.stage {
-                FlightStage::Stage1Burn if mdot > 0.0 => self.stage1_prop_left / mdot,
-                FlightStage::Stage2Burn if mdot > 0.0 => self.stage2_prop_left / mdot,
-                _ => remaining,
-            };
-            let sub_dt = remaining.min(burn_cap).max(0.0);
-            if sub_dt > 0.0 {
-                self.rk4_substep(sub_dt, thrust, mdot, cd_a);
-                remaining -= sub_dt;
-            }
+            remaining -= self.step_substage(remaining);
             self.check_stage_transition();
         }
-
-        // Loop smoothly after long coast for continuous browser visualization.
-        if self.sim_time_s > 520.0 && self.scenario != RocketScenario::VacuumTsiolkovsky {
+        if self.should_loop_coast() {
             self.reset();
             return;
         }
-
         self.steps = self.steps.saturating_add(1);
         self.record_trail();
+    }
+
+    fn should_loop_coast(&self) -> bool {
+        self.sim_time_s > 520.0 && self.scenario != RocketScenario::VacuumTsiolkovsky
+    }
+
+    fn step_substage(&mut self, remaining: f64) -> f64 {
+        let (thrust, isp, cd_a) = self.stage_params();
+        let mdot = if thrust > 0.0 {
+            thrust / (isp * G0)
+        } else {
+            0.0
+        };
+        let burn_cap = self.stage_burn_cap(mdot, remaining);
+        let sub_dt = remaining.min(burn_cap).max(0.0);
+        if sub_dt > 0.0 {
+            self.rk4_substep(sub_dt, thrust, mdot, cd_a);
+        }
+        sub_dt
+    }
+
+    fn stage_burn_cap(&self, mdot: f64, remaining: f64) -> f64 {
+        if mdot <= 0.0 {
+            return remaining;
+        }
+        match self.stage {
+            FlightStage::Stage1Burn => self.stage1_prop_left / mdot,
+            FlightStage::Stage2Burn => self.stage2_prop_left / mdot,
+            FlightStage::OrbitCoast => remaining,
+        }
     }
 
     fn rk4_substep(&mut self, dt: f64, thrust: f64, mdot: f64, cd_a: f64) {
@@ -400,35 +411,22 @@ impl RocketSim {
         let s3 = add_scaled(s0, k3, dt, dry_floor);
         let k4 = self.derivatives(s3, thrust, mdot, cd_a);
 
-        let next = State4 {
-            x: s0.x + (dt / 6.0) * (k1.dx + 2.0 * k2.dx + 2.0 * k3.dx + k4.dx),
-            y: (s0.y + (dt / 6.0) * (k1.dy + 2.0 * k2.dy + 2.0 * k3.dy + k4.dy)).max(0.0),
-            vx: s0.vx + (dt / 6.0) * (k1.dvx + 2.0 * k2.dvx + 2.0 * k3.dvx + k4.dvx),
-            vy: s0.vy + (dt / 6.0) * (k1.dvy + 2.0 * k2.dvy + 2.0 * k3.dvy + k4.dvy),
-            m: (s0.m + (dt / 6.0) * (k1.dm + 2.0 * k2.dm + 2.0 * k3.dm + k4.dm)).max(dry_floor),
-        };
-        if next.x.is_finite()
-            && next.y.is_finite()
-            && next.vx.is_finite()
-            && next.vy.is_finite()
-            && next.m.is_finite()
-        {
+        let next = combine_rk4(s0, k1, k2, k3, k4, dt, dry_floor);
+        if state_is_finite(next) {
             self.state = next;
         }
 
         // Independent RK4 quadrature of thrust acceleration ∫(T / m(t)) dt so enforce_contract()
         // cross-checks numerical thrust integration against analytical ve * ln(m0 / mf).
-        let dv_rk4 = if thrust > 0.0 {
-            let a1 = thrust / s0.m.max(1.0);
-            let a2 = thrust / s1.m.max(1.0);
-            let a3 = thrust / s2.m.max(1.0);
-            let a4 = thrust / s3.m.max(1.0);
-            (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4)
-        } else {
-            0.0
-        };
+        let dv_rk4 = rk4_dv_quadrature(thrust, dt, [s0.m, s1.m, s2.m, s3.m]);
+        self.record_stage_burn(dv_rk4, (mdot * dt).max(0.0));
+        self.enforce_contract();
+        self.step_booster(dt);
+        self.update_flight_telemetry();
+        self.sim_time_s += dt;
+    }
 
-        let burned = (mdot * dt).max(0.0);
+    fn record_stage_burn(&mut self, dv_rk4: f64, burned: f64) {
         match self.stage {
             FlightStage::Stage1Burn => {
                 let ve = STAGE1_ISP_S * G0;
@@ -444,18 +442,22 @@ impl RocketSim {
             }
             FlightStage::OrbitCoast => {}
         }
-        self.enforce_contract();
+    }
 
-        if let Some((bx, by, bvx, bvy)) = self.booster.as_mut() {
-            if self.scenario != RocketScenario::VacuumTsiolkovsky {
-                let r = EARTH_RADIUS_M + (*by).max(0.0);
-                let g = G0 * (EARTH_RADIUS_M / r).powi(2);
-                *bvy -= g * dt;
-            }
-            *bx += *bvx * dt;
-            *by = (*by + *bvy * dt).max(0.0);
+    fn step_booster(&mut self, dt: f64) {
+        let Some((bx, by, bvx, bvy)) = self.booster.as_mut() else {
+            return;
+        };
+        if self.scenario != RocketScenario::VacuumTsiolkovsky {
+            let r = EARTH_RADIUS_M + (*by).max(0.0);
+            let g = G0 * (EARTH_RADIUS_M / r).powi(2);
+            *bvy -= g * dt;
         }
+        *bx += *bvx * dt;
+        *by = (*by + *bvy * dt).max(0.0);
+    }
 
+    fn update_flight_telemetry(&mut self) {
         let rho = if self.scenario == RocketScenario::VacuumTsiolkovsky {
             0.0
         } else {
@@ -463,40 +465,24 @@ impl RocketSim {
         };
         let v2 = self.state.vx * self.state.vx + self.state.vy * self.state.vy;
         self.dynamic_pressure_pa = 0.5 * rho * v2;
-        if self.dynamic_pressure_pa > self.max_q_pa {
-            self.max_q_pa = self.dynamic_pressure_pa;
+        self.max_q_pa = self.max_q_pa.max(self.dynamic_pressure_pa);
+        if self.is_orbit_insertion_reached() {
+            self.orbit_inserted = true;
         }
+    }
+
+    fn is_orbit_insertion_reached(&self) -> bool {
         let r = EARTH_RADIUS_M + self.state.y.max(0.0);
         let v_circ = (EARTH_MU / r).sqrt();
-        if self.scenario == RocketScenario::LeoGravityTurn
+        self.scenario == RocketScenario::LeoGravityTurn
             && self.state.y >= 160_000.0
             && self.state.vx >= 0.85 * v_circ
             && self.specific_energy_j_per_kg() < 0.0
-        {
-            self.orbit_inserted = true;
-        }
-        self.sim_time_s += dt;
     }
 
     fn check_stage_transition(&mut self) {
         match self.stage {
-            FlightStage::Stage1Burn if self.stage1_prop_left <= 1e-6 => {
-                if self.scenario == RocketScenario::Suborbital1Stage {
-                    self.state.m = STAGE1_DRY_KG;
-                    self.stage = FlightStage::OrbitCoast;
-                } else {
-                    // Stage separation: drop Stage-1 dry mass cleanly.
-                    self.booster = Some((
-                        self.state.x,
-                        self.state.y,
-                        self.state.vx * 0.94,
-                        self.state.vy * 0.92,
-                    ));
-                    self.state.m = STAGE2_DRY_KG + self.stage2_prop_left;
-                    self.stage2_start_mass = self.state.m;
-                    self.stage = FlightStage::Stage2Burn;
-                }
-            }
+            FlightStage::Stage1Burn if self.stage1_prop_left <= 1e-6 => self.finish_stage1(),
             FlightStage::Stage2Burn if self.stage2_prop_left <= 1e-6 => {
                 self.state.m = STAGE2_DRY_KG;
                 self.stage = FlightStage::OrbitCoast;
@@ -504,6 +490,24 @@ impl RocketSim {
             _ => {}
         }
         self.enforce_contract();
+    }
+
+    fn finish_stage1(&mut self) {
+        if self.scenario == RocketScenario::Suborbital1Stage {
+            self.state.m = STAGE1_DRY_KG;
+            self.stage = FlightStage::OrbitCoast;
+            return;
+        }
+        // Stage separation: drop Stage-1 dry mass cleanly.
+        self.booster = Some((
+            self.state.x,
+            self.state.y,
+            self.state.vx * 0.94,
+            self.state.vy * 0.92,
+        ));
+        self.state.m = STAGE2_DRY_KG + self.stage2_prop_left;
+        self.stage2_start_mass = self.state.m;
+        self.stage = FlightStage::Stage2Burn;
     }
 
     fn record_trail(&mut self) {
@@ -633,6 +637,41 @@ fn add_scaled(s: State4, d: Deriv4, h: f64, dry_floor: f64) -> State4 {
         vy: s.vy + d.dvy * h,
         m: (s.m + d.dm * h).max(dry_floor),
     }
+}
+
+fn combine_rk4(
+    s0: State4,
+    k1: Deriv4,
+    k2: Deriv4,
+    k3: Deriv4,
+    k4: Deriv4,
+    dt: f64,
+    dry_floor: f64,
+) -> State4 {
+    let w = dt / 6.0;
+    State4 {
+        x: s0.x + w * (k1.dx + 2.0 * k2.dx + 2.0 * k3.dx + k4.dx),
+        y: (s0.y + w * (k1.dy + 2.0 * k2.dy + 2.0 * k3.dy + k4.dy)).max(0.0),
+        vx: s0.vx + w * (k1.dvx + 2.0 * k2.dvx + 2.0 * k3.dvx + k4.dvx),
+        vy: s0.vy + w * (k1.dvy + 2.0 * k2.dvy + 2.0 * k3.dvy + k4.dvy),
+        m: (s0.m + w * (k1.dm + 2.0 * k2.dm + 2.0 * k3.dm + k4.dm)).max(dry_floor),
+    }
+}
+
+fn state_is_finite(s: State4) -> bool {
+    [s.x, s.y, s.vx, s.vy, s.m].into_iter().all(f64::is_finite)
+}
+
+fn rk4_dv_quadrature(thrust: f64, dt: f64, masses: [f64; 4]) -> f64 {
+    if thrust <= 0.0 {
+        return 0.0;
+    }
+    let [m0, m1, m2, m3] = masses;
+    let a1 = thrust / m0.max(1.0);
+    let a2 = thrust / m1.max(1.0);
+    let a3 = thrust / m2.max(1.0);
+    let a4 = thrust / m3.max(1.0);
+    (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4)
 }
 
 /// Map physical `(downrange_m, altitude_m)` into normalized 3D view coordinates over the curved Earth.

@@ -39,21 +39,25 @@ impl GameRunTelemetry {
     /// True iff every playability, rendering, input, and error-free check passed.
     #[must_use]
     pub fn all_passed(&self) -> bool {
-        self.wasm_compiled
-            && self.console_error_count == 0
-            && self.http_error_count == 0
-            && self.poster_hidden
-            && self.canvas_non_blank
-            && self.canvas_animated
-            && self.steps_advanced
-            && self.steps_after > self.steps_before
-            && self.input_responded
-            && self.human_ai_toggled
-            && self.key_action_responded
-            && self.pause_froze_steps
-            && self.resume_advanced_steps
-            && self.reset_clean
-            && self.invariant_ok
+        [
+            self.wasm_compiled,
+            self.console_error_count == 0,
+            self.http_error_count == 0,
+            self.poster_hidden,
+            self.canvas_non_blank,
+            self.canvas_animated,
+            self.steps_advanced,
+            self.steps_after > self.steps_before,
+            self.input_responded,
+            self.human_ai_toggled,
+            self.key_action_responded,
+            self.pause_froze_steps,
+            self.resume_advanced_steps,
+            self.reset_clean,
+            self.invariant_ok,
+        ]
+        .into_iter()
+        .all(|ok| ok)
     }
 }
 
@@ -401,11 +405,15 @@ pub fn verify_game_with_driver(
     let console_errs = driver.take_console_errors();
     let http_errs = server.take_errors();
     let invariant_ok = is_invariant_healthy(&final_snap.invariant_text);
-    let input_responded = human_ai_toggled
-        && key_action_responded
-        && pause_froze_steps
-        && resume_advanced_steps
-        && reset_clean;
+    let input_responded = [
+        human_ai_toggled,
+        key_action_responded,
+        pause_froze_steps,
+        resume_advanced_steps,
+        reset_clean,
+    ]
+    .into_iter()
+    .all(|ok| ok);
 
     Ok(GameRunTelemetry {
         slug: game.slug.clone(),

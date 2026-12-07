@@ -71,16 +71,22 @@ impl Drop for StaticServer {
     }
 }
 
+const MIME_TYPES: &[(&str, &str)] = &[
+    ("html", "text/html; charset=utf-8"),
+    ("js", "application/javascript; charset=utf-8"),
+    ("mjs", "application/javascript; charset=utf-8"),
+    ("wasm", "application/wasm"),
+    ("css", "text/css; charset=utf-8"),
+    ("svg", "image/svg+xml"),
+    ("json", "application/json; charset=utf-8"),
+];
+
 fn content_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js" | "mjs") => "application/javascript; charset=utf-8",
-        Some("wasm") => "application/wasm",
-        Some("css") => "text/css; charset=utf-8",
-        Some("svg") => "image/svg+xml",
-        Some("json") => "application/json; charset=utf-8",
-        _ => "application/octet-stream",
-    }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    MIME_TYPES
+        .iter()
+        .find(|(k, _)| *k == ext)
+        .map_or("application/octet-stream", |(_, v)| *v)
 }
 
 fn safe_resolve(root: &Path, raw_target: &str) -> Option<PathBuf> {
@@ -102,33 +108,20 @@ fn safe_resolve(root: &Path, raw_target: &str) -> Option<PathBuf> {
     }
 }
 
-fn handle_client(mut stream: TcpStream, root: &Path, bad_responses: &Arc<Mutex<Vec<String>>>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let mut buf = [0u8; 8192];
-    let n = match stream.read(&mut buf) {
-        Ok(n) if n > 0 => n,
-        _ => return,
-    };
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let mut parts = req.lines().next().unwrap_or("").split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let target = parts.next().unwrap_or("/");
-    if method != "GET" && method != "HEAD" {
-        bad_responses
-            .lock()
-            .expect("lock bad_responses")
-            .push(format!("405 {target}"));
-        let _ = stream.write_all(
-            b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        );
-        return;
-    }
-    if target == "/favicon.ico" {
-        let _ = stream.write_all(
-            b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        );
-        return;
-    }
+fn record_bad_response(bad_responses: &Arc<Mutex<Vec<String>>>, entry: String) {
+    bad_responses
+        .lock()
+        .expect("lock bad_responses")
+        .push(entry);
+}
+
+fn serve_resolved_file(
+    stream: &mut TcpStream,
+    root: &Path,
+    method: &str,
+    target: &str,
+    bad_responses: &Arc<Mutex<Vec<String>>>,
+) {
     let resolved = safe_resolve(root, target)
         .and_then(|p| fs::read(&p).ok().map(|bytes| (bytes, content_type(&p))));
     match resolved {
@@ -143,15 +136,39 @@ fn handle_client(mut stream: TcpStream, root: &Path, bad_responses: &Arc<Mutex<V
             }
         }
         None => {
-            bad_responses
-                .lock()
-                .expect("lock bad_responses")
-                .push(format!("404 {target}"));
+            record_bad_response(bad_responses, format!("404 {target}"));
             let _ = stream.write_all(
                 b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found",
             );
         }
     }
+}
+
+fn handle_client(mut stream: TcpStream, root: &Path, bad_responses: &Arc<Mutex<Vec<String>>>) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut buf = [0u8; 8192];
+    let n = match stream.read(&mut buf) {
+        Ok(n) if n > 0 => n,
+        _ => return,
+    };
+    let req = String::from_utf8_lossy(&buf[..n]);
+    let mut parts = req.lines().next().unwrap_or("").split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("/");
+    if method != "GET" && method != "HEAD" {
+        record_bad_response(bad_responses, format!("405 {target}"));
+        let _ = stream.write_all(
+            b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        return;
+    }
+    if target == "/favicon.ico" {
+        let _ = stream.write_all(
+            b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        return;
+    }
+    serve_resolved_file(&mut stream, root, method, target, bad_responses);
 }
 
 #[cfg(test)]
