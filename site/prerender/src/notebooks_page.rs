@@ -58,7 +58,7 @@ pub fn notebooks_index_page(c: &Content) -> El {
             .child(el("h1").text("Interactive Sovereign Notebooks"))
             .child(el("p").class("lede").text(intro))
             .child(share_menu(&url, &title, "Share Sovereign Notebooks"))
-            .child(el("h2").text("Wave 1 Pack 01: Data Science Notebooks"))
+            .child(el("h2").text("Sovereign Stack Notebooks"))
             .child(
                 el("div")
                     .class("grid")
@@ -119,7 +119,7 @@ fn notebook_stage(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El 
             el("p").text("Telemetry: ").child(
                 el("span")
                     .attr("data-nb-telemetry", "")
-                    .text("N01/N02 ready"),
+                    .text("Notebook ready"),
             ),
         );
 
@@ -254,7 +254,7 @@ fn notebook_citations_table(n: &NotebookEntry) -> El {
     el("div").class("table-scroll").child(
         el("table")
             .child(
-                el("thead").attr("data-nb-thead", "").child(
+                el("thead").child(
                     el("tr")
                         .child(el("th").text("Primary Source / Citation"))
                         .child(el("th").text("License")),

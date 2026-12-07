@@ -1,0 +1,63 @@
+[package]
+name = "nb-pack-02-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Sovereign Rust/WASM interactive notebooks Pack 02 (N03 Bias-Variance Ridge/Lasso, N04 ROC/PR Calibration & Drift)"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gg-core = { path = "../gg-core" }
+nb-core = { path = "../nb-core", default-features = false, features = ["pack02"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
+js-sys = "0.3.95"
+web-sys = { version = "0.3.95", features = [
+    "AddEventListenerOptions",
+    "Blob",
+    "BlobPropertyBag",
+    "CanvasRenderingContext2d",
+    "Document",
+    "DomRect",
+    "Element",
+    "Event",
+    "EventTarget",
+    "History",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlTextAreaElement",
+    "Location",
+    "Node",
+    "NodeList",
+    "PointerEvent",
+    "Url",
+    "WheelEvent",
+    "Window",
+] }
+
+[[example]]
+name = "nb_pack_02_boot"
+path = "examples/nb_pack_02_boot.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

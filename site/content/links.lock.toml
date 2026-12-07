@@ -175,3 +175,33 @@ href = "https://www.scb.se/contentassets/ca21efb41fee47d293bbee5bf7be7fb3/stl-a-
 status = 200
 final_url = "https://www.scb.se/contentassets/ca21efb41fee47d293bbee5bf7be7fb3/stl-a-seasonal-trend-decomposition-procedure-based-on-loess.pdf"
 checked_at = "2026-12-07"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Bias%E2%80%93variance_tradeoff"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Bias%E2%80%93variance_tradeoff"
+checked_at = "2026-12-07"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Receiver_operating_characteristic"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Receiver_operating_characteristic"
+checked_at = "2026-12-07"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/False_discovery_rate"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/False_discovery_rate"
+checked_at = "2026-12-07"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Smith%E2%80%93Waterman_algorithm"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Smith%E2%80%93Waterman_algorithm"
+checked_at = "2026-12-07"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/BLOSUM"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/BLOSUM"
+checked_at = "2026-12-07"

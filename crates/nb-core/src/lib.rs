@@ -1,79 +1,177 @@
 //! Zero-dependency Sovereign Notebook engine (`nb-core`):
 //! reactive DAG, order-independent ChaCha8 per-cell PRNG, canonical `.apr-nb.json` & `.ipynb`,
-//! and Pack 01 notebooks (`N01` Anscombe + Simpson's Paradox, `N02` BLS CPI-U LOESS-STL).
+//! and feature-gated kernels for Packs 01 (`N01-N02`), 02 (`N03-N04`), and 03 (`N05-N06`).
 
 pub mod crypto;
 pub mod dag;
 pub mod export;
 pub mod fmt;
+
+#[cfg(feature = "pack01")]
 pub mod n01_anscombe;
+#[cfg(feature = "pack01")]
 pub mod n02_cpi_stl;
+#[cfg(feature = "pack02")]
+pub mod n03_bias_variance;
+#[cfg(feature = "pack02")]
+pub mod n04_roc_pr_drift;
+#[cfg(feature = "pack03")]
+pub mod n05_rnaseq_volcano;
+#[cfg(feature = "pack03")]
+pub mod n06_bio_align;
 
 use gg_core::PlotIr;
 
-/// Identifier for Pack 01 notebooks.
+/// Identifier for Wave-1 notebooks across Packs 01-03.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotebookId {
+    #[cfg(feature = "pack01")]
     N01Anscombe,
+    #[cfg(feature = "pack01")]
     N02CpiStl,
+    #[cfg(feature = "pack02")]
+    N03BiasVariance,
+    #[cfg(feature = "pack02")]
+    N04RocPrDrift,
+    #[cfg(feature = "pack03")]
+    N05RnaseqVolcano,
+    #[cfg(feature = "pack03")]
+    N06BioAlign,
 }
 
+type EvalFn = fn(&str, &dag::SelectionMask, f64, f64) -> Result<NotebookFrame, String>;
+
+struct NotebookMeta {
+    id: NotebookId,
+    code: &'static str,
+    preset: &'static str,
+    slug: &'static str,
+    title: &'static str,
+    seed: u64,
+    rows: usize,
+    default_spec: &'static str,
+    eval: EvalFn,
+}
+
+const REGISTRY: &[NotebookMeta] = &[
+    #[cfg(feature = "pack01")]
+    NotebookMeta {
+        id: NotebookId::N01Anscombe,
+        code: "N01",
+        preset: "anscombe_simpson_paradox",
+        slug: "anscombe-simpson-paradox",
+        title: "Anscombe's Quartet & UC Berkeley Simpson's Paradox",
+        seed: 1973,
+        rows: 44,
+        default_spec: "view=0\noutlier_y3=12.74\ndept_a_weight=1.00",
+        eval: eval_n01,
+    },
+    #[cfg(feature = "pack01")]
+    NotebookMeta {
+        id: NotebookId::N02CpiStl,
+        code: "N02",
+        preset: "bls_cpi_seasonal_decomposition",
+        slug: "bls-cpi-seasonal-decomposition",
+        title: "BLS CPI-U (CUUR0000SA0) ln(CPI) LOESS-STL Decomposition",
+        seed: 1983,
+        rows: n02_cpi_stl::BLS_CPI_U.len(),
+        default_spec: "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=1.00",
+        eval: eval_n02,
+    },
+    #[cfg(feature = "pack02")]
+    NotebookMeta {
+        id: NotebookId::N03BiasVariance,
+        code: "N03",
+        preset: "bias_variance_regularization",
+        slug: "bias-variance-regularization",
+        title: "Bias-Variance Tradeoff & Ridge/Lasso Regularization",
+        seed: 2025,
+        rows: 40,
+        default_spec: "degree=5\nlambda=0.0500\nnoise_std=0.25\nmodel=0",
+        eval: eval_n03,
+    },
+    #[cfg(feature = "pack02")]
+    NotebookMeta {
+        id: NotebookId::N04RocPrDrift,
+        code: "N04",
+        preset: "roc_pr_calibration_drift",
+        slug: "roc-pr-calibration-drift",
+        title: "ROC/PR Curves, Equal-Mass Calibration (ECE) & PSI Drift",
+        seed: 2026,
+        rows: 200,
+        default_spec: "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.35",
+        eval: eval_n04,
+    },
+    #[cfg(feature = "pack03")]
+    NotebookMeta {
+        id: NotebookId::N05RnaseqVolcano,
+        code: "N05",
+        preset: "rnaseq_volcano_differential_expr",
+        slug: "rnaseq-volcano-differential-expr",
+        title: "RNA-seq Differential Expression & BH-FDR Volcano Plot",
+        seed: 2014,
+        rows: n05_rnaseq_volcano::AIRWAY_GENES.len(),
+        default_spec: "lfc_thresh=1.00\nfdr_alpha=0.0500\nmin_base_mean=10.00",
+        eval: eval_n05,
+    },
+    #[cfg(feature = "pack03")]
+    NotebookMeta {
+        id: NotebookId::N06BioAlign,
+        code: "N06",
+        preset: "protein_kmer_gc_alignment",
+        slug: "protein-kmer-gc-alignment",
+        title: "HBB RefSeq GC%/k-mers, Kyte-Doolittle & BLOSUM62 Gotoh SW",
+        seed: 1992,
+        rows: 147,
+        default_spec: "view=0\nkd_window=9\nkmer_k=3\ngap_open=10\ngap_extend=1",
+        eval: eval_n06,
+    },
+];
+
 impl NotebookId {
-    /// Parse from DOM `data-notebook-preset` or slug attribute.
+    fn meta(self) -> &'static NotebookMeta {
+        REGISTRY
+            .iter()
+            .find(|m| m.id == self)
+            .unwrap_or(&REGISTRY[0])
+    }
+
+    /// Parse from DOM `data-notebook-preset`, slug, or code attribute.
     pub fn from_attr(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "anscombe_simpson_paradox" | "anscombe-simpson-paradox" | "N01" => {
-                Some(Self::N01Anscombe)
-            }
-            "bls_cpi_seasonal_decomposition" | "bls-cpi-seasonal-decomposition" | "N02" => {
-                Some(Self::N02CpiStl)
-            }
-            _ => None,
-        }
+        let key = raw.trim();
+        REGISTRY
+            .iter()
+            .find(|m| m.preset == key || m.slug == key || m.code == key)
+            .map(|m| m.id)
     }
 
     /// Canonical route slug.
     pub fn slug(self) -> &'static str {
-        match self {
-            Self::N01Anscombe => "anscombe-simpson-paradox",
-            Self::N02CpiStl => "bls-cpi-seasonal-decomposition",
-        }
+        self.meta().slug
     }
 
     /// Canonical notebook display title.
     pub fn title(self) -> &'static str {
-        match self {
-            Self::N01Anscombe => "Anscombe's Quartet & UC Berkeley Simpson's Paradox",
-            Self::N02CpiStl => "BLS CPI-U (CUUR0000SA0) ln(CPI) LOESS-STL Decomposition",
-        }
+        self.meta().title
     }
 
     /// Deterministic default seed.
     pub fn seed(self) -> u64 {
-        match self {
-            Self::N01Anscombe => 1973,
-            Self::N02CpiStl => 1983,
-        }
+        self.meta().seed
     }
 
     /// Default row count for brush `SelectionMask`.
     pub fn row_count(self) -> usize {
-        match self {
-            Self::N01Anscombe => 44,
-            Self::N02CpiStl => n02_cpi_stl::BLS_CPI_U.len(),
-        }
+        self.meta().rows
     }
 
     /// Default parameter spec string.
     pub fn default_spec(self) -> String {
-        match self {
-            Self::N01Anscombe => n01_anscombe::N01Params::default().to_spec_string(),
-            Self::N02CpiStl => n02_cpi_stl::N02Params::default().to_spec_string(),
-        }
+        self.meta().default_spec.to_string()
     }
 }
 
-/// Unified evaluation output rendered by `nb-pack-01-web`.
+/// Unified evaluation output rendered by `nb-pack-*-web`.
 #[derive(Clone, Debug, Default)]
 pub struct NotebookFrame {
     pub plot: PlotIr,
@@ -83,9 +181,106 @@ pub struct NotebookFrame {
     pub assertion_msg: String,
     pub telemetry: String,
     pub canonical_spec: String,
+    pub heatmap_rgba: Option<(u32, u32, Vec<u8>)>,
 }
 
-/// Evaluate either N01 or N02 from raw `key=val` spec, selection bitset, and CSS viewport.
+#[cfg(feature = "pack01")]
+fn eval_n01(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<NotebookFrame, String> {
+    let params = n01_anscombe::N01Params::parse(spec)?;
+    let ev = n01_anscombe::evaluate(params, sel, w, h);
+    Ok(NotebookFrame {
+        plot: ev.plot,
+        table_headers: ev.table_headers,
+        table_rows: ev.table_rows,
+        assertion_ok: ev.assertion_ok,
+        assertion_msg: ev.assertion_msg,
+        telemetry: ev.telemetry,
+        canonical_spec: params.to_spec_string(),
+        heatmap_rgba: None,
+    })
+}
+
+#[cfg(feature = "pack01")]
+fn eval_n02(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<NotebookFrame, String> {
+    let params = n02_cpi_stl::N02Params::parse(spec)?;
+    let ev = n02_cpi_stl::evaluate(params, sel, w, h);
+    Ok(NotebookFrame {
+        plot: ev.plot,
+        table_headers: ev.table_headers,
+        table_rows: ev.table_rows,
+        assertion_ok: ev.assertion_ok,
+        assertion_msg: ev.assertion_msg,
+        telemetry: ev.telemetry,
+        canonical_spec: params.to_spec_string(),
+        heatmap_rgba: None,
+    })
+}
+
+#[cfg(feature = "pack02")]
+fn eval_n03(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<NotebookFrame, String> {
+    let params = n03_bias_variance::N03Params::parse(spec)?;
+    let ev = n03_bias_variance::evaluate(params, sel, w, h);
+    Ok(NotebookFrame {
+        plot: ev.plot,
+        table_headers: ev.table_headers,
+        table_rows: ev.table_rows,
+        assertion_ok: ev.assertion_ok,
+        assertion_msg: ev.assertion_msg,
+        telemetry: ev.telemetry,
+        canonical_spec: params.to_spec_string(),
+        heatmap_rgba: None,
+    })
+}
+
+#[cfg(feature = "pack02")]
+fn eval_n04(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<NotebookFrame, String> {
+    let params = n04_roc_pr_drift::N04Params::parse(spec)?;
+    let ev = n04_roc_pr_drift::evaluate(params, sel, w, h);
+    Ok(NotebookFrame {
+        plot: ev.plot,
+        table_headers: ev.table_headers,
+        table_rows: ev.table_rows,
+        assertion_ok: ev.assertion_ok,
+        assertion_msg: ev.assertion_msg,
+        telemetry: ev.telemetry,
+        canonical_spec: params.to_spec_string(),
+        heatmap_rgba: None,
+    })
+}
+
+#[cfg(feature = "pack03")]
+fn eval_n05(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<NotebookFrame, String> {
+    let params = n05_rnaseq_volcano::N05Params::parse(spec)?;
+    let ev = n05_rnaseq_volcano::evaluate(params, sel, w, h);
+    Ok(NotebookFrame {
+        plot: ev.plot,
+        table_headers: ev.table_headers,
+        table_rows: ev.table_rows,
+        assertion_ok: ev.assertion_ok,
+        assertion_msg: ev.assertion_msg,
+        telemetry: ev.telemetry,
+        canonical_spec: params.to_spec_string(),
+        heatmap_rgba: None,
+    })
+}
+
+#[cfg(feature = "pack03")]
+fn eval_n06(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<NotebookFrame, String> {
+    let params = n06_bio_align::N06Params::parse(spec)?;
+    let ev = n06_bio_align::evaluate(params, sel, w, h);
+    Ok(NotebookFrame {
+        plot: ev.plot,
+        table_headers: ev.table_headers,
+        table_rows: ev.table_rows,
+        assertion_ok: ev.assertion_ok,
+        assertion_msg: ev.assertion_msg,
+        telemetry: ev.telemetry,
+        canonical_spec: params.to_spec_string(),
+        heatmap_rgba: ev.heatmap_rgba,
+    })
+}
+
+/// Evaluate any enabled notebook from raw `key=val` spec, selection bitset, and CSS viewport.
 pub fn evaluate_notebook(
     id: NotebookId,
     spec: &str,
@@ -93,34 +288,7 @@ pub fn evaluate_notebook(
     width: f64,
     height: f64,
 ) -> Result<NotebookFrame, String> {
-    match id {
-        NotebookId::N01Anscombe => {
-            let params = n01_anscombe::N01Params::parse(spec)?;
-            let ev = n01_anscombe::evaluate(params, selection, width, height);
-            Ok(NotebookFrame {
-                plot: ev.plot,
-                table_headers: ev.table_headers,
-                table_rows: ev.table_rows,
-                assertion_ok: ev.assertion_ok,
-                assertion_msg: ev.assertion_msg,
-                telemetry: ev.telemetry,
-                canonical_spec: params.to_spec_string(),
-            })
-        }
-        NotebookId::N02CpiStl => {
-            let params = n02_cpi_stl::N02Params::parse(spec)?;
-            let ev = n02_cpi_stl::evaluate(params, selection, width, height);
-            Ok(NotebookFrame {
-                plot: ev.plot,
-                table_headers: ev.table_headers,
-                table_rows: ev.table_rows,
-                assertion_ok: ev.assertion_ok,
-                assertion_msg: ev.assertion_msg,
-                telemetry: ev.telemetry,
-                canonical_spec: params.to_spec_string(),
-            })
-        }
-    }
+    (id.meta().eval)(spec, selection, width, height)
 }
 
 #[cfg(test)]
@@ -128,15 +296,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unified_notebook_dispatch_covers_n01_and_n02() {
+    fn unified_notebook_dispatch_covers_n01_through_n06() {
         assert_eq!(NotebookId::from_attr("N01"), Some(NotebookId::N01Anscombe));
+        assert_eq!(NotebookId::from_attr("N02"), Some(NotebookId::N02CpiStl));
         assert_eq!(
-            NotebookId::from_attr("bls-cpi-seasonal-decomposition"),
-            Some(NotebookId::N02CpiStl)
+            NotebookId::from_attr("N03"),
+            Some(NotebookId::N03BiasVariance)
         );
+        assert_eq!(
+            NotebookId::from_attr("N04"),
+            Some(NotebookId::N04RocPrDrift)
+        );
+        assert_eq!(
+            NotebookId::from_attr("N05"),
+            Some(NotebookId::N05RnaseqVolcano)
+        );
+        assert_eq!(NotebookId::from_attr("N06"), Some(NotebookId::N06BioAlign));
         assert_eq!(NotebookId::from_attr("unknown"), None);
 
-        for id in [NotebookId::N01Anscombe, NotebookId::N02CpiStl] {
+        for id in [
+            NotebookId::N01Anscombe,
+            NotebookId::N02CpiStl,
+            NotebookId::N03BiasVariance,
+            NotebookId::N04RocPrDrift,
+            NotebookId::N05RnaseqVolcano,
+            NotebookId::N06BioAlign,
+        ] {
             assert!(!id.slug().is_empty());
             assert!(!id.title().is_empty());
             assert!(id.seed() > 0);
