@@ -183,10 +183,11 @@ pub fn render_css(t: &Tokens) -> String {
          details.apr-editor > summary:focus-visible, textarea[data-apr-spec]:focus-visible, button[data-apr-fix]:focus-visible, input[data-apr-share-url]:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .touch-pad button.touch-flag {{ min-width: 64px; border-color: var(--blue); color: var(--blue); }}\n\
          .sim-stage-wrap:fullscreen details.apr-editor, .sim-stage-wrap.is-fullscreen details.apr-editor {{ display: none; }}\n\
-         .sr-only {{ position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }}\n\
+         .css-radio {{ position: absolute; opacity: 0; width: 0; height: 0; margin: 0; pointer-events: none; }}\n\
          .facet-bar {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 22px; }}\n\
          .pill {{ min-height: 44px; min-width: 44px; padding: 8px 14px; display: inline-flex; align-items: center; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; text-decoration: none; color: var(--text-secondary); font-size: 0.85rem; cursor: pointer; }}\n\
          .pill:hover {{ border-color: var(--accent); color: var(--accent); }}\n\
+         #fam-all:focus-visible ~ .facet-bar label[for=\"fam-all\"], #fam-linear:focus-visible ~ .facet-bar label[for=\"fam-linear\"], #fam-trees:focus-visible ~ .facet-bar label[for=\"fam-trees\"], #fam-clustering:focus-visible ~ .facet-bar label[for=\"fam-clustering\"], #fam-neural:focus-visible ~ .facet-bar label[for=\"fam-neural\"], #fam-timeseries:focus-visible ~ .facet-bar label[for=\"fam-timeseries\"], #fam-bayesian:focus-visible ~ .facet-bar label[for=\"fam-bayesian\"], #fam-nlp:focus-visible ~ .facet-bar label[for=\"fam-nlp\"] {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          #fam-all:checked ~ .facet-bar label[for=\"fam-all\"], #fam-linear:checked ~ .facet-bar label[for=\"fam-linear\"], #fam-trees:checked ~ .facet-bar label[for=\"fam-trees\"], #fam-clustering:checked ~ .facet-bar label[for=\"fam-clustering\"], #fam-neural:checked ~ .facet-bar label[for=\"fam-neural\"], #fam-timeseries:checked ~ .facet-bar label[for=\"fam-timeseries\"], #fam-bayesian:checked ~ .facet-bar label[for=\"fam-bayesian\"], #fam-nlp:checked ~ .facet-bar label[for=\"fam-nlp\"] {{ border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 700; }}\n\
          #fam-linear:checked ~ .model-grid .model-card:not([data-family=\"linear\"]), #fam-trees:checked ~ .model-grid .model-card:not([data-family=\"trees\"]), #fam-clustering:checked ~ .model-grid .model-card:not([data-family=\"clustering\"]), #fam-neural:checked ~ .model-grid .model-card:not([data-family=\"neural\"]), #fam-timeseries:checked ~ .model-grid .model-card:not([data-family=\"timeseries\"]), #fam-bayesian:checked ~ .model-grid .model-card:not([data-family=\"bayesian\"]), #fam-nlp:checked ~ .model-grid .model-card:not([data-family=\"nlp\"]) {{ display: none; }}\n\
          .card-specs {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0; padding-top: 8px; border-top: 1px solid var(--border-subtle); font-size: 0.78rem; }}\n\
@@ -227,8 +228,28 @@ pub fn render_css(t: &Tokens) -> String {
          .tab-bar {{ display: flex; flex-wrap: wrap; gap: 6px; }}\n\
          .tab-pill {{ min-height: 44px; padding: 8px 12px; display: inline-flex; align-items: center; background: var(--bg-elev); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text-secondary); font-size: 0.82rem; font-weight: 700; cursor: pointer; }}\n\
          .tab-panel {{ display: none; }}\n\
+         #use-tab-cli:focus-visible ~ .tab-bar label[for=\"use-tab-cli\"], #use-tab-rust:focus-visible ~ .tab-bar label[for=\"use-tab-rust\"], #use-tab-py:focus-visible ~ .tab-bar label[for=\"use-tab-py\"] {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          #use-tab-cli:checked ~ .tab-bar label[for=\"use-tab-cli\"], #use-tab-rust:checked ~ .tab-bar label[for=\"use-tab-rust\"], #use-tab-py:checked ~ .tab-bar label[for=\"use-tab-py\"] {{ border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }}\n\
-         #use-tab-cli:checked ~ .tab-panels .tab-panel-cli, #use-tab-rust:checked ~ .tab-panels .tab-panel-rust, #use-tab-py:checked ~ .tab-panels .tab-panel-py {{ display: block; }}\n",
+         #use-tab-cli:checked ~ .tab-panels .tab-panel-cli, #use-tab-rust:checked ~ .tab-panels .tab-panel-rust, #use-tab-py:checked ~ .tab-panels .tab-panel-py {{ display: block; }}\n\
+         .cheatsheet-board {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 18px; margin: 20px 0 28px; }}\n\
+         .sheet-panel {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 100%; }}\n\
+         .sheet-panel-head {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 10px; min-width: 0; }}\n\
+         .sheet-panel-head h2 {{ margin: 0; font-size: 1.05rem; color: var(--text-primary); overflow-wrap: anywhere; }}\n\
+         .sheet-badge {{ flex-shrink: 0; padding: 2px 8px; border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--accent); color: var(--accent); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }}\n\
+         .sheet-rows {{ margin: 0; display: grid; gap: 10px; min-width: 0; }}\n\
+         .sheet-row {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); min-width: 0; }}\n\
+         .sheet-row:last-child {{ border-bottom: none; padding-bottom: 0; }}\n\
+         .sheet-cmd {{ margin: 0; min-width: 0; max-width: 100%; }}\n\
+         .sheet-cmd code {{ display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--border-subtle); color: var(--green); font-size: 0.84rem; overflow-wrap: anywhere; word-break: break-word; }}\n\
+         .sheet-desc {{ margin: 0; color: var(--text-secondary); font-size: 0.86rem; line-height: 1.45; overflow-wrap: anywhere; }}\n\
+         .sheet-snippet {{ margin: 4px 0 0; font-size: 0.82rem; max-width: 100%; overflow-x: auto; }}\n\
+         @media print {{\n\
+           .site-header, details.share-menu, .actions, footer.share-brand {{ display: none; }}\n\
+           body, html {{ background: var(--bg-ground); }}\n\
+           .cheatsheet-board {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }}\n\
+           .sheet-panel {{ break-inside: avoid; page-break-inside: avoid; }}\n\
+           pre, .sheet-snippet {{ white-space: pre-wrap; overflow-wrap: anywhere; }}\n\
+         }}\n",
         bg_ground = t.bg_ground,
         bg_surface = t.bg_surface,
         bg_elev = t.bg_elev,
@@ -280,5 +301,8 @@ mod tests {
         assert!(css.contains(".estimator-diagram"));
         assert!(!css.contains('\\'));
         assert!(css.contains("\n.kbd-legend {"));
+        assert!(css.contains(".cheatsheet-board"));
+        assert!(css.contains(".sheet-panel"));
+        assert!(css.contains("@media print"));
     }
 }
