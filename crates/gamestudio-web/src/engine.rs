@@ -188,12 +188,7 @@ impl DragTracker {
     }
 
     fn clamp_trail(anchor: &mut f32, pos: f32) {
-        let d = pos - *anchor;
-        if d > Self::TRAIL_LAG {
-            *anchor = pos - Self::TRAIL_LAG;
-        } else if d < -Self::TRAIL_LAG {
-            *anchor = pos + Self::TRAIL_LAG;
-        }
+        *anchor = (*anchor).clamp(pos - Self::TRAIL_LAG, pos + Self::TRAIL_LAG);
     }
 
     pub fn update(&mut self, pointer_id: i32, x: f32, y: f32) -> Option<DragDirs> {
