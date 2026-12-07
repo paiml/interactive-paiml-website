@@ -192,6 +192,20 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         html::render_doc(&page::studio_page(&c, &game_apr_assets, gamestudio_boot)).into_bytes(),
     );
 
+    let maps_boot = boots.require("maps")?;
+    files.insert(
+        "maps/index.html".into(),
+        html::render_doc(&page::maps_index_page(&c)).into_bytes(),
+    );
+    files.insert(
+        "posters/maps/us-economic-atlas.svg".into(),
+        poster::maps_atlas_poster(&c.maps_atlas, &c.tokens).into_bytes(),
+    );
+    files.insert(
+        "maps/us-economic-atlas/index.html".into(),
+        html::render_doc(&page::maps_atlas_page(&c, maps_boot)).into_bytes(),
+    );
+
     if out_dir.exists() {
         check_io(out_dir, fs::remove_dir_all(out_dir))?;
     }
@@ -389,6 +403,9 @@ mod tests {
         );
         assert!(out_a.join("posters/games/studio.svg").exists());
         assert!(out_a.join("games/studio/index.html").exists());
+        assert!(out_a.join("maps/index.html").exists());
+        assert!(out_a.join("posters/maps/us-economic-atlas.svg").exists());
+        assert!(out_a.join("maps/us-economic-atlas/index.html").exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
         let loaded = content::load(&site.join("content")).unwrap();
         let expected_items = loaded.models.len()

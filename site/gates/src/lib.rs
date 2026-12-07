@@ -140,7 +140,7 @@ fn check_game_bundle_gz(
 
 fn expected_canonical_urls(c: &Content) -> Vec<String> {
     let o = &c.site.origin;
-    let cap = 8
+    let cap = 10
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
@@ -174,6 +174,8 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
     urls.push(format!("{o}games/"));
     urls.extend(c.games.iter().map(|g| format!("{o}games/{}/", g.slug)));
     urls.push(format!("{o}games/studio/"));
+    urls.push(format!("{o}maps/"));
+    urls.push(format!("{o}maps/us-economic-atlas/"));
     urls
 }
 
@@ -337,6 +339,7 @@ fn verify_top_pages(acc: &mut GateAccum<'_>) -> Result<(), String> {
         ("cheatsheets/index.html", true),
         ("math/index.html", true),
         ("games/index.html", true),
+        ("maps/index.html", true),
         ("404.html", false),
     ] {
         acc.check_page(rel, ScriptPolicy::Zero, req_share, 0)?;
@@ -475,7 +478,8 @@ fn check_pack_budget(
             MAX_GAMES3D_WASM_GZ,
             findings,
         )
-    } else if pack.starts_with("arcade-pack-")
+    } else if pack == "maps"
+        || pack.starts_with("arcade-pack-")
         || pack.starts_with("arcade3d-pack-")
         || pack.starts_with("sim-pack-")
         || pack.starts_with("sim3d-pack-")
@@ -548,7 +552,7 @@ fn pack_tier(pack: &str) -> BundleTier {
     match pack {
         "apr_rt" | "math2" | "chaos" | "quant" | "opt" | "labs" => BundleTier::Compact,
         "games2d" => BundleTier::Games2d,
-        "games3d" | "dracula3d" => BundleTier::Games3d,
+        "games3d" | "dracula3d" | "maps" => BundleTier::Games3d,
         _ => BundleTier::Standard,
     }
 }
@@ -682,7 +686,16 @@ fn verify_games_and_studio(
     let gs_svg_gz = acc.check_poster("posters/games/studio.svg")?;
     let gs_wg = pack_wasm_gz.get("gamestudio").copied().unwrap_or(0);
     let gs_pol = ScriptPolicy::Pack("gamestudio");
-    acc.check_page("games/studio/index.html", gs_pol, true, gs_svg_gz + gs_wg)
+    acc.check_page("games/studio/index.html", gs_pol, true, gs_svg_gz + gs_wg)?;
+
+    let maps_svg_gz = acc.check_poster("posters/maps/us-economic-atlas.svg")?;
+    let maps_wg = pack_wasm_gz.get("maps").copied().unwrap_or(0);
+    acc.check_page(
+        "maps/us-economic-atlas/index.html",
+        ScriptPolicy::Pack("maps"),
+        true,
+        maps_svg_gz + maps_wg,
+    )
 }
 
 /// Run the complete conformance gate over `built_dir` against `site_dir/content`.
