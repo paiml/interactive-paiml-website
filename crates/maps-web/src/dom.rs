@@ -544,9 +544,25 @@ fn apply_nav_key(s: &mut MountedAtlas, key: &str) -> bool {
     true
 }
 
+fn is_interactive_target(ev: &KeyboardEvent) -> bool {
+    let Some(target) = ev.target() else {
+        return false;
+    };
+    let Ok(el) = target.dyn_into::<Element>() else {
+        return false;
+    };
+    el.closest("button, input, textarea, select, a, summary")
+        .ok()
+        .flatten()
+        .is_some()
+}
+
 fn wire_keyboard_events(root: &Element, state: &SharedAtlas) {
     let st = state.clone();
     let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
+        if e.ctrl_key() || e.meta_key() || e.alt_key() || is_interactive_target(&e) {
+            return;
+        }
         let mut s = st.borrow_mut();
         let key = e.key();
         if key == " " {

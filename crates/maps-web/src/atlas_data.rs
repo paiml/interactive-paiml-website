@@ -1092,9 +1092,11 @@ fn nearest_state_for_hex(
 pub fn build_hex_topology(proj: &AlbersUsa) -> Vec<HexCell> {
     let mut state_pts = Vec::with_capacity(STATES.len());
     for s in &STATES {
-        let pt = proj.project(s.lat, s.lon).expect("valid US state centroid");
+        let (px, py, region) = proj
+            .project(s.lat, s.lon)
+            .map_or((0.0, 0.0, SubRegion::Lower48), |p| (p.x, p.y, p.region));
         let reach = (f64::from(s.aland_km2).sqrt() / 9_000.0).clamp(0.016, 0.072);
-        state_pts.push((pt.x, pt.y, pt.region, reach));
+        state_pts.push((px, py, region, reach));
     }
 
     let hex_r = 0.0125_f64;

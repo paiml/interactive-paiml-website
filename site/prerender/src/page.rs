@@ -3586,6 +3586,8 @@ fn maps_atlas_stage_col(m: &MapsDatasetLock) -> El {
         .child(el("span").text("Step Year"))
         .child(el("kbd").text("1-8"))
         .child(el("span").text("Switch Lens"))
+        .child(el("kbd").text("+/-/0"))
+        .child(el("span").text("Zoom / Reset View"))
         .child(el("kbd").text("Shift+Click"))
         .child(el("span").text("Brush Hex"))
         .child(el("kbd").text("Esc"))

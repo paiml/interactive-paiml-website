@@ -13,9 +13,9 @@ year_range = [2000, 2024]
 cpi_base_year = 2024
 fips_crosswalk_vintage = "2020-canonical-ct-8-counties"
 source_table_path = "crates/maps-web/src/atlas_data.rs"
-source_table_sha256 = "613d43a0078b7d9050fdb83ddc634421307c7a71877d24c08f41787503138168"
-wasm_sha256 = "ad56478baf21778d6a37d35059d38b0a5afc360f9127a2be6142c9a663e8600e"
-bundle_sha256 = "ad8a9c01c5db3dac8c04794f12d7f3300e3f49232a51490f53d94dc5636f6ed4"
+source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
+wasm_sha256 = "ca093e406026b8cedf1f59cf99b1ddecebe5d066af12e328f1f5c10bc7a67631"
+bundle_sha256 = "3d5a34cec639e369fcda54ae0c819189e0f9852ccc303ed63809c34018d97af8"
 
 [[lens]]
 id = 0
@@ -30,7 +30,7 @@ spatial_resolution = "county_hex_and_official_state_b19013"
 aggregation_mode = "population_weighted_ratio_mean"
 scale = "RobustLinear[p2,p98]"
 palette = "Viridis"
-source_table_sha256 = "613d43a0078b7d9050fdb83ddc634421307c7a71877d24c08f41787503138168"
+source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
 
 [[lens]]
 id = 1
@@ -45,7 +45,7 @@ spatial_resolution = "county_hex_and_state_51"
 aggregation_mode = "ratio_sum_unemployed_over_sum_labor_force"
 scale = "Linear[0,12]"
 palette = "Cividis"
-source_table_sha256 = "613d43a0078b7d9050fdb83ddc634421307c7a71877d24c08f41787503138168"
+source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
 
 [[lens]]
 id = 2
@@ -60,7 +60,7 @@ spatial_resolution = "county_hex_and_official_state_b19083"
 aggregation_mode = "non_decomposable_median_iqr_only_na_2000_2005"
 scale = "Linear[0.35,0.55]"
 palette = "Viridis"
-source_table_sha256 = "613d43a0078b7d9050fdb83ddc634421307c7a71877d24c08f41787503138168"
+source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
 
 [[lens]]
 id = 3
@@ -75,7 +75,7 @@ spatial_resolution = "county_hex_and_state_51"
 aggregation_mode = "ratio_sum_pop_over_sum_aland_km2"
 scale = "Log1p[0,4500]"
 palette = "Viridis"
-source_table_sha256 = "613d43a0078b7d9050fdb83ddc634421307c7a71877d24c08f41787503138168"
+source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
 
 [[lens]]
 id = 4
@@ -90,7 +90,7 @@ spatial_resolution = "state_level_only_n51"
 aggregation_mode = "ratio_sum_renewable_mwh_over_sum_total_mwh_excl_pumped_storage"
 scale = "Linear[0,100]"
 palette = "Cividis"
-source_table_sha256 = "613d43a0078b7d9050fdb83ddc634421307c7a71877d24c08f41787503138168"
+source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
 
 [[lens]]
 id = 5
@@ -105,7 +105,7 @@ spatial_resolution = "state_level_only_n51"
 aggregation_mode = "ratio_sum_mwh_over_sum_pop"
 scale = "Log1p[0,45]"
 palette = "Viridis"
-source_table_sha256 = "613d43a0078b7d9050fdb83ddc634421307c7a71877d24c08f41787503138168"
+source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
 
 [[lens]]
 id = 6
@@ -120,7 +120,7 @@ spatial_resolution = "county_hex_and_state_51"
 aggregation_mode = "geographic_aland_weighted_mean"
 scale = "Diverging{pivot=0.0,half_span=2.5}"
 palette = "RdBu"
-source_table_sha256 = "613d43a0078b7d9050fdb83ddc634421307c7a71877d24c08f41787503138168"
+source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
 
 [[lens]]
 id = 7
@@ -135,4 +135,4 @@ spatial_resolution = "county_hex_and_state_51"
 aggregation_mode = "geographic_aland_weighted_mean"
 scale = "RobustLinear[p2,p98]"
 palette = "Cividis"
-source_table_sha256 = "613d43a0078b7d9050fdb83ddc634421307c7a71877d24c08f41787503138168"
+source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
