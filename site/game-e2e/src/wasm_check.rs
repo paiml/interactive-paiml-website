@@ -15,7 +15,9 @@ pub struct WasmCheckResult {
     pub error: Option<String>,
 }
 
-/// Baseline browser WebAssembly feature set matching Chrome/Firefox/Safari without experimental GC.
+/// Baseline browser WebAssembly feature set matching Chrome/Firefox/Safari without WasmGC.
+/// Note: `GC_TYPES` is required by `wasmparser` alongside `REFERENCE_TYPES` for `externref`
+/// tables in vendored `demos`/`sim` bundles; `WasmFeatures::GC` itself stays strictly disabled.
 #[must_use]
 pub fn baseline_wasm_features() -> WasmFeatures {
     WasmFeatures::FLOATS
@@ -75,6 +77,7 @@ mod tests {
 
     #[test]
     fn validates_minimal_wasm_and_rejects_corrupt_value_type_0x1() {
+        assert!(!baseline_wasm_features().contains(WasmFeatures::GC));
         // Minimal valid WASM module: magic + version 1 + empty type section.
         let valid_wasm = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
         let ok = validate_wasm_bytes("ok.wasm", &valid_wasm);

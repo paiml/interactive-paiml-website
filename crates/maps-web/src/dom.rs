@@ -364,7 +364,45 @@ fn wire_controls(
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
         cb.forget();
     }
+    wire_reset_button(root, state);
     wire_sort_headers(root, state);
+}
+
+fn wire_reset_button(root: &Element, state: &SharedAtlas) {
+    let Ok(Some(btn)) = root.query_selector("[data-maps-reset]") else {
+        return;
+    };
+    let st = state.clone();
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_e: Event| {
+        let mut s = st.borrow_mut();
+        s.ctrl.reset_all();
+        s.render();
+        s.sync_ui();
+        s.sync_hash();
+    });
+    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn canvas_dims_from_rect(canvas: &HtmlCanvasElement) -> (u32, u32) {
+    let rect = canvas.get_bounding_client_rect();
+    let w = (rect.width().round() as u32).clamp(240, 1600);
+    let h = (rect.height().round() as u32).clamp(140, 1000);
+    (w, h)
+}
+
+fn wire_resize(window: &Window, state: &SharedAtlas) {
+    let st = state.clone();
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_e: Event| {
+        let mut s = st.borrow_mut();
+        let (w, h) = canvas_dims_from_rect(&s.canvas);
+        if w != s.ctrl.layers.overlay.width || h != s.ctrl.layers.overlay.height {
+            s.ctrl.resize(w, h);
+            s.render();
+        }
+    });
+    let _ = window.add_event_listener_with_callback("resize", cb.as_ref().unchecked_ref());
+    cb.forget();
 }
 
 fn wire_sort_headers(root: &Element, state: &SharedAtlas) {
@@ -493,6 +531,9 @@ fn apply_nav_key(s: &mut MountedAtlas, key: &str) -> bool {
     match key {
         "ArrowRight" => s.ctrl.set_year(s.ctrl.live.year + 1),
         "ArrowLeft" => s.ctrl.set_year(s.ctrl.live.year.saturating_sub(1)),
+        "+" | "=" => s.ctrl.zoom_in(),
+        "-" | "_" => s.ctrl.zoom_out(),
+        "0" => s.ctrl.reset_view(),
         "Escape" => {
             s.ctrl.brush.clear_all();
             s.ctrl.selected_state = None;
@@ -503,9 +544,25 @@ fn apply_nav_key(s: &mut MountedAtlas, key: &str) -> bool {
     true
 }
 
+fn is_interactive_target(ev: &KeyboardEvent) -> bool {
+    let Some(target) = ev.target() else {
+        return false;
+    };
+    let Ok(el) = target.dyn_into::<Element>() else {
+        return false;
+    };
+    el.closest("button, input, textarea, select, a, summary")
+        .ok()
+        .flatten()
+        .is_some()
+}
+
 fn wire_keyboard_events(root: &Element, state: &SharedAtlas) {
     let st = state.clone();
     let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
+        if e.ctrl_key() || e.meta_key() || e.alt_key() || is_interactive_target(&e) {
+            return;
+        }
         let mut s = st.borrow_mut();
         let key = e.key();
         if key == " " {
@@ -582,9 +639,7 @@ fn mount_one(window: &Window, doc: &Document, root: &Element) {
     else {
         return;
     };
-    let rect = canvas.get_bounding_client_rect();
-    let w = (rect.width().round() as u32).clamp(320, 1600);
-    let h = (rect.height().round() as u32).clamp(240, 1000);
+    let (w, h) = canvas_dims_from_rect(&canvas);
     let pad = 2 * LAYER_MARGIN_PX as u32;
     let (Some(base_layer), Some(lens_layer), Some(overlay_layer)) = (
         OffscreenLayer::new(doc, w + pad, h + pad),
@@ -640,6 +695,7 @@ fn mount_one(window: &Window, doc: &Document, root: &Element) {
     wire_controls(root, lens_select_el, year_slider_el, play_btn_el, &state);
     wire_pointer_events(window, &canvas, &state);
     wire_keyboard_events(root, &state);
+    wire_resize(window, &state);
     {
         let mut s = state.borrow_mut();
         s.render();

@@ -691,14 +691,14 @@ fn wire_touch_button(btn: &Element, key_name: String, mount: &Rc<RefCell<Dracula
 }
 
 fn wire_touch_pad(root: &Element, mount: &Rc<RefCell<DraculaMount>>) {
-    let Ok(nodes) = root.query_selector_all("[data-sim-key]") else {
+    let Ok(nodes) = root.query_selector_all(crate::TOUCH_KEY_SELECTOR) else {
         return;
     };
     for i in 0..nodes.length() {
         let Some(btn) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) else {
             continue;
         };
-        let key_name = btn.get_attribute("data-sim-key").unwrap_or_default();
+        let key_name = btn.get_attribute(crate::TOUCH_KEY_ATTR).unwrap_or_default();
         if !key_name.is_empty() {
             wire_touch_button(&btn, key_name, mount);
         }

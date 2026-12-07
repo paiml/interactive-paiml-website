@@ -24,6 +24,12 @@ pub use scene::{build_scene, SceneBatch};
 /// Default `wasm-bindgen --target web` loader filename.
 pub const DEFAULT_LOADER_FILENAME: &str = "dracula3d_web.js";
 
+/// DOM attribute name used on touch-pad buttons (`site/prerender/src/page.rs`).
+pub const TOUCH_KEY_ATTR: &str = "data-touch-key";
+
+/// DOM selector used to discover touch-pad buttons inside a Dracula root element.
+pub const TOUCH_KEY_SELECTOR: &str = "[data-touch-key]";
+
 /// Default DOM readout throttle interval (`4 Hz` = `250 ms`).
 pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 250.0;
 
@@ -454,5 +460,17 @@ mod tests {
         assert!(ctrl.is_reduced_motion());
         ctrl.set_reduced_motion(false);
         ctrl.reset();
+    }
+
+    #[test]
+    fn touch_pad_selector_matches_prerender_attribute_and_handles_touch_keys() {
+        assert_eq!(TOUCH_KEY_ATTR, "data-touch-key");
+        assert_eq!(TOUCH_KEY_SELECTOR, "[data-touch-key]");
+        let mut ctrl = DraculaController::new(DraculaPreset::DraculaBoss3d, false);
+        for key in ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"] {
+            let down = ctrl.handle_key(key, key, true, false);
+            assert!(down.should_prevent_default);
+            let _ = ctrl.handle_key(key, key, false, false);
+        }
     }
 }
