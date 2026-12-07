@@ -16,22 +16,33 @@ fn hash_seed(s: &str) -> u64 {
 }
 
 fn family_color<'a>(family: &str, t: &'a Tokens) -> &'a str {
-    match family {
-        "linear" | "orbital" => &t.accent,
-        "trees" | "queueing" => &t.green,
-        "clustering" | "optimization" => &t.blue,
-        "neural" | "montecarlo" => &t.coral,
-        "timeseries" | "dynamical" => &t.blue,
-        "bayesian" | "labs" => &t.green,
+    const TABLE: &[(&str, u8)] = &[
+        ("trees", 1),
+        ("queueing", 1),
+        ("bayesian", 1),
+        ("labs", 1),
+        ("clustering", 2),
+        ("optimization", 2),
+        ("timeseries", 2),
+        ("dynamical", 2),
+        ("neural", 3),
+        ("montecarlo", 3),
+    ];
+    let slot = TABLE
+        .iter()
+        .find(|&&(k, _)| k == family)
+        .map_or(0, |&(_, v)| v);
+    match slot {
+        1 => &t.green,
+        2 => &t.blue,
+        3 => &t.coral,
         _ => &t.accent,
     }
 }
 
-fn model_graphic(m: &ModelEntry, t: &Tokens, accent: &str) -> String {
-    let h = hash_seed(&m.slug);
-    let phase = (h % 7) as i32;
-    match m.family.as_str() {
-        "linear" => format!(
+fn model_classical_graphic(family: &str, phase: i32, t: &Tokens, accent: &str) -> Option<String> {
+    match family {
+        "linear" => Some(format!(
             "<line x1=\"70\" y1=\"250\" x2=\"570\" y2=\"250\" stroke=\"{}\" stroke-width=\"1.5\"/>\
              <line x1=\"70\" y1=\"80\" x2=\"70\" y2=\"250\" stroke=\"{}\" stroke-width=\"1.5\"/>\
              <line x1=\"90\" y1=\"{}\" x2=\"550\" y2=\"{}\" stroke=\"{accent}\" stroke-width=\"3\"/>\
@@ -54,8 +65,8 @@ fn model_graphic(m: &ModelEntry, t: &Tokens, accent: &str) -> String {
             t.green,
             110 + phase * 2,
             t.coral
-        ),
-        "trees" => format!(
+        )),
+        "trees" => Some(format!(
             "<line x1=\"320\" y1=\"95\" x2=\"200\" y2=\"165\" stroke=\"{}\" stroke-width=\"2\"/>\
              <line x1=\"320\" y1=\"95\" x2=\"440\" y2=\"165\" stroke=\"{}\" stroke-width=\"2\"/>\
              <line x1=\"200\" y1=\"165\" x2=\"140\" y2=\"235\" stroke=\"{}\" stroke-width=\"2\"/>\
@@ -82,8 +93,8 @@ fn model_graphic(m: &ModelEntry, t: &Tokens, accent: &str) -> String {
             t.blue,
             t.blue,
             t.coral
-        ),
-        "clustering" => format!(
+        )),
+        "clustering" => Some(format!(
             "<circle cx=\"190\" cy=\"150\" r=\"46\" fill=\"none\" stroke=\"{accent}\" stroke-dasharray=\"5 4\" stroke-width=\"1.5\"/>\
              <circle cx=\"340\" cy=\"195\" r=\"44\" fill=\"none\" stroke=\"{}\" stroke-dasharray=\"5 4\" stroke-width=\"1.5\"/>\
              <circle cx=\"465\" cy=\"135\" r=\"40\" fill=\"none\" stroke=\"{}\" stroke-dasharray=\"5 4\" stroke-width=\"1.5\"/>\
@@ -91,7 +102,13 @@ fn model_graphic(m: &ModelEntry, t: &Tokens, accent: &str) -> String {
              <circle cx=\"328\" cy=\"190\" r=\"5\" fill=\"{}\"/><circle cx=\"355\" cy=\"206\" r=\"5\" fill=\"{}\"/>\
              <circle cx=\"456\" cy=\"128\" r=\"5\" fill=\"{}\"/><circle cx=\"476\" cy=\"146\" r=\"5\" fill=\"{}\"/>",
             t.green, t.coral, t.green, t.green, t.coral, t.coral
-        ),
+        )),
+        _ => None,
+    }
+}
+
+fn model_modern_graphic(family: &str, phase: i32, t: &Tokens, accent: &str) -> String {
+    match family {
         "neural" => format!(
             "<line x1=\"150\" y1=\"115\" x2=\"320\" y2=\"110\" stroke=\"{}\" stroke-width=\"1.2\"/>\
              <line x1=\"150\" y1=\"115\" x2=\"320\" y2=\"170\" stroke=\"{}\" stroke-width=\"1.2\"/>\
@@ -150,9 +167,17 @@ fn model_graphic(m: &ModelEntry, t: &Tokens, accent: &str) -> String {
     }
 }
 
-fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
-    if s.slug == "game-of-life-2d" {
-        return format!(
+fn model_graphic(m: &ModelEntry, t: &Tokens, accent: &str) -> String {
+    let phase = (hash_seed(&m.slug) % 7) as i32;
+    if let Some(svg) = model_classical_graphic(&m.family, phase, t, accent) {
+        return svg;
+    }
+    model_modern_graphic(&m.family, phase, t, accent)
+}
+
+fn sim_automata_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    match slug {
+        "game-of-life-2d" => Some(format!(
             "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{}\" stroke=\"{}\"/>\
              <rect x=\"152\" y=\"114\" width=\"18\" height=\"18\" fill=\"{acc}\"/><rect x=\"152\" y=\"134\" width=\"18\" height=\"18\" fill=\"{acc}\"/>\
              <rect x=\"172\" y=\"114\" width=\"18\" height=\"18\" fill=\"{acc}\"/><rect x=\"172\" y=\"134\" width=\"18\" height=\"18\" fill=\"{acc}\"/>\
@@ -161,10 +186,8 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
              <rect x=\"368\" y=\"174\" width=\"18\" height=\"18\" fill=\"{blu}\"/><rect x=\"388\" y=\"194\" width=\"18\" height=\"18\" fill=\"{blu}\"/>\
              <rect x=\"348\" y=\"214\" width=\"18\" height=\"18\" fill=\"{blu}\"/><rect x=\"368\" y=\"214\" width=\"18\" height=\"18\" fill=\"{blu}\"/><rect x=\"388\" y=\"214\" width=\"18\" height=\"18\" fill=\"{blu}\"/>",
             t.bg_elev, t.border_subtle, acc = t.accent, grn = t.green, blu = t.blue
-        );
-    }
-    if s.slug == "mdp-value-iteration" {
-        return format!(
+        )),
+        "mdp-value-iteration" => Some(format!(
             "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
              <rect x=\"136\" y=\"96\" width=\"58\" height=\"36\" fill=\"{acc}\" fill-opacity=\"0.22\" stroke=\"{bdr}\"/>\
              <rect x=\"202\" y=\"96\" width=\"58\" height=\"36\" fill=\"{acc}\" fill-opacity=\"0.35\" stroke=\"{bdr}\"/>\
@@ -173,15 +196,9 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
              <rect x=\"446\" y=\"142\" width=\"58\" height=\"36\" fill=\"{cor}\" fill-opacity=\"0.40\" stroke=\"{cor}\"/>\
              <polyline points=\"165,244 165,114 475,114\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"2.5\"/>\
              <circle cx=\"165\" cy=\"244\" r=\"7\" fill=\"{acc}\"/><circle cx=\"475\" cy=\"114\" r=\"8\" fill=\"{grn}\"/>",
-            elev = t.bg_elev,
-            bdr = t.border_subtle,
-            acc = t.accent,
-            grn = t.green,
-            cor = t.coral
-        );
-    }
-    if s.slug == "pid-inverted-pendulum" {
-        return format!(
+            elev = t.bg_elev, bdr = t.border_subtle, acc = t.accent, grn = t.green, cor = t.coral
+        )),
+        "pid-inverted-pendulum" => Some(format!(
             "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
              <line x1=\"156\" y1=\"228\" x2=\"484\" y2=\"228\" stroke=\"{mut}\" stroke-width=\"2.5\"/>\
              <line x1=\"320\" y1=\"214\" x2=\"282\" y2=\"116\" stroke=\"{bdr}\" stroke-dasharray=\"5 4\" stroke-width=\"1.5\"/>\
@@ -189,16 +206,9 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
              <rect x=\"294\" y=\"212\" width=\"52\" height=\"16\" rx=\"3\" fill=\"{blu}\" fill-opacity=\"0.35\" stroke=\"{blu}\" stroke-width=\"2\"/>\
              <line x1=\"320\" y1=\"214\" x2=\"334\" y2=\"118\" stroke=\"{acc}\" stroke-width=\"4\"/>\
              <circle cx=\"334\" cy=\"118\" r=\"9\" fill=\"{grn}\"/>",
-            elev = t.bg_elev,
-            bdr = t.border_subtle,
-            mut = t.text_muted,
-            blu = t.blue,
-            acc = t.accent,
-            grn = t.green
-        );
-    }
-    if s.slug == "wave-equation-2d" {
-        return format!(
+            elev = t.bg_elev, bdr = t.border_subtle, mut = t.text_muted, blu = t.blue, acc = t.accent, grn = t.green
+        )),
+        "wave-equation-2d" => Some(format!(
             "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
              <circle cx=\"250\" cy=\"174\" r=\"20\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2.5\"/>\
              <circle cx=\"250\" cy=\"174\" r=\"42\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
@@ -206,30 +216,24 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
              <circle cx=\"390\" cy=\"174\" r=\"22\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
              <circle cx=\"390\" cy=\"174\" r=\"46\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"1.8\"/>\
              <circle cx=\"250\" cy=\"174\" r=\"6\" fill=\"{acc}\"/>",
-            elev = t.bg_elev,
-            bdr = t.border_subtle,
-            acc = t.accent,
-            blu = t.blue,
-            grn = t.green
-        );
+            elev = t.bg_elev, bdr = t.border_subtle, acc = t.accent, blu = t.blue, grn = t.green
+        )),
+        _ => None,
     }
-    if s.slug == "reaction-diffusion-gs" {
-        return format!(
+}
+
+fn sim_wave_chaos_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    match slug {
+        "reaction-diffusion-gs" => Some(format!(
             "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
              <circle cx=\"215\" cy=\"144\" r=\"24\" fill=\"{acc}\" fill-opacity=\"0.24\" stroke=\"{acc}\" stroke-width=\"2\"/>\
              <circle cx=\"290\" cy=\"192\" r=\"28\" fill=\"{blu}\" fill-opacity=\"0.22\" stroke=\"{blu}\" stroke-width=\"2\"/>\
              <circle cx=\"392\" cy=\"138\" r=\"22\" fill=\"{grn}\" fill-opacity=\"0.22\" stroke=\"{grn}\" stroke-width=\"2\"/>\
              <path d=\"M 170 218 Q 225 170 280 218 T 390 198 T 470 220\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2.4\"/>\
              <circle cx=\"215\" cy=\"144\" r=\"7\" fill=\"{acc}\"/><circle cx=\"392\" cy=\"138\" r=\"7\" fill=\"{grn}\"/>",
-            elev = t.bg_elev,
-            bdr = t.border_subtle,
-            acc = t.accent,
-            blu = t.blue,
-            grn = t.green
-        );
-    }
-    if s.slug == "brachistochrone-lab" {
-        return format!(
+            elev = t.bg_elev, bdr = t.border_subtle, acc = t.accent, blu = t.blue, grn = t.green
+        )),
+        "brachistochrone-lab" => Some(format!(
             "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
              <line x1=\"160\" y1=\"106\" x2=\"480\" y2=\"226\" stroke=\"{mut}\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/>\
              <path d=\"M 160 106 Q 270 194 480 226\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2.4\"/>\
@@ -237,13 +241,28 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
              <circle cx=\"288\" cy=\"154\" r=\"7\" fill=\"{mut}\"/>\
              <circle cx=\"324\" cy=\"184\" r=\"7\" fill=\"{blu}\"/>\
              <circle cx=\"362\" cy=\"234\" r=\"8\" fill=\"{grn}\"/>",
-            elev = t.bg_elev,
-            bdr = t.border_subtle,
-            mut = t.text_muted,
-            blu = t.blue,
-            acc = t.accent,
-            grn = t.green
-        );
+            elev = t.bg_elev, bdr = t.border_subtle, mut = t.text_muted, blu = t.blue, acc = t.accent, grn = t.green
+        )),
+        "mandelbrot-zoom" => Some(format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <circle cx=\"320\" cy=\"174\" r=\"68\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"1.6\" stroke-dasharray=\"5 4\"/>\
+             <circle cx=\"338\" cy=\"174\" r=\"36\" fill=\"{blu}\" fill-opacity=\"0.24\" stroke=\"{blu}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"288\" cy=\"174\" r=\"18\" fill=\"{acc}\" fill-opacity=\"0.30\" stroke=\"{acc}\" stroke-width=\"2\"/>\
+             <circle cx=\"262\" cy=\"174\" r=\"7\" fill=\"{cor}\"/>\
+             <path d=\"M 338 174 Q 312 134 288 174 Q 312 214 338 174\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>",
+            elev = t.bg_elev, bdr = t.border_subtle, grn = t.green, blu = t.blue, acc = t.accent, cor = t.coral
+        )),
+        _ => None,
+    }
+}
+
+fn custom_sim_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    sim_automata_graphic(slug, t).or_else(|| sim_wave_chaos_graphic(slug, t))
+}
+
+fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
+    if let Some(svg) = custom_sim_graphic(&s.slug, t) {
+        return svg;
     }
     let h = hash_seed(&s.slug);
     let rx = 140 + (h % 45) as i32;
@@ -272,6 +291,12 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
              <rect x=\"430\" y=\"165\" width=\"52\" height=\"80\" fill=\"{}\"/>",
             t.border_subtle, t.blue, t.blue, t.coral, t.green
         ),
+        _ => sim_tail_graphic(&s.domain, t, accent),
+    }
+}
+
+fn sim_tail_graphic(family: &str, t: &Tokens, accent: &str) -> String {
+    match family {
         "optimization" => format!(
             "<polygon points=\"140,210 220,105 345,125 480,100 510,220 350,235 230,200\" fill=\"none\" stroke=\"{accent}\" stroke-width=\"2.2\"/>\
              <circle cx=\"140\" cy=\"210\" r=\"6\" fill=\"{}\"/><circle cx=\"220\" cy=\"105\" r=\"6\" fill=\"{}\"/>\
@@ -464,13 +489,9 @@ pub fn cheatsheet_poster(s: &CheatSheetEntry, receipt_sha: &str, t: &Tokens) -> 
     wrap_poster(t, &badge, &s.title, &footer, &body)
 }
 
-fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
-    let mut b = format!(
-        "<rect x=\"54\" y=\"72\" width=\"532\" height=\"212\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>",
-        t.bg_ground, t.border_subtle
-    );
-    let extra = match g.preset.as_str() {
-        "pong" => format!(
+fn early_arcade_graphic(preset: &str, t: &Tokens) -> Option<String> {
+    match preset {
+        "pong" => Some(format!(
             "<line x1=\"320\" y1=\"80\" x2=\"320\" y2=\"276\" stroke=\"{bdr}\" stroke-dasharray=\"6 6\"/>\
              <rect x=\"84\" y=\"122\" width=\"12\" height=\"64\" fill=\"{acc}\"/>\
              <rect x=\"544\" y=\"158\" width=\"12\" height=\"64\" fill=\"{grn}\"/>\
@@ -480,8 +501,8 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             acc = t.accent,
             grn = t.green,
             blu = t.blue
-        ),
-        "breakout" => format!(
+        )),
+        "breakout" => Some(format!(
             "<rect x=\"80\" y=\"92\" width=\"76\" height=\"16\" fill=\"{cor}\"/>\
              <rect x=\"164\" y=\"92\" width=\"76\" height=\"16\" fill=\"{cor}\"/>\
              <rect x=\"332\" y=\"92\" width=\"76\" height=\"16\" fill=\"{acc}\"/>\
@@ -496,8 +517,8 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             grn = t.green,
             blu = t.blue,
             pri = t.text_primary
-        ),
-        "lunar_lander" => format!(
+        )),
+        "lunar_lander" => Some(format!(
             "<polyline points=\"54,248 140,224 210,248 390,248 470,214 586,242\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\
              <line x1=\"244\" y1=\"248\" x2=\"356\" y2=\"248\" stroke=\"{grn}\" stroke-width=\"4\"/>\
              <polygon points=\"300,126 286,162 314,162\" fill=\"none\" stroke=\"{pri}\" stroke-width=\"2.5\"/>\
@@ -506,8 +527,8 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             grn = t.green,
             pri = t.text_primary,
             cor = t.coral
-        ),
-        "asteroids" => format!(
+        )),
+        "asteroids" => Some(format!(
             "<polygon points=\"146,110 186,120 198,154 162,174 128,152\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\
              <polygon points=\"466,112 518,128 504,178 450,164\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
              <polygon points=\"430,214 456,222 446,246 418,238\" fill=\"none\" stroke=\"{cor}\" stroke-width=\"2\"/>\
@@ -518,8 +539,14 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             cor = t.coral,
             grn = t.green,
             pri = t.text_primary
-        ),
-        "space_invaders" => format!(
+        )),
+        _ => None,
+    }
+}
+
+fn classic_raster_graphic(preset: &str, t: &Tokens) -> Option<String> {
+    match preset {
+        "space_invaders" => Some(format!(
             "<rect x=\"118\" y=\"96\" width=\"24\" height=\"16\" fill=\"{cor}\"/>\
              <rect x=\"178\" y=\"96\" width=\"24\" height=\"16\" fill=\"{cor}\"/>\
              <rect x=\"238\" y=\"96\" width=\"24\" height=\"16\" fill=\"{cor}\"/>\
@@ -535,16 +562,16 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             acc = t.accent,
             blu = t.blue,
             grn = t.green
-        ),
-        "snake" => format!(
+        )),
+        "snake" => Some(format!(
             "<polyline points=\"128,176 224,176 224,128 368,128 368,208 432,208\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"16\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"/>\
              <rect x=\"424\" y=\"200\" width=\"18\" height=\"18\" fill=\"{acc}\"/>\
              <circle cx=\"512\" cy=\"144\" r=\"9\" fill=\"{cor}\"/>",
             grn = t.green,
             acc = t.accent,
             cor = t.coral
-        ),
-        "frogger_2d" => format!(
+        )),
+        "frogger_2d" => Some(format!(
             "<rect x=\"120\" y=\"68\" width=\"400\" height=\"24\" rx=\"4\" fill=\"{grn}\" fill-opacity=\"0.28\" stroke=\"{grn}\" stroke-width=\"1.5\"/>\
              <circle cx=\"200\" cy=\"80\" r=\"7\" fill=\"{grn}\"/><circle cx=\"320\" cy=\"80\" r=\"7\" fill=\"{grn}\"/><circle cx=\"440\" cy=\"80\" r=\"7\" fill=\"{grn}\"/>\
              <rect x=\"144\" y=\"104\" width=\"84\" height=\"18\" rx=\"4\" fill=\"{acc}\" fill-opacity=\"0.85\"/>\
@@ -559,8 +586,32 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             grn = t.green,
             acc = t.accent,
             cor = t.coral
-        ),
-        "pac_maze_2d" => format!(
+        )),
+        "minesweeper_2d" => Some(format!(
+            "<rect x=\"222\" y=\"78\" width=\"196\" height=\"196\" rx=\"6\" fill=\"{elev}\" stroke=\"{bdr}\" stroke-width=\"2\"/>\
+             <rect x=\"232\" y=\"88\" width=\"54\" height=\"54\" rx=\"4\" fill=\"{bdr}\" fill-opacity=\"0.4\" stroke=\"{bdr}\"/>\
+             <rect x=\"293\" y=\"88\" width=\"54\" height=\"54\" rx=\"4\" fill=\"{blu}\" fill-opacity=\"0.20\" stroke=\"{blu}\"/>\
+             <rect x=\"354\" y=\"88\" width=\"54\" height=\"54\" rx=\"4\" fill=\"{grn}\" fill-opacity=\"0.20\" stroke=\"{grn}\"/>\
+             <rect x=\"232\" y=\"149\" width=\"54\" height=\"54\" rx=\"4\" fill=\"{acc}\" fill-opacity=\"0.22\" stroke=\"{acc}\" stroke-width=\"2\"/>\
+             <rect x=\"293\" y=\"149\" width=\"54\" height=\"54\" rx=\"4\" fill=\"{bdr}\" fill-opacity=\"0.4\" stroke=\"{bdr}\"/>\
+             <rect x=\"354\" y=\"149\" width=\"54\" height=\"54\" rx=\"4\" fill=\"{cor}\" fill-opacity=\"0.24\" stroke=\"{cor}\"/>\
+             <text x=\"320\" y=\"122\" text-anchor=\"middle\" fill=\"{blu}\" font-family=\"monospace\" font-size=\"22\" font-weight=\"700\">1</text>\
+             <text x=\"381\" y=\"122\" text-anchor=\"middle\" fill=\"{grn}\" font-family=\"monospace\" font-size=\"22\" font-weight=\"700\">2</text>\
+             <polygon points=\"373,190 373,162 394,172 373,180\" fill=\"{cor}\"/>",
+            elev = t.bg_elev,
+            bdr = t.border_subtle,
+            blu = t.blue,
+            grn = t.green,
+            acc = t.accent,
+            cor = t.coral
+        )),
+        _ => None,
+    }
+}
+
+fn mid_arcade_graphic(preset: &str, t: &Tokens) -> Option<String> {
+    match preset {
+        "pac_maze_2d" => Some(format!(
             "<rect x=\"96\" y=\"96\" width=\"448\" height=\"164\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
              <rect x=\"144\" y=\"132\" width=\"84\" height=\"26\" fill=\"{blu}\" fill-opacity=\"0.22\" stroke=\"{blu}\" stroke-width=\"1.5\"/>\
              <rect x=\"412\" y=\"132\" width=\"84\" height=\"26\" fill=\"{blu}\" fill-opacity=\"0.22\" stroke=\"{blu}\" stroke-width=\"1.5\"/>\
@@ -573,8 +624,8 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             pri = t.text_primary,
             cor = t.coral,
             grn = t.green
-        ),
-        "missile_command_2d" => format!(
+        )),
+        "missile_command_2d" => Some(format!(
             "<line x1=\"74\" y1=\"256\" x2=\"566\" y2=\"256\" stroke=\"{acc}\" stroke-width=\"2\"/>\
              <rect x=\"144\" y=\"238\" width=\"34\" height=\"18\" fill=\"{blu}\"/><rect x=\"212\" y=\"238\" width=\"34\" height=\"18\" fill=\"{blu}\"/>\
              <rect x=\"394\" y=\"238\" width=\"34\" height=\"18\" fill=\"{blu}\"/><rect x=\"462\" y=\"238\" width=\"34\" height=\"18\" fill=\"{blu}\"/>\
@@ -587,8 +638,8 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             blu = t.blue,
             grn = t.green,
             cor = t.coral
-        ),
-        "centipede_2d" => format!(
+        )),
+        "centipede_2d" => Some(format!(
             "<polyline points=\"150,110 180,110 210,110 240,110 240,140 270,140 300,140 330,140\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"4\"/>\
              <circle cx=\"150\" cy=\"110\" r=\"10\" fill=\"{acc}\"/><circle cx=\"180\" cy=\"110\" r=\"8\" fill=\"{grn}\"/><circle cx=\"210\" cy=\"110\" r=\"8\" fill=\"{grn}\"/><circle cx=\"240\" cy=\"110\" r=\"8\" fill=\"{grn}\"/>\
              <circle cx=\"240\" cy=\"140\" r=\"8\" fill=\"{grn}\"/><circle cx=\"270\" cy=\"140\" r=\"8\" fill=\"{grn}\"/><circle cx=\"300\" cy=\"140\" r=\"8\" fill=\"{grn}\"/><circle cx=\"330\" cy=\"140\" r=\"8\" fill=\"{grn}\"/>\
@@ -599,8 +650,8 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             grn = t.green,
             cor = t.coral,
             blu = t.blue
-        ),
-        "flappy_physics_2d" => format!(
+        )),
+        "flappy_physics_2d" => Some(format!(
             "<rect x=\"256\" y=\"76\" width=\"42\" height=\"64\" fill=\"{grn}\" fill-opacity=\"0.28\" stroke=\"{grn}\" stroke-width=\"2\"/>\
              <rect x=\"256\" y=\"214\" width=\"42\" height=\"64\" fill=\"{grn}\" fill-opacity=\"0.28\" stroke=\"{grn}\" stroke-width=\"2\"/>\
              <rect x=\"418\" y=\"76\" width=\"42\" height=\"86\" fill=\"{grn}\" fill-opacity=\"0.28\" stroke=\"{grn}\" stroke-width=\"2\"/>\
@@ -612,7 +663,23 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             blu = t.blue,
             acc = t.accent,
             pri = t.text_primary
-        ),
+        )),
+        _ => None,
+    }
+}
+
+fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
+    let mut b = format!(
+        "<rect x=\"54\" y=\"72\" width=\"532\" height=\"212\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>",
+        t.bg_ground, t.border_subtle
+    );
+    let extra = if let Some(svg) = early_arcade_graphic(&g.preset, t)
+        .or_else(|| classic_raster_graphic(&g.preset, t))
+        .or_else(|| mid_arcade_graphic(&g.preset, t))
+    {
+        svg
+    } else {
+        match g.preset.as_str() {
         "galaga_2d" => format!(
             "<polygon points=\"230,96 242,108 236,116 224,116 218,108\" fill=\"{grn}\"/>\
              <polygon points=\"290,96 302,108 296,116 284,116 278,108\" fill=\"{grn}\"/>\
@@ -665,6 +732,7 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             grn = t.green,
             cor = t.coral
         ),
+        }
     };
     b.push_str(&extra);
     b

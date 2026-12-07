@@ -1,4 +1,4 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for 2048 Merge Grid.
+//! HiDPI Canvas2D renderer (`wasm32` only) for 2048 Merge Grid & Minesweeper Logic.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
@@ -6,6 +6,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use crate::common::{bounded_canvas_dims, GameStatus, Palette, Rgb, ARENA_H, ARENA_W};
 use crate::grid_2048::{Grid2048Game, GRID_SIDE};
+use crate::minesweeper::{MinesweeperGame, BOARD_BOX_H, BOARD_BOX_W, BOARD_BOX_X, BOARD_BOX_Y};
 use crate::sim::{ArcadePack03Controller, GameKind};
 
 const BOARD_X: f64 = 44.0;
@@ -76,6 +77,7 @@ impl Canvas2dRenderer {
 
         match &ctrl.game {
             GameKind::Grid2048(g) => draw_grid_2048(ctx, &self.pal, g),
+            GameKind::Minesweeper(g) => draw_minesweeper(ctx, &self.pal, g),
         }
         draw_hud(ctx, &self.pal, ctrl);
     }
@@ -140,16 +142,15 @@ fn draw_cell(
     }
 }
 
-fn draw_sidebar_card(
+fn draw_sidebar_card_at(
     ctx: &CanvasRenderingContext2d,
     pal: &Palette,
-    y: f64,
+    rect: (f64, f64, f64),
     label: &str,
     value: &str,
     col: Rgb,
 ) {
-    let sx = BOARD_X + BOARD_SIZE + 22.0;
-    let sw = ARENA_W - sx - 28.0;
+    let (sx, y, sw) = rect;
     ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.75));
     ctx.fill_rect(sx, y, sw, 46.0);
     ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
@@ -164,6 +165,19 @@ fn draw_sidebar_card(
     ctx.set_font("700 15px ui-monospace, SFMono-Regular, Menlo, monospace");
     ctx.set_fill_style_str(&col.css_rgb());
     let _ = ctx.fill_text(value, sx + 12.0, y + 36.0);
+}
+
+fn draw_sidebar_card(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    y: f64,
+    label: &str,
+    value: &str,
+    col: Rgb,
+) {
+    let sx = BOARD_X + BOARD_SIZE + 22.0;
+    let sw = ARENA_W - sx - 28.0;
+    draw_sidebar_card_at(ctx, pal, (sx, y, sw), label, value, col);
 }
 
 fn draw_grid_2048(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &Grid2048Game) {
@@ -237,6 +251,152 @@ fn draw_grid_2048(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &Grid2048Gam
     ctx.fill();
 }
 
+fn clue_color(pal: &Palette, clue: i8, ok: bool) -> Rgb {
+    if !ok {
+        return pal.coral;
+    }
+    match clue {
+        1 => pal.blue,
+        2 => pal.green,
+        3 => pal.accent,
+        _ => pal.coral,
+    }
+}
+
+fn draw_ms_cell(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    g: &MinesweeperGame,
+    idx: usize,
+    geom: (f64, f64, f64),
+    ok: bool,
+) {
+    let (ox, oy, cell) = geom;
+    let r = idx / g.grid_cols;
+    let c = idx % g.grid_cols;
+    let x = ox + (c as f64) * cell + 1.0;
+    let y = oy + (r as f64) * cell + 1.0;
+    let sz = cell - 2.0;
+    let st = g.cells[idx];
+    let flash = g.flash[idx];
+
+    let fill = if st.revealed && st.mine {
+        pal.coral.css_rgba(0.60)
+    } else if st.revealed {
+        pal.bg_ground.css_rgba(0.90)
+    } else {
+        pal.bg_surface.css_rgba((0.85 + flash * 0.15).min(1.0))
+    };
+    ctx.set_fill_style_str(&fill);
+    ctx.fill_rect(x, y, sz, sz);
+    ctx.set_stroke_style_str(
+        &if st.revealed {
+            pal.border_subtle
+        } else {
+            pal.text_muted
+        }
+        .css_rgba(0.55),
+    );
+    ctx.set_line_width(1.0);
+    ctx.stroke_rect(x, y, sz, sz);
+
+    let cx = x + sz * 0.5;
+    let cy = y + sz * 0.5;
+    if st.revealed && st.mine {
+        ctx.begin_path();
+        let _ = ctx.arc(cx, cy, sz * 0.28, 0.0, TAU);
+        ctx.set_fill_style_str(&pal.coral.css_rgb());
+        ctx.fill();
+    } else if st.revealed && st.clue != 0 {
+        ctx.set_font("700 13px ui-monospace, SFMono-Regular, Menlo, monospace");
+        ctx.set_text_align("center");
+        ctx.set_fill_style_str(&clue_color(pal, st.clue, ok).css_rgb());
+        let _ = ctx.fill_text(&st.clue.to_string(), cx, cy + 5.0);
+    } else if st.flagged {
+        ctx.begin_path();
+        ctx.move_to(cx - 4.0, cy + 5.0);
+        ctx.line_to(cx - 4.0, cy - 6.0);
+        ctx.line_to(cx + 6.0, cy - 2.0);
+        ctx.line_to(cx - 4.0, cy + 1.0);
+        ctx.set_fill_style_str(&pal.accent.css_rgb());
+        ctx.fill();
+    }
+    if r == g.cursor_r && c == g.cursor_c {
+        ctx.set_stroke_style_str(&pal.accent.css_rgb());
+        ctx.set_line_width(2.2);
+        ctx.stroke_rect(x + 1.0, y + 1.0, sz - 2.0, sz - 2.0);
+    }
+}
+
+fn draw_minesweeper(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &MinesweeperGame) {
+    let ok = g.invariant_ok();
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.8));
+    ctx.fill_rect(BOARD_BOX_X, BOARD_BOX_Y, BOARD_BOX_W, BOARD_BOX_H);
+    ctx.set_stroke_style_str(&if ok { pal.border_subtle } else { pal.coral }.css_rgb());
+    ctx.set_line_width(1.5);
+    ctx.stroke_rect(BOARD_BOX_X, BOARD_BOX_Y, BOARD_BOX_W, BOARD_BOX_H);
+
+    let geom = g.board_layout();
+    for idx in 0..g.cell_count() {
+        draw_ms_cell(ctx, pal, g, idx, geom, ok);
+    }
+
+    let sx = BOARD_BOX_X + BOARD_BOX_W + 16.0;
+    let sw = ARENA_W - sx - 20.0;
+    draw_sidebar_card_at(
+        ctx,
+        pal,
+        (sx, 42.0, sw),
+        "FLAGS / MINES",
+        &format!("{} / {}", g.flag_count(), g.actual_mines()),
+        pal.accent,
+    );
+    draw_sidebar_card_at(
+        ctx,
+        pal,
+        (sx, 96.0, sw),
+        "SOLVER / CONSERVATION",
+        if ok { "ZERO-GUESS OK" } else { "FALSIFIED" },
+        if ok { pal.green } else { pal.coral },
+    );
+    draw_sidebar_card_at(
+        ctx,
+        pal,
+        (sx, 150.0, sw),
+        "SAFE CLEARED",
+        &format!("{} / {}", g.revealed_safe_count(), g.total_safe_count()),
+        pal.blue,
+    );
+    draw_sidebar_card_at(
+        ctx,
+        pal,
+        (sx, 204.0, sw),
+        "WINS / MOVES",
+        &format!("{} | {}", g.wins, g.moves),
+        pal.text_primary,
+    );
+
+    let bar_y = 262.0;
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.75));
+    ctx.fill_rect(sx, bar_y, sw, 76.0);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(sx, bar_y, sw, 76.0);
+    let pct = (g.revealed_safe_count() as f64 / g.total_safe_count().max(1) as f64).clamp(0.0, 1.0);
+    ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text("LOGIC SOLVER PROGRESS", sx + 12.0, bar_y + 20.0);
+    ctx.set_fill_style_str(&pal.bg_surface.css_rgb());
+    ctx.fill_rect(sx + 12.0, bar_y + 30.0, sw - 24.0, 14.0);
+    ctx.set_fill_style_str(&if ok { pal.accent } else { pal.coral }.css_rgb());
+    ctx.fill_rect(sx + 12.0, bar_y + 30.0, (sw - 24.0) * pct, 14.0);
+    let pulse_x = sx + 22.0 + 0.5 * (1.0 + g.pulse_phase.sin()) * (sw - 44.0);
+    ctx.begin_path();
+    let _ = ctx.arc(pulse_x, bar_y + 60.0, 4.5, 0.0, TAU);
+    ctx.set_fill_style_str(&if ok { pal.green } else { pal.coral }.css_rgb());
+    ctx.fill();
+}
+
 fn active_status_label(status: GameStatus, ai_mode: bool, target_tile: u32) -> String {
     match status {
         GameStatus::Playing => {
@@ -260,6 +420,7 @@ fn hud_status_tag(ctrl: &ArcadePack03Controller) -> String {
     }
     match &ctrl.game {
         GameKind::Grid2048(g) => active_status_label(g.status, ctrl.ai_mode, g.params.target_tile),
+        GameKind::Minesweeper(g) => active_status_label(g.status, ctrl.ai_mode, g.actual_mines()),
     }
 }
 
@@ -267,6 +428,15 @@ fn hud_stats_text(ctrl: &ArcadePack03Controller, status_tag: &str) -> String {
     match &ctrl.game {
         GameKind::Grid2048(g) => {
             format!("SCORE {} | MAX {} | {}", g.score, g.max_tile(), status_tag)
+        }
+        GameKind::Minesweeper(g) => {
+            format!(
+                "MINES {} | SAFE {}/{} | {}",
+                g.actual_mines(),
+                g.revealed_safe_count(),
+                g.total_safe_count(),
+                status_tag
+            )
         }
     }
 }

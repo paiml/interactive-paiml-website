@@ -171,6 +171,14 @@ machine:
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_minesweeper_stage:
+      id: "game_minesweeper_stage"
+      description: "Live Minesweeper Logic WASM stage (/games/minesweeper-2d/) enforcing mine-count conservation, clue consistency, zero-guess solver, >=48px touch D-pad + REVEAL + FLAG, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Minesweeper Logic runs live canvas, >=48px touch D-pad + REVEAL/FLAG, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     sim_coupled_oscillators_stage:
       id: "sim_coupled_oscillators_stage"
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
@@ -224,6 +232,14 @@ machine:
       description: "Live Brachistochrone Race WASM stage (/simulations/brachistochrone-lab/) verifying cycloid T_cyc < T_para < T_line optimality and E == E0 energy conservation with apr-editor manifold recovery"
       invariants:
         - description: "Brachistochrone Race satisfies T_cyc < T_para < T_line and supports friction/curvature falsification and cycloid manifold recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_mandelbrot_stage:
+      id: "sim_mandelbrot_stage"
+      description: "Live Mandelbrot & Julia Explorer WASM stage (/simulations/mandelbrot-zoom/) verifying |z| > 2 escape-radius soundness and smooth iteration coloring with apr-editor manifold recovery"
+      invariants:
+        - description: "Mandelbrot & Julia Explorer satisfies escape_radius >= 2.0 and supports sub-2 falsification and manifold projection"
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -322,8 +338,17 @@ machine:
           selector: "canvas[data-sim-canvas][data-sim-preset=\"brachistochrone_lab\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "brachistochrone_to_solutions"
+    - id: "brachistochrone_to_mandelbrot"
       from: "sim_brachistochrone_stage"
+      to: "sim_mandelbrot_stage"
+      event: "open_mandelbrot_zoom"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"mandelbrot_zoom\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "mandelbrot_to_solutions"
+      from: "sim_mandelbrot_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -462,8 +487,21 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"ArrowLeft\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "grid_2048_to_battlezone"
+    - id: "grid_2048_to_minesweeper"
       from: "game_2048_stage"
+      to: "game_minesweeper_stage"
+      event: "open_minesweeper_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"minesweeper_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"f\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "minesweeper_to_battlezone"
+      from: "game_minesweeper_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:

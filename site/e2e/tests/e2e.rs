@@ -241,6 +241,8 @@ async fn verifies_static_indexes_and_live_wasm_canvases() {
     verify_hour6_viewport(&page, &log, &srv, 375, 812, true).await;
     verify_hour7_viewport(&page, &log, &srv, 1440, 900, false).await;
     verify_hour7_viewport(&page, &log, &srv, 375, 812, true).await;
+    verify_hour8_viewport(&page, &log, &srv, 1440, 900, false).await;
+    verify_hour8_viewport(&page, &log, &srv, 375, 812, true).await;
 
     session.close().await;
 }
@@ -1591,4 +1593,189 @@ async fn verify_hour7_viewport(
     set_viewport(page, width, height, mobile).await;
     verify_grid_2048_stage(page, log, srv, width).await;
     verify_brachistochrone_stage(page, log, srv, width).await;
+}
+
+async fn verify_minesweeper_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/games/minesweeper-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-games-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: mines="),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    assert_touch_pad_geometry(page, width as f64, route).await;
+    click_element(page, route, "[data-touch-key=\"ArrowRight\"]").await;
+    click_element(page, route, "canvas[data-sim-canvas]").await;
+    click_element(page, route, "[data-touch-key=\"f\"]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Human"),
+    )
+    .await;
+    click_element(page, route, "[data-touch-key=\"Space\"]").await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Project to Verified Manifold",
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "cols=12\nrows=9\nmine_count=99\nclue_offset=1\nai_hz=5.00",
+        "mine_count=99",
+        "clue_offset=0",
+        ("canvas[data-sim-canvas]", "data-games-mounted", "1"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: mines="),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_mandelbrot_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/simulations/mandelbrot-zoom/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-sim-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: |z|>2.000"),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    let touch_pads = page
+        .find_elements("[data-touch-pad]")
+        .await
+        .expect("query touch-pad on sim");
+    assert!(
+        touch_pads.is_empty(),
+        "{route}: Mandelbrot simulation must not render [data-touch-pad]"
+    );
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    click_element(page, route, "button[data-sim-scenario]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Julia"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Project to Verified Manifold",
+    )
+    .await;
+    replace_textarea_text(
+        page,
+        route,
+        "textarea[data-apr-spec]",
+        "escape_radius=6.000\ncenter_x=-0.745\ncenter_y=0.130\nzoom=4.000\nmax_iter=96",
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: |z|>2.000"),
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "escape_radius=1.200\ncenter_x=-0.550\ncenter_y=0.000\nzoom=1.000\nmax_iter=64",
+        "escape_radius=1.200",
+        "escape_radius=2.000",
+        ("canvas[data-sim-canvas]", "data-sim-mounted", "1"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: |z|>2.000"),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_hour8_viewport(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+    height: i64,
+    mobile: bool,
+) {
+    set_viewport(page, width, height, mobile).await;
+    verify_minesweeper_stage(page, log, srv, width).await;
+    verify_mandelbrot_stage(page, log, srv, width).await;
 }

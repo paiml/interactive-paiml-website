@@ -7,6 +7,7 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GamePreset {
     Grid2048,
+    Minesweeper2d,
 }
 
 impl GamePreset {
@@ -14,6 +15,7 @@ impl GamePreset {
     pub fn from_attr(s: &str) -> Option<Self> {
         match s.trim() {
             "grid_2048" => Some(Self::Grid2048),
+            "minesweeper_2d" => Some(Self::Minesweeper2d),
             _ => None,
         }
     }
@@ -22,6 +24,7 @@ impl GamePreset {
     pub fn default_seed(self) -> u64 {
         match self {
             Self::Grid2048 => 8014,
+            Self::Minesweeper2d => 8015,
         }
     }
 
@@ -29,13 +32,14 @@ impl GamePreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::Grid2048 => "2048 MERGE GRID",
+            Self::Minesweeper2d => "MINESWEEPER LOGIC",
         }
     }
 
     /// Direct canvas drag axes supported on touch devices.
     pub fn drag_axes(self) -> DragAxes {
         match self {
-            Self::Grid2048 => DragAxes::Cardinal2D,
+            Self::Grid2048 | Self::Minesweeper2d => DragAxes::Cardinal2D,
         }
     }
 }
@@ -169,6 +173,7 @@ pub enum Key {
     Left,
     Right,
     Action,
+    Flag,
 }
 
 impl Key {
@@ -179,6 +184,7 @@ impl Key {
             Self::Left => 1 << 2,
             Self::Right => 1 << 3,
             Self::Action => 1 << 4,
+            Self::Flag => 1 << 5,
         }
     }
 
@@ -200,6 +206,8 @@ impl Key {
             (" ", Key::Action),
             ("Spacebar", Key::Action),
             ("Space", Key::Action),
+            ("f", Key::Flag),
+            ("F", Key::Flag),
         ];
         KEY_MAP
             .iter()
@@ -302,6 +310,15 @@ pub fn fmt_fixed2(val: f64) -> String {
 pub fn f64_to_u32_exact(n: f64) -> Option<u32> {
     (n.is_finite() && n >= 0.0 && n <= f64::from(u32::MAX) && (n - n.round()).abs() < 1e-9)
         .then_some(n.round() as u32)
+}
+
+/// Convert a finite integer-valued `f64` to `i32`.
+pub fn f64_to_i32_exact(n: f64) -> Option<i32> {
+    (n.is_finite()
+        && n >= f64::from(i32::MIN)
+        && n <= f64::from(i32::MAX)
+        && (n - n.round()).abs() < 1e-9)
+        .then_some(n.round() as i32)
 }
 
 /// Quantize a finite `f64` to 2 decimal places.
@@ -571,10 +588,17 @@ mod tests {
             GamePreset::from_attr("grid_2048"),
             Some(GamePreset::Grid2048)
         );
+        assert_eq!(
+            GamePreset::from_attr("minesweeper_2d"),
+            Some(GamePreset::Minesweeper2d)
+        );
         assert_eq!(GamePreset::from_attr("unknown"), None);
         assert_eq!(GamePreset::Grid2048.default_seed(), 8014);
+        assert_eq!(GamePreset::Minesweeper2d.default_seed(), 8015);
         assert_eq!(GamePreset::Grid2048.hud_title(), "2048 MERGE GRID");
+        assert_eq!(GamePreset::Minesweeper2d.hud_title(), "MINESWEEPER LOGIC");
         assert_eq!(GamePreset::Grid2048.drag_axes(), DragAxes::Cardinal2D);
+        assert_eq!(GamePreset::Minesweeper2d.drag_axes(), DragAxes::Cardinal2D);
 
         let mut rng = Rng::new(42);
         let a = rng.next_f64();
@@ -586,6 +610,8 @@ mod tests {
         assert_eq!(Key::from_dom_key("d"), Some(Key::Right));
         assert_eq!(Key::from_dom_key(" "), Some(Key::Action));
         assert_eq!(Key::from_dom_key("Space"), Some(Key::Action));
+        assert_eq!(Key::from_dom_key("f"), Some(Key::Flag));
+        assert_eq!(Key::from_dom_key("F"), Some(Key::Flag));
         assert_eq!(Key::from_dom_key("Escape"), None);
 
         let mut input = InputState::default();
@@ -632,6 +658,8 @@ mod tests {
         assert_eq!(fmt_fixed2(f64::NAN), "NaN");
         assert_eq!(f64_to_u32_exact(3.0), Some(3));
         assert_eq!(f64_to_u32_exact(-1.0), None);
+        assert_eq!(f64_to_i32_exact(-2.0), Some(-2));
+        assert_eq!(f64_to_i32_exact(1.5), None);
         assert_eq!(clamp_f64_or(f64::NAN, 1.0, 5.0, 2.5), 2.5);
         assert_eq!(clamp_f64_or(9.0, 1.0, 5.0, 2.5), 5.0);
         assert!(check_param_range("x", 2.0, 1.0, 5.0).is_ok());
@@ -659,6 +687,8 @@ mod tests {
         let mut act = InputState::default();
         act.set_key(Key::Action, true);
         assert!(act.was_pressed(Key::Action));
+        act.set_key(Key::Flag, true);
+        assert!(act.was_pressed(Key::Flag));
         for sample in [
             b"" as &[u8],
             b"a",

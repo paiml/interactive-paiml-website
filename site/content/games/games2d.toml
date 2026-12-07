@@ -560,3 +560,49 @@ action = "Toggle Human or AI"
 [[game.controls]]
 key = "Esc"
 action = "Release focus"
+
+[[game]]
+slug = "minesweeper-2d"
+game_id = "GAME-2D-015"
+title = "Minesweeper Logic"
+category = "games2d"
+bundle = "arcade-pack-03"
+preset = "minesweeper_2d"
+seed = 8015
+featured = true
+summary = "Deterministic constraint-satisfaction Minesweeper featuring a zero-guess logical deduction solver, exact mine-count conservation, adjacency clue verification, >=48px touch D-pad with Reveal/Flag, and client-side manifold projection."
+emc_ref = "EMC-GAME-015 (Exact mine-count conservation & zero-guess constraint solver)"
+contract = "cols in 6..=14, rows in 6..=10, actual mines == mine_count in 4..=(cols*rows)/5, clue_offset == 0 with every cell clue equal to its exact 8-neighbor mine count, and board is 100% solvable by deterministic single-cell and pairwise subset deduction without guessing."
+falsification = "Falsified if actual mine count drifts from mine_count, clue_offset != 0 or any adjacency clue mismatches neighbor mines, or the constraint solver requires guessing; project_and_recover restores bounded parameters, exact mine placement, zero-guess solvability, and recomputes all clues."
+equation_label = "Mine Conservation & Subset Constraint Deduction"
+equation_mathml = "<math display=\"block\"><mrow><munder><mo>&#x2211;</mo><mi>i</mi></munder><msub><mi>m</mi><mi>i</mi></msub><mo>=</mo><msub><mi>M</mi><mi>target</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>c</mi><mi>u</mi></msub><mo>=</mo><munder><mo>&#x2211;</mo><mrow><mi>v</mi><mo>&#x2208;</mo><mi>N</mi><mo>(</mo><mi>u</mi><mo>)</mo></mrow></munder><msub><mi>m</mi><mi>v</mi></msub></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Move cell cursor"
+
+[[game.controls]]
+key = "Space"
+action = "Reveal cell or step solver"
+
+[[game.controls]]
+key = "F"
+action = "Toggle mine flag"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset board"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"

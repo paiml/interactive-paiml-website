@@ -1,15 +1,19 @@
-//! Unified controller for `arcade-pack-03-web` managing 2048 Merge Grid, touch/key inputs, and apr-editor recovery.
+//! Unified controller for `arcade-pack-03-web` managing 2048 Merge Grid, Minesweeper Logic, touch/key inputs, and apr-editor recovery.
 
 use crate::common::{
     base64url_decode, base64url_encode, DragDirs, GamePreset, GameStatus, InputState, Key,
 };
 use crate::grid_2048::{project_and_recover as fix_grid_2048, Grid2048Game, Grid2048Params};
+use crate::minesweeper::{
+    project_and_recover as fix_minesweeper, MinesweeperGame, MinesweeperParams,
+};
 
 pub const AUTO_RESET_SECS: f64 = 2.0;
 
 #[derive(Clone, Debug)]
 pub enum GameKind {
     Grid2048(Box<Grid2048Game>),
+    Minesweeper(Box<MinesweeperGame>),
 }
 
 impl GameKind {
@@ -17,6 +21,7 @@ impl GameKind {
         let seed = preset.default_seed();
         match preset {
             GamePreset::Grid2048 => Self::Grid2048(Box::new(Grid2048Game::new(seed))),
+            GamePreset::Minesweeper2d => Self::Minesweeper(Box::new(MinesweeperGame::new(seed))),
         }
     }
 
@@ -27,24 +32,28 @@ impl GameKind {
         }
         match self {
             Self::Grid2048(g) => g.reset(seed),
+            Self::Minesweeper(g) => g.reset(seed),
         }
     }
 
     fn apply_default_params(&mut self) {
         match self {
             Self::Grid2048(g) => g.apply_params(Grid2048Params::default()),
+            Self::Minesweeper(g) => g.apply_params(MinesweeperParams::default()),
         }
     }
 
     fn invariant_ok(&self) -> bool {
         match self {
             Self::Grid2048(g) => g.invariant_ok(),
+            Self::Minesweeper(g) => g.invariant_ok(),
         }
     }
 
     pub fn apply_spec_str(&mut self, raw: &str) -> Result<(), String> {
         match self {
             Self::Grid2048(g) => Grid2048Params::from_spec(raw).map(|p| g.apply_params(p)),
+            Self::Minesweeper(g) => MinesweeperParams::from_spec(raw).map(|p| g.apply_params(p)),
         }
     }
 
@@ -55,42 +64,60 @@ impl GameKind {
                 fix_grid_2048(&mut p, g);
                 p.to_spec()
             }
+            Self::Minesweeper(g) => {
+                let mut p = g.params;
+                fix_minesweeper(&mut p, g);
+                p.to_spec()
+            }
         }
     }
 
     pub fn spec_text(&self) -> String {
         match self {
             Self::Grid2048(g) => g.params.to_spec(),
+            Self::Minesweeper(g) => g.params.to_spec(),
         }
     }
 
     pub fn step(&mut self, dt: f64, ai_mode: bool, input: InputState) {
         match self {
             Self::Grid2048(g) => g.step(dt, ai_mode, input),
+            Self::Minesweeper(g) => g.step(dt, ai_mode, input),
         }
     }
 
     pub fn steps(&self) -> u64 {
         match self {
             Self::Grid2048(g) => g.steps,
+            Self::Minesweeper(g) => g.steps,
         }
     }
 
     pub fn status(&self) -> GameStatus {
         match self {
             Self::Grid2048(g) => g.status,
+            Self::Minesweeper(g) => g.status,
         }
     }
 
     pub fn invariant_text(&self) -> String {
         match self {
             Self::Grid2048(g) => g.invariant_text(),
+            Self::Minesweeper(g) => g.invariant_text(),
         }
     }
 
     pub fn metric_text(&self, ai_mode: bool) -> String {
         match self {
             Self::Grid2048(g) => g.metric_text(ai_mode),
+            Self::Minesweeper(g) => g.metric_text(ai_mode),
+        }
+    }
+
+    pub fn handle_canvas_tap(&mut self, arena_x: f64, arena_y: f64) -> bool {
+        match self {
+            Self::Grid2048(_) => false,
+            Self::Minesweeper(g) => g.handle_canvas_tap(arena_x, arena_y),
         }
     }
 }
@@ -251,6 +278,17 @@ impl ArcadePack03Controller {
         false
     }
 
+    pub fn handle_canvas_tap(&mut self, arena_x: f64, arena_y: f64) -> bool {
+        if self.game.handle_canvas_tap(arena_x, arena_y) {
+            self.ai_mode = false;
+            self.keyboard_captured = true;
+            self.dirty = true;
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn release_capture(&mut self) {
         self.input.clear_all();
         self.keyboard_captured = false;
@@ -368,22 +406,53 @@ mod tests {
         assert!(!ctrl.should_update_readout(20.0));
 
         ctrl.ai_mode = true;
-        let GameKind::Grid2048(ref mut g) = ctrl.game;
-        g.status = GameStatus::Victory;
+        if let GameKind::Grid2048(ref mut g) = ctrl.game {
+            g.status = GameStatus::Victory;
+        }
         for _ in 0..130 {
             ctrl.advance_frame(1.0 / 60.0);
         }
         assert_eq!(ctrl.game.status(), GameStatus::Playing);
 
         ctrl.ai_mode = false;
-        let GameKind::Grid2048(ref mut g) = ctrl.game;
-        g.status = GameStatus::GameOver;
+        if let GameKind::Grid2048(ref mut g) = ctrl.game {
+            g.status = GameStatus::GameOver;
+        }
         ctrl.advance_frame(0.016);
         assert_eq!(ctrl.game.status(), GameStatus::GameOver);
         assert!(ctrl.handle_key_down(" "));
         assert_eq!(ctrl.game.status(), GameStatus::Playing);
+        assert!(!ctrl.handle_canvas_tap(100.0, 100.0));
 
         let paused = ArcadePack03Controller::new(GamePreset::Grid2048, true);
         assert!(!paused.is_playing());
+    }
+
+    #[test]
+    fn minesweeper_controller_lifecycle_edit_tap_and_recovery_work() {
+        let mut ctrl = ArcadePack03Controller::new(GamePreset::Minesweeper2d, false);
+        assert!(ctrl.invariant_text().starts_with("OK: mines=16==16"));
+        assert!(ctrl.spec_text().contains("mine_count=16"));
+
+        ctrl.apply_spec_str("cols=12\nrows=9\nmine_count=99\nclue_offset=1\nai_hz=5.00");
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        ctrl.apply_spec_str("cols=12\nrows=9\nmine_count=99\nclue_offset=1\nai_hz=5.00");
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("clue_offset=0"));
+        assert!(fixed.contains("mine_count=21"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        for _ in 0..40 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 40);
+        assert!(ctrl.metric_text().contains("MINES"));
+        assert!(ctrl.handle_key_down("f"));
+        assert!(ctrl.handle_key_up("f"));
+        assert!(ctrl.handle_canvas_tap(200.0, 180.0));
+        assert!(!ctrl.ai_mode);
     }
 }

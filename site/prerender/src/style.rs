@@ -136,6 +136,7 @@ pub fn render_css(t: &Tokens) -> String {
          .touch-actions {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}\n\
          .touch-pad button {{ min-width: 48px; min-height: 48px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 8px; font-family: inherit; font-size: 0.92rem; font-weight: 700; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }}\n\
          .touch-pad button.touch-fire {{ min-width: 68px; border-color: var(--accent); color: var(--accent); }}\n\
+         .touch-pad button.touch-flag {{ min-width: 64px; border-color: var(--blue); color: var(--blue); }}\n\
          .touch-pad button.is-active, .touch-pad button:active {{ background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }}\n\
          .touch-pad button:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .sim-stage-wrap:fullscreen, .sim-stage-wrap.is-fullscreen {{ position: fixed; inset: 0; z-index: 9999; width: 100%; height: 100%; margin: 0; padding: 12px; background: var(--bg-ground); display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; border-radius: 0; }}\n\
@@ -181,6 +182,7 @@ mod tests {
         assert!(css.contains("button[data-apr-fix]"));
         assert!(css.contains("input[data-apr-share-url]"));
         assert!(css.contains(".touch-pad button"));
+        assert!(css.contains(".touch-pad button.touch-flag"));
         assert!(css.contains("min-width: 48px; min-height: 48px;"));
         assert!(css.contains("touch-action: none;"));
         assert!(css.contains(".sim-stage-wrap:fullscreen"));

@@ -568,6 +568,15 @@ fn on_canvas_pointer_down(ev: &PointerEvent, root_el: &Element, m: &mut MountedS
     }
 }
 
+fn canvas_arena_coords(canvas: &HtmlCanvasElement, client_x: f64, client_y: f64) -> (f64, f64) {
+    let rect = canvas.get_bounding_client_rect();
+    let w = rect.width().max(1.0);
+    let h = rect.height().max(1.0);
+    let ax = ((client_x - rect.left()) / w) * crate::common::ARENA_W;
+    let ay = ((client_y - rect.top()) / h) * crate::common::ARENA_H;
+    (ax, ay)
+}
+
 fn wire_canvas_drag(scope: &Element, canvas: &HtmlCanvasElement, state: &Rc<RefCell<MountedSim>>) {
     let root_el = scope.clone();
     let st_down = Rc::clone(state);
@@ -603,6 +612,7 @@ fn wire_canvas_drag(scope: &Element, canvas: &HtmlCanvasElement, state: &Rc<RefC
 
     for ev_name in ["pointerup", "pointercancel"] {
         let st_up = Rc::clone(state);
+        let is_up = ev_name == "pointerup";
         let on_up = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
             if let Ok(mut m) = st_up.try_borrow_mut() {
                 let id = ev.pointer_id();
@@ -611,6 +621,16 @@ fn wire_canvas_drag(scope: &Element, canvas: &HtmlCanvasElement, state: &Rc<RefC
                     m.ctrl.apply_drag_dirs(DragDirs::default());
                     m.render();
                     m.sync_ui(true, 0.0);
+                } else if is_up {
+                    let (ax, ay) = canvas_arena_coords(
+                        &m.canvas,
+                        f64::from(ev.client_x()),
+                        f64::from(ev.client_y()),
+                    );
+                    if m.ctrl.handle_canvas_tap(ax, ay) {
+                        m.render();
+                        m.sync_ui(true, 0.0);
+                    }
                 }
             }
         });

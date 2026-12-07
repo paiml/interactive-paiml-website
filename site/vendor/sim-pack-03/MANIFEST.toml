@@ -1,7 +1,7 @@
 # Machine-generated WASM runtime bundle (sim-pack-03).
-aprender_rev = "2051c0ac88483096253b69ecf69092d54d261df7"
+aprender_rev = "2c955ce89d0ad3d55b150db32bf3ba3e43f68fe7"
 
 [sha256]
 "sim_pack_03_boot.js" = "b02988e8ae47d7e7c9fa4bef30b1184e58b43e96739ce76a37768f742037a38e"
-"sim_pack_03_web.js" = "df682b564f63d4114fb70618fcae1bd86410c1c2072851885288001d9d3f94c9"
-"sim_pack_03_web_bg.wasm" = "9eb3356c0bdd68b77d42fa785b7b4a6b82de203f830558edf3bc17318a21f1b8"
+"sim_pack_03_web.js" = "1a4ea0a5e53481145db7714523c0b5ec62da77eb85444b8d4570a5fb157a0c11"
+"sim_pack_03_web_bg.wasm" = "30bc2bf137dd6272b94f7dd639dba9aad2a9aa40addb904e6d5ff7c01e37447f"

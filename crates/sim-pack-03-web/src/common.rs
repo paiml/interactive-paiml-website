@@ -7,12 +7,14 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimPreset {
     BrachistochroneLab,
+    MandelbrotZoom,
 }
 
 impl SimPreset {
     pub fn from_attr(s: &str) -> Option<Self> {
         match s.trim() {
             "brachistochrone_lab" => Some(Self::BrachistochroneLab),
+            "mandelbrot_zoom" => Some(Self::MandelbrotZoom),
             _ => None,
         }
     }
@@ -20,6 +22,7 @@ impl SimPreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::BrachistochroneLab => "BRACHISTOCHRONE RACE",
+            Self::MandelbrotZoom => "MANDELBROT & JULIA",
         }
     }
 }
@@ -42,6 +45,12 @@ pub fn fmt_fixed2(val: f64) -> String {
 /// Format finite `f64` to 3 decimal places without pulling `core::fmt::float`.
 pub fn fmt_fixed3(val: f64) -> String {
     fmt_fixed_n(val, 1000.0, 3, 1000)
+}
+
+/// Convert a finite non-negative integer-valued `f64` to `u32`.
+pub fn f64_to_u32_exact(n: f64) -> Option<u32> {
+    (n.is_finite() && n >= 0.0 && n <= f64::from(u32::MAX) && (n - n.round()).abs() < 1e-9)
+        .then_some(n.round() as u32)
 }
 
 /// Clamp finite `v` to `[lo, hi]` quantized to `scale`, or return `fallback` on non-finite.
@@ -329,16 +338,23 @@ mod tests {
             SimPreset::from_attr("brachistochrone_lab"),
             Some(SimPreset::BrachistochroneLab)
         );
+        assert_eq!(
+            SimPreset::from_attr("mandelbrot_zoom"),
+            Some(SimPreset::MandelbrotZoom)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert_eq!(
             SimPreset::BrachistochroneLab.hud_title(),
             "BRACHISTOCHRONE RACE"
         );
+        assert_eq!(SimPreset::MandelbrotZoom.hud_title(), "MANDELBROT & JULIA");
 
         assert_eq!(fmt_fixed2(-1.234), "-1.23");
         assert_eq!(fmt_fixed2(f64::NAN), "NaN");
         assert_eq!(fmt_fixed3(-0.1256), "-0.126");
         assert_eq!(fmt_fixed3(f64::NAN), "NaN");
+        assert_eq!(f64_to_u32_exact(64.0), Some(64));
+        assert_eq!(f64_to_u32_exact(-1.0), None);
         assert_eq!(clamp_f64_scaled(0.04126, 0.0005, 0.2, 0.04, 1000.0), 0.041);
         assert_eq!(clamp_f64_scaled(f64::NAN, 1.0, 5.0, 2.5, 100.0), 2.5);
         assert!(check_param_range("gravity", 9.81, 2.0, 25.0).is_ok());

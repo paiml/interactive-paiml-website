@@ -3,7 +3,7 @@ name = "sim-pack-03-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Hourly Pareto simulation pack 03 (Brachistochrone Race) in standalone zero-JS Rust+WASM Canvas2D"
+description = "Hourly Pareto simulation pack 03 (Brachistochrone Race & Mandelbrot & Julia Explorer) in standalone zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 

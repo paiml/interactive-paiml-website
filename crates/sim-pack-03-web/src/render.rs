@@ -1,4 +1,4 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for Brachistochrone Race.
+//! HiDPI Canvas2D renderer (`wasm32` only) for Brachistochrone Race & Mandelbrot & Julia Explorer.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
@@ -8,6 +8,7 @@ use crate::brachistochrone::{
     descent_time, eval_track, BrachistochroneSim, HISTORY_LEN, PODIUM_HOLD_SECS,
 };
 use crate::common::{bounded_canvas_dims, fmt_fixed3, Palette, Rgb, ARENA_H, ARENA_W};
+use crate::mandelbrot::{MandelbrotSim, GRID_H, GRID_W};
 use crate::sim::{SimKind, SimPack03Controller};
 
 pub struct Canvas2dRenderer {
@@ -74,6 +75,10 @@ impl Canvas2dRenderer {
             SimKind::Brachistochrone(sim) => {
                 draw_race_stage(ctx, &self.pal, sim);
                 draw_scope_stage(ctx, &self.pal, sim);
+            }
+            SimKind::Mandelbrot(sim) => {
+                draw_mandelbrot_stage(ctx, &self.pal, sim);
+                draw_mandelbrot_scope(ctx, &self.pal, sim);
             }
         }
         draw_hud(ctx, &self.pal, ctrl);
@@ -219,6 +224,29 @@ fn draw_race_stage(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Brachist
     }
 }
 
+fn draw_meter_rows_at(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    origin: (f64, f64, f64, f64),
+    rows: [(&str, f64, Rgb); 3],
+) {
+    let (x, top, w, dy) = origin;
+    for (idx, (lbl, val, col)) in rows.into_iter().enumerate() {
+        let y = top + 20.0 + (idx as f64) * dy;
+        ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+        ctx.set_text_align("left");
+        ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+        let _ = ctx.fill_text(lbl, x + 10.0, y);
+        ctx.set_text_align("right");
+        ctx.set_fill_style_str(&col.css_rgb());
+        let _ = ctx.fill_text(&fmt_fixed3(val), x + w - 10.0, y);
+        ctx.set_fill_style_str(&pal.bg_surface.css_rgb());
+        ctx.fill_rect(x + 10.0, y + 6.0, w - 20.0, 9.0);
+        ctx.set_fill_style_str(&col.css_rgb());
+        ctx.fill_rect(x + 10.0, y + 6.0, (w - 20.0) * val.clamp(0.0, 1.0), 9.0);
+    }
+}
+
 fn draw_meter_rows(
     ctx: &CanvasRenderingContext2d,
     pal: &Palette,
@@ -226,20 +254,7 @@ fn draw_meter_rows(
     left_w: f64,
     rows: [(&str, f64, Rgb); 3],
 ) {
-    for (idx, (lbl, val, col)) in rows.into_iter().enumerate() {
-        let y = top + 24.0 + (idx as f64) * 38.0;
-        ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
-        ctx.set_text_align("left");
-        ctx.set_fill_style_str(&pal.text_primary.css_rgb());
-        let _ = ctx.fill_text(lbl, 34.0, y);
-        ctx.set_text_align("right");
-        ctx.set_fill_style_str(&col.css_rgb());
-        let _ = ctx.fill_text(&fmt_fixed3(val), 24.0 + left_w - 10.0, y);
-        ctx.set_fill_style_str(&pal.bg_surface.css_rgb());
-        ctx.fill_rect(34.0, y + 6.0, left_w - 20.0, 10.0);
-        ctx.set_fill_style_str(&col.css_rgb());
-        ctx.fill_rect(34.0, y + 6.0, (left_w - 20.0) * val.clamp(0.0, 1.0), 10.0);
-    }
+    draw_meter_rows_at(ctx, pal, (24.0, top + 4.0, left_w, 38.0), rows);
 }
 
 fn draw_scope_stage(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &BrachistochroneSim) {
@@ -305,6 +320,172 @@ fn draw_scope_stage(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Brachis
     ctx.stroke();
 }
 
+fn fractal_bucket_color(pal: &Palette, bucket: u8, ok: bool) -> (Rgb, f64) {
+    if !ok {
+        return (pal.coral, (0.20 + f64::from(bucket) * 0.05).min(0.95));
+    }
+    match bucket {
+        1..=3 => (pal.blue, 0.22 + f64::from(bucket) * 0.14),
+        4..=7 => (pal.green, 0.30 + f64::from(bucket - 3) * 0.14),
+        8..=11 => (pal.accent, 0.40 + f64::from(bucket - 7) * 0.13),
+        _ => (
+            pal.coral,
+            0.55 + f64::from(bucket.saturating_sub(11)) * 0.10,
+        ),
+    }
+}
+
+fn draw_fractal_row(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &MandelbrotSim,
+    gy: usize,
+    geom: (f64, f64, f64, f64),
+    ok: bool,
+) {
+    let (fx, fy, cw, ch) = geom;
+    let row = &sim.field[gy * GRID_W..(gy + 1) * GRID_W];
+    let mut gx = 0usize;
+    while gx < GRID_W {
+        let bucket = row[gx];
+        let start = gx;
+        while gx < GRID_W && row[gx] == bucket {
+            gx += 1;
+        }
+        if bucket == 0 {
+            continue;
+        }
+        let (col, alpha) = fractal_bucket_color(pal, bucket, ok);
+        ctx.set_fill_style_str(&col.css_rgba(alpha));
+        ctx.fill_rect(
+            fx + (start as f64) * cw,
+            fy + (gy as f64) * ch,
+            ((gx - start) as f64) * cw + 0.4,
+            ch + 0.4,
+        );
+    }
+}
+
+fn draw_mandelbrot_stage(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &MandelbrotSim) {
+    let (fx, fy, fw, fh) = (24.0, 42.0, 352.0, 288.0);
+    let ok = sim.invariant_ok();
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.9));
+    ctx.fill_rect(fx, fy, fw, fh);
+
+    let cw = fw / (GRID_W as f64);
+    let ch = fh / (GRID_H as f64);
+    for gy in 0..GRID_H {
+        draw_fractal_row(ctx, pal, sim, gy, (fx, fy, cw, ch), ok);
+    }
+
+    ctx.set_stroke_style_str(&if ok { pal.border_subtle } else { pal.coral }.css_rgb());
+    ctx.set_line_width(1.5);
+    ctx.stroke_rect(fx, fy, fw, fh);
+
+    // Draw probe complex point & crosshairs on fractal viewport
+    let (mid_x, mid_y) = (fx + fw * 0.5, fy + fh * 0.5);
+    ctx.set_stroke_style_str(&pal.text_muted.css_rgba(0.45));
+    ctx.set_line_width(1.0);
+    ctx.begin_path();
+    ctx.move_to(mid_x - 10.0, mid_y);
+    ctx.line_to(mid_x + 10.0, mid_y);
+    ctx.move_to(mid_x, mid_y - 10.0);
+    ctx.line_to(mid_x, mid_y + 10.0);
+    ctx.stroke();
+
+    let span_y = 2.6 / sim.anim_zoom.max(0.25);
+    let span_x = span_y * (GRID_W as f64 / GRID_H as f64);
+    let px = (mid_x + ((sim.probe_c.0 - sim.view_x) / span_x) * fw).clamp(fx + 6.0, fx + fw - 6.0);
+    let py = (mid_y + ((sim.probe_c.1 - sim.view_y) / span_y) * fh).clamp(fy + 6.0, fy + fh - 6.0);
+    ctx.begin_path();
+    let _ = ctx.arc(px, py, 5.0, 0.0, TAU);
+    ctx.set_fill_style_str(
+        &if sim.probe_escaped {
+            pal.accent
+        } else {
+            pal.green
+        }
+        .css_rgb(),
+    );
+    ctx.fill();
+}
+
+fn draw_z_plane_scope(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &MandelbrotSim,
+    ok: bool,
+) {
+    let (sx, sy, sw, sh) = (390.0, 42.0, ARENA_W - 414.0, 152.0);
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.7));
+    ctx.fill_rect(sx, sy, sw, sh);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(sx, sy, sw, sh);
+
+    let (cx, cy) = (sx + sw * 0.5, sy + sh * 0.54);
+    let unit = 25.0;
+    // Reference |z| = 2.0 verified escape threshold ring
+    ctx.begin_path();
+    let _ = ctx.arc(cx, cy, 2.0 * unit, 0.0, TAU);
+    ctx.set_stroke_style_str(&pal.green.css_rgba(0.55));
+    ctx.set_line_width(1.3);
+    ctx.stroke();
+
+    // Active escape radius ring
+    let r_vis = sim.params.escape_radius.clamp(0.2, 2.8) * unit;
+    ctx.begin_path();
+    let _ = ctx.arc(cx, cy, r_vis, 0.0, TAU);
+    ctx.set_stroke_style_str(&if ok { pal.accent } else { pal.coral }.css_rgb());
+    ctx.set_line_width(2.0);
+    ctx.stroke();
+
+    // Live complex iteration orbit
+    ctx.begin_path();
+    for (i, &(zr, zi)) in sim.probe_orbit.iter().enumerate().take(sim.probe_len) {
+        let ox = (cx + zr * unit).clamp(sx + 4.0, sx + sw - 4.0);
+        let oy = (cy + zi * unit).clamp(sy + 4.0, sy + sh - 4.0);
+        if i == 0 {
+            ctx.move_to(ox, oy);
+        } else {
+            ctx.line_to(ox, oy);
+        }
+    }
+    ctx.set_stroke_style_str(&pal.blue.css_rgb());
+    ctx.set_line_width(1.6);
+    ctx.stroke();
+
+    if sim.witness_escaped {
+        ctx.begin_path();
+        let _ = ctx.arc(cx - 2.0 * unit, cy, 4.5, 0.0, TAU);
+        ctx.set_fill_style_str(&pal.coral.css_rgb());
+        ctx.fill();
+    }
+    ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text("COMPLEX z-PLANE |z|=2 BOUND", sx + 10.0, sy + 16.0);
+}
+
+fn draw_mandelbrot_scope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &MandelbrotSim) {
+    let ok = sim.invariant_ok();
+    draw_z_plane_scope(ctx, pal, sim, ok);
+
+    let (sx, sy, sw, sh) = (390.0, 204.0, ARENA_W - 414.0, 126.0);
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.6));
+    ctx.fill_rect(sx, sy, sw, sh);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(sx, sy, sw, sh);
+
+    let r_norm = (sim.params.escape_radius / 8.0).clamp(0.0, 1.0);
+    let zoom_log = (sim.anim_zoom.max(1.0).log10() / 4.0).clamp(0.0, 1.0);
+    let rows = [
+        ("Escape R", r_norm, if ok { pal.green } else { pal.coral }),
+        ("Escaped Frac", sim.escaped_frac, pal.blue),
+        ("log10(Zoom)/4", zoom_log, pal.accent),
+    ];
+    draw_meter_rows_at(ctx, pal, (sx, sy, sw, 38.0), rows);
+}
+
 fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &SimPack03Controller) {
     ctx.set_font("700 12px ui-monospace, SFMono-Regular, Menlo, monospace");
     ctx.set_text_align("left");
@@ -327,6 +508,11 @@ fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &SimPack03Contr
             "STEPS {} | T_cyc={}s | {status}",
             ctrl.steps(),
             fmt_fixed3(descent_time(0, &s.params, s.geom))
+        ),
+        SimKind::Mandelbrot(s) => format!(
+            "STEPS {} | R={} | {status}",
+            ctrl.steps(),
+            fmt_fixed3(s.params.escape_radius)
         ),
     };
     let _ = ctx.fill_text(&text, ARENA_W - 20.0, 26.0);

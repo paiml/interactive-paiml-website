@@ -1,16 +1,20 @@
-//! Unified controller for `sim-pack-03-web` managing Brachistochrone Race and apr-editor recovery.
+//! Unified controller for `sim-pack-03-web` managing Brachistochrone Race, Mandelbrot & Julia Explorer, and apr-editor recovery.
 
 use crate::brachistochrone::{
     project_and_recover as fix_brachistochrone, BrachistochroneParams, BrachistochroneScenario,
     BrachistochroneSim,
 };
 use crate::common::{base64url_decode, base64url_encode, SimPreset};
+use crate::mandelbrot::{
+    project_and_recover as fix_mandelbrot, MandelbrotParams, MandelbrotScenario, MandelbrotSim,
+};
 
 pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 
 #[derive(Clone, Debug)]
 pub enum SimKind {
     Brachistochrone(Box<BrachistochroneSim>),
+    Mandelbrot(Box<MandelbrotSim>),
 }
 
 impl SimKind {
@@ -19,24 +23,30 @@ impl SimKind {
             SimPreset::BrachistochroneLab => Self::Brachistochrone(Box::new(
                 BrachistochroneSim::new(BrachistochroneScenario::ClassicRace),
             )),
+            SimPreset::MandelbrotZoom => Self::Mandelbrot(Box::new(MandelbrotSim::new(
+                MandelbrotScenario::MandelbrotSeahorse,
+            ))),
         }
     }
 
     pub fn reset(&mut self) {
         match self {
             Self::Brachistochrone(s) => s.reset(),
+            Self::Mandelbrot(s) => s.reset(),
         }
     }
 
     pub fn cycle_scenario(&mut self) {
         match self {
             Self::Brachistochrone(s) => s.cycle_scenario(),
+            Self::Mandelbrot(s) => s.cycle_scenario(),
         }
     }
 
     pub fn scenario_label(&self) -> &'static str {
         match self {
             Self::Brachistochrone(s) => s.scenario.label(),
+            Self::Mandelbrot(s) => s.scenario.label(),
         }
     }
 
@@ -45,18 +55,21 @@ impl SimKind {
             Self::Brachistochrone(s) => {
                 BrachistochroneParams::from_spec(raw).map(|p| s.apply_params(p))
             }
+            Self::Mandelbrot(s) => MandelbrotParams::from_spec(raw).map(|p| s.apply_params(p)),
         }
     }
 
     pub fn bounds_valid(&self) -> bool {
         match self {
             Self::Brachistochrone(s) => s.params.bounds_valid(),
+            Self::Mandelbrot(s) => s.params.bounds_valid(),
         }
     }
 
     pub fn invariant_ok(&self) -> bool {
         match self {
             Self::Brachistochrone(s) => s.invariant_ok(),
+            Self::Mandelbrot(s) => s.invariant_ok(),
         }
     }
 
@@ -67,36 +80,46 @@ impl SimKind {
                 fix_brachistochrone(&mut p, s);
                 p.to_spec()
             }
+            Self::Mandelbrot(s) => {
+                let mut p = s.params;
+                fix_mandelbrot(&mut p, s);
+                p.to_spec()
+            }
         }
     }
 
     pub fn spec_text(&self) -> String {
         match self {
             Self::Brachistochrone(s) => s.params.to_spec(),
+            Self::Mandelbrot(s) => s.params.to_spec(),
         }
     }
 
     pub fn invariant_text(&self) -> String {
         match self {
             Self::Brachistochrone(s) => s.invariant_text(),
+            Self::Mandelbrot(s) => s.invariant_text(),
         }
     }
 
     pub fn metric_text(&self) -> String {
         match self {
             Self::Brachistochrone(s) => s.metric_text(),
+            Self::Mandelbrot(s) => s.metric_text(),
         }
     }
 
     pub fn steps(&self) -> u64 {
         match self {
             Self::Brachistochrone(s) => s.steps,
+            Self::Mandelbrot(s) => s.steps,
         }
     }
 
     pub fn step(&mut self, dt_sec: f64) {
         match self {
             Self::Brachistochrone(s) => s.step(dt_sec),
+            Self::Mandelbrot(s) => s.step(dt_sec),
         }
     }
 }
@@ -276,8 +299,9 @@ mod tests {
             "gravity=9.810\nspan_x=5.000\ndrop_y=2.500\ncurvature=0.200\nfriction=-0.200"
         ));
 
-        let SimKind::Brachistochrone(ref mut s) = ctrl.sim;
-        s.beads[0].v = 25.0;
+        if let SimKind::Brachistochrone(ref mut s) = ctrl.sim {
+            s.beads[0].v = 25.0;
+        }
         let shifted = "gravity=15.000\nspan_x=6.000\ndrop_y=3.000\ncurvature=1.040\nfriction=0.000";
         assert!(ctrl.apply_shared_spec(shifted));
         assert!(ctrl.invariant_text().starts_with("OK:"));
@@ -320,5 +344,35 @@ mod tests {
         assert!(ctrl.should_update_readout(0.0));
         assert!(!ctrl.should_update_readout(10.0));
         assert!(!ctrl.should_update_readout(f64::NAN));
+    }
+
+    #[test]
+    fn controller_drives_mandelbrot_live_edit_and_recovery() {
+        let mut ctrl = SimPack03Controller::new(SimPreset::MandelbrotZoom, false);
+        assert!(ctrl.invariant_text().starts_with("OK: |z|>2.000"));
+        assert!(ctrl.spec_text().contains("escape_radius=4.000"));
+
+        ctrl.apply_spec_str(
+            "escape_radius=1.200\ncenter_x=-0.550\ncenter_y=0.000\nzoom=1.000\nmax_iter=64",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        assert!(!ctrl.apply_shared_spec(
+            "escape_radius=1.200\ncenter_x=-0.550\ncenter_y=0.000\nzoom=1.000\nmax_iter=64"
+        ));
+
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("escape_radius=2.000"));
+        assert!(ctrl.invariant_text().starts_with("OK: |z|>2.000"));
+        assert!(ctrl.apply_shared_spec(&fixed));
+
+        for _ in 0..18 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 18);
+        assert!(ctrl.metric_text().contains("zoom="));
+        ctrl.cycle_scenario();
+        assert!(ctrl.scenario_label().contains("Julia"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
     }
 }

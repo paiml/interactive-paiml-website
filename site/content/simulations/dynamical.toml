@@ -256,3 +256,19 @@ contract = "Frictionless cycloid curvature k in [0.950, 1.050] with mu == 0 guar
 falsification = "Falsified if negative or nonzero friction breaks E == E0, or curvature deviates off the cycloid manifold; project_and_recover projects k = 1.000, mu = 0.000 and rescales bead velocities onto E == E0."
 equation_label = "Brachistochrone Functional & Energy Conservation"
 equation_mathml = "<math display=\"block\"><mrow><mi>T</mi><mo>=</mo><msubsup><mo>&#x222B;</mo><mn>0</mn><mi>X</mi></msubsup><msqrt><mfrac><mrow><mn>1</mn><mo>+</mo><msup><msup><mi>y</mi><mo>&#x2032;</mo></msup><mn>2</mn></msup></mrow><mrow><mn>2</mn><mi>g</mi><mi>y</mi></mrow></mfrac></msqrt><mspace width=\"0.2em\"/><mi>d</mi><mi>x</mi><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>v</mi><mn>2</mn></msup><mo>+</mo><mi>g</mi><mo>(</mo><mi>Y</mi><mo>-</mo><mi>y</mi><mo>)</mo><mo>=</mo><msub><mi>E</mi><mn>0</mn></msub></mrow></math>"
+
+[[simulation]]
+slug = "mandelbrot-zoom"
+experiment_id = "SIM-DYN-017"
+title = "Mandelbrot & Julia Explorer"
+domain = "dynamical"
+bundle = "sim-pack-03"
+preset = "mandelbrot_zoom"
+seed = 5017
+featured = true
+summary = "Complex quadratic dynamics explorer comparing Mandelbrot Seahorse Valley and Julia sets with smooth escape-iteration coloring, live z-plane orbit scope, and verified |z| > 2 escape-radius soundness."
+emc_ref = "EMC-DYN-017 (Complex escape-radius soundness |z| > 2 & smooth iteration potential)"
+contract = "Escape radius R >= 2.000 (in [2.000, 16.000]) guarantees |z_{k+1}| = |z_k^2 + c| >= |z_k|^2 - 2 > |z_k| for |c| <= 2, preventing false escapes on bounded orbits such as c = -2."
+falsification = "Falsified if escape_radius < 2.000 allows bounded orbits like c = -2 to falsely trigger escape, or bounds leave valid ranges; project_and_recover projects escape_radius >= 2.000 and re-renders the fractal field."
+equation_label = "Quadratic Escape-Radius Bound & Smooth Potential"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>z</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msubsup><mi>z</mi><mi>n</mi><mn>2</mn></msubsup><mo>+</mo><mi>c</mi><mo>,</mo><mspace width=\"0.5em\"/><mo>|</mo><msub><mi>z</mi><mi>k</mi></msub><mo>|</mo><mo>&gt;</mo><mi>R</mi><mo>&#x2265;</mo><mn>2</mn><mo>&#x27F9;</mo><mo>|</mo><msub><mi>z</mi><mi>n</mi></msub><mo>|</mo><mo>&#x2192;</mo><mo>&#x221E;</mo></mrow></math>"
