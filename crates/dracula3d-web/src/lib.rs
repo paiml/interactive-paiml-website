@@ -277,10 +277,7 @@ impl DraculaController {
         self.accum_sec -= (ticks as f32) * FIXED_DT;
         for _ in 0..ticks {
             let mut input = self.current_human_input();
-            if self.pending_fire {
-                input.fire = true;
-                self.pending_fire = false;
-            }
+            input.fire |= std::mem::take(&mut self.pending_fire);
             self.game.step_fixed(input);
         }
         self.flags |= FLAG_DIRTY;

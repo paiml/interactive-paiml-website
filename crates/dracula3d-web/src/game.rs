@@ -292,11 +292,13 @@ impl DraculaGame {
         let dx = goal_x - self.boss_x;
         let dz = goal_z - self.boss_z;
         let d = dx.hypot(dz);
-        if d > 1e-4 {
-            let step = (speed * FIXED_DT).min(d);
-            self.boss_x += (dx / d) * step;
-            self.boss_z += (dz / d) * step;
-        }
+        let scale = if d > 1e-4 {
+            (speed * FIXED_DT).min(d) / d
+        } else {
+            0.0
+        };
+        self.boss_x += dx * scale;
+        self.boss_z += dz * scale;
         self.boss_yaw = (self.player_x - self.boss_x).atan2(-(self.player_z - self.boss_z));
     }
 

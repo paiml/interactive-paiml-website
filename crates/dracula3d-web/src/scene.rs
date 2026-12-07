@@ -568,16 +568,15 @@ fn emit_crosshair_and_bars(game: &DraculaGame, pal: &Palette, aspect: f32, batch
         let col = if i < game.lives { pal.green } else { pal.grid };
         let dx = 0.024 / aspect;
         let dy = 0.024;
-        if i < game.lives {
-            batch.emit_hud_rect(
-                hx - dx * 0.6,
-                hy - dy * 0.6,
-                hx + dx * 0.6,
-                hy + dy * 0.6,
-                col,
-                0.9,
-            );
-        }
+        let fill = if i < game.lives { 0.9 } else { 0.0 };
+        batch.emit_hud_rect(
+            hx - dx * 0.6,
+            hy - dy * 0.6,
+            hx + dx * 0.6,
+            hy + dy * 0.6,
+            col,
+            fill,
+        );
         batch.emit_hud_box_outline(hx - dx, hy - dy, hx + dx, hy + dy, col, 0.95);
     }
 }
