@@ -1,6 +1,8 @@
 //! Asteroids (`game-asteroids-v1`): exact T^2 wrap, nearest-image periodic SAT, 4L+2M+S+destroyed == 4L0.
 
-use crate::common::{GameStatus, InputState, Key, Rng, Trail, ARENA_H, ARENA_W};
+use crate::common::{
+    spawn_sparks, step_sparks, GameStatus, InputState, Key, Rng, Spark, Trail, ARENA_H, ARENA_W,
+};
 use core::f64::consts::TAU;
 
 const INITIAL_LARGE: usize = 4;
@@ -55,6 +57,7 @@ pub struct Asteroid {
     pub size: AsteroidSize,
     pub rx_scale: f64,
     pub ry_scale: f64,
+    pub profile: [f64; 8],
 }
 
 impl Asteroid {
@@ -65,11 +68,20 @@ impl Asteroid {
         let mut pts = [(0.0, 0.0); 8];
         for (i, pt) in pts.iter_mut().enumerate() {
             let t = (i as f64) * (TAU / 8.0);
-            let (lx, ly) = (rx * t.cos(), ry * t.sin());
+            let k = self.profile[i];
+            let (lx, ly) = (rx * k * t.cos(), ry * k * t.sin());
             *pt = (self.x + lx * ca - ly * sa, self.y + lx * sa + ly * ca);
         }
         pts
     }
+}
+
+fn gen_profile(rng: &mut Rng) -> [f64; 8] {
+    let mut p = [1.0; 8];
+    for v in &mut p {
+        *v = rng.next_range(0.84, 1.12);
+    }
+    p
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -164,6 +176,7 @@ pub struct AsteroidsGame {
     pub high_score: u32,
     pub status: GameStatus,
     pub steps: u64,
+    pub sparks: Vec<Spark>,
     pub trail: Trail<14>,
     rng: Rng,
 }
@@ -189,6 +202,7 @@ impl AsteroidsGame {
             high_score: 0,
             status: GameStatus::Playing,
             steps: 0,
+            sparks: Vec::new(),
             trail: Trail::default(),
             rng: Rng::new(seed),
         };
@@ -213,6 +227,7 @@ impl AsteroidsGame {
             let y = wrap_axis(ARENA_H * 0.5 + ang.sin() * dist, ARENA_H);
             let spd = self.rng.next_range(35.0, 65.0);
             let dir = self.rng.next_range(0.0, TAU);
+            let profile = gen_profile(&mut self.rng);
             self.asteroids.push(Asteroid {
                 x,
                 y,
@@ -223,6 +238,7 @@ impl AsteroidsGame {
                 size: AsteroidSize::Large,
                 rx_scale: self.rng.next_range(0.84, 1.0),
                 ry_scale: self.rng.next_range(0.76, 0.96),
+                profile,
             });
         }
     }
@@ -275,6 +291,7 @@ impl AsteroidsGame {
         let a = self.asteroids.swap_remove(idx);
         self.score += a.size.score();
         self.high_score = self.high_score.max(self.score);
+        spawn_sparks(&mut self.sparks, a.x, a.y, &mut self.rng, 8, 125.0);
         let child = match a.size {
             AsteroidSize::Large => Some(AsteroidSize::Medium),
             AsteroidSize::Medium => Some(AsteroidSize::Small),
@@ -284,6 +301,7 @@ impl AsteroidsGame {
             for sign in [-1.0, 1.0] {
                 let perp_ang = a.vy.atan2(a.vx) + sign * 0.65;
                 let spd = (a.vx.hypot(a.vy) * 1.28).clamp(50.0, 130.0);
+                let profile = gen_profile(&mut self.rng);
                 self.asteroids.push(Asteroid {
                     x: a.x,
                     y: a.y,
@@ -294,6 +312,7 @@ impl AsteroidsGame {
                     size: sz,
                     rx_scale: self.rng.next_range(0.84, 1.0),
                     ry_scale: self.rng.next_range(0.76, 0.96),
+                    profile,
                 });
             }
         } else {
@@ -384,6 +403,7 @@ impl AsteroidsGame {
         self.steps += 1;
         self.fire_cd = (self.fire_cd - dt).max(0.0);
         self.invuln = (self.invuln - dt).max(0.0);
+        step_sparks(&mut self.sparks, dt);
 
         let (rot_dir, thrust, fire) = if ai_mode {
             self.ai_controls()
@@ -520,9 +540,17 @@ mod tests {
         g.step(0.02, false, inp);
         assert!(g.metric_text(false).contains("HUMAN"));
 
-        // Ship collision -> life loss -> GameOver -> no-op step
+        // Ship collision -> respawn when lives > 1 -> GameOver when lives == 1
         g.invuln = 0.0;
-        g.lives = 1;
+        g.lives = 2;
+        g.asteroids[0].x = g.ship_x;
+        g.asteroids[0].y = g.ship_y;
+        g.step(0.02, false, InputState::default());
+        assert_eq!(g.lives, 1);
+        assert!(g.invuln > 1.5);
+        assert_eq!(g.status, GameStatus::Playing);
+
+        g.invuln = 0.0;
         g.asteroids[0].x = g.ship_x;
         g.asteroids[0].y = g.ship_y;
         g.step(0.02, false, InputState::default());

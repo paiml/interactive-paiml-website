@@ -221,8 +221,8 @@ key = "P"
 action = "Pause or resume"
 
 [[game.controls]]
-key = "R"
-action = "Reset grid"
+key = "R / Space"
+action = "Reset or replay"
 
 [[game.controls]]
 key = "M"

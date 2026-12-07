@@ -1,7 +1,7 @@
 # Machine-generated Classic 2D Arcade WASM runtime bundle (games2d).
-aprender_rev = "6f90bfaf37b7bcbb22dcfb2ae84916441a441d63"
+aprender_rev = "3b320bd3c77e4704ac09a84f092da613a56de147"
 
 [sha256]
 "games2d_boot.js" = "6d33a10db4dd927631d5726b3448ad90d9771907f67300b902b053acf1933b9b"
-"games2d_web.js" = "744ba273f365d25102277f733d2990f22190e952d9c25417f4d6b8b2fcd0893a"
-"games2d_web_bg.wasm" = "3b48fe0832566a704396d90dd34a94bb0125b9dc0446bdc696475bcffb4aca03"
+"games2d_web.js" = "46a9b9cef7cc06ad6f4306da4fad041c3027cd3a2ca2bd927222f38588668ee0"
+"games2d_web_bg.wasm" = "127bb0666f6c878e0bc69bb6c7f9751a0a483587109bf8014767de4ee13cdd58"

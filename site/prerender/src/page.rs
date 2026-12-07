@@ -1896,7 +1896,7 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
     let poster_src = format!("/posters/games/{}.svg", g.slug);
 
     let stage = el("div")
-        .class("sim-stage-wrap")
+        .class("sim-stage-wrap game-stage-wrap")
         .attr("data-sim-root", "")
         .attr("tabindex", "0")
         .attr("role", "region")
@@ -2032,9 +2032,10 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
 
     let main = el("main")
         .attr("id", "main")
-        .class("wrap")
+        .class("wrap game-page")
         .child(
             el("section")
+                .class("game-hero")
                 .child(el("p").class("eyebrow").text(eyebrow))
                 .child(el("h1").text(&g.title))
                 .child(el("p").class("lede").text(&g.summary))
@@ -2043,6 +2044,7 @@ pub fn game_detail_page(c: &Content, g: &GameEntry, boots: &BootScripts) -> El {
         .child(
             el("section")
                 .attr("id", "sim")
+                .class("game-hero")
                 .child(el("h2").text("Interactive Arcade Stage"))
                 .child(stage),
         )
@@ -2366,18 +2368,20 @@ fn studio_contracts_table() -> El {
             }))
             .child(el("td").child(btn))
     });
-    el("table")
-        .class("contract-table")
-        .child(
-            el("thead").child(
-                el("tr")
-                    .child(el("th").text("Contract"))
-                    .child(el("th").text("Status"))
-                    .child(el("th").text("Live Check"))
-                    .child(el("th").text("Mutant")),
-            ),
-        )
-        .child(el("tbody").children(rows))
+    el("div").class("contract-table-wrap").child(
+        el("table")
+            .class("contract-table")
+            .child(
+                el("thead").child(
+                    el("tr")
+                        .child(el("th").text("Contract"))
+                        .child(el("th").text("Status"))
+                        .child(el("th").text("Live Check"))
+                        .child(el("th").text("Mutant")),
+                ),
+            )
+            .child(el("tbody").children(rows)),
+    )
 }
 
 /// Render `/games/studio/index.html` Declarative Dual-Pane Game Studio page.
@@ -2507,16 +2511,20 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
                 .text(&g.contract_yaml),
         );
 
-    let main = el("main").attr("id", "main").class("wrap").child(
+    let main = el("main").attr("id", "main").class("wrap game-page").child(
         el("article")
             .child(
-                el("p")
-                    .class("eyebrow")
-                    .text(format!("{} // 2D+3D WEBGL2 + APR1 STUDIO", g.studio_id)),
+                el("div")
+                    .class("game-hero")
+                    .child(
+                        el("p")
+                            .class("eyebrow")
+                            .text(format!("{} // 2D+3D WEBGL2 + APR1 STUDIO", g.studio_id)),
+                    )
+                    .child(el("h1").text(&g.title))
+                    .child(el("p").class("lede").text(&g.summary))
+                    .child(share_menu(&url, &title, "Share Declarative Game Studio")),
             )
-            .child(el("h1").text(&g.title))
-            .child(el("p").class("lede").text(&g.summary))
-            .child(share_menu(&url, &title, "Share Declarative Game Studio"))
             .child(
                 el("section")
                     .class("studio-grid")

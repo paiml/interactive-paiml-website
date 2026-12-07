@@ -99,19 +99,38 @@ pub fn render_css(t: &Tokens) -> String {
          .share-brand-links a {{ min-height: 44px; padding: 8px 12px; display: inline-flex; align-items: center; border: 1px solid var(--border-subtle); border-radius: 6px; font-size: 0.84rem; text-decoration: none; color: var(--text-secondary); }}\n\
          .share-brand-links a:hover {{ border-color: var(--accent); color: var(--accent); }}\n\
          .studio-grid {{ display: grid; grid-template-columns: minmax(290px, 360px) minmax(0, 1fr); gap: 20px; align-items: start; }}\n\
-         @media (max-width: 900px) {{ .studio-grid {{ grid-template-columns: 1fr; }} }}\n\
-         .studio-pane {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px; display: grid; gap: 14px; }}\n\
-         .studio-field {{ display: grid; gap: 4px; font-size: 0.85rem; }}\n\
-         .studio-field label {{ color: var(--text-secondary); font-weight: 700; display: flex; justify-content: space-between; }}\n\
-         .studio-field select, .studio-field button {{ min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.86rem; cursor: pointer; }}\n\
+         .studio-grid > * {{ min-width: 0; max-width: 100%; }}\n\
+         @media (max-width: 900px) {{ .studio-grid {{ grid-template-columns: minmax(0, 1fr); }} }}\n\
+         .studio-pane {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px; display: grid; gap: 12px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }}\n\
+         .studio-pane h2, .studio-pane h3 {{ overflow-wrap: anywhere; }}\n\
+         .studio-field {{ display: grid; gap: 4px; font-size: 0.85rem; min-width: 0; }}\n\
+         .studio-field label {{ color: var(--text-secondary); font-weight: 700; display: flex; justify-content: space-between; gap: 8px; }}\n\
+         .studio-field select, .studio-field button {{ width: 100%; max-width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.86rem; cursor: pointer; }}\n\
          .studio-field select:focus-visible, .studio-field button:focus-visible, .studio-slider:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .studio-slider {{ width: 100%; min-height: 44px; accent-color: var(--accent); cursor: pointer; margin: 0; }}\n\
-         .studio-workbench {{ display: grid; gap: 10px; border-top: 1px solid var(--border-subtle); padding-top: 12px; }}\n\
+         .studio-workbench {{ display: grid; gap: 10px; border-top: 1px solid var(--border-subtle); padding-top: 12px; min-width: 0; overflow-wrap: anywhere; }}\n\
          .studio-btn-row {{ display: flex; flex-wrap: wrap; gap: 8px; }}\n\
          .studio-btn-row button {{ min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; cursor: pointer; }}\n\
          .studio-btn-row button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); font-weight: 700; }}\n\
          .studio-btn-row button:disabled {{ opacity: 0.45; cursor: not-allowed; }}\n\
+         .contract-table-wrap {{ width: 100%; max-width: 100%; overflow-x: auto; }}\n\
          .contract-table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.84rem; }}\n\
+         .studio-grid .code-block {{ max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }}\n\
+         main.game-page {{ padding: 12px 0 40px; }}\n\
+         .game-hero {{ margin-bottom: 10px; }}\n\
+         .game-hero h1 {{ font-size: clamp(1.35rem, 2.5vw, 1.85rem); margin-bottom: 6px; }}\n\
+         .game-hero h2 {{ font-size: clamp(1.1rem, 1.8vw, 1.35rem); margin-bottom: 6px; }}\n\
+         .game-hero .lede {{ margin-bottom: 6px; font-size: 0.88rem; line-height: 1.4; }}\n\
+         .game-hero details.share-menu {{ margin: 0 0 6px; }}\n\
+         .game-stage-wrap {{ max-width: 680px; margin: 0 auto; }}\n\
+         .game-stage-wrap .sim-stage {{ margin: 6px 0; }}\n\
+         .game-stage-wrap .sim-controls {{ margin: 6px 0; }}\n\
+         .game-stage-wrap .kbd-legend {{ margin: 4px 0; font-size: 0.78rem; gap: 4px 8px; }}\n\
+         .studio-grid #sim .sim-stage {{ margin: 6px 0; }}\n\
+         .studio-grid #sim .sim-stage canvas {{ max-height: 332px; width: auto; max-width: 100%; margin: 0 auto; }}\n\
+         .studio-grid #sim .sim-controls {{ margin: 6px 0; }}\n\
+         .studio-grid #sim .sim-readouts {{ padding: 8px 12px; gap: 6px 14px; font-size: 0.82rem; }}\n\
+         .studio-grid #sim .kbd-legend {{ margin: 4px 0; font-size: 0.78rem; gap: 4px 8px; }}\n\
          .contract-table th, .contract-table td {{ padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); text-align: left; vertical-align: middle; }}\n\
          .contract-table th {{ color: var(--accent); font-size: 0.78rem; text-transform: uppercase; }}\n\
          .contract-table button {{ min-height: 44px; min-width: 88px; padding: 6px 10px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; cursor: pointer; }}\n\
@@ -149,5 +168,7 @@ mod tests {
         assert!(css.contains(&c.tokens.accent));
         assert!(css.contains("[data-sim-root]:focus-visible"));
         assert!(css.contains(".kbd-legend"));
+        assert!(!css.contains("\\\n"), "stray trailing backslash in CSS");
+        assert!(css.contains("}\n.contract-table th, .contract-table td {"));
     }
 }

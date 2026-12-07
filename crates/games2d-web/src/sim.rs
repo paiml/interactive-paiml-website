@@ -165,6 +165,11 @@ impl GamesController {
 
     pub fn toggle_mode(&mut self) {
         self.ai_mode = !self.ai_mode;
+        if !self.ai_mode {
+            if let GameKind::Snake(ref mut s) = self.game {
+                s.arm_human_grace();
+            }
+        }
         self.input.clear_all();
         self.dirty = true;
     }

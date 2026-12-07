@@ -21,6 +21,8 @@ controls = [
   { key = "W / S", action = "Drive forward / reverse" },
   { key = "A / D", action = "Turn turret & hull" },
   { key = "Space", action = "Fire cannon" },
+  { key = "P", action = "Pause or resume" },
+  { key = "M", action = "Toggle Human or AI" },
   { key = "R", action = "Replay match" },
   { key = "Escape", action = "Release focus" },
 ]
@@ -46,6 +48,8 @@ controls = [
   { key = "Left / Right", action = "Step cyclic rim lane" },
   { key = "Space", action = "Fire blaster" },
   { key = "Z", action = "Trigger Superzapper" },
+  { key = "P", action = "Pause or resume" },
+  { key = "M", action = "Toggle Human or AI" },
   { key = "R", action = "Replay match" },
   { key = "Escape", action = "Release focus" },
 ]
@@ -72,6 +76,8 @@ controls = [
   { key = "Left / Right", action = "Roll ship" },
   { key = "W / S", action = "Adjust throttle" },
   { key = "Space", action = "Fire twin lasers" },
+  { key = "P", action = "Pause or resume" },
+  { key = "M", action = "Toggle Human or AI" },
   { key = "R", action = "Replay match" },
   { key = "Escape", action = "Release focus" },
 ]

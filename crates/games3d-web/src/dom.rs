@@ -16,7 +16,7 @@ use web_sys::{
 };
 
 use crate::webgl::WebGl2Renderer;
-use crate::{Games3dController, Games3dPreset, Palette};
+use crate::{Games3dController, Games3dPreset, Palette, SpecialKey};
 
 type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
 
@@ -393,6 +393,32 @@ fn root_owns_focus(document: &Document, root: &Element) -> bool {
         .is_some_and(|active| active == *root)
 }
 
+fn process_key_event(inner: &mut Games3dMount, ev: &KeyboardEvent, pressed: bool) {
+    let key = ev.key();
+    let code = ev.code();
+    let owns = root_owns_focus(&inner.document, &inner.root);
+    let out = inner.controller.handle_key(&key, &code, pressed);
+    if pressed && out.is_escape {
+        inner.clear_input_state();
+        if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
+            let _ = el.blur();
+        }
+        return;
+    }
+    if pressed && owns && out.should_prevent_default {
+        ev.prevent_default();
+    }
+    if pressed && out.special == SpecialKey::Pause {
+        inner.last_tick_ms = None;
+        inner.sync_toggle_button();
+        inner.update_readouts();
+    }
+    if out.is_game_key || (pressed && out.special == SpecialKey::ModeToggle) {
+        inner.sync_scenario_button();
+        inner.update_readouts();
+    }
+}
+
 fn attach_key_listener(
     root: &Element,
     mount: &Rc<RefCell<Games3dMount>>,
@@ -404,24 +430,8 @@ fn attach_key_listener(
         if ev.ctrl_key() || ev.meta_key() || ev.alt_key() || is_interactive_target(&ev) {
             return;
         }
-        let key = ev.key();
-        let code = ev.code();
         if let Ok(mut inner) = m.try_borrow_mut() {
-            let owns = root_owns_focus(&inner.document, &inner.root);
-            let out = inner.controller.handle_key(&key, &code, pressed);
-            if pressed && out.is_escape {
-                inner.clear_input_state();
-                if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
-                    let _ = el.blur();
-                }
-                return;
-            }
-            if pressed && owns && out.should_prevent_default {
-                ev.prevent_default();
-            }
-            if out.is_game_key {
-                inner.sync_scenario_button();
-            }
+            process_key_event(&mut inner, &ev, pressed);
         }
     });
     let _ = root.add_event_listener_with_callback(ev_name, cb.as_ref().unchecked_ref());
@@ -499,6 +509,7 @@ fn wire_controls(root: &Element, mount: &Rc<RefCell<Games3dMount>>) {
                 inner.controller.toggle_play();
                 inner.last_tick_ms = None;
                 inner.sync_toggle_button();
+                inner.update_readouts();
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
@@ -515,6 +526,9 @@ fn wire_controls(root: &Element, mount: &Rc<RefCell<Games3dMount>>) {
                 inner.sync_toggle_button();
                 inner.sync_scenario_button();
                 inner.update_readouts();
+                if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
+                    let _ = el.focus();
+                }
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
@@ -529,6 +543,9 @@ fn wire_controls(root: &Element, mount: &Rc<RefCell<Games3dMount>>) {
                 inner.render_current_frame();
                 inner.sync_scenario_button();
                 inner.update_readouts();
+                if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
+                    let _ = el.focus();
+                }
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());

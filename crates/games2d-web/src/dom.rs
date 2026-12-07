@@ -220,11 +220,15 @@ fn bind_buttons(scope: &Element, state: &Rc<RefCell<MountedSim>>) {
     }
     if let Some(btn) = q_sel(scope, "[data-sim-reset]") {
         let st = Rc::clone(state);
+        let root_el = scope.clone();
         let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
             if let Ok(mut m) = st.try_borrow_mut() {
                 m.ctrl.reset();
                 m.render();
                 m.sync_ui(true, 0.0);
+            }
+            if let Ok(html_el) = root_el.clone().dyn_into::<HtmlElement>() {
+                let _ = html_el.focus();
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
@@ -232,11 +236,15 @@ fn bind_buttons(scope: &Element, state: &Rc<RefCell<MountedSim>>) {
     }
     if let Some(btn) = q_sel(scope, "[data-sim-scenario]") {
         let st = Rc::clone(state);
+        let root_el = scope.clone();
         let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
             if let Ok(mut m) = st.try_borrow_mut() {
                 m.ctrl.toggle_mode();
                 m.render();
                 m.sync_ui(true, 0.0);
+            }
+            if let Ok(html_el) = root_el.clone().dyn_into::<HtmlElement>() {
+                let _ = html_el.focus();
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());

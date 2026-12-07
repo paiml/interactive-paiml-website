@@ -216,6 +216,47 @@ impl<const N: usize> Trail<N> {
     }
 }
 
+/// Transient arcade spark particle for hit-flash and shatter bursts.
+#[derive(Clone, Copy, Debug)]
+pub struct Spark {
+    pub x: f64,
+    pub y: f64,
+    pub vx: f64,
+    pub vy: f64,
+    pub ttl: f64,
+}
+
+/// Emit `count` radial sparks capped at 48 active particles for bounded WASM cost.
+pub fn spawn_sparks(out: &mut Vec<Spark>, x: f64, y: f64, rng: &mut Rng, count: usize, speed: f64) {
+    for i in 0..count {
+        if out.len() >= 48 {
+            out.swap_remove(0);
+        }
+        let ang = (i as f64) * (core::f64::consts::TAU / (count.max(1) as f64))
+            + rng.next_range(-0.35, 0.35);
+        let spd = speed * rng.next_range(0.55, 1.15);
+        out.push(Spark {
+            x,
+            y,
+            vx: ang.cos() * spd,
+            vy: ang.sin() * spd,
+            ttl: 0.28,
+        });
+    }
+}
+
+/// Advance active sparks and prune expired entries.
+pub fn step_sparks(out: &mut Vec<Spark>, dt: f64) {
+    for s in out.iter_mut() {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.vx *= 0.94;
+        s.vy *= 0.94;
+        s.ttl -= dt;
+    }
+    out.retain(|s| s.ttl > 0.0);
+}
+
 /// RGB triple resolved at runtime from CSS custom properties (no hardcoded site hexes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -479,5 +520,13 @@ mod tests {
         assert!((sc - 2.0).abs() < 1e-6);
         let (fw, fh, _) = bounded_canvas_dims(f64::NAN, 10.0, f64::NAN);
         assert_eq!((fw, fh), (640, 360));
+
+        let mut sparks = Vec::new();
+        spawn_sparks(&mut sparks, 100.0, 100.0, &mut rng, 52, 90.0);
+        assert_eq!(sparks.len(), 48);
+        step_sparks(&mut sparks, 0.15);
+        assert_eq!(sparks.len(), 48);
+        step_sparks(&mut sparks, 0.20);
+        assert!(sparks.is_empty());
     }
 }
