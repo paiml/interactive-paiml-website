@@ -379,3 +379,175 @@ terminal_queue:
     route: /terminals/sovereign-full-gate-run/
     title: "Full make sovereign-gate end-to-end verification"
     status: queued
+
+# Interactive Sovereign Notebooks Hourly Factory Queue (N07-N30, WIP=1, ranked by kernel cost).
+# Novelty gate: Jaccard < 0.6; PCA scree/loadings replaces UMAP; CFD license cleared before CRISPR.
+notebooks_queue:
+  - id: N07
+    slug: bayesian-ab-beta-binomial
+    domain: Data Science
+    pack: nb-pack-04
+    route: /notebooks/bayesian-ab-beta-binomial/
+    title: "Bayesian A/B Testing & Beta-Binomial Credible Intervals"
+    status: queued
+  - id: N08
+    slug: kaplan-meier-logrank-survival
+    domain: Data Science
+    pack: nb-pack-04
+    route: /notebooks/kaplan-meier-logrank-survival/
+    title: "Kaplan-Meier Survival Curves & Log-Rank Test (Right-Censored)"
+    status: queued
+  - id: N09
+    slug: bootstrap-permutation-ci
+    domain: Data Science
+    pack: nb-pack-05
+    route: /notebooks/bootstrap-permutation-ci/
+    title: "Nonparametric Bootstrap & Exact Permutation Confidence Intervals"
+    status: queued
+  - id: N10
+    slug: power-analysis-mde-curves
+    domain: Data Science
+    pack: nb-pack-05
+    route: /notebooks/power-analysis-mde-curves/
+    title: "Statistical Power, Sample Size & Minimum Detectable Effect"
+    status: queued
+  - id: N11
+    slug: pca-scree-loadings-biplot
+    domain: Machine Learning
+    pack: nb-pack-06
+    route: /notebooks/pca-scree-loadings-biplot/
+    title: "PCA Scree Plot, Eigenvector Loadings & Orthogonal Biplot"
+    status: queued
+  - id: N12
+    slug: kmeans-elbow-silhouette-drift
+    domain: Machine Learning
+    pack: nb-pack-06
+    route: /notebooks/kmeans-elbow-silhouette-drift/
+    title: "K-Means++ Initialization, Elbow Inertia & Silhouette Diagnostics"
+    status: queued
+  - id: N13
+    slug: gradient-descent-momentum-adam
+    domain: Machine Learning
+    pack: nb-pack-07
+    route: /notebooks/gradient-descent-momentum-adam/
+    title: "SGD, Nesterov Momentum & Adam on Ill-Conditioned Rosenbrock Bowls"
+    status: queued
+  - id: N14
+    slug: conformal-prediction-intervals
+    domain: Machine Learning
+    pack: nb-pack-07
+    route: /notebooks/conformal-prediction-intervals/
+    title: "Split Conformal Prediction & Finite-Sample Coverage Guarantee"
+    status: queued
+  - id: N15
+    slug: decision-tree-gini-entropy-pruning
+    domain: Machine Learning
+    pack: nb-pack-08
+    route: /notebooks/decision-tree-gini-entropy-pruning/
+    title: "CART Gini vs Entropy Splits & Cost-Complexity Pruning"
+    status: queued
+  - id: N16
+    slug: logistic-log-loss-calibration
+    domain: Machine Learning
+    pack: nb-pack-08
+    route: /notebooks/logistic-log-loss-calibration/
+    title: "IRLS Logistic Regression, Log-Loss & Platt Scaling"
+    status: queued
+  - id: N17
+    slug: michaelis-menten-enzyme-kinetics
+    domain: Bioinformatics
+    pack: nb-pack-09
+    route: /notebooks/michaelis-menten-enzyme-kinetics/
+    title: "Michaelis-Menten Enzyme Kinetics & Lineweaver-Burk Residuals"
+    status: queued
+  - id: N18
+    slug: hardy-weinberg-wright-fisher-drift
+    domain: Bioinformatics
+    pack: nb-pack-09
+    route: /notebooks/hardy-weinberg-wright-fisher-drift/
+    title: "Hardy-Weinberg Equilibrium & Wright-Fisher Genetic Drift"
+    status: queued
+  - id: N19
+    slug: codon-usage-rscu-bias
+    domain: Bioinformatics
+    pack: nb-pack-10
+    route: /notebooks/codon-usage-rscu-bias/
+    title: "Relative Synonymous Codon Usage (RSCU) & Effective Number Nc"
+    status: queued
+  - id: N20
+    slug: needleman-wunsch-global-align
+    domain: Bioinformatics
+    pack: nb-pack-10
+    route: /notebooks/needleman-wunsch-global-align/
+    title: "Needleman-Wunsch Global Alignment & PAM250 vs BLOSUM62"
+    status: queued
+  - id: N21
+    slug: difference-in-differences-causal
+    domain: Data Science
+    pack: nb-pack-11
+    route: /notebooks/difference-in-differences-causal/
+    title: "Difference-in-Differences & Parallel Trends Placebo Diagnostics"
+    status: queued
+  - id: N22
+    slug: propensity-score-ipw-balance
+    domain: Data Science
+    pack: nb-pack-11
+    route: /notebooks/propensity-score-ipw-balance/
+    title: "Propensity Score Inverse Probability Weighting & Love Plot"
+    status: queued
+  - id: N23
+    slug: arima-acf-pacf-stationarity
+    domain: Data Science
+    pack: nb-pack-12
+    route: /notebooks/arima-acf-pacf-stationarity/
+    title: "ACF/PACF Correlograms, Differencing & Ljung-Box Diagnostics"
+    status: queued
+  - id: N24
+    slug: quantile-pinball-loss-regression
+    domain: Machine Learning
+    pack: nb-pack-12
+    route: /notebooks/quantile-pinball-loss-regression/
+    title: "Quantile Regression, Pinball Loss & Heteroscedastic Fan Charts"
+    status: queued
+  - id: N25
+    slug: shapley-additive-feature-attribution
+    domain: Machine Learning
+    pack: nb-pack-13
+    route: /notebooks/shapley-additive-feature-attribution/
+    title: "Exact Linear & Kernel Shapley Value Efficiency Axioms"
+    status: queued
+  - id: N26
+    slug: multi-armed-bandit-thompson-ucb
+    domain: Machine Learning
+    pack: nb-pack-13
+    route: /notebooks/multi-armed-bandit-thompson-ucb/
+    title: "UCB1 vs Thompson Sampling Cumulative Regret Bounds"
+    status: queued
+  - id: N27
+    slug: upgma-neighbor-joining-phylogeny
+    domain: Bioinformatics
+    pack: nb-pack-14
+    route: /notebooks/upgma-neighbor-joining-phylogeny/
+    title: "UPGMA & Neighbor-Joining Ultrametric Distance Trees"
+    status: queued
+  - id: N28
+    slug: pssms-motif-information-logo
+    domain: Bioinformatics
+    pack: nb-pack-14
+    route: /notebooks/pssms-motif-information-logo/
+    title: "Position Weight Matrices, Shannon Bits & Motif Scanning"
+    status: queued
+  - id: N29
+    slug: sir-seir-reproduction-number
+    domain: Bioinformatics
+    pack: nb-pack-15
+    route: /notebooks/sir-seir-reproduction-number/
+    title: "SEIR Compartmental ODEs & Effective Reproduction Number R_t"
+    status: queued
+  - id: N30
+    slug: gsea-running-enrichment-score
+    domain: Bioinformatics
+    pack: nb-pack-15
+    route: /notebooks/gsea-running-enrichment-score/
+    title: "Gene Set Enrichment Analysis (GSEA) Running-Sum & Permutation NES"
+    status: queued

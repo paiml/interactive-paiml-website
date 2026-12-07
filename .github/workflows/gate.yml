@@ -255,6 +255,22 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test --locked
           cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Notebooks Pack 02 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/nb-pack-02-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Notebooks Pack 03 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/nb-pack-03-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
       - name: E2E Playbook & Headless Chrome Probar Gate
         run: |
           probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out

@@ -149,6 +149,31 @@ impl DagGraph {
         }
         Ok(order)
     }
+
+    /// Execute reactive DAG stages in topological order.
+    pub fn run(&self, stages: &mut dyn DagStages) {
+        for idx in self.toposort().unwrap_or_default() {
+            dispatch_stage(self.nodes[idx].kind, stages);
+        }
+    }
+}
+
+fn dispatch_stage(kind: NodeKind, stages: &mut dyn DagStages) {
+    match kind {
+        NodeKind::Transform => stages.transform(),
+        NodeKind::ViewPlot => stages.view_plot(),
+        NodeKind::ViewTable => stages.view_table(),
+        NodeKind::ViewAssertion => stages.view_assertion(),
+        _ => {}
+    }
+}
+
+/// Stage callbacks invoked by [`DagGraph::run`] in topological order.
+pub trait DagStages {
+    fn transform(&mut self);
+    fn view_plot(&mut self);
+    fn view_table(&mut self);
+    fn view_assertion(&mut self);
 }
 
 #[cfg(test)]

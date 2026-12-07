@@ -118,3 +118,126 @@ dtype = "f64"
 unit = "index_1982_84_100"
 range = "9.9..313.7"
 na_policy = "forbid"
+
+[[datasets]]
+id = "synth-chebyshev-bias-variance"
+notebook_ids = ["N03"]
+file = "synthetic://nb-core/n03_bias_variance/seed-2025"
+title = "Disclosed Deterministic Synthetic Split (ChaCha8Rng seed=2025, f(x)=sin(pi*x)+0.3*x^2, n=40+40)"
+source_url = "https://en.wikipedia.org/wiki/Bias%E2%80%93variance_tradeoff"
+accession_version = "nb-core-n03-synth-v1"
+license_spdx = "MIT"
+attribution = "Sovereign Stack deterministic synthetic generator (ChaCha8Rng, fixed train/val split before degree sweep)."
+vintage_date = "2026-12-07"
+rows = 80
+source_sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
+normalized_sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "x"
+dtype = "f64"
+unit = "dimensionless"
+range = "-1.0..1.0"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "y"
+dtype = "f64"
+unit = "dimensionless"
+range = "-2.0..2.0"
+na_policy = "forbid"
+
+[[datasets]]
+id = "synth-calibration-drift"
+notebook_ids = ["N04"]
+file = "synthetic://nb-core/n04_roc_pr_drift/seed-2026"
+title = "Disclosed Deterministic Synthetic Binary Classifier Drift Cohort (ChaCha8Rng seed=2026, n=200)"
+source_url = "https://en.wikipedia.org/wiki/Receiver_operating_characteristic"
+accession_version = "nb-core-n04-synth-v1"
+license_spdx = "MIT"
+attribution = "Sovereign Stack deterministic synthetic drift generator (ChaCha8Rng, quantized scores for grouped-tie ROC/PR)."
+vintage_date = "2026-12-07"
+rows = 200
+source_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+normalized_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "score"
+dtype = "f64"
+unit = "probability"
+range = "0.0..1.0"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "label"
+dtype = "u8"
+unit = "binary"
+range = "0..1"
+na_policy = "forbid"
+
+[[datasets]]
+id = "bioconductor-airway-gse52778"
+notebook_ids = ["N05"]
+file = "data/airway_deseq2_top40.csv"
+title = "Curated Bioconductor airway (GSE52778, Bioconductor 3.19 / DESeq2 v1.44.0) Precomputed GLM Top-40 Subset"
+source_url = "https://en.wikipedia.org/wiki/False_discovery_rate"
+accession_version = "GSE52778-Bioc-3.19-DESeq2-1.44.0"
+license_spdx = "LGPL-2.1-or-later"
+attribution = "Himes et al. (2014) PLoS ONE 9(6):e99625; Bioconductor airway package (GSE52778) precomputed DESeq2 v1.44.0 GLM."
+vintage_date = "2024-05-01"
+rows = 40
+source_sha256 = "b6c361801f7fc8dc880df807cedcf5b0286a9910f0db1b8ef9b4ba9cfd293f29"
+normalized_sha256 = "b6c361801f7fc8dc880df807cedcf5b0286a9910f0db1b8ef9b4ba9cfd293f29"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "gene_symbol"
+dtype = "string"
+unit = "hgnc_symbol"
+range = "A..Z"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "base_mean"
+dtype = "f64"
+unit = "normalized_counts"
+range = "3.1..42100.1"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "log2_fc"
+dtype = "f64"
+unit = "log2_fold_change"
+range = "-2.78..5.12"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "p_value"
+dtype = "f64"
+unit = "wald_p_value"
+range = "1.20e-68..0.58"
+na_policy = "forbid"
+
+[[datasets]]
+id = "hbb-refseq-uniprot-paired"
+notebook_ids = ["N06"]
+file = "data/hbb_nm000518_p68871.fasta"
+title = "Paired NCBI RefSeq mRNA NM_000518.5 (HBB, Public Domain) & UniProt P68871 Translation (CC-BY-4.0)"
+source_url = "https://en.wikipedia.org/wiki/Smith%E2%80%93Waterman_algorithm"
+accession_version = "NM_000518.5+P68871"
+license_spdx = "US-Gov-PD + CC-BY-4.0"
+attribution = "NCBI RefSeq NM_000518.5 (Public Domain) and UniProtKB/Swiss-Prot P68871 (CC-BY-4.0, The UniProt Consortium)."
+vintage_date = "2025-01-10"
+rows = 2
+source_sha256 = "6132a373d94b38618c95e9f09311fb3242f725259bac8fefd48deed122869de4"
+normalized_sha256 = "6132a373d94b38618c95e9f09311fb3242f725259bac8fefd48deed122869de4"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "record"
+dtype = "fasta"
+unit = "nt_or_aa"
+range = "A..Y"
+na_policy = "strip_ambiguous"

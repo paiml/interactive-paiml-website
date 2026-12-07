@@ -25,6 +25,8 @@ FP02_MANIFEST := crates/finance-pack-02-web/Cargo.toml
 GG_MANIFEST := crates/gg-core/Cargo.toml
 NB_CORE_MANIFEST := crates/nb-core/Cargo.toml
 NB01_MANIFEST := crates/nb-pack-01-web/Cargo.toml
+NB02_MANIFEST := crates/nb-pack-02-web/Cargo.toml
+NB03_MANIFEST := crates/nb-pack-03-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 SITE_NT ?= /tmp/interactive-paiml-site.nt
 export PROPTEST_CASES ?= 64
@@ -80,6 +82,8 @@ coverage:
 	cargo llvm-cov --manifest-path $(GG_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB01_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB02_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB03_MANIFEST) --show-missing-lines --fail-under-lines 100
 
 comply:
 	pmat comply check
@@ -170,6 +174,14 @@ test: build gate
 	cargo clippy --locked --manifest-path $(NB01_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(NB01_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(NB01_MANIFEST)
+	cargo fmt --manifest-path $(NB02_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB02_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB02_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB02_MANIFEST)
+	cargo fmt --manifest-path $(NB03_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB03_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB03_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB03_MANIFEST)
 
 sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 
