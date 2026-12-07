@@ -204,10 +204,9 @@ impl ArcadePack03Controller {
     }
 
     pub fn apply_drag_dirs(&mut self, next: DragDirs) {
-        if next != DragDirs::default() {
-            self.ai_mode = false;
-            self.keyboard_captured = true;
-        }
+        let active = next != DragDirs::default();
+        self.ai_mode &= !active;
+        self.keyboard_captured |= active;
         self.input.set_drag_dirs(next);
         self.dirty = true;
     }

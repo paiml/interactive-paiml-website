@@ -88,12 +88,7 @@ impl DragTracker {
     }
 
     fn clamp_trail(anchor: &mut f64, pos: f64) {
-        let d = pos - *anchor;
-        if d > Self::TRAIL_LAG {
-            *anchor = pos - Self::TRAIL_LAG;
-        } else if d < -Self::TRAIL_LAG {
-            *anchor = pos + Self::TRAIL_LAG;
-        }
+        *anchor = anchor.clamp(pos - Self::TRAIL_LAG, pos + Self::TRAIL_LAG);
     }
 
     pub fn update(&mut self, pointer_id: i32, x: f64, y: f64, _axes: DragAxes) -> Option<DragDirs> {
@@ -245,19 +240,10 @@ impl InputState {
     }
 
     pub fn set_drag_dirs(&mut self, dirs: DragDirs) {
-        let mut mask = 0u8;
-        if dirs.left {
-            mask |= Key::Left.bit();
-        }
-        if dirs.right {
-            mask |= Key::Right.bit();
-        }
-        if dirs.up {
-            mask |= Key::Up.bit();
-        }
-        if dirs.down {
-            mask |= Key::Down.bit();
-        }
+        let mask = (u8::from(dirs.left) * Key::Left.bit())
+            | (u8::from(dirs.right) * Key::Right.bit())
+            | (u8::from(dirs.up) * Key::Up.bit())
+            | (u8::from(dirs.down) * Key::Down.bit());
         self.just_pressed |= mask & !self.drag_mask;
         self.drag_mask = mask;
     }

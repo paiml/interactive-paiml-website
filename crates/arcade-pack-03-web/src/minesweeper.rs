@@ -603,7 +603,7 @@ impl MinesweeperGame {
                 || next.mine_count != self.actual_mines()
             {
                 self.rebuild_board(self.seed);
-            } else if self.clue_mismatch_count() > 0 {
+            } else {
                 compute_clues_into(&mut self.cells, self.grid_cols, self.grid_rows, 0);
             }
         } else if next.cols as usize == self.grid_cols

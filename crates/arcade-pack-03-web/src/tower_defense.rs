@@ -538,9 +538,7 @@ impl TowerDefenseGame {
             if self.enemies[i].path_pos >= goal_pos && goal_pos > 0.0 {
                 self.enemies.swap_remove(i);
                 self.lives = self.lives.saturating_sub(1);
-                if self.lives == 0 {
-                    self.status = GameStatus::GameOver;
-                }
+                self.status = [self.status, GameStatus::GameOver][usize::from(self.lives == 0)];
                 continue;
             }
             i += 1;
