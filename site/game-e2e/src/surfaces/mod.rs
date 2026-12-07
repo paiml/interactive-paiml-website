@@ -370,7 +370,7 @@ pub fn run_all_surfaces_cli(cfg: &CliConfig) -> Result<String, String> {
 
     let server = StaticServer::start(cfg.public_dir.clone())?;
     let chrome_bin = cfg.chrome_bin.clone().map_or_else(find_chrome, Ok)?;
-    let chrome = ChromeProcess::launch(&chrome_bin, Duration::from_secs(15))?;
+    let chrome = ChromeProcess::launch(&chrome_bin, Duration::from_secs(45))?;
     let mut client = chrome.connect_page()?;
     client.add_init_script(VIRTUAL_CLOCK_INIT_JS)?;
 
