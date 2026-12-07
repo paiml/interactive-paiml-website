@@ -15,9 +15,9 @@ pub struct WasmCheckResult {
     pub error: Option<String>,
 }
 
-/// Baseline browser WebAssembly feature set matching Chrome/Firefox/Safari without experimental WasmGC.
-/// Note: `wasmparser` 0.244 gates standard `externref` (`0x6f`) behind `GC_TYPES` while keeping the
-/// experimental `WasmFeatures::GC` proposal disabled.
+/// Baseline browser WebAssembly feature set matching Chrome/Firefox/Safari without WasmGC.
+/// Note: `GC_TYPES` is required by `wasmparser` alongside `REFERENCE_TYPES` for `externref`
+/// tables in vendored `demos`/`sim` bundles; `WasmFeatures::GC` itself stays strictly disabled.
 #[must_use]
 pub fn baseline_wasm_features() -> WasmFeatures {
     WasmFeatures::FLOATS
