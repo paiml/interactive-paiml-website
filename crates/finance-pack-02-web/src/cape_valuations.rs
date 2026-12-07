@@ -4,13 +4,14 @@
 //! Forward 10Y real return scatter strictly capped at `2014` with Newey-West HAC disclosure.
 
 use crate::common::{
-    fmt_fixed2, fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
+    check_tol, fmt_fixed2, fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
     parse_kv_pairs, quantize_4,
 };
 use crate::data::{exact_cape10, shiller_row, CAPE_START_YEAR, FWD_10Y_MAX_YEAR, SHILLER_END_YEAR};
 
 pub const TOL_VALUATION: f64 = 1e-9;
 pub const MIN_SPREAD_R_MINUS_G: f64 = 0.0050;
+pub const MAX_PAYOUT: f64 = 1_000_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CapeParams {
@@ -73,9 +74,9 @@ impl CapeParams {
     pub fn bounds_valid(&self) -> bool {
         (CAPE_START_YEAR..=SHILLER_END_YEAR).contains(&self.year)
             && self.d1.is_finite()
-            && self.d1 >= 0.0
+            && (0.0..=MAX_PAYOUT).contains(&self.d1)
             && self.buybacks1.is_finite()
-            && self.buybacks1 >= 0.0
+            && (0.0..=MAX_PAYOUT).contains(&self.buybacks1)
             && (self.d1 + self.buybacks1) > 0.0
             && self.r.is_finite()
             && self.r > 0.005
@@ -219,58 +220,63 @@ impl CapeValuationsSim {
         }
     }
 
-    pub fn invariant_ok(&self) -> bool {
-        if !self.params.bounds_valid() {
-            return false;
-        }
-        let (p_fair, res) = gordon_total_payout(
-            self.params.d1,
-            self.params.buybacks1,
-            self.params.r,
-            self.params.g,
-        );
-        let (cape, _, ecy) = excess_cape_yield(self.params.year);
-        p_fair.is_finite() && cape.is_finite() && ecy.is_finite() && res <= TOL_VALUATION
-    }
-
-    pub fn invariant_text(&self) -> String {
+    pub fn contract_error(&self) -> Result<(), String> {
         let p = &self.params;
         if !(CAPE_START_YEAR..=SHILLER_END_YEAR).contains(&p.year) {
-            return format!(
-                "FALSIFIED: year={} out of [{CAPE_START_YEAR}, {SHILLER_END_YEAR}]",
+            return Err(format!(
+                "year={} out of [{CAPE_START_YEAR}, {SHILLER_END_YEAR}]",
                 p.year
-            );
+            ));
         }
         if !p.d1.is_finite()
-            || p.d1 < 0.0
+            || !(0.0..=MAX_PAYOUT).contains(&p.d1)
             || !p.buybacks1.is_finite()
-            || p.buybacks1 < 0.0
+            || !(0.0..=MAX_PAYOUT).contains(&p.buybacks1)
             || (p.d1 + p.buybacks1) <= 0.0
         {
-            return "FALSIFIED: total payout (D1 + Buybacks1) must be > 0".into();
+            return Err("total payout (D1 + Buybacks1) must be in (0, 2e6]".into());
         }
         if !p.r.is_finite() || p.r <= 0.005 || p.r > 0.50 {
-            return format!(
-                "FALSIFIED: discount rate r={} out of (0.005, 0.50]",
+            return Err(format!(
+                "discount rate r={} out of (0.005, 0.50]",
                 fmt_fixed4(p.r)
-            );
+            ));
         }
         if !p.g.is_finite() || p.g < -0.10 || p.g >= p.r {
-            return format!(
-                "FALSIFIED: g={} >= r={} violates Gordon convergence (r > g)",
+            return Err(format!(
+                "g={} >= r={} violates Gordon convergence (r > g)",
                 fmt_fixed4(p.g),
                 fmt_fixed4(p.r)
-            );
+            ));
         }
         let (p_fair, res) = gordon_total_payout(p.d1, p.buybacks1, p.r, p.g);
         let (cape, _, ecy) = excess_cape_yield(p.year);
-        format!(
-            "OK: CAPE={} ECY={}% P_fair={} |res|={} <= 1e-9",
-            fmt_fixed2(cape),
-            fmt_fixed2(ecy * 100.0),
-            fmt_fixed2(p_fair),
-            fmt_sci1(res)
+        check_tol(
+            p_fair.is_finite() && cape.is_finite() && ecy.is_finite() && res <= TOL_VALUATION,
+            "Gordon/CAPE residual > 1e-9",
         )
+    }
+
+    pub fn invariant_ok(&self) -> bool {
+        self.contract_error().is_ok()
+    }
+
+    pub fn invariant_text(&self) -> String {
+        match self.contract_error() {
+            Err(reason) => format!("FALSIFIED: {reason}"),
+            Ok(()) => {
+                let p = &self.params;
+                let (p_fair, res) = gordon_total_payout(p.d1, p.buybacks1, p.r, p.g);
+                let (cape, _, ecy) = excess_cape_yield(p.year);
+                format!(
+                    "OK: CAPE={} ECY={}% P_fair={} |res|={} <= 1e-9",
+                    fmt_fixed2(cape),
+                    fmt_fixed2(ecy * 100.0),
+                    fmt_fixed2(p_fair),
+                    fmt_sci1(res)
+                )
+            }
+        }
     }
 
     pub fn metric_text(&self) -> String {
@@ -289,12 +295,12 @@ impl CapeValuationsSim {
 pub fn project_and_recover(p: &mut CapeParams, sim: &mut CapeValuationsSim) {
     p.year = p.year.clamp(CAPE_START_YEAR, SHILLER_END_YEAR);
     p.d1 = if p.d1.is_finite() {
-        p.d1.max(0.0)
+        p.d1.clamp(0.0, MAX_PAYOUT)
     } else {
         72.0
     };
     p.buybacks1 = if p.buybacks1.is_finite() {
-        p.buybacks1.max(0.0)
+        p.buybacks1.clamp(0.0, MAX_PAYOUT)
     } else {
         96.0
     };
@@ -394,5 +400,7 @@ mod tests {
         sim.step(0.30);
         assert_eq!(sim.cursor_year, CAPE_START_YEAR + 1);
         sim.reset();
+        assert!(sim.invariant_text().is_ascii());
+        assert!(sim.metric_text().is_ascii());
     }
 }

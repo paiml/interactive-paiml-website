@@ -27,6 +27,15 @@ impl SimPreset {
     }
 }
 
+/// Verify a numeric contract predicate, returning `Err(msg)` on failure.
+pub fn check_tol(ok: bool, msg: &'static str) -> Result<(), String> {
+    if ok {
+        Ok(())
+    } else {
+        Err(msg.to_string())
+    }
+}
+
 /// Format finite `f64` to 2 decimal places without pulling `core::fmt::float`.
 pub fn fmt_fixed2(val: f64) -> String {
     if !val.is_finite() {
@@ -386,6 +395,8 @@ mod tests {
         assert!(SimPreset::IncomeInequalityGini.hud_title().contains("F01"));
         assert!(SimPreset::InflationCpiU.hud_title().contains("F02"));
 
+        assert!(check_tol(true, "ok").is_ok());
+        assert!(check_tol(false, "bad").is_err());
         assert_eq!(fmt_fixed2(-12.345), "-12.35");
         assert_eq!(fmt_fixed2(f64::NAN), "NaN");
         assert_eq!(fmt_fixed3(-0.125), "-0.125");

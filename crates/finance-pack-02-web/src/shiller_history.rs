@@ -4,12 +4,13 @@
 //! `|ln(TR_end/TR_start) - Σ[ln(1 + (P_t - P_{t-1} + D_t)/P_{t-1}) + ln(1 - f)]| <= 1e-9`.
 
 use crate::common::{
-    fmt_fixed2, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal, parse_kv_pairs,
-    quantize_4,
+    check_tol, fmt_fixed2, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
+    parse_kv_pairs, quantize_4,
 };
 use crate::data::{shiller_row, SHILLER_END_YEAR, SHILLER_START_YEAR};
 
 pub const TOL_TR: f64 = 1e-9;
+pub const MAX_FEE: f64 = 0.50;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShillerParams {
@@ -76,7 +77,7 @@ impl ShillerParams {
             && self.start_year < self.end_year
             && self.fee.is_finite()
             && self.fee >= 0.0
-            && self.fee < 1.0
+            && self.fee <= MAX_FEE
             && matches!(self.real_mode, 0 | 1)
             && self.initial_capital.is_finite()
             && self.initial_capital > 0.0
@@ -222,52 +223,63 @@ impl ShillerHistorySim {
         }
     }
 
-    pub fn invariant_ok(&self) -> bool {
-        if !self.params.bounds_valid() {
-            return false;
-        }
-        let tr = compute_total_return(&self.params);
-        tr.nominal_end.is_finite() && tr.real_end.is_finite() && tr.log_identity_residual <= TOL_TR
-    }
-
-    pub fn invariant_text(&self) -> String {
+    pub fn contract_error(&self) -> Result<(), String> {
         let p = &self.params;
         if !(SHILLER_START_YEAR..SHILLER_END_YEAR).contains(&p.start_year)
             || !(SHILLER_START_YEAR + 1..=SHILLER_END_YEAR).contains(&p.end_year)
             || p.start_year >= p.end_year
         {
-            return format!(
-                "FALSIFIED: window {}..={} requires 1871 <= start < end <= 2024",
+            return Err(format!(
+                "window {}..={} requires 1871 <= start < end <= 2024",
                 p.start_year, p.end_year
-            );
+            ));
         }
-        if !p.fee.is_finite() || p.fee < 0.0 || p.fee >= 1.0 {
-            return format!(
-                "FALSIFIED: fee={} must be in [0.0, 1.0) for ln(1-f)",
+        if !p.fee.is_finite() || p.fee < 0.0 || p.fee > MAX_FEE {
+            return Err(format!(
+                "fee={} must be in [0.0, 0.50] for ln(1-f)",
                 fmt_fixed4(p.fee)
-            );
+            ));
         }
         if !matches!(p.real_mode, 0 | 1) {
-            return format!(
-                "FALSIFIED: real_mode={} must be 0 (Nominal) or 1 (Real)",
+            return Err(format!(
+                "real_mode={} must be 0 (Nominal) or 1 (Real)",
                 p.real_mode
-            );
+            ));
         }
         if !p.initial_capital.is_finite()
             || p.initial_capital <= 0.0
             || p.initial_capital > 1_000_000.0
         {
-            return format!(
-                "FALSIFIED: initial_capital={} must be in (0, 1e6]",
+            return Err(format!(
+                "initial_capital={} must be in (0, 1e6]",
                 fmt_fixed2(p.initial_capital)
-            );
+            ));
         }
         let tr = compute_total_return(p);
-        format!(
-            "OK: |ln(TR)-Σln|={} <= 1e-9 CAGR={}%",
-            fmt_sci1(tr.log_identity_residual),
-            fmt_fixed2(tr.cagr * 100.0)
+        check_tol(
+            tr.nominal_end.is_finite()
+                && tr.real_end.is_finite()
+                && tr.log_identity_residual <= TOL_TR,
+            "log total-return residual > 1e-9",
         )
+    }
+
+    pub fn invariant_ok(&self) -> bool {
+        self.contract_error().is_ok()
+    }
+
+    pub fn invariant_text(&self) -> String {
+        match self.contract_error() {
+            Err(reason) => format!("FALSIFIED: {reason}"),
+            Ok(()) => {
+                let tr = compute_total_return(&self.params);
+                format!(
+                    "OK: |ln(TR)-sum(ln)|={} <= 1e-9 CAGR={}%",
+                    fmt_sci1(tr.log_identity_residual),
+                    fmt_fixed2(tr.cagr * 100.0)
+                )
+            }
+        }
     }
 
     pub fn metric_text(&self) -> String {
@@ -391,5 +403,7 @@ mod tests {
         sim.step(0.25);
         assert_eq!(sim.cursor_year, sim.params.start_year + 1);
         sim.reset();
+        assert!(sim.invariant_text().is_ascii());
+        assert!(sim.metric_text().is_ascii());
     }
 }

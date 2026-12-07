@@ -3,10 +3,12 @@
 //! Verifies exact `f64` Lorenz-Gini trapezoid integral, density-slope `s_i / w_i` monotonicity, and Pareto tail `alpha > 1`.
 
 use crate::common::{
-    fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal, parse_kv_pairs,
-    quantize_4,
+    check_tol, fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
+    parse_kv_pairs, quantize_4,
 };
-use crate::data::{census_row, wid_row, CENSUS_END_YEAR, CENSUS_START_YEAR};
+use crate::data::{
+    census_row, wid_row, CENSUS_END_YEAR, CENSUS_START_YEAR, WID_END_YEAR, WID_START_YEAR,
+};
 
 pub const TOL_GINI: f64 = 1e-9;
 pub const MIN_PARETO_ALPHA: f64 = 1.05;
@@ -46,15 +48,24 @@ impl InequalityParams {
     }
 
     pub fn from_wid_year(year: i32) -> Self {
-        let row = census_row(year);
+        let w = wid_row(year);
+        let middle40 = (1.0 - w.bottom50_share - w.top10_share).max(0.05);
+        // Derive monotone quintile approximation solely from WID DINA brackets (never Census).
+        let approx = project_monotone_simplex([
+            w.bottom50_share * 0.25,
+            w.bottom50_share * 0.45,
+            w.bottom50_share * 0.30 + middle40 * 0.35,
+            middle40 * 0.65,
+            w.top10_share + 0.15,
+        ]);
         Self {
             series: 1,
-            year: row.year,
-            q1: row.shares[0],
-            q2: row.shares[1],
-            q3: row.shares[2],
-            q4: row.shares[3],
-            q5: row.shares[4],
+            year: w.year,
+            q1: approx[0],
+            q2: approx[1],
+            q3: approx[2],
+            q4: approx[3],
+            q5: approx[4],
             pareto_alpha: 1.650,
         }
     }
@@ -107,13 +118,22 @@ impl InequalityParams {
         })
     }
 
+    pub fn year_bounds(&self) -> (i32, i32) {
+        if self.series == 1 {
+            (WID_START_YEAR, WID_END_YEAR)
+        } else {
+            (CENSUS_START_YEAR, CENSUS_END_YEAR)
+        }
+    }
+
     pub fn bounds_valid(&self) -> bool {
+        let (y_lo, y_hi) = self.year_bounds();
         let s = self.shares();
         let sum = s.iter().sum::<f64>();
         let all_pos = s.iter().all(|&v| v.is_finite() && v > 0.0 && v < 1.0);
         let monotone = density_slopes_monotone(&[0.2; 5], &s);
         matches!(self.series, 0 | 1)
-            && (CENSUS_START_YEAR..=CENSUS_END_YEAR).contains(&self.year)
+            && (y_lo..=y_hi).contains(&self.year)
             && all_pos
             && (sum - 1.0).abs() <= 1e-3
             && monotone
@@ -156,13 +176,13 @@ pub fn lorenz_trapezoid_gini(widths: &[f64], shares: &[f64]) -> (f64, f64, f64) 
     (g_trap, area, residual)
 }
 
-/// Project arbitrary quintile shares onto the positive monotone simplex (`s1 <= ... <= s5`, `sum = 1.0`).
+/// Project arbitrary quintile shares onto the positive monotone simplex (`s1 <= ... <= s5`, exact `sum = 1.0000`).
 pub fn project_monotone_simplex(raw: [f64; 5]) -> [f64; 5] {
-    // Pool Adjacent Violators Algorithm (PAVA) for non-decreasing projection, then simplex normalize.
+    // Pool Adjacent Violators Algorithm (PAVA) in f64, then exact integer basis-point simplex projection (10_000 bp = 1.0000).
     let mut blocks: [(f64, usize); 5] = [(0.0, 0); 5];
     let mut n_blocks = 0usize;
     for v in raw {
-        let clamped = if v.is_finite() { v.max(0.01) } else { 0.2 };
+        let clamped = if v.is_finite() { v.max(0.005) } else { 0.2 };
         blocks[n_blocks] = (clamped, 1);
         n_blocks += 1;
         while n_blocks >= 2 && blocks[n_blocks - 2].0 > blocks[n_blocks - 1].0 {
@@ -173,22 +193,36 @@ pub fn project_monotone_simplex(raw: [f64; 5]) -> [f64; 5] {
             n_blocks -= 1;
         }
     }
-    let mut out = [0.0; 5];
+    let mut vals = [0.0; 5];
     let mut pos = 0usize;
     for &(mean, count) in &blocks[..n_blocks] {
         for _ in 0..count {
-            out[pos] = mean;
+            vals[pos] = mean;
             pos += 1;
         }
     }
-    let sum: f64 = out.iter().sum();
-    for x in &mut out {
-        *x = quantize_4((*x / sum).max(0.005));
+    let sum_f: f64 = vals.iter().sum();
+    let mut bp = [0u32; 5];
+    for i in 0..5 {
+        let norm = (vals[i] / sum_f).max(0.005);
+        bp[i] = ((norm * 10_000.0).round() as u32).max(50);
     }
-    // Absorb rounding residual into q5 so exact sum == 1.0000 and monotonicity is preserved.
-    let rem = quantize_4(1.0 - (out[0] + out[1] + out[2] + out[3]));
-    out[4] = rem;
-    out
+    for i in 1..5 {
+        bp[i] = bp[i].max(bp[i - 1]);
+    }
+    let mut sum_bp: u32 = bp.iter().sum();
+    if sum_bp < 10_000 {
+        bp[4] += 10_000 - sum_bp;
+    }
+    while sum_bp > 10_000 {
+        let mut idx = 0usize;
+        while idx < 4 && bp[idx] <= 50 {
+            idx += 1;
+        }
+        bp[idx] -= 1;
+        sum_bp -= 1;
+    }
+    bp.map(|v| quantize_4(f64::from(v) / 10_000.0))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -300,57 +334,58 @@ impl IncomeInequalitySim {
         1.0 / (2.0 * self.params.pareto_alpha - 1.0)
     }
 
-    pub fn invariant_ok(&self) -> bool {
-        if !self.params.bounds_valid() {
-            return false;
-        }
-        let (widths, shares) = self.active_lorenz_brackets();
-        let (g_trap, _area, residual) = lorenz_trapezoid_gini(&widths, &shares);
-        density_slopes_monotone(&widths, &shares)
-            && g_trap.is_finite()
-            && (0.0..1.0).contains(&g_trap)
-            && residual <= TOL_GINI
-    }
-
-    pub fn invariant_text(&self) -> String {
+    pub fn contract_error(&self) -> Result<(), String> {
         let p = &self.params;
         if !matches!(p.series, 0 | 1) {
-            return format!(
-                "FALSIFIED: series={} must be 0 (Census) or 1 (WID)",
-                p.series
-            );
+            return Err(format!("series={} must be 0 (Census) or 1 (WID)", p.series));
         }
-        if !(CENSUS_START_YEAR..=CENSUS_END_YEAR).contains(&p.year) {
-            return format!(
-                "FALSIFIED: year={} out of [{CENSUS_START_YEAR}, {CENSUS_END_YEAR}]",
-                p.year
-            );
+        let (y_lo, y_hi) = p.year_bounds();
+        if !(y_lo..=y_hi).contains(&p.year) {
+            return Err(format!("year={} out of [{y_lo}, {y_hi}]", p.year));
         }
         if !p.pareto_alpha.is_finite() || p.pareto_alpha <= 1.0 || p.pareto_alpha > 10.0 {
-            return format!(
-                "FALSIFIED: pareto_alpha={} violates alpha > 1 (divergent mean)",
+            return Err(format!(
+                "pareto_alpha={} violates alpha > 1 (divergent mean)",
                 fmt_fixed3(p.pareto_alpha)
-            );
+            ));
         }
         let s = p.shares();
         if s.iter().any(|&v| !v.is_finite() || v <= 0.0 || v >= 1.0) {
-            return "FALSIFIED: quintile share out of (0, 1)".into();
+            return Err("quintile share out of (0, 1)".into());
         }
         let sum: f64 = s.iter().sum();
         if (sum - 1.0).abs() > 1e-3 {
-            return format!("FALSIFIED: sum(q_i)={} != 1.0000", fmt_fixed4(sum));
-        }
-        if !density_slopes_monotone(&[0.2; 5], &s) {
-            return "FALSIFIED: density slope s_i/w_i non-monotone (L'' < 0)".into();
+            return Err(format!("sum(q_i)={} != 1.0000", fmt_fixed4(sum)));
         }
         let (widths, shares) = self.active_lorenz_brackets();
+        if !density_slopes_monotone(&[0.2; 5], &s) || !density_slopes_monotone(&widths, &shares) {
+            return Err("density slope s_i/w_i non-monotone (L'' < 0)".into());
+        }
         let (g_trap, _area, residual) = lorenz_trapezoid_gini(&widths, &shares);
-        format!(
-            "OK: G={} |G-(1-2∫L)|={} <= 1e-9 alpha={}",
-            fmt_fixed4(g_trap),
-            fmt_sci1(residual),
-            fmt_fixed3(p.pareto_alpha)
+        check_tol(
+            g_trap.is_finite() && (0.0..1.0).contains(&g_trap) && residual <= TOL_GINI,
+            "Lorenz-Gini residual > 1e-9",
         )
+    }
+
+    pub fn invariant_ok(&self) -> bool {
+        self.contract_error().is_ok()
+    }
+
+    pub fn invariant_text(&self) -> String {
+        match self.contract_error() {
+            Err(reason) => format!("FALSIFIED: {reason}"),
+            Ok(()) => {
+                let (widths, shares) = self.active_lorenz_brackets();
+                let (g_trap, _area, residual) = lorenz_trapezoid_gini(&widths, &shares);
+                format!(
+                    "OK: G={} |G-(1-2*int(L))|={} <= 1e-9 alpha={}",
+                    fmt_fixed4(g_trap),
+                    fmt_sci1(residual),
+                    fmt_fixed3(self.params.pareto_alpha)
+                )
+            }
+        }
     }
 
     pub fn metric_text(&self) -> String {
@@ -381,7 +416,8 @@ impl IncomeInequalitySim {
 /// Project invalid inequality parameters onto the monotone simplex and `pareto_alpha >= 1.05`.
 pub fn project_and_recover(p: &mut InequalityParams, sim: &mut IncomeInequalitySim) {
     p.series = if p.series == 1 { 1 } else { 0 };
-    p.year = p.year.clamp(CENSUS_START_YEAR, CENSUS_END_YEAR);
+    let (y_lo, y_hi) = p.year_bounds();
+    p.year = p.year.clamp(y_lo, y_hi);
     let fixed_q = project_monotone_simplex(p.shares());
     p.q1 = fixed_q[0];
     p.q2 = fixed_q[1];
@@ -506,5 +542,27 @@ mod tests {
             InequalityParams::default(),
             InequalityParams::from_census_year(2023)
         );
+
+        // Adversarial counterexamples for PAVA integer basis-point simplex projection
+        for raw in [
+            [0.01, 0.01, 0.01, 1.0, 1.0],
+            [0.04006, 0.08006, 0.16006, 0.35991, 0.35991],
+            [0.04004, 0.08004, 0.16004, 0.35994, 0.35994],
+        ] {
+            let mut adv = InequalityParams::from_census_year(2023);
+            adv.q1 = raw[0];
+            adv.q2 = raw[1];
+            adv.q3 = raw[2];
+            adv.q4 = raw[3];
+            adv.q5 = raw[4];
+            let mut adv_sim = IncomeInequalitySim::new(InequalityScenario::Census2023);
+            project_and_recover(&mut adv, &mut adv_sim);
+            assert!(adv_sim.invariant_ok());
+            assert!(adv_sim.invariant_text().starts_with("OK:"));
+            assert!((adv.shares().iter().sum::<f64>() - 1.0).abs() < 1e-9);
+            assert!(density_slopes_monotone(&[0.2; 5], &adv.shares()));
+        }
+        assert!(sim.invariant_text().is_ascii());
+        assert!(sim.metric_text().is_ascii());
     }
 }

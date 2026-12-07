@@ -25,9 +25,18 @@ impl SimPreset {
 
     pub fn hud_title(self) -> &'static str {
         match self {
-            Self::StockMarketHistoryShiller => "STOCK MARKET HISTORY — SHILLER (F03)",
+            Self::StockMarketHistoryShiller => "STOCK MARKET HISTORY - SHILLER (F03)",
             Self::StockMarketValuationsCape => "CAPE-10 & TOTAL-PAYOUT VALUATIONS (F04)",
         }
+    }
+}
+
+/// Verify a numeric contract predicate, returning `Err(msg)` on failure.
+pub fn check_tol(ok: bool, msg: &'static str) -> Result<(), String> {
+    if ok {
+        Ok(())
+    } else {
+        Err(msg.to_string())
     }
 }
 
@@ -394,6 +403,8 @@ mod tests {
             .hud_title()
             .contains("F04"));
 
+        assert!(check_tol(true, "ok").is_ok());
+        assert!(check_tol(false, "bad").is_err());
         assert_eq!(fmt_fixed2(-12.345), "-12.35");
         assert_eq!(fmt_fixed2(f64::NAN), "NaN");
         assert_eq!(fmt_fixed3(-0.125), "-0.125");

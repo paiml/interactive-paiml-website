@@ -3,7 +3,7 @@
 //! Verifies exact `f64` Fisher equation `|(1+r_nom)/(1+i) - (1+r_real)| <= 1e-9` and purchasing power conservation.
 
 use crate::common::{
-    fmt_fixed2, fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
+    check_tol, fmt_fixed2, fmt_fixed3, fmt_fixed4, fmt_sci1, parse_f64_decimal, parse_i32_decimal,
     parse_kv_pairs, quantize_4,
 };
 use crate::data::{bls_cpi_u, CPI_END_YEAR, CPI_START_YEAR};
@@ -209,59 +209,69 @@ impl InflationCpiSim {
         }
     }
 
-    pub fn invariant_ok(&self) -> bool {
-        if !self.params.bounds_valid() {
-            return false;
-        }
-        let (_, f_err) = fisher_real_rate(self.params.r_nom, self.params.infl_rate);
-        let cpi0 = bls_cpi_u(self.params.start_year);
-        let cpi1 = bls_cpi_u(self.params.end_year);
-        let (_, pp_err) = purchasing_power_check(self.params.nominal_amount, cpi0, cpi1);
-        f_err <= TOL_FISHER && pp_err <= TOL_FISHER
-    }
-
-    pub fn invariant_text(&self) -> String {
+    pub fn contract_error(&self) -> Result<(), String> {
         let p = &self.params;
         if !(CPI_START_YEAR..CPI_END_YEAR).contains(&p.start_year)
             || !(CPI_START_YEAR + 1..=CPI_END_YEAR).contains(&p.end_year)
             || p.start_year >= p.end_year
         {
-            return format!(
-                "FALSIFIED: window {}..={} requires 1913 <= start < end <= 2024",
+            return Err(format!(
+                "window {}..={} requires 1913 <= start < end <= 2024",
                 p.start_year, p.end_year
-            );
+            ));
         }
         if !p.nominal_amount.is_finite()
             || p.nominal_amount <= 0.0
             || p.nominal_amount > 1_000_000.0
         {
-            return format!(
-                "FALSIFIED: nominal_amount={} must be in (0, 1e6]",
+            return Err(format!(
+                "nominal_amount={} must be in (0, 1e6]",
                 fmt_fixed2(p.nominal_amount)
-            );
+            ));
         }
         if !p.infl_rate.is_finite() || p.infl_rate <= -1.0 || p.infl_rate > 10.0 {
-            return format!(
-                "FALSIFIED: infl_rate={} violates i > -1.0 (Fisher pole)",
+            return Err(format!(
+                "infl_rate={} violates i > -1.0 (Fisher pole)",
                 fmt_fixed4(p.infl_rate)
-            );
+            ));
         }
         if !p.r_nom.is_finite() || p.r_nom <= -1.0 || p.r_nom > 10.0 {
-            return format!(
-                "FALSIFIED: r_nom={} violates r_nom > -1.0",
+            return Err(format!(
+                "r_nom={} violates r_nom > -1.0",
                 fmt_fixed4(p.r_nom)
-            );
+            ));
         }
-        let (r_real, f_err) = fisher_real_rate(p.r_nom, p.infl_rate);
+        let (_, f_err) = fisher_real_rate(p.r_nom, p.infl_rate);
         let cpi0 = bls_cpi_u(p.start_year);
         let cpi1 = bls_cpi_u(p.end_year);
         let (_, pp_err) = purchasing_power_check(p.nominal_amount, cpi0, cpi1);
-        format!(
-            "OK: r_real={}% |Fisher|={} |PP|={} <= 1e-9",
-            fmt_fixed2(r_real * 100.0),
-            fmt_sci1(f_err),
-            fmt_sci1(pp_err)
+        check_tol(
+            f_err <= TOL_FISHER && pp_err <= TOL_FISHER,
+            "Fisher or purchasing power residual > 1e-9",
         )
+    }
+
+    pub fn invariant_ok(&self) -> bool {
+        self.contract_error().is_ok()
+    }
+
+    pub fn invariant_text(&self) -> String {
+        match self.contract_error() {
+            Err(reason) => format!("FALSIFIED: {reason}"),
+            Ok(()) => {
+                let p = &self.params;
+                let (r_real, f_err) = fisher_real_rate(p.r_nom, p.infl_rate);
+                let cpi0 = bls_cpi_u(p.start_year);
+                let cpi1 = bls_cpi_u(p.end_year);
+                let (_, pp_err) = purchasing_power_check(p.nominal_amount, cpi0, cpi1);
+                format!(
+                    "OK: r_real={}% |Fisher|={} |PP|={} <= 1e-9",
+                    fmt_fixed2(r_real * 100.0),
+                    fmt_sci1(f_err),
+                    fmt_sci1(pp_err)
+                )
+            }
+        }
     }
 
     pub fn metric_text(&self) -> String {
