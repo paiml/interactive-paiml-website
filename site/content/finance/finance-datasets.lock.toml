@@ -58,3 +58,16 @@ coverage_years = "1871-2024"
 rows = 154
 sha256 = "5ab81efb18125129bbad98ef8e6a62b5a6b2abf2ad0802ab996c782377936185"
 methodology_note = "Annual January snapshots (monthly-vs-annual compounding residual disclosed in F03); CAPE-10 starts 1881; forward 10Y return scatter strictly capped at 2014 with Newey-West HAC disclosure."
+
+[[datasets]]
+id = "fred-treasury-yields-annual"
+sim_ids = ["F05"]
+file = "data/fred_treasury_yields_annual.csv"
+title = "Federal Reserve H.15 / FRED US Treasury Constant Maturity Yields (DTB3, DGS2, DGS10), 1977-2025"
+source_url = "https://fred.stlouisfed.org/series/DGS10"
+license_spdx = "US-Gov-PD"
+vintage_date = "2025-03-01"
+coverage_years = "1977-2025"
+rows = 49
+sha256 = "6be0f6922e62f13aa34f6d784df7da1590ad2f203507875219941fc969456f2f"
+methodology_note = "Annual average benchmarks of Federal Reserve H.15 DTB3 (3-Month), DGS2 (2-Year), and DGS10 (10-Year) yields for historical 10Y-2Y spread context alongside continuous Nelson-Siegel spot and forward curves."

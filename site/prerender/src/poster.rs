@@ -900,6 +900,14 @@ pub fn finance_poster(f: &FinanceEntry, t: &Tokens) -> String {
              <circle cx=\"536\" cy=\"104\" r=\"6\" fill=\"{}\"/>",
             t.bg_elev, t.border_subtle, t.green, t.accent, t.green
         ),
+        "yield-curve-treasury-spreads" => format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <path d=\"M 104 128 Q 210 178 360 196 T 536 184\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.8\"/>\
+             <path d=\"M 104 128 Q 210 206 360 212 T 536 190\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 3\"/>\
+             <line x1=\"104\" y1=\"236\" x2=\"536\" y2=\"236\" stroke=\"{}\" stroke-width=\"1.2\"/>\
+             <circle cx=\"176\" cy=\"166\" r=\"5\" fill=\"{}\"/><circle cx=\"324\" cy=\"194\" r=\"5\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.coral, t.blue, t.text_muted, t.green, t.green
+        ),
         _ => format!(
             "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
              <line x1=\"104\" y1=\"124\" x2=\"536\" y2=\"232\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/>\
