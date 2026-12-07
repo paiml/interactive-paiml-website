@@ -5,6 +5,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(dirname "${SCRIPT_DIR}")"
 DEFAULT_OUT="${REPO_ROOT}/out/board"
+BOARD_FACTS_JSON="${BOARD_FACTS_JSON:-}"
+BOARD_SHACL_CONFORMS="${BOARD_SHACL_CONFORMS:-null}"
+BOARD_COVERAGE_PCT="${BOARD_COVERAGE_PCT:-null}"
+BOARD_PROBAR_E2E_PASS="${BOARD_PROBAR_E2E_PASS:-null}"
+BOARD_LAYOUT_DEFECTS="${BOARD_LAYOUT_DEFECTS:-null}"
+BOARD_BOOT_MS="${BOARD_BOOT_MS:-null}"
+BOARD_FRAME_P50_MS="${BOARD_FRAME_P50_MS:-null}"
+BOARD_FRAME_P95_MS="${BOARD_FRAME_P95_MS:-null}"
+BOARD_MUTATION_KILLED="${BOARD_MUTATION_KILLED:-null}"
+BOARD_MUTATION_TOTAL="${BOARD_MUTATION_TOTAL:-null}"
 TMP_WORK=''
 
 cleanup() {
@@ -142,14 +152,50 @@ write_poster_svg() {
         "${kind}" "${slug}" "${title}" > "${dst}"
 }
 
+write_minimal_termtape() {
+    local dst="$1"
+    # Valid deterministic TRMT\x01 v1 header (43 B) + 1 Line frame (14 B):
+    # magic="TRMT\x01", cols=80 (0x50), rows=22 (0x16), loop_pause_ms=1500 (0xdc 0x05),
+    # 32 zero sha256 bytes, frame_count=1 (0x01 0x00),
+    # frame: at_ms=0 (4B), op=1 (Line), style=2 (Ok), typing_ms=0 (2B), text_len=4 (0x04 0x00), "PASS".
+    printf 'TRMT\001\120\026\334\005' > "${dst}"
+    printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000' >> "${dst}"
+    printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000' >> "${dst}"
+    printf '\001\000\000\000\000\000\001\002\000\000\004\000PASS' >> "${dst}"
+}
+
+build_facts_json() {
+    if [ -n "${BOARD_FACTS_JSON}" ]; then
+        printf '%s' "${BOARD_FACTS_JSON}" | tr -d '\r\n'
+        return 0
+    fi
+    local q='"'
+    printf '{%sshacl_conforms%s:%s,%scoverage_pct%s:%s,%sprobar_e2e_pass%s:%s,%slayout_audit_defects%s:%s,%sboot_ms%s:%s,%sframe_p50_ms%s:%s,%sframe_p95_ms%s:%s,%smutation_killed%s:%s,%smutation_total%s:%s}' \
+        "${q}" "${q}" "${BOARD_SHACL_CONFORMS}" \
+        "${q}" "${q}" "${BOARD_COVERAGE_PCT}" \
+        "${q}" "${q}" "${BOARD_PROBAR_E2E_PASS}" \
+        "${q}" "${q}" "${BOARD_LAYOUT_DEFECTS}" \
+        "${q}" "${q}" "${BOARD_BOOT_MS}" \
+        "${q}" "${q}" "${BOARD_FRAME_P50_MS}" \
+        "${q}" "${q}" "${BOARD_FRAME_P95_MS}" \
+        "${q}" "${q}" "${BOARD_MUTATION_KILLED}" \
+        "${q}" "${q}" "${BOARD_MUTATION_TOTAL}"
+}
+
 write_stage_html() {
     local dst="$1"
     local kind="$2"
     local slug="$3"
     local title="$4"
     local boot_js="$5"
-    printf "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>%s (%s)</title><style>body{margin:0;background:#0d1117;color:#e6edf3;font-family:monospace;padding:16px}canvas{display:block;max-width:100%%;border:1px solid #30363d;border-radius:6px}</style></head><body><main data-sim-root data-sim-kind=\"%s\" data-sim-slug=\"%s\"><h1>%s</h1><canvas data-sim-canvas width=\"640\" height=\"360\"></canvas><p data-sim-readout>ready</p></main><script type=\"module\" src=\"./%s\"></script></body></html>\n" \
-        "${title}" "${kind}" "${kind}" "${slug}" "${title}" "${boot_js}" > "${dst}"
+    local preset="$6"
+    if [ "${kind}" = "term" ]; then
+        printf "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>%s (%s)</title><style>body{margin:0;background:#0d1117;color:#e6edf3;font-family:monospace;padding:16px}canvas{display:block;max-width:100%%;border:1px solid #30363d;border-radius:6px}[data-sim-poster][hidden]{display:none}</style></head><body><main data-sim-root data-sim-kind=\"%s\" data-sim-slug=\"%s\" data-term-tape-url=\"./tape.termtape\"><h1>%s</h1><div data-sim-poster><img src=\"../poster.svg\" alt=\"%s poster\" width=\"320\" height=\"180\"></div><canvas data-sim-canvas width=\"640\" height=\"360\"></canvas><p data-sim-readout>ready</p><p data-sim-metric>boot=0ms</p></main><script type=\"module\" src=\"./%s\"></script></body></html>\n" \
+            "${title}" "${kind}" "${kind}" "${slug}" "${title}" "${title}" "${boot_js}" > "${dst}"
+    else
+        printf "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>%s (%s)</title><style>body{margin:0;background:#0d1117;color:#e6edf3;font-family:monospace;padding:16px}canvas{display:block;max-width:100%%;border:1px solid #30363d;border-radius:6px}[data-sim-poster][hidden]{display:none}</style></head><body><main data-sim-root data-sim-kind=\"%s\" data-sim-slug=\"%s\" data-sim-preset=\"%s\"><h1>%s</h1><div data-sim-poster><img src=\"../poster.svg\" alt=\"%s poster\" width=\"320\" height=\"180\"></div><canvas data-sim-canvas data-sim-preset=\"%s\" width=\"640\" height=\"360\"></canvas><p data-sim-readout>ready</p></main><script type=\"module\" src=\"./%s\"></script></body></html>\n" \
+            "${title}" "${kind}" "${kind}" "${slug}" "${preset}" "${title}" "${title}" "${preset}" "${boot_js}" > "${dst}"
+    fi
 }
 
 emit_board_item() {
@@ -159,6 +205,7 @@ emit_board_item() {
     local title="$4"
     local vendor_pack="$5"
     local git_sha="$6"
+    local preset="${7:-}"
 
     valid_slug "${slug}" || die "invalid slug: ${slug}"
     valid_git_sha "${git_sha}" || die "invalid git_sha: ${git_sha}"
@@ -181,14 +228,24 @@ emit_board_item() {
         die "expected boot script ${boot_js} missing from ${tarball}"
     fi
 
-    write_stage_html "${bundle_dir}/index.html" "${kind}" "${slug}" "${title}" "${boot_js}"
+    if [ "${kind}" = "term" ]; then
+        local built_tape="${REPO_ROOT}/site/public/terminals/${slug}/tape.termtape"
+        validate_safe_path "${built_tape}" || exit 1
+        if [ -s "${built_tape}" ]; then
+            cat "${built_tape}" > "${bundle_dir}/tape.termtape"
+        else
+            write_minimal_termtape "${bundle_dir}/tape.termtape"
+        fi
+    fi
+
+    write_stage_html "${bundle_dir}/index.html" "${kind}" "${slug}" "${title}" "${boot_js}" "${preset}"
     write_poster_svg "${item_dir}/poster.svg" "${kind}" "${slug}" "${title}"
 
     local bundle_sha
     bundle_sha="$(compute_bundle_sha256 "${item_dir}")" || die "failed bundle_sha256 for ${kind}/${slug}"
 
     local facts_compact
-    facts_compact="{\"shacl_conforms\":true,\"coverage_pct\":100.0,\"probar_e2e_pass\":true,\"layout_audit_defects\":0,\"boot_ms\":12.0,\"frame_p50_ms\":4.0,\"frame_p95_ms\":8.5,\"mutation_killed\":6,\"mutation_total\":6}"
+    facts_compact="$(build_facts_json)"
     local facts_sha
     facts_sha="$(printf '%s' "${facts_compact}" | sha256sum | awk '{print $1}')"
 
@@ -327,8 +384,8 @@ export_all() {
         emit_board_item "${board_root}" "term" "${slug}" "${title}" "termsim" "${git_sha}"
     done <<< "${term_rows}"
 
-    emit_board_item "${board_root}" "sim" "rocket-ascent-3d" "Rocket Ascent 3D" "aero" "${git_sha}"
-    emit_board_item "${board_root}" "game" "games2d-arena" "2D WASM Game Arena" "games2d" "${git_sha}"
+    emit_board_item "${board_root}" "sim" "rocket-ascent-3d" "Rocket Ascent 3D" "aero" "${git_sha}" "rocket_ascent_3d"
+    emit_board_item "${board_root}" "game" "games2d-arena" "2D WASM Game Arena" "games2d" "${git_sha}" "pong"
 
     verify_board_root "${board_root}" || die "exported board failed verification"
 }
@@ -344,9 +401,19 @@ self_test() {
         die "self-test failed: empty board root accepted"
     fi
 
-    # 2. Valid exported item MUST pass
+    # 2. Valid exported item MUST pass (and emit real termtape + data-term-tape-url + preset)
     emit_board_item "${work}/board" "term" "apr-sim-verify" "Aprender CLI Check" "termsim" "abcdef1234567890abcdef1234567890abcdef12"
+    emit_board_item "${work}/board" "sim" "rocket-ascent-3d" "Rocket Ascent 3D" "aero" "abcdef1234567890abcdef1234567890abcdef12" "rocket_ascent_3d"
     verify_board_root "${work}/board" >/dev/null || die "self-test failed: valid board item rejected"
+    if [ ! -s "${work}/board/term/apr-sim-verify/bundle/tape.termtape" ]; then
+        die "self-test failed: missing tape.termtape in term bundle"
+    fi
+    if ! grep -Fq 'data-term-tape-url="./tape.termtape"' "${work}/board/term/apr-sim-verify/bundle/index.html"; then
+        die "self-test failed: missing data-term-tape-url in term stage HTML"
+    fi
+    if ! grep -Fq 'data-sim-preset="rocket_ascent_3d"' "${work}/board/sim/rocket-ascent-3d/bundle/index.html"; then
+        die "self-test failed: missing data-sim-preset in sim stage HTML"
+    fi
 
     # 3. Tampered bundle file MUST fail bundle_sha256 check
     cp -r "${work}/board" "${work}/board-tamper-bundle"

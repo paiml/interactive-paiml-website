@@ -227,6 +227,20 @@ async fn verifies_static_indexes_and_live_wasm_canvases() {
         |t| t == "APR1 SHA-256 verified",
     )
     .await;
+    verify_stage_canvas(
+        &page,
+        &log,
+        &srv,
+        &StageCheck {
+            route: "/terminals/apr-sim-verify/",
+            readout_sel: "[data-sim-readout]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("[data-sim-root]", "data-termsim-mounted", "1")),
+        },
+        |t| t.starts_with("frame=") && t.contains("state=PLAY"),
+    )
+    .await;
 
     verify_hour1_viewport(&page, &log, &srv, 1440, 900, false).await;
     verify_hour1_viewport(&page, &log, &srv, 375, 812, true).await;
