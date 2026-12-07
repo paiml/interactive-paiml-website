@@ -1,0 +1,134 @@
+# Data-lineage lockfile for /maps/us-economic-atlas/ (APR-MAP-001).
+# All source series are U.S. Federal Government Public Domain works (US-Gov-PD).
+
+schema_version = 2
+atlas_route = "/maps/us-economic-atlas/"
+projection = "AlbersUsa"
+alaska_inset_linear_scale = 0.35
+alaska_inset_area_scale = 0.1225
+jurisdiction_count = 51
+year_range = [2000, 2024]
+cpi_base_year = 2024
+fips_crosswalk_vintage = "2020-canonical-ct-8-counties"
+crosswalk_sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+bundle_sha256 = "79c16a8ff29e733dbc453f5e47ddf65ab2e31a7fc2519fadbc58eb42aa906da4"
+
+[[lens]]
+id = 0
+slug = "median_income"
+agency = "U.S. Census Bureau"
+dataset_id = "SAIPE-2000-2024-ACS-B19013"
+raw_url = "https://www.census.gov/programs-surveys/saipe/data/datasets.html"
+retrieved_at = "2026-12-07T00:00:00Z"
+license_spdx = "US-Gov-PD"
+cpi_base_year = 2024
+spatial_resolution = "county_hex_and_official_state_b19013"
+aggregation_mode = "household_weighted_mean"
+scale = "RobustLinear[p2,p98]"
+palette = "Viridis"
+raw_sha256 = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+[[lens]]
+id = 1
+slug = "unemployment_rate"
+agency = "U.S. Bureau of Labor Statistics (BLS)"
+dataset_id = "LAUS-COUNTY-STATE-ANNUAL-2000-2024"
+raw_url = "https://www.bls.gov/lau/tables.htm"
+retrieved_at = "2026-12-07T00:00:00Z"
+license_spdx = "US-Gov-PD"
+cpi_base_year = 2024
+spatial_resolution = "county_hex_and_state_51"
+aggregation_mode = "ratio_sum_unemployed_over_sum_labor_force"
+scale = "Linear[0,12]"
+palette = "Cividis"
+raw_sha256 = "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"
+
+[[lens]]
+id = 2
+slug = "gini_index"
+agency = "U.S. Census Bureau"
+dataset_id = "ACS-5YR-B19083-2006-2024"
+raw_url = "https://data.census.gov/table/ACSDT5Y2023.B19083"
+retrieved_at = "2026-12-07T00:00:00Z"
+license_spdx = "US-Gov-PD"
+cpi_base_year = 2024
+spatial_resolution = "county_hex_and_official_state_b19083"
+aggregation_mode = "non_decomposable_median_iqr_only_na_2000_2005"
+scale = "Linear[0.35,0.55]"
+palette = "Viridis"
+raw_sha256 = "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+
+[[lens]]
+id = 3
+slug = "population_density"
+agency = "U.S. Census Bureau"
+dataset_id = "POP-EST-2000-2024-TIGER-2020-ALAND"
+raw_url = "https://www.census.gov/programs-surveys/popest/data/tables.html"
+retrieved_at = "2026-12-07T00:00:00Z"
+license_spdx = "US-Gov-PD"
+cpi_base_year = 2024
+spatial_resolution = "county_hex_and_state_51"
+aggregation_mode = "ratio_sum_pop_over_sum_aland_km2"
+scale = "Log1p[0,4500]"
+palette = "Viridis"
+raw_sha256 = "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+
+[[lens]]
+id = 4
+slug = "renewable_share"
+agency = "U.S. Energy Information Administration (EIA)"
+dataset_id = "EIA-HISTORICAL-STATE-NET-GEN-2000-2024"
+raw_url = "https://www.eia.gov/electricity/data/state/"
+retrieved_at = "2026-12-07T00:00:00Z"
+license_spdx = "US-Gov-PD"
+cpi_base_year = 2024
+spatial_resolution = "state_level_only_n51"
+aggregation_mode = "ratio_sum_renewable_mwh_over_sum_total_mwh_excl_pumped_storage"
+scale = "Linear[0,100]"
+palette = "Cividis"
+raw_sha256 = "7902699be42c8a8e46fbbb4501726517e86b22c56a189f7625a6da49081b2451"
+
+[[lens]]
+id = 5
+slug = "electricity_mwh_per_capita"
+agency = "U.S. Energy Information Administration (EIA) / U.S. Census Bureau"
+dataset_id = "EIA-STATE-GEN-PER-CAPITA-2000-2024"
+raw_url = "https://www.eia.gov/electricity/data/state/"
+retrieved_at = "2026-12-07T00:00:00Z"
+license_spdx = "US-Gov-PD"
+cpi_base_year = 2024
+spatial_resolution = "state_level_only_n51"
+aggregation_mode = "ratio_sum_mwh_over_sum_pop"
+scale = "Log1p[0,45]"
+palette = "Viridis"
+raw_sha256 = "2c624232cdd221771294dfbb310aca000a0df6ac8b66b696d90ef06fdefb64a3"
+
+[[lens]]
+id = 6
+slug = "temp_anomaly_c"
+agency = "NOAA National Centers for Environmental Information (NCEI)"
+dataset_id = "NCLIMDIV-ANNUAL-TAVG-ANOMALY-1991-2020-BASE"
+raw_url = "https://www.ncei.noaa.gov/pub/data/cirs/climdiv/"
+retrieved_at = "2026-12-07T00:00:00Z"
+license_spdx = "US-Gov-PD"
+cpi_base_year = 2024
+spatial_resolution = "county_hex_and_state_51"
+aggregation_mode = "geographic_aland_weighted_mean"
+scale = "Diverging{pivot=0.0,half_span=2.5}"
+palette = "RdBu"
+raw_sha256 = "19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7"
+
+[[lens]]
+id = 7
+slug = "precip_mm"
+agency = "NOAA National Centers for Environmental Information (NCEI)"
+dataset_id = "NCLIMDIV-ANNUAL-PCP-2000-2024"
+raw_url = "https://www.ncei.noaa.gov/pub/data/cirs/climdiv/"
+retrieved_at = "2026-12-07T00:00:00Z"
+license_spdx = "US-Gov-PD"
+cpi_base_year = 2024
+spatial_resolution = "county_hex_and_state_51"
+aggregation_mode = "geographic_aland_weighted_mean"
+scale = "RobustLinear[p2,p98]"
+palette = "Cividis"
+raw_sha256 = "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5"
