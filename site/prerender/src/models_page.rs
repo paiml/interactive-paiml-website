@@ -310,7 +310,7 @@ pub fn models_index_page(c: &Content, apr_sizes: &BTreeMap<String, usize>) -> El
             .attr("type", "radio")
             .attr("name", "model-family")
             .attr("id", "fam-all")
-            .class("sr-only")
+            .class("css-radio")
             .attr("checked", ""),
     );
     for (key, _) in MODEL_FAMILIES {
@@ -319,7 +319,7 @@ pub fn models_index_page(c: &Content, apr_sizes: &BTreeMap<String, usize>) -> El
                 .attr("type", "radio")
                 .attr("name", "model-family")
                 .attr("id", format!("fam-{key}"))
-                .class("sr-only"),
+                .class("css-radio"),
         );
     }
 
@@ -369,6 +369,67 @@ pub fn models_index_page(c: &Content, apr_sizes: &BTreeMap<String, usize>) -> El
     shell(c, &url, &title, &c.site.models_intro, None, main)
 }
 
+struct SliderBounds {
+    x1_min: &'static str,
+    x1_max: &'static str,
+    x1_val: &'static str,
+    x2_min: &'static str,
+    x2_max: &'static str,
+    x2_val: &'static str,
+    worked_csv: &'static str,
+    worked_x1: &'static str,
+    worked_x2: &'static str,
+}
+
+fn slider_bounds(m: &ModelEntry) -> SliderBounds {
+    let is_1d =
+        (m.family == "linear" && m.slug != "logistic-regression" && m.slug != "softmax-classifier")
+            || matches!(
+                m.slug.as_str(),
+                "gradient-boosting" | "hist-gbm" | "quantile-forest"
+            );
+    if is_1d {
+        SliderBounds {
+            x1_min: "0.0",
+            x1_max: "10.0",
+            x1_val: "5.00",
+            x2_min: "0.0",
+            x2_max: "20.0",
+            x2_val: "10.00",
+            worked_csv: "1.5,2.5",
+            worked_x1: "1.5",
+            worked_x2: "2.5",
+        }
+    } else if matches!(
+        m.family.as_str(),
+        "clustering" | "timeseries" | "bayesian" | "nlp"
+    ) {
+        SliderBounds {
+            x1_min: "0.0",
+            x1_max: "10.0",
+            x1_val: "5.00",
+            x2_min: "0.0",
+            x2_max: "10.0",
+            x2_val: "5.00",
+            worked_csv: "1.5,2.5",
+            worked_x1: "1.5",
+            worked_x2: "2.5",
+        }
+    } else {
+        SliderBounds {
+            x1_min: "-2.2",
+            x1_max: "2.2",
+            x1_val: "0.00",
+            x2_min: "-2.2",
+            x2_max: "2.2",
+            x2_val: "0.00",
+            worked_csv: "1.2,0.8",
+            worked_x1: "1.2",
+            worked_x2: "0.8",
+        }
+    }
+}
+
 fn slider_field(
     id: &str,
     name: &str,
@@ -399,8 +460,11 @@ fn slider_field(
         )
 }
 
-fn apr_contract_editor() -> El {
-    let default_spec = "x1=0.00\nx2=0.00\nthreshold=0.50\nparam=1.00\n";
+fn apr_contract_editor(b: &SliderBounds) -> El {
+    let default_spec = format!(
+        "x1={}\nx2={}\nthreshold=0.50\nparam=1.00\n",
+        b.x1_val, b.x2_val
+    );
     el("details")
         .class("apr-editor")
         .attr("data-apr-editor", "")
@@ -447,6 +511,7 @@ fn apr_contract_editor() -> El {
 fn apr_inference_stage(m: &ModelEntry, sha256: &str, profile: &FamilyProfile) -> El {
     let poster_src = format!("/posters/models/{}.svg", m.slug);
     let apr_url = format!("/apr/{}.apr", m.slug);
+    let b = slider_bounds(m);
     let challenges = profile.challenges.iter().map(|&(lbl, x1, x2, thr, p)| {
         el("button")
             .attr("type", "button")
@@ -538,19 +603,19 @@ fn apr_inference_stage(m: &ModelEntry, sha256: &str, profile: &FamilyProfile) ->
                     "apr-slider-x1",
                     "x1",
                     "Query x1",
-                    "-5.0",
-                    "5.0",
+                    b.x1_min,
+                    b.x1_max,
                     "0.1",
-                    "0.00",
+                    b.x1_val,
                 ))
                 .child(slider_field(
                     "apr-slider-x2",
                     "x2",
                     "Query x2",
-                    "-5.0",
-                    "5.0",
+                    b.x2_min,
+                    b.x2_max,
                     "0.1",
-                    "0.00",
+                    b.x2_val,
                 ))
                 .child(slider_field(
                     "apr-slider-threshold",
@@ -565,9 +630,9 @@ fn apr_inference_stage(m: &ModelEntry, sha256: &str, profile: &FamilyProfile) ->
                     "apr-slider-param",
                     "param",
                     "Scale / Param",
-                    "0.10",
-                    "5.00",
-                    "0.10",
+                    "0.05",
+                    "10.00",
+                    "0.05",
                     "1.00",
                 )),
         )
@@ -578,9 +643,9 @@ fn apr_inference_stage(m: &ModelEntry, sha256: &str, profile: &FamilyProfile) ->
                 .child(
                     el("button")
                         .attr("type", "button")
-                        .attr("data-apr-query", "1.5,2.5")
-                        .attr("data-x1", "1.5")
-                        .attr("data-x2", "2.5")
+                        .attr("data-apr-query", b.worked_csv)
+                        .attr("data-x1", b.worked_x1)
+                        .attr("data-x2", b.worked_x2)
                         .text("Load Worked Query"),
                 )
                 .child(
@@ -590,7 +655,7 @@ fn apr_inference_stage(m: &ModelEntry, sha256: &str, profile: &FamilyProfile) ->
                         .text("Reset Query"),
                 ),
         )
-        .child(apr_contract_editor())
+        .child(apr_contract_editor(&b))
 }
 
 fn decision_card(c: &Content, m: &ModelEntry, p: &FamilyProfile) -> El {
@@ -784,7 +849,7 @@ fn use_model_tabs(m: &ModelEntry) -> El {
                 .attr("type", "radio")
                 .attr("name", "use-tab")
                 .attr("id", "use-tab-cli")
-                .class("sr-only")
+                .class("css-radio")
                 .attr("checked", ""),
         )
         .child(
@@ -792,14 +857,14 @@ fn use_model_tabs(m: &ModelEntry) -> El {
                 .attr("type", "radio")
                 .attr("name", "use-tab")
                 .attr("id", "use-tab-rust")
-                .class("sr-only"),
+                .class("css-radio"),
         )
         .child(
             el("input")
                 .attr("type", "radio")
                 .attr("name", "use-tab")
                 .attr("id", "use-tab-py")
-                .class("sr-only"),
+                .class("css-radio"),
         )
         .child(
             el("div")
@@ -850,24 +915,15 @@ fn use_model_tabs(m: &ModelEntry) -> El {
 pub fn model_detail_page(
     c: &Content,
     m: &ModelEntry,
-    apr_sha: Option<&str>,
+    apr_sha: &str,
     apr_sizes: &BTreeMap<String, usize>,
     apr_rt_boot: &str,
 ) -> El {
     let url = format!("{}models/{}/", c.site.origin, m.slug);
     let title = format!("{} ({}) — {}", m.title, m.model_id, c.site.site_name);
-    let boot = apr_sha.map(|_| apr_rt_boot);
     let profile = family_profile(&m.family);
     let apr_bytes = apr_sizes.get(&m.slug).copied().unwrap_or(0);
-    let visual = match apr_sha {
-        Some(sha) => apr_inference_stage(m, sha, profile),
-        None => el("img")
-            .class("poster-img")
-            .attr("src", format!("/posters/models/{}.svg", m.slug))
-            .attr("alt", format!("{} architecture poster", m.title))
-            .attr("width", "640")
-            .attr("height", "360"),
-    };
+    let visual = apr_inference_stage(m, apr_sha, profile);
 
     let left_col = el("div")
         .class("model-hub-main")
@@ -881,7 +937,7 @@ pub fn model_detail_page(
                 .child(el("p").text(profile.worked_note))
                 .child(
                     el("p").class("muted").text(
-                        "Click \"Load Worked Query\" above to apply (x1 = 1.50, x2 = 2.50) and inspect the live canvas, gauge bars, and #p= URL hash.",
+                        "Click \"Load Worked Query\" above to apply the worked coordinates and inspect the live canvas, gauge bars, and #p= URL hash.",
                     ),
                 ),
         )
@@ -910,11 +966,10 @@ pub fn model_detail_page(
                 .child(sibling_comparison_table(c, m, apr_sizes)),
         );
 
-    let mut right_col = el("aside").class("model-hub-aside");
-    if let Some(sha) = apr_sha {
-        right_col = right_col.child(artifact_inspector_panel(m, sha, apr_bytes));
-    }
-    right_col = right_col.child(use_model_tabs(m));
+    let right_col = el("aside")
+        .class("model-hub-aside")
+        .child(artifact_inspector_panel(m, apr_sha, apr_bytes))
+        .child(use_model_tabs(m));
 
     let main = el("main").attr("id", "main").class("wrap").child(
         el("section")
@@ -953,7 +1008,7 @@ pub fn model_detail_page(
                 ),
             ),
     );
-    shell(c, &url, &title, &m.summary, boot, main)
+    shell(c, &url, &title, &m.summary, Some(apr_rt_boot), main)
 }
 
 #[cfg(test)]
@@ -984,13 +1039,7 @@ mod tests {
 
         let sha = "a".repeat(64);
         for m in &c.models {
-            let html = render_doc(&model_detail_page(
-                &c,
-                m,
-                Some(&sha),
-                &sizes,
-                "apr_rt/boot.js",
-            ));
+            let html = render_doc(&model_detail_page(&c, m, &sha, &sizes, "apr_rt/boot.js"));
             assert!(html.contains("decision-card"));
             assert!(html.contains("estimator-diagram"));
             assert!(html.contains("data-apr-inspector"));
@@ -1000,15 +1049,17 @@ mod tests {
             assert!(html.contains("apr-tensor-select"));
             assert!(html.contains("data-apr-hist-canvas"));
             assert!(html.contains("data-apr-graph"));
+            assert!(html.contains("class=\"css-radio\""));
+            assert!(!html.contains("class=\"sr-only\""));
+            assert!(html.contains("max=\"10.00\""));
         }
-        let static_html = render_doc(&model_detail_page(
+        let empty_sz = render_doc(&model_detail_page(
             &c,
             &c.models[0],
-            None,
+            &sha,
             &BTreeMap::new(),
-            "",
+            "apr_rt/boot.js",
         ));
-        assert!(static_html.contains("posters/models/"));
-        assert!(static_html.contains("--"));
+        assert!(empty_sz.contains("--"));
     }
 }

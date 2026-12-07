@@ -478,10 +478,10 @@ fn render_model_group_a(
     params: RenderParams,
 ) {
     match model {
-        AprModel::Ols(m) => render_ols(ctx, w, h, bounds, m, params.query),
+        AprModel::Ols(m) => render_ols(ctx, w, h, bounds, m, params),
         AprModel::KMeans(m) => render_kmeans(ctx, w, h, bounds, m, params.query),
         AprModel::Mlp(m) => render_mlp(ctx, w, h, bounds, m, params),
-        AprModel::Linear1D(m) => render_linear1d(ctx, w, h, bounds, m, params.query),
+        AprModel::Linear1D(m) => render_linear1d(ctx, w, h, bounds, m, params),
         _ => {}
     }
 }
@@ -585,23 +585,30 @@ fn axis_labels(model: &AprModel) -> (&'static str, &'static str, bool) {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn scale_band((lo, hi): (f32, f32), param: f32) -> (f32, f32) {
+    let mid = 0.5 * (lo + hi);
+    let half = 0.5 * (hi - lo) * param.clamp(0.05, 10.0);
+    (mid - half, mid + half)
+}
+
+#[cfg(target_arch = "wasm32")]
 fn render_ols(
     ctx: &CanvasRenderingContext2d,
     w: f32,
     h: f32,
     bounds: &PlotBounds,
     model: &OlsModel,
-    query: Option<[f32; 2]>,
+    params: RenderParams,
 ) {
     draw_band_fn(ctx, w, h, bounds, 24, "rgba(255,176,0,0.14)", &mut |x| {
-        model.confidence_band(x)
+        scale_band(model.confidence_band(x), params.param)
     });
     for &[x, y] in &model.points {
         let (px, py) = bounds.to_px(x, y, w, h);
         fill_circle(ctx, px, py, 3.4, BLUE);
     }
     draw_curve(ctx, w, h, bounds, 1, ACCENT, &mut |x| model.predict(x));
-    if let Some([qx, qy]) = query {
+    if let Some([qx, qy]) = params.query {
         draw_residual_query(ctx, w, h, bounds, qx, qy, model.predict(qx));
     }
 }
@@ -613,11 +620,11 @@ fn render_linear1d(
     h: f32,
     bounds: &PlotBounds,
     model: &Linear1DModel,
-    query: Option<[f32; 2]>,
+    params: RenderParams,
 ) {
     if !model.band.is_empty() {
         draw_band_fn(ctx, w, h, bounds, 16, "rgba(255,176,0,0.14)", &mut |x| {
-            model.band_at(x)
+            scale_band(model.band_at(x), params.param)
         });
     }
     for &[x, y, wt] in &model.points {
@@ -625,7 +632,7 @@ fn render_linear1d(
         fill_circle(ctx, px, py, 3.4, if wt < 0.5 { CORAL } else { BLUE });
     }
     draw_curve(ctx, w, h, bounds, 24, ACCENT, &mut |x| model.predict(x));
-    if let Some([qx, qy]) = query {
+    if let Some([qx, qy]) = params.query {
         draw_residual_query(ctx, w, h, bounds, qx, qy, model.predict(qx));
     }
 }
@@ -1407,7 +1414,7 @@ fn render_right_bars(
     params: RenderParams,
 ) {
     let [x, y, w, h] = rect;
-    let bars = model.gauge_bars(params.query, params.threshold);
+    let bars = model.gauge_bars(params.query, params.threshold, params.param);
     draw_diag_bars(ctx, x, y, w, h, &bars, "Live Diagnostic");
 }
 

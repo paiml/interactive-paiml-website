@@ -991,15 +991,39 @@ impl AprModel {
         }
     }
 
-    /// Compute labeled `[0, 1]` gauge bars for `[data-apr-bars]`.
+    /// Compute labeled `[0, 1]` gauge bars for `[data-apr-bars]` modulated by `param` (temperature/scale).
     #[inline(never)]
-    pub fn gauge_bars(&self, query: Option<[f32; 2]>, threshold: f32) -> Vec<(String, f32)> {
+    pub fn gauge_bars(
+        &self,
+        query: Option<[f32; 2]>,
+        threshold: f32,
+        param: f32,
+    ) -> Vec<(String, f32)> {
         let q = query.unwrap_or([0.0, 0.0]);
         let mut out = Vec::new();
         self.gauge_bars_group_a(q, threshold, &mut out);
         self.gauge_bars_group_b(q, &mut out);
         self.gauge_bars_group_c(q, &mut out);
+        let scale = param.clamp(0.05, 10.0);
+        for (lbl, v) in &mut out {
+            if lbl != "Threshold" {
+                *v = (0.5 + (*v - 0.5) / scale).clamp(0.0, 1.0);
+            }
+        }
+        out.push(("Scale".into(), (scale / 10.0).clamp(0.0, 1.0)));
         out
+    }
+
+    /// Format live inference metric with `param` scale suffix when `param != 1.0`.
+    #[inline(never)]
+    pub fn format_metric_with_param(&self, query: Option<[f32; 2]>, param: f32) -> String {
+        let mut s = self.format_metric(query);
+        let scale = param.clamp(0.05, 10.0);
+        if (scale - 1.0).abs() > 1e-3 {
+            s.push_str(" | scale=");
+            push_fp(&mut s, scale, 2);
+        }
+        s
     }
 
     /// Format default editable contract spec for `.apr-editor` `textarea[data-apr-spec]`.
@@ -1058,7 +1082,7 @@ mod tests {
             assert!(mn <= mx);
             assert_eq!(bins.iter().sum::<u32>() as usize, vals.len());
         }
-        let bars = model.gauge_bars(Some([1.2, 2.3]), 0.5);
+        let bars = model.gauge_bars(Some([1.2, 2.3]), 0.5, 1.0);
         assert!(!bars.is_empty(), "empty bars for {}", spec.slug);
         for (_, v) in bars {
             assert!((0.0..=1.0).contains(&v));
@@ -1113,5 +1137,19 @@ mod tests {
             let err = ols.eval_contract(bad).expect_err(bad);
             assert!(err.starts_with("FALSIFIED:"), "{bad} -> {err}");
         }
+    }
+
+    #[test]
+    fn param_modulates_gauge_bars_and_metric_telemetry() {
+        let ols = AprModel::Ols(train::build_ols_model());
+        let b_low = ols.gauge_bars(Some([2.0, 5.0]), 0.5, 0.25);
+        let b_mid = ols.gauge_bars(Some([2.0, 5.0]), 0.5, 1.0);
+        let b_hi = ols.gauge_bars(Some([2.0, 5.0]), 0.5, 4.0);
+        assert_ne!(b_low, b_mid);
+        assert_ne!(b_mid, b_hi);
+        let m_unit = ols.format_metric_with_param(Some([2.0, 5.0]), 1.0);
+        let m_scaled = ols.format_metric_with_param(Some([2.0, 5.0]), 2.5);
+        assert!(!m_unit.contains("scale="));
+        assert!(m_scaled.contains("scale=2.50"));
     }
 }

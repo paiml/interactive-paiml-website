@@ -24,6 +24,16 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     check_io(&dest, fs::write(&dest, bytes))
 }
 
+fn require_apr_sha<'a>(
+    slug: &str,
+    hashes: &'a BTreeMap<String, String>,
+) -> Result<&'a str, String> {
+    hashes
+        .get(slug)
+        .map(String::as_str)
+        .ok_or_else(|| format!("{slug}: missing .apr sha256"))
+}
+
 fn resolve_apr_sha<'a>(
     apr_blob: Option<&str>,
     slug: &str,
@@ -33,11 +43,9 @@ fn resolve_apr_sha<'a>(
         return Ok(None);
     };
     let stem = blob.strip_suffix(".apr").unwrap_or(blob);
-    let sha = assets
-        .hashes
-        .get(stem)
-        .ok_or_else(|| format!("{slug}: missing .apr sha256 for '{blob}'"))?;
-    Ok(Some(sha.as_str()))
+    require_apr_sha(stem, &assets.hashes)
+        .map(Some)
+        .map_err(|_| format!("{slug}: missing .apr sha256 for '{blob}'"))
 }
 
 /// Build the complete deterministic `interactive.paiml.com` output into `out_dir`.
@@ -98,13 +106,13 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         "models/index.html".into(),
         html::render_doc(&models_page::models_index_page(&c, &apr_sizes)).into_bytes(),
     );
-    let apr_rt_boot = boots.get("apr_rt").unwrap_or("");
+    let apr_rt_boot = boots.require("apr_rt")?;
     for m in &c.models {
         files.insert(
             format!("posters/models/{}.svg", m.slug),
             poster::model_poster(m, &c.tokens).into_bytes(),
         );
-        let apr_sha = apr_assets.hashes.get(&m.slug).map(String::as_str);
+        let apr_sha = require_apr_sha(&m.slug, &apr_assets.hashes)?;
         files.insert(
             format!("models/{}/index.html", m.slug),
             html::render_doc(&models_page::model_detail_page(

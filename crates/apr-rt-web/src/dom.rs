@@ -133,9 +133,24 @@ impl LiveState {
             let _ = poster.set_attribute("style", "display:none");
         }
         if let Some(el) = &self.metric {
-            el.set_text_content(Some(&self.model.format_metric(self.params.query)));
+            el.set_text_content(Some(
+                &self
+                    .model
+                    .format_metric_with_param(self.params.query, self.params.param),
+            ));
         }
         self.render_bars();
+    }
+
+    fn clear_falsified(&self) {
+        if let Some(el) = &self.invariant {
+            if el
+                .text_content()
+                .is_some_and(|t| t.starts_with("FALSIFIED"))
+            {
+                el.set_text_content(Some(""));
+            }
+        }
     }
 
     fn render_bars(&self) {
@@ -143,9 +158,9 @@ impl LiveState {
             return;
         };
         host.set_text_content(Some(""));
-        for (lbl, frac) in self
-            .model
-            .gauge_bars(self.params.query, self.params.threshold)
+        for (lbl, frac) in
+            self.model
+                .gauge_bars(self.params.query, self.params.threshold, self.params.param)
         {
             let Ok(row) = self.doc.create_element("div") else {
                 continue;
@@ -832,6 +847,7 @@ fn attach_sliders(doc: &Document, state: Rc<RefCell<LiveState>>) {
                 }
                 st.redraw();
                 st.sync_sliders_and_url();
+                st.clear_falsified();
             }
         });
         let _ = inp.add_event_listener_with_callback("input", cb.as_ref().unchecked_ref());
@@ -876,6 +892,7 @@ fn attach_challenges(doc: &Document, state: Rc<RefCell<LiveState>>) {
                 st.params.query = Some(q);
                 st.redraw();
                 st.sync_sliders_and_url();
+                st.clear_falsified();
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
@@ -903,6 +920,7 @@ fn attach_worked_query(btn: &Element, state: Rc<RefCell<LiveState>>) {
             st.params.query = Some(q);
             st.redraw();
             st.sync_sliders_and_url();
+            st.clear_falsified();
         }
     });
     let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());

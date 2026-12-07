@@ -2823,9 +2823,9 @@ mod tests {
         let _ = crate::html::render_doc(&crate::models_page::model_detail_page(
             &c,
             &c.models[0],
-            None,
+            &"a".repeat(64),
             &std::collections::BTreeMap::new(),
-            "",
+            "apr_rt/boot.js",
         ));
         let mut s = c.simulations[0].clone();
         s.bundle = "static".into();
