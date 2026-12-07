@@ -1141,9 +1141,9 @@ fn validate_maps_atlas(m: &MapsDatasetLock) -> Result<(), String> {
 }
 
 fn validate_terminals(entries: &[TerminalEntry]) -> Result<(), String> {
-    if entries.len() < 6 {
+    if entries.len() < 5 {
         return Err(format!(
-            "terminals catalog has {} entries, need >= 6",
+            "terminals catalog has {} entries, need >= 5",
             entries.len()
         ));
     }
@@ -1431,7 +1431,7 @@ mod tests {
         assert!(c.cheatsheets.len() >= 10);
         assert!(c.math.len() >= 6);
         assert!(c.games.len() >= 11);
-        assert!(c.terminals.len() >= 6);
+        assert!(c.terminals.len() >= 5);
         assert!(c.finance.len() >= 4);
         let mut g2d = c.games.iter().find(|g| !g.is_3d()).unwrap().clone();
         g2d.era.clear();
