@@ -1,4 +1,4 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for Centipede Arcade.
+//! HiDPI Canvas2D renderer (`wasm32` only) for Centipede Arcade & Flappy Physics.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
@@ -6,6 +6,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use crate::centipede::{CentipedeGame, GRID_COLS, GRID_ROWS, PLAYER_MIN_ROW};
 use crate::common::{bounded_canvas_dims, GameStatus, Palette, Rgb, ARENA_H, ARENA_W};
+use crate::flappy::{FlappyGame, BIRD_RADIUS, BIRD_X, CEIL_Y, FLOOR_Y, PIPE_W};
 use crate::sim::{ArcadePack02Controller, GameKind};
 
 const CELL_W: f64 = 24.0;
@@ -75,6 +76,7 @@ impl Canvas2dRenderer {
 
         match &ctrl.game {
             GameKind::Centipede(g) => draw_centipede(ctx, &self.pal, g),
+            GameKind::Flappy(g) => draw_flappy(ctx, &self.pal, g),
         }
         draw_hud(ctx, &self.pal, ctrl);
     }
@@ -220,6 +222,100 @@ fn draw_centipede(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &CentipedeGa
     draw_spider_bolts_and_player(ctx, pal, g);
 }
 
+fn draw_flappy_arena(ctx: &CanvasRenderingContext2d, pal: &Palette) {
+    let play_h = FLOOR_Y - CEIL_Y;
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.75));
+    ctx.fill_rect(16.0, CEIL_Y, ARENA_W - 32.0, play_h);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.set_line_width(1.2);
+    ctx.stroke_rect(16.0, CEIL_Y, ARENA_W - 32.0, play_h);
+    ctx.begin_path();
+    ctx.move_to(16.0, FLOOR_Y);
+    ctx.line_to(ARENA_W - 16.0, FLOOR_Y);
+    stroke_glow(ctx, pal.accent, 1.5);
+}
+
+fn draw_flappy_pipes(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &FlappyGame, ok: bool) {
+    let col = if ok { pal.green } else { pal.coral };
+    for p in &g.pipes {
+        if p.x + PIPE_W < 16.0 || p.x > ARENA_W - 16.0 {
+            continue;
+        }
+        let x = p.x.max(16.0);
+        let w = (p.x + PIPE_W).min(ARENA_W - 16.0) - x;
+        if w <= 1.0 {
+            continue;
+        }
+        let half = p.gap_h * 0.5;
+        let top_h = (p.gap_y - half - CEIL_Y).max(0.0);
+        let bot_y = (p.gap_y + half).min(FLOOR_Y);
+        let bot_h = (FLOOR_Y - bot_y).max(0.0);
+        ctx.set_fill_style_str(&col.css_rgba(0.24));
+        ctx.fill_rect(x, CEIL_Y, w, top_h);
+        ctx.fill_rect(x, bot_y, w, bot_h);
+        ctx.set_stroke_style_str(&col.css_rgb());
+        ctx.set_line_width(1.6);
+        ctx.stroke_rect(x, CEIL_Y, w, top_h);
+        ctx.stroke_rect(x, bot_y, w, bot_h);
+        ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+        ctx.begin_path();
+        ctx.move_to(x + 4.0, p.gap_y);
+        ctx.line_to(x + w - 4.0, p.gap_y);
+        ctx.stroke();
+    }
+}
+
+fn draw_flappy_bird_and_trail(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    g: &FlappyGame,
+    ok: bool,
+) {
+    for &(tx, ty) in &g.trail {
+        if (16.0..=ARENA_W - 16.0).contains(&tx) && (CEIL_Y..=FLOOR_Y).contains(&ty) {
+            ctx.begin_path();
+            let _ = ctx.arc(tx, ty, 2.2, 0.0, TAU);
+            ctx.set_fill_style_str(&pal.blue.css_rgba(0.42));
+            ctx.fill();
+        }
+    }
+    let body_col = if !ok || g.invuln_timer > 0.0 {
+        pal.coral
+    } else {
+        pal.accent
+    };
+    ctx.save();
+    let _ = ctx.translate(BIRD_X, g.bird_y);
+    let _ = ctx.rotate(g.bird_pitch);
+    ctx.begin_path();
+    let _ = ctx.arc(0.0, 0.0, BIRD_RADIUS, 0.0, TAU);
+    ctx.set_fill_style_str(&body_col.css_rgba(0.45));
+    ctx.fill();
+    stroke_glow(ctx, body_col, 1.8);
+    ctx.begin_path();
+    ctx.move_to(BIRD_RADIUS - 2.0, -3.5);
+    ctx.line_to(BIRD_RADIUS + 7.0, 0.0);
+    ctx.line_to(BIRD_RADIUS - 2.0, 3.5);
+    ctx.close_path();
+    ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+    ctx.fill();
+    ctx.begin_path();
+    ctx.move_to(-4.0, -2.0);
+    ctx.line_to(-10.0, -7.5);
+    ctx.line_to(-2.0, 2.5);
+    ctx.close_path();
+    ctx.set_fill_style_str(&pal.blue.css_rgb());
+    ctx.fill();
+    ctx.restore();
+}
+
+fn draw_flappy(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &FlappyGame) {
+    let ok = g.invariant_ok();
+    draw_flappy_arena(ctx, pal);
+    draw_flappy_pipes(ctx, pal, g, ok);
+    draw_flappy_bird_and_trail(ctx, pal, g, ok);
+}
+
 fn active_status_label(status: GameStatus, ai_mode: bool) -> &'static str {
     match status {
         GameStatus::Playing => {
@@ -244,6 +340,23 @@ fn hud_status_tag(ctrl: &ArcadePack02Controller) -> &'static str {
     active_status_label(ctrl.game.status(), ctrl.ai_mode)
 }
 
+fn hud_stats_text(ctrl: &ArcadePack02Controller, status_tag: &str) -> String {
+    match &ctrl.game {
+        GameKind::Centipede(g) => format!(
+            "SCORE {} | CHAINS {} | {}",
+            g.score,
+            g.chain_count(),
+            status_tag
+        ),
+        GameKind::Flappy(g) => format!(
+            "SCORE {} | GAP {}px | {}",
+            g.score,
+            g.params.pipe_gap.round() as i32,
+            status_tag
+        ),
+    }
+}
+
 fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &ArcadePack02Controller) {
     ctx.set_font("700 12px ui-monospace, SFMono-Regular, Menlo, monospace");
     ctx.set_text_align("left");
@@ -258,12 +371,6 @@ fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &ArcadePack02Co
         pal.green
     };
     ctx.set_fill_style_str(&status_col.css_rgb());
-    let GameKind::Centipede(g) = &ctrl.game;
-    let hud_stats = format!(
-        "SCORE {} | CHAINS {} | {}",
-        g.score,
-        g.chain_count(),
-        status_tag
-    );
+    let hud_stats = hud_stats_text(ctrl, status_tag);
     let _ = ctx.fill_text(&hud_stats, ARENA_W - 20.0, 26.0);
 }

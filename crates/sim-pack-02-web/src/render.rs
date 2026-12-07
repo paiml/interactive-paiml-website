@@ -1,12 +1,13 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for Cart-Pole PID + APR1 PolicyMlp.
+//! HiDPI Canvas2D renderer (`wasm32` only) for Cart-Pole PID + APR1 PolicyMlp & 2D Wave Ripple Tank.
 
 use core::f64::consts::TAU;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use crate::cart_pole::{CartPoleSim, HISTORY_LEN, THETA_SAFE, X_MAX};
-use crate::common::{bounded_canvas_dims, fmt_fixed3, Palette, Rgb, ARENA_H, ARENA_W};
+use crate::common::{bounded_canvas_dims, fmt_fixed3, fmt_fixed4, Palette, Rgb, ARENA_H, ARENA_W};
 use crate::sim::{SimKind, SimPack02Controller};
+use crate::wave_2d::{Wave2dSim, CFL_2D_LIMIT, MAX_ABS_AMP, NX, NY};
 
 pub struct Canvas2dRenderer {
     ctx: CanvasRenderingContext2d,
@@ -72,6 +73,10 @@ impl Canvas2dRenderer {
             SimKind::CartPole(sim) => {
                 draw_cartpole_stage(ctx, &self.pal, sim);
                 draw_oscilloscope(ctx, &self.pal, sim);
+            }
+            SimKind::Wave2d(sim) => {
+                draw_wave_tank(ctx, &self.pal, sim);
+                draw_wave_scope(ctx, &self.pal, sim);
             }
         }
         draw_hud(ctx, &self.pal, ctrl);
@@ -197,6 +202,29 @@ fn draw_trace(
     ctx.stroke();
 }
 
+fn draw_meter_rows(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    top: f64,
+    left_w: f64,
+    rows: [(&str, f64, Rgb); 3],
+) {
+    for (idx, (lbl, val, col)) in rows.into_iter().enumerate() {
+        let y = top + 24.0 + (idx as f64) * 38.0;
+        ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+        ctx.set_text_align("left");
+        ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+        let _ = ctx.fill_text(lbl, 34.0, y);
+        ctx.set_text_align("right");
+        ctx.set_fill_style_str(&col.css_rgb());
+        let _ = ctx.fill_text(&fmt_fixed3(val), 24.0 + left_w - 10.0, y);
+        ctx.set_fill_style_str(&pal.bg_surface.css_rgb());
+        ctx.fill_rect(34.0, y + 6.0, left_w - 20.0, 10.0);
+        ctx.set_fill_style_str(&col.css_rgb());
+        ctx.fill_rect(34.0, y + 6.0, (left_w - 20.0) * val.clamp(0.0, 1.0), 10.0);
+    }
+}
+
 fn draw_oscilloscope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &CartPoleSim) {
     let (top, h, left_w) = (206.0, 134.0, 224.0);
     let right_x = 24.0 + left_w + 14.0;
@@ -215,20 +243,7 @@ fn draw_oscilloscope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &CartPo
         ("cart x/2.4", (sim.x / X_MAX).abs(), pal.blue),
         ("Lyapunov V", v, if ok { pal.green } else { pal.coral }),
     ];
-    for (idx, (lbl, val, col)) in rows.into_iter().enumerate() {
-        let y = top + 24.0 + (idx as f64) * 38.0;
-        ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
-        ctx.set_text_align("left");
-        ctx.set_fill_style_str(&pal.text_primary.css_rgb());
-        let _ = ctx.fill_text(lbl, 34.0, y);
-        ctx.set_text_align("right");
-        ctx.set_fill_style_str(&col.css_rgb());
-        let _ = ctx.fill_text(&fmt_fixed3(val), 24.0 + left_w - 10.0, y);
-        ctx.set_fill_style_str(&pal.bg_surface.css_rgb());
-        ctx.fill_rect(34.0, y + 6.0, left_w - 20.0, 10.0);
-        ctx.set_fill_style_str(&col.css_rgb());
-        ctx.fill_rect(34.0, y + 6.0, (left_w - 20.0) * val.clamp(0.0, 1.0), 10.0);
-    }
+    draw_meter_rows(ctx, pal, top, left_w, rows);
 
     let mid_y = top + h * 0.55;
     draw_trace(
@@ -269,6 +284,134 @@ fn draw_oscilloscope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &CartPo
     );
 }
 
+fn draw_wave_cell(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &Wave2dSim,
+    geom: (f64, f64, f64, f64),
+    x: usize,
+    y: usize,
+    ok: bool,
+) {
+    let (px, py, cw, ch) = geom;
+    let idx = y * NX + x;
+    let sx = px + (x as f64) * cw;
+    let sy = py + (y as f64) * ch;
+    if sim.wall[idx] != 0 {
+        if (1..NX - 1).contains(&x) && (1..NY - 1).contains(&y) {
+            ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+            ctx.fill_rect(sx, sy, cw + 0.4, ch + 0.4);
+        }
+        return;
+    }
+    let u = sim.u[idx];
+    let amp = if u.is_finite() { u.abs() } else { 2.0 };
+    if amp <= 0.015 {
+        return;
+    }
+    let col = if !ok {
+        pal.coral
+    } else if u >= 0.0 {
+        pal.accent
+    } else {
+        pal.blue
+    };
+    ctx.set_fill_style_str(&col.css_rgba((amp * 1.15).clamp(0.08, 0.95)));
+    ctx.fill_rect(sx, sy, cw + 0.5, ch + 0.5);
+}
+
+fn draw_wave_tank(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Wave2dSim) {
+    let (px, py, pw, ph) = (24.0, 42.0, ARENA_W - 48.0, 152.0);
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.8));
+    ctx.fill_rect(px, py, pw, ph);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(px, py, pw, ph);
+
+    let cw = pw / (NX as f64);
+    let ch = ph / (NY as f64);
+    let ok = sim.invariant_ok();
+    for y in 0..NY {
+        for x in 0..NX {
+            draw_wave_cell(ctx, pal, sim, (px, py, cw, ch), x, y, ok);
+        }
+    }
+}
+
+fn draw_wave_scope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Wave2dSim) {
+    let (top, h, left_w) = (206.0, 134.0, 224.0);
+    let right_x = 24.0 + left_w + 14.0;
+    let right_w = ARENA_W - right_x - 24.0;
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.55));
+    ctx.fill_rect(24.0, top, left_w, h);
+    ctx.fill_rect(right_x, top, right_w, h);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(24.0, top, left_w, h);
+    ctx.stroke_rect(right_x, top, right_w, h);
+
+    let ok = sim.invariant_ok();
+    let cfl_norm = sim.params.cfl() / CFL_2D_LIMIT;
+    let e_norm = sim.discrete_energy() / sim.params.max_energy.max(1.0);
+    let u_norm = sim.peak_amplitude() / MAX_ABS_AMP;
+    let rows = [
+        (
+            "2D CFL/0.707",
+            cfl_norm,
+            if ok { pal.green } else { pal.coral },
+        ),
+        ("Energy/Emax", e_norm, pal.accent),
+        ("Peak |u|/2.5", u_norm, pal.blue),
+    ];
+    draw_meter_rows(ctx, pal, top, left_w, rows);
+
+    let mid_y = top + h * 0.52;
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.begin_path();
+    ctx.move_to(right_x + 6.0, mid_y);
+    ctx.line_to(right_x + right_w - 6.0, mid_y);
+    ctx.stroke();
+
+    let row_y = NY / 2;
+    ctx.begin_path();
+    for x in 0..NX {
+        let u = sim.u[row_y * NX + x];
+        let u_clamped = if u.is_finite() {
+            u.clamp(-1.5, 1.5)
+        } else {
+            0.0
+        };
+        let px = right_x + 8.0 + (x as f64 / (NX - 1) as f64) * (right_w - 16.0);
+        let py = mid_y - u_clamped * 38.0;
+        if x == 0 {
+            ctx.move_to(px, py);
+        } else {
+            ctx.line_to(px, py);
+        }
+    }
+    ctx.set_stroke_style_str(&if ok { pal.accent } else { pal.coral }.css_rgb());
+    ctx.set_line_width(2.0);
+    ctx.stroke();
+}
+
+fn hud_stats_text(ctrl: &SimPack02Controller, status: &str) -> String {
+    match &ctrl.sim {
+        SimKind::CartPole(s) => {
+            let apr = if s.apr_verified {
+                "APR1=OK"
+            } else {
+                "APR1=MEM"
+            };
+            format!("STEPS {} | {apr} | {status}", ctrl.steps())
+        }
+        SimKind::Wave2d(s) => {
+            format!(
+                "STEPS {} | CFL={} | {status}",
+                ctrl.steps(),
+                fmt_fixed4(s.params.cfl())
+            )
+        }
+    }
+}
+
 fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &SimPack02Controller) {
     ctx.set_font("700 12px ui-monospace, SFMono-Regular, Menlo, monospace");
     ctx.set_text_align("left");
@@ -286,12 +429,6 @@ fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &SimPack02Contr
         "LIVE"
     };
     ctx.set_fill_style_str(&col.css_rgb());
-    let SimKind::CartPole(s) = &ctrl.sim;
-    let apr = if s.apr_verified {
-        "APR1=OK"
-    } else {
-        "APR1=MEM"
-    };
-    let text = format!("STEPS {} | {apr} | {status}", ctrl.steps());
+    let text = hud_stats_text(ctrl, status);
     let _ = ctx.fill_text(&text, ARENA_W - 20.0, 26.0);
 }

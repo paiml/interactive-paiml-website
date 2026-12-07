@@ -7,6 +7,7 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GamePreset {
     Centipede2d,
+    FlappyPhysics2d,
 }
 
 impl GamePreset {
@@ -14,6 +15,7 @@ impl GamePreset {
     pub fn from_attr(s: &str) -> Option<Self> {
         match s.trim() {
             "centipede_2d" => Some(Self::Centipede2d),
+            "flappy_physics_2d" => Some(Self::FlappyPhysics2d),
             _ => None,
         }
     }
@@ -22,6 +24,7 @@ impl GamePreset {
     pub fn default_seed(self) -> u64 {
         match self {
             Self::Centipede2d => 8011,
+            Self::FlappyPhysics2d => 8012,
         }
     }
 
@@ -29,13 +32,14 @@ impl GamePreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::Centipede2d => "CENTIPEDE ARCADE",
+            Self::FlappyPhysics2d => "FLAPPY PHYSICS",
         }
     }
 
     /// Direct canvas drag axes supported on touch devices.
     pub fn drag_axes(self) -> DragAxes {
         match self {
-            Self::Centipede2d => DragAxes::Cardinal2D,
+            Self::Centipede2d | Self::FlappyPhysics2d => DragAxes::Cardinal2D,
         }
     }
 }
@@ -579,10 +583,20 @@ mod tests {
             GamePreset::from_attr("centipede_2d"),
             Some(GamePreset::Centipede2d)
         );
+        assert_eq!(
+            GamePreset::from_attr("flappy_physics_2d"),
+            Some(GamePreset::FlappyPhysics2d)
+        );
         assert_eq!(GamePreset::from_attr("unknown"), None);
         assert_eq!(GamePreset::Centipede2d.default_seed(), 8011);
+        assert_eq!(GamePreset::FlappyPhysics2d.default_seed(), 8012);
         assert_eq!(GamePreset::Centipede2d.hud_title(), "CENTIPEDE ARCADE");
+        assert_eq!(GamePreset::FlappyPhysics2d.hud_title(), "FLAPPY PHYSICS");
         assert_eq!(GamePreset::Centipede2d.drag_axes(), DragAxes::Cardinal2D);
+        assert_eq!(
+            GamePreset::FlappyPhysics2d.drag_axes(),
+            DragAxes::Cardinal2D
+        );
 
         let mut rng = Rng::new(42);
         let a = rng.next_f64();

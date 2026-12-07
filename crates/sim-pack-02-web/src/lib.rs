@@ -1,9 +1,10 @@
-//! `sim-pack-02-web` — Cart-Pole PID + APR1 PolicyMlp in zero-JS Rust+WASM Canvas2D.
+//! `sim-pack-02-web` — Cart-Pole PID + APR1 PolicyMlp & 2D Wave Ripple Tank in zero-JS Rust+WASM Canvas2D.
 
 pub mod apr;
 pub mod cart_pole;
 pub mod common;
 pub mod sim;
+pub mod wave_2d;
 
 #[cfg(target_arch = "wasm32")]
 mod dom;

@@ -1,16 +1,18 @@
-//! Unified controller for `sim-pack-02-web` managing Cart-Pole PID + APR1 PolicyMlp and apr-editor recovery.
+//! Unified controller for `sim-pack-02-web` managing Cart-Pole PID + APR1 PolicyMlp, 2D Wave Ripple Tank, and apr-editor recovery.
 
 use crate::apr::PolicyMlp;
 use crate::cart_pole::{
     project_and_recover as fix_cartpole, CartPoleParams, CartPoleScenario, CartPoleSim,
 };
 use crate::common::{base64url_decode, base64url_encode, SimPreset};
+use crate::wave_2d::{project_and_recover as fix_wave2d, Wave2dParams, Wave2dSim, WaveScenario};
 
 pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 
 #[derive(Clone, Debug)]
 pub enum SimKind {
     CartPole(Box<CartPoleSim>),
+    Wave2d(Box<Wave2dSim>),
 }
 
 impl SimKind {
@@ -19,42 +21,51 @@ impl SimKind {
             SimPreset::PidInvertedPendulum => {
                 Self::CartPole(Box::new(CartPoleSim::new(CartPoleScenario::HybridPidApr)))
             }
+            SimPreset::WaveEquation2d => {
+                Self::Wave2d(Box::new(Wave2dSim::new(WaveScenario::CentralDrop)))
+            }
         }
     }
 
     pub fn reset(&mut self) {
         match self {
             Self::CartPole(s) => s.reset(),
+            Self::Wave2d(s) => s.reset(),
         }
     }
 
     pub fn cycle_scenario(&mut self) {
         match self {
             Self::CartPole(s) => s.cycle_scenario(),
+            Self::Wave2d(s) => s.cycle_scenario(),
         }
     }
 
     pub fn scenario_label(&self) -> &'static str {
         match self {
             Self::CartPole(s) => s.scenario.label(),
+            Self::Wave2d(s) => s.scenario.label(),
         }
     }
 
     pub fn apply_spec_str(&mut self, raw: &str) -> Result<(), String> {
         match self {
             Self::CartPole(s) => CartPoleParams::from_spec(raw).map(|p| s.apply_params(p)),
+            Self::Wave2d(s) => Wave2dParams::from_spec(raw).map(|p| s.apply_params(p)),
         }
     }
 
     pub fn bounds_valid(&self) -> bool {
         match self {
             Self::CartPole(s) => s.params.bounds_valid(),
+            Self::Wave2d(s) => s.params.bounds_valid(),
         }
     }
 
     pub fn invariant_ok(&self) -> bool {
         match self {
             Self::CartPole(s) => s.invariant_ok(),
+            Self::Wave2d(s) => s.invariant_ok(),
         }
     }
 
@@ -65,42 +76,52 @@ impl SimKind {
                 fix_cartpole(&mut p, s);
                 p.to_spec()
             }
+            Self::Wave2d(s) => {
+                let mut p = s.params;
+                fix_wave2d(&mut p, s);
+                p.to_spec()
+            }
         }
     }
 
     pub fn spec_text(&self) -> String {
         match self {
             Self::CartPole(s) => s.params.to_spec(),
+            Self::Wave2d(s) => s.params.to_spec(),
         }
     }
 
     pub fn invariant_text(&self) -> String {
         match self {
             Self::CartPole(s) => s.invariant_text(),
+            Self::Wave2d(s) => s.invariant_text(),
         }
     }
 
     pub fn metric_text(&self) -> String {
         match self {
             Self::CartPole(s) => s.metric_text(),
+            Self::Wave2d(s) => s.metric_text(),
         }
     }
 
     pub fn steps(&self) -> u64 {
         match self {
             Self::CartPole(s) => s.steps,
+            Self::Wave2d(s) => s.steps,
         }
     }
 
     pub fn step(&mut self, dt_sec: f64) {
         match self {
             Self::CartPole(s) => s.step(dt_sec),
+            Self::Wave2d(s) => s.step(dt_sec),
         }
     }
 
     pub fn apply_apr_result(&mut self, res: Result<PolicyMlp, &'static str>) {
-        match self {
-            Self::CartPole(s) => s.apply_apr_policy(res),
+        if let Self::CartPole(s) = self {
+            s.apply_apr_policy(res);
         }
     }
 }
@@ -300,8 +321,9 @@ mod tests {
         assert!(!ctrl
             .apply_shared_spec("kp=-5.00\nki=2.50\nkd=0.00\npolicy_w0=99.00\npolicy_bias=0.00"));
 
-        let SimKind::CartPole(ref mut s) = ctrl.sim;
-        s.theta = 1.4;
+        if let SimKind::CartPole(ref mut s) = ctrl.sim {
+            s.theta = 1.4;
+        }
         assert!(ctrl.apply_shared_spec(&spec));
         assert!(ctrl.invariant_text().starts_with("OK:"));
 
@@ -340,5 +362,37 @@ mod tests {
         assert!(ctrl.should_update_readout(0.0));
         assert!(!ctrl.should_update_readout(10.0));
         assert!(!ctrl.should_update_readout(f64::NAN));
+    }
+
+    #[test]
+    fn controller_drives_wave2d_live_edit_and_cfl_recovery() {
+        let mut ctrl = SimPack02Controller::new(SimPreset::WaveEquation2d, false);
+        assert!(ctrl.invariant_text().starts_with("OK: cfl="));
+        let spec = ctrl.spec_text();
+        assert!(spec.contains("dt=0.0400"));
+
+        ctrl.apply_spec_str("c=24.000\ndt=0.0800\ndx=1.000\ndamping=0.005\nmax_energy=40.000");
+        assert!(ctrl.invariant_text().contains("0.7071"));
+
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("dt=0.0291"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        if let SimKind::Wave2d(ref mut w) = ctrl.sim {
+            w.u[0] = f64::NAN;
+        }
+        assert!(ctrl.apply_shared_spec(&spec));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        ctrl.apply_apr_error("ignored for pure PDE");
+        for _ in 0..25 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 25);
+        assert!(ctrl.metric_text().contains("CFL="));
+        ctrl.cycle_scenario();
+        assert_eq!(ctrl.scenario_label(), "Scenario: Double-Slit Interference");
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
     }
 }

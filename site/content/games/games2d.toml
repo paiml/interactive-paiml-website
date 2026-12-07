@@ -438,3 +438,41 @@ action = "Toggle Human or AI"
 [[game.controls]]
 key = "Esc"
 action = "Release focus"
+
+[[game]]
+slug = "flappy-physics-2d"
+game_id = "GAME-2D-012"
+title = "Flappy Physics"
+category = "games2d"
+bundle = "arcade-pack-02"
+preset = "flappy_physics_2d"
+seed = 8012
+featured = true
+summary = "Parabolic jump-impulse arcade physics with predictive two-pipe lookahead AI, guaranteed solvable pipe-gap reachability, touch FLAP controls, and client-side manifold projection."
+emc_ref = "EMC-GAME-012 (Parabolic jump impulse & solvable pipe-gap reachability)"
+contract = "gravity lies in [450, 1600], pipe_gap >= 64.0 > 22.0 bird clearance, single-flap apex v_flap^2/(2g) stays in [16.0, 0.75*(pipe_gap-22)], and consecutive pipe step |dy| <= 38.0."
+falsification = "Falsified if gravity <= 0, pipe_gap < 64.0 (or < 22.0 bird clearance), or parabolic apex leaves solvable gap envelope; project_and_recover restores gravity, solvable gap, and safe vertical velocity."
+equation_label = "Parabolic Impulse & Solvable Gap Invariant"
+equation_mathml = "<math display=\"block\"><mrow><mi>y</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><msub><mi>y</mi><mn>0</mn></msub><mo>+</mo><msub><mi>v</mi><mn>0</mn></msub><mi>t</mi><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>g</mi><msup><mi>t</mi><mn>2</mn></msup><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>h</mi><mi>apex</mi></msub><mo>=</mo><mfrac><msubsup><mi>v</mi><mi>flap</mi><mn>2</mn></msubsup><mrow><mn>2</mn><mi>g</mi></mrow></mfrac><mo>&#x2264;</mo><mfrac><mn>3</mn><mn>4</mn></mfrac><mo>(</mo><msub><mi>G</mi><mi>pipe</mi></msub><mo>-</mo><mn>22</mn><mo>)</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Space / Up"
+action = "Flap impulse upward"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset pipes"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"

@@ -26,7 +26,7 @@ machine:
 
     simulations_index:
       id: "simulations_index"
-      description: "72 interactive physics, ODE, quantum, and optimization simulations catalog"
+      description: "73 interactive physics, ODE, quantum, and optimization simulations catalog"
       invariants:
         - description: "Zero scripts on /simulations/ index"
           condition: "script_count == 0"
@@ -101,7 +101,7 @@ machine:
 
     games_index:
       id: "games_index"
-      description: "14 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
+      description: "15 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
       invariants:
         - description: "Zero scripts on /games/ index"
           condition: "script_count == 0"
@@ -147,6 +147,14 @@ machine:
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_flappy_physics_stage:
+      id: "game_flappy_physics_stage"
+      description: "Live Flappy Physics WASM stage (/games/flappy-physics-2d/) with parabolic jump impulse, solvable pipe gap height invariant, >=48px touch FLAP + D-pad, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Flappy Physics runs live canvas, >=48px touch FLAP, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     sim_coupled_oscillators_stage:
       id: "sim_coupled_oscillators_stage"
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
@@ -176,6 +184,14 @@ machine:
       description: "Live Cart-Pole PID + APR1 PolicyMlp WASM stage (/simulations/pid-inverted-pendulum/) verifying Lyapunov safe basin and 412 B APR1 SHA-256 with apr-editor manifold recovery"
       invariants:
         - description: "Cart-Pole verifies 412B APR1 PolicyMlp blob, satisfies Lyapunov basin, and supports gain/weight falsification and safe-basin recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_wave_2d_stage:
+      id: "sim_wave_2d_stage"
+      description: "Live 2D Wave Ripple Tank WASM stage (/simulations/wave-equation-2d/) verifying 2D CFL c*dt/dx <= 0.7071 and wave energy bound with apr-editor manifold recovery"
+      invariants:
+        - description: "2D Wave Ripple Tank satisfies 2D CFL <= 0.7071 and supports c/dt falsification and wave-field manifold recovery"
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -247,8 +263,17 @@ machine:
           selector: "canvas[data-sim-canvas][data-sim-preset=\"pid_inverted_pendulum\"][data-apr-url=\"/games-apr/cartpole-policy.apr\"][data-apr-sha256]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "cartpole_to_solutions"
+    - id: "cartpole_to_wave_2d"
       from: "sim_cartpole_stage"
+      to: "sim_wave_2d_stage"
+      event: "open_wave_equation_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"wave_equation_2d\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "wave_2d_to_solutions"
+      from: "sim_wave_2d_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -354,8 +379,19 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "centipede_to_battlezone"
+    - id: "centipede_to_flappy"
       from: "game_centipede_stage"
+      to: "game_flappy_physics_stage"
+      event: "open_flappy_physics_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"flappy_physics_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "flappy_to_battlezone"
+      from: "game_flappy_physics_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:

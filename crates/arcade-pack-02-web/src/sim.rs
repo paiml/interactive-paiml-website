@@ -1,15 +1,17 @@
-//! Unified controller for `arcade-pack-02-web` managing Centipede Arcade, touch/key inputs, and apr-editor recovery.
+//! Unified controller for `arcade-pack-02-web` managing Centipede Arcade, Flappy Physics, touch/key inputs, and apr-editor recovery.
 
 use crate::centipede::{project_and_recover as fix_centipede, CentipedeGame, CentipedeParams};
 use crate::common::{
     base64url_decode, base64url_encode, DragDirs, GamePreset, GameStatus, InputState, Key,
 };
+use crate::flappy::{project_and_recover as fix_flappy, FlappyGame, FlappyParams};
 
 pub const AUTO_RESET_SECS: f64 = 2.0;
 
 #[derive(Clone, Debug)]
 pub enum GameKind {
     Centipede(Box<CentipedeGame>),
+    Flappy(Box<FlappyGame>),
 }
 
 impl GameKind {
@@ -17,6 +19,7 @@ impl GameKind {
         let seed = preset.default_seed();
         match preset {
             GamePreset::Centipede2d => Self::Centipede(Box::new(CentipedeGame::new(seed))),
+            GamePreset::FlappyPhysics2d => Self::Flappy(Box::new(FlappyGame::new(seed))),
         }
     }
 
@@ -29,12 +32,19 @@ impl GameKind {
                 }
                 g.reset(seed);
             }
+            Self::Flappy(g) => {
+                if !g.invariant_ok() {
+                    g.apply_params(FlappyParams::default());
+                }
+                g.reset(seed);
+            }
         }
     }
 
     pub fn apply_spec_str(&mut self, raw: &str) -> Result<(), String> {
         match self {
             Self::Centipede(g) => CentipedeParams::from_spec(raw).map(|p| g.apply_params(p)),
+            Self::Flappy(g) => FlappyParams::from_spec(raw).map(|p| g.apply_params(p)),
         }
     }
 
@@ -45,42 +55,53 @@ impl GameKind {
                 fix_centipede(&mut p, g);
                 p.to_spec()
             }
+            Self::Flappy(g) => {
+                let mut p = g.params;
+                fix_flappy(&mut p, g);
+                p.to_spec()
+            }
         }
     }
 
     pub fn spec_text(&self) -> String {
         match self {
             Self::Centipede(g) => g.params.to_spec(),
+            Self::Flappy(g) => g.params.to_spec(),
         }
     }
 
     pub fn step(&mut self, dt: f64, ai_mode: bool, input: InputState) {
         match self {
             Self::Centipede(g) => g.step(dt, ai_mode, input),
+            Self::Flappy(g) => g.step(dt, ai_mode, input),
         }
     }
 
     pub fn steps(&self) -> u64 {
         match self {
             Self::Centipede(g) => g.steps,
+            Self::Flappy(g) => g.steps,
         }
     }
 
     pub fn status(&self) -> GameStatus {
         match self {
             Self::Centipede(g) => g.status,
+            Self::Flappy(g) => g.status,
         }
     }
 
     pub fn invariant_text(&self) -> String {
         match self {
             Self::Centipede(g) => g.invariant_text(),
+            Self::Flappy(g) => g.invariant_text(),
         }
     }
 
     pub fn metric_text(&self, ai_mode: bool) -> String {
         match self {
             Self::Centipede(g) => g.metric_text(ai_mode),
+            Self::Flappy(g) => g.metric_text(ai_mode),
         }
     }
 }
@@ -358,16 +379,18 @@ mod tests {
         assert!(!ctrl.should_update_readout(20.0));
 
         ctrl.ai_mode = true;
-        let GameKind::Centipede(ref mut g) = ctrl.game;
-        g.status = GameStatus::Victory;
+        if let GameKind::Centipede(ref mut g) = ctrl.game {
+            g.status = GameStatus::Victory;
+        }
         for _ in 0..130 {
             ctrl.advance_frame(1.0 / 60.0);
         }
         assert_eq!(ctrl.game.status(), GameStatus::Playing);
 
         ctrl.ai_mode = false;
-        let GameKind::Centipede(ref mut g) = ctrl.game;
-        g.status = GameStatus::GameOver;
+        if let GameKind::Centipede(ref mut g) = ctrl.game {
+            g.status = GameStatus::GameOver;
+        }
         ctrl.advance_frame(0.016);
         assert_eq!(ctrl.game.status(), GameStatus::GameOver);
         assert!(ctrl.handle_key_down(" "));
@@ -375,5 +398,33 @@ mod tests {
 
         let paused = ArcadePack02Controller::new(GamePreset::Centipede2d, true);
         assert!(!paused.is_playing());
+    }
+
+    #[test]
+    fn flappy_controller_live_edit_and_recovery_work() {
+        let mut ctrl = ArcadePack02Controller::new(GamePreset::FlappyPhysics2d, false);
+        assert!(ctrl.invariant_text().starts_with("OK: gap=112.00"));
+        assert!(ctrl.spec_text().contains("gravity=980.00"));
+
+        ctrl.apply_spec_str(
+            "gravity=-980.00\nflap_impulse=340.00\npipe_gap=16.00\npipe_speed=155.00\nlives=3",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        ctrl.apply_spec_str(
+            "gravity=-980.00\nflap_impulse=500.00\npipe_gap=16.00\npipe_speed=155.00\nlives=3",
+        );
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("gravity=980.00"));
+        assert!(fixed.contains("pipe_gap=64.00"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        for _ in 0..40 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 40);
+        assert!(ctrl.metric_text().contains("SCORE"));
     }
 }

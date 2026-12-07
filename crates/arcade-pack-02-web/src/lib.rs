@@ -1,7 +1,8 @@
-//! `arcade-pack-02-web` — Centipede Arcade in zero-JS Rust+WASM Canvas2D.
+//! `arcade-pack-02-web` — Centipede Arcade & Flappy Physics in zero-JS Rust+WASM Canvas2D.
 
 pub mod centipede;
 pub mod common;
+pub mod flappy;
 pub mod sim;
 
 #[cfg(target_arch = "wasm32")]

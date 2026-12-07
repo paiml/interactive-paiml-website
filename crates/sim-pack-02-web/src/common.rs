@@ -7,12 +7,14 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimPreset {
     PidInvertedPendulum,
+    WaveEquation2d,
 }
 
 impl SimPreset {
     pub fn from_attr(s: &str) -> Option<Self> {
         match s.trim() {
             "pid_inverted_pendulum" => Some(Self::PidInvertedPendulum),
+            "wave_equation_2d" => Some(Self::WaveEquation2d),
             _ => None,
         }
     }
@@ -20,44 +22,49 @@ impl SimPreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::PidInvertedPendulum => "CART-POLE PID + APR1",
+            Self::WaveEquation2d => "2D WAVE RIPPLE TANK",
         }
     }
 }
 
-/// Format finite `f64` to 2 decimal places without pulling `core::fmt::float`.
-pub fn fmt_fixed2(val: f64) -> String {
+fn fmt_fixed_n(val: f64, scale: f64, width: usize, div: u64) -> String {
     if !val.is_finite() {
         return "NaN".into();
     }
-    let v = (val * 100.0).round() as i64;
+    let v = (val * scale).round() as i64;
     let a = v.unsigned_abs();
     let sign = if v < 0 { "-" } else { "" };
-    format!("{sign}{}.{:02}", a / 100, a % 100)
+    format!("{sign}{}.{:0width$}", a / div, a % div, width = width)
+}
+
+/// Format finite `f64` to 2 decimal places without pulling `core::fmt::float`.
+pub fn fmt_fixed2(val: f64) -> String {
+    fmt_fixed_n(val, 100.0, 2, 100)
 }
 
 /// Format finite `f64` to 3 decimal places without pulling `core::fmt::float`.
 pub fn fmt_fixed3(val: f64) -> String {
-    if !val.is_finite() {
-        return "NaN".into();
-    }
-    let v = (val * 1000.0).round() as i64;
-    let a = v.unsigned_abs();
-    let sign = if v < 0 { "-" } else { "" };
-    format!("{sign}{}.{:03}", a / 1000, a % 1000)
+    fmt_fixed_n(val, 1000.0, 3, 1000)
 }
 
-/// Quantize a finite `f64` to 2 decimal places.
-pub fn quantize_2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
+/// Format finite `f64` to 4 decimal places without pulling `core::fmt::float`.
+pub fn fmt_fixed4(val: f64) -> String {
+    fmt_fixed_n(val, 10000.0, 4, 10000)
+}
+
+/// Clamp finite `v` to `[lo, hi]` quantized to `scale`, or return `fallback` on non-finite.
+pub fn clamp_f64_scaled(v: f64, lo: f64, hi: f64, fallback: f64, scale: f64) -> f64 {
+    let clamped = if v.is_finite() {
+        v.max(lo).min(hi)
+    } else {
+        fallback
+    };
+    (clamped * scale).round() / scale
 }
 
 /// Clamp finite `v` to `[lo, hi]` quantized to 2 decimals, or return `fallback` on non-finite.
 pub fn clamp_f64_or(v: f64, lo: f64, hi: f64, fallback: f64) -> f64 {
-    quantize_2(if v.is_finite() {
-        v.max(lo).min(hi)
-    } else {
-        fallback
-    })
+    clamp_f64_scaled(v, lo, hi, fallback, 100.0)
 }
 
 /// Check that `val` is finite and within `[lo, hi]`, returning an ASCII reason on failure.
@@ -335,18 +342,29 @@ mod tests {
             SimPreset::from_attr("pid_inverted_pendulum"),
             Some(SimPreset::PidInvertedPendulum)
         );
+        assert_eq!(
+            SimPreset::from_attr("wave_equation_2d"),
+            Some(SimPreset::WaveEquation2d)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert_eq!(
             SimPreset::PidInvertedPendulum.hud_title(),
             "CART-POLE PID + APR1"
         );
+        assert_eq!(SimPreset::WaveEquation2d.hud_title(), "2D WAVE RIPPLE TANK");
 
         assert_eq!(fmt_fixed2(-1.234), "-1.23");
         assert_eq!(fmt_fixed2(f64::NAN), "NaN");
         assert_eq!(fmt_fixed3(-0.1256), "-0.126");
         assert_eq!(fmt_fixed3(f64::NAN), "NaN");
+        assert_eq!(fmt_fixed4(0.70712), "0.7071");
+        assert_eq!(fmt_fixed4(f64::NAN), "NaN");
         assert_eq!(clamp_f64_or(f64::NAN, 1.0, 5.0, 2.5), 2.5);
         assert_eq!(clamp_f64_or(9.0, 1.0, 5.0, 2.5), 5.0);
+        assert_eq!(
+            clamp_f64_scaled(0.04126, 0.0005, 0.2, 0.04, 10000.0),
+            0.0413
+        );
         assert!(check_param_range("kp", 42.0, 20.0, 90.0).is_ok());
         assert!(check_param_range("kp", 5.0, 20.0, 90.0).is_err());
 

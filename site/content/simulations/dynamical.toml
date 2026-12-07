@@ -208,3 +208,19 @@ contract = "Gains (kp, ki, kd) stay within stabilizing manifold [20, 90] x [0, 1
 falsification = "Falsified if gains leave the stabilizing envelope, PolicyMlp weights saturate outside [-6, 6], or pole/cart state escapes |theta| <= 0.42 rad or |x| <= 2.40 m; project_and_recover restores gains and upright safe basin."
 equation_label = "Lyapunov Energy & Hybrid PID-PolicyMlp Control"
 equation_mathml = "<math display=\"block\"><mrow><mi>V</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>(</mo><mfrac><msup><mi>&#x03B8;</mi><mn>2</mn></msup><msubsup><mi>&#x03B8;</mi><mi>s</mi><mn>2</mn></msubsup></mfrac><mo>+</mo><mfrac><msup><mover><mi>&#x03B8;</mi><mo>&#x02D9;</mo></mover><mn>2</mn></msup><mn>9</mn></mfrac><mo>+</mo><mfrac><msup><mi>x</mi><mn>2</mn></msup><mrow><mn>4</mn><msubsup><mi>x</mi><mi>m</mi><mn>2</mn></msubsup></mrow></mfrac><mo>+</mo><mfrac><msup><mover><mi>x</mi><mo>&#x02D9;</mo></mover><mn>2</mn></msup><mn>36</mn></mfrac><mo>)</mo><mo>&#x2264;</mo><mn>1</mn></mrow></math>"
+
+[[simulation]]
+slug = "wave-equation-2d"
+experiment_id = "SIM-DYN-014"
+title = "2D Wave Ripple Tank"
+domain = "dynamical"
+bundle = "sim-pack-02"
+preset = "wave_equation_2d"
+seed = 5014
+featured = true
+summary = "Explicit 2D leapfrog finite-difference ripple tank featuring central droplet, double-slit diffraction, and twin-source interference scenarios bounded by the 2D CFL condition."
+emc_ref = "EMC-DYN-014 (2D Courant-Friedrichs-Lewy stability & discrete wave energy)"
+contract = "2D Courant number c*dt/dx <= 0.7071 with finite amplitude |u| <= 2.50 and discrete wave energy E(u, u_prev) <= max_energy."
+falsification = "Falsified if wave speed c or time-step dt exceeds 2D CFL c*dt/dx > 0.7071, wave peak exceeds 2.50, or energy blows up past max_energy; project_and_recover projects dt inside CFL and sanitizes 2D wave field u, u_prev."
+equation_label = "2D Scalar Wave PDE & 2D CFL Bound"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><msup><mo>&#x2202;</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><msup><mi>t</mi><mn>2</mn></msup></mrow></mfrac><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup><mo>(</mo><mfrac><mrow><msup><mo>&#x2202;</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac><mo>+</mo><mfrac><mrow><msup><mo>&#x2202;</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>&#x2202;</mo><msup><mi>y</mi><mn>2</mn></msup></mrow></mfrac><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mrow><mi>c</mi><mi>&#x0394;</mi><mi>t</mi></mrow><mrow><mi>&#x0394;</mi><mi>x</mi></mrow></mfrac><mo>&#x2264;</mo><mfrac><mn>1</mn><msqrt><mn>2</mn></msqrt></mfrac><mo>&#x2248;</mo><mn>0.7071</mn></mrow></math>"

@@ -197,6 +197,22 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
             grn = t.green
         );
     }
+    if s.slug == "wave-equation-2d" {
+        return format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <circle cx=\"250\" cy=\"174\" r=\"20\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2.5\"/>\
+             <circle cx=\"250\" cy=\"174\" r=\"42\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <circle cx=\"250\" cy=\"174\" r=\"66\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"1.6\"/>\
+             <circle cx=\"390\" cy=\"174\" r=\"22\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <circle cx=\"390\" cy=\"174\" r=\"46\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"1.8\"/>\
+             <circle cx=\"250\" cy=\"174\" r=\"6\" fill=\"{acc}\"/>",
+            elev = t.bg_elev,
+            bdr = t.border_subtle,
+            acc = t.accent,
+            blu = t.blue,
+            grn = t.green
+        );
+    }
     let h = hash_seed(&s.slug);
     let rx = 140 + (h % 45) as i32;
     let ry = 65 + (h % 25) as i32;
@@ -551,6 +567,19 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             grn = t.green,
             cor = t.coral,
             blu = t.blue
+        ),
+        "flappy_physics_2d" => format!(
+            "<rect x=\"256\" y=\"76\" width=\"42\" height=\"64\" fill=\"{grn}\" fill-opacity=\"0.28\" stroke=\"{grn}\" stroke-width=\"2\"/>\
+             <rect x=\"256\" y=\"214\" width=\"42\" height=\"64\" fill=\"{grn}\" fill-opacity=\"0.28\" stroke=\"{grn}\" stroke-width=\"2\"/>\
+             <rect x=\"418\" y=\"76\" width=\"42\" height=\"86\" fill=\"{grn}\" fill-opacity=\"0.28\" stroke=\"{grn}\" stroke-width=\"2\"/>\
+             <rect x=\"418\" y=\"236\" width=\"42\" height=\"42\" fill=\"{grn}\" fill-opacity=\"0.28\" stroke=\"{grn}\" stroke-width=\"2\"/>\
+             <path d=\"M 110 212 Q 160 150 214 180 T 350 198\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/>\
+             <circle cx=\"184\" cy=\"168\" r=\"11\" fill=\"{acc}\" stroke=\"{pri}\" stroke-width=\"1.5\"/>\
+             <polygon points=\"194,165 204,168 194,171\" fill=\"{pri}\"/>",
+            grn = t.green,
+            blu = t.blue,
+            acc = t.accent,
+            pri = t.text_primary
         ),
         _ => format!(
             "<rect x=\"214\" y=\"82\" width=\"212\" height=\"194\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\
