@@ -417,10 +417,47 @@ pub struct TerminalEntry {
     pub output: String,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FinanceCitation {
+    pub label: String,
+    pub url: String,
+    pub license: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FinanceEntry {
+    pub slug: String,
+    pub finance_id: String,
+    pub preset: String,
+    pub bundle: String,
+    pub seed: u64,
+    pub featured: bool,
+    pub title: String,
+    pub summary: String,
+    pub equation_label: String,
+    pub equation_mathml: String,
+    pub default_spec: String,
+    pub contract: String,
+    pub falsification: String,
+    pub vintage_date: String,
+    pub license_spdx: String,
+    pub dataset_sha256: String,
+    pub disclaimer: String,
+    pub citations: Vec<FinanceCitation>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TerminalsFile {
     terminal: Vec<TerminalEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FinanceFile {
+    finance: Vec<FinanceEntry>,
 }
 
 #[derive(Clone, Debug)]
@@ -434,6 +471,7 @@ pub struct Content {
     pub math: Vec<MathEntry>,
     pub games: Vec<GameEntry>,
     pub terminals: Vec<TerminalEntry>,
+    pub finance: Vec<FinanceEntry>,
     pub game_studio: GameStudioEntry,
     pub receipts: BTreeMap<String, ReceiptLockEntry>,
 }
@@ -466,6 +504,10 @@ fn is_valid_pack_slug(pack: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
+pub fn is_finance_pack(bundle: &str) -> bool {
+    bundle.starts_with("finance-pack-") && is_valid_pack_slug(bundle)
+}
+
 fn is_valid_sim_bundle(bundle: &str) -> bool {
     matches!(
         bundle,
@@ -483,6 +525,7 @@ fn is_valid_sim_bundle(bundle: &str) -> bool {
             | "labs"
     ) || ((bundle.starts_with("sim-pack-") || bundle.starts_with("sim3d-pack-"))
         && is_valid_pack_slug(bundle))
+        || is_finance_pack(bundle)
 }
 
 fn is_valid_math_bundle(bundle: &str) -> bool {
@@ -796,6 +839,89 @@ fn validate_games(entries: &[GameEntry]) -> Result<(), String> {
     Ok(())
 }
 
+fn is_valid_sha256_hex(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn finance_citations_valid(cites: &[FinanceCitation]) -> bool {
+    !cites.is_empty()
+        && cites.iter().all(|c| {
+            !c.label.trim().is_empty()
+                && !c.license.trim().is_empty()
+                && (c.url.is_empty() || c.url.starts_with("https://"))
+        })
+}
+
+fn finance_fields_nonempty(f: &FinanceEntry) -> bool {
+    [
+        &f.preset,
+        &f.title,
+        &f.summary,
+        &f.default_spec,
+        &f.contract,
+        &f.falsification,
+        &f.vintage_date,
+        &f.license_spdx,
+        &f.disclaimer,
+    ]
+    .iter()
+    .all(|s| !s.trim().is_empty())
+}
+
+fn validate_one_finance(f: &FinanceEntry) -> Result<(), String> {
+    validate_slug(&f.slug, &f.finance_id)?;
+    validate_mathml(&f.equation_mathml, &f.finance_id)?;
+    let meta_ok = is_finance_pack(&f.bundle)
+        && f.seed != 0
+        && is_valid_sha256_hex(&f.dataset_sha256)
+        && finance_citations_valid(&f.citations)
+        && finance_fields_nonempty(f);
+    if !meta_ok {
+        return Err(format!("{}: invalid finance entry metadata", f.slug));
+    }
+    Ok(())
+}
+
+fn validate_finance(entries: &[FinanceEntry]) -> Result<(), String> {
+    if entries.len() < 4 {
+        return Err(format!(
+            "finance catalog has {} entries, need >= 4",
+            entries.len()
+        ));
+    }
+    let mut slugs = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for f in entries {
+        validate_one_finance(f)?;
+        if !slugs.insert(&f.slug) || !ids.insert(&f.finance_id) {
+            return Err(format!("duplicate finance slug or id: {}", f.slug));
+        }
+    }
+    Ok(())
+}
+
+fn load_finance_dir(dir: &Path) -> Result<Vec<FinanceEntry>, String> {
+    let mut paths: Vec<_> = fmt_err(dir, fs::read_dir(dir))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".toml") && !n.ends_with(".lock.toml"))
+        })
+        .collect();
+    paths.sort();
+    let mut out = Vec::new();
+    for p in paths {
+        let file: FinanceFile = read_toml(&p)?;
+        out.extend(file.finance);
+    }
+    validate_finance(&out)?;
+    Ok(out)
+}
+
 fn validate_game_studio(g: &GameStudioEntry) -> Result<(), String> {
     validate_slug(&g.slug, &g.studio_id)?;
     validate_mathml(&g.equation_mathml, &g.studio_id)?;
@@ -950,6 +1076,7 @@ pub fn unshipped_backlog<'a>(
     non_wave_slugs.extend(c.cheatsheets.iter().map(|s| s.slug.as_str()));
     non_wave_slugs.extend(c.math.iter().map(|m| m.slug.as_str()));
     non_wave_slugs.extend(c.terminals.iter().map(|t| t.slug.as_str()));
+    non_wave_slugs.extend(c.finance.iter().map(|f| f.slug.as_str()));
     non_wave_slugs.insert(c.game_studio.slug.as_str());
 
     let mut unshipped = Vec::new();
@@ -995,6 +1122,7 @@ pub fn catalog_slugs(c: &Content) -> BTreeSet<String> {
     slugs.extend(c.math.iter().map(|m| m.slug.clone()));
     slugs.extend(c.games.iter().map(|g| g.slug.clone()));
     slugs.extend(c.terminals.iter().map(|t| t.slug.clone()));
+    slugs.extend(c.finance.iter().map(|f| f.slug.clone()));
     slugs.insert(c.game_studio.slug.clone());
     slugs
 }
@@ -1043,6 +1171,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         games.extend(file.game);
     }
     validate_games(&games)?;
+    let finance = load_finance_dir(&content_dir.join("finance"))?;
     let game_studio: GameStudioEntry = read_toml(&content_dir.join("games/studio.toml"))?;
     validate_game_studio(&game_studio)?;
     let terminals = load_terminals(content_dir)?;
@@ -1052,7 +1181,8 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         + cheatsheets.len()
         + math_file.math.len()
         + games.len()
-        + terminals.len();
+        + terminals.len()
+        + finance.len();
     interpolate_site_counts(
         &mut site,
         &[
@@ -1064,6 +1194,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
             ("{math}", math_file.math.len()),
             ("{games}", games.len()),
             ("{terminals}", terminals.len()),
+            ("{finance}", finance.len()),
             ("{model_families}", MODEL_FAMILIES.len()),
             ("{sim_domains}", SIM_DOMAINS.len()),
         ],
@@ -1078,6 +1209,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         math: math_file.math,
         games,
         terminals,
+        finance,
         game_studio,
         receipts: BTreeMap::new(),
     })
@@ -1107,6 +1239,7 @@ mod tests {
         assert!(c.math.len() >= 6);
         assert!(c.games.len() >= 11);
         assert!(c.terminals.len() >= 6);
+        assert!(c.finance.len() >= 4);
         let mut g2d = c.games.iter().find(|g| !g.is_3d()).unwrap().clone();
         g2d.era.clear();
         g2d.genre.clear();
@@ -1304,6 +1437,14 @@ mod tests {
         let mut proven_term = c.terminals.clone();
         proven_term[0].output = "this is proven".into();
         assert!(validate_terminals(&proven_term).is_err());
+        assert!(validate_finance(&c.finance[..1]).is_err());
+        let mut dup_fin = c.finance.clone();
+        dup_fin[1].slug = dup_fin[0].slug.clone();
+        assert!(validate_finance(&dup_fin).is_err());
+        let mut bad_fin = c.finance.clone();
+        bad_fin[0].bundle = "other".into();
+        assert!(validate_finance(&bad_fin).is_err());
+        assert!(load_finance_dir(&root.join("nonexistent-finance")).is_err());
 
         let mut bad_bl = load_backlog(&root).unwrap();
         let mut bad_hdr = bad_bl.clone();

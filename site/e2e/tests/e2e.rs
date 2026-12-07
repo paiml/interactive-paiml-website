@@ -30,6 +30,7 @@ async fn verify_static_routes(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSit
         "/models/",
         "/games/",
         "/terminals/",
+        "/finance/",
         "/cheatsheets/aprender-contracts/",
     ] {
         open_and_check_clean(page, log, srv, route).await;

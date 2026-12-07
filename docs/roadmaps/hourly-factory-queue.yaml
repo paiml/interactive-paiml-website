@@ -1,0 +1,381 @@
+# Unified Hourly Factory Queue — Cited Financial Simulations (/finance/) + OSS Terminal Loops (/terminals/).
+# Dispatched hourly (0 * * * *) by an ephemeral worker producing 1 Financial Sim + 1 OSS Terminal Loop per cycle.
+# Hardened v2 guarantees:
+#   - Open-licensed empirical datasets ONLY (US-Gov-PD, CC-BY-4.0, Academic-Public-Dataset, or synthetic pedagogical).
+#   - Zero proprietary series (no ICE BofA, Kenneth French CRSP, S&P Case-Shiller, Freddie Mac PMMS, Erb-Harvey).
+#   - Max 2-3 sims per finance-pack-NN-web (<= 58,368 B WASM gz, <= 65,000 B combined .js+.wasm gz).
+#   - All financial math in f64; 100.00% llvm-cov; pv shape-validate; pmat comply COMPLIANT.
+#   - Preview board emitted under out/board/sim/<slug>/ and out/board/term/<slug>/ (relative ./ URLs).
+
+schema_version: "2.0"
+cadence_cron: "0 * * * *"
+seed_wave_shipped:
+  - id: F01
+    slug: income-inequality-gini
+    pack: finance-pack-01
+    route: /finance/income-inequality-gini/
+    status: shipped
+  - id: F02
+    slug: inflation-cpi-u
+    pack: finance-pack-01
+    route: /finance/inflation-cpi-u/
+    status: shipped
+  - id: F03
+    slug: stock-market-history-shiller
+    pack: finance-pack-02
+    route: /finance/stock-market-history-shiller/
+    status: shipped
+  - id: F04
+    slug: stock-market-valuations-cape
+    pack: finance-pack-02
+    route: /finance/stock-market-valuations-cape/
+    status: shipped
+
+finance_queue:
+  - id: F05
+    slug: yield-curve-treasury-spreads
+    pack: finance-pack-03
+    route: /finance/yield-curve-treasury-spreads/
+    title: "US Treasury Yield Curve & 10Y-2Y Recession Spreads"
+    dataset: "FRED DGS10, DGS2, DTB3 (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "No-arbitrage Nelson-Siegel forward curve continuity; spread = y_10y - y_2y in f64."
+    status: queued
+  - id: F06
+    slug: compound-interest-rule-of-72
+    pack: finance-pack-03
+    route: /finance/compound-interest-rule-of-72/
+    title: "Compound Interest, Continuous Limit & Rule of 72 Error"
+    dataset: "Synthetic pedagogical exact mathematical model"
+    license_spdx: "CC0-1.0"
+    contract: "(1 + r/m)^(m*t) monotonically approaches e^(r*t) as m -> inf; exact doubling time ln(2)/ln(1+r)."
+    status: queued
+  - id: F07
+    slug: taylor-rule-fed-funds
+    pack: finance-pack-04
+    route: /finance/taylor-rule-fed-funds/
+    title: "Taylor Rule vs Effective Federal Funds Rate (1960-2024)"
+    dataset: "FRED FEDFUNDS, PCEPILFE, GDPC1, GDPPOT (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "i_taylor = r* + pi + 0.5*(pi - pi*) + 0.5*output_gap with ZLB floor toggle in f64."
+    status: queued
+  - id: F08
+    slug: housing-price-index-fhfa
+    pack: finance-pack-04
+    route: /finance/housing-price-index-fhfa/
+    title: "US Real Home Prices & Price-to-Income (FHFA HPI)"
+    dataset: "FHFA House Price Index + BLS CPI-U + Census Median Income (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "Real HPI = HPI_nom * CPI(t0)/CPI(t); mortgage affordability payment identity in f64."
+    status: queued
+  - id: F09
+    slug: bond-duration-convexity
+    pack: finance-pack-05
+    route: /finance/bond-duration-convexity/
+    title: "Bond Pricing, Macaulay/Modified Duration & Convexity"
+    dataset: "FRED DGS10 benchmark + exact fixed-income pricing (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "Exact PV = sum(CF_t / (1+y)^t); second-order Taylor error bound vs duration-convexity approximation."
+    status: queued
+  - id: F10
+    slug: real-wage-productivity-gap
+    pack: finance-pack-05
+    route: /finance/real-wage-productivity-gap/
+    title: "US Real Wages vs Nonfarm Business Productivity (1947-2024)"
+    dataset: "BLS OPHNFB + BLS CPI-U / PCE deflator (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "Index normalization I(t0)=100; CPI-U vs PCE deflator wedge conservation in f64."
+    status: queued
+  - id: F11
+    slug: phillips-curve-unemployment
+    pack: finance-pack-06
+    route: /finance/phillips-curve-unemployment/
+    title: "US Phillips Curve & NAIRU Expectations (1960-2024)"
+    dataset: "FRED UNRATE, CPIAUCSL, NROU (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "pi_t = pi_e - beta*(u_t - u*); regime-split OLS residual orthogonality in f64."
+    status: queued
+  - id: F12
+    slug: federal-debt-to-gdp-dynamics
+    pack: finance-pack-06
+    route: /finance/federal-debt-to-gdp-dynamics/
+    title: "Sovereign Debt-to-GDP Dynamics (r - g) & Primary Balance"
+    dataset: "FRED GFDEGDQ188S + US Treasury Fiscal Data (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "Delta(b_t) = ((r - g)/(1 + g))*b_{t-1} - pb_t; debt stabilization threshold pb* = ((r-g)/(1+g))*b."
+    status: queued
+  - id: F13
+    slug: markowitz-efficient-frontier
+    pack: finance-pack-07
+    route: /finance/markowitz-efficient-frontier/
+    title: "Markowitz Mean-Variance Efficient Frontier & Two-Fund Separation"
+    dataset: "Synthetic pedagogical covariance matrix (PSD-enforced)"
+    license_spdx: "CC0-1.0"
+    contract: "Covariance Sigma SPD (det > 0); sum(w_i)=1; Sharpe-maximizing tangency portfolio optimality."
+    status: queued
+  - id: F14
+    slug: mortgage-amortization-refinance
+    pack: finance-pack-07
+    route: /finance/mortgage-amortization-refinance/
+    title: "Mortgage Amortization, Principal Schedule & Refinance Break-Even"
+    dataset: "Synthetic pedagogical exact amortization schedule"
+    license_spdx: "CC0-1.0"
+    contract: "Ending balance B_N = 0 within 1e-6; total payments = principal + sum(interest_k)."
+    status: queued
+  - id: F15
+    slug: sequence-of-returns-risk
+    pack: finance-pack-08
+    route: /finance/sequence-of-returns-risk/
+    title: "Sequence-of-Returns Risk in Retirement Drawdowns (Shiller 1871-2024)"
+    dataset: "Shiller S&P Composite + BLS CPI-U (Academic-Public-Dataset + US-Gov-PD)"
+    license_spdx: "Academic-Public-Dataset + US-Gov-PD"
+    contract: "Identical geometric mean returns under reversed sequences yield divergent terminal wealth with withdrawals."
+    status: queued
+  - id: F16
+    slug: kelly-criterion-log-growth
+    pack: finance-pack-08
+    route: /finance/kelly-criterion-log-growth/
+    title: "Kelly Criterion, Fractional Kelly & Ruin Probability"
+    dataset: "Synthetic pedagogical exact geometric growth model"
+    license_spdx: "CC0-1.0"
+    contract: "f* = p/a - q/b maximizes E[ln(1 + f*X)]; overbetting f > 2*f* yields negative asymptotic log growth."
+    status: queued
+  - id: F17
+    slug: corporate-credit-spreads-baa
+    pack: finance-pack-09
+    route: /finance/corporate-credit-spreads-baa/
+    title: "Moody's Baa-Treasury Credit Spreads & Default Cycles (FRED)"
+    dataset: "FRED BAA10YM, AAA10YM (US-Gov-PD / Federal Reserve H.15)"
+    license_spdx: "US-Gov-PD"
+    contract: "Baa spread >= Aaa spread >= 0 monotonicity; hazard-rate implied default probability bound."
+    status: queued
+  - id: F18
+    slug: dollar-cost-averaging-vs-lump-sum
+    pack: finance-pack-09
+    route: /finance/dollar-cost-averaging-vs-lump-sum/
+    title: "Dollar-Cost Averaging vs Lump-Sum Investing (Shiller 1871-2024)"
+    dataset: "Shiller S&P Composite + BLS CPI-U (Academic-Public-Dataset + US-Gov-PD)"
+    license_spdx: "Academic-Public-Dataset + US-Gov-PD"
+    contract: "Exact cash-flow conservation across DCA tranche schedule vs t=0 lump sum in f64."
+    status: queued
+  - id: F19
+    slug: purchasing-power-parity-fx
+    pack: finance-pack-10
+    route: /finance/purchasing-power-parity-fx/
+    title: "Real Exchange Rates & Purchasing Power Parity (FRED FX + CPI)"
+    dataset: "FRED DEXUSEU, DEXJPUS, CPIAUCSL (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "q_t = e_t * P*_t / P_t; log-PPP mean-reversion half-life estimation in f64."
+    status: queued
+  - id: F20
+    slug: tax-advantaged-compound-drag
+    pack: finance-pack-10
+    route: /finance/tax-advantaged-compound-drag/
+    title: "Taxable vs Tax-Deferred vs Roth Compounding Equivalence"
+    dataset: "Synthetic pedagogical exact after-tax wealth model"
+    license_spdx: "CC0-1.0"
+    contract: "When tau_0 == tau_T, Traditional (1-tau_T)*(1+r)^T == Roth (1-tau_0)*(1+r)^T identically."
+    status: queued
+  - id: F21
+    slug: federal-budget-deficits-cbo
+    pack: finance-pack-11
+    route: /finance/federal-budget-deficits-cbo/
+    title: "US Federal Revenue, Outlays & Primary Deficit (1962-2024)"
+    dataset: "FRED FYFSD, FYONET, FYFR, GDP (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "Deficit = Revenue - Outlays; interest share + primary balance identity in f64."
+    status: queued
+  - id: F22
+    slug: equity-risk-premium-decomposition
+    pack: finance-pack-11
+    route: /finance/equity-risk-premium-decomposition/
+    title: "Equity Risk Premium Decomposition (Dividend + Growth + Valuation)"
+    dataset: "Shiller S&P Composite + FRED GS10 (Academic-Public-Dataset + US-Gov-PD)"
+    license_spdx: "Academic-Public-Dataset + US-Gov-PD"
+    contract: "Total log return = dividend yield + real earnings growth + P/E multiple expansion + inflation."
+    status: queued
+  - id: F23
+    slug: tips-breakeven-inflation
+    pack: finance-pack-12
+    route: /finance/tips-breakeven-inflation/
+    title: "TIPS Real Yields & 10Y Breakeven Inflation (2003-2024)"
+    dataset: "FRED DGS10, DFII10, T10YIE (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "Exact Fisher breakeven (1+y_nom)/(1+y_real) - 1 vs linear spread y_nom - y_real in f64."
+    status: queued
+  - id: F24
+    slug: portfolio-rebalancing-bonus
+    pack: finance-pack-12
+    route: /finance/portfolio-rebalancing-bonus/
+    title: "Portfolio Rebalancing Drift & Volatility Harvesting (60/40)"
+    dataset: "Shiller S&P Composite + GS10 total return proxy (Academic-Public-Dataset + US-Gov-PD)"
+    license_spdx: "Academic-Public-Dataset + US-Gov-PD"
+    contract: "Weight conservation w_eq + w_bond = 1.0; turnover cost accounting in f64."
+    status: queued
+  - id: F25
+    slug: bank-run-diamond-dybvig
+    pack: finance-pack-13
+    route: /finance/bank-run-diamond-dybvig/
+    title: "Diamond-Dybvig Bank Run Equilibria & Reserve Coverage"
+    dataset: "Synthetic pedagogical exact game-theoretic liquidity model"
+    license_spdx: "CC0-1.0"
+    contract: "Early-liquidation payoff c1 vs patient payoff c2; reserve solvency threshold f_crit in f64."
+    status: queued
+  - id: F26
+    slug: hyperinflation-cagan-money-demand
+    pack: finance-pack-13
+    route: /finance/hyperinflation-cagan-money-demand/
+    title: "Cagan Money Demand & Seigniorage Laffer Curve"
+    dataset: "Synthetic pedagogical exact monetary-equilibrium model"
+    license_spdx: "CC0-1.0"
+    contract: "Seigniorage S(pi) = pi * exp(-alpha * pi) uniquely maximized at pi* = 1/alpha in f64."
+    status: queued
+  - id: F27
+    slug: okuns-law-output-gap
+    pack: finance-pack-14
+    route: /finance/okuns-law-output-gap/
+    title: "Okun's Law: Real GDP Growth vs Unemployment Change (1949-2024)"
+    dataset: "FRED GDPC1, UNRATE (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "Delta(u) = a - b*(g_y - g*); OLS slope & R^2 consistency in f64."
+    status: queued
+  - id: F28
+    slug: gini-tax-transfer-redistribution
+    pack: finance-pack-14
+    route: /finance/gini-tax-transfer-redistribution/
+    title: "Progressive Tax & Transfer Redistribution (Musgrave-Thin Index)"
+    dataset: "US Census H-2 quintile baseline (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "Post-tax Lorenz dominates pre-tax Lorenz iff effective tax rate increases monotonically with income."
+    status: queued
+  - id: F29
+    slug: social-security-trust-fund
+    pack: finance-pack-15
+    route: /finance/social-security-trust-fund/
+    title: "OASDI Social Security Trust Fund & Dependency Ratio Dynamics"
+    dataset: "SSA Trustees Report Historical Series (US-Gov-PD)"
+    license_spdx: "US-Gov-PD"
+    contract: "Pay-as-you-go balance: payroll_rate = replacement_rate * dependency_ratio; reserve trajectory in f64."
+    status: queued
+
+terminal_queue:
+  - id: T01
+    slug: bashrs-strict-lint-autofix
+    tool: bashrs
+    route: /terminals/bashrs-strict-lint-autofix/
+    title: "bashrs strict POSIX shell lint & deterministic autofix loop"
+    status: queued
+  - id: T02
+    slug: pmat-comply-quality-gate
+    tool: pmat
+    route: /terminals/pmat-comply-quality-gate/
+    title: "pmat comply check & cyclomatic complexity gate"
+    status: queued
+  - id: T03
+    slug: pv-validate-sigma-shacl
+    tool: pv
+    route: /terminals/pv-validate-sigma-shacl/
+    title: "pv validate, sigma lint & SHACL shape-validate loop"
+    status: queued
+  - id: T04
+    slug: aprender-apr-inspect-infer
+    tool: apr
+    route: /terminals/aprender-apr-inspect-infer/
+    title: "apr inspect & deterministic .apr model inference CLI"
+    status: queued
+  - id: T05
+    slug: depyler-python-to-rust-lift
+    tool: depyler
+    route: /terminals/depyler-python-to-rust-lift/
+    title: "depyler verified Python-to-Rust transpilation loop"
+    status: queued
+  - id: T06
+    slug: xpile-polyglot-verify-lift
+    tool: xpile
+    route: /terminals/xpile-polyglot-verify-lift/
+    title: "xpile multi-language verified lift to Rust"
+    status: queued
+  - id: T07
+    slug: forjar-plan-converge-diff
+    tool: forjar
+    route: /terminals/forjar-plan-converge-diff/
+    title: "forjar declarative Sovereign Stack plan & convergence check"
+    status: queued
+  - id: T08
+    slug: probador-playbook-mutate
+    tool: probador
+    route: /terminals/probador-playbook-mutate/
+    title: "probador playbook execution & canary mutation gate"
+    status: queued
+  - id: T09
+    slug: bashrs-makefile-lint-loop
+    tool: bashrs
+    route: /terminals/bashrs-makefile-lint-loop/
+    title: "bashrs Makefile strict lint & self-test verification"
+    status: queued
+  - id: T10
+    slug: pmat-satd-dead-code-scan
+    tool: pmat
+    route: /terminals/pmat-satd-dead-code-scan/
+    title: "pmat SATD & dead-code zero-tolerance audit"
+    status: queued
+  - id: T11
+    slug: pv-extract-rdf-diff
+    tool: pv
+    route: /terminals/pv-extract-rdf-diff/
+    title: "pv extract --check deterministic RDF N-Triples audit"
+    status: queued
+  - id: T12
+    slug: apr-quantize-verify-sha
+    tool: apr
+    route: /terminals/apr-quantize-verify-sha/
+    title: "apr SHA-256 artifact integrity & quantization verification"
+    status: queued
+  - id: T13
+    slug: cargo-llvm-cov-100-gate
+    tool: cargo-llvm-cov
+    route: /terminals/cargo-llvm-cov-100-gate/
+    title: "cargo llvm-cov --fail-under-lines 100 coverage enforcement"
+    status: queued
+  - id: T14
+    slug: wasm-pack-size-budget-gate
+    tool: wasm-opt
+    route: /terminals/wasm-pack-size-budget-gate/
+    title: "wasm32 release + wasm-opt -Oz gzipped byte budget audit"
+    status: queued
+  - id: T15
+    slug: site-prerender-determinism
+    tool: site-prerender
+    route: /terminals/site-prerender-determinism/
+    title: "site-prerender double-build byte-identical determinism check"
+    status: queued
+  - id: T16
+    slug: site-gates-offline-shacl
+    tool: site-gates
+    route: /terminals/site-gates-offline-shacl/
+    title: "site-gates offline conformance & SHACL graph export"
+    status: queued
+  - id: T17
+    slug: bashrs-deploy-selftest
+    tool: bashrs
+    route: /terminals/bashrs-deploy-selftest/
+    title: "deploy/deploy.sh --self-test & shellcheck -S error gate"
+    status: queued
+  - id: T18
+    slug: pmat-tdg-score-report
+    tool: pmat
+    route: /terminals/pmat-tdg-score-report/
+    title: "pmat TDG technical debt grading & regression check"
+    status: queued
+  - id: T19
+    slug: pv-finance-dataset-lock
+    tool: pv
+    route: /terminals/pv-finance-dataset-lock/
+    title: "finance-datasets.lock.toml SHA-256 & SPDX license audit"
+    status: queued
+  - id: T20
+    slug: sovereign-full-gate-run
+    tool: make
+    route: /terminals/sovereign-full-gate-run/
+    title: "Full make sovereign-gate end-to-end verification"
+    status: queued

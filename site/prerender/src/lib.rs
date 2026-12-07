@@ -40,6 +40,101 @@ fn resolve_apr_sha<'a>(
     Ok(Some(sha.as_str()))
 }
 
+fn emit_models_and_sims(
+    c: &content::Content,
+    boots: &page::BootScripts,
+    apr_hashes: &BTreeMap<String, String>,
+    game_apr_assets: &vendor::AprAssets,
+    files: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    files.insert(
+        "models/index.html".into(),
+        html::render_doc(&page::models_index_page(c)).into_bytes(),
+    );
+    let apr_rt_boot = boots.get("apr_rt").unwrap_or("");
+    for m in &c.models {
+        files.insert(
+            format!("posters/models/{}.svg", m.slug),
+            poster::model_poster(m, &c.tokens).into_bytes(),
+        );
+        let apr_sha = apr_hashes.get(&m.slug).map(String::as_str);
+        files.insert(
+            format!("models/{}/index.html", m.slug),
+            html::render_doc(&page::model_detail_page(c, m, apr_sha, apr_rt_boot)).into_bytes(),
+        );
+    }
+    files.insert(
+        "simulations/index.html".into(),
+        html::render_doc(&page::simulations_index_page(c)).into_bytes(),
+    );
+    for s in &c.simulations {
+        files.insert(
+            format!("posters/simulations/{}.svg", s.slug),
+            poster::sim_poster(s, &c.tokens).into_bytes(),
+        );
+        let apr_sha = resolve_apr_sha(s.apr_blob.as_deref(), &s.slug, game_apr_assets)?;
+        files.insert(
+            format!("simulations/{}/index.html", s.slug),
+            html::render_doc(&page::simulation_detail_page(c, s, boots, apr_sha)).into_bytes(),
+        );
+    }
+    Ok(())
+}
+
+fn emit_solutions_sheets_math(
+    c: &content::Content,
+    boots: &page::BootScripts,
+    files: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    let bashrs_boot = boots.get("bashrs").unwrap_or("");
+    files.insert(
+        "solutions/index.html".into(),
+        html::render_doc(&page::solutions_index_page(c)).into_bytes(),
+    );
+    for sol in &c.solutions {
+        let sha = feed::solution_receipt_sha256(sol);
+        files.insert(
+            format!("posters/solutions/{}.svg", sol.slug),
+            poster::solution_poster(sol, &sha, &c.tokens).into_bytes(),
+        );
+        files.insert(
+            format!("solutions/{}/index.html", sol.slug),
+            html::render_doc(&page::solution_detail_page(c, sol, bashrs_boot)).into_bytes(),
+        );
+    }
+    files.insert(
+        "cheatsheets/index.html".into(),
+        html::render_doc(&page::cheatsheets_index_page(c)).into_bytes(),
+    );
+    for sh in &c.cheatsheets {
+        let sha = feed::cheatsheet_receipt_sha256(sh);
+        files.insert(
+            format!("posters/cheatsheets/{}.svg", sh.slug),
+            poster::cheatsheet_poster(sh, &sha, &c.tokens).into_bytes(),
+        );
+        files.insert(
+            format!("cheatsheets/{}/index.html", sh.slug),
+            html::render_doc(&page::cheatsheet_detail_page(c, sh)).into_bytes(),
+        );
+    }
+    files.insert(
+        "math/index.html".into(),
+        html::render_doc(&page::math_index_page(c)).into_bytes(),
+    );
+    for m in &c.math {
+        files.insert(
+            format!("posters/math/{}.svg", m.slug),
+            poster::math_poster(m, &c.tokens).into_bytes(),
+        );
+        let boot = boots.require(&m.bundle)?;
+        files.insert(
+            format!("math/{}/index.html", m.slug),
+            html::render_doc(&page::math_detail_page(c, m, boot)).into_bytes(),
+        );
+    }
+    Ok(())
+}
+
 fn emit_terminals(
     c: &content::Content,
     boots: &page::BootScripts,
@@ -113,87 +208,8 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         "404.html".into(),
         html::render_doc(&page::not_found_page(&c)).into_bytes(),
     );
-    files.insert(
-        "models/index.html".into(),
-        html::render_doc(&page::models_index_page(&c)).into_bytes(),
-    );
-    let apr_rt_boot = boots.get("apr_rt").unwrap_or("");
-    for m in &c.models {
-        files.insert(
-            format!("posters/models/{}.svg", m.slug),
-            poster::model_poster(m, &c.tokens).into_bytes(),
-        );
-        let apr_sha = apr_assets.hashes.get(&m.slug).map(String::as_str);
-        files.insert(
-            format!("models/{}/index.html", m.slug),
-            html::render_doc(&page::model_detail_page(&c, m, apr_sha, apr_rt_boot)).into_bytes(),
-        );
-    }
-
-    files.insert(
-        "simulations/index.html".into(),
-        html::render_doc(&page::simulations_index_page(&c)).into_bytes(),
-    );
-    for s in &c.simulations {
-        files.insert(
-            format!("posters/simulations/{}.svg", s.slug),
-            poster::sim_poster(s, &c.tokens).into_bytes(),
-        );
-        let apr_sha = resolve_apr_sha(s.apr_blob.as_deref(), &s.slug, &game_apr_assets)?;
-        files.insert(
-            format!("simulations/{}/index.html", s.slug),
-            html::render_doc(&page::simulation_detail_page(&c, s, &boots, apr_sha)).into_bytes(),
-        );
-    }
-
-    let bashrs_boot = boots.get("bashrs").unwrap_or("");
-    files.insert(
-        "solutions/index.html".into(),
-        html::render_doc(&page::solutions_index_page(&c)).into_bytes(),
-    );
-    for sol in &c.solutions {
-        let sha = feed::solution_receipt_sha256(sol);
-        files.insert(
-            format!("posters/solutions/{}.svg", sol.slug),
-            poster::solution_poster(sol, &sha, &c.tokens).into_bytes(),
-        );
-        files.insert(
-            format!("solutions/{}/index.html", sol.slug),
-            html::render_doc(&page::solution_detail_page(&c, sol, bashrs_boot)).into_bytes(),
-        );
-    }
-
-    files.insert(
-        "cheatsheets/index.html".into(),
-        html::render_doc(&page::cheatsheets_index_page(&c)).into_bytes(),
-    );
-    for sh in &c.cheatsheets {
-        let sha = feed::cheatsheet_receipt_sha256(sh);
-        files.insert(
-            format!("posters/cheatsheets/{}.svg", sh.slug),
-            poster::cheatsheet_poster(sh, &sha, &c.tokens).into_bytes(),
-        );
-        files.insert(
-            format!("cheatsheets/{}/index.html", sh.slug),
-            html::render_doc(&page::cheatsheet_detail_page(&c, sh)).into_bytes(),
-        );
-    }
-
-    files.insert(
-        "math/index.html".into(),
-        html::render_doc(&page::math_index_page(&c)).into_bytes(),
-    );
-    for m in &c.math {
-        files.insert(
-            format!("posters/math/{}.svg", m.slug),
-            poster::math_poster(m, &c.tokens).into_bytes(),
-        );
-        let boot = boots.require(&m.bundle)?;
-        files.insert(
-            format!("math/{}/index.html", m.slug),
-            html::render_doc(&page::math_detail_page(&c, m, boot)).into_bytes(),
-        );
-    }
+    emit_models_and_sims(&c, &boots, &apr_assets.hashes, &game_apr_assets, &mut files)?;
+    emit_solutions_sheets_math(&c, &boots, &mut files)?;
 
     files.insert(
         "games/index.html".into(),
@@ -220,6 +236,22 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         html::render_doc(&page::studio_page(&c, &game_apr_assets, gamestudio_boot)).into_bytes(),
     );
     emit_terminals(&c, &boots, &mut files)?;
+
+    files.insert(
+        "finance/index.html".into(),
+        html::render_doc(&page::finance_index_page(&c)).into_bytes(),
+    );
+    for f in &c.finance {
+        files.insert(
+            format!("posters/finance/{}.svg", f.slug),
+            poster::finance_poster(f, &c.tokens).into_bytes(),
+        );
+        let boot = boots.require(&f.bundle)?;
+        files.insert(
+            format!("finance/{}/index.html", f.slug),
+            html::render_doc(&page::finance_detail_page(&c, f, boot)).into_bytes(),
+        );
+    }
 
     if out_dir.exists() {
         check_io(out_dir, fs::remove_dir_all(out_dir))?;
@@ -266,15 +298,20 @@ pub fn build_daily_marketing_pick(
     Ok(rel)
 }
 
+const CHEATSHEET_TOOLS: &[(&str, &str)] = &[
+    ("claude-code-recap", "bashrs"),
+    ("bashrs-pmat-workflow", "bashrs"),
+    ("claude-code", "pmat"),
+    ("depyler-python-to-rust", "depyler"),
+    ("xpile-polyglot-transpile", "xpile"),
+    ("forjar-iac-converge", "forjar"),
+];
+
 fn cheatsheet_tool(slug: &str) -> &'static str {
-    match slug {
-        "claude-code-recap" | "bashrs-pmat-workflow" => "bashrs",
-        "claude-code" => "pmat",
-        "depyler-python-to-rust" => "depyler",
-        "xpile-polyglot-transpile" => "xpile",
-        "forjar-iac-converge" => "forjar",
-        _ => "pv",
-    }
+    CHEATSHEET_TOOLS
+        .iter()
+        .find_map(|&(s, t)| (s == slug).then_some(t))
+        .unwrap_or("pv")
 }
 
 fn write_verify_pair(
@@ -424,6 +461,20 @@ mod tests {
             .join("terminals/apr-sim-verify/tape.termtape")
             .exists());
         assert!(out_a.join("posters/terminals/apr-sim-verify.svg").exists());
+        assert!(out_a.join("finance/index.html").exists());
+        assert!(out_a
+            .join("finance/income-inequality-gini/index.html")
+            .exists());
+        assert!(out_a.join("finance/inflation-cpi-u/index.html").exists());
+        assert!(out_a
+            .join("finance/stock-market-history-shiller/index.html")
+            .exists());
+        assert!(out_a
+            .join("finance/stock-market-valuations-cape/index.html")
+            .exists());
+        assert!(out_a
+            .join("posters/finance/income-inequality-gini.svg")
+            .exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
         let loaded = content::load(&site.join("content")).unwrap();
         let expected_items = loaded.models.len()
@@ -433,6 +484,7 @@ mod tests {
             + loaded.math.len()
             + loaded.games.len()
             + loaded.terminals.len()
+            + loaded.finance.len()
             + 1;
         assert_eq!(count, expected_items);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
