@@ -5,8 +5,8 @@ pub mod links;
 pub mod shacl;
 
 use checks::{
-    check_marketing_feed, check_mobile_game_css, check_palette_colors, check_svg_poster, gz_len,
-    inspect_html_page, Finding, ScriptPolicy,
+    check_cheatsheet_detail, check_marketing_feed, check_mobile_game_css, check_palette_colors,
+    check_svg_poster, gz_len, inspect_html_page, Finding, ScriptPolicy,
 };
 use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
@@ -647,6 +647,8 @@ fn verify_solutions_sheets_math(
         let svg_gz = acc.check_poster(&format!("posters/cheatsheets/{}.svg", sh.slug))?;
         let path = format!("cheatsheets/{}/index.html", sh.slug);
         acc.check_page(&path, ScriptPolicy::Zero, true, svg_gz)?;
+        let html = read_text(&built_dir.join(&path))?;
+        acc.findings.extend(check_cheatsheet_detail(&html, &path));
     }
 
     for m in &c.math {

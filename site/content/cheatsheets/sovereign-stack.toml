@@ -23,6 +23,51 @@ command = "pv verify sheets/aprender-contracts/simplex.yaml"
 result_output = "pv: SHEET-005 CONFORMS (simplex invariant verified <= 1e-6)"
 receipt_version = "cheatsheets v1.2.0"
 
+[[cheatsheet.panels]]
+heading = "Core pv CLI Commands"
+badge = "CLI"
+rows = [
+  { cmd = "pv validate <contract.yaml>", desc = "Validate a YAML kernel contract schema, equations, and tolerance declarations." },
+  { cmd = "pv lint <contracts/>", desc = "Run all contract quality gates (validate + audit + score) in one CI command." },
+  { cmd = "pv audit <contract.yaml>", desc = "Run traceability audit binding contract equations to concrete Rust functions." },
+  { cmd = "pv status / pv coverage", desc = "Show equation, obligation, and cross-contract verification coverage reports." },
+  { cmd = "pv diff <old.yaml> <new.yaml>", desc = "Diff two contract versions and suggest the required semantic version bump." },
+]
+
+[[cheatsheet.panels]]
+heading = "SHACL Core & RDF Graph Gates"
+badge = "SHACL"
+rows = [
+  { cmd = "pv extract", desc = "Export the contract corpus as sorted N-Triples (contracts.nt) and SHACL shapes.ttl." },
+  { cmd = "pv shape-validate <data.nt> <shapes.yaml>", desc = "Judge an N-Triples data graph: exit 0 conforms, 1 violations, 2 unreadable, 3 empty." },
+  { cmd = "pv census", desc = "Report corpus cardinality grouped by anchoring and entity type." },
+  { cmd = "pv ontology", desc = "Emit the contract schema ontology as OWL plus advisory TBox definitions." },
+]
+
+[[cheatsheet.panels]]
+heading = "Verification Harnesses & Codegen"
+badge = "CODEGEN"
+rows = [
+  { cmd = "pv scaffold <contract.yaml>", desc = "Generate Rust trait definitions and unit test scaffolding from a YAML contract." },
+  { cmd = "pv codegen <contract.yaml>", desc = "Emit Rust debug_assert!() guards directly from stated YAML invariants." },
+  { cmd = "pv kani / pv probar <contract.yaml>", desc = "Generate Kani bounded model-checking harnesses or probar property tests." },
+  { cmd = "pv check-symbolic <contract.yaml>", desc = "Check stated invariants against equation formulas; unparsed formulas fail." },
+]
+snippet = """# Full contract-to-harness CI sequence
+pv validate contracts/softmax.yaml
+pv audit contracts/softmax.yaml
+pv shape-validate build/site.nt contracts/site.shapes.yaml"""
+
+[[cheatsheet.panels]]
+heading = "Numerical & Parity Invariants"
+badge = "CONTRACT"
+rows = [
+  { cmd = "pv check-parity <matrix.yaml>", desc = "Execute cross_check_command per row of a parity-matrix semantic gate." },
+  { cmd = "pv roofline <contract.yaml>", desc = "Compute arithmetic-intensity roofline ceilings from contract equations." },
+  { cmd = "Simplex tolerance (<= 1e-6)", desc = "Verify all probabilities lie in [0, 1], are finite, and sum to 1.0 +/- 1e-6." },
+  { cmd = "pv obligations", desc = "Enforce that every contract validates, hides no falsification test, and binds cleanly." },
+]
+
 [[cheatsheet]]
 slug = "bashrs-pmat-workflow"
 sheet_id = "SHEET-006"
@@ -47,6 +92,53 @@ command = "bashrs lint --strict sheets/bashrs-pmat-workflow/gate.sh"
 result_output = "bashrs lint: 0 errors, 0 warnings; pmat complexity: 0 violations (SHEET-006)"
 receipt_version = "cheatsheets v1.2.0"
 
+[[cheatsheet.panels]]
+heading = "bashrs Shell Safety & Purification"
+badge = "SHELL"
+rows = [
+  { cmd = "bashrs lint --strict <script.sh>", desc = "Fail on any unquoted expansion, non-deterministic construct, or POSIX hazard." },
+  { cmd = "bashrs purify <script.sh>", desc = "Rewrite shell scripts for determinism, idempotency, and safe variable quoting." },
+  { cmd = "bashrs safety-check <script.sh>", desc = "Run combined lint findings and safety classification across bash, Makefile, Dockerfile." },
+  { cmd = "bashrs comply / bashrs gate", desc = "Enforce repository shell compliance rules and CI quality gates." },
+  { cmd = "bashrs test <script.sh>", desc = "Execute embedded bash unit tests and self-test failure assertions." },
+]
+
+[[cheatsheet.panels]]
+heading = "pmat Complexity & Debt Budgets"
+badge = "PMAT"
+rows = [
+  { cmd = "pmat analyze complexity --max-cyclomatic 30 --max-cognitive 25", desc = "Enforce strict function-level cyclomatic and cognitive complexity ceilings." },
+  { cmd = "pmat context", desc = "Generate AST-grounded project context summarizing modules, symbols, and dependencies." },
+  { cmd = "pmat query \"<intent>\"", desc = "Run semantic code search with quality annotations across the workspace." },
+  { cmd = "pmat validate-docs / validate-readme", desc = "Verify internal documentation links and catch stale or ungrounded README claims." },
+  { cmd = "pmat red-team", desc = "Audit commits and code for unverified claims or hallucinated APIs." },
+]
+
+[[cheatsheet.panels]]
+heading = "Rust Coverage & Lint Gate"
+badge = "RUST"
+rows = [
+  { cmd = "cargo fmt -- --check", desc = "Enforce canonical rustfmt formatting with zero diff." },
+  { cmd = "cargo clippy --all-targets -- -D warnings", desc = "Treat every clippy warning across lib, bin, and test targets as a hard error." },
+  { cmd = "cargo llvm-cov --fail-under-lines 100", desc = "Require 100.00% line coverage across the crate before merge." },
+  { cmd = "bash -n <script.sh> && shellcheck -S error <script.sh>", desc = "Pair bashrs with syntax and shellcheck error-level verification." },
+]
+snippet = """#!/usr/bin/env bash
+set -euo pipefail
+cargo fmt -- --check
+cargo clippy --all-targets -- -D warnings
+cargo llvm-cov --fail-under-lines 100"""
+
+[[cheatsheet.panels]]
+heading = "Zero-Debt CI Guardrails"
+badge = "GUARDRAIL"
+rows = [
+  { cmd = "Self-test every verifier (--self-test)", desc = "Assert the checker rejects known-bad fixtures before trusting a green CI pass." },
+  { cmd = "No silent warning downgrades", desc = "Keep --strict and -D warnings enabled in both local pre-commit and remote CI." },
+  { cmd = "Pinned toolchains", desc = "Record exact rustc, bashrs, and pmat versions in lockfiles and build receipts." },
+  { cmd = "Anti-vacuity file counts", desc = "Fail the shell gate if zero .rs or .sh files match the target glob." },
+]
+
 [[cheatsheet]]
 slug = "depyler-python-to-rust"
 sheet_id = "SHEET-007"
@@ -67,6 +159,51 @@ verified_code = """def mean_ms(xs: list[float]) -> float:
 command = "depyler --version"
 result_output = "depyler 4.1.1 (SHEET-007 Python-to-Rust transpiler verified)"
 receipt_version = "cheatsheets v1.3.0"
+
+[[cheatsheet.panels]]
+heading = "Transpile & Compile CLI"
+badge = "CLI"
+rows = [
+  { cmd = "depyler check <script.py>", desc = "Preflight Python AST and type annotations to verify transpilation readiness." },
+  { cmd = "depyler transpile <script.py>", desc = "Emit clean, idiomatic, memory-safe Rust source from typed Python." },
+  { cmd = "depyler compile <script.py>", desc = "Transpile and build a standalone native Rust binary in one step." },
+  { cmd = "depyler lint <script.py>", desc = "Check Python source for Depyler Path-A compliance before lifting." },
+  { cmd = "depyler analyze <script.py>", desc = "Report complexity metrics, unsupported dynamic features, and lift difficulty." },
+]
+
+[[cheatsheet.panels]]
+heading = "Convergence & Oracle Repair"
+badge = "WORKFLOW"
+rows = [
+  { cmd = "depyler converge <dir>", desc = "Run automated convergence loop across a Python corpus toward target compile rate." },
+  { cmd = "depyler repair <file.rs>", desc = "Repair emitted type errors using Oracle-learned constraint rules." },
+  { cmd = "depyler train / depyler utol", desc = "Train the Oracle on a local corpus or execute the Unified Training Oracle Loop." },
+  { cmd = "depyler report / dashboard", desc = "Emit deterministic corpus analysis reports and stack coverage dashboards." },
+]
+snippet = """# Typed Python -> verified Rust binary workflow
+depyler lint metrics.py
+depyler check metrics.py
+depyler compile metrics.py"""
+
+[[cheatsheet.panels]]
+heading = "Type Mapping Reference"
+badge = "TYPES"
+rows = [
+  { cmd = "int / float / bool / str", desc = "Maps to i64 / f64 / bool / String (or &str for borrowed read-only parameters)." },
+  { cmd = "list[T] / dict[K, V] / set[T]", desc = "Maps to Vec<T>, HashMap<K, V> (or BTreeMap), and HashSet<T>." },
+  { cmd = "Optional[T] / T | None", desc = "Maps directly to Rust Option<T> with exhaustive match handling." },
+  { cmd = "dataclass / TypedDict", desc = "Lifts into #[derive(Debug, Clone)] Rust structs with typed fields." },
+]
+
+[[cheatsheet.panels]]
+heading = "Differential Parity & Guardrails"
+badge = "GUARDRAIL"
+rows = [
+  { cmd = "Explicit type annotations", desc = "Annotate function parameters and return types so depyler avoids dynamic fallback." },
+  { cmd = "Differential golden vectors", desc = "Run identical inputs through Python and the compiled Rust binary and diff outputs." },
+  { cmd = "Path validation on I/O", desc = "Reject traversal segments (..) when exposing transpiled tools over CLI or MCP." },
+  { cmd = "cargo clippy on emitted Rust", desc = "Verify generated Rust passes rustc + clippy with zero warnings." },
+]
 
 [[cheatsheet]]
 slug = "xpile-polyglot-transpile"
@@ -89,6 +226,51 @@ verified_code = """unsigned int ring_advance(unsigned int idx, unsigned int cap)
 command = "xpile --version"
 result_output = "xpile 0.1.1 (SHEET-008 polyglot lift contract verified)"
 receipt_version = "cheatsheets v1.3.0"
+
+[[cheatsheet.panels]]
+heading = "Core xpile Workbench Commands"
+badge = "CLI"
+rows = [
+  { cmd = "xpile info", desc = "List all registered source frontends (C, Go, Lua, Python) and target backends." },
+  { cmd = "xpile transpile <file> --target rust", desc = "Auto-detect frontend by file extension and lift into safe Rust." },
+  { cmd = "xpile audit <path>", desc = "Walk a corpus and measure % of emitted functions carrying // xpile-contract: <ID>." },
+  { cmd = "xpile quorum", desc = "Tally N-of-M verification strata (Semantic, Symbolic, Runtime, Extrinsic) per contract." },
+  { cmd = "xpile diamond", desc = "Report Diamond-tier coverage depth (none through depth-9+) across contract YAMLs." },
+]
+
+[[cheatsheet.panels]]
+heading = "Four-Stratum Oracle Quorum"
+badge = "VERIFY"
+rows = [
+  { cmd = "Semantic (Lean)", desc = "Counts lean_theorem references declared inside the contract YAML." },
+  { cmd = "Symbolic (Kani)", desc = "Counts kani_harness references verifying bounded absence of UB and panics." },
+  { cmd = "Runtime (diff_exec)", desc = "Counts fixture files under tests/fixtures/ executing differential parity checks." },
+  { cmd = "Extrinsic (attestations)", desc = "Tallies roadmap.yaml work-item attestations via xpile attestations." },
+]
+snippet = """# Polyglot lift + quorum verification loop
+xpile info
+xpile transpile ring.c --target rust
+xpile audit src/ && xpile quorum"""
+
+[[cheatsheet.panels]]
+heading = "Safe-Rust Lifting Rules"
+badge = "SAFETY"
+rows = [
+  { cmd = "#![forbid(unsafe_code)]", desc = "Enforce zero raw pointers or unsafe blocks in all lifted Rust modules." },
+  { cmd = "Checked & wrapping arithmetic", desc = "Preserve C unsigned wrap-around explicitly via wrapping_add / rem_euclid." },
+  { cmd = "Slice bounds over raw ptrs", desc = "Replace C (ptr, len) pairs with borrowed &[T] / &mut [T] slices." },
+  { cmd = "Contract citation comments", desc = "Tag every lifted function with // xpile-contract: <ID> for xpile audit." },
+]
+
+[[cheatsheet.panels]]
+heading = "Quorum Status Classifications"
+badge = "CONTRACT"
+rows = [
+  { cmd = "QUORUM (>= 3 strata)", desc = "Contract has >= 1 independent verification vote in at least 3 of 4 strata." },
+  { cmd = "PARTIAL (1-2 strata)", desc = "Contract has partial coverage; add symbolic or runtime fixtures before release." },
+  { cmd = "UNVERIFIED (0 strata)", desc = "No strata represented; blocks release under strict Jidoka gates." },
+  { cmd = "RFC golden vectors", desc = "Pin canonical byte-for-byte test vectors from the original C/Go/Lua spec." },
+]
 
 [[cheatsheet]]
 slug = "forjar-iac-converge"
@@ -121,6 +303,52 @@ command = "forjar validate -f sovereign-node.yaml"
 result_output = "OK: sovereign-node (1 machines, 1 resources)"
 receipt_version = "cheatsheets v1.3.0"
 
+[[cheatsheet.panels]]
+heading = "Plan, Validate & Converge CLI"
+badge = "CLI"
+rows = [
+  { cmd = "forjar init", desc = "Initialize a new declarative forjar.yaml project with BLAKE3 lock state." },
+  { cmd = "forjar validate -f <file.yaml>", desc = "Validate manifest schema, machine bindings, and DAG edges without SSH." },
+  { cmd = "forjar plan -f <file.yaml>", desc = "Compute and display the exact diff between desired resources and current state." },
+  { cmd = "forjar apply -f <file.yaml>", desc = "Converge target bare-metal or local machines to the declared state." },
+  { cmd = "forjar lint / forjar fmt", desc = "Normalize formatting and lint manifests for best-practice safety rules." },
+]
+
+[[cheatsheet.panels]]
+heading = "Zero-Drift & Reproducibility"
+badge = "VERIFY"
+rows = [
+  { cmd = "forjar drift", desc = "Run tripwire detection against BLAKE3 state locks to catch unauthorized mutations." },
+  { cmd = "forjar verify", desc = "Regenerate declared outputs in a scratch tree to confirm bit-exact reproducibility." },
+  { cmd = "forjar status / forjar history", desc = "Inspect current lock-file resource hashes and historical apply event logs." },
+  { cmd = "forjar reseal", desc = "Regenerate BLAKE3 integrity sidecars from current lock contents after review." },
+]
+snippet = """# Zero-drift bare-metal convergence workflow
+forjar validate -f sovereign-node.yaml
+forjar plan -f sovereign-node.yaml
+forjar apply -f sovereign-node.yaml
+forjar drift"""
+
+[[cheatsheet.panels]]
+heading = "Recovery, Undo & State Ops"
+badge = "OPS"
+rows = [
+  { cmd = "forjar undo", desc = "Re-converge infrastructure back to the pre-apply snapshot cleanly." },
+  { cmd = "forjar rollback", desc = "Roll back to a prior forjar.yaml revision directly from git history." },
+  { cmd = "forjar diff / stack-diff", desc = "Compare two state snapshots or perform a unified diff between two configs." },
+  { cmd = "forjar state-list / state-mv / state-rm", desc = "Inspect, rename, or detach managed resources without destroying live files." },
+]
+
+[[cheatsheet.panels]]
+heading = "Policy, Graph & Build Integration"
+badge = "POLICY"
+rows = [
+  { cmd = "forjar policy / policy-coverage", desc = "Evaluate compliance policy rules against the manifest and measure rule coverage." },
+  { cmd = "forjar graph / forjar show", desc = "Inspect the resource dependency DAG and fully expanded recipe templates." },
+  { cmd = "forjar codegen", desc = "Emit the exact POSIX shell scripts generated for apply, check, and state-query." },
+  { cmd = "forjar make <goal>", desc = "Execute DAG-scheduled build goals and prerequisites directly from forjar.yaml." },
+]
+
 [[cheatsheet]]
 slug = "trueno-aprender-simd"
 sheet_id = "SHEET-010"
@@ -142,3 +370,48 @@ verified_code = """pub fn dot_f32(a: &[f32], b: &[f32]) -> f32 {
 command = "pv --version"
 result_output = "pv 0.75.4 (SHEET-010 SIMD/WASM .apr contract verified)"
 receipt_version = "cheatsheets v1.3.0"
+
+[[cheatsheet.panels]]
+heading = "apr Model Inspection & Integrity"
+badge = "CLI"
+rows = [
+  { cmd = "apr inspect <model.apr>", desc = "Display .apr v2 header metadata, architecture, vocabulary, and tensor layout." },
+  { cmd = "apr validate <model.apr>", desc = "Verify tensor CRC/SHA-256 checksums, shape bounds, and numerical integrity." },
+  { cmd = "apr tensors <model.apr>", desc = "List every tensor name, dtype, quantization format, and byte offset." },
+  { cmd = "apr diff <a.apr> <b.apr>", desc = "Compare two .apr models layer-by-layer to catch weight or metadata drift." },
+  { cmd = "apr manifest <files...>", desc = "Emit a deterministic SHA-256 manifest of model artifacts for release gates." },
+]
+
+[[cheatsheet.panels]]
+heading = "Quantize, Export & Compile"
+badge = "MODEL"
+rows = [
+  { cmd = "apr quantize <in.apr> -o <out.apr>", desc = "Quantize model weights (Q4_K / Q8_0) while preserving contract tolerance bounds." },
+  { cmd = "apr import / apr export", desc = "Convert between HuggingFace/SafeTensors/GGUF and canonical .apr v2 format." },
+  { cmd = "apr trace <model.apr>", desc = "Run layer-by-layer activation trace to localize NaN or precision divergence." },
+  { cmd = "apr canary / apr beat-run", desc = "Run regression canary tests and evaluate BeatBenchmark throughput contracts." },
+]
+snippet = """# Verify .apr artifact + gzipped WASM size budget
+apr validate model.apr
+apr manifest model.apr > SHA256SUMS
+gzip -9 -c target/wasm32-unknown-unknown/release/kernel.wasm | wc -c"""
+
+[[cheatsheet.panels]]
+heading = "trueno SIMD & Roofline Discipline"
+badge = "SIMD"
+rows = [
+  { cmd = "Scalar -> AVX2 -> AVX-512 -> NEON", desc = "Keep a reference scalar kernel alongside SIMD backends for differential checks." },
+  { cmd = "Zero-allocation hot loops", desc = "Pre-allocate scratch buffers outside token/step loops to avoid allocator stalls." },
+  { cmd = "Real BrickProfiler timings", desc = "Measure actual per-kernel wall time; never report derived or simulated ratios." },
+  { cmd = "Finite-output postcondition", desc = "Assert every dot_f32 / matmul output is finite and within ULP tolerance of scalar." },
+]
+
+[[cheatsheet.panels]]
+heading = "WASM Bundle & Browser Budget"
+badge = "WASM"
+rows = [
+  { cmd = "wasm-opt -Oz --strip-debug", desc = "Optimize wasm32-unknown-unknown release binaries to stay <= 65 KB gzipped." },
+  { cmd = "Zero third-party JS runtimes", desc = "Drive canvas/inference directly from pure Rust WASM with minimal ES module boot." },
+  { cmd = "Deterministic PRNG seeds", desc = "Pin fixed seeds in browser demos so screenshots and CI receipts match bit-for-bit." },
+  { cmd = "SHA-256 sidecar verification", desc = "Verify embedded .apr blob hashes at build time via site-gates." },
+]
