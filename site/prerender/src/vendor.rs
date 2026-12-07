@@ -33,6 +33,7 @@ pub fn active_packs(c: &Content, apr_hashes: &BTreeMap<String, String>) -> BTree
         .chain(c.math.iter().map(|m| m.bundle.clone()))
         .chain(c.games.iter().map(|g| g.bundle.clone()))
         .chain(c.finance.iter().map(|f| f.bundle.clone()))
+        .chain(c.notebooks.iter().map(|n| n.bundle.clone()))
         .collect();
     if c.models.iter().any(|m| apr_hashes.contains_key(&m.slug)) {
         packs.insert("apr_rt".into());
@@ -298,6 +299,7 @@ mod tests {
         assert!(active.contains("games2d"));
         assert!(active.contains("finance-pack-01"));
         assert!(active.contains("finance-pack-02"));
+        assert!(active.contains("nb-pack-01"));
         assert!(active.contains("gamestudio"));
         assert!(active.contains("termsim"));
         assert!(active.contains("maps"));

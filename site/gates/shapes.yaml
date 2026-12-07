@@ -126,6 +126,38 @@ shapes:
         minCount: 1
         hasValue: true
 
+  - id: notebook-page-core
+    targetClass: ont:NotebookPage
+    properties:
+      - path: ont:hasSeed
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 1
+      - path: ont:licenseSPDX
+        datatype: xsd:string
+        minCount: 1
+        minLength: 1
+      - path: ont:hasReferenceVector
+        datatype: xsd:string
+        minCount: 1
+        minLength: 1
+      - path: ont:falsifiedBy
+        datatype: xsd:string
+        minCount: 1
+        minLength: 1
+      - path: site:notebookProseCount
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 3
+      - path: site:notebookDatasetSha256
+        datatype: xsd:string
+        minCount: 1
+        minLength: 64
+      - path: site:notebookSiblingPresent
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+
   - id: site-wasm-bundle
     targetClass: ont:WasmBundle
     properties:

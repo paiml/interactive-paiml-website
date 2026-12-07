@@ -1056,6 +1056,41 @@ pub fn maps_atlas_poster(m: &crate::content::MapsDatasetLock, t: &Tokens) -> Str
     wrap_poster(t, &badge, "U.S. Economic Atlas", &footer, &body)
 }
 
+/// Generate a deterministic SVG poster for a `/notebooks/<slug>/` page (`<= 4,000 B`, tokens-only).
+pub fn notebook_poster(n: &crate::content::NotebookEntry, t: &Tokens) -> String {
+    let body = match n.slug.as_str() {
+        "anscombe-simpson-paradox" => format!(
+            "<rect x=\"72\" y=\"84\" width=\"236\" height=\"86\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"328\" y=\"84\" width=\"236\" height=\"86\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"72\" y=\"182\" width=\"236\" height=\"86\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"328\" y=\"182\" width=\"236\" height=\"86\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"90\" y1=\"156\" x2=\"290\" y2=\"102\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/>\
+             <line x1=\"346\" y1=\"156\" x2=\"546\" y2=\"102\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/>\
+             <line x1=\"90\" y1=\"254\" x2=\"290\" y2=\"200\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/>\
+             <line x1=\"346\" y1=\"254\" x2=\"546\" y2=\"200\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/>\
+             <circle cx=\"140\" cy=\"142\" r=\"4\" fill=\"{}\"/><circle cx=\"210\" cy=\"124\" r=\"4\" fill=\"{}\"/>\
+             <circle cx=\"420\" cy=\"112\" r=\"4\" fill=\"{}\"/><circle cx=\"210\" cy=\"194\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"526\" cy=\"202\" r=\"5\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.bg_elev, t.border_subtle, t.bg_elev, t.border_subtle,
+            t.bg_elev, t.border_subtle, t.accent, t.accent, t.accent, t.accent,
+            t.blue, t.blue, t.green, t.coral, t.accent
+        ),
+        _ => format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"58\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"72\" y=\"148\" width=\"496\" height=\"56\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <rect x=\"72\" y=\"210\" width=\"496\" height=\"56\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+             <path d=\"M 92 132 L 190 124 L 290 112 L 410 100 L 548 92\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.5\"/>\
+             <path d=\"M 92 176 L 160 162 L 228 190 L 296 164 L 364 188 L 432 162 L 500 186 L 548 172\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <path d=\"M 92 238 L 190 232 L 290 246 L 410 234 L 548 242\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>",
+            t.bg_elev, t.border_subtle, t.bg_elev, t.border_subtle, t.bg_elev, t.border_subtle,
+            t.accent, t.green, t.coral
+        ),
+    };
+    let badge = format!("{} // SOVEREIGN NOTEBOOK ({})", n.notebook_id, n.domain);
+    let footer = format!("seed: {} | {} | pack: {}", n.seed, n.license_spdx, n.bundle);
+    wrap_poster(t, &badge, &n.title, &footer, &body)
+}
+
 /// Generate `favicon.svg` using strictly design-token colors.
 pub fn favicon(t: &Tokens) -> String {
     format!(
@@ -1104,6 +1139,7 @@ mod tests {
         assert_posters(&c.math, |m| &m.slug, |m| math_poster(m, t));
         assert_posters(&c.games, |g| &g.slug, |g| game_poster(g, t));
         assert_posters(&c.finance, |f| &f.slug, |f| finance_poster(f, t));
+        assert_posters(&c.notebooks, |n| &n.slug, |n| notebook_poster(n, t));
         assert_posters(&c.terminals, |x| &x.slug, |x| terminal_poster(x, t));
         let fav = favicon(t);
         assert!(fav.contains(&t.accent));

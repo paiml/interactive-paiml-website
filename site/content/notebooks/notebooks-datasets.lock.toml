@@ -1,0 +1,120 @@
+# Machine-verified empirical dataset lockfile for /notebooks/ interactive Sovereign notebooks.
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-07"
+
+[[datasets]]
+id = "anscombe-1973-quartet"
+notebook_ids = ["N01"]
+file = "data/anscombe_1973.csv"
+title = "Anscombe's Quartet (1973) 4x11 Regression Invariance Table"
+source_url = "https://en.wikipedia.org/wiki/Anscombe%27s_quartet"
+accession_version = "doi:10.1080/00031305.1973.10478966"
+license_spdx = "Academic-Public-Dataset"
+attribution = "F. J. Anscombe (1973), Graphs in Statistical Analysis, The American Statistician 27(1): 17-21."
+vintage_date = "1973-02-01"
+rows = 44
+source_sha256 = "f439070f3a7de10558fe46efa06a768d6d2527664055d216a2b5ed7d74b700eb"
+normalized_sha256 = "f439070f3a7de10558fe46efa06a768d6d2527664055d216a2b5ed7d74b700eb"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "quartet"
+dtype = "string"
+unit = "categorical"
+range = "I..IV"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "x"
+dtype = "f64"
+unit = "dimensionless"
+range = "4.0..19.0"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "y"
+dtype = "f64"
+unit = "dimensionless"
+range = "3.10..12.74"
+na_policy = "forbid"
+
+[[datasets]]
+id = "berkeley-1975-admissions"
+notebook_ids = ["N01"]
+file = "data/berkeley_admissions_1975.csv"
+title = "UC Berkeley 1973 Graduate Admissions Six-Department Table (n = 4,526)"
+source_url = "https://en.wikipedia.org/wiki/Simpson%27s_paradox"
+accession_version = "doi:10.1126/science.187.4175.398"
+license_spdx = "Academic-Public-Dataset"
+attribution = "P. J. Bickel, E. A. Hammel, and J. W. O'Connell (1975), Sex Bias in Graduate Admissions: Data from Berkeley, Science 187(4175): 398-404."
+vintage_date = "1975-02-07"
+rows = 6
+source_sha256 = "bb70c995b9c9a13f4a4af23b567df9069582ba0e83cbe79bf1f66a8f0d282799"
+normalized_sha256 = "bb70c995b9c9a13f4a4af23b567df9069582ba0e83cbe79bf1f66a8f0d282799"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "dept"
+dtype = "string"
+unit = "department"
+range = "A..F"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "men_admitted"
+dtype = "u32"
+unit = "applicants"
+range = "22..512"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "men_rejected"
+dtype = "u32"
+unit = "applicants"
+range = "138..351"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "women_admitted"
+dtype = "u32"
+unit = "applicants"
+range = "17..202"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "women_rejected"
+dtype = "u32"
+unit = "applicants"
+range = "8..391"
+na_policy = "forbid"
+
+[[datasets]]
+id = "bls-cpi-u-nsa"
+notebook_ids = ["N02"]
+file = "data/bls_cpi_u_annual.csv"
+title = "Bureau of Labor Statistics CPI-U NSA (CUUR0000SA0, 1982-84 = 100), 1913-2024"
+source_url = "https://www.scb.se/contentassets/ca21efb41fee47d293bbee5bf7be7fb3/stl-a-seasonal-trend-decomposition-procedure-based-on-loess.pdf"
+accession_version = "BLS-CUUR0000SA0-2025-01-15"
+license_spdx = "US-Gov-PD"
+attribution = "US Bureau of Labor Statistics CPI-U NSA (CUUR0000SA0, Public Domain); STL algorithm per Cleveland, Cleveland, McRae & Terpenning (1990)."
+vintage_date = "2025-01-15"
+rows = 112
+source_sha256 = "f07fb40ddd1e49259a148d7c11c2465bbe064d6dc2c8360eb7ec611a7d46b406"
+normalized_sha256 = "f07fb40ddd1e49259a148d7c11c2465bbe064d6dc2c8360eb7ec611a7d46b406"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "year"
+dtype = "u16"
+unit = "calendar_year"
+range = "1913..2024"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "cpi_u"
+dtype = "f64"
+unit = "index_1982_84_100"
+range = "9.9..313.7"
+na_policy = "forbid"

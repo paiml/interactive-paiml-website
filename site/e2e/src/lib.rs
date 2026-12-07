@@ -331,6 +331,7 @@ pub fn assert_zero_js_dir(public_dir: &StdPath) {
         "cheatsheets/index.html",
         "models/index.html",
         "games/index.html",
+        "notebooks/index.html",
     ] {
         let p = public_dir.join(rel);
         let html =

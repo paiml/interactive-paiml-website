@@ -18,6 +18,17 @@ pub struct FinancePageFact {
     pub disclaimer_present: bool,
 }
 
+/// Per-notebook-page reproducibility facts for `ont:NotebookPage` SHACL validation.
+pub struct NotebookPageFact {
+    pub seed: u64,
+    pub license_spdx: String,
+    pub reference_vector: String,
+    pub falsified_by: String,
+    pub prose_count: usize,
+    pub dataset_sha256: String,
+    pub sibling_present: bool,
+}
+
 /// Per-page facts captured during static inspection.
 pub struct PageFact {
     pub path: String,
@@ -32,6 +43,7 @@ pub struct PageFact {
     pub share_footer_count: usize,
     pub broken_internal_links: usize,
     pub finance: Option<FinancePageFact>,
+    pub notebook: Option<NotebookPageFact>,
 }
 
 /// Bundle size tier used to select the SHACL budget subclass.
@@ -209,7 +221,37 @@ fn insert_page_nodes(g: &mut Graph, pages: &[PageFact]) {
                 Term::boolean(fin.disclaimer_present),
             );
         }
+        if let Some(nb) = &p.notebook {
+            insert_notebook_page(g, &id, nb);
+        }
     }
+}
+
+fn insert_notebook_page(g: &mut Graph, id: &str, nb: &NotebookPageFact) {
+    g.insert(id, RDF_TYPE, Term::iri(ont("NotebookPage")));
+    g.insert(id, ont("hasSeed"), Term::integer(nb.seed));
+    g.insert(id, ont("licenseSPDX"), Term::string(&nb.license_spdx));
+    g.insert(
+        id,
+        ont("hasReferenceVector"),
+        Term::string(&nb.reference_vector),
+    );
+    g.insert(id, ont("falsifiedBy"), Term::string(&nb.falsified_by));
+    g.insert(
+        id,
+        pred("notebookProseCount"),
+        Term::integer(nb.prose_count as u64),
+    );
+    g.insert(
+        id,
+        pred("notebookDatasetSha256"),
+        Term::string(&nb.dataset_sha256),
+    );
+    g.insert(
+        id,
+        pred("notebookSiblingPresent"),
+        Term::boolean(nb.sibling_present),
+    );
 }
 
 fn bundle_tier_class(tier: BundleTier) -> Option<(String, bool)> {
@@ -348,6 +390,7 @@ mod tests {
                     share_footer_count: 2,
                     broken_internal_links: 1,
                     finance: None,
+                    notebook: None,
                 },
                 PageFact {
                     path: "finance/bad/index.html".into(),
@@ -367,6 +410,30 @@ mod tests {
                         license_spdx: String::new(),
                         mathml_count: 0,
                         disclaimer_present: false,
+                    }),
+                    notebook: None,
+                },
+                PageFact {
+                    path: "notebooks/bad/index.html".into(),
+                    scripted: true,
+                    bytes: 1_000,
+                    script_count: 1,
+                    forbidden_script_count: 0,
+                    inline_handler_count: 0,
+                    proven_literal_count: 0,
+                    og_complete: true,
+                    a11y_valid: true,
+                    share_footer_count: 7,
+                    broken_internal_links: 0,
+                    finance: None,
+                    notebook: Some(NotebookPageFact {
+                        seed: 0,
+                        license_spdx: String::new(),
+                        reference_vector: String::new(),
+                        falsified_by: String::new(),
+                        prose_count: 1,
+                        dataset_sha256: "short".into(),
+                        sibling_present: false,
                     }),
                 },
             ],

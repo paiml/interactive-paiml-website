@@ -212,6 +212,11 @@ fn header(c: &Content) -> El {
                         .child(el("a").attr("href", "/finance/").text("Finance"))
                         .child(
                             el("a")
+                                .attr("href", "/notebooks/")
+                                .text(format!("Notebooks ({})", c.notebooks.len())),
+                        )
+                        .child(
+                            el("a")
                                 .attr("href", "/terminals/")
                                 .text(format!("Terminals ({})", c.terminals.len())),
                         )
@@ -334,7 +339,7 @@ pub(crate) fn share_menu(url: &str, title: &str, label: &str) -> El {
         )
 }
 
-fn shell_with_csp(
+pub(crate) fn shell_with_csp(
     c: &Content,
     url: &str,
     title: &str,
@@ -883,6 +888,7 @@ pub fn home_page(c: &Content) -> El {
         .child(featured_terminals_section(c))
         .child(maps_sec)
         .child(finance_sec)
+        .child(crate::notebooks_page::featured_notebooks_section(c))
         .child(ecosystem);
 
     shell(
@@ -3777,7 +3783,9 @@ pub fn sitemap_xml(c: &Content) -> String {
         + c.math.len()
         + c.games.len()
         + c.terminals.len()
-        + c.finance.len();
+        + c.finance.len()
+        + c.notebooks.len()
+        + 1;
     let mut urls = Vec::with_capacity(cap);
     let o = &c.site.origin;
     urls.push(o.clone());
@@ -3826,6 +3834,12 @@ pub fn sitemap_xml(c: &Content) -> String {
         o,
         "finance",
         c.finance.iter().map(|f| f.slug.as_str()),
+    );
+    push_section_urls(
+        &mut urls,
+        o,
+        "notebooks",
+        c.notebooks.iter().map(|n| n.slug.as_str()),
     );
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
     for u in urls {

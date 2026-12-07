@@ -1,0 +1,189 @@
+//! Position scales (`Linear`, `Log10`), nice tick generation, and responsive `FacetWrap`.
+
+/// Position scale kind for X or Y axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AxisScale {
+    Linear,
+    Log10,
+}
+
+/// Closed numeric axis domain `[min, max]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Domain {
+    pub min: f64,
+    pub max: f64,
+}
+
+impl Domain {
+    /// Construct a sanitized domain with positive span.
+    pub fn new(min: f64, max: f64) -> Self {
+        let lo = if min.is_finite() { min } else { 0.0 };
+        let hi = if max.is_finite() { max } else { lo + 1.0 };
+        if hi <= lo {
+            Self {
+                min: lo,
+                max: lo + 1.0,
+            }
+        } else {
+            Self { min: lo, max: hi }
+        }
+    }
+
+    /// Infer a padded domain from a slice of finite values.
+    pub fn from_values(vals: &[f64], pad_frac: f64) -> Self {
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for &v in vals {
+            if v.is_finite() {
+                lo = lo.min(v);
+                hi = hi.max(v);
+            }
+        }
+        if !lo.is_finite() || !hi.is_finite() {
+            return Self::new(0.0, 1.0);
+        }
+        let span = (hi - lo).max(1e-9);
+        let pad = span * pad_frac.max(0.0);
+        Self::new(lo - pad, hi + pad)
+    }
+
+    /// Map a data value to `[0.0, 1.0]` under `scale`.
+    pub fn normalize(self, value: f64, scale: AxisScale) -> f64 {
+        match scale {
+            AxisScale::Linear => (value - self.min) / (self.max - self.min),
+            AxisScale::Log10 => {
+                let lo = self.min.max(1e-12).log10();
+                let hi = self.max.max(self.min.max(1e-12) * 1.0001).log10();
+                let v = value.max(1e-12).log10();
+                (v - lo) / (hi - lo)
+            }
+        }
+    }
+
+    /// Map a data value to a pixel coordinate in `[px_start, px_end]`.
+    pub fn map_px(self, value: f64, scale: AxisScale, px_start: f64, px_end: f64) -> f64 {
+        let t = self.normalize(value, scale);
+        px_start + t * (px_end - px_start)
+    }
+
+    /// Generate `count` evenly spaced ticks (linear or log10 decades).
+    pub fn ticks(self, scale: AxisScale, count: usize) -> Vec<f64> {
+        let n = count.max(2);
+        match scale {
+            AxisScale::Linear => {
+                let step = (self.max - self.min) / ((n - 1) as f64);
+                (0..n).map(|i| self.min + step * (i as f64)).collect()
+            }
+            AxisScale::Log10 => {
+                let lo = self.min.max(1e-12).log10();
+                let hi = self.max.max(self.min.max(1e-12) * 1.0001).log10();
+                let step = (hi - lo) / ((n - 1) as f64);
+                (0..n)
+                    .map(|i| 10.0_f64.powf(lo + step * (i as f64)))
+                    .collect()
+            }
+        }
+    }
+}
+
+/// Facet-wrap layout specification that collapses to 1 column on mobile widths (`< 540px`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FacetWrap {
+    pub cols: usize,
+    pub gap_x: f64,
+    pub gap_y: f64,
+}
+
+impl FacetWrap {
+    /// Mobile breakpoint below which multi-column facets collapse to 1 column.
+    pub const MOBILE_BREAKPOINT_PX: f64 = 540.0;
+
+    /// Effective column count for a given logical CSS width.
+    pub fn effective_cols(self, css_width: f64, n_panels: usize) -> usize {
+        if css_width < Self::MOBILE_BREAKPOINT_PX || n_panels <= 1 {
+            1
+        } else {
+            self.cols.max(1).min(n_panels)
+        }
+    }
+
+    /// Compute panel rectangles inside an outer bounding box `(x, y, w, h)`.
+    pub fn layout(self, x: f64, y: f64, w: f64, h: f64, n_panels: usize) -> Vec<FacetPanel> {
+        let count = n_panels.max(1);
+        let cols = self.effective_cols(w, count);
+        let rows = count.div_ceil(cols);
+        let cell_w = ((w - self.gap_x * ((cols - 1) as f64)) / (cols as f64)).max(24.0);
+        let cell_h = ((h - self.gap_y * ((rows - 1) as f64)) / (rows as f64)).max(24.0);
+        let mut out = Vec::with_capacity(count);
+        for idx in 0..count {
+            let r = idx / cols;
+            let c = idx % cols;
+            out.push(FacetPanel {
+                index: idx,
+                x: x + (c as f64) * (cell_w + self.gap_x),
+                y: y + (r as f64) * (cell_h + self.gap_y),
+                w: cell_w,
+                h: cell_h,
+            });
+        }
+        out
+    }
+}
+
+/// Computed rectangle for a single facet panel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FacetPanel {
+    pub index: usize,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn domain_linear_and_log_mapping_work() {
+        let d = Domain::new(10.0, 10.0);
+        assert!((d.max - 11.0).abs() < 1e-9);
+        let bad = Domain::new(f64::NAN, f64::INFINITY);
+        assert_eq!(bad, Domain { min: 0.0, max: 1.0 });
+
+        let inferred = Domain::from_values(&[1.0, f64::NAN, 5.0], 0.1);
+        assert!(inferred.min < 1.0 && inferred.max > 5.0);
+        assert_eq!(Domain::from_values(&[f64::NAN], 0.1), Domain::new(0.0, 1.0));
+
+        let lin = Domain::new(0.0, 10.0);
+        assert!((lin.map_px(5.0, AxisScale::Linear, 0.0, 100.0) - 50.0).abs() < 1e-9);
+        assert_eq!(lin.ticks(AxisScale::Linear, 3), vec![0.0, 5.0, 10.0]);
+
+        let lg = Domain::new(1.0, 100.0);
+        assert!((lg.map_px(10.0, AxisScale::Log10, 0.0, 100.0) - 50.0).abs() < 1e-9);
+        let lticks = lg.ticks(AxisScale::Log10, 3);
+        assert!((lticks[1] - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn facet_wrap_collapses_below_540px() {
+        let fw = FacetWrap {
+            cols: 2,
+            gap_x: 12.0,
+            gap_y: 12.0,
+        };
+        assert_eq!(fw.effective_cols(640.0, 4), 2);
+        assert_eq!(fw.effective_cols(375.0, 4), 1);
+        assert_eq!(fw.effective_cols(640.0, 1), 1);
+
+        let desktop = fw.layout(0.0, 0.0, 640.0, 360.0, 4);
+        assert_eq!(desktop.len(), 4);
+        assert!(desktop[1].x > desktop[0].x);
+        assert!(desktop[2].y > desktop[0].y);
+
+        let mobile = fw.layout(0.0, 0.0, 375.0, 480.0, 4);
+        assert_eq!(mobile.len(), 4);
+        assert!((mobile[1].x - mobile[0].x).abs() < 1e-9);
+        assert!(mobile[1].y > mobile[0].y);
+    }
+}

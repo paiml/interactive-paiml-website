@@ -4,6 +4,7 @@ pub mod content;
 pub mod feed;
 pub mod html;
 pub mod models_page;
+pub mod notebooks_page;
 pub mod page;
 pub mod poster;
 pub mod style;
@@ -185,6 +186,29 @@ fn emit_terminals(
     Ok(())
 }
 
+fn emit_notebooks(
+    c: &content::Content,
+    boots: &page::BootScripts,
+    files: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    files.insert(
+        "notebooks/index.html".into(),
+        html::render_doc(&notebooks_page::notebooks_index_page(c)).into_bytes(),
+    );
+    for n in &c.notebooks {
+        files.insert(
+            format!("posters/notebooks/{}.svg", n.slug),
+            poster::notebook_poster(n, &c.tokens).into_bytes(),
+        );
+        let boot = boots.require(&n.bundle)?;
+        files.insert(
+            format!("notebooks/{}/index.html", n.slug),
+            html::render_doc(&notebooks_page::notebook_detail_page(c, n, boot)).into_bytes(),
+        );
+    }
+    Ok(())
+}
+
 /// Build the complete deterministic `interactive.paiml.com` output into `out_dir`.
 pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let c = content::load(&site_dir.join("content"))?;
@@ -289,6 +313,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
             html::render_doc(&page::finance_detail_page(&c, f, boot)).into_bytes(),
         );
     }
+    emit_notebooks(&c, &boots, &mut files)?;
 
     if out_dir.exists() {
         check_io(out_dir, fs::remove_dir_all(out_dir))?;
@@ -502,6 +527,13 @@ mod tests {
         assert!(out_a.join("posters/maps/us-economic-atlas.svg").exists());
         assert!(out_a.join("maps/us-economic-atlas/index.html").exists());
         assert!(out_a.join("finance/index.html").exists());
+        assert!(out_a.join("notebooks/index.html").exists());
+        assert!(out_a
+            .join("notebooks/anscombe-simpson-paradox/index.html")
+            .exists());
+        assert!(out_a
+            .join("notebooks/bls-cpi-seasonal-decomposition/index.html")
+            .exists());
         assert!(out_a
             .join("finance/income-inequality-gini/index.html")
             .exists());
@@ -525,6 +557,7 @@ mod tests {
             + loaded.games.len()
             + loaded.terminals.len()
             + loaded.finance.len()
+            + loaded.notebooks.len()
             + 1;
         assert_eq!(count, expected_items);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());

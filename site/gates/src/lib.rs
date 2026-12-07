@@ -12,8 +12,8 @@ use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use shacl::{
-    validate_site, AprFact, BundleFact, BundleTier, FinancePageFact, PageFact, PosterFact,
-    ReceiptFact, SiteTelemetry,
+    validate_site, AprFact, BundleFact, BundleTier, FinancePageFact, NotebookPageFact, PageFact,
+    PosterFact, ReceiptFact, SiteTelemetry,
 };
 use site_prerender::content::{self, Content, ReceiptLockEntry};
 use site_prerender::feed::{
@@ -187,6 +187,12 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
     urls.push(format!("{o}maps/us-economic-atlas/"));
     urls.push(format!("{o}finance/"));
     urls.extend(c.finance.iter().map(|f| format!("{o}finance/{}/", f.slug)));
+    urls.push(format!("{o}notebooks/"));
+    urls.extend(
+        c.notebooks
+            .iter()
+            .map(|n| format!("{o}notebooks/{}/", n.slug)),
+    );
     urls
 }
 
@@ -319,6 +325,16 @@ impl<'a> GateAccum<'a> {
                 mathml_count: m.finance_mathml_count,
                 disclaimer_present: m.finance_disclaimer_present,
             });
+        let notebook = matches!(policy, ScriptPolicy::Pack(p) if p.starts_with("nb-pack-"))
+            .then_some(NotebookPageFact {
+                seed: m.notebook_seed,
+                license_spdx: m.notebook_license_spdx,
+                reference_vector: m.notebook_ref_vector,
+                falsified_by: m.notebook_falsified_by,
+                prose_count: m.notebook_prose_count,
+                dataset_sha256: m.notebook_dataset_sha256,
+                sibling_present: m.notebook_sibling_present,
+            });
         self.pages.push(PageFact {
             path: rel.to_string(),
             scripted: !matches!(policy, ScriptPolicy::Zero),
@@ -332,6 +348,7 @@ impl<'a> GateAccum<'a> {
             share_footer_count: m.share_footer_count,
             broken_internal_links,
             finance,
+            notebook,
         });
         Ok(())
     }
@@ -362,6 +379,7 @@ fn verify_top_pages(acc: &mut GateAccum<'_>) -> Result<(), String> {
         ("terminals/index.html", true),
         ("maps/index.html", true),
         ("finance/index.html", true),
+        ("notebooks/index.html", true),
         ("404.html", false),
     ] {
         acc.check_page(rel, ScriptPolicy::Zero, req_share, 0)?;
@@ -511,6 +529,7 @@ fn check_pack_budget(
         || pack.starts_with("sim-pack-")
         || pack.starts_with("sim3d-pack-")
         || pack.starts_with("finance-pack-")
+        || pack.starts_with("nb-pack-")
     {
         check_game_bundle_gz(
             &built_dir.join(pack),
@@ -720,6 +739,13 @@ fn verify_games_and_studio(
         acc.check_page(&path, ScriptPolicy::Pack(&f.bundle), true, svg_gz + wg)?;
     }
 
+    for n in &c.notebooks {
+        let svg_gz = acc.check_poster(&format!("posters/notebooks/{}.svg", n.slug))?;
+        let wg = pack_wasm_gz.get(&n.bundle).copied().unwrap_or(0);
+        let path = format!("notebooks/{}/index.html", n.slug);
+        acc.check_page(&path, ScriptPolicy::Pack(&n.bundle), true, svg_gz + wg)?;
+    }
+
     let gs_svg_gz = acc.check_poster("posters/games/studio.svg")?;
     let gs_wg = pack_wasm_gz.get("gamestudio").copied().unwrap_or(0);
     let gs_pol = ScriptPolicy::Pack("gamestudio");
@@ -804,6 +830,7 @@ pub fn verify_with_nt(
         + c.games.len()
         + c.terminals.len()
         + c.finance.len()
+        + c.notebooks.len()
         + 1;
     let (feed_items, feed_findings) = check_marketing_feed(&feed_raw, expected_feed);
     acc.findings.extend(feed_findings);

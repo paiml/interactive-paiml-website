@@ -492,10 +492,52 @@ struct TerminalsFile {
     terminal: Vec<TerminalEntry>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FinanceFile {
+    finance: Vec<FinanceEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotebookCitation {
+    pub label: String,
+    pub url: String,
+    pub license: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotebookEntry {
+    pub slug: String,
+    pub notebook_id: String,
+    pub domain: String,
+    pub preset: String,
+    pub bundle: String,
+    pub seed: u64,
+    pub featured: bool,
+    pub title: String,
+    pub summary: String,
+    pub equation_label: String,
+    pub equation_mathml: String,
+    pub default_spec: String,
+    pub contract: String,
+    pub falsification: String,
+    pub reference_vector: String,
+    pub vintage_date: String,
+    pub license_spdx: String,
+    pub dataset_id: String,
+    pub dataset_sha256: String,
+    pub sibling_route: String,
+    pub sibling_label: String,
+    pub prose_cells: Vec<String>,
+    pub citations: Vec<NotebookCitation>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FinanceFile {
-    finance: Vec<FinanceEntry>,
+struct NotebooksFile {
+    notebook: Vec<NotebookEntry>,
 }
 
 #[derive(Clone, Debug)]
@@ -510,6 +552,7 @@ pub struct Content {
     pub games: Vec<GameEntry>,
     pub terminals: Vec<TerminalEntry>,
     pub finance: Vec<FinanceEntry>,
+    pub notebooks: Vec<NotebookEntry>,
     pub game_studio: GameStudioEntry,
     pub maps_atlas: MapsDatasetLock,
     pub receipts: BTreeMap<String, ReceiptLockEntry>,
@@ -545,6 +588,10 @@ fn is_valid_pack_slug(pack: &str) -> bool {
 
 pub fn is_finance_pack(bundle: &str) -> bool {
     bundle.starts_with("finance-pack-") && is_valid_pack_slug(bundle)
+}
+
+pub fn is_notebook_pack(bundle: &str) -> bool {
+    bundle.starts_with("nb-pack-") && is_valid_pack_slug(bundle)
 }
 
 fn is_valid_sim_bundle(bundle: &str) -> bool {
@@ -961,6 +1008,91 @@ fn load_finance_dir(dir: &Path) -> Result<Vec<FinanceEntry>, String> {
     Ok(out)
 }
 
+fn notebook_citations_valid(cites: &[NotebookCitation]) -> bool {
+    !cites.is_empty()
+        && cites.iter().all(|c| {
+            !c.label.trim().is_empty()
+                && !c.license.trim().is_empty()
+                && (c.url.is_empty() || c.url.starts_with("https://"))
+        })
+}
+
+fn notebook_fields_nonempty(n: &NotebookEntry) -> bool {
+    [
+        &n.domain,
+        &n.preset,
+        &n.title,
+        &n.summary,
+        &n.default_spec,
+        &n.contract,
+        &n.falsification,
+        &n.reference_vector,
+        &n.vintage_date,
+        &n.license_spdx,
+        &n.dataset_id,
+        &n.sibling_label,
+    ]
+    .iter()
+    .all(|s| !s.trim().is_empty())
+}
+
+fn validate_one_notebook(n: &NotebookEntry) -> Result<(), String> {
+    validate_slug(&n.slug, &n.notebook_id)?;
+    validate_mathml(&n.equation_mathml, &n.notebook_id)?;
+    let sibling_ok =
+        n.sibling_route.starts_with("/models/") || n.sibling_route.starts_with("/simulations/");
+    let prose_ok = n.prose_cells.len() >= 3 && n.prose_cells.iter().all(|p| !p.trim().is_empty());
+    let meta_ok = is_notebook_pack(&n.bundle)
+        && n.seed != 0
+        && is_valid_sha256_hex(&n.dataset_sha256)
+        && notebook_citations_valid(&n.citations)
+        && notebook_fields_nonempty(n)
+        && sibling_ok
+        && prose_ok;
+    if !meta_ok {
+        return Err(format!("{}: invalid notebook entry metadata", n.slug));
+    }
+    Ok(())
+}
+
+fn validate_notebooks(entries: &[NotebookEntry]) -> Result<(), String> {
+    if entries.len() < 2 {
+        return Err(format!(
+            "notebooks catalog has {} entries, need >= 2",
+            entries.len()
+        ));
+    }
+    let mut slugs = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for n in entries {
+        validate_one_notebook(n)?;
+        if !slugs.insert(&n.slug) || !ids.insert(&n.notebook_id) {
+            return Err(format!("duplicate notebook slug or id: {}", n.slug));
+        }
+    }
+    Ok(())
+}
+
+fn load_notebooks_dir(dir: &Path) -> Result<Vec<NotebookEntry>, String> {
+    let mut paths: Vec<_> = fmt_err(dir, fs::read_dir(dir))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".toml") && !n.ends_with(".lock.toml"))
+        })
+        .collect();
+    paths.sort();
+    let mut out = Vec::new();
+    for p in paths {
+        let file: NotebooksFile = read_toml(&p)?;
+        out.extend(file.notebook);
+    }
+    validate_notebooks(&out)?;
+    Ok(out)
+}
+
 fn validate_game_studio(g: &GameStudioEntry) -> Result<(), String> {
     validate_slug(&g.slug, &g.studio_id)?;
     validate_mathml(&g.equation_mathml, &g.studio_id)?;
@@ -1122,6 +1254,7 @@ pub fn unshipped_backlog<'a>(
     non_wave_slugs.extend(c.math.iter().map(|m| m.slug.as_str()));
     non_wave_slugs.extend(c.terminals.iter().map(|t| t.slug.as_str()));
     non_wave_slugs.extend(c.finance.iter().map(|f| f.slug.as_str()));
+    non_wave_slugs.extend(c.notebooks.iter().map(|n| n.slug.as_str()));
     non_wave_slugs.insert(c.game_studio.slug.as_str());
 
     let mut unshipped = Vec::new();
@@ -1168,6 +1301,7 @@ pub fn catalog_slugs(c: &Content) -> BTreeSet<String> {
     slugs.extend(c.games.iter().map(|g| g.slug.clone()));
     slugs.extend(c.terminals.iter().map(|t| t.slug.clone()));
     slugs.extend(c.finance.iter().map(|f| f.slug.clone()));
+    slugs.extend(c.notebooks.iter().map(|n| n.slug.clone()));
     slugs.insert(c.game_studio.slug.clone());
     slugs
 }
@@ -1217,6 +1351,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     }
     validate_games(&games)?;
     let finance = load_finance_dir(&content_dir.join("finance"))?;
+    let notebooks = load_notebooks_dir(&content_dir.join("notebooks"))?;
     let game_studio: GameStudioEntry = read_toml(&content_dir.join("games/studio.toml"))?;
     validate_game_studio(&game_studio)?;
     let terminals = load_terminals(content_dir)?;
@@ -1229,7 +1364,8 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         + math_file.math.len()
         + games.len()
         + terminals.len()
-        + finance.len();
+        + finance.len()
+        + notebooks.len();
     interpolate_site_counts(
         &mut site,
         &[
@@ -1242,6 +1378,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
             ("{games}", games.len()),
             ("{terminals}", terminals.len()),
             ("{finance}", finance.len()),
+            ("{notebooks}", notebooks.len()),
             ("{model_families}", MODEL_FAMILIES.len()),
             ("{sim_domains}", SIM_DOMAINS.len()),
         ],
@@ -1257,6 +1394,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         games,
         terminals,
         finance,
+        notebooks,
         game_studio,
         maps_atlas,
         receipts: BTreeMap::new(),
@@ -1537,5 +1675,21 @@ mod tests {
         let mut empty_panel = c.cheatsheets.clone();
         empty_panel[0].panels[0].heading = " ".into();
         assert!(validate_cheatsheets(&empty_panel).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_notebooks() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = load(&root).expect("loads");
+        assert!(c.notebooks.len() >= 2);
+        assert!(validate_notebooks(&c.notebooks[..1]).is_err());
+
+        let mut dup = c.notebooks.clone();
+        dup[1].slug = dup[0].slug.clone();
+        assert!(validate_notebooks(&dup).is_err());
+
+        let mut bad_meta = c.notebooks.clone();
+        bad_meta[0].bundle = "other-pack".into();
+        assert!(validate_notebooks(&bad_meta).is_err());
     }
 }

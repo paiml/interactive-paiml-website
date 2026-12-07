@@ -3,7 +3,7 @@
 
 use crate::content::{
     CheatSheetEntry, Content, FinanceEntry, GameEntry, GameStudioEntry, MathEntry, ModelEntry,
-    SimulationEntry, SolutionEntry, TerminalEntry,
+    NotebookEntry, SimulationEntry, SolutionEntry, TerminalEntry,
 };
 use crate::html::url_encode;
 use serde::{Deserialize, Serialize};
@@ -313,6 +313,31 @@ fn finance_item(origin: &str, f: &FinanceEntry) -> FeedItem {
     }
 }
 
+fn notebook_item(origin: &str, n: &NotebookEntry) -> FeedItem {
+    let url = format!("{origin}notebooks/{}/", n.slug);
+    let (share_x_url, share_linkedin_url) = share_urls(&n.title, &url);
+    FeedItem {
+        kind: "notebook".into(),
+        id: n.notebook_id.clone(),
+        slug: n.slug.clone(),
+        title: n.title.clone(),
+        summary: n.summary.clone(),
+        poster_url: format!("{origin}posters/notebooks/{}.svg", n.slug),
+        url,
+        contract: n.contract.clone(),
+        receipt_sha256: sha256_hex(&[
+            &n.notebook_id,
+            &n.vintage_date,
+            &n.license_spdx,
+            &n.dataset_sha256,
+            &n.contract,
+        ]),
+        share_x_url,
+        share_linkedin_url,
+        cta_links: ctas(),
+    }
+}
+
 /// Emit deterministic `marketing-feed.json` covering all canonical catalog items.
 pub fn render_marketing_feed(c: &Content) -> String {
     let origin = &c.site.origin;
@@ -324,6 +349,7 @@ pub fn render_marketing_feed(c: &Content) -> String {
         + c.games.len()
         + c.terminals.len()
         + c.finance.len()
+        + c.notebooks.len()
         + 1;
     let mut items = Vec::with_capacity(cap);
     items.extend(c.models.iter().map(|m| model_item(origin, m)));
@@ -334,6 +360,7 @@ pub fn render_marketing_feed(c: &Content) -> String {
     items.extend(c.games.iter().map(|g| game_item(origin, g)));
     items.extend(c.terminals.iter().map(|term| terminal_item(origin, term)));
     items.extend(c.finance.iter().map(|f| finance_item(origin, f)));
+    items.extend(c.notebooks.iter().map(|n| notebook_item(origin, n)));
     items.push(studio_item(origin, &c.game_studio));
     let feed = MarketingFeed {
         schema_version: "1.0".into(),
@@ -565,6 +592,7 @@ mod tests {
             + c.games.len()
             + c.terminals.len()
             + c.finance.len()
+            + c.notebooks.len()
             + 1;
         assert!(expected >= 174);
         assert_eq!(v["items"].as_array().unwrap().len(), expected);
