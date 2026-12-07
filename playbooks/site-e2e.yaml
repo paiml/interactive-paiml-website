@@ -26,7 +26,7 @@ machine:
 
     simulations_index:
       id: "simulations_index"
-      description: "71 interactive physics, ODE, quantum, and optimization simulations catalog"
+      description: "72 interactive physics, ODE, quantum, and optimization simulations catalog"
       invariants:
         - description: "Zero scripts on /simulations/ index"
           condition: "script_count == 0"
@@ -101,7 +101,7 @@ machine:
 
     games_index:
       id: "games_index"
-      description: "13 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
+      description: "14 pure-Rust classic 2D and 3D arcade WASM games catalog (/games/)"
       invariants:
         - description: "Zero scripts on /games/ index"
           condition: "script_count == 0"
@@ -139,6 +139,14 @@ machine:
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_centipede_stage:
+      id: "game_centipede_stage"
+      description: "Live Centipede Arcade WASM stage (/games/centipede-2d/) with segment chain adjacency topology, mushroom grid bounds, >=48px touch D-pad + FIRE, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Centipede Arcade runs live canvas, >=48px touch D-pad + FIRE, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     sim_coupled_oscillators_stage:
       id: "sim_coupled_oscillators_stage"
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
@@ -160,6 +168,14 @@ machine:
       description: "Live MDP Value Iteration WASM stage (/simulations/mdp-value-iteration/) verifying Banach contraction gamma < 1 with apr-editor manifold recovery"
       invariants:
         - description: "MDP Value Iteration satisfies Banach contraction and supports gamma >= 1 falsification/recovery"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_cartpole_stage:
+      id: "sim_cartpole_stage"
+      description: "Live Cart-Pole PID + APR1 PolicyMlp WASM stage (/simulations/pid-inverted-pendulum/) verifying Lyapunov safe basin and 412 B APR1 SHA-256 with apr-editor manifold recovery"
+      invariants:
+        - description: "Cart-Pole verifies 412B APR1 PolicyMlp blob, satisfies Lyapunov basin, and supports gain/weight falsification and safe-basin recovery"
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -222,8 +238,17 @@ machine:
           selector: "canvas[data-sim-canvas][data-sim-preset=\"mdp_value_iteration\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "mdp_to_solutions"
+    - id: "mdp_to_cartpole"
       from: "sim_mdp_value_iter_stage"
+      to: "sim_cartpole_stage"
+      event: "open_pid_inverted_pendulum"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"pid_inverted_pendulum\"][data-apr-url=\"/games-apr/cartpole-policy.apr\"][data-apr-sha256]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "cartpole_to_solutions"
+      from: "sim_cartpole_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -318,8 +343,19 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "missile_command_to_battlezone"
+    - id: "missile_command_to_centipede"
       from: "game_missile_command_stage"
+      to: "game_centipede_stage"
+      event: "open_centipede_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"centipede_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "centipede_to_battlezone"
+      from: "game_centipede_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:

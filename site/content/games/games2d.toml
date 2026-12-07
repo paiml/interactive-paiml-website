@@ -396,3 +396,45 @@ action = "Toggle Human or AI"
 [[game.controls]]
 key = "Esc"
 action = "Release focus"
+
+[[game]]
+slug = "centipede-2d"
+game_id = "GAME-2D-011"
+title = "Centipede Arcade"
+category = "games2d"
+bundle = "arcade-pack-02"
+preset = "centipede_2d"
+seed = 8011
+featured = true
+summary = "Grid-splitting centipede shooter with mushroom field obstacles, doubly-linked segment chains that split cleanly on laser impact, player zone avoidance AI, and client-side manifold projection."
+emc_ref = "EMC-GAME-011 (Segment chain adjacency topology & mushroom grid bounds)"
+contract = "centipede_speed stays in [2.0, 16.0], link_stride == 1 keeps Manhattan adjacency |dx|+|dy| == 1 along every chain, mushroom_count lies in 6..=48, and all entities stay within the 24x16 grid."
+falsification = "Falsified if link_stride != 1 breaks chain adjacency, centipede_speed exceeds [2.0, 16.0], or segments escape 24x16 grid bounds; project_and_recover clamps speed and rebuilds valid chains."
+equation_label = "Chain Adjacency & Grid Bounds Invariant"
+equation_mathml = "<math display=\"block\"><mrow><mo>|</mo><msub><mi>x</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>-</mo><msub><mi>x</mi><mi>i</mi></msub><mo>|</mo><mo>+</mo><mo>|</mo><msub><mi>y</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>-</mo><msub><mi>y</mi><mi>i</mi></msub><mo>|</mo><mo>=</mo><mn>1</mn><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>v</mi><mi>c</mi></msub><mo>&#x2208;</mo><mo>[</mo><mn>2</mn><mo>,</mo><mn>16</mn><mo>]</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Move shooter in zone"
+
+[[game.controls]]
+key = "Space"
+action = "Fire laser bolt"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset field"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"

@@ -180,6 +180,23 @@ fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
             cor = t.coral
         );
     }
+    if s.slug == "pid-inverted-pendulum" {
+        return format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <line x1=\"156\" y1=\"228\" x2=\"484\" y2=\"228\" stroke=\"{mut}\" stroke-width=\"2.5\"/>\
+             <line x1=\"320\" y1=\"214\" x2=\"282\" y2=\"116\" stroke=\"{bdr}\" stroke-dasharray=\"5 4\" stroke-width=\"1.5\"/>\
+             <line x1=\"320\" y1=\"214\" x2=\"358\" y2=\"116\" stroke=\"{bdr}\" stroke-dasharray=\"5 4\" stroke-width=\"1.5\"/>\
+             <rect x=\"294\" y=\"212\" width=\"52\" height=\"16\" rx=\"3\" fill=\"{blu}\" fill-opacity=\"0.35\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <line x1=\"320\" y1=\"214\" x2=\"334\" y2=\"118\" stroke=\"{acc}\" stroke-width=\"4\"/>\
+             <circle cx=\"334\" cy=\"118\" r=\"9\" fill=\"{grn}\"/>",
+            elev = t.bg_elev,
+            bdr = t.border_subtle,
+            mut = t.text_muted,
+            blu = t.blue,
+            acc = t.accent,
+            grn = t.green
+        );
+    }
     let h = hash_seed(&s.slug);
     let rx = 140 + (h % 45) as i32;
     let ry = 65 + (h % 25) as i32;
@@ -522,6 +539,18 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
             blu = t.blue,
             grn = t.green,
             cor = t.coral
+        ),
+        "centipede_2d" => format!(
+            "<polyline points=\"150,110 180,110 210,110 240,110 240,140 270,140 300,140 330,140\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"4\"/>\
+             <circle cx=\"150\" cy=\"110\" r=\"10\" fill=\"{acc}\"/><circle cx=\"180\" cy=\"110\" r=\"8\" fill=\"{grn}\"/><circle cx=\"210\" cy=\"110\" r=\"8\" fill=\"{grn}\"/><circle cx=\"240\" cy=\"110\" r=\"8\" fill=\"{grn}\"/>\
+             <circle cx=\"240\" cy=\"140\" r=\"8\" fill=\"{grn}\"/><circle cx=\"270\" cy=\"140\" r=\"8\" fill=\"{grn}\"/><circle cx=\"300\" cy=\"140\" r=\"8\" fill=\"{grn}\"/><circle cx=\"330\" cy=\"140\" r=\"8\" fill=\"{grn}\"/>\
+             <circle cx=\"390\" cy=\"170\" r=\"9\" fill=\"{cor}\"/><circle cx=\"210\" cy=\"192\" r=\"9\" fill=\"{acc}\" fill-opacity=\"0.6\"/><circle cx=\"450\" cy=\"130\" r=\"9\" fill=\"{blu}\" fill-opacity=\"0.6\"/>\
+             <line x1=\"315\" y1=\"248\" x2=\"315\" y2=\"188\" stroke=\"{acc}\" stroke-width=\"3\"/>\
+             <polygon points=\"303,268 315,246 327,268\" fill=\"{blu}\"/>",
+            acc = t.accent,
+            grn = t.green,
+            cor = t.coral,
+            blu = t.blue
         ),
         _ => format!(
             "<rect x=\"214\" y=\"82\" width=\"212\" height=\"194\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2\"/>\

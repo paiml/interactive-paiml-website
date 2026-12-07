@@ -23,18 +23,19 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     check_io(&dest, fs::write(&dest, bytes))
 }
 
-fn resolve_game_apr_sha<'a>(
-    g: &content::GameEntry,
+fn resolve_apr_sha<'a>(
+    apr_blob: Option<&str>,
+    slug: &str,
     assets: &'a vendor::AprAssets,
 ) -> Result<Option<&'a str>, String> {
-    let Some(blob) = g.apr_blob.as_deref() else {
+    let Some(blob) = apr_blob else {
         return Ok(None);
     };
-    let slug = blob.strip_suffix(".apr").unwrap_or(blob);
+    let stem = blob.strip_suffix(".apr").unwrap_or(blob);
     let sha = assets
         .hashes
-        .get(slug)
-        .ok_or_else(|| format!("{}: missing .apr sha256 for '{blob}'", g.slug))?;
+        .get(stem)
+        .ok_or_else(|| format!("{slug}: missing .apr sha256 for '{blob}'"))?;
     Ok(Some(sha.as_str()))
 }
 
@@ -110,9 +111,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
             format!("posters/simulations/{}.svg", s.slug),
             poster::sim_poster(s, &c.tokens).into_bytes(),
         );
+        let apr_sha = resolve_apr_sha(s.apr_blob.as_deref(), &s.slug, &game_apr_assets)?;
         files.insert(
             format!("simulations/{}/index.html", s.slug),
-            html::render_doc(&page::simulation_detail_page(&c, s, &boots)).into_bytes(),
+            html::render_doc(&page::simulation_detail_page(&c, s, &boots, apr_sha)).into_bytes(),
         );
     }
 
@@ -174,7 +176,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
             format!("posters/games/{}.svg", g.slug),
             poster::game_poster(g, &c.tokens).into_bytes(),
         );
-        let apr_sha = resolve_game_apr_sha(g, &game_apr_assets)?;
+        let apr_sha = resolve_apr_sha(g.apr_blob.as_deref(), &g.slug, &game_apr_assets)?;
         files.insert(
             format!("games/{}/index.html", g.slug),
             html::render_doc(&page::game_detail_page(&c, g, &boots, apr_sha)).into_bytes(),
@@ -366,12 +368,18 @@ mod tests {
         assert!(out_a.join("apr/SHA256SUMS").exists());
         assert!(out_a.join("games-apr/game-hunter.apr").exists());
         assert!(out_a.join("games-apr/pac-maze-ghost.apr").exists());
+        assert!(out_a.join("games-apr/cartpole-policy.apr").exists());
         assert!(out_a.join("games-apr/SHA256SUMS").exists());
         let loaded_for_apr = content::load(&site.join("content")).unwrap();
         let game_aprs = vendor::load_game_apr_assets(&site).unwrap();
         let mut missing_apr_game = loaded_for_apr.games[0].clone();
         missing_apr_game.apr_blob = Some("nonexistent.apr".into());
-        assert!(resolve_game_apr_sha(&missing_apr_game, &game_aprs).is_err());
+        assert!(resolve_apr_sha(
+            missing_apr_game.apr_blob.as_deref(),
+            &missing_apr_game.slug,
+            &game_aprs
+        )
+        .is_err());
         assert!(out_a.join(".active-bundles").exists());
         assert_eq!(
             fs::read(out_a.join(".active-bundles")).unwrap(),

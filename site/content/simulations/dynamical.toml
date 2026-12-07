@@ -191,3 +191,20 @@ contract = "Born bitmask lies in 2..=510 (no B0 vacuum flash), Survive bitmask l
 falsification = "Falsified if born_mask or survive_mask sets bits >= 9 or B0, or grid dimensions escape finite bounds; project_and_recover snaps masks and sanitizes grid."
 equation_label = "Moore 8-Neighborhood Transition Rule"
 equation_mathml = "<math display=\"block\"><mrow><msubsup><mi>s</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><msub><mi>1</mi><mi>B</mi></msub><mo>(</mo><msub><mi>n</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>)</mo><mo>(</mo><mn>1</mn><mo>-</mo><msubsup><mi>s</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>t</mi></msubsup><mo>)</mo><mo>+</mo><msub><mi>1</mi><mi>S</mi></msub><mo>(</mo><msub><mi>n</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>)</mo><msubsup><mi>s</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>t</mi></msubsup></mrow></math>"
+
+[[simulation]]
+slug = "pid-inverted-pendulum"
+experiment_id = "SIM-DYN-013"
+title = "Cart-Pole PID + APR1 PolicyMlp"
+domain = "dynamical"
+bundle = "sim-pack-02"
+preset = "pid_inverted_pendulum"
+seed = 5013
+featured = true
+apr_blob = "cartpole-policy.apr"
+summary = "Nonlinear RK4 cart-pole inverted pendulum stabilized by hybrid PID feedback and a SHA-256-verified 412 B APR1 PolicyMlp neural controller inside a quadratic Lyapunov safe basin."
+emc_ref = "EMC-DYN-013 (Lyapunov upright safe-basin stability & APR1 PolicyMlp)"
+contract = "Gains (kp, ki, kd) stay within stabilizing manifold [20, 90] x [0, 12] x [4, 28], APR1 PolicyMlp weights lie in [-6, 6] with w0 in [0.5, 6], and state remains inside Lyapunov basin V(x, theta) <= 1.0."
+falsification = "Falsified if gains leave the stabilizing envelope, PolicyMlp weights saturate outside [-6, 6], or pole/cart state escapes |theta| <= 0.42 rad or |x| <= 2.40 m; project_and_recover restores gains and upright safe basin."
+equation_label = "Lyapunov Energy & Hybrid PID-PolicyMlp Control"
+equation_mathml = "<math display=\"block\"><mrow><mi>V</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>(</mo><mfrac><msup><mi>&#x03B8;</mi><mn>2</mn></msup><msubsup><mi>&#x03B8;</mi><mi>s</mi><mn>2</mn></msubsup></mfrac><mo>+</mo><mfrac><msup><mover><mi>&#x03B8;</mi><mo>&#x02D9;</mo></mover><mn>2</mn></msup><mn>9</mn></mfrac><mo>+</mo><mfrac><msup><mi>x</mi><mn>2</mn></msup><mrow><mn>4</mn><msubsup><mi>x</mi><mi>m</mi><mn>2</mn></msubsup></mrow></mfrac><mo>+</mo><mfrac><msup><mover><mi>x</mi><mo>&#x02D9;</mo></mover><mn>2</mn></msup><mn>36</mn></mfrac><mo>)</mo><mo>&#x2264;</mo><mn>1</mn></mrow></math>"

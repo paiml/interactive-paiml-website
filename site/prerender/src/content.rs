@@ -171,6 +171,8 @@ pub struct SimulationEntry {
     pub falsification: String,
     pub equation_label: String,
     pub equation_mathml: String,
+    #[serde(default)]
+    pub apr_blob: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -503,7 +505,7 @@ fn validate_one_simulation(s: &SimulationEntry) -> Result<(), String> {
     if s.seed == 0 {
         return Err(format!("{}: seed must be > 0", s.slug));
     }
-    Ok(())
+    validate_apr_blob(s.apr_blob.as_deref(), &s.slug)
 }
 
 fn validate_simulations(sims: &[SimulationEntry]) -> Result<(), String> {
@@ -687,15 +689,15 @@ fn validate_game_fields(g: &GameEntry) -> bool {
         && valid_game_text(g)
 }
 
-fn validate_game_apr_blob(g: &GameEntry) -> Result<(), String> {
-    if let Some(blob) = &g.apr_blob {
+fn validate_apr_blob(apr_blob: Option<&str>, slug: &str) -> Result<(), String> {
+    if let Some(blob) = apr_blob {
         let ok = blob.len() > 4
             && !blob.contains('/')
             && !blob.contains('\\')
             && !blob.contains("..")
             && blob.ends_with(".apr");
         if !ok {
-            return Err(format!("{}: invalid apr_blob '{blob}'", g.slug));
+            return Err(format!("{slug}: invalid apr_blob '{blob}'"));
         }
     }
     Ok(())
@@ -707,7 +709,7 @@ fn validate_one_game(g: &GameEntry) -> Result<(), String> {
     if !validate_game_fields(g) {
         return Err(format!("{}: invalid game entry metadata", g.slug));
     }
-    validate_game_apr_blob(g)
+    validate_apr_blob(g.apr_blob.as_deref(), &g.slug)
 }
 
 fn validate_games(entries: &[GameEntry]) -> Result<(), String> {
@@ -1081,6 +1083,9 @@ mod tests {
         assert!(validate_one_game(&bad_g).is_err());
         bad_g.apr_blob = Some("sub\\evil.apr".into());
         assert!(validate_one_game(&bad_g).is_err());
+        let mut bad_s = c.simulations[0].clone();
+        bad_s.apr_blob = Some("../evil.apr".into());
+        assert!(validate_one_simulation(&bad_s).is_err());
 
         let mut bad_bun = c.simulations.clone();
         bad_bun[0].bundle = "other".into();

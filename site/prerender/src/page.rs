@@ -1146,6 +1146,10 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "blast_radius=36.00\ninterceptor_speed=260.00\nenemy_speed=48.00\nwave_missiles=10",
     ),
     (
+        "centipede_2d",
+        "centipede_speed=8.00\nlink_stride=1\nmushroom_count=24\nbolt_speed=22.00\nlives=3",
+    ),
+    (
         "coupled_oscillators_2d",
         "k=4.000\nkc=0.350\nm=1.000\nc=0.000\ne0=2.175",
     ),
@@ -1156,6 +1160,10 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
     (
         "mdp_value_iteration",
         "gamma=0.900\nslip_prob=0.200\nstep_cost=-0.040\ngoal_reward=1.000\nsweeps_hz=6",
+    ),
+    (
+        "pid_inverted_pendulum",
+        "kp=42.00\nki=2.50\nkd=10.50\npolicy_w0=3.20\npolicy_bias=0.00",
     ),
 ];
 
@@ -1269,8 +1277,75 @@ fn wave1_readouts(s: &SimulationEntry) -> El {
         )
 }
 
+/// Render the interactive simulation canvas stage, controls, readouts, and `.apr` editor.
+fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
+    let is_wave = !matches!(s.bundle.as_str(), "sim" | "demos");
+    let is_sim_pack = s.bundle.starts_with("sim-pack-") || s.bundle.starts_with("sim3d-pack-");
+    let base_controls = if is_wave {
+        wave1_controls(s)
+    } else {
+        live_controls(s)
+    };
+    let controls = if is_wave && is_sim_pack {
+        base_controls.child(fullscreen_button())
+    } else {
+        base_controls
+    };
+    let readouts = if is_wave {
+        wave1_readouts(s)
+    } else {
+        live_readouts(s)
+    };
+    let mut canvas = el("canvas")
+        .attr("data-sim-canvas", "")
+        .attr("data-sim-preset", &s.preset)
+        .attr("data-sim-seed", s.seed.to_string())
+        .attr("width", "960")
+        .attr("height", "540")
+        .attr("role", "img")
+        .attr("aria-label", format!("{} interactive canvas", s.title));
+    if let Some(blob) = s.apr_blob.as_deref() {
+        canvas = canvas.attr("data-apr-url", format!("/games-apr/{blob}"));
+    }
+    if let Some(sha) = apr_sha {
+        canvas = canvas.attr("data-apr-sha256", sha);
+    }
+    let stage = el("div").class("sim-stage").child(canvas).child(
+        el("div")
+            .class("sim-poster")
+            .attr("data-sim-poster", "")
+            .child(
+                el("img")
+                    .class("poster-img")
+                    .attr("src", poster_src)
+                    .attr("alt", format!("{} poster preview", s.title))
+                    .attr("width", "640")
+                    .attr("height", "360"),
+            ),
+    );
+    let mut root = el("div").attr("data-sim-root", "");
+    if is_sim_pack {
+        root = root.class("sim-stage-wrap");
+    }
+    root = root.child(stage).child(controls).child(readouts);
+    if is_sim_pack {
+        let fix_label = if s.apr_blob.is_some() {
+            "Fix .apr Policy & Contract"
+        } else {
+            "Project to Verified Manifold"
+        };
+        root = root.child(apr_editor(default_apr_spec(&s.preset), fix_label));
+    }
+    root
+}
+
 /// Render `/simulations/<slug>/index.html`.
-pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScripts) -> El {
+pub fn simulation_detail_page(
+    c: &Content,
+    s: &SimulationEntry,
+    boots: &BootScripts,
+    apr_sha: Option<&str>,
+) -> El {
     let url = format!("{}simulations/{}/", c.site.origin, s.slug);
     let title = format!("{} ({}) — {}", s.title, s.experiment_id, c.site.site_name);
     let poster_src = format!("/posters/simulations/{}.svg", s.slug);
@@ -1278,64 +1353,7 @@ pub fn simulation_detail_page(c: &Content, s: &SimulationEntry, boots: &BootScri
     let boot = boots.get(&s.bundle);
 
     let stage_block = if boot.is_some() {
-        let is_wave = !matches!(s.bundle.as_str(), "sim" | "demos");
-        let is_sim_pack = s.bundle.starts_with("sim-pack-") || s.bundle.starts_with("sim3d-pack-");
-        let controls = if is_wave {
-            let base = wave1_controls(s);
-            if is_sim_pack {
-                base.child(fullscreen_button())
-            } else {
-                base
-            }
-        } else {
-            live_controls(s)
-        };
-        let readouts = if is_wave {
-            wave1_readouts(s)
-        } else {
-            live_readouts(s)
-        };
-        let mut root = el("div").attr("data-sim-root", "");
-        if is_sim_pack {
-            root = root.class("sim-stage-wrap");
-        }
-        root = root
-            .child(
-                el("div")
-                    .class("sim-stage")
-                    .child(
-                        el("canvas")
-                            .attr("data-sim-canvas", "")
-                            .attr("data-sim-preset", &s.preset)
-                            .attr("data-sim-seed", s.seed.to_string())
-                            .attr("width", "960")
-                            .attr("height", "540")
-                            .attr("role", "img")
-                            .attr("aria-label", format!("{} interactive canvas", s.title)),
-                    )
-                    .child(
-                        el("div")
-                            .class("sim-poster")
-                            .attr("data-sim-poster", "")
-                            .child(
-                                el("img")
-                                    .class("poster-img")
-                                    .attr("src", &poster_src)
-                                    .attr("alt", format!("{} poster preview", s.title))
-                                    .attr("width", "640")
-                                    .attr("height", "360"),
-                            ),
-                    ),
-            )
-            .child(controls)
-            .child(readouts);
-        if is_sim_pack {
-            root = root.child(apr_editor(
-                default_apr_spec(&s.preset),
-                "Project to Verified Manifold",
-            ));
-        }
-        root
+        simulation_live_stage(s, &poster_src, apr_sha)
     } else {
         el("img")
             .class("poster-img")
@@ -2109,10 +2127,10 @@ pub fn game_detail_page(
         )
         .child(controls);
     if is_arcade_pack {
-        let (sym, aria) = if g.preset == "missile_command_2d" {
-            ("FIRE", "Fire counter-missile")
-        } else {
-            ("HOP", "Hop or action")
+        let (sym, aria) = match g.preset.as_str() {
+            "missile_command_2d" => ("FIRE", "Fire counter-missile"),
+            "centipede_2d" => ("FIRE", "Fire laser bolt"),
+            _ => ("HOP", "Hop or action"),
         };
         stage = stage.child(touch_arcade_pad(sym, aria));
     }
@@ -2815,7 +2833,7 @@ mod tests {
         ] {
             boots_map.insert(k.to_string(), v.to_string());
         }
-        let boots = BootScripts::new(boots_map);
+        let boots = BootScripts::new(boots_map.clone());
         assert!(boots.require("sim").is_ok());
         assert!(boots.require("missing").is_err());
 
@@ -2826,8 +2844,23 @@ mod tests {
 
         let card = crate::html::render_doc(&el("div").child(sim_card(&s)));
         assert!(card.contains("CONTRACT + POSTER"));
-        let page_html = crate::html::render_doc(&simulation_detail_page(&c, &s, &boots));
+        let page_html = crate::html::render_doc(&simulation_detail_page(&c, &s, &boots, None));
         assert!(page_html.contains("posters/simulations/"));
+        let mut s_apr = s.clone();
+        s_apr.bundle = "sim-pack-02".into();
+        s_apr.preset = "pid_inverted_pendulum".into();
+        s_apr.apr_blob = Some("cartpole-policy.apr".into());
+        let mut boots_with_sp02 = boots_map.clone();
+        boots_with_sp02.insert("sim-pack-02".into(), "sp02".into());
+        let sp02_boots = BootScripts::new(boots_with_sp02);
+        let sapr_html = crate::html::render_doc(&simulation_detail_page(
+            &c,
+            &s_apr,
+            &sp02_boots,
+            Some(&"b".repeat(64)),
+        ));
+        assert!(sapr_html.contains("data-apr-url=\"/games-apr/cartpole-policy.apr\""));
+        assert!(sapr_html.contains("Fix .apr Policy &amp; Contract"));
         let games_idx = crate::html::render_doc(&games_index_page(&c));
         assert!(games_idx.contains("games/pong/"));
         assert!(games_idx.contains("games/battlezone-3d/"));
@@ -2858,9 +2891,11 @@ mod tests {
         assert!(default_apr_spec("frogger_2d").contains("min_safe_gap"));
         assert!(default_apr_spec("pac_maze_2d").contains("policy_w0="));
         assert!(default_apr_spec("missile_command_2d").contains("blast_radius="));
+        assert!(default_apr_spec("centipede_2d").contains("link_stride="));
         assert!(default_apr_spec("coupled_oscillators_2d").contains("e0="));
         assert!(default_apr_spec("game_of_life_2d").contains("born_mask="));
         assert!(default_apr_spec("mdp_value_iteration").contains("gamma="));
+        assert!(default_apr_spec("pid_inverted_pendulum").contains("kp="));
         let g_mc = c
             .games
             .iter()
@@ -2868,6 +2903,15 @@ mod tests {
             .expect("missile-command-2d shipped");
         assert!(
             crate::html::render_doc(&game_detail_page(&c, g_mc, &boots, None))
+                .contains(">FIRE</button>")
+        );
+        let g_cp = c
+            .games
+            .iter()
+            .find(|g| g.preset == "centipede_2d")
+            .expect("centipede-2d shipped");
+        assert!(
+            crate::html::render_doc(&game_detail_page(&c, g_cp, &boots, None))
                 .contains(">FIRE</button>")
         );
         assert_eq!(default_apr_spec("unknown"), "");
