@@ -95,6 +95,11 @@ shapes:
         minCount: 1
         maxCount: 1
         hasValue: true
+      - path: game:differentialInputOk
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
       - path: game:pauseFrozeSteps
         datatype: xsd:boolean
         minCount: 1
@@ -106,6 +111,16 @@ shapes:
         maxCount: 1
         hasValue: true
       - path: game:resetClean
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:resizeResponsive
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: game:deterministicReplay
         datatype: xsd:boolean
         minCount: 1
         maxCount: 1
