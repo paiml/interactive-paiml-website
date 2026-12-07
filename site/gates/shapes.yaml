@@ -102,6 +102,30 @@ shapes:
         minInclusive: 1
         maxInclusive: 1
 
+  - id: finance-page-core
+    targetClass: ont:FinancePage
+    properties:
+      - path: site:financeCitationCount
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 1
+      - path: site:financeVintageDate
+        datatype: xsd:string
+        minCount: 1
+        minLength: 1
+      - path: site:financeLicenseSpdx
+        datatype: xsd:string
+        minCount: 1
+        minLength: 1
+      - path: site:financeMathmlCount
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 1
+      - path: site:financeDisclaimerPresent
+        datatype: xsd:boolean
+        minCount: 1
+        hasValue: true
+
   - id: site-wasm-bundle
     targetClass: ont:WasmBundle
     properties:

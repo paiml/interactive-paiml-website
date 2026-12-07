@@ -206,6 +206,22 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         html::render_doc(&page::maps_atlas_page(&c, maps_boot)).into_bytes(),
     );
 
+    files.insert(
+        "finance/index.html".into(),
+        html::render_doc(&page::finance_index_page(&c)).into_bytes(),
+    );
+    for f in &c.finance {
+        files.insert(
+            format!("posters/finance/{}.svg", f.slug),
+            poster::finance_poster(f, &c.tokens).into_bytes(),
+        );
+        let boot = boots.require(&f.bundle)?;
+        files.insert(
+            format!("finance/{}/index.html", f.slug),
+            html::render_doc(&page::finance_detail_page(&c, f, boot)).into_bytes(),
+        );
+    }
+
     if out_dir.exists() {
         check_io(out_dir, fs::remove_dir_all(out_dir))?;
     }
@@ -406,6 +422,20 @@ mod tests {
         assert!(out_a.join("maps/index.html").exists());
         assert!(out_a.join("posters/maps/us-economic-atlas.svg").exists());
         assert!(out_a.join("maps/us-economic-atlas/index.html").exists());
+        assert!(out_a.join("finance/index.html").exists());
+        assert!(out_a
+            .join("finance/income-inequality-gini/index.html")
+            .exists());
+        assert!(out_a.join("finance/inflation-cpi-u/index.html").exists());
+        assert!(out_a
+            .join("finance/stock-market-history-shiller/index.html")
+            .exists());
+        assert!(out_a
+            .join("finance/stock-market-valuations-cape/index.html")
+            .exists());
+        assert!(out_a
+            .join("posters/finance/income-inequality-gini.svg")
+            .exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
         let loaded = content::load(&site.join("content")).unwrap();
         let expected_items = loaded.models.len()
@@ -414,6 +444,7 @@ mod tests {
             + loaded.cheatsheets.len()
             + loaded.math.len()
             + loaded.games.len()
+            + loaded.finance.len()
             + 1;
         assert_eq!(count, expected_items);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());

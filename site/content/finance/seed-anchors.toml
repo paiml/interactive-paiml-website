@@ -1,0 +1,133 @@
+# Cited Financial Simulations — Seed Wave Anchor Entries (F01-F04).
+# Every empirical series is open-licensed (US-Gov-PD, CC-BY-4.0, or public academic dataset)
+# and verified against site/content/finance/finance-datasets.lock.toml.
+
+[[finance]]
+slug = "income-inequality-gini"
+finance_id = "F01"
+preset = "income_inequality_gini"
+bundle = "finance-pack-01"
+seed = 2023
+featured = true
+title = "US Income Inequality & Gini Index (1967-2023)"
+summary = "Interactive Lorenz curve, Gini coefficient, and Pareto tail explorer built on US Census Bureau Historical Income Tables H-2 and H-4 (1967-2023, US-Gov-PD) with a separate series selector for World Inequality Database DINA top-1% pre-tax national income (CC-BY-4.0). Mutating quintile shares or setting alpha <= 1 falsifies the simplex/density-slope contract and projects back via PAVA."
+equation_label = "Lorenz-Gini integral identity & Pareto tail index"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>G</mi><mo>=</mo><mn>1</mn><mo>&#x2212;</mo><mn>2</mn><msubsup><mo>&#x222B;</mo><mn>0</mn><mn>1</mn></msubsup><mi>L</mi><mo>(</mo><mi>p</mi><mo>)</mo><mspace width=\"0.167em\"/><mi>d</mi><mi>p</mi><mo>,</mo><mspace width=\"1em\"/><msub><mi>G</mi><mtext>Pareto</mtext></msub><mo>=</mo><mfrac><mn>1</mn><mrow><mn>2</mn><mi>&#x03B1;</mi><mo>&#x2212;</mo><mn>1</mn></mrow></mfrac><mspace width=\"0.5em\"/><mo>(</mo><mi>&#x03B1;</mi><mo>&gt;</mo><mn>1</mn><mo>)</mo></math>"
+default_spec = """series=0
+year=2023
+q1=0.0300
+q2=0.0820
+q3=0.1410
+q4=0.2260
+q5=0.5210
+pareto_alpha=2.150"""
+contract = "|G - (1 - 2*int_0^1 L(p) dp)| <= 1e-9 in f64; sum(s_i) = 1.0; monotone density slopes s_i/w_i (L'' >= 0); Pareto tail alpha > 1.0."
+falsification = "Set pareto_alpha <= 1.0 or break quintile share monotonicity/sum -> FALSIFIED -> Repair projects onto the monotone simplex via PAVA and clamps alpha >= 1.05."
+vintage_date = "2024-09-10"
+license_spdx = "US-Gov-PD + CC-BY-4.0"
+dataset_sha256 = "0c3510cafa905feebc4254046b8da003dc602733ad15dfcdc1dc96375ba3ec9c"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "US Census Bureau Historical Income Tables H-2 (Quintile Shares) & H-4 (Gini Index), 1967-2023 (US-Gov-PD)"
+url = "https://www.census.gov/data/tables/time-series/demo/income-poverty/historical-income-households.html"
+license = "US-Gov-PD"
+
+[[finance.citations]]
+label = "World Inequality Database (WID.world) US DINA Pre-Tax National Income Top 1%, 1967-2023; Piketty, Saez & Zucman (2018)"
+url = "https://wid.world/country/usa/"
+license = "CC-BY-4.0"
+
+[[finance]]
+slug = "inflation-cpi-u"
+finance_id = "F02"
+preset = "inflation_cpi_u"
+bundle = "finance-pack-01"
+seed = 1970
+featured = true
+title = "US Inflation & Purchasing Power (BLS CPI-U, 1913-2024)"
+summary = "Exact Fisher equation and purchasing-power simulator backed by Bureau of Labor Statistics CPI-U Annual Averages (CUUR0000SA0, 1982-84 = 100, 1913-2024, US-Gov-PD). Explicitly discloses pre-1978 CPI-W historical linkage and the 1983 Owners' Equivalent Rent (OER) shelter transition."
+equation_label = "Exact Fisher equation & real purchasing power conservation"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mn>1</mn><mo>+</mo><msub><mi>r</mi><mtext>real</mtext></msub><mo>=</mo><mfrac><mrow><mn>1</mn><mo>+</mo><msub><mi>r</mi><mtext>nom</mtext></msub></mrow><mrow><mn>1</mn><mo>+</mo><mi>i</mi></mrow></mfrac><mo>,</mo><mspace width=\"1em\"/><msub><mi>V</mi><mtext>real</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><msub><mi>V</mi><mtext>nom</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x22C5;</mo><mfrac><mrow><mtext>CPI</mtext><mo>(</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow><mrow><mtext>CPI</mtext><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mfrac></math>"
+default_spec = """start_year=1970
+end_year=2024
+nominal_amount=100.00
+r_nom=0.0650
+infl_rate=0.0394"""
+contract = "|(1 + r_nom)/(1 + i) - (1 + r_real)| <= 1e-9 in f64; real(t)*CPI(t)/CPI(t0) = nominal(t); strict domain i > -1.0 and r_nom > -1.0."
+falsification = "Set infl_rate <= -1.0 or r_nom <= -1.0 (Fisher pole singularity) -> FALSIFIED -> Repair clamps rates >= -0.50 and restores start_year < end_year."
+vintage_date = "2025-01-15"
+license_spdx = "US-Gov-PD"
+dataset_sha256 = "f07fb40ddd1e49259a148d7c11c2465bbe064d6dc2c8360eb7ec611a7d46b406"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Bureau of Labor Statistics CPI-U Annual Average (CUUR0000SA0, 1982-84 = 100), 1913-2024; pre-1978 CPI-W linkage & 1983 OER transition disclosed"
+url = ""
+license = "US-Gov-PD"
+
+[[finance]]
+slug = "stock-market-history-shiller"
+finance_id = "F03"
+preset = "stock_market_history_shiller"
+bundle = "finance-pack-02"
+seed = 1926
+featured = true
+title = "US Stock Market History & Total Return (Shiller, 1871-2024)"
+summary = "Nominal and CPI-deflated S&P Composite total-return wealth curves from 1871 to 2024 with dividend reinvestment, exact multiplicative annual fee drag, drawdown tracking, and explicit disclosure of monthly-vs-annual compounding residuals and index survivorship."
+equation_label = "Multiplicative log total-return with fee drag & CPI deflation"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>ln</mi><mfenced><mfrac><msub><mtext>TR</mtext><mi>T</mi></msub><msub><mtext>TR</mtext><mn>0</mn></msub></mfrac></mfenced><mo>=</mo><munderover><mo>&#x2211;</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mi>T</mi></munderover><mfenced open=\"[\" close=\"]\"><mrow><mi>ln</mi><mfenced><mrow><mn>1</mn><mo>+</mo><mfrac><mrow><msub><mi>P</mi><mi>t</mi></msub><mo>&#x2212;</mo><msub><mi>P</mi><mrow><mi>t</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>D</mi><mi>t</mi></msub></mrow><msub><mi>P</mi><mrow><mi>t</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub></mfrac></mrow></mfenced><mo>+</mo><mi>ln</mi><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>f</mi><mo>)</mo></mrow></mfenced></math>"
+default_spec = """start_year=1926
+end_year=2024
+fee=0.0010
+real_mode=1
+initial_capital=100.00"""
+contract = "|ln(TR_end/TR_start) - sum[ln(1 + r_t) + ln(1 - f)]| <= 1e-9 in f64; real TR deflated by CPI(t1)/CPI(t0); 0 <= f < 1 and start_year < end_year."
+falsification = "Set fee >= 1.0 or start_year >= end_year -> FALSIFIED -> Repair clamps fee into [0, 0.25] and restores a valid historical window."
+vintage_date = "2025-01-02"
+license_spdx = "Academic-Public-Dataset + US-Gov-PD"
+dataset_sha256 = "5ab81efb18125129bbad98ef8e6a62b5a6b2abf2ad0802ab996c782377936185"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Robert J. Shiller, Yale University Department of Economics, Irrational Exuberance S&P Composite Data (1871-2024)"
+url = "https://shillerdata.com/"
+license = "Academic-Public-Dataset"
+
+[[finance.citations]]
+label = "Bureau of Labor Statistics CPI-U Annual Average (CUUR0000SA0, 1913-2024) for real purchasing-power deflation"
+url = ""
+license = "US-Gov-PD"
+
+[[finance]]
+slug = "stock-market-valuations-cape"
+finance_id = "F04"
+preset = "stock_market_valuations_cape"
+bundle = "finance-pack-02"
+seed = 2024
+featured = true
+title = "CAPE-10, Excess CAPE Yield & Total-Payout Valuations (1881-2024)"
+summary = "Shiller cyclically adjusted P/E (CAPE-10), Excess CAPE Yield (1/CAPE minus real 10Y Treasury yield), and Total-Payout Gordon Growth valuation model. Forward 10-year return scatter is strictly capped at 2014 (complete 10Y windows only) with Newey-West HAC overlap disclosure."
+equation_label = "CAPE-10, Excess CAPE Yield & Total-Payout Gordon Growth"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mtext>ECY</mtext><mo>=</mo><mfrac><mn>1</mn><msub><mtext>CAPE</mtext><mn>10</mn></msub></mfrac><mo>&#x2212;</mo><msub><mi>y</mi><mrow><mn>10</mn><mtext>Y,real</mtext></mrow></msub><mo>,</mo><mspace width=\"1em\"/><msub><mi>P</mi><mtext>fair</mtext></msub><mo>=</mo><mfrac><mrow><msub><mi>D</mi><mn>1</mn></msub><mo>+</mo><msub><mi>B</mi><mn>1</mn></msub></mrow><mrow><mi>r</mi><mo>&#x2212;</mo><mi>g</mi></mrow></mfrac><mspace width=\"0.5em\"/><mo>(</mo><mi>r</mi><mo>&gt;</mo><mi>g</mi><mo>)</mo></math>"
+default_spec = """year=2024
+d1=72.00
+buybacks1=96.00
+r=0.0850
+g=0.0500"""
+contract = "CAPE = P_real / mean(E_real, 10y); P_fair = (D_1 + B_1)/(r - g) requiring r > g in f64; forward 10Y scatter capped at <= 2014."
+falsification = "Drag growth rate g >= discount rate r (Gordon pole divergence) -> FALSIFIED -> Repair projects g <= r - 0.005."
+vintage_date = "2025-01-02"
+license_spdx = "Academic-Public-Dataset + US-Gov-PD"
+dataset_sha256 = "5ab81efb18125129bbad98ef8e6a62b5a6b2abf2ad0802ab996c782377936185"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Robert J. Shiller, Yale University Department of Economics, CAPE-10 & GS10 Series (1881-2024)"
+url = "https://shillerdata.com/"
+license = "Academic-Public-Dataset"
+
+[[finance.citations]]
+label = "Federal Reserve Bank of St. Louis (FRED) 10-Year Treasury Constant Maturity Rate (DGS10 / GS10, US-Gov-PD)"
+url = ""
+license = "US-Gov-PD"

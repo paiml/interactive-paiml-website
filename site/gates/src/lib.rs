@@ -12,8 +12,8 @@ use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use shacl::{
-    validate_site, AprFact, BundleFact, BundleTier, PageFact, PosterFact, ReceiptFact,
-    SiteTelemetry,
+    validate_site, AprFact, BundleFact, BundleTier, FinancePageFact, PageFact, PosterFact,
+    ReceiptFact, SiteTelemetry,
 };
 use site_prerender::content::{self, Content, ReceiptLockEntry};
 use site_prerender::feed::{
@@ -140,13 +140,14 @@ fn check_game_bundle_gz(
 
 fn expected_canonical_urls(c: &Content) -> Vec<String> {
     let o = &c.site.origin;
-    let cap = 10
+    let cap = 11
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
         + c.cheatsheets.len()
         + c.math.len()
-        + c.games.len();
+        + c.games.len()
+        + c.finance.len();
     let mut urls = Vec::with_capacity(cap);
     urls.push(o.clone());
     urls.push(format!("{o}models/"));
@@ -176,6 +177,8 @@ fn expected_canonical_urls(c: &Content) -> Vec<String> {
     urls.push(format!("{o}games/studio/"));
     urls.push(format!("{o}maps/"));
     urls.push(format!("{o}maps/us-economic-atlas/"));
+    urls.push(format!("{o}finance/"));
+    urls.extend(c.finance.iter().map(|f| format!("{o}finance/{}/", f.slug)));
     urls
 }
 
@@ -300,6 +303,14 @@ impl<'a> GateAccum<'a> {
             extra_gz,
             &mut self.findings,
         );
+        let finance = matches!(policy, ScriptPolicy::Pack(p) if p.starts_with("finance-pack-"))
+            .then_some(FinancePageFact {
+                citation_count: m.finance_citation_count,
+                vintage_date: m.finance_vintage_date,
+                license_spdx: m.finance_license_spdx,
+                mathml_count: m.finance_mathml_count,
+                disclaimer_present: m.finance_disclaimer_present,
+            });
         self.pages.push(PageFact {
             path: rel.to_string(),
             scripted: !matches!(policy, ScriptPolicy::Zero),
@@ -312,6 +323,7 @@ impl<'a> GateAccum<'a> {
             a11y_valid: m.a11y_valid,
             share_footer_count: m.share_footer_count,
             broken_internal_links,
+            finance,
         });
         Ok(())
     }
@@ -340,6 +352,7 @@ fn verify_top_pages(acc: &mut GateAccum<'_>) -> Result<(), String> {
         ("math/index.html", true),
         ("games/index.html", true),
         ("maps/index.html", true),
+        ("finance/index.html", true),
         ("404.html", false),
     ] {
         acc.check_page(rel, ScriptPolicy::Zero, req_share, 0)?;
@@ -483,6 +496,7 @@ fn check_pack_budget(
         || pack.starts_with("arcade3d-pack-")
         || pack.starts_with("sim-pack-")
         || pack.starts_with("sim3d-pack-")
+        || pack.starts_with("finance-pack-")
     {
         check_game_bundle_gz(
             &built_dir.join(pack),
@@ -685,6 +699,13 @@ fn verify_games_and_studio(
         acc.check_page(&path, ScriptPolicy::Pack(&g.bundle), true, svg_gz + wg)?;
     }
 
+    for f in &c.finance {
+        let svg_gz = acc.check_poster(&format!("posters/finance/{}.svg", f.slug))?;
+        let wg = pack_wasm_gz.get(&f.bundle).copied().unwrap_or(0);
+        let path = format!("finance/{}/index.html", f.slug);
+        acc.check_page(&path, ScriptPolicy::Pack(&f.bundle), true, svg_gz + wg)?;
+    }
+
     let gs_svg_gz = acc.check_poster("posters/games/studio.svg")?;
     let gs_wg = pack_wasm_gz.get("gamestudio").copied().unwrap_or(0);
     let gs_pol = ScriptPolicy::Pack("gamestudio");
@@ -752,6 +773,7 @@ pub fn verify_with_nt(
         + c.cheatsheets.len()
         + c.math.len()
         + c.games.len()
+        + c.finance.len()
         + 1;
     let (feed_items, feed_findings) = check_marketing_feed(&feed_raw, expected_feed);
     acc.findings.extend(feed_findings);
