@@ -761,6 +761,10 @@ mod tests {
         }
         sim.advance_bead_conservative(0, 0.016);
         sim.advance_bead_perturbed(0, 0.016);
+        sim.apply_params(BrachistochroneParams {
+            span_x: 0.0,
+            ..BrachistochroneParams::default()
+        });
         project_and_recover(&mut bad, &mut sim);
         assert!(sim.invariant_ok());
         assert_eq!(sim.t, 0.0);
