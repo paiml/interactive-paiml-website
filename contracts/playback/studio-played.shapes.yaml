@@ -1,0 +1,179 @@
+shapes:
+  - id: playback-suite
+    targetClass: ont:PlaybackSuite
+    closed: true
+    properties:
+      - path: ont:hasPlaybackRun
+        nodeKind: IRI
+        minCount: 1
+      - path: pb:deployedSlugCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1
+      - path: pb:testedSlugCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1
+        equals: pb:deployedSlugCount
+      - path: pb:wasmBinaryCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1
+      - path: pb:validatedWasmCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1
+        equals: pb:wasmBinaryCount
+
+  - id: canvas-playback-run
+    targetClass: ont:CanvasPlaybackRun
+    closed: true
+    properties:
+      - path: ont:usesWasmModule
+        nodeKind: IRI
+        class: ont:WasmModule
+        minCount: 1
+      - path: pb:slug
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        minLength: 1
+      - path: pb:surface
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        minLength: 1
+      - path: pb:consoleErrorCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 0
+        maxInclusive: 0
+      - path: pb:httpErrorCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 0
+        maxInclusive: 0
+      - path: pb:canvasNonBlank
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: pb:differentialInputOk
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: pb:resizeResponsive
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: pb:deterministicReplay
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: pb:invariantOk
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: pb:frameHashBefore
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        pattern: "^[0-9a-f]{64}$"
+      - path: pb:frameHashAfter
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        pattern: "^[0-9a-f]{64}$"
+    not:
+      properties:
+        - path: pb:frameHashBefore
+          equals: pb:frameHashAfter
+
+  - id: dom-interactive-run
+    targetClass: ont:DomInteractiveRun
+    closed: true
+    properties:
+      - path: pb:slug
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        minLength: 1
+      - path: pb:consoleErrorCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 0
+        maxInclusive: 0
+      - path: pb:httpErrorCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 0
+        maxInclusive: 0
+      - path: pb:differentialInputOk
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: pb:deterministicReplay
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+
+  - id: cdp-automation-run
+    targetClass: ont:CdpAutomationRun
+    closed: true
+    properties:
+      - path: pb:slug
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        minLength: 1
+      - path: pb:consoleErrorCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 0
+        maxInclusive: 0
+      - path: pb:httpErrorCount
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 0
+        maxInclusive: 0
+      - path: pb:assertionPassed
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+
+  - id: playback-wasm-module
+    targetClass: ont:WasmModule
+    closed: true
+    properties:
+      - path: pb:wasmValid
+        datatype: xsd:boolean
+        minCount: 1
+        maxCount: 1
+        hasValue: true
+      - path: pb:wasmSha256
+        datatype: xsd:string
+        minCount: 1
+        maxCount: 1
+        pattern: "^[0-9a-f]{64}$"
+      - path: pb:wasmBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxCount: 1
+        minInclusive: 1

@@ -1,0 +1,328 @@
+//! Layer-2 `--self-test-cdp`: serves real defective HTML fixtures through `StaticServer`
+//! to prove the live CDP observer kills console errors, 404 assets, frozen canvases,
+//! and swallowed `keydown` events while passing a clean positive-control fixture.
+
+use crate::catalog::GameTarget;
+use crate::cdp::{CdpDriver, ChromeProcess};
+use crate::clock::VIRTUAL_CLOCK_INIT_JS;
+use crate::ctx_err;
+use crate::runner::verify_game_with_driver;
+use crate::server::StaticServer;
+use std::fs;
+use std::path::Path;
+use std::time::Duration;
+
+fn fixture_html(mode: &str) -> String {
+    let extra_boot = match mode {
+        "console-error" => "console.error('injected-cdp-defect');",
+        "http-404" => "fetch('/missing-cdp-asset.wasm');",
+        _ => "",
+    };
+    let frozen = if mode == "frozen-canvas" {
+        "true"
+    } else {
+        "false"
+    };
+    let swallow_keys = if mode == "swallowed-keydown" {
+        "true"
+    } else {
+        "false"
+    };
+    format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><title>{mode}</title></head>
+<body>
+<div data-sim-poster style="display:none">poster</div>
+<canvas data-sim-canvas data-games-mounted="1" width="320" height="180" style="width:320px;height:180px;display:block"></canvas>
+<span data-sim-steps>0</span>
+<span data-sim-invariant>fixture-v1 OK</span>
+<span data-sim-metric>SCORE 0</span>
+<button data-sim-scenario>Mode: AI (Switch)</button>
+<button data-sim-toggle>Pause</button>
+<button data-sim-reset>Reset</button>
+<script>
+(() => {{
+  const c = document.querySelector('canvas[data-sim-canvas]');
+  const ctx = c.getContext('2d');
+  const stepsEl = document.querySelector('[data-sim-steps]');
+  const scenBtn = document.querySelector('button[data-sim-scenario]');
+  const togBtn = document.querySelector('[data-sim-toggle]');
+  const rstBtn = document.querySelector('[data-sim-reset]');
+  let steps = 0, paused = false, human = false, tick = 0;
+  const frozen = {frozen};
+  const swallowKeys = {swallow_keys};
+  {extra_boot}
+  const updateMode = () => {{ scenBtn.textContent = human ? 'Mode: Human (Switch)' : 'Mode: AI (Switch)'; }};
+  scenBtn.addEventListener('click', () => {{ human = !human; updateMode(); }});
+  togBtn.addEventListener('click', () => {{ paused = !paused; }});
+  rstBtn.addEventListener('click', () => {{ steps = 0; tick = 0; stepsEl.textContent = '0'; draw(0); }});
+  window.addEventListener('keydown', () => {{ if (!swallowKeys) {{ human = true; updateMode(); tick += 7; }} }});
+  const draw = (t) => {{
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(0, 0, c.width, c.height);
+    const offset = frozen ? 0 : (t % 200);
+    for (let i = 0; i < 8; i++) {{
+      ctx.fillStyle = `rgb(${{30 + i * 28}}, ${{60 + i * 20}}, ${{90 + i * 18}})`;
+      ctx.fillRect((offset + i * 24) % 280, 20 + i * 16, 36, 18);
+    }}
+  }};
+  const loop = () => {{
+    if (!paused) {{
+      steps += 1;
+      tick += 1;
+      stepsEl.textContent = String(steps);
+      draw(tick);
+    }}
+    requestAnimationFrame(loop);
+  }};
+  draw(0);
+  requestAnimationFrame(loop);
+}})();
+</script></body></html>"#
+    )
+}
+
+fn fixture_target(slug: &str) -> GameTarget {
+    GameTarget {
+        slug: slug.to_string(),
+        game_id: format!("CDP-FIXTURE-{slug}"),
+        title: slug.to_string(),
+        bundle: "cdp-fixture".to_string(),
+        preset: slug.to_string(),
+        seed: 9001,
+        route: format!("/fixtures/{slug}/"),
+        is_studio: false,
+    }
+}
+
+fn write_cdp_fixtures(root: &Path) -> Result<(), String> {
+    for slug in [
+        "positive-control",
+        "console-error",
+        "http-404",
+        "frozen-canvas",
+        "swallowed-keydown",
+    ] {
+        let dir = root.join("fixtures").join(slug);
+        ctx_err(&dir.display().to_string(), fs::create_dir_all(&dir))?;
+        let html_path = dir.join("index.html");
+        ctx_err("write fixture", fs::write(html_path, fixture_html(slug)))?;
+    }
+    Ok(())
+}
+
+/// Run the 5 real-HTML CDP self-test fixtures against any `CdpDriver` + `StaticServer`.
+pub fn run_self_test_cdp_with_driver(
+    driver: &mut dyn CdpDriver,
+    server: &StaticServer,
+) -> Result<Vec<String>, String> {
+    driver.add_init_script(VIRTUAL_CLOCK_INIT_JS)?;
+    let pos = verify_game_with_driver(driver, server, &fixture_target("positive-control"))?;
+    if !pos.all_passed() {
+        return Err(format!("cdp positive-control unexpectedly failed: {pos:?}"));
+    }
+    let mut log = vec!["cdp-positive-control: PASS".to_string()];
+
+    for slug in [
+        "console-error",
+        "http-404",
+        "frozen-canvas",
+        "swallowed-keydown",
+    ] {
+        let outcome = verify_game_with_driver(driver, server, &fixture_target(slug));
+        let passed = matches!(outcome, Ok(ref t) if t.all_passed());
+        if passed {
+            return Err(format!(
+                "cdp self-test mutant '{slug}' unexpectedly passed live detection"
+            ));
+        }
+        log.push(format!("cdp-mutant-killed: {slug}"));
+    }
+    Ok(log)
+}
+
+/// Launch headless Chrome + `StaticServer` and prove real defective HTML fixtures are killed.
+pub fn run_self_test_cdp(chrome_bin: &str) -> Result<Vec<String>, String> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let root = std::env::temp_dir().join(format!(
+        "ipaiml-cdp-selftest-{}-{nanos}",
+        std::process::id()
+    ));
+    write_cdp_fixtures(&root)?;
+    let server = StaticServer::start(root.clone())?;
+    let chrome = ChromeProcess::launch(chrome_bin, Duration::from_secs(15))?;
+    let mut client = chrome.connect_page()?;
+    let res = run_self_test_cdp_with_driver(&mut client, &server);
+    drop(client);
+    drop(chrome);
+    drop(server);
+    let _ = fs::remove_dir_all(&root);
+    res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::cell::Cell;
+
+    struct FixtureMockDriver {
+        route: String,
+        steps: u64,
+        paused: bool,
+        human: bool,
+        frame: Cell<u8>,
+        pass_mutants: bool,
+        fail_positive: bool,
+    }
+
+    impl CdpDriver for FixtureMockDriver {
+        fn navigate(&mut self, url: &str) -> Result<(), String> {
+            self.route = url.to_string();
+            self.steps = 0;
+            self.paused = false;
+            self.human = false;
+            Ok(())
+        }
+        fn eval_json(&mut self, expr: &str) -> Result<serde_json::Value, String> {
+            if expr.contains("scrollIntoView") || expr.contains("__studioClock.reseed") {
+                return Ok(json!(true));
+            }
+            if expr.contains("__studioClock.stepFrames")
+                || expr.contains("__studioClock.flushCompositorFrames")
+            {
+                if !self.paused {
+                    self.steps += 4;
+                }
+                return Ok(json!(1016.6667));
+            }
+            if expr.contains("__studioClock.probeCanvas") {
+                let is_frozen = self.route.contains("frozen-canvas") && !self.pass_mutants;
+                let v = if is_frozen { 0 } else { self.frame.get() };
+                self.frame.set(self.frame.get().wrapping_add(1));
+                return Ok(json!({
+                    "ok": true, "width": 320.0, "height": 180.0,
+                    "backing_width": 320, "backing_height": 180,
+                    "distinct_colors": 8, "non_bg_pixels": 400,
+                    "frame_hash": format!("{v:02x}").repeat(32)
+                }));
+            }
+            let inv = if self.fail_positive && self.route.contains("positive-control") {
+                "FAIL"
+            } else {
+                "fixture-v1 OK"
+            };
+            let scen = if self.human {
+                "Mode: Human (Switch)"
+            } else {
+                "Mode: AI (Switch)"
+            };
+            Ok(json!({
+                "steps": self.steps, "poster_hidden": true, "canvas_visible": true,
+                "wasm_mounted": true, "scenario_text": scen, "invariant_text": inv,
+                "metric_text": "SCORE 0", "canvas_clip": {"w":320.0,"h":180.0},
+                "canvas_center": {"x":160.0,"y":90.0}, "scenario_btn": {"x":10.0,"y":10.0},
+                "toggle_btn": {"x":20.0,"y":10.0}, "reset_btn": {"x":30.0,"y":10.0}
+            }))
+        }
+        fn click(&mut self, x: f64, _y: f64) -> Result<(), String> {
+            if (x - 10.0).abs() < 1.0 {
+                self.human = !self.human;
+            } else if (x - 20.0).abs() < 1.0 {
+                self.paused = !self.paused;
+            } else if (x - 30.0).abs() < 1.0 {
+                self.steps = 0;
+            }
+            Ok(())
+        }
+        fn key_event(&mut self, _k: &str, _key: &str, _c: &str, _vk: i64) -> Result<(), String> {
+            if !self.route.contains("swallowed-keydown") || self.pass_mutants {
+                self.human = true;
+            }
+            Ok(())
+        }
+        fn capture_clip_png(
+            &mut self,
+            _x: f64,
+            _y: f64,
+            _w: f64,
+            _h: f64,
+        ) -> Result<Vec<u8>, String> {
+            Ok(Vec::new())
+        }
+        fn add_init_script(&mut self, _s: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_emulated_media(&mut self, _m: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_viewport(&mut self, _w: u32, _h: u32, _d: f64) -> Result<(), String> {
+            Ok(())
+        }
+        fn take_console_errors(&mut self) -> Vec<String> {
+            if self.route.contains("console-error") && !self.pass_mutants {
+                vec!["console.error: injected".into()]
+            } else {
+                Vec::new()
+            }
+        }
+        fn take_network_errors(&mut self) -> Vec<String> {
+            if self.route.contains("http-404") && !self.pass_mutants {
+                vec!["http.404: /missing-cdp-asset.wasm".into()]
+            } else {
+                Vec::new()
+            }
+        }
+    }
+
+    #[test]
+    fn cdp_self_test_kills_all_four_defective_fixtures_and_rejects_bad_configs() {
+        let dir = std::env::temp_dir().join(format!("ipaiml-cdp-st-unit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        write_cdp_fixtures(&dir).unwrap();
+        let srv = StaticServer::start(dir.clone()).unwrap();
+
+        let mut ok_drv = FixtureMockDriver {
+            route: String::new(),
+            steps: 0,
+            paused: false,
+            human: false,
+            frame: Cell::new(1),
+            pass_mutants: false,
+            fail_positive: false,
+        };
+        let log = run_self_test_cdp_with_driver(&mut ok_drv, &srv).expect("cdp self-test");
+        assert_eq!(log.len(), 5);
+        assert!(ok_drv
+            .capture_clip_png(0.0, 0.0, 1.0, 1.0)
+            .unwrap()
+            .is_empty());
+
+        let mut bad_pos = FixtureMockDriver {
+            route: String::new(),
+            steps: 0,
+            paused: false,
+            human: false,
+            frame: Cell::new(1),
+            pass_mutants: false,
+            fail_positive: true,
+        };
+        assert!(run_self_test_cdp_with_driver(&mut bad_pos, &srv).is_err());
+
+        let mut leaky = FixtureMockDriver {
+            route: String::new(),
+            steps: 0,
+            paused: false,
+            human: false,
+            frame: Cell::new(1),
+            pass_mutants: true,
+            fail_positive: false,
+        };
+        assert!(run_self_test_cdp_with_driver(&mut leaky, &srv).is_err());
+        assert!(run_self_test_cdp("/nonexistent-chrome-bin").is_err());
+
+        drop(srv);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

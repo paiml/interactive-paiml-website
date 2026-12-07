@@ -1,0 +1,139 @@
+schema: "ont-001/1"
+
+metadata:
+  version: "1.0.0"
+  description: "Domain ontology Sigma for STUDIO-PLAYBACK-001 deterministic playback verification across interactive surfaces."
+
+concepts:
+  PlaybackSuite:
+    doc: "Full discovered interactive surface suite verified under STUDIO-PLAYBACK-001."
+  PlaybackRun:
+    doc: "Base deterministic playback verification run for a deployed interactive route."
+  CanvasPlaybackRun:
+    doc: "Canvas-backed WASM surface run (games, simulations, finance, maps, terminals, models, math)."
+  DomInteractiveRun:
+    doc: "DOM-only interactive surface run without canvas/rAF (e.g. bashrs strict CI lab)."
+  CdpAutomationRun:
+    doc: "CDP browser automation journey run (local fixture or external verification)."
+  WasmModule:
+    doc: "Vendored WebAssembly binary verified by static baseline bytecode validation."
+
+roles:
+  hasPlaybackRun:
+    domain: PlaybackSuite
+    range: PlaybackRun
+    doc: "PlaybackSuite includes a verified PlaybackRun for every deployed interactive slug."
+  usesWasmModule:
+    domain: CanvasPlaybackRun
+    range: WasmModule
+    doc: "CanvasPlaybackRun boots and executes a validated WebAssembly module."
+
+symbols:
+  - name: "∀"
+    kind: operator
+    doc: "Universal quantifier"
+  - name: "∈"
+    kind: operator
+    doc: "Set membership"
+  - name: "∧"
+    kind: operator
+    doc: "Logical conjunction"
+  - name: "=="
+    kind: operator
+    doc: "Equality predicate"
+  - name: "!="
+    kind: operator
+    doc: "Inequality predicate"
+  - name: ">="
+    kind: operator
+    doc: "Greater than or equal bound"
+  - name: deployedSlugCount
+    kind: function
+    doc: "Total number of deployed interactive slugs discovered from site content and sitemap"
+  - name: testedSlugCount
+    kind: function
+    doc: "Total number of interactive slugs verified end-to-end"
+  - name: consoleErrorCount
+    kind: function
+    doc: "Count of browser console.error and uncaught exception events"
+  - name: httpErrorCount
+    kind: function
+    doc: "Count of HTTP >= 400 and CDP Network loading/WebSocket failures"
+  - name: deterministicReplay
+    kind: predicate
+    doc: "True when virtual-clock stepping produced deterministic execution"
+  - name: differentialInputOk
+    kind: predicate
+    doc: "True when user input mutated state or canvas relative to no-input baseline"
+  - name: resizeResponsive
+    kind: predicate
+    doc: "True when 3-viewport resize (1440x900 -> 768x1024 -> 375x812) preserved valid render"
+  - name: invariantOk
+    kind: predicate
+    doc: "True when runtime invariant readout remained healthy"
+  - name: canvasNonBlank
+    kind: predicate
+    doc: "True when 64x36 downsampled canvas probe exceeded color and non-bg thresholds"
+  - name: frameHashBefore
+    kind: function
+    doc: "SHA-256 hex digest of 64x36 downsampled canvas pixels before input"
+  - name: frameHashAfter
+    kind: function
+    doc: "SHA-256 hex digest of 64x36 downsampled canvas pixels after input"
+  - name: wasmValid
+    kind: predicate
+    doc: "True when a .wasm binary passes baseline WebAssembly validation"
+
+worlds:
+  RenderedSite:
+    doc: "Static built artifacts under site/public produced by site-prerender."
+  HeadlessChromium:
+    doc: "Isolated chrome-headless-shell CDP session with virtual clock and preserveDrawingBuffer hook."
+
+agents:
+  - game-e2e
+  - chrome-headless-shell
+  - pv
+
+extractors:
+  - name: game-e2e
+    reader: "site/game-e2e/src/rdf.rs"
+    implemented: true
+
+entity_types:
+  - name: studio-played
+    extractor: game-e2e
+    implemented: true
+  - name: wasm-binary
+    extractor: game-e2e
+    implemented: true
+
+entity_type_target_class:
+  studio-played: "ont:CanvasPlaybackRun"
+  wasm-binary: "ont:WasmModule"
+
+not_expressible:
+  - key: symbols
+    reader: "ontology/owl.rs"
+  - key: worlds
+    reader: "ontology/owl.rs"
+  - key: agents
+    reader: "ontology/owl.rs"
+  - key: extractors
+    reader: "ontology/owl.rs"
+  - key: entity_types
+    reader: "ontology/owl.rs"
+  - key: entity_type_target_class
+    reader: "ontology/owl.rs"
+
+readers:
+  concepts: "pv lint --gate sigma"
+  roles: "pv lint --gate sigma"
+  symbols: "pv lint --gate sigma"
+  worlds: "site/game-e2e"
+  agents: "Makefile"
+  extractors: "pv lint --gate sigma"
+  entity_types: "pv lint --gate sigma"
+  entity_type_target_class: "contracts/playback/studio-played.shapes.yaml"
+  not_expressible: "site/game-e2e/src/rdf.rs"
+  metadata: "pv validate"

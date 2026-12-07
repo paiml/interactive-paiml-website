@@ -115,6 +115,13 @@ fn record_bad_response(bad_responses: &Arc<Mutex<Vec<String>>>, entry: String) {
         .push(entry);
 }
 
+fn cache_control(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "wasm" | "js" | "mjs" => "public, max-age=3600, immutable",
+        _ => "no-store",
+    }
+}
+
 fn serve_resolved_file(
     stream: &mut TcpStream,
     root: &Path,
@@ -122,12 +129,15 @@ fn serve_resolved_file(
     target: &str,
     bad_responses: &Arc<Mutex<Vec<String>>>,
 ) {
-    let resolved = safe_resolve(root, target)
-        .and_then(|p| fs::read(&p).ok().map(|bytes| (bytes, content_type(&p))));
+    let resolved = safe_resolve(root, target).and_then(|p| {
+        fs::read(&p)
+            .ok()
+            .map(|bytes| (bytes, content_type(&p), cache_control(&p)))
+    });
     match resolved {
-        Some((bytes, mime)) => {
+        Some((bytes, mime, cc)) => {
             let hdr = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: {cc}\r\nConnection: close\r\n\r\n",
                 bytes.len()
             );
             let _ = stream.write_all(hdr.as_bytes());
@@ -207,7 +217,10 @@ mod tests {
 
         let r_html = http_roundtrip(&base, "GET /./games/pong/ HTTP/1.1\r\nHost: x\r\n\r\n");
         assert!(
-            r_html.contains("200 OK") && r_html.contains("text/html") && r_html.contains("Pong")
+            r_html.contains("200 OK")
+                && r_html.contains("text/html")
+                && r_html.contains("Cache-Control: no-store")
+                && r_html.contains("Pong")
         );
 
         let host_port = base
@@ -220,7 +233,11 @@ mod tests {
         drop(eof_s);
 
         let r_head = http_roundtrip(&base, "HEAD /app.js?v=1 HTTP/1.1\r\nHost: x\r\n\r\n");
-        assert!(r_head.contains("200 OK") && r_head.contains("application/javascript"));
+        assert!(
+            r_head.contains("200 OK")
+                && r_head.contains("application/javascript")
+                && r_head.contains("Cache-Control: public, max-age=3600, immutable")
+        );
 
         for (p, mime) in [
             ("/mod.wasm", "application/wasm"),
@@ -231,6 +248,9 @@ mod tests {
         ] {
             let r = http_roundtrip(&base, &format!("GET {p} HTTP/1.1\r\nHost: x\r\n\r\n"));
             assert!(r.contains(mime), "{p}: {r}");
+            if p.ends_with(".wasm") {
+                assert!(r.contains("Cache-Control: public, max-age=3600, immutable"));
+            }
         }
 
         let r_ico = http_roundtrip(&base, "GET /favicon.ico HTTP/1.1\r\nHost: x\r\n\r\n");

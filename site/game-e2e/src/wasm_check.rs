@@ -15,7 +15,9 @@ pub struct WasmCheckResult {
     pub error: Option<String>,
 }
 
-/// Baseline browser WebAssembly feature set matching Chrome/Firefox/Safari without experimental GC.
+/// Baseline browser WebAssembly feature set matching Chrome/Firefox/Safari without experimental WasmGC.
+/// Note: `wasmparser` 0.244 gates standard `externref` (`0x6f`) behind `GC_TYPES` while keeping the
+/// experimental `WasmFeatures::GC` proposal disabled.
 #[must_use]
 pub fn baseline_wasm_features() -> WasmFeatures {
     WasmFeatures::FLOATS
@@ -25,6 +27,7 @@ pub fn baseline_wasm_features() -> WasmFeatures {
         | WasmFeatures::REFERENCE_TYPES
         | WasmFeatures::MULTI_VALUE
         | WasmFeatures::BULK_MEMORY
+        | WasmFeatures::GC_TYPES
 }
 
 /// Validate a raw WebAssembly binary slice against baseline browser features.
@@ -74,7 +77,7 @@ mod tests {
 
     #[test]
     fn validates_minimal_wasm_and_rejects_corrupt_value_type_0x1() {
-        assert!(!baseline_wasm_features().contains(WasmFeatures::GC_TYPES));
+        assert!(!baseline_wasm_features().contains(WasmFeatures::GC));
         // Minimal valid WASM module: magic + version 1 + empty type section.
         let valid_wasm = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
         let ok = validate_wasm_bytes("ok.wasm", &valid_wasm);

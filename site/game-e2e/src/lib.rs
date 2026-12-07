@@ -2,18 +2,22 @@
 
 pub mod catalog;
 pub mod cdp;
+pub mod clock;
 pub mod pixel;
 pub mod rdf;
 pub mod runner;
 pub mod selftest;
+pub mod selftest_cdp;
 pub mod server;
 pub mod wasm_check;
 
 use catalog::{discover_games, discover_wasm_files};
-use cdp::{find_chrome, ChromeProcess};
+use cdp::{find_chrome, CdpDriver, ChromeProcess};
+use clock::VIRTUAL_CLOCK_INIT_JS;
 use rdf::{write_and_shape_validate, SuiteReport};
 use runner::{verify_game_with_driver, GameRunTelemetry};
 use selftest::run_self_test;
+use selftest_cdp::run_self_test_cdp;
 use server::StaticServer;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -36,6 +40,7 @@ pub struct CliConfig {
     pub chrome_bin: Option<String>,
     pub build_site: bool,
     pub self_test: bool,
+    pub self_test_cdp: bool,
 }
 
 impl Default for CliConfig {
@@ -49,6 +54,7 @@ impl Default for CliConfig {
             chrome_bin: None,
             build_site: false,
             self_test: false,
+            self_test_cdp: false,
         }
     }
 }
@@ -82,6 +88,10 @@ pub fn parse_args(args: &[String]) -> Result<CliConfig, String> {
             }
             "--self-test" => {
                 cfg.self_test = true;
+                idx += 1;
+            }
+            "--self-test-cdp" => {
+                cfg.self_test_cdp = true;
                 idx += 1;
             }
             "--site" | "--public" | "--shapes" | "--out-nt" | "--pv" | "--chrome" => {
@@ -143,11 +153,17 @@ pub fn finalize_suite(
     shapes_path: &Path,
     out_nt: &Path,
 ) -> Result<String, String> {
-    let invalid_wasm: Vec<&str> = report
+    let invalid_wasm: Vec<String> = report
         .wasm_checks
         .iter()
         .filter(|w| !w.valid)
-        .map(|w| w.rel_path.as_str())
+        .map(|w| {
+            format!(
+                "{} ({})",
+                w.rel_path,
+                w.error.as_deref().unwrap_or("invalid")
+            )
+        })
         .collect();
     if !invalid_wasm.is_empty() {
         return Err(format!("invalid .wasm binary detected: {invalid_wasm:?}"));
@@ -178,11 +194,16 @@ pub fn finalize_suite(
     Ok(format_summary_table(&report.runs, &verdict))
 }
 
-/// Execute CLI workflow (`--self-test` or full live headless-Chrome E2E suite).
+/// Execute CLI workflow (`--self-test`, `--self-test-cdp`, or full live headless-Chrome E2E suite).
 pub fn run_cli(args: &[String]) -> Result<String, String> {
     let cfg = parse_args(args)?;
     if cfg.self_test {
         let log = run_self_test(&cfg.pv_bin, &cfg.shapes_path)?;
+        return Ok(log.join("\n"));
+    }
+    if cfg.self_test_cdp {
+        let chrome_bin = cfg.chrome_bin.map_or_else(find_chrome, Ok)?;
+        let log = run_self_test_cdp(&chrome_bin)?;
         return Ok(log.join("\n"));
     }
     if cfg.build_site {
@@ -196,11 +217,11 @@ pub fn run_cli(args: &[String]) -> Result<String, String> {
     let chrome_bin = cfg.chrome_bin.map_or_else(find_chrome, Ok)?;
     let chrome = ChromeProcess::launch(&chrome_bin, Duration::from_secs(15))?;
     let mut client = chrome.connect_page()?;
+    client.add_init_script(VIRTUAL_CLOCK_INIT_JS)?;
 
-    let sleep_ms = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
     let mut runs = Vec::with_capacity(games.len());
     for g in &games {
-        runs.push(verify_game_with_driver(&mut client, &server, g, &sleep_ms)?);
+        runs.push(verify_game_with_driver(&mut client, &server, g)?);
     }
 
     let report = SuiteReport {
@@ -231,9 +252,12 @@ mod tests {
             input_responded: true,
             human_ai_toggled: true,
             key_action_responded: true,
+            differential_input_ok: true,
             pause_froze_steps: true,
             resume_advanced_steps: true,
             reset_clean: true,
+            resize_responsive: true,
+            deterministic_replay: true,
             invariant_ok: true,
             frame_hash_before: "0".repeat(64),
             frame_hash_after: "1".repeat(64),
@@ -249,6 +273,7 @@ mod tests {
         let args: Vec<String> = [
             "--build",
             "--self-test",
+            "--self-test-cdp",
             "--site",
             "s",
             "--public",
@@ -264,7 +289,7 @@ mod tests {
         .map(String::from)
         .collect();
         let cfg = parse_args(&args).expect("parse");
-        assert!(cfg.build_site && cfg.self_test);
+        assert!(cfg.build_site && cfg.self_test && cfg.self_test_cdp);
         assert_eq!(cfg.site_dir, PathBuf::from("s"));
         assert_eq!(cfg.public_dir, PathBuf::from("p"));
         assert_eq!(cfg.shapes_path, PathBuf::from("sh"));
@@ -338,34 +363,18 @@ mod tests {
         ])
         .expect("self-test via run_cli");
         assert!(st_out.contains("positive-control"));
+        assert!(run_cli(&[
+            "--self-test-cdp".into(),
+            "--chrome".into(),
+            "/nonexistent-chrome-bin".into(),
+        ])
+        .is_err());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
-    fn mock_encode_png(variant: u8) -> String {
-        use base64::Engine as _;
-        let mut rgba = vec![0u8; 120 * 60 * 4];
-        for y in 0..24 {
-            for x in 0..120 {
-                let idx = (y * 120 + x) * 4;
-                let c = (((x / 2) + usize::from(variant)) % 8) as u8;
-                rgba[idx] = 20 + c * 30;
-                rgba[idx + 1] = 40 + c * 25;
-                rgba[idx + 2] = 70 + c * 20;
-                rgba[idx + 3] = 255;
-            }
-        }
-        let mut out = Vec::new();
-        {
-            let mut enc = png::Encoder::new(&mut out, 120, 60);
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            enc.write_header().unwrap().write_image_data(&rgba).unwrap();
-        }
-        base64::engine::general_purpose::STANDARD.encode(&out)
-    }
-
     struct MockPageState {
+        route: String,
         steps: u64,
         paused: bool,
         human: bool,
@@ -373,11 +382,34 @@ mod tests {
     }
 
     fn mock_eval_reply(expr: &str, st: &mut MockPageState) -> serde_json::Value {
-        if expr.contains("document.readyState") || expr.contains("scrollIntoView") {
+        if expr.contains("document.readyState")
+            || expr.contains("scrollIntoView")
+            || expr.contains("__studioClock.reseed")
+        {
             return serde_json::json!({"result":{"value":true}});
         }
-        if !st.paused {
-            st.steps += 4;
+        if expr.contains("__studioClock.stepFrames")
+            || expr.contains("__studioClock.flushCompositorFrames")
+        {
+            if !st.paused {
+                st.steps += 4;
+            }
+            return serde_json::json!({"result":{"value":1016.6667}});
+        }
+        if expr.contains("__studioClock.probeCanvas") {
+            let v = if st.route.contains("frozen-canvas") {
+                0
+            } else {
+                st.frame = st.frame.wrapping_add(1);
+                st.frame
+            };
+            let hash = format!("{v:02x}").repeat(32);
+            return serde_json::json!({"result":{"value":{
+                "ok": true, "width": 320.0, "height": 180.0,
+                "backing_width": 320, "backing_height": 180,
+                "distinct_colors": 10, "non_bg_pixels": 400,
+                "frame_hash": hash
+            }}});
         }
         let scen = if st.human {
             "Mode: Human (Switch)"
@@ -392,7 +424,7 @@ mod tests {
             "scenario_text": scen,
             "invariant_text": "game-pong-v1 OK",
             "metric_text": "SCORE 0-0",
-            "canvas_clip": {"x":0.0,"y":0.0,"w":200.0,"h":120.0},
+            "canvas_clip": {"w":200.0,"h":120.0},
             "canvas_center": {"x":100.0,"y":60.0},
             "scenario_btn": {"x":10.0,"y":10.0},
             "toggle_btn": {"x":20.0,"y":10.0},
@@ -412,17 +444,18 @@ mod tests {
 
     fn mock_page_reply(req: &serde_json::Value, st: &mut MockPageState) -> serde_json::Value {
         let method = req["method"].as_str().unwrap();
-        if method == "Runtime.evaluate" {
+        if method == "Page.navigate" {
+            st.route = req["params"]["url"].as_str().unwrap_or("").to_string();
+            st.steps = 0;
+            st.paused = false;
+            st.human = false;
+        } else if method == "Runtime.evaluate" {
             let expr = req["params"]["expression"].as_str().unwrap_or("");
             return mock_eval_reply(expr, st);
-        }
-        if method == "Input.dispatchMouseEvent" && req["params"]["type"] == "mousePressed" {
+        } else if method == "Input.dispatchMouseEvent" && req["params"]["type"] == "mousePressed" {
             mock_mouse_press(req["params"]["x"].as_f64().unwrap_or(0.0), st);
-        } else if method == "Input.dispatchKeyEvent" {
+        } else if method == "Input.dispatchKeyEvent" && !st.route.contains("swallowed-keydown") {
             st.human = true;
-        } else if method == "Page.captureScreenshot" {
-            st.frame = st.frame.wrapping_add(1);
-            return serde_json::json!({"data": mock_encode_png(st.frame)});
         }
         serde_json::json!({})
     }
@@ -435,35 +468,55 @@ mod tests {
         let http_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let http_port = http_listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
-            let (mut s, _) = http_listener.accept().unwrap();
-            let mut buf = [0u8; 512];
-            let _ = s.read(&mut buf);
-            let body = format!(
-                r#"[{{"type":"page","webSocketDebuggerUrl":"ws://127.0.0.1:{ws_port}/devtools/page/1"}}]"#
-            );
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = s.write_all(resp.as_bytes());
+            for _ in 0..2 {
+                let (mut s, _) = http_listener.accept().unwrap();
+                let mut buf = [0u8; 512];
+                let _ = s.read(&mut buf);
+                let body = format!(
+                    r#"[{{"type":"page","webSocketDebuggerUrl":"ws://127.0.0.1:{ws_port}/devtools/page/1"}}]"#
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
         });
         let ws_thread = std::thread::spawn(move || {
-            let (stream, _) = ws_listener.accept().unwrap();
-            let mut ws = tungstenite::accept(stream).unwrap();
-            let mut st = MockPageState {
-                steps: 0,
-                paused: false,
-                human: false,
-                frame: 0,
-            };
-            while let Ok(msg) = ws.read() {
-                let txt = msg.into_text().unwrap();
-                let req: serde_json::Value = serde_json::from_str(&txt).unwrap();
-                let id = req["id"].as_u64().unwrap();
-                let res = mock_page_reply(&req, &mut st);
-                let _ = ws.send(tungstenite::Message::Text(
-                    serde_json::json!({"id":id,"result":res}).to_string().into(),
-                ));
+            for _ in 0..2 {
+                let (stream, _) = ws_listener.accept().unwrap();
+                let mut ws = tungstenite::accept(stream).unwrap();
+                let mut st = MockPageState {
+                    route: String::new(),
+                    steps: 0,
+                    paused: false,
+                    human: false,
+                    frame: 0,
+                };
+                while let Ok(msg) = ws.read() {
+                    let txt = msg.into_text().unwrap();
+                    let req: serde_json::Value = serde_json::from_str(&txt).unwrap();
+                    let id = req["id"].as_u64().unwrap();
+                    let res = mock_page_reply(&req, &mut st);
+                    if req["method"].as_str() == Some("Page.navigate") {
+                        if st.route.contains("console-error") {
+                            let _ = ws.send(tungstenite::Message::Text(
+                                serde_json::json!({"method":"Runtime.consoleAPICalled","params":{"type":"error","args":[{"value":"boom"}]}})
+                                    .to_string()
+                                    .into(),
+                            ));
+                        } else if st.route.contains("http-404") {
+                            let _ = ws.send(tungstenite::Message::Text(
+                                serde_json::json!({"method":"Network.responseReceived","params":{"response":{"status":404,"url":"/miss"}}})
+                                    .to_string()
+                                    .into(),
+                            ));
+                        }
+                    }
+                    let _ = ws.send(tungstenite::Message::Text(
+                        serde_json::json!({"id":id,"result":res}).to_string().into(),
+                    ));
+                }
             }
         });
         (http_port, ws_thread)
@@ -533,6 +586,15 @@ mod tests {
         .expect("full mock run");
         assert!(out.contains("GAME PLAYED"));
         assert!(tmp.join("sub/game-played.nt").is_file());
+
+        let cdp_st = run_cli(&[
+            "--self-test-cdp".into(),
+            "--chrome".into(),
+            fake_chrome.to_string_lossy().into_owned(),
+        ])
+        .expect("cdp self-test via run_cli");
+        assert!(cdp_st.contains("cdp-positive-control: PASS"));
+        assert!(cdp_st.contains("cdp-mutant-killed: swallowed-keydown"));
 
         // Exercise --build success path (into temp dir) failing cleanly at missing Chrome binary.
         let built_pub = tmp.join("built-public");

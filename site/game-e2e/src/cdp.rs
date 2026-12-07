@@ -8,6 +8,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -25,8 +26,16 @@ pub trait CdpDriver {
     fn key_event(&mut self, kind: &str, key: &str, code: &str, vk: i64) -> Result<(), String>;
     /// Capture a PNG screenshot clipped to page coordinates `(x, y, width, height)`.
     fn capture_clip_png(&mut self, x: f64, y: f64, w: f64, h: f64) -> Result<Vec<u8>, String>;
+    /// Install a test-harness init script via `Page.addScriptToEvaluateOnNewDocument`.
+    fn add_init_script(&mut self, source: &str) -> Result<(), String>;
+    /// Emulate `prefers-reduced-motion` media feature (`"no-preference"` or `"reduce"`).
+    fn set_emulated_media(&mut self, reduced_motion: &str) -> Result<(), String>;
+    /// Resize viewport and device scale factor via `Emulation.setDeviceMetricsOverride`.
+    fn set_viewport(&mut self, width: u32, height: u32, dpr: f64) -> Result<(), String>;
     /// Drain any console errors, uncaught exceptions, or browser error logs captured so far.
     fn take_console_errors(&mut self) -> Vec<String>;
+    /// Drain any CDP `Network.*` HTTP >= 400, load failure, or WebSocket errors captured so far.
+    fn take_network_errors(&mut self) -> Vec<String>;
 }
 
 /// Abstract WebSocket message transport for `WsCdpClient`.
@@ -73,6 +82,7 @@ pub struct WsCdpClient {
     ws: Box<dyn WsTransport>,
     next_id: u64,
     console_errors: Vec<String>,
+    network_errors: Vec<String>,
 }
 
 fn format_console_api_error(params: &Value) -> Option<String> {
@@ -116,19 +126,70 @@ fn format_log_entry_error(params: &Value) -> Option<String> {
     Some(format!("log.error: {txt}"))
 }
 
-fn record_cdp_event(console_errors: &mut Vec<String>, msg: &Value) {
+fn format_network_response_error(params: &Value) -> Option<String> {
+    let resp = params.get("response").unwrap_or(&Value::Null);
+    let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
+    if status < 400 {
+        return None;
+    }
+    let url = resp.get("url").and_then(Value::as_str).unwrap_or("");
+    Some(format!("http.{status}: {url}"))
+}
+
+fn format_network_loading_failed(params: &Value) -> Option<String> {
+    if params.get("canceled").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let err = params
+        .get("errorText")
+        .and_then(Value::as_str)
+        .unwrap_or("loadingFailed");
+    Some(format!("net.failed: {err}"))
+}
+
+fn format_network_event(method: &str, params: &Value) -> Option<String> {
+    match method {
+        "Network.responseReceived" => format_network_response_error(params),
+        "Network.loadingFailed" => format_network_loading_failed(params),
+        "Network.webSocketHandshakeResponseReceived" => {
+            let status = params
+                .get("response")
+                .and_then(|r| r.get("status"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            (status >= 400).then(|| format!("ws.http.{status}"))
+        }
+        "Network.webSocketFrameError" => {
+            let err = params
+                .get("errorMessage")
+                .and_then(Value::as_str)
+                .unwrap_or("ws error");
+            Some(format!("ws.error: {err}"))
+        }
+        _ => None,
+    }
+}
+
+fn record_cdp_event(
+    console_errors: &mut Vec<String>,
+    network_errors: &mut Vec<String>,
+    msg: &Value,
+) {
     let Some(method) = msg.get("method").and_then(Value::as_str) else {
         return;
     };
     let params = msg.get("params").unwrap_or(&Value::Null);
-    let entry = match method {
+    let console_entry = match method {
         "Runtime.consoleAPICalled" => format_console_api_error(params),
         "Runtime.exceptionThrown" => Some(format_exception_error(params)),
         "Log.entryAdded" => format_log_entry_error(params),
         _ => None,
     };
-    if let Some(err) = entry {
+    if let Some(err) = console_entry {
         console_errors.push(err);
+    }
+    if let Some(err) = format_network_event(method, params) {
+        network_errors.push(err);
     }
 }
 
@@ -164,14 +225,16 @@ impl WsCdpClient {
             ws,
             next_id: 1,
             console_errors: Vec::new(),
+            network_errors: Vec::new(),
         }
     }
 
-    /// Enable `Page`, `Runtime`, and `Log` domains so console/exception/network errors are captured.
+    /// Enable `Page`, `Runtime`, `Log`, and `Network` domains so console/exception/network errors are captured.
     pub fn enable_domains(&mut self) -> Result<(), String> {
         self.send_cmd("Page.enable", json!({}))?;
         self.send_cmd("Runtime.enable", json!({}))?;
         self.send_cmd("Log.enable", json!({}))?;
+        self.send_cmd("Network.enable", json!({}))?;
         Ok(())
     }
 
@@ -194,7 +257,7 @@ impl WsCdpClient {
                 }
                 return Ok(msg.get("result").cloned().unwrap_or(Value::Null));
             }
-            record_cdp_event(&mut self.console_errors, &msg);
+            record_cdp_event(&mut self.console_errors, &mut self.network_errors, &msg);
         }
     }
 
@@ -250,18 +313,14 @@ impl CdpDriver for WsCdpClient {
     }
 
     fn click(&mut self, x: f64, y: f64) -> Result<(), String> {
-        self.send_cmd(
-            "Input.dispatchMouseEvent",
+        let events = [
             json!({ "type": "mouseMoved", "x": x, "y": y }),
-        )?;
-        self.send_cmd(
-            "Input.dispatchMouseEvent",
             json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1 }),
-        )?;
-        self.send_cmd(
-            "Input.dispatchMouseEvent",
             json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 }),
-        )?;
+        ];
+        for ev in events {
+            self.send_cmd("Input.dispatchMouseEvent", ev)?;
+        }
         Ok(())
     }
 
@@ -295,8 +354,43 @@ impl CdpDriver for WsCdpClient {
         decode_base64(data)
     }
 
+    fn add_init_script(&mut self, source: &str) -> Result<(), String> {
+        self.send_cmd(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": source }),
+        )?;
+        Ok(())
+    }
+
+    fn set_emulated_media(&mut self, reduced_motion: &str) -> Result<(), String> {
+        self.send_cmd(
+            "Emulation.setEmulatedMedia",
+            json!({
+                "features": [{ "name": "prefers-reduced-motion", "value": reduced_motion }]
+            }),
+        )?;
+        Ok(())
+    }
+
+    fn set_viewport(&mut self, width: u32, height: u32, dpr: f64) -> Result<(), String> {
+        self.send_cmd(
+            "Emulation.setDeviceMetricsOverride",
+            json!({
+                "width": width,
+                "height": height,
+                "deviceScaleFactor": dpr,
+                "mobile": width < 600
+            }),
+        )?;
+        Ok(())
+    }
+
     fn take_console_errors(&mut self) -> Vec<String> {
         std::mem::take(&mut self.console_errors)
+    }
+
+    fn take_network_errors(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.network_errors)
     }
 }
 
@@ -426,14 +520,19 @@ fn read_devtools_port_from_stderr(stderr: std::process::ChildStderr, tx: &mpsc::
     }
 }
 
+static CHROME_DIR_SEQ: AtomicU64 = AtomicU64::new(1);
+
 impl ChromeProcess {
     /// Launch `chrome_bin` with SwiftShader WebGL2 enabled and wait for its DevTools port.
     pub fn launch(chrome_bin: &str, timeout: Duration) -> Result<Self, String> {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let user_data_dir =
-            std::env::temp_dir().join(format!("ipaiml-chrome-{}-{nanos}", std::process::id()));
+        let seq = CHROME_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+        let user_data_dir = std::env::temp_dir().join(format!(
+            "ipaiml-chrome-{}-{nanos}-{seq}",
+            std::process::id()
+        ));
         ctx_err("create user-data-dir", fs::create_dir_all(&user_data_dir))?;
 
         let mut child = ctx_err(
@@ -447,6 +546,8 @@ impl ChromeProcess {
                     "--use-angle=swiftshader",
                     "--enable-webgl",
                     "--enable-unsafe-swiftshader",
+                    "--font-render-hinting=none",
+                    "--disable-lcd-text",
                     "--disable-dev-shm-usage",
                     "--no-first-run",
                     "--no-default-browser-check",
@@ -656,6 +757,36 @@ mod tests {
                     .to_string()
                     .into(),
             ),
+            Message::Text(
+                json!({"method":"Network.responseReceived","params":{"response":{"status":200,"url":"http://ok/"}}})
+                    .to_string()
+                    .into(),
+            ),
+            Message::Text(
+                json!({"method":"Network.responseReceived","params":{"response":{"status":404,"url":"http://ok/miss.wasm"}}})
+                    .to_string()
+                    .into(),
+            ),
+            Message::Text(
+                json!({"method":"Network.loadingFailed","params":{"canceled":true,"errorText":"net::ERR_ABORTED"}})
+                    .to_string()
+                    .into(),
+            ),
+            Message::Text(
+                json!({"method":"Network.loadingFailed","params":{"canceled":false,"errorText":"net::ERR_FAILED"}})
+                    .to_string()
+                    .into(),
+            ),
+            Message::Text(
+                json!({"method":"Network.webSocketHandshakeResponseReceived","params":{"response":{"status":502}}})
+                    .to_string()
+                    .into(),
+            ),
+            Message::Text(
+                json!({"method":"Network.webSocketFrameError","params":{"errorMessage":"ws reset"}})
+                    .to_string()
+                    .into(),
+            ),
         ];
         for m in events {
             let _ = ws.send(m);
@@ -722,6 +853,14 @@ mod tests {
         let errs = client.take_console_errors();
         assert_eq!(errs.len(), 3);
         assert!(client.take_console_errors().is_empty());
+        let net_errs = client.take_network_errors();
+        assert_eq!(net_errs.len(), 4);
+        assert!(client.take_network_errors().is_empty());
+
+        client.add_init_script("window.__x = 1;").unwrap();
+        client.set_emulated_media("no-preference").unwrap();
+        client.set_viewport(1440, 900, 1.0).unwrap();
+        client.set_viewport(375, 812, 2.0).unwrap();
 
         client.navigate("http://ok").expect("nav");
         assert!(client.navigate("http://fail-nav").is_err());
@@ -832,6 +971,13 @@ mod tests {
             fail_send: true,
         }));
         assert!(send_err.send_cmd("X", json!({})).is_err());
+        assert!(send_err.eval_json("1").is_err());
+        assert!(send_err.click(1.0, 2.0).is_err());
+        assert!(send_err.key_event("rawKeyDown", "a", "KeyA", 65).is_err());
+        assert!(send_err.capture_clip_png(0.0, 0.0, 1.0, 1.0).is_err());
+        assert!(send_err.add_init_script("").is_err());
+        assert!(send_err.set_emulated_media("reduce").is_err());
+        assert!(send_err.set_viewport(375, 812, 1.0).is_err());
         let mut closed = WsCdpClient::new(Box::new(ScriptedWs {
             replies: vec![],
             fail_send: false,

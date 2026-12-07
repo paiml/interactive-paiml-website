@@ -110,6 +110,15 @@ symbols:
   - name: resetClean
     kind: predicate
     doc: "True when clicking Reset restores clean gameplay state with zero errors"
+  - name: differentialInputOk
+    kind: predicate
+    doc: "True when real keyboard/pointer input mutates state or frame relative to no-input baseline"
+  - name: resizeResponsive
+    kind: predicate
+    doc: "True when canvas remains non-blank with nonzero backing dimensions across 1440x900, 768x1024, and 375x812"
+  - name: deterministicReplay
+    kind: predicate
+    doc: "True when execution was driven by the deterministic virtual clock without wall-clock sleeps"
 
 worlds:
   RenderedSite:

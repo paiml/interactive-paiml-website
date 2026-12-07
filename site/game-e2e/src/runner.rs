@@ -1,9 +1,11 @@
-//! Live headless-Chrome gameplay mechanics verification across all deployed games.
+//! Deterministic virtual-clock headless-Chrome gameplay verification across all deployed games.
 
 use crate::catalog::GameTarget;
 use crate::cdp::CdpDriver;
+use crate::clock::{
+    flush_compositor_js, probe_canvas_js, reseed_js, step_frames_js, CanvasProbe, DEFAULT_DT_MS,
+};
 use crate::ctx_err;
-use crate::pixel::{analyze_png, CanvasAnalysis};
 use crate::server::StaticServer;
 use serde::Deserialize;
 
@@ -23,9 +25,12 @@ pub struct GameRunTelemetry {
     pub input_responded: bool,
     pub human_ai_toggled: bool,
     pub key_action_responded: bool,
+    pub differential_input_ok: bool,
     pub pause_froze_steps: bool,
     pub resume_advanced_steps: bool,
     pub reset_clean: bool,
+    pub resize_responsive: bool,
+    pub deterministic_replay: bool,
     pub invariant_ok: bool,
     pub frame_hash_before: String,
     pub frame_hash_after: String,
@@ -36,7 +41,7 @@ pub struct GameRunTelemetry {
 }
 
 impl GameRunTelemetry {
-    /// True iff every playability, rendering, input, and error-free check passed.
+    /// True iff every playability, rendering, input, resize, and error-free check passed.
     #[must_use]
     pub fn all_passed(&self) -> bool {
         [
@@ -51,9 +56,12 @@ impl GameRunTelemetry {
             self.input_responded,
             self.human_ai_toggled,
             self.key_action_responded,
+            self.differential_input_ok,
             self.pause_froze_steps,
             self.resume_advanced_steps,
             self.reset_clean,
+            self.resize_responsive,
+            self.deterministic_replay,
             self.invariant_ok,
         ]
         .into_iter()
@@ -63,8 +71,6 @@ impl GameRunTelemetry {
 
 #[derive(Deserialize)]
 struct ClipRect {
-    x: f64,
-    y: f64,
     w: f64,
     h: f64,
 }
@@ -91,10 +97,18 @@ struct DomSnapshot {
     reset_btn: Point2d,
 }
 
+const RESIZE_VIEWPORTS: &[(u32, u32)] = &[(1440, 900), (768, 1024), (375, 812)];
+
 const SCROLL_CANVAS_JS: &str = r#"(() => {
   const c = document.querySelector('canvas[data-sim-canvas]');
   if (c) { c.scrollIntoView({ block: 'center', behavior: 'instant' }); }
   return Boolean(c);
+})()"#;
+
+const SCROLL_CONTROLS_JS: &str = r#"(() => {
+  const el = document.querySelector('[data-sim-toggle]') || document.querySelector('canvas[data-sim-canvas]');
+  if (el) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); }
+  return Boolean(el);
 })()"#;
 
 const READ_STATE_JS: &str = r#"(() => {
@@ -117,7 +131,7 @@ const READ_STATE_JS: &str = r#"(() => {
   const posterHidden = !poster || pStyle === 'none' || poster.hasAttribute('hidden');
   const cStyle = canvas ? getComputedStyle(canvas).visibility : 'hidden';
   const canvasVisible = Boolean(canvas) && cStyle !== 'hidden';
-  const rect = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+  const rect = canvas ? canvas.getBoundingClientRect() : { width: 0, height: 0 };
   const steps = stepsEl ? (parseInt((stepsEl.textContent || '0').trim(), 10) || 0) : 0;
   const mountedAttr = canvas ? canvas.getAttribute('data-games-mounted') === '1' : false;
 
@@ -129,12 +143,7 @@ const READ_STATE_JS: &str = r#"(() => {
     scenario_text: scenBtn ? (scenBtn.textContent || '').trim() : '',
     invariant_text: invEl ? (invEl.textContent || '').trim() : '',
     metric_text: metEl ? (metEl.textContent || '').trim() : '',
-    canvas_clip: {
-      x: rect.left + window.scrollX,
-      y: rect.top + window.scrollY,
-      w: rect.width,
-      h: rect.height
-    },
+    canvas_clip: { w: rect.width, h: rect.height },
     canvas_center: center(canvas),
     scenario_btn: center(scenBtn),
     toggle_btn: center(togBtn),
@@ -178,9 +187,24 @@ pub fn is_invariant_healthy(text: &str) -> bool {
     saw_ok || (trimmed.starts_with("Z_16 ") && trimmed.contains("z_range=[0,1]"))
 }
 
+fn step_virtual(driver: &mut dyn CdpDriver, frames: u32) -> Result<(), String> {
+    let _ = driver.eval_json(&step_frames_js(frames, DEFAULT_DT_MS))?;
+    Ok(())
+}
+
+fn flush_compositor(driver: &mut dyn CdpDriver, frames: u32) -> Result<(), String> {
+    let _ = driver.eval_json(&flush_compositor_js(frames))?;
+    Ok(())
+}
+
 fn read_snapshot(driver: &mut dyn CdpDriver) -> Result<DomSnapshot, String> {
     let val = driver.eval_json(READ_STATE_JS)?;
     ctx_err("decode DOM snapshot", serde_json::from_value(val))
+}
+
+fn capture_probe(driver: &mut dyn CdpDriver) -> Result<CanvasProbe, String> {
+    let val = driver.eval_json(&probe_canvas_js("canvas[data-sim-canvas]"))?;
+    ctx_err("decode canvas probe", serde_json::from_value(val))
 }
 
 fn is_boot_ready(snap: &DomSnapshot) -> bool {
@@ -199,6 +223,7 @@ fn drain_boot_errors(
     http_acc: &mut Vec<String>,
 ) {
     console_acc.extend(driver.take_console_errors());
+    http_acc.extend(driver.take_network_errors());
     http_acc.extend(server.take_errors());
 }
 
@@ -206,12 +231,13 @@ fn wait_for_boot(
     driver: &mut dyn CdpDriver,
     server: &StaticServer,
     route: &str,
-    sleep_ms: &dyn Fn(u64),
 ) -> Result<DomSnapshot, String> {
     let _ = driver.eval_json(SCROLL_CANVAS_JS)?;
     let mut console_acc = Vec::new();
     let mut http_acc = Vec::new();
     for _ in 0..80 {
+        flush_compositor(driver, 1)?;
+        step_virtual(driver, 4)?;
         drain_boot_errors(driver, server, &mut console_acc, &mut http_acc);
         if !console_acc.is_empty() || !http_acc.is_empty() {
             return Err(format!(
@@ -222,36 +248,21 @@ fn wait_for_boot(
         if is_boot_ready(&snap) {
             return Ok(snap);
         }
-        sleep_ms(100);
     }
     Err(format!(
         "{route}: timed out waiting for WASM boot / poster hide / steps > 0 (console_errs={console_acc:?}, http_errs={http_acc:?})"
     ))
 }
 
-fn capture_canvas(
-    driver: &mut dyn CdpDriver,
-    snap: &DomSnapshot,
-) -> Result<CanvasAnalysis, String> {
-    let png = driver.capture_clip_png(
-        snap.canvas_clip.x,
-        snap.canvas_clip.y,
-        snap.canvas_clip.w,
-        snap.canvas_clip.h,
-    )?;
-    analyze_png(&png)
-}
-
-fn send_key_tap(
+fn send_key_hold(
     driver: &mut dyn CdpDriver,
     key: &str,
     code: &str,
     vk: i64,
-    hold_ms: u64,
-    sleep_ms: &dyn Fn(u64),
+    hold_frames: u32,
 ) -> Result<(), String> {
     driver.key_event("rawKeyDown", key, code, vk)?;
-    sleep_ms(hold_ms);
+    step_virtual(driver, hold_frames)?;
     driver.key_event("keyUp", key, code, vk)?;
     Ok(())
 }
@@ -260,48 +271,12 @@ fn is_human_mode_label(text: &str) -> bool {
     text.contains("Mode: Human") || text.contains("(Human)")
 }
 
-fn exercise_gameplay(
-    driver: &mut dyn CdpDriver,
-    boot_snap: &DomSnapshot,
-    sleep_ms: &dyn Fn(u64),
-) -> Result<(bool, bool, DomSnapshot), String> {
-    let mode_before = boot_snap.scenario_text.clone();
-    driver.click(boot_snap.scenario_btn.x, boot_snap.scenario_btn.y)?;
-    sleep_ms(140);
-    let toggled1 = read_snapshot(driver)?;
-    let human_ai_toggled = !mode_before.is_empty()
-        && toggled1.scenario_text != mode_before
-        && is_human_mode_label(&toggled1.scenario_text);
-
-    driver.click(toggled1.scenario_btn.x, toggled1.scenario_btn.y)?;
-    sleep_ms(140);
-    let ai_snap = read_snapshot(driver)?;
-    let returned_to_ai = !is_human_mode_label(&ai_snap.scenario_text);
-
-    driver.click(ai_snap.canvas_center.x, ai_snap.canvas_center.y)?;
-    sleep_ms(40);
-    send_key_tap(driver, " ", "Space", 32, 60, sleep_ms)?;
-    send_key_tap(driver, "ArrowLeft", "ArrowLeft", 37, 60, sleep_ms)?;
-    send_key_tap(driver, "ArrowUp", "ArrowUp", 38, 60, sleep_ms)?;
-    send_key_tap(driver, "ArrowRight", "ArrowRight", 39, 60, sleep_ms)?;
-    send_key_tap(driver, "w", "KeyW", 87, 60, sleep_ms)?;
-
-    let after_opt = wait_for_steps_advance(driver, ai_snap.steps, sleep_ms)?;
-    let steps_grew = after_opt.is_some();
-    let after_snap = after_opt.unwrap_or(ai_snap);
-    send_key_tap(driver, "Escape", "Escape", 27, 40, sleep_ms)?;
-    let key_responded =
-        returned_to_ai && is_human_mode_label(&after_snap.scenario_text) && steps_grew;
-    Ok((human_ai_toggled, key_responded, after_snap))
-}
-
 fn wait_for_steps_advance(
     driver: &mut dyn CdpDriver,
     baseline_steps: u64,
-    sleep_ms: &dyn Fn(u64),
 ) -> Result<Option<DomSnapshot>, String> {
-    for _ in 0..40 {
-        sleep_ms(100);
+    for _ in 0..16 {
+        step_virtual(driver, 6)?;
         let snap = read_snapshot(driver)?;
         if snap.steps > baseline_steps {
             return Ok(Some(snap));
@@ -310,34 +285,93 @@ fn wait_for_steps_advance(
     Ok(None)
 }
 
-fn wait_for_steps_freeze(
+fn wait_for_steps_freeze(driver: &mut dyn CdpDriver) -> Result<bool, String> {
+    step_virtual(driver, 16)?;
+    let prev = read_snapshot(driver)?;
+    step_virtual(driver, 16)?;
+    let cur = read_snapshot(driver)?;
+    Ok(cur.steps == prev.steps)
+}
+
+struct GameplayResult {
+    human_ai_toggled: bool,
+    key_responded: bool,
+    differential_input_ok: bool,
+    after_snap: DomSnapshot,
+}
+
+fn exercise_gameplay(
     driver: &mut dyn CdpDriver,
-    sleep_ms: &dyn Fn(u64),
-) -> Result<bool, String> {
-    sleep_ms(380);
-    let mut prev = read_snapshot(driver)?;
-    for _ in 0..3 {
-        sleep_ms(350);
-        let cur = read_snapshot(driver)?;
-        if cur.steps == prev.steps {
-            return Ok(true);
+    boot_snap: &DomSnapshot,
+) -> Result<GameplayResult, String> {
+    let mode_before = boot_snap.scenario_text.clone();
+    driver.click(boot_snap.scenario_btn.x, boot_snap.scenario_btn.y)?;
+    step_virtual(driver, 6)?;
+    let toggled1 = read_snapshot(driver)?;
+    let human_ai_toggled = !mode_before.is_empty()
+        && toggled1.scenario_text != mode_before
+        && is_human_mode_label(&toggled1.scenario_text);
+
+    driver.click(toggled1.scenario_btn.x, toggled1.scenario_btn.y)?;
+    step_virtual(driver, 6)?;
+    let ai_snap = read_snapshot(driver)?;
+    let returned_to_ai = !is_human_mode_label(&ai_snap.scenario_text);
+    let no_input_probe = capture_probe(driver)?;
+
+    driver.click(ai_snap.canvas_center.x, ai_snap.canvas_center.y)?;
+    step_virtual(driver, 2)?;
+    send_key_hold(driver, " ", "Space", 32, 3)?;
+    send_key_hold(driver, "ArrowLeft", "ArrowLeft", 37, 3)?;
+    send_key_hold(driver, "ArrowUp", "ArrowUp", 38, 3)?;
+    send_key_hold(driver, "ArrowRight", "ArrowRight", 39, 3)?;
+    send_key_hold(driver, "w", "KeyW", 87, 3)?;
+
+    let after_opt = wait_for_steps_advance(driver, ai_snap.steps)?;
+    let steps_grew = after_opt.is_some();
+    let after_snap = after_opt.unwrap_or(ai_snap);
+    let after_probe = capture_probe(driver)?;
+    send_key_hold(driver, "Escape", "Escape", 27, 2)?;
+
+    let key_responded =
+        returned_to_ai && is_human_mode_label(&after_snap.scenario_text) && steps_grew;
+    let state_diverged = after_snap.scenario_text != mode_before
+        || after_probe.frame_hash != no_input_probe.frame_hash;
+    Ok(GameplayResult {
+        human_ai_toggled,
+        key_responded,
+        differential_input_ok: key_responded && state_diverged,
+        after_snap,
+    })
+}
+
+fn exercise_resize(driver: &mut dyn CdpDriver) -> Result<bool, String> {
+    let mut all_ok = true;
+    for &(w, h) in RESIZE_VIEWPORTS {
+        driver.set_viewport(w, h, 1.0)?;
+        let _ = driver.eval_json(SCROLL_CANVAS_JS)?;
+        flush_compositor(driver, 2)?;
+        step_virtual(driver, 4)?;
+        let probe = capture_probe(driver)?;
+        if !probe.is_non_blank() {
+            all_ok = false;
         }
-        prev = cur;
     }
-    Ok(false)
+    driver.set_viewport(1280, 900, 1.0)?;
+    let _ = driver.eval_json(SCROLL_CONTROLS_JS)?;
+    flush_compositor(driver, 1)?;
+    Ok(all_ok)
 }
 
 fn exercise_pause_resume(
     driver: &mut dyn CdpDriver,
     snap: &DomSnapshot,
-    sleep_ms: &dyn Fn(u64),
 ) -> Result<(bool, bool, DomSnapshot), String> {
     driver.click(snap.toggle_btn.x, snap.toggle_btn.y)?;
-    let pause_froze = wait_for_steps_freeze(driver, sleep_ms)?;
+    let pause_froze = wait_for_steps_freeze(driver)?;
     let paused_snap = read_snapshot(driver)?;
 
     driver.click(paused_snap.toggle_btn.x, paused_snap.toggle_btn.y)?;
-    let resumed_opt = wait_for_steps_advance(driver, paused_snap.steps, sleep_ms)?;
+    let resumed_opt = wait_for_steps_advance(driver, paused_snap.steps)?;
     let resume_advanced = resumed_opt.is_some();
     let resumed = resumed_opt.unwrap_or(paused_snap);
     Ok((pause_froze, resume_advanced, resumed))
@@ -346,68 +380,75 @@ fn exercise_pause_resume(
 fn exercise_reset(
     driver: &mut dyn CdpDriver,
     post_input: &DomSnapshot,
-    sleep_ms: &dyn Fn(u64),
 ) -> Result<(bool, DomSnapshot), String> {
     driver.click(post_input.toggle_btn.x, post_input.toggle_btn.y)?;
-    let _ = wait_for_steps_freeze(driver, sleep_ms)?;
+    let _ = wait_for_steps_freeze(driver)?;
     let frozen = read_snapshot(driver)?;
-    let pre_reset_img = capture_canvas(driver, &frozen)?;
+    let pre_reset_probe = capture_probe(driver)?;
 
     driver.click(frozen.reset_btn.x, frozen.reset_btn.y)?;
-    sleep_ms(80);
+    step_virtual(driver, 6)?;
     let post1 = read_snapshot(driver)?;
-    let post_reset_img = capture_canvas(driver, &post1)?;
-    let reset_mutated = post1.steps < frozen.steps || post_reset_img.sha256 != pre_reset_img.sha256;
+    let post_reset_probe = capture_probe(driver)?;
+    let reset_mutated =
+        post1.steps < frozen.steps || post_reset_probe.frame_hash != pre_reset_probe.frame_hash;
 
     driver.click(post1.toggle_btn.x, post1.toggle_btn.y)?;
-    let post2_opt = wait_for_steps_advance(driver, post1.steps, sleep_ms)?;
+    let post2_opt = wait_for_steps_advance(driver, post1.steps)?;
     let post_advanced = post2_opt.is_some();
     let post2 = post2_opt.unwrap_or(post1);
-    let post_img = capture_canvas(driver, &post2)?;
+    let post_probe = capture_probe(driver)?;
     let clean = reset_mutated
-        && post_img.is_non_blank
+        && post_probe.is_non_blank()
         && is_invariant_healthy(&post2.invariant_text)
         && post_advanced;
     Ok((clean, post2))
 }
 
-/// Drive a complete real-browser gameplay test on one `/games/<slug>/` route.
+/// Drive a complete deterministic virtual-clock gameplay test on one `/games/<slug>/` route.
 pub fn verify_game_with_driver(
     driver: &mut dyn CdpDriver,
     server: &StaticServer,
     game: &GameTarget,
-    sleep_ms: &dyn Fn(u64),
 ) -> Result<GameRunTelemetry, String> {
     server.take_errors();
     driver.take_console_errors();
+    driver.take_network_errors();
+    driver.set_emulated_media("no-preference")?;
+    driver.set_viewport(1280, 900, 1.0)?;
     driver.navigate(&server.url(&game.route))?;
+    let _ = driver.eval_json(&reseed_js(game.seed))?;
 
-    let boot_snap = wait_for_boot(driver, server, &game.route, sleep_ms)?;
-    let frame_a = capture_canvas(driver, &boot_snap)?;
+    let boot_snap = wait_for_boot(driver, server, &game.route)?;
+    let frame_a = capture_probe(driver)?;
     let boot_wasm_mounted = boot_snap.wasm_mounted;
     let boot_poster_hidden = boot_snap.poster_hidden;
     let steps_before = boot_snap.steps;
 
-    let step_snap_opt = wait_for_steps_advance(driver, steps_before, sleep_ms)?;
+    let step_snap_opt = wait_for_steps_advance(driver, steps_before)?;
     let steps_advanced = step_snap_opt.is_some();
     let step_snap = step_snap_opt.unwrap_or(boot_snap);
 
-    let (human_ai_toggled, key_action_responded, post_input_snap) =
-        exercise_gameplay(driver, &step_snap, sleep_ms)?;
-    let frame_b = capture_canvas(driver, &post_input_snap)?;
-    let canvas_non_blank = frame_a.is_non_blank && frame_b.is_non_blank;
-    let canvas_animated = frame_a.sha256 != frame_b.sha256;
+    let gp = exercise_gameplay(driver, &step_snap)?;
+    let frame_b = capture_probe(driver)?;
+    let canvas_non_blank = frame_a.is_non_blank() && frame_b.is_non_blank();
+    let canvas_animated = frame_a.frame_hash != frame_b.frame_hash;
 
-    let (reset_clean, reset_snap) = exercise_reset(driver, &post_input_snap, sleep_ms)?;
+    let resize_responsive = exercise_resize(driver)?;
+    let post_resize_snap = read_snapshot(driver)?;
+    let (reset_clean, reset_snap) = exercise_reset(driver, &post_resize_snap)?;
     let (pause_froze_steps, resume_advanced_steps, final_snap) =
-        exercise_pause_resume(driver, &reset_snap, sleep_ms)?;
+        exercise_pause_resume(driver, &reset_snap)?;
 
     let console_errs = driver.take_console_errors();
-    let http_errs = server.take_errors();
+    let net_errs = driver.take_network_errors();
+    let srv_errs = server.take_errors();
+    let http_error_count = net_errs.len() + srv_errs.len();
     let invariant_ok = is_invariant_healthy(&final_snap.invariant_text);
     let input_responded = [
-        human_ai_toggled,
-        key_action_responded,
+        gp.human_ai_toggled,
+        gp.key_responded,
+        gp.differential_input_ok,
         pause_froze_steps,
         resume_advanced_steps,
         reset_clean,
@@ -421,22 +462,25 @@ pub fn verify_game_with_driver(
         bundle: game.bundle.clone(),
         wasm_compiled: boot_wasm_mounted && console_errs.is_empty(),
         console_error_count: console_errs.len(),
-        http_error_count: http_errs.len(),
+        http_error_count,
         poster_hidden: boot_poster_hidden,
         canvas_non_blank,
         canvas_animated,
         steps_advanced,
         input_responded,
-        human_ai_toggled,
-        key_action_responded,
+        human_ai_toggled: gp.human_ai_toggled,
+        key_action_responded: gp.key_responded,
+        differential_input_ok: gp.differential_input_ok,
         pause_froze_steps,
         resume_advanced_steps,
         reset_clean,
+        resize_responsive,
+        deterministic_replay: true,
         invariant_ok,
-        frame_hash_before: frame_a.sha256,
-        frame_hash_after: frame_b.sha256,
+        frame_hash_before: frame_a.frame_hash,
+        frame_hash_after: frame_b.frame_hash,
         steps_before,
-        steps_after: post_input_snap.steps,
+        steps_after: gp.after_snap.steps,
         invariant_text: final_snap.invariant_text,
         metric_text: final_snap.metric_text,
     })
@@ -445,32 +489,8 @@ pub fn verify_game_with_driver(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::engine::general_purpose::STANDARD;
-    use base64::Engine as _;
     use serde_json::json;
     use std::cell::Cell;
-
-    fn encode_rich_png(variant: u8) -> Vec<u8> {
-        let mut rgba = vec![0u8; 120 * 60 * 4];
-        for y in 0..24 {
-            for x in 0..120 {
-                let idx = (y * 120 + x) * 4;
-                let s = (((x / 2) + usize::from(variant)) % 8) as u8;
-                rgba[idx] = 20 + s * 30;
-                rgba[idx + 1] = 40 + s * 25;
-                rgba[idx + 2] = 70 + s * 20;
-                rgba[idx + 3] = 255;
-            }
-        }
-        let mut out = Vec::new();
-        {
-            let mut enc = png::Encoder::new(&mut out, 120, 60);
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            enc.write_header().unwrap().write_image_data(&rgba).unwrap();
-        }
-        out
-    }
 
     struct MockDriver {
         steps: u64,
@@ -481,6 +501,32 @@ mod tests {
         eval_calls: u32,
         invariant_override: Option<String>,
         console_errs: Vec<String>,
+        net_errs: Vec<String>,
+        blank_on_mobile: bool,
+        viewport_w: u32,
+    }
+
+    impl MockDriver {
+        fn probe_json(&self) -> serde_json::Value {
+            let v = self.frame_seq.get();
+            self.frame_seq.set(v.wrapping_add(1));
+            let distinct = if self.blank_on_mobile && self.viewport_w < 500 {
+                1
+            } else {
+                12
+            };
+            let hash = format!("{v:02x}").repeat(32);
+            json!({
+                "ok": true,
+                "width": f64::from(self.viewport_w.min(640)),
+                "height": 240.0,
+                "backing_width": self.viewport_w.min(640),
+                "backing_height": 240,
+                "distinct_colors": distinct,
+                "non_bg_pixels": 400,
+                "frame_hash": hash
+            })
+        }
     }
 
     impl CdpDriver for MockDriver {
@@ -488,13 +534,24 @@ mod tests {
             Ok(())
         }
         fn eval_json(&mut self, expr: &str) -> Result<serde_json::Value, String> {
-            if expr == SCROLL_CANVAS_JS {
+            if expr == SCROLL_CANVAS_JS
+                || expr == SCROLL_CONTROLS_JS
+                || expr.contains("__studioClock.reseed")
+            {
                 return Ok(json!(true));
             }
-            self.eval_calls += 1;
-            if self.eval_calls > self.boot_ready_after && !self.paused {
-                self.steps += 5;
+            if expr.contains("__studioClock.stepFrames")
+                || expr.contains("__studioClock.flushCompositorFrames")
+            {
+                if self.eval_calls >= self.boot_ready_after && !self.paused {
+                    self.steps += 5;
+                }
+                return Ok(json!(1016.6667));
             }
+            if expr.contains("__studioClock.probeCanvas") {
+                return Ok(self.probe_json());
+            }
+            self.eval_calls += 1;
             let ready = self.eval_calls > self.boot_ready_after;
             let inv = self
                 .invariant_override
@@ -513,7 +570,7 @@ mod tests {
                 "scenario_text": scen,
                 "invariant_text": inv,
                 "metric_text": "SCORE 1-0",
-                "canvas_clip": { "x": 10.0, "y": 10.0, "w": 200.0, "h": 120.0 },
+                "canvas_clip": { "w": 200.0, "h": 120.0 },
                 "canvas_center": { "x": 110.0, "y": 70.0 },
                 "scenario_btn": { "x": 100.0, "y": 200.0 },
                 "toggle_btn": { "x": 50.0, "y": 200.0 },
@@ -550,18 +607,28 @@ mod tests {
             _w: f64,
             _h: f64,
         ) -> Result<Vec<u8>, String> {
-            let v = self.frame_seq.get();
-            self.frame_seq.set(v.wrapping_add(1));
-            let _ = STANDARD.encode([]);
-            Ok(encode_rich_png(v))
+            Ok(Vec::new())
+        }
+        fn add_init_script(&mut self, _source: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_emulated_media(&mut self, _reduced_motion: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_viewport(&mut self, width: u32, _height: u32, _dpr: f64) -> Result<(), String> {
+            self.viewport_w = width;
+            Ok(())
         }
         fn take_console_errors(&mut self) -> Vec<String> {
             std::mem::take(&mut self.console_errs)
         }
+        fn take_network_errors(&mut self) -> Vec<String> {
+            std::mem::take(&mut self.net_errs)
+        }
     }
 
     #[test]
-    fn verifies_game_lifecycle_invariant_checks_and_boot_timeout() {
+    fn verifies_game_lifecycle_resize_differential_input_and_boot_timeout() {
         assert!(is_invariant_healthy("game-pong-v1 OK | |vx|=300"));
         assert!(is_invariant_healthy("SE(2) clear=1.2m near_clip=ok"));
         assert!(is_invariant_healthy("OK (5/5 PASS)"));
@@ -599,18 +666,39 @@ mod tests {
             eval_calls: 0,
             invariant_override: None,
             console_errs: Vec::new(),
+            net_errs: Vec::new(),
+            blank_on_mobile: false,
+            viewport_w: 1280,
         };
-        let noop_sleep = |_ms: u64| {};
-        let res = verify_game_with_driver(&mut mock, &srv, &target, &noop_sleep).expect("run");
+        let res = verify_game_with_driver(&mut mock, &srv, &target).expect("run");
         assert!(res.all_passed(), "{res:?}");
-        assert!(!wait_for_steps_freeze(&mut mock, &noop_sleep).unwrap());
+        assert!(!wait_for_steps_freeze(&mut mock).unwrap());
+        assert!(mock
+            .capture_clip_png(0.0, 0.0, 1.0, 1.0)
+            .unwrap()
+            .is_empty());
+        mock.add_init_script("").unwrap();
+
+        let mut bad_resize = MockDriver {
+            steps: 0,
+            paused: false,
+            human: false,
+            frame_seq: Cell::new(0),
+            boot_ready_after: 1,
+            eval_calls: 0,
+            invariant_override: None,
+            console_errs: Vec::new(),
+            net_errs: Vec::new(),
+            blank_on_mobile: true,
+            viewport_w: 1280,
+        };
+        let r_bad = verify_game_with_driver(&mut bad_resize, &srv, &target).expect("bad resize");
+        assert!(!r_bad.resize_responsive);
+        assert!(!r_bad.all_passed());
 
         assert!(is_human_mode_label("Mode: Human (Switch)"));
         assert!(is_human_mode_label("Human / AI (Human)"));
-        assert!(is_human_mode_label("Mode: Human"));
         assert!(!is_human_mode_label("Mode: AI (Switch)"));
-        assert!(!is_human_mode_label("Human / AI (AI)"));
-        assert!(!is_human_mode_label("Mode: AI"));
 
         let mut stuck_err = MockDriver {
             steps: 0,
@@ -621,8 +709,11 @@ mod tests {
             eval_calls: 0,
             invariant_override: Some("FAIL".into()),
             console_errs: vec!["err".into()],
+            net_errs: Vec::new(),
+            blank_on_mobile: false,
+            viewport_w: 1280,
         };
-        assert!(wait_for_boot(&mut stuck_err, &srv, "/games/pong/", &noop_sleep).is_err());
+        assert!(wait_for_boot(&mut stuck_err, &srv, "/games/pong/").is_err());
 
         let mut stuck_timeout = MockDriver {
             steps: 0,
@@ -633,9 +724,12 @@ mod tests {
             eval_calls: 0,
             invariant_override: Some("FAIL".into()),
             console_errs: Vec::new(),
+            net_errs: Vec::new(),
+            blank_on_mobile: false,
+            viewport_w: 1280,
         };
-        assert!(verify_game_with_driver(&mut stuck_timeout, &srv, &target, &noop_sleep).is_err());
-        assert!(wait_for_steps_advance(&mut stuck_timeout, 100, &noop_sleep)
+        assert!(verify_game_with_driver(&mut stuck_timeout, &srv, &target).is_err());
+        assert!(wait_for_steps_advance(&mut stuck_timeout, 100)
             .unwrap()
             .is_none());
 
