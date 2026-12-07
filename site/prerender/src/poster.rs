@@ -950,6 +950,82 @@ pub fn studio_poster(g: &crate::content::GameStudioEntry, t: &Tokens) -> String 
     wrap_poster(t, &badge, &g.title, &footer, &body)
 }
 
+/// Generate a deterministic SVG poster for the U.S. Economic Atlas (`posters/maps/us-economic-atlas.svg`, `<= 4,000 B`).
+pub fn maps_atlas_poster(m: &crate::content::MapsDatasetLock, t: &Tokens) -> String {
+    let body = format!(
+        "<rect x=\"72\" y=\"84\" width=\"496\" height=\"186\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"146,126 164,116 182,126 182,146 164,156 146,146\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"186,126 204,116 222,126 222,146 204,156 186,146\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"226,126 244,116 262,126 262,146 244,156 226,146\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"266,126 284,116 302,126 302,146 284,156 266,146\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"306,126 324,116 342,126 342,146 324,156 306,146\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"346,126 364,116 382,126 382,146 364,156 346,146\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"386,126 404,116 422,126 422,146 404,156 386,146\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"166,158 184,148 202,158 202,178 184,188 166,178\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"206,158 224,148 242,158 242,178 224,188 206,178\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"246,158 264,148 282,158 282,178 264,188 246,178\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"286,158 304,148 322,158 322,178 304,188 286,178\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"326,158 344,148 362,158 362,178 344,188 326,178\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"366,158 384,148 402,158 402,178 384,188 366,178\" fill=\"{}\" stroke=\"{}\"/>\
+         <polygon points=\"406,158 424,148 442,158 442,178 424,188 406,178\" fill=\"{}\" stroke=\"{}\"/>\
+         <rect x=\"88\" y=\"204\" width=\"82\" height=\"48\" rx=\"4\" fill=\"{}\" stroke=\"{}\" stroke-dasharray=\"4 3\"/>\
+         <text x=\"96\" y=\"224\" fill=\"{}\" font-family=\"monospace\" font-size=\"10\">AK 0.35x</text>\
+         <rect x=\"458\" y=\"104\" width=\"94\" height=\"148\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>\
+         <rect x=\"470\" y=\"122\" width=\"70\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"470\" y=\"144\" width=\"58\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"470\" y=\"166\" width=\"64\" height=\"10\" rx=\"2\" fill=\"{}\"/>\
+         <rect x=\"470\" y=\"188\" width=\"46\" height=\"10\" rx=\"2\" fill=\"{}\"/>",
+        t.bg_ground,
+        t.border_subtle,
+        t.blue,
+        t.bg_ground,
+        t.green,
+        t.bg_ground,
+        t.accent,
+        t.bg_ground,
+        t.green,
+        t.bg_ground,
+        t.blue,
+        t.bg_ground,
+        t.accent,
+        t.bg_ground,
+        t.coral,
+        t.bg_ground,
+        t.green,
+        t.bg_ground,
+        t.accent,
+        t.bg_ground,
+        t.coral,
+        t.bg_ground,
+        t.blue,
+        t.bg_ground,
+        t.green,
+        t.bg_ground,
+        t.accent,
+        t.bg_ground,
+        t.blue,
+        t.bg_ground,
+        t.bg_elev,
+        t.border_subtle,
+        t.text_muted,
+        t.bg_elev,
+        t.border_subtle,
+        t.accent,
+        t.green,
+        t.blue,
+        t.coral,
+    );
+    let badge = format!("APR-MAP-001 // {} // US-Gov-PD", m.projection);
+    let footer = format!(
+        "{} jurisdictions | {}-{} | {} lenses",
+        m.jurisdiction_count,
+        m.year_range[0],
+        m.year_range[1],
+        m.lens.len()
+    );
+    wrap_poster(t, &badge, "U.S. Economic Atlas", &footer, &body)
+}
+
 /// Generate `favicon.svg` using strictly design-token colors.
 pub fn favicon(t: &Tokens) -> String {
     format!(
@@ -1014,5 +1090,8 @@ mod tests {
         let st = studio_poster(&c.game_studio, &c.tokens);
         assert!(st.len() <= 4_000, "studio poster too large: {}", st.len());
         assert_eq!(st, studio_poster(&c.game_studio, &c.tokens));
+        let mp = maps_atlas_poster(&c.maps_atlas, &c.tokens);
+        assert!(mp.len() <= 4_000, "maps poster too large: {}", mp.len());
+        assert_eq!(mp, maps_atlas_poster(&c.maps_atlas, &c.tokens));
     }
 }

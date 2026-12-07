@@ -1,0 +1,64 @@
+[package]
+name = "maps-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "US Economic Atlas compiled to standalone zero-JS Rust+WASM Canvas2D"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
+js-sys = "0.3.95"
+web-sys = { version = "0.3.95", features = [
+    "BinaryType",
+    "CanvasRenderingContext2d",
+    "CloseEvent",
+    "CssStyleDeclaration",
+    "Document",
+    "DomRect",
+    "Element",
+    "ErrorEvent",
+    "Event",
+    "EventTarget",
+    "History",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlSelectElement",
+    "ImageData",
+    "KeyboardEvent",
+    "Location",
+    "MessageEvent",
+    "MouseEvent",
+    "Node",
+    "NodeList",
+    "WebSocket",
+    "WheelEvent",
+    "Window",
+] }
+
+[[example]]
+name = "maps_boot"
+path = "examples/maps_boot.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

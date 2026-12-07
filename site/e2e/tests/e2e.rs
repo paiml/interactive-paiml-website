@@ -29,6 +29,7 @@ async fn verify_static_routes(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSit
         "/cheatsheets/",
         "/models/",
         "/games/",
+        "/maps/",
         "/finance/",
         "/cheatsheets/aprender-contracts/",
     ] {

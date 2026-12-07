@@ -1,0 +1,7 @@
+# Machine-generated US Economic Atlas WASM runtime bundle (maps).
+aprender_rev = "069077248c825c843f00c3e94021e2d67df7431d"
+
+[sha256]
+"maps_boot.js" = "e980e303da6e0c7120c67afcc61c5fed2ac650685c7a9c0bdd34e69aa58461dd"
+"maps_web.js" = "5d63b5f87ec54557f231097412e459daa0ea4ee72f1811de1b0ff0ad25f9fd6d"
+"maps_web_bg.wasm" = "ad56478baf21778d6a37d35059d38b0a5afc360f9127a2be6142c9a663e8600e"
