@@ -485,6 +485,10 @@ mod tests {
             Err(WsUrlError::InvalidPort)
         );
         assert_eq!(
+            validate_ws_url("ws://127.0.0.1:70000/map/feed/v1"),
+            Err(WsUrlError::InvalidPort)
+        );
+        assert_eq!(
             validate_ws_url("ws://127.0.0.1:8080/other"),
             Err(WsUrlError::InvalidPath)
         );

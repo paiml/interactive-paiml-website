@@ -1320,18 +1320,24 @@ impl AtlasController {
         self.update_hex_mask();
         let r_px = f64::from(self.hex_mask.radius);
         let margin = f64::from(LAYER_MARGIN_PX);
+        let mut anchor_vp = self.viewport;
         if self.layers.base_dirty {
             self.layers
                 .sync_anchor(self.viewport.pan_x, self.viewport.pan_y);
+            anchor_vp.pan_x = self.layers.anchor_pan_x;
+            anchor_vp.pan_y = self.layers.anchor_pan_y;
             render_base_layer(
                 &mut self.layers.base,
                 &self.cells,
-                &self.viewport,
+                &anchor_vp,
                 &self.hex_mask,
                 r_px,
                 margin,
             );
             self.layers.base_dirty = false;
+        } else {
+            anchor_vp.pan_x = self.layers.anchor_pan_x;
+            anchor_vp.pan_y = self.layers.anchor_pan_y;
         }
         if self.layers.lens_dirty {
             let lens_meta = LENSES[usize::from(self.lens_id.min(LENS_COUNT - 1))];
@@ -1344,7 +1350,7 @@ impl AtlasController {
                 &mut self.layers.lens,
                 &self.cells,
                 &self.values,
-                &self.viewport,
+                &anchor_vp,
                 &self.hex_mask,
                 r_px,
                 margin,
@@ -1596,8 +1602,27 @@ mod tests {
         assert!(ctrl.pick_screen(sx, sy).is_some());
         assert!(ctrl.pick_screen(-500.0, -500.0).is_none());
 
-        // Pan, zoom, resize
-        ctrl.pan_by(20.0, -10.0);
+        // Pan < 160px followed by set_year dirties only lens & renders lens in anchor frame (no double-pan)
+        ctrl.pan_by(50.0, -40.0);
+        assert!(!ctrl.layers.base_dirty && !ctrl.layers.lens_dirty && ctrl.layers.overlay_dirty);
+        let anchor_before = (ctrl.layers.anchor_pan_x, ctrl.layers.anchor_pan_y);
+        ctrl.set_year(2020);
+        assert!(!ctrl.layers.base_dirty && ctrl.layers.lens_dirty);
+        ctrl.render_dirty_layers();
+        assert_eq!(
+            (ctrl.layers.anchor_pan_x, ctrl.layers.anchor_pan_y),
+            anchor_before
+        );
+        // Verify cell 0 pixel in lens buffer sits at anchor_vp + LAYER_MARGIN_PX, not double-panned
+        let mut avp = ctrl.viewport;
+        avp.pan_x = anchor_before.0;
+        avp.pan_y = anchor_before.1;
+        let (ax, ay) = avp.world_to_screen(c0.wx, c0.wy);
+        let lx = (ax + f64::from(LAYER_MARGIN_PX)).round() as usize;
+        let ly = (ay + f64::from(LAYER_MARGIN_PX)).round() as usize;
+        let alpha_idx = (ly * (ctrl.layers.lens.width as usize) + lx) * 4 + 3;
+        assert_eq!(ctrl.layers.lens.rgba[alpha_idx], 255);
+
         ctrl.set_zoom(2.0);
         ctrl.resize(800, 500);
         ctrl.render_dirty_layers();
