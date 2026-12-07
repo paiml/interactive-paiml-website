@@ -148,7 +148,7 @@ impl LiveState {
                 .text_content()
                 .is_some_and(|t| t.starts_with("FALSIFIED"))
             {
-                el.set_text_content(Some(""));
+                el.set_text_content(Some("OK"));
             }
         }
     }
@@ -684,6 +684,7 @@ fn attach_pointer_down(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>>
             st.params.query = Some(bounds.from_px(px, py, lw, css_h as f32));
             st.redraw();
             st.sync_sliders_and_url();
+            st.clear_falsified();
         }
     });
     let _ =
@@ -765,6 +766,7 @@ fn attach_canvas_keys(canvas: &HtmlCanvasElement, state: Rc<RefCell<LiveState>>)
             st.params.query = Some(q);
             st.redraw();
             st.sync_sliders_and_url();
+            st.clear_falsified();
         }
     });
     let _ = canvas.add_event_listener_with_callback("keydown", on_key.as_ref().unchecked_ref());

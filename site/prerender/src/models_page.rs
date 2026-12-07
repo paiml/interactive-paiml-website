@@ -18,13 +18,7 @@ struct FamilyProfile {
     avoid_when: &'static str,
     intended_use: &'static str,
     worked_note: &'static str,
-    challenges: [(
-        &'static str,
-        &'static str,
-        &'static str,
-        &'static str,
-        &'static str,
-    ); 3],
+    challenge_labels: [&'static str; 3],
 }
 
 const FAMILY_PROFILES: [FamilyProfile; 7] = [
@@ -40,12 +34,8 @@ const FAMILY_PROFILES: [FamilyProfile; 7] = [
         use_when: "You need fast, auditable baselines, calibrated probabilities, or sparse regularized coefficients on tabular features.",
         avoid_when: "The target depends on non-linear feature interactions that are not explicitly engineered.",
         intended_use: "Deterministic tabular regression and linear classification reference runs in browser WASM and CLI pipelines.",
-        worked_note: "Evaluates the fitted linear predictor at (x1 = 1.50, x2 = 2.50) and updates the residual or probability gauge live.",
-        challenges: [
-            ("Origin Check", "0.0", "0.0", "0.50", "1.00"),
-            ("High-Leverage Edge", "3.5", "-2.5", "0.70", "1.50"),
-            ("Strict Threshold", "1.2", "1.8", "0.85", "0.50"),
-        ],
+        worked_note: "Evaluates the fitted linear predictor at {q} and updates the residual or probability gauge live.",
+        challenge_labels: ["Interior Check", "High-Leverage Edge", "Strict Threshold"],
     },
     FamilyProfile {
         key: "trees",
@@ -59,12 +49,8 @@ const FAMILY_PROFILES: [FamilyProfile; 7] = [
         use_when: "Tabular data contains sharp thresholds, mixed feature scales, or non-linear interactions without heavy preprocessing.",
         avoid_when: "Smooth extrapolation beyond the training domain or ultra-compact linear weights are required.",
         intended_use: "Tree-ensemble classification, quantile intervals, and anomaly scoring verified against APR1 split tables.",
-        worked_note: "Routes (x1 = 1.50, x2 = 2.50) through the serialized split nodes to report leaf consensus and margin.",
-        challenges: [
-            ("Boundary Split", "0.5", "0.5", "0.50", "1.00"),
-            ("Outlier Corner", "4.0", "4.0", "0.65", "2.00"),
-            ("Negative Quadrant", "-2.5", "-1.5", "0.35", "1.00"),
-        ],
+        worked_note: "Routes {q} through the serialized split nodes to report leaf consensus and margin.",
+        challenge_labels: ["Boundary Split", "Outlier Corner", "Opposite Quadrant"],
     },
     FamilyProfile {
         key: "clustering",
@@ -78,12 +64,8 @@ const FAMILY_PROFILES: [FamilyProfile; 7] = [
         use_when: "You are discovering structure, segmenting cohorts, or projecting high-dimensional vectors into compact coordinates.",
         avoid_when: "Labeled ground truth exists and direct supervised prediction is the primary objective.",
         intended_use: "Unsupervised segmentation, density discovery, and low-rank projection verified in browser WASM.",
-        worked_note: "Computes distances from (x1 = 1.50, x2 = 2.50) to every serialized centroid or component axis.",
-        challenges: [
-            ("Cluster Core", "1.0", "1.0", "0.50", "1.00"),
-            ("Bridge Point", "0.0", "0.0", "0.50", "1.50"),
-            ("Far Perimeter", "-3.5", "3.0", "0.50", "2.00"),
-        ],
+        worked_note: "Computes distances from {q} to every serialized centroid or component axis.",
+        challenge_labels: ["Cluster Core", "Outer Cluster", "Bridge Point"],
     },
     FamilyProfile {
         key: "neural",
@@ -97,12 +79,8 @@ const FAMILY_PROFILES: [FamilyProfile; 7] = [
         use_when: "Representations require layered non-linear features, attention routing, or compact quantized weight inspection.",
         avoid_when: "Simple linear or tree baselines already satisfy accuracy and latency requirements.",
         intended_use: "Compact browser reference inspection of neural decision boundaries, training curves, and quantized tensor error.",
-        worked_note: "Runs a forward pass at (x1 = 1.50, x2 = 2.50) and compares output logits, attention weights, or dequantization cosine.",
-        challenges: [
-            ("Center Pass", "0.2", "0.2", "0.50", "1.00"),
-            ("Sharp Margin", "2.4", "-1.8", "0.75", "1.80"),
-            ("Low Temperature", "-1.5", "2.2", "0.50", "0.35"),
-        ],
+        worked_note: "Runs a forward pass at {q} and compares output logits, attention weights, or dequantization cosine.",
+        challenge_labels: ["Center Pass", "Sharp Margin", "Low Temperature"],
     },
     FamilyProfile {
         key: "timeseries",
@@ -116,12 +94,8 @@ const FAMILY_PROFILES: [FamilyProfile; 7] = [
         use_when: "Observations arrive in ordered time steps and forecasting, filtering, or spectral denoising is needed.",
         avoid_when: "Samples are independent tabular records without temporal autocorrelation.",
         intended_use: "Deterministic forecasting, state-space filtering, and spectral decomposition on compact APR1 series.",
-        worked_note: "Probes the serialized temporal state at (x1 = 1.50, x2 = 2.50) to inspect forecast error and spectral energy.",
-        challenges: [
-            ("Short Horizon", "0.5", "1.0", "0.50", "1.00"),
-            ("Long Horizon", "3.5", "2.0", "0.50", "2.00"),
-            ("High Damping", "1.5", "-2.0", "0.50", "0.40"),
-        ],
+        worked_note: "Probes the serialized temporal state at {q} to inspect forecast error and spectral energy.",
+        challenge_labels: ["Short Horizon", "Long Horizon", "High Damping"],
     },
     FamilyProfile {
         key: "bayesian",
@@ -135,12 +109,8 @@ const FAMILY_PROFILES: [FamilyProfile; 7] = [
         use_when: "Uncertainty quantification, exploration-exploitation tradeoffs, or calibrated posterior intervals are essential.",
         avoid_when: "Point estimates alone suffice and kernel/sampling overhead is unnecessary.",
         intended_use: "Calibrated posterior inference, Gaussian Process uncertainty bands, and multi-armed bandit exploration.",
-        worked_note: "Evaluates the posterior mean and uncertainty band at (x1 = 1.50, x2 = 2.50) against the serialized priors.",
-        challenges: [
-            ("Prior Center", "0.0", "0.0", "0.50", "1.00"),
-            ("Explore Tail", "3.2", "2.8", "0.60", "2.50"),
-            ("Tight Credible", "-1.8", "1.2", "0.80", "0.40"),
-        ],
+        worked_note: "Evaluates the posterior mean and uncertainty band at {q} against the serialized priors.",
+        challenge_labels: ["Prior Interior", "Explore Tail", "Tight Credible"],
     },
     FamilyProfile {
         key: "nlp",
@@ -154,12 +124,8 @@ const FAMILY_PROFILES: [FamilyProfile; 7] = [
         use_when: "Fast lexical ranking, command completion, sentiment scoring, or sequence tagging must run with sub-millisecond latency.",
         avoid_when: "Deep cross-document reasoning requires multi-billion parameter language models.",
         intended_use: "Browser-executable lexical ranking, sequence tagging, and shell command prediction on compact APR1 vocabularies.",
-        worked_note: "Queries the serialized vocabulary weights at (x1 = 1.50, x2 = 2.50) to inspect top-ranked token scores.",
-        challenges: [
-            ("Top Query", "1.0", "1.5", "0.50", "1.00"),
-            ("Rare Term", "3.0", "-1.0", "0.70", "1.80"),
-            ("Broad Recall", "-1.5", "2.0", "0.30", "0.60"),
-        ],
+        worked_note: "Queries the serialized vocabulary weights at {q} to inspect top-ranked token scores.",
+        challenge_labels: ["Top Query", "Rare Term", "Broad Recall"],
     },
 ];
 
@@ -379,6 +345,8 @@ struct SliderBounds {
     worked_csv: &'static str,
     worked_x1: &'static str,
     worked_x2: &'static str,
+    worked_label: &'static str,
+    challenges: [(&'static str, &'static str, &'static str, &'static str); 3],
 }
 
 fn slider_bounds(m: &ModelEntry) -> SliderBounds {
@@ -399,6 +367,12 @@ fn slider_bounds(m: &ModelEntry) -> SliderBounds {
             worked_csv: "1.5,2.5",
             worked_x1: "1.5",
             worked_x2: "2.5",
+            worked_label: "(x1 = 1.50, x2 = 2.50)",
+            challenges: [
+                ("2.0", "4.0", "0.50", "1.00"),
+                ("8.0", "16.0", "0.70", "1.80"),
+                ("5.0", "10.0", "0.85", "0.50"),
+            ],
         }
     } else if matches!(
         m.family.as_str(),
@@ -414,6 +388,12 @@ fn slider_bounds(m: &ModelEntry) -> SliderBounds {
             worked_csv: "1.5,2.5",
             worked_x1: "1.5",
             worked_x2: "2.5",
+            worked_label: "(x1 = 1.50, x2 = 2.50)",
+            challenges: [
+                ("2.0", "2.0", "0.50", "1.00"),
+                ("8.0", "7.5", "0.65", "1.80"),
+                ("5.0", "5.0", "0.35", "0.50"),
+            ],
         }
     } else {
         SliderBounds {
@@ -426,6 +406,12 @@ fn slider_bounds(m: &ModelEntry) -> SliderBounds {
             worked_csv: "1.2,0.8",
             worked_x1: "1.2",
             worked_x2: "0.8",
+            worked_label: "(x1 = 1.20, x2 = 0.80)",
+            challenges: [
+                ("0.2", "0.2", "0.50", "1.00"),
+                ("1.8", "-1.6", "0.75", "1.80"),
+                ("-1.5", "1.6", "0.35", "0.40"),
+            ],
         }
     }
 }
@@ -512,16 +498,20 @@ fn apr_inference_stage(m: &ModelEntry, sha256: &str, profile: &FamilyProfile) ->
     let poster_src = format!("/posters/models/{}.svg", m.slug);
     let apr_url = format!("/apr/{}.apr", m.slug);
     let b = slider_bounds(m);
-    let challenges = profile.challenges.iter().map(|&(lbl, x1, x2, thr, p)| {
-        el("button")
-            .attr("type", "button")
-            .attr("data-apr-challenge", "")
-            .attr("data-x1", x1)
-            .attr("data-x2", x2)
-            .attr("data-threshold", thr)
-            .attr("data-param", p)
-            .text(lbl)
-    });
+    let challenges = profile
+        .challenge_labels
+        .iter()
+        .zip(b.challenges.iter())
+        .map(|(&lbl, &(x1, x2, thr, p))| {
+            el("button")
+                .attr("type", "button")
+                .attr("data-apr-challenge", "")
+                .attr("data-x1", x1)
+                .attr("data-x2", x2)
+                .attr("data-threshold", thr)
+                .attr("data-param", p)
+                .text(lbl)
+        });
     el("div")
         .attr("id", "stage")
         .attr("tabindex", "0")
@@ -925,6 +915,8 @@ pub fn model_detail_page(
     let apr_bytes = apr_sizes.get(&m.slug).copied().unwrap_or(0);
     let visual = apr_inference_stage(m, apr_sha, profile);
 
+    let b = slider_bounds(m);
+    let worked_note = profile.worked_note.replace("{q}", b.worked_label);
     let left_col = el("div")
         .class("model-hub-main")
         .child(decision_card(c, m, profile))
@@ -934,7 +926,7 @@ pub fn model_detail_page(
             el("section")
                 .class("worked-trace")
                 .child(el("h2").text("Worked Example Trace"))
-                .child(el("p").text(profile.worked_note))
+                .child(el("p").text(worked_note))
                 .child(
                     el("p").class("muted").text(
                         "Click \"Load Worked Query\" above to apply the worked coordinates and inspect the live canvas, gauge bars, and #p= URL hash.",
@@ -1052,6 +1044,23 @@ mod tests {
             assert!(html.contains("class=\"css-radio\""));
             assert!(!html.contains("class=\"sr-only\""));
             assert!(html.contains("max=\"10.00\""));
+            let b = slider_bounds(m);
+            assert!(html.contains(b.worked_label));
+            assert!(!html.contains("{q}"));
+            let x1_min: f32 = b.x1_min.parse().unwrap();
+            let x1_max: f32 = b.x1_max.parse().unwrap();
+            let x2_min: f32 = b.x2_min.parse().unwrap();
+            let x2_max: f32 = b.x2_max.parse().unwrap();
+            let wx1: f32 = b.worked_x1.parse().unwrap();
+            let wx2: f32 = b.worked_x2.parse().unwrap();
+            assert!(wx1 > x1_min && wx1 < x1_max, "{} worked x1", m.slug);
+            assert!(wx2 > x2_min && wx2 < x2_max, "{} worked x2", m.slug);
+            for &(cx1, cx2, _, _) in &b.challenges {
+                let vx1: f32 = cx1.parse().unwrap();
+                let vx2: f32 = cx2.parse().unwrap();
+                assert!(vx1 > x1_min && vx1 < x1_max, "{} challenge x1", m.slug);
+                assert!(vx2 > x2_min && vx2 < x2_max, "{} challenge x2", m.slug);
+            }
         }
         let empty_sz = render_doc(&model_detail_page(
             &c,
