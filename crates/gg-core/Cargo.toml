@@ -1,0 +1,19 @@
+[package]
+name = "gg-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Zero-dependency Grammar of Graphics display-list compiler and SVG emitter for Sovereign Rust/WASM notebooks"
+
+[workspace]
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

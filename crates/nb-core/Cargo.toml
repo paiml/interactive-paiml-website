@@ -1,0 +1,20 @@
+[package]
+name = "nb-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Zero-dependency reactive notebook DAG, ChaCha8 per-cell PRNG, canonical exporters, and N01-N02 kernels"
+
+[workspace]
+
+[dependencies]
+gg-core = { path = "../gg-core" }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

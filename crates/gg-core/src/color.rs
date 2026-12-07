@@ -1,0 +1,132 @@
+//! Sovereign Stack color tokens (12 discrete stops) and precomputed 64-entry OKLCh LUT.
+
+include!(concat!(env!("OUT_DIR"), "/oklch_lut.rs"));
+
+/// Compact RGBA color used across `PlotIr`, Canvas2D, and SVG emitters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Color {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Color {
+    /// Construct an opaque RGB color.
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b, a: 255 }
+    }
+
+    /// Construct an RGBA color.
+    pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self { r, g, b, a }
+    }
+
+    /// Format as `#rrggbb` (or `rgba(r,g,b,a)` when translucent) without `core::fmt::float`.
+    pub fn to_css(self) -> String {
+        if self.a == 255 {
+            format!("#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
+        } else {
+            let pct = ((self.a as u32) * 100 + 127) / 255;
+            format!(
+                "rgba({},{},{},{}.{:02})",
+                self.r,
+                self.g,
+                self.b,
+                pct / 100,
+                pct % 100
+            )
+        }
+    }
+}
+
+/// Core Sovereign Stack UI surface & typography colors from `tokens.toml`.
+pub const BG_GROUND: Color = Color::rgb(0x0a, 0x0a, 0x0a);
+pub const BG_SURFACE: Color = Color::rgb(0x10, 0x10, 0x10);
+pub const BG_ELEV: Color = Color::rgb(0x16, 0x16, 0x16);
+pub const BORDER_SUBTLE: Color = Color::rgb(0x2e, 0x2b, 0x24);
+pub const TEXT_PRIMARY: Color = Color::rgb(0xeb, 0xe7, 0xdd);
+pub const TEXT_SECONDARY: Color = Color::rgb(0xc4, 0xbf, 0xb3);
+pub const TEXT_MUTED: Color = Color::rgb(0x9a, 0x95, 0x8a);
+pub const ACCENT: Color = Color::rgb(0xff, 0xb0, 0x00);
+pub const GREEN: Color = Color::rgb(0x6b, 0xd9, 0x68);
+pub const BLUE: Color = Color::rgb(0x7c, 0xc4, 0xff);
+pub const CORAL: Color = Color::rgb(0xff, 0x5d, 0x3b);
+
+/// 12-slot discrete categorical palette strictly restricted to `tokens.toml` stops
+/// (8 distinct token hexes cycling cleanly for indices >= 8).
+pub const DISCRETE_12: [Color; 12] = [
+    ACCENT,
+    BLUE,
+    GREEN,
+    CORAL,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_MUTED,
+    BORDER_SUBTLE,
+    ACCENT,
+    BLUE,
+    GREEN,
+    CORAL,
+];
+
+/// Return a discrete palette color wrapping modulo 12.
+pub fn discrete_color(index: usize) -> Color {
+    DISCRETE_12[index % DISCRETE_12.len()]
+}
+
+/// Sample the precomputed 64-entry OKLCh perceptual ramp for `t` in `[0.0, 1.0]`.
+pub fn oklch_sample(t: f64) -> Color {
+    let clamped = if t.is_finite() {
+        crate::stats::clamp_f64(t, 0.0, 1.0)
+    } else {
+        0.0
+    };
+    let idx = ((clamped * 63.0).round() as usize).min(63);
+    let [r, g, b] = OKLCH_LUT[idx];
+    Color::rgb(r, g, b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn css_formatting_and_palettes_work() {
+        assert_eq!(ACCENT.to_css(), "#ffb000");
+        assert_eq!(BG_GROUND.to_css(), "#0a0a0a");
+        assert_eq!(Color::rgba(10, 20, 30, 128).to_css(), "rgba(10,20,30,0.50)");
+        assert_eq!(discrete_color(0), ACCENT);
+        assert_eq!(discrete_color(12), ACCENT);
+        assert_eq!(discrete_color(1), BLUE);
+        let lo = oklch_sample(0.0);
+        let mid = oklch_sample(0.5);
+        let hi = oklch_sample(1.0);
+        assert_ne!(lo, hi);
+        assert_ne!(lo, mid);
+        assert_eq!(oklch_sample(f64::NAN), lo);
+        assert_eq!(oklch_sample(-5.0), lo);
+        assert_eq!(oklch_sample(5.0), hi);
+
+        let allowlist = [
+            BG_GROUND,
+            BG_SURFACE,
+            BG_ELEV,
+            BORDER_SUBTLE,
+            TEXT_PRIMARY,
+            TEXT_SECONDARY,
+            TEXT_MUTED,
+            ACCENT,
+            GREEN,
+            BLUE,
+            CORAL,
+        ];
+        for c in DISCRETE_12 {
+            assert!(allowlist.contains(&c), "off-token DISCRETE_12 color {c:?}");
+        }
+        for [r, g, b] in OKLCH_LUT {
+            let c = Color::rgb(r, g, b);
+            assert!(allowlist.contains(&c), "off-token OKLCH_LUT color {c:?}");
+        }
+    }
+}

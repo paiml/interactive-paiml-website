@@ -77,6 +77,9 @@ fn check_ascii_telemetry(doc: &Html, path: &str, out: &mut Vec<Finding>) {
         "[data-sim-metric]",
         "[data-apr-status]",
         "[data-apr-metric]",
+        "[data-nb-live]",
+        "[data-nb-assertion]",
+        "[data-nb-telemetry]",
     ] {
         for node in doc.select(&sel(marker)) {
             let text: String = node.text().collect();
@@ -687,6 +690,42 @@ fn check_maps_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
     check_maps_csp_and_disclosures(doc, path, html, out);
 }
 
+fn check_notebooks_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
+    for marker in [
+        "[data-notebook-stage]",
+        "canvas[data-notebook-preset]",
+        "output[aria-live=\"polite\"][data-nb-live]",
+        "[data-nb-assertion]",
+        "[data-nb-telemetry]",
+        "textarea[data-nb-spec]",
+        "input[data-nb-share]",
+        "button[data-nb-mode]",
+        "button[data-nb-falsify]",
+        "button[data-nb-repair]",
+        "button[data-nb-export-json]",
+        "button[data-nb-export-ipynb]",
+        "button[data-nb-export-svg]",
+        "button[data-nb-export-png]",
+        "tbody[data-nb-table]",
+    ] {
+        if doc.select(&sel(marker)).next().is_none() {
+            out.push(Finding::new(
+                "live-notebooks",
+                path,
+                format!("notebook page missing {marker}"),
+            ));
+        }
+    }
+    if !html.contains("img-src 'self' data: blob:") {
+        out.push(Finding::new(
+            "live-notebooks",
+            path,
+            "notebook page missing NOTEBOOKS_CSP img-src blob: directive",
+        ));
+    }
+    check_ascii_telemetry(doc, path, out);
+}
+
 fn check_scripts(
     doc: &Html,
     html: &str,
@@ -714,6 +753,7 @@ fn check_pack_dom(
         "gamestudio" => check_gamestudio_dom(doc, path, html, built_dir, out),
         "termsim" => check_termsim_dom(doc, path, built_dir, out),
         "maps" => check_maps_dom(doc, path, html, out),
+        p if p.starts_with("nb-pack-") => check_notebooks_dom(doc, path, html, out),
         _ => check_live_sim_dom(doc, path, pack, html, built_dir, out),
     }
 }
@@ -990,6 +1030,13 @@ pub struct PageInspection {
     pub finance_license_spdx: String,
     pub finance_mathml_count: usize,
     pub finance_disclaimer_present: bool,
+    pub notebook_seed: u64,
+    pub notebook_license_spdx: String,
+    pub notebook_ref_vector: String,
+    pub notebook_falsified_by: String,
+    pub notebook_prose_count: usize,
+    pub notebook_dataset_sha256: String,
+    pub notebook_sibling_present: bool,
 }
 
 /// Validate a single HTML page against zero-JS, S-A11Y, OG, live-sim DOM, and share rules.
@@ -1038,6 +1085,19 @@ pub fn inspect_html_page(
                 .collect::<String>()
                 .contains("Educational simulation only")
         });
+    let nb_text = |s: &str| {
+        doc.select(&sel(s))
+            .next()
+            .map(|n| n.text().collect::<String>().trim().to_string())
+            .unwrap_or_default()
+    };
+    let notebook_seed = nb_text("[data-nb-seed]").parse::<u64>().unwrap_or(0);
+    let notebook_license_spdx = nb_text("[data-nb-license]");
+    let notebook_ref_vector = nb_text("[data-nb-ref-vector]");
+    let notebook_falsified_by = nb_text("[data-nb-falsified-by]");
+    let notebook_prose_count = doc.select(&sel("[data-nb-prose-cell]")).count();
+    let notebook_dataset_sha256 = nb_text("[data-nb-dataset-sha]");
+    let notebook_sibling_present = doc.select(&sel("a[data-nb-sibling]")).next().is_some();
     let metrics = PageInspection {
         doc,
         script_count,
@@ -1052,6 +1112,13 @@ pub fn inspect_html_page(
         finance_license_spdx,
         finance_mathml_count,
         finance_disclaimer_present,
+        notebook_seed,
+        notebook_license_spdx,
+        notebook_ref_vector,
+        notebook_falsified_by,
+        notebook_prose_count,
+        notebook_dataset_sha256,
+        notebook_sibling_present,
     };
     (metrics, out)
 }
@@ -1715,5 +1782,16 @@ mod tests {
             panel, panel, panel, panel
         );
         assert!(check_cheatsheet_detail(&good, "cheatsheets/ok/index.html").is_empty());
+    }
+
+    #[test]
+    fn enforces_notebooks_dom_and_csp() {
+        let doc = Html::parse_document("<!DOCTYPE html><html><body></body></html>");
+        let mut out = Vec::new();
+        check_notebooks_dom(&doc, "notebooks/bad/index.html", "<html></html>", &mut out);
+        assert!(out
+            .iter()
+            .any(|f| f.rule == "live-notebooks" && f.message.contains("NOTEBOOKS_CSP")));
+        assert!(out.len() >= 16);
     }
 }

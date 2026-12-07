@@ -231,6 +231,30 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test --locked
           cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: GG Core Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/gg-core
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test
+          cargo llvm-cov --show-missing-lines --fail-under-lines 100
+      - name: NB Core Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/nb-core
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      - name: Notebooks Pack 01 Check, Clippy, Tests & Coverage (100% lines)
+        working-directory: crates/nb-pack-01-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
       - name: E2E Playbook & Headless Chrome Probar Gate
         run: |
           probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out

@@ -367,7 +367,7 @@ self_test() {
         die "self-test failed: duplicate pack name accepted"
     fi
     # 6. Missing active WASM bundle refused
-    printf 'sim\ngames2d\narcade-pack-01\n' > "${work}/empty/.active-bundles"
+    printf 'sim\ngames2d\narcade-pack-01\nnb-pack-01\n' > "${work}/empty/.active-bundles"
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing active WASM bundle accepted"
     fi
@@ -375,6 +375,7 @@ self_test() {
     write_fixture_bundle "${work}/empty" "sim"
     write_fixture_bundle "${work}/empty" "games2d"
     write_fixture_bundle "${work}/empty" "arcade-pack-01"
+    write_fixture_bundle "${work}/empty" "nb-pack-01"
     : > "${work}/empty/sim/sim_boot.0123456789abcdef.js"
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: empty active JS accepted"

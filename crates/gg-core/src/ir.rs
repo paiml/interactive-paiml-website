@@ -1,0 +1,559 @@
+//! Device-independent Display List (`PlotIr`), fixed-width text measurement,
+//! `xml_escape()`d SVG serializer, and deterministic FNV-1a 64-bit digest.
+
+use crate::color::Color;
+
+/// Horizontal text alignment for `PlotCmd::Text`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAlign {
+    Start,
+    Center,
+    End,
+}
+
+impl TextAlign {
+    /// SVG `text-anchor` attribute value.
+    pub fn svg_anchor(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Center => "middle",
+            Self::End => "end",
+        }
+    }
+}
+
+/// Device-independent text width measurement trait (stubbed in native tests).
+pub trait TextMetrics {
+    fn measure_width(&self, text: &str, font_size: f64) -> f64;
+}
+
+/// Deterministic monospace width estimator (`0.60 * font_size * chars`).
+#[derive(Clone, Copy, Debug)]
+pub struct FixedTextMetrics;
+
+impl TextMetrics for FixedTextMetrics {
+    fn measure_width(&self, text: &str, font_size: f64) -> f64 {
+        (text.chars().count() as f64) * font_size * 0.60
+    }
+}
+
+/// Single drawing command in `PlotIr`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlotCmd {
+    Rect {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        fill: Option<Color>,
+        stroke: Option<Color>,
+        stroke_width: f64,
+    },
+    Line {
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+        stroke: Color,
+        width: f64,
+        dashed: bool,
+    },
+    Circle {
+        cx: f64,
+        cy: f64,
+        r: f64,
+        fill: Color,
+        stroke: Option<Color>,
+    },
+    Text {
+        x: f64,
+        y: f64,
+        text: String,
+        color: Color,
+        size: f64,
+        align: TextAlign,
+    },
+    ClipPush {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    },
+    ClipPop,
+}
+
+/// Device-independent plot display list shared by Canvas2D, SVG export, and playback hashing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlotIr {
+    pub width: f64,
+    pub height: f64,
+    pub title: String,
+    pub cmds: Vec<PlotCmd>,
+}
+
+impl PlotIr {
+    /// Create an empty display list with logical CSS dimensions.
+    pub fn new(width: f64, height: f64, title: impl Into<String>) -> Self {
+        Self {
+            width,
+            height,
+            title: title.into(),
+            cmds: Vec::new(),
+        }
+    }
+
+    /// Push a drawing command.
+    pub fn push(&mut self, cmd: PlotCmd) {
+        self.cmds.push(cmd);
+    }
+
+    /// Serialize the display list to a self-contained, XML-escaped SVG string.
+    pub fn to_svg(&self) -> String {
+        let mut out = String::with_capacity(self.cmds.len() * 64 + 256);
+        out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ");
+        out.push_str(&fmt_coord(self.width));
+        out.push(' ');
+        out.push_str(&fmt_coord(self.height));
+        out.push_str("\" width=\"");
+        out.push_str(&fmt_coord(self.width));
+        out.push_str("\" height=\"");
+        out.push_str(&fmt_coord(self.height));
+        out.push_str("\" role=\"img\" aria-label=\"");
+        out.push_str(&xml_escape(&self.title));
+        out.push_str("\">");
+        let mut clip_id = 0usize;
+        for cmd in &self.cmds {
+            emit_svg_cmd(&mut out, cmd, &mut clip_id);
+        }
+        out.push_str("</svg>");
+        out
+    }
+
+    /// Deterministic FNV-1a 64-bit hash over quantized display-list coordinates and primitives.
+    pub fn fnv1a_64(&self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        fnv_f64(&mut h, self.width);
+        fnv_f64(&mut h, self.height);
+        fnv_bytes(&mut h, self.title.as_bytes());
+        for cmd in &self.cmds {
+            hash_cmd(&mut h, cmd);
+        }
+        h
+    }
+
+    /// 16-char lowercase hex display-list digest.
+    pub fn digest_hex(&self) -> String {
+        format!("{:016x}", self.fnv1a_64())
+    }
+}
+
+/// Format a coordinate to 1 decimal place without `core::fmt::float`.
+pub fn fmt_coord(v: f64) -> String {
+    if !v.is_finite() {
+        return "0.0".into();
+    }
+    let tenths = (v * 10.0).round() as i64;
+    let abs = tenths.unsigned_abs();
+    let sign = if tenths < 0 { "-" } else { "" };
+    format!("{sign}{}.{}", abs / 10, abs % 10)
+}
+
+/// Format a finite `f64` to 2 decimal places without `core::fmt::float`.
+pub fn fmt_fixed2(v: f64) -> String {
+    if !v.is_finite() {
+        return "0.00".into();
+    }
+    let scaled = (v * 100.0).round() as i64;
+    let abs = scaled.unsigned_abs();
+    let sign = if scaled < 0 { "-" } else { "" };
+    format!("{sign}{}.{:02}", abs / 100, abs % 100)
+}
+
+const XML_ESCAPES: &[(char, &str)] = &[
+    ('&', "&amp;"),
+    ('<', "&lt;"),
+    ('>', "&gt;"),
+    ('"', "&quot;"),
+    ('\'', "&#39;"),
+];
+
+/// Escape XML special characters for safe SVG text and attribute emission.
+pub fn xml_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if let Some(&(_, esc)) = XML_ESCAPES.iter().find(|&&(k, _)| k == ch) {
+            out.push_str(esc);
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn emit_svg_clip_push(out: &mut String, clip_id: &mut usize, x: f64, y: f64, w: f64, h: f64) {
+    *clip_id += 1;
+    out.push_str(&format!(
+        "<defs><clipPath id=\"c{clip_id}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></clipPath></defs><g clip-path=\"url(#c{clip_id})\">",
+        fmt_coord(x),
+        fmt_coord(y),
+        fmt_coord(w),
+        fmt_coord(h),
+    ));
+}
+
+fn emit_svg_cmd(out: &mut String, cmd: &PlotCmd, clip_id: &mut usize) {
+    emit_svg_shape(out, cmd);
+    emit_svg_meta_cmd(out, cmd, clip_id);
+}
+
+fn emit_svg_shape(out: &mut String, cmd: &PlotCmd) {
+    match cmd {
+        PlotCmd::Rect {
+            x,
+            y,
+            w,
+            h,
+            fill,
+            stroke,
+            stroke_width,
+        } => emit_svg_rect(out, *x, *y, *w, *h, *fill, *stroke, *stroke_width),
+        PlotCmd::Line {
+            x1,
+            y1,
+            x2,
+            y2,
+            stroke,
+            width,
+            dashed,
+        } => emit_svg_line(out, *x1, *y1, *x2, *y2, *stroke, *width, *dashed),
+        PlotCmd::Circle {
+            cx,
+            cy,
+            r,
+            fill,
+            stroke,
+        } => emit_svg_circle(out, *cx, *cy, *r, *fill, *stroke),
+        PlotCmd::Text { .. } | PlotCmd::ClipPush { .. } | PlotCmd::ClipPop => {}
+    }
+}
+
+fn emit_svg_meta_cmd(out: &mut String, cmd: &PlotCmd, clip_id: &mut usize) {
+    match cmd {
+        PlotCmd::Text {
+            x,
+            y,
+            text,
+            color,
+            size,
+            align,
+        } => emit_svg_text(out, *x, *y, text, *color, *size, *align),
+        PlotCmd::ClipPush { x, y, w, h } => emit_svg_clip_push(out, clip_id, *x, *y, *w, *h),
+        PlotCmd::ClipPop => out.push_str("</g>"),
+        PlotCmd::Rect { .. } | PlotCmd::Line { .. } | PlotCmd::Circle { .. } => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_svg_rect(
+    out: &mut String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    fill: Option<Color>,
+    stroke: Option<Color>,
+    stroke_width: f64,
+) {
+    let fill_str = fill.map_or_else(|| "none".to_string(), Color::to_css);
+    out.push_str(&format!(
+        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{fill_str}\"",
+        fmt_coord(x),
+        fmt_coord(y),
+        fmt_coord(w.max(0.0)),
+        fmt_coord(h.max(0.0)),
+    ));
+    if let Some(sc) = stroke {
+        out.push_str(&format!(
+            " stroke=\"{}\" stroke-width=\"{}\"",
+            sc.to_css(),
+            fmt_coord(stroke_width)
+        ));
+    }
+    out.push_str("/>");
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_svg_line(
+    out: &mut String,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    stroke: Color,
+    width: f64,
+    dashed: bool,
+) {
+    out.push_str(&format!(
+        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{}\"",
+        fmt_coord(x1),
+        fmt_coord(y1),
+        fmt_coord(x2),
+        fmt_coord(y2),
+        stroke.to_css(),
+        fmt_coord(width),
+    ));
+    if dashed {
+        out.push_str(" stroke-dasharray=\"4,3\"");
+    }
+    out.push_str("/>");
+}
+
+fn emit_svg_circle(out: &mut String, cx: f64, cy: f64, r: f64, fill: Color, stroke: Option<Color>) {
+    out.push_str(&format!(
+        "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\"",
+        fmt_coord(cx),
+        fmt_coord(cy),
+        fmt_coord(r.max(0.0)),
+        fill.to_css(),
+    ));
+    if let Some(sc) = stroke {
+        out.push_str(&format!(" stroke=\"{}\" stroke-width=\"1.0\"", sc.to_css()));
+    }
+    out.push_str("/>");
+}
+
+fn emit_svg_text(
+    out: &mut String,
+    x: f64,
+    y: f64,
+    text: &str,
+    color: Color,
+    size: f64,
+    align: TextAlign,
+) {
+    out.push_str(&format!(
+        "<text x=\"{}\" y=\"{}\" fill=\"{}\" font-size=\"{}\" font-family=\"monospace\" text-anchor=\"{}\">{}</text>",
+        fmt_coord(x),
+        fmt_coord(y),
+        color.to_css(),
+        fmt_coord(size),
+        align.svg_anchor(),
+        xml_escape(text),
+    ));
+}
+
+fn fnv_bytes(h: &mut u64, bytes: &[u8]) {
+    for &b in bytes {
+        *h ^= u64::from(b);
+        *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+fn fnv_f64(h: &mut u64, v: f64) {
+    let q = if v.is_finite() {
+        (v * 100.0).round() as i64
+    } else {
+        0
+    };
+    fnv_bytes(h, &q.to_le_bytes());
+}
+
+fn fnv_color(h: &mut u64, c: Color) {
+    fnv_bytes(h, &[c.r, c.g, c.b, c.a]);
+}
+
+fn fnv_f64s(h: &mut u64, vals: &[f64]) {
+    for &v in vals {
+        fnv_f64(h, v);
+    }
+}
+
+fn fnv_opt_color(h: &mut u64, opt: Option<Color>) {
+    if let Some(c) = opt {
+        fnv_color(h, c);
+    }
+}
+
+fn hash_cmd(h: &mut u64, cmd: &PlotCmd) {
+    hash_shape_cmd(h, cmd);
+    hash_meta_cmd(h, cmd);
+}
+
+fn hash_shape_cmd(h: &mut u64, cmd: &PlotCmd) {
+    match cmd {
+        PlotCmd::Rect {
+            x,
+            y,
+            w,
+            h: ht,
+            fill,
+            stroke,
+            stroke_width,
+        } => {
+            fnv_bytes(h, &[1]);
+            fnv_f64s(h, &[*x, *y, *w, *ht, *stroke_width]);
+            fnv_opt_color(h, *fill);
+            fnv_opt_color(h, *stroke);
+        }
+        PlotCmd::Line {
+            x1,
+            y1,
+            x2,
+            y2,
+            stroke,
+            width,
+            dashed,
+        } => {
+            fnv_bytes(h, &[2, u8::from(*dashed)]);
+            fnv_f64s(h, &[*x1, *y1, *x2, *y2, *width]);
+            fnv_color(h, *stroke);
+        }
+        PlotCmd::Circle {
+            cx,
+            cy,
+            r,
+            fill,
+            stroke,
+        } => {
+            fnv_bytes(h, &[3]);
+            fnv_f64s(h, &[*cx, *cy, *r]);
+            fnv_color(h, *fill);
+            fnv_opt_color(h, *stroke);
+        }
+        PlotCmd::Text { .. } | PlotCmd::ClipPush { .. } | PlotCmd::ClipPop => {}
+    }
+}
+
+fn hash_meta_cmd(h: &mut u64, cmd: &PlotCmd) {
+    match cmd {
+        PlotCmd::Text {
+            x,
+            y,
+            text,
+            color,
+            size,
+            align,
+        } => {
+            fnv_bytes(h, &[4, *align as u8]);
+            fnv_f64s(h, &[*x, *y, *size]);
+            fnv_color(h, *color);
+            fnv_bytes(h, text.as_bytes());
+        }
+        PlotCmd::ClipPush { x, y, w, h: ht } => {
+            fnv_bytes(h, &[5]);
+            fnv_f64s(h, &[*x, *y, *w, *ht]);
+        }
+        PlotCmd::ClipPop => fnv_bytes(h, &[6]),
+        PlotCmd::Rect { .. } | PlotCmd::Line { .. } | PlotCmd::Circle { .. } => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::color::{ACCENT, BG_GROUND, BLUE, TEXT_PRIMARY};
+
+    #[test]
+    fn xml_escape_and_formatters_handle_edge_cases() {
+        assert_eq!(
+            xml_escape("<a & \"b\" 'c'>"),
+            "&lt;a &amp; &quot;b&quot; &#39;c&#39;&gt;"
+        );
+        assert_eq!(fmt_coord(-12.34), "-12.3");
+        assert_eq!(fmt_coord(f64::NAN), "0.0");
+        assert_eq!(fmt_fixed2(-3.5), "-3.50");
+        assert_eq!(fmt_fixed2(f64::INFINITY), "0.00");
+        let tm = FixedTextMetrics;
+        assert!((tm.measure_width("abcd", 10.0) - 24.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn plot_ir_emits_escaped_svg_and_deterministic_digest() {
+        let mut ir = PlotIr::new(320.0, 200.0, "A < B & C");
+        ir.push(PlotCmd::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 320.0,
+            h: 200.0,
+            fill: Some(BG_GROUND),
+            stroke: Some(ACCENT),
+            stroke_width: 1.0,
+        });
+        ir.push(PlotCmd::ClipPush {
+            x: 10.0,
+            y: 10.0,
+            w: 300.0,
+            h: 180.0,
+        });
+        ir.push(PlotCmd::Line {
+            x1: 10.0,
+            y1: 100.0,
+            x2: 310.0,
+            y2: 100.0,
+            stroke: BLUE,
+            width: 1.5,
+            dashed: true,
+        });
+        ir.push(PlotCmd::Circle {
+            cx: 160.0,
+            cy: 100.0,
+            r: 4.0,
+            fill: ACCENT,
+            stroke: Some(TEXT_PRIMARY),
+        });
+        ir.push(PlotCmd::Circle {
+            cx: 170.0,
+            cy: 100.0,
+            r: 3.0,
+            fill: ACCENT,
+            stroke: None,
+        });
+        ir.push(PlotCmd::Text {
+            x: 160.0,
+            y: 20.0,
+            text: "x < 5".into(),
+            color: TEXT_PRIMARY,
+            size: 12.0,
+            align: TextAlign::Center,
+        });
+        ir.push(PlotCmd::Text {
+            x: 12.0,
+            y: 40.0,
+            text: "L".into(),
+            color: TEXT_PRIMARY,
+            size: 10.0,
+            align: TextAlign::Start,
+        });
+        ir.push(PlotCmd::Text {
+            x: 308.0,
+            y: 40.0,
+            text: "R".into(),
+            color: TEXT_PRIMARY,
+            size: 10.0,
+            align: TextAlign::End,
+        });
+        ir.push(PlotCmd::ClipPop);
+
+        let svg = ir.to_svg();
+        assert!(svg.contains("A &lt; B &amp; C"));
+        assert!(svg.contains("x &lt; 5"));
+        assert!(svg.contains("stroke-dasharray=\"4,3\""));
+        assert!(svg.contains("<clipPath id=\"c1\">"));
+        assert!(svg.ends_with("</svg>"));
+        assert_eq!(ir.digest_hex().len(), 16);
+        assert_eq!(ir.fnv1a_64(), ir.fnv1a_64());
+        // Verify non-finite value hashing doesn't panic
+        let mut ir2 = PlotIr::new(f64::NAN, 100.0, "t");
+        ir2.push(PlotCmd::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 10.0,
+            h: 10.0,
+            fill: None,
+            stroke: None,
+            stroke_width: 0.0,
+        });
+        assert!(ir2.to_svg().contains("fill=\"none\""));
+        assert!(!ir2.digest_hex().is_empty());
+    }
+}

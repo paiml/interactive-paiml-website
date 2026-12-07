@@ -86,6 +86,11 @@ pub fn render_css(t: &Tokens) -> String {
          .sim-controls button, .sim-controls select {{ min-height: 44px; max-width: 100%; min-width: 0; padding: 8px 14px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; cursor: pointer; }}\n\
          .sim-controls button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); }}\n\
          .sim-controls label {{ color: var(--text-muted); font-size: 0.85rem; }}\n\
+         .sim-stage canvas.nb-pan, .nb-pan {{ touch-action: pan-y; }}\n\
+         .sim-stage canvas.nb-brush, .nb-brush {{ touch-action: none; }}\n\
+         .nb-controls button {{ min-height: 44px; min-width: 44px; }}\n\
+         [data-notebook-stage] label {{ min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; color: var(--text-secondary); font-size: 0.85rem; font-weight: 700; }}\n\
+         input[data-nb-share] {{ width: 100%; max-width: 100%; min-width: 44px; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
          .touch-pad {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; max-width: 100%; }}\n\
          .touch-dpad {{ display: grid; grid-template-columns: repeat(3, minmax(48px, 58px)); grid-template-rows: repeat(2, 48px); gap: 6px; }}\n\
          .touch-up {{ grid-column: 2; grid-row: 1; }}\n\
@@ -321,5 +326,9 @@ mod tests {
         assert!(css.contains(".cheatsheet-board"));
         assert!(css.contains(".sheet-panel"));
         assert!(css.contains("@media print"));
+        assert!(css.contains(".nb-pan { touch-action: pan-y; }"));
+        assert!(css.contains(".nb-brush { touch-action: none; }"));
+        assert!(css.contains(".nb-controls button { min-height: 44px; min-width: 44px; }"));
+        assert!(css.contains("input[data-nb-share]"));
     }
 }
