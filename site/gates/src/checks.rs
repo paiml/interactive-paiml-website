@@ -902,39 +902,42 @@ pub fn check_html_page(
 }
 
 /// Validate that a cheatsheet detail page renders a real multi-panel board and no poster fallback.
+fn push_if(out: &mut Vec<Finding>, cond: bool, path: &str, msg: String) {
+    if cond {
+        out.push(Finding::new("cheatsheet-board", path, msg));
+    }
+}
+
 pub fn check_cheatsheet_detail(html: &str, path: &str) -> Vec<Finding> {
     let doc = Html::parse_document(html);
     let mut out = Vec::new();
-    if doc.select(&sel("[data-cheatsheet-board]")).next().is_none() {
-        out.push(Finding::new(
-            "cheatsheet-board",
-            path,
-            "cheatsheet detail page missing [data-cheatsheet-board]",
-        ));
-    }
     let panels = doc.select(&sel("section.sheet-panel")).count();
-    if panels < 4 {
-        out.push(Finding::new(
-            "cheatsheet-board",
-            path,
-            format!("cheatsheet detail page has {panels} section.sheet-panel elements, need >= 4"),
-        ));
-    }
     let rows = doc.select(&sel(".sheet-row")).count();
-    if rows < 12 {
-        out.push(Finding::new(
-            "cheatsheet-board",
-            path,
-            format!("cheatsheet detail page has {rows} reference rows, need >= 12"),
-        ));
-    }
-    if doc.select(&sel("main img.poster-img")).next().is_some() {
-        out.push(Finding::new(
-            "cheatsheet-board",
-            path,
-            "cheatsheet detail page must not render <img class=\"poster-img\"> fallback inside <main>",
-        ));
-    }
+    push_if(
+        &mut out,
+        doc.select(&sel("[data-cheatsheet-board]")).next().is_none(),
+        path,
+        "cheatsheet detail page missing [data-cheatsheet-board]".into(),
+    );
+    push_if(
+        &mut out,
+        panels < 4,
+        path,
+        format!("cheatsheet detail page has {panels} section.sheet-panel elements, need >= 4"),
+    );
+    push_if(
+        &mut out,
+        rows < 12,
+        path,
+        format!("cheatsheet detail page has {rows} reference rows, need >= 12"),
+    );
+    push_if(
+        &mut out,
+        doc.select(&sel("main img.poster-img")).next().is_some(),
+        path,
+        "cheatsheet detail page must not render <img class=\"poster-img\"> fallback inside <main>"
+            .into(),
+    );
     out
 }
 /// Validate hex colors in CSS or SVG against the design-token palette.

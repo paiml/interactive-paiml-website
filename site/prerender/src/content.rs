@@ -578,6 +578,15 @@ fn validate_solutions(sols: &[SolutionEntry]) -> Result<(), String> {
     Ok(())
 }
 
+fn panel_fields_valid(p: &CheatSheetPanel) -> bool {
+    !p.heading.trim().is_empty()
+        && !p.badge.trim().is_empty()
+        && !p.rows.is_empty()
+        && p.rows
+            .iter()
+            .all(|r| !r.cmd.trim().is_empty() && !r.desc.trim().is_empty())
+}
+
 fn validate_cheatsheet_panels(slug: &str, panels: &[CheatSheetPanel]) -> Result<(), String> {
     if panels.len() < 4 {
         return Err(format!(
@@ -591,16 +600,8 @@ fn validate_cheatsheet_panels(slug: &str, panels: &[CheatSheetPanel]) -> Result<
             "{slug}: cheatsheet has {total_rows} rows, need >= 12"
         ));
     }
-    for p in panels {
-        let valid_panel = !p.heading.trim().is_empty()
-            && !p.badge.trim().is_empty()
-            && !p.rows.is_empty()
-            && p.rows
-                .iter()
-                .all(|r| !r.cmd.trim().is_empty() && !r.desc.trim().is_empty());
-        if !valid_panel {
-            return Err(format!("{slug}: empty cheatsheet panel or row field"));
-        }
+    if !panels.iter().all(panel_fields_valid) {
+        return Err(format!("{slug}: empty cheatsheet panel or row field"));
     }
     Ok(())
 }
