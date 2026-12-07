@@ -3,6 +3,7 @@
 pub mod content;
 pub mod feed;
 pub mod html;
+pub mod models_page;
 pub mod page;
 pub mod poster;
 pub mod style;
@@ -24,6 +25,16 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     check_io(&dest, fs::write(&dest, bytes))
 }
 
+fn require_apr_sha<'a>(
+    slug: &str,
+    hashes: &'a BTreeMap<String, String>,
+) -> Result<&'a str, String> {
+    hashes
+        .get(slug)
+        .map(String::as_str)
+        .ok_or_else(|| format!("{slug}: missing .apr sha256"))
+}
+
 fn resolve_apr_sha<'a>(
     apr_blob: Option<&str>,
     slug: &str,
@@ -33,11 +44,9 @@ fn resolve_apr_sha<'a>(
         return Ok(None);
     };
     let stem = blob.strip_suffix(".apr").unwrap_or(blob);
-    let sha = assets
-        .hashes
-        .get(stem)
-        .ok_or_else(|| format!("{slug}: missing .apr sha256 for '{blob}'"))?;
-    Ok(Some(sha.as_str()))
+    require_apr_sha(stem, &assets.hashes)
+        .map(Some)
+        .map_err(|_| format!("{slug}: missing .apr sha256 for '{blob}'"))
 }
 
 fn emit_models_and_sims(
@@ -47,20 +56,34 @@ fn emit_models_and_sims(
     game_apr_assets: &vendor::AprAssets,
     files: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<(), String> {
+    let apr_sizes: BTreeMap<String, usize> = apr_hashes
+        .keys()
+        .map(|slug| {
+            let len = files.get(&format!("apr/{slug}.apr")).map_or(0, Vec::len);
+            (slug.clone(), len)
+        })
+        .collect();
     files.insert(
         "models/index.html".into(),
-        html::render_doc(&page::models_index_page(c)).into_bytes(),
+        html::render_doc(&models_page::models_index_page(c, &apr_sizes)).into_bytes(),
     );
-    let apr_rt_boot = boots.get("apr_rt").unwrap_or("");
+    let apr_rt_boot = boots.require("apr_rt")?;
     for m in &c.models {
         files.insert(
             format!("posters/models/{}.svg", m.slug),
             poster::model_poster(m, &c.tokens).into_bytes(),
         );
-        let apr_sha = apr_hashes.get(&m.slug).map(String::as_str);
+        let apr_sha = require_apr_sha(&m.slug, apr_hashes)?;
         files.insert(
             format!("models/{}/index.html", m.slug),
-            html::render_doc(&page::model_detail_page(c, m, apr_sha, apr_rt_boot)).into_bytes(),
+            html::render_doc(&models_page::model_detail_page(
+                c,
+                m,
+                apr_sha,
+                &apr_sizes,
+                apr_rt_boot,
+            ))
+            .into_bytes(),
         );
     }
     files.insert(
