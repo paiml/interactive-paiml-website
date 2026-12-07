@@ -1,0 +1,17 @@
+schema: "playback-playbook/1"
+surface: bashrs
+route_pattern: "/solutions/bashrs-strict-ci-gate/"
+loop_model: dom-only
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 4
+controls:
+  - "[data-bashrs-preset=\"eval-inject\"]"
+  - "[data-bashrs-autofix]"
+  - "[data-bashrs-reset]"
+viewports: [[1440, 900], [768, 1024], [375, 812]]
+differential_assertions:
+  - "zero_canvas_elements"
+  - "preset_and_autofix_mutate_bashrs_output_and_receipt"
+  - "reset_restores_clean_state"
+  - "three_viewport_resize_keeps_playground_visible"

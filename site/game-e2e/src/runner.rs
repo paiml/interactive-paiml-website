@@ -619,6 +619,12 @@ mod tests {
             self.viewport_w = width;
             Ok(())
         }
+        fn grant_clipboard_permission(&mut self, _origin: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_download_dir(&mut self, _dir: &std::path::Path) -> Result<(), String> {
+            Ok(())
+        }
         fn take_console_errors(&mut self) -> Vec<String> {
             std::mem::take(&mut self.console_errs)
         }
@@ -678,6 +684,8 @@ mod tests {
             .unwrap()
             .is_empty());
         mock.add_init_script("").unwrap();
+        mock.grant_clipboard_permission("http://127.0.0.1").unwrap();
+        mock.set_download_dir(std::path::Path::new("/tmp")).unwrap();
 
         let mut bad_resize = MockDriver {
             steps: 0,

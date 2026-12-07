@@ -238,7 +238,6 @@ impl MountedAtlas {
             .draw_image_with_html_canvas_element(&self.overlay_layer.canvas, 0.0, 0.0);
         if let Some(poster) = &self.poster_el {
             let _ = poster.set_attribute("hidden", "");
-            let _ = poster.set_attribute("style", "display:none");
         }
     }
 }

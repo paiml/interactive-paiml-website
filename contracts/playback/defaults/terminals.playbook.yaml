@@ -1,0 +1,17 @@
+schema: "playback-playbook/1"
+surface: terminals
+route_pattern: "/terminals/<slug>/"
+loop_model: persistent-raf
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 32
+permissions: ["clipboardSanitizedWrite"]
+controls:
+  - "[data-sim-step]"
+  - "select[data-sim-speed]"
+  - "[data-sim-copy]"
+viewports: [[1440, 900], [768, 1024], [375, 812]]
+differential_assertions:
+  - "termtape_progresses_across_32_virtual_frames"
+  - "step_speed_copy_controls_mutate_canvas_with_zero_errors"
+  - "three_viewport_resize_non_blank"

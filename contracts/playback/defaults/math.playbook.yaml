@@ -1,0 +1,16 @@
+schema: "playback-playbook/1"
+surface: math
+route_pattern: "/math/<slug>/"
+loop_model: persistent-raf
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 8
+controls:
+  - "[data-sim-step-mode]"
+  - "button[data-sim-scenario]"
+  - "[data-sim-toggle]"
+viewports: [[1440, 900], [768, 1024], [375, 812]]
+differential_assertions:
+  - "canvas_non_blank_64x36"
+  - "step_mode_or_scenario_mutates_frame_hash"
+  - "three_viewport_resize_non_blank"

@@ -1,0 +1,19 @@
+schema: "playback-playbook/1"
+surface: cdp-automation
+route_pattern: "/cdp-7a/"
+loop_model: dom-only
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 2
+controls:
+  - "#name"
+  - "#email"
+  - "#submit-btn"
+  - "#dl-link"
+keys: ["Tab"]
+differential_assertions:
+  - "tab_focus_reaches_name_input"
+  - "empty_form_blocked_by_html5_validation"
+  - "valid_form_navigates_to_done_page"
+  - "download_behavior_receipt_matches_expected_sha256"
+  - "zero_console_and_network_errors"

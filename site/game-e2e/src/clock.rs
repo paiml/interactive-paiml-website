@@ -36,6 +36,19 @@ impl CanvasProbe {
             && self.distinct_colors >= 6
             && self.non_bg_pixels >= 25
     }
+
+    /// True iff the canvas has nonzero backing dimensions and rendered non-background content
+    /// (supports sparse/monochrome terminal canvases as well as full-color scenes).
+    #[must_use]
+    pub fn has_content(&self) -> bool {
+        self.ok
+            && self.backing_width > 0
+            && self.backing_height > 0
+            && self.width > 100.0
+            && self.height > 50.0
+            && self.distinct_colors >= 2
+            && self.non_bg_pixels >= 1
+    }
 }
 
 /// Test-harness-only init script injected via `Page.addScriptToEvaluateOnNewDocument`.
@@ -91,6 +104,7 @@ pub const VIRTUAL_CLOCK_INIT_JS: &str = r#"(() => {
 
   const injectNoAnimCss = () => {
     if (document.getElementById('__studio-no-anim')) return;
+    if (document.querySelector('meta[http-equiv="Content-Security-Policy"]')) return;
     const host = document.head || document.documentElement;
     if (!host) return;
     const style = document.createElement('style');
@@ -282,10 +296,12 @@ mod tests {
             frame_hash: "a".repeat(64),
         };
         assert!(good.is_non_blank());
+        assert!(good.has_content());
 
         let mut blank = good.clone();
-        blank.distinct_colors = 2;
+        blank.distinct_colors = 1;
         assert!(!blank.is_non_blank());
+        assert!(!blank.has_content());
 
         let mut zero_backing = good;
         zero_backing.backing_width = 0;

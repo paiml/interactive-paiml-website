@@ -1,0 +1,20 @@
+schema: "playback-playbook/1"
+surface: games
+route_pattern: "/games/<slug>/"
+loop_model: persistent-raf
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 16
+controls:
+  - "button[data-sim-scenario]"
+  - "[data-sim-toggle]"
+  - "[data-sim-reset]"
+  - "canvas[data-sim-canvas]"
+keys: ["Space", "ArrowLeft", "ArrowUp", "ArrowRight", "KeyW", "Escape"]
+viewports: [[1440, 900], [768, 1024], [375, 812]]
+differential_assertions:
+  - "mode_toggled_ai_to_human"
+  - "held_keys_mutate_state_and_frame_vs_no_input"
+  - "pause_freezes_steps_across_16_frames"
+  - "reset_mutates_state_and_restores_healthy_invariant"
+  - "three_viewport_resize_non_blank"

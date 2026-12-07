@@ -1,0 +1,18 @@
+schema: "playback-playbook/1"
+surface: finance
+route_pattern: "/finance/<slug>/"
+loop_model: persistent-raf
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 6
+controls:
+  - "button[data-sim-scenario]"
+  - "[data-sim-toggle]"
+  - "[data-sim-reset]"
+  - "details[data-apr-editor]"
+viewports: [[1440, 900], [768, 1024], [375, 812]]
+differential_assertions:
+  - "canvas_non_blank_64x36"
+  - "scenario_pause_reset_mutate_frame_hash"
+  - "apr_editor_falsify_and_repair"
+  - "three_viewport_resize_non_blank"

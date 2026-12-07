@@ -268,6 +268,12 @@ mod tests {
         fn set_viewport(&mut self, _w: u32, _h: u32, _d: f64) -> Result<(), String> {
             Ok(())
         }
+        fn grant_clipboard_permission(&mut self, _origin: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_download_dir(&mut self, _dir: &std::path::Path) -> Result<(), String> {
+            Ok(())
+        }
         fn take_console_errors(&mut self) -> Vec<String> {
             if self.route.contains("console-error") && !self.pass_mutants {
                 vec!["console.error: injected".into()]
@@ -300,6 +306,10 @@ mod tests {
             pass_mutants: false,
             fail_positive: false,
         };
+        assert!(ok_drv
+            .grant_clipboard_permission("http://127.0.0.1")
+            .is_ok());
+        assert!(ok_drv.set_download_dir(&dir).is_ok());
         let log = run_self_test_cdp_with_driver(&mut ok_drv, &srv).expect("cdp self-test");
         assert_eq!(log.len(), 5);
         assert!(ok_drv

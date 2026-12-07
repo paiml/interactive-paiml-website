@@ -1,0 +1,17 @@
+schema: "playback-playbook/1"
+surface: maps
+route_pattern: "/maps/us-economic-atlas/"
+loop_model: event-driven
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 22
+controls:
+  - "[data-maps-year]"
+  - "[data-maps-lens]"
+  - "button[data-maps-reset]"
+keys: ["Equal", "Minus", "Digit0"]
+viewports: [[1440, 900], [768, 1024], [375, 812]]
+differential_assertions:
+  - "year_slider_and_metric_select_mutate_canvas"
+  - "zoom_keys_and_reset_button_respond"
+  - "three_viewport_resize_preserves_crisp_non_blank_canvas"
