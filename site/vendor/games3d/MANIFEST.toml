@@ -1,7 +1,7 @@
-# Track B Classic 3D WebGL2 Vector Arcade Games (crates/games3d-web)
-aprender_rev = "3b320bd3c77e4704ac09a84f092da613a56de147"
+# Machine-generated games3d WASM bundle.
+aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
 
 [sha256]
 "games3d_boot.js" = "f2a8d50a219cd391d3eb457468725b05f3017fe1a41b9a349f33c4bad7546af7"
-"games3d_web.js" = "0e6d23ff481950119831c25e98cc4100d336d001d750ef63726bd7927f1b3e12"
-"games3d_web_bg.wasm" = "ab2950ea4f52d4e8d84568d3425b9049633f01b1d124f73769a7506e4d03fb48"
+"games3d_web.js" = "40b35f51a90071b45ecd723f63f9d96710f6374835a148daa657fc1e9d0668aa"
+"games3d_web_bg.wasm" = "052550c358cbee97d4b87c1141c336072b3a4d629c406e1d221e2d8e62c55b53"

@@ -77,12 +77,35 @@ pub fn render_css(t: &Tokens) -> String {
          .meta-item dd {{ margin: 0; color: var(--text-secondary); font-size: 0.9rem; overflow-wrap: anywhere; }}\n\
          .sim-stage {{ position: relative; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; margin: 16px 0; }}\n\
          .sim-stage-wrap {{ outline: none; border-radius: 8px; }}\n\
-         .sim-stage-wrap:focus-visible, [data-sim-root]:focus-visible, .sim-controls button:focus-visible, .sim-controls select:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
-         .sim-stage canvas {{ width: 100%; aspect-ratio: 16 / 9; background: var(--bg-ground); }}\n\
+         .sim-stage-wrap:focus-visible, [data-sim-root]:focus-visible, .sim-controls button:focus-visible, .sim-controls select:focus-visible, .touch-pad button:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
+         .sim-stage canvas {{ width: 100%; aspect-ratio: 16 / 9; background: var(--bg-ground); touch-action: none; user-select: none; -webkit-user-select: none; }}\n\
          .sim-poster {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-ground); }}\n\
          .sim-controls {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }}\n\
          .sim-controls button, .sim-controls select {{ min-height: 44px; padding: 8px 14px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; cursor: pointer; }}\n\
+         .sim-controls button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); }}\n\
          .sim-controls label {{ color: var(--text-muted); font-size: 0.85rem; }}\n\
+         .touch-pad {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; max-width: 100%; }}\n\
+         .touch-dpad {{ display: grid; grid-template-columns: repeat(3, minmax(48px, 58px)); grid-template-rows: repeat(2, 48px); gap: 6px; }}\n\
+         .touch-up {{ grid-column: 2; grid-row: 1; }}\n\
+         .touch-left {{ grid-column: 1; grid-row: 2; }}\n\
+         .touch-down {{ grid-column: 2; grid-row: 2; }}\n\
+         .touch-right {{ grid-column: 3; grid-row: 2; }}\n\
+         .touch-actions {{ display: flex; align-items: center; gap: 10px; }}\n\
+         .touch-pad button {{ min-width: 48px; min-height: 48px; padding: 6px 4px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 8px; font-family: inherit; font-size: 0.76rem; font-weight: 700; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }}\n\
+         .touch-pad button.touch-fire {{ min-width: 76px; min-height: 64px; border-color: var(--accent); color: var(--accent); }}\n\
+         .touch-pad button.is-active, .touch-pad button:active {{ background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }}\n\
+         .sim-stage-wrap:fullscreen, .sim-stage-wrap.is-fullscreen {{ position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; margin: 0; padding: 10px; z-index: 9999; background: var(--bg-ground); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; overflow: hidden; }}\n\
+         .sim-stage-wrap:fullscreen .sim-controls, .sim-stage-wrap.is-fullscreen .sim-controls {{ order: 1; margin: 0; justify-content: center; flex-shrink: 0; }}\n\
+         .sim-stage-wrap:fullscreen .sim-readouts, .sim-stage-wrap.is-fullscreen .sim-readouts {{ order: 2; padding: 6px 12px; font-size: 0.78rem; gap: 12px; flex-shrink: 0; width: 100%; justify-content: center; }}\n\
+         .sim-stage-wrap:fullscreen .sim-stage, .sim-stage-wrap.is-fullscreen .sim-stage {{ order: 3; flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; container-type: size; display: flex; align-items: center; justify-content: center; }}\n\
+         .sim-stage-wrap:fullscreen .sim-stage canvas, .sim-stage-wrap.is-fullscreen .sim-stage canvas {{ width: min(100cqw, calc(100cqh * 16 / 9)); height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 16 / 9; }}\n\
+         .sim-stage-wrap:fullscreen .touch-pad, .sim-stage-wrap.is-fullscreen .touch-pad {{ order: 4; flex-shrink: 0; width: 100%; max-width: 560px; margin: 0; background: color-mix(in srgb, var(--bg-surface) 88%, transparent); }}\n\
+         .sim-stage-wrap:fullscreen .kbd-legend, .sim-stage-wrap.is-fullscreen .kbd-legend {{ display: none; }}\n\
+         @media (orientation: landscape) and (max-height: 520px) {{\n\
+           .sim-stage-wrap:fullscreen .sim-readouts, .sim-stage-wrap.is-fullscreen .sim-readouts {{ display: none; }}\n\
+           .sim-stage-wrap:fullscreen .touch-pad, .sim-stage-wrap.is-fullscreen .touch-pad {{ position: fixed; left: 12px; right: 12px; bottom: 10px; max-width: none; width: auto; padding: 0; background: transparent; border-color: transparent; pointer-events: none; z-index: 10; }}\n\
+           .sim-stage-wrap:fullscreen .touch-pad button, .sim-stage-wrap.is-fullscreen .touch-pad button {{ pointer-events: auto; background: color-mix(in srgb, var(--bg-elev) 72%, transparent); }}\n\
+         }}\n\
          .kbd-legend {{ display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; font-size: 0.84rem; color: var(--text-secondary); align-items: center; }}\n\
          kbd {{ display: inline-block; padding: 2px 7px; border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--border-subtle); color: var(--accent); font-family: inherit; font-size: 0.8rem; font-weight: 700; }}\n\
          .sim-readouts {{ display: flex; flex-wrap: wrap; gap: 18px; padding: 12px 16px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; font-size: 0.86rem; color: var(--text-secondary); }}\n\
@@ -101,14 +124,16 @@ pub fn render_css(t: &Tokens) -> String {
          .studio-grid {{ display: grid; grid-template-columns: minmax(290px, 360px) minmax(0, 1fr); gap: 20px; align-items: start; }}\n\
          .studio-grid > * {{ min-width: 0; max-width: 100%; }}\n\
          @media (max-width: 900px) {{ .studio-grid {{ grid-template-columns: minmax(0, 1fr); }} }}\n\
-         .studio-pane {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px; display: grid; gap: 12px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }}\n\
+         .table-scroll {{ width: 100%; max-width: 100%; overflow-x: auto; }}\n\
+         .studio-pane {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }}\n\
          .studio-pane h2, .studio-pane h3 {{ overflow-wrap: anywhere; }}\n\
-         .studio-field {{ display: grid; gap: 4px; font-size: 0.85rem; min-width: 0; }}\n\
+         .studio-field {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 0.85rem; min-width: 0; }}\n\
          .studio-field label {{ color: var(--text-secondary); font-weight: 700; display: flex; justify-content: space-between; gap: 8px; }}\n\
-         .studio-field select, .studio-field button {{ width: 100%; max-width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.86rem; cursor: pointer; }}\n\
+         .studio-field select, .studio-field button {{ min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.86rem; cursor: pointer; width: 100%; max-width: 100%; min-width: 0; }}\n\
          .studio-field select:focus-visible, .studio-field button:focus-visible, .studio-slider:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .studio-slider {{ width: 100%; min-height: 44px; accent-color: var(--accent); cursor: pointer; margin: 0; }}\n\
-         .studio-workbench {{ display: grid; gap: 10px; border-top: 1px solid var(--border-subtle); padding-top: 12px; min-width: 0; overflow-wrap: anywhere; }}\n\
+         .studio-workbench {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; border-top: 1px solid var(--border-subtle); padding-top: 12px; min-width: 0; overflow-wrap: anywhere; }}\n\
+         [data-studio-brain-sha], [data-studio-brain-status] {{ overflow-wrap: anywhere; word-break: break-word; }}\n\
          .studio-btn-row {{ display: flex; flex-wrap: wrap; gap: 8px; }}\n\
          .studio-btn-row button {{ min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; cursor: pointer; }}\n\
          .studio-btn-row button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); font-weight: 700; }}\n\
@@ -170,5 +195,12 @@ mod tests {
         assert!(css.contains(".kbd-legend"));
         assert!(!css.contains("\\\n"), "stray trailing backslash in CSS");
         assert!(css.contains("}\n.contract-table th, .contract-table td {"));
+        assert!(css.contains(".touch-pad"));
+        assert!(css.contains("touch-action: none;"));
+        assert!(css.contains("user-select: none;"));
+        assert!(css.contains(".sim-stage-wrap:fullscreen"));
+        assert!(css.contains(".sim-stage-wrap.is-fullscreen"));
+        assert!(!css.contains('\\'));
+        assert!(css.contains("\n.kbd-legend {"));
     }
 }

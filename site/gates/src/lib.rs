@@ -5,8 +5,8 @@ pub mod links;
 pub mod shacl;
 
 use checks::{
-    check_marketing_feed, check_palette_colors, check_svg_poster, gz_len, inspect_html_page,
-    Finding, ScriptPolicy,
+    check_marketing_feed, check_mobile_game_css, check_palette_colors, check_svg_poster, gz_len,
+    inspect_html_page, Finding, ScriptPolicy,
 };
 use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
@@ -558,6 +558,7 @@ pub fn verify_with_nt(
 
     let css = read_text(&built_dir.join("site.css"))?;
     findings.extend(check_palette_colors(&css, "site.css", &allowed));
+    findings.extend(check_mobile_game_css(&css));
     let fav = read_text(&built_dir.join("favicon.svg"))?;
     findings.extend(check_svg_poster(&fav, "favicon.svg", &allowed));
     let shared_gz =

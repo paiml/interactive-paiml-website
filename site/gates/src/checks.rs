@@ -210,7 +210,62 @@ fn check_live_sim_dom(
     }
 }
 
+fn check_game_touch_and_fullscreen(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    if doc
+        .select(&sel(
+            ".sim-controls button[data-sim-fullscreen][aria-pressed=\"false\"]",
+        ))
+        .next()
+        .is_none()
+    {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "game page missing .sim-controls button[data-sim-fullscreen][aria-pressed=\"false\"]",
+        ));
+    }
+    if doc
+        .select(&sel(
+            ".sim-stage-wrap .touch-pad[data-touch-pad][role=\"group\"][aria-label]",
+        ))
+        .next()
+        .is_none()
+    {
+        out.push(Finding::new(
+            "live-sim",
+            path,
+            "game page missing .sim-stage-wrap .touch-pad[data-touch-pad]",
+        ));
+    }
+    for key in ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"] {
+        let query = format!("[data-touch-pad] button[data-touch-key=\"{key}\"]");
+        if doc.select(&sel(&query)).next().is_none() {
+            out.push(Finding::new(
+                "live-sim",
+                path,
+                format!("game page missing {query}"),
+            ));
+        }
+    }
+}
+
+fn check_game_telemetry(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    for marker in ["[data-sim-invariant]", "[data-sim-metric]"] {
+        if let Some(node) = doc.select(&sel(marker)).next() {
+            let text: String = node.text().collect();
+            if !text.is_ascii() {
+                out.push(Finding::new(
+                    "live-sim",
+                    path,
+                    format!("{marker} telemetry must be ASCII-only"),
+                ));
+            }
+        }
+    }
+}
+
 fn check_game_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
+    check_game_touch_and_fullscreen(doc, path, out);
     if doc
         .select(&sel(
             "section#sim [data-sim-root][tabindex=\"0\"][role=\"region\"][aria-label]",
@@ -257,18 +312,7 @@ fn check_game_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
             "static HTML must not emit runtime data-games-mounted",
         ));
     }
-    for marker in ["[data-sim-invariant]", "[data-sim-metric]"] {
-        if let Some(node) = doc.select(&sel(marker)).next() {
-            let text: String = node.text().collect();
-            if !text.is_ascii() {
-                out.push(Finding::new(
-                    "live-sim",
-                    path,
-                    format!("{marker} telemetry must be ASCII-only"),
-                ));
-            }
-        }
-    }
+    check_game_telemetry(doc, path, out);
 }
 
 fn verify_apr_blob_sha(
@@ -337,6 +381,7 @@ fn check_gamestudio_dom(
     out: &mut Vec<Finding>,
 ) {
     check_live_sim_dom(doc, path, ScriptPolicy::GameStudioBoot, html, out);
+    check_game_touch_and_fullscreen(doc, path, out);
     for marker in [
         "[data-studio-app]",
         "[data-studio-template]",
@@ -755,6 +800,34 @@ pub fn check_html_page(
     inspect_html_page(html, path, policy, require_share_menu, built_dir).1
 }
 
+/// Validate required mobile touch and fullscreen CSS rules in `site.css`.
+pub fn check_mobile_game_css(css: &str) -> Vec<Finding> {
+    let mut out = Vec::new();
+    if css.contains('\\') {
+        out.push(Finding::new(
+            "mobile-css",
+            "site.css",
+            "site.css contains stray backslash escape",
+        ));
+    }
+    for marker in [
+        "touch-action: none;",
+        "user-select: none;",
+        ".touch-pad",
+        ".sim-stage-wrap:fullscreen",
+        ".sim-stage-wrap.is-fullscreen",
+    ] {
+        if !css.contains(marker) {
+            out.push(Finding::new(
+                "mobile-css",
+                "site.css",
+                format!("site.css missing required mobile/fullscreen rule '{marker}'"),
+            ));
+        }
+    }
+    out
+}
+
 /// Validate hex colors in CSS or SVG against the design-token palette.
 pub fn check_palette_colors(text: &str, path: &str, allowed: &BTreeSet<String>) -> Vec<Finding> {
     let re = Regex::new(r"#[0-9a-fA-F]{3,8}\b").expect("valid hex regex");
@@ -1075,5 +1148,22 @@ mod tests {
         assert!(f_og_rel
             .iter()
             .any(|x| x.rule == "og-integrity" && x.message.contains("also-missing.svg")));
+    }
+
+    #[test]
+    fn catches_mobile_touch_and_fullscreen_violations() {
+        let dir = Path::new(".");
+        let bad_games = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1></body></html>";
+        for policy in [ScriptPolicy::Games2dBoot, ScriptPolicy::Games3dBoot] {
+            let f_g = check_html_page(bad_games, "game.html", policy, false, dir);
+            assert!(f_g
+                .iter()
+                .any(|x| x.message.contains("data-sim-fullscreen")));
+            assert!(f_g.iter().any(|x| x.message.contains("data-touch-pad")));
+            assert!(f_g.iter().any(|x| x.message.contains("ArrowLeft")));
+            assert!(f_g.iter().any(|x| x.message.contains("Space")));
+        }
+        assert_eq!(check_mobile_game_css("").len(), 5);
+        assert_eq!(check_mobile_game_css("\\").len(), 6);
     }
 }
