@@ -36,6 +36,9 @@ pub fn active_packs(c: &Content, apr_hashes: &BTreeMap<String, String>) -> BTree
     for g in &c.games {
         packs.insert(g.bundle.clone());
     }
+    for f in &c.finance {
+        packs.insert(f.bundle.clone());
+    }
     if c.models.iter().any(|m| apr_hashes.contains_key(&m.slug)) {
         packs.insert("apr_rt".into());
     }
@@ -292,6 +295,8 @@ mod tests {
         let active = active_packs(&c, &apr.hashes);
         assert!(active.contains("sim"));
         assert!(active.contains("games2d"));
+        assert!(active.contains("finance-pack-01"));
+        assert!(active.contains("finance-pack-02"));
         assert!(active.contains("gamestudio"));
 
         let mut c_min = c.clone();

@@ -1,8 +1,9 @@
 //! Pure-Rust HTML, sitemap, and robots.txt page renderers for interactive.paiml.com.
 
 use crate::content::{
-    CheatSheetEntry, Content, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry,
-    CHEATSHEET_CATEGORIES, GAME_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS, SOLUTION_TOOLS,
+    CheatSheetEntry, Content, FinanceEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry,
+    SolutionEntry, CHEATSHEET_CATEGORIES, GAME_CATEGORIES, MODEL_FAMILIES, SIM_DOMAINS,
+    SOLUTION_TOOLS,
 };
 use crate::feed::{cheatsheet_receipt_sha256, math_receipt_sha256, solution_receipt_sha256};
 use crate::html::{el, escape_text, url_encode, El};
@@ -57,7 +58,13 @@ fn default_og_image(origin: &str, url: &str) -> String {
         (Some(sec), Some(slug), None)
             if matches!(
                 sec,
-                "models" | "simulations" | "solutions" | "cheatsheets" | "math" | "games"
+                "models"
+                    | "simulations"
+                    | "solutions"
+                    | "cheatsheets"
+                    | "math"
+                    | "games"
+                    | "finance"
             ) =>
         {
             format!("{origin}posters/{sec}/{slug}.svg")
@@ -174,6 +181,7 @@ fn header(c: &Content) -> El {
                                 .attr("href", "/games/")
                                 .text(format!("Games ({})", c.games.len())),
                         )
+                        .child(el("a").attr("href", "/finance/").text("Finance"))
                         .child(
                             el("a")
                                 .attr("href", &c.site.crosslink_courses_url)
@@ -475,6 +483,33 @@ fn math_card(m: &MathEntry) -> El {
         .child(el("p").class("muted").text(&m.summary))
 }
 
+fn finance_card(f: &FinanceEntry) -> El {
+    el("article")
+        .class("card")
+        .child(
+            el("img")
+                .class("poster-img")
+                .attr("src", format!("/posters/finance/{}.svg", f.slug))
+                .attr("alt", format!("{} financial simulation poster", f.title))
+                .attr("width", "640")
+                .attr("height", "360")
+                .attr("loading", "lazy"),
+        )
+        .child(
+            el("span")
+                .class("badge")
+                .text(format!("{} // {}", f.finance_id, f.license_spdx)),
+        )
+        .child(
+            el("h3").child(
+                el("a")
+                    .attr("href", format!("/finance/{}/", f.slug))
+                    .text(&f.title),
+            ),
+        )
+        .child(el("p").class("muted").text(&f.summary))
+}
+
 /// Render the homepage `/index.html`.
 pub fn home_page(c: &Content) -> El {
     let featured_models: Vec<El> = c
@@ -512,6 +547,12 @@ pub fn home_page(c: &Content) -> El {
         .iter()
         .filter(|g| g.featured)
         .map(game_card)
+        .collect();
+    let featured_finance: Vec<El> = c
+        .finance
+        .iter()
+        .filter(|f| f.featured)
+        .map(finance_card)
         .collect();
     let project_cards: Vec<El> = c
         .site
@@ -668,6 +709,26 @@ pub fn home_page(c: &Content) -> El {
             ),
         );
 
+    let finance_sec = el("section")
+        .attr("id", "featured-finance")
+        .child(el("h2").text("Cited Financial Simulations (Rust + WASM)"))
+        .child(el("p").class("lede").text(format!(
+            "{} open-licensed financial simulations backed by US Census, BLS CPI-U, Shiller Yale, FRED, and WID.world datasets with f64 contracts, Presentation MathML, and live parameter repair.",
+            c.finance.len()
+        )))
+        .child(el("div").class("grid").children(featured_finance))
+        .child(
+            el("div").class("actions").child(
+                el("a")
+                    .class("button")
+                    .attr("href", "/finance/")
+                    .text(format!(
+                        "Explore all {} financial simulations",
+                        c.finance.len()
+                    )),
+            ),
+        );
+
     let ecosystem = el("section")
         .attr("id", "ecosystem")
         .child(el("h2").text("Related Learning & Research Hubs"))
@@ -701,6 +762,7 @@ pub fn home_page(c: &Content) -> El {
         .child(sheets_sec)
         .child(math_sec)
         .child(games_sec)
+        .child(finance_sec)
         .child(ecosystem);
 
     shell(
@@ -1396,10 +1458,16 @@ fn simulation_stage_editor(s: &SimulationEntry) -> El {
     apr_editor(default_apr_spec(&s.preset), fix_label)
 }
 
+fn is_pack_stage(bundle: &str) -> bool {
+    bundle.starts_with("sim-pack-")
+        || bundle.starts_with("sim3d-pack-")
+        || bundle.starts_with("finance-pack-")
+}
+
 /// Render the interactive simulation canvas stage, controls, readouts, and `.apr` editor.
 fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
     let is_wave = !matches!(s.bundle.as_str(), "sim" | "demos");
-    let is_sim_pack = s.bundle.starts_with("sim-pack-") || s.bundle.starts_with("sim3d-pack-");
+    let is_sim_pack = is_pack_stage(&s.bundle);
     let controls = simulation_stage_controls(s, is_wave, is_sim_pack);
     let readouts = if is_wave {
         wave1_readouts(s)
@@ -2432,6 +2500,261 @@ fn game_detail_contract_section(c: &Content, g: &GameEntry, meta: El) -> El {
         )
 }
 
+/// Render `/finance/index.html` (0 scripts).
+pub fn finance_index_page(c: &Content) -> El {
+    let url = format!("{}finance/", c.site.origin);
+    let count = c.finance.len();
+    let title = format!(
+        "Cited Financial Simulations ({count}) — {}",
+        c.site.site_name
+    );
+    let intro = "Open-licensed empirical financial simulations executing in zero-JS Rust+WASM with f64 mathematical contracts, machine-verified dataset SHA-256 locks, Presentation MathML, and live parameter repair.";
+    let main = el("main").attr("id", "main").class("wrap").child(
+        el("section")
+            .child(
+                el("p")
+                    .class("eyebrow")
+                    .text(format!("CATALOG // {count} CITED FINANCIAL SIMULATIONS")),
+            )
+            .child(el("h1").text("Cited Financial Simulations"))
+            .child(el("p").class("lede").text(intro))
+            .child(share_menu(&url, &title, "Share Financial Simulations"))
+            .child(
+                el("p")
+                    .class("muted")
+                    .text("Educational simulation only - not investment advice"),
+            )
+            .child(el("h2").text("Seed Wave Empirical Simulations"))
+            .child(
+                el("div")
+                    .class("grid")
+                    .children(c.finance.iter().map(finance_card)),
+            ),
+    );
+    shell(c, &url, &title, intro, None, main)
+}
+
+fn finance_live_stage(f: &FinanceEntry, poster_src: &str) -> El {
+    let canvas = el("canvas")
+        .attr("data-sim-canvas", "")
+        .attr("data-sim-preset", &f.preset)
+        .attr("data-sim-seed", f.seed.to_string())
+        .attr("width", "960")
+        .attr("height", "540")
+        .attr("role", "img")
+        .attr(
+            "aria-label",
+            format!("{} interactive financial canvas", f.title),
+        );
+    let stage = el("div").class("sim-stage").child(canvas).child(
+        el("div")
+            .class("sim-poster")
+            .attr("data-sim-poster", "")
+            .child(
+                el("img")
+                    .class("poster-img")
+                    .attr("src", poster_src)
+                    .attr("alt", format!("{} poster preview", f.title))
+                    .attr("width", "640")
+                    .attr("height", "360"),
+            ),
+    );
+    let controls = el("div")
+        .class("sim-controls")
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-toggle", "")
+                .attr("aria-pressed", "true")
+                .text("Pause"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-reset", "")
+                .text("Reset"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-sim-scenario", "")
+                .text("Cycle Scenario"),
+        )
+        .child(fullscreen_button());
+    let readouts = el("div")
+        .class("sim-readouts")
+        .attr("aria-live", "polite")
+        .child(
+            el("p")
+                .text("Steps: ")
+                .child(el("span").attr("data-sim-steps", "").text("0")),
+        )
+        .child(
+            el("p")
+                .text("Invariant: ")
+                .child(el("span").attr("data-sim-invariant", "").text("OK")),
+        )
+        .child(
+            el("p")
+                .text("Metric: ")
+                .child(el("span").attr("data-sim-metric", "").text("0.0")),
+        )
+        .child(
+            el("p")
+                .text("Seed: ")
+                .child(el("span").text(f.seed.to_string())),
+        );
+    el("div")
+        .class("sim-stage-wrap")
+        .attr("data-sim-root", "")
+        .child(stage)
+        .child(controls)
+        .child(readouts)
+        .child(apr_editor(&f.default_spec, "Repair Financial Contract"))
+}
+
+/// Render `/finance/<slug>/index.html`.
+pub fn finance_detail_page(c: &Content, f: &FinanceEntry, finance_boot: &str) -> El {
+    let url = format!("{}finance/{}/", c.site.origin, f.slug);
+    let title = format!("{} ({}) — {}", f.title, f.finance_id, c.site.site_name);
+    let poster_src = format!("/posters/finance/{}.svg", f.slug);
+
+    let cite_rows: Vec<El> = f
+        .citations
+        .iter()
+        .map(|cite| {
+            let source_cell = if cite.url.is_empty() {
+                el("td").text(&cite.label)
+            } else {
+                el("td").child(
+                    el("a")
+                        .attr("href", &cite.url)
+                        .attr("rel", "noopener")
+                        .text(&cite.label),
+                )
+            };
+            el("tr")
+                .attr("data-finance-citation", "")
+                .child(source_cell)
+                .child(el("td").child(el("code").text(&cite.license)))
+        })
+        .collect();
+
+    let meta = el("dl")
+        .class("meta-grid")
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Dataset Vintage"))
+                .child(
+                    el("dd")
+                        .attr("data-finance-vintage", "")
+                        .text(&f.vintage_date),
+                ),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("License (SPDX)"))
+                .child(
+                    el("dd")
+                        .attr("data-finance-license", "")
+                        .text(&f.license_spdx),
+                ),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Dataset SHA-256"))
+                .child(
+                    el("dd").child(
+                        el("code")
+                            .attr("data-finance-sha256", "")
+                            .text(&f.dataset_sha256),
+                    ),
+                ),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("WASM Bundle"))
+                .child(el("dd").child(el("code").text(&f.bundle))),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Mathematical Contract"))
+                .child(el("dd").text(&f.contract)),
+        )
+        .child(
+            el("div")
+                .class("meta-item")
+                .child(el("dt").text("Falsification & Repair"))
+                .child(el("dd").text(&f.falsification)),
+        );
+
+    let main = el("main")
+        .attr("id", "main")
+        .class("wrap")
+        .child(
+            el("nav")
+                .class("breadcrumb")
+                .attr("aria-label", "Breadcrumb")
+                .child(el("a").attr("href", "/").text("Home"))
+                .text(" / ")
+                .child(el("a").attr("href", "/finance/").text("Finance"))
+                .text(format!(" / {}", f.finance_id)),
+        )
+        .child(
+            el("section")
+                .child(
+                    el("p")
+                        .class("eyebrow")
+                        .text(format!("{} // {}", f.finance_id, f.license_spdx)),
+                )
+                .child(el("h1").text(&f.title))
+                .child(el("p").class("lede").text(&f.summary))
+                .child(share_menu(&url, &title, &format!("Share {}", f.title)))
+                .child(finance_live_stage(f, &poster_src))
+                .child(
+                    el("p")
+                        .class("muted")
+                        .attr("data-finance-disclaimer", "")
+                        .text(&f.disclaimer),
+                ),
+        )
+        .child(
+            el("section")
+                .child(el("h2").text("Governing Equation & Verification Contract"))
+                .child(
+                    el("div")
+                        .class("equation-box")
+                        .child(el("p").class("muted").text(&f.equation_label))
+                        .raw(&f.equation_mathml),
+                )
+                .child(meta),
+        )
+        .child(
+            el("section")
+                .child(el("h2").text("Data Sources & Citations"))
+                .child(
+                    el("table")
+                        .class("data-table")
+                        .attr("data-finance-citations", "")
+                        .child(
+                            el("thead").child(
+                                el("tr")
+                                    .child(el("th").text("Authoritative Source"))
+                                    .child(el("th").text("License")),
+                            ),
+                        )
+                        .child(el("tbody").children(cite_rows)),
+                ),
+        );
+
+    shell(c, &url, &title, &f.summary, Some(finance_boot), main)
+}
+
 /// Render `/404.html`.
 pub fn not_found_page(c: &Content) -> El {
     let url = format!("{}404.html", c.site.origin);
@@ -2451,6 +2774,7 @@ pub fn not_found_page(c: &Content) -> El {
                     .child(el("a").class("button secondary").attr("href", "/cheatsheets/").text("Browse Cheat Sheets"))
                     .child(el("a").class("button secondary").attr("href", "/math/").text("Browse Math"))
                     .child(el("a").class("button secondary").attr("href", "/games/").text("Browse Games"))
+                    .child(el("a").class("button secondary").attr("href", "/finance/").text("Browse Finance"))
                     .child(el("a").class("button secondary").attr("href", "/games/studio/").text("Open Game Studio")),
             ),
     );
@@ -2928,13 +3252,14 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
 
 /// Render `/sitemap.xml` listing all canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
-    let cap = 8
+    let cap = 9
         + c.models.len()
         + c.simulations.len()
         + c.solutions.len()
         + c.cheatsheets.len()
         + c.math.len()
-        + c.games.len();
+        + c.games.len()
+        + c.finance.len();
     let mut urls = Vec::with_capacity(cap);
     urls.push(c.site.origin.clone());
     urls.push(format!("{}models/", c.site.origin));
@@ -2962,6 +3287,10 @@ pub fn sitemap_xml(c: &Content) -> String {
         urls.push(format!("{}games/{}/", c.site.origin, g.slug));
     }
     urls.push(format!("{}games/studio/", c.site.origin));
+    urls.push(format!("{}finance/", c.site.origin));
+    for f in &c.finance {
+        urls.push(format!("{}finance/{}/", c.site.origin, f.slug));
+    }
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
     for u in urls {
         out.push_str("  <url><loc>");

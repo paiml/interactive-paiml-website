@@ -2,8 +2,8 @@
 //! and human-in-the-loop Markdown draft queue generator (`render_marketing_drafts`).
 
 use crate::content::{
-    CheatSheetEntry, Content, GameEntry, GameStudioEntry, MathEntry, ModelEntry, SimulationEntry,
-    SolutionEntry,
+    CheatSheetEntry, Content, FinanceEntry, GameEntry, GameStudioEntry, MathEntry, ModelEntry,
+    SimulationEntry, SolutionEntry,
 };
 use crate::html::url_encode;
 use serde::{Deserialize, Serialize};
@@ -266,6 +266,31 @@ fn studio_item(origin: &str, g: &GameStudioEntry) -> FeedItem {
     }
 }
 
+fn finance_item(origin: &str, f: &FinanceEntry) -> FeedItem {
+    let url = format!("{origin}finance/{}/", f.slug);
+    let (share_x_url, share_linkedin_url) = share_urls(&f.title, &url);
+    FeedItem {
+        kind: "finance".into(),
+        id: f.finance_id.clone(),
+        slug: f.slug.clone(),
+        title: f.title.clone(),
+        summary: f.summary.clone(),
+        poster_url: format!("{origin}posters/finance/{}.svg", f.slug),
+        url,
+        contract: f.contract.clone(),
+        receipt_sha256: sha256_hex(&[
+            &f.finance_id,
+            &f.vintage_date,
+            &f.license_spdx,
+            &f.dataset_sha256,
+            &f.contract,
+        ]),
+        share_x_url,
+        share_linkedin_url,
+        cta_links: ctas(),
+    }
+}
+
 /// Emit deterministic `marketing-feed.json` covering all canonical catalog items.
 pub fn render_marketing_feed(c: &Content) -> String {
     let origin = &c.site.origin;
@@ -275,6 +300,7 @@ pub fn render_marketing_feed(c: &Content) -> String {
         + c.cheatsheets.len()
         + c.math.len()
         + c.games.len()
+        + c.finance.len()
         + 1;
     let mut items = Vec::with_capacity(cap);
     for m in &c.models {
@@ -294,6 +320,9 @@ pub fn render_marketing_feed(c: &Content) -> String {
     }
     for g in &c.games {
         items.push(game_item(origin, g));
+    }
+    for f in &c.finance {
+        items.push(finance_item(origin, f));
     }
     items.push(studio_item(origin, &c.game_studio));
     let feed = MarketingFeed {
@@ -524,6 +553,7 @@ mod tests {
             + c.cheatsheets.len()
             + c.math.len()
             + c.games.len()
+            + c.finance.len()
             + 1;
         assert!(expected >= 174);
         assert_eq!(v["items"].as_array().unwrap().len(), expected);
