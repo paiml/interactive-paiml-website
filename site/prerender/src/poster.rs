@@ -2,7 +2,8 @@
 //! Every color is drawn exclusively from `Tokens`; zero active SVG content.
 
 use crate::content::{
-    CheatSheetEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry, SolutionEntry, Tokens,
+    CheatSheetEntry, FinanceEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry,
+    SolutionEntry, Tokens,
 };
 use crate::html::escape_text;
 
@@ -874,6 +875,45 @@ pub fn game_poster(g: &GameEntry, t: &Tokens) -> String {
     wrap_poster(t, &badge, &g.title, &footer, &body)
 }
 
+/// Generate a deterministic SVG poster for a cited financial simulation (`<= 4,000 B`).
+pub fn finance_poster(f: &FinanceEntry, t: &Tokens) -> String {
+    let body = match f.slug.as_str() {
+        "income-inequality-gini" => format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"112\" y1=\"248\" x2=\"528\" y2=\"104\" stroke=\"{}\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/>\
+             <path d=\"M 112 248 Q 350 242 528 104\" fill=\"none\" stroke=\"{}\" stroke-width=\"3\"/>\
+             <path d=\"M 112 248 Q 390 250 528 104\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <circle cx=\"440\" cy=\"178\" r=\"6\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.text_muted, t.accent, t.coral, t.green
+        ),
+        "inflation-cpi-u" => format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <path d=\"M 104 236 L 196 226 L 288 206 L 380 162 L 472 132 L 536 106\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.5\"/>\
+             <path d=\"M 104 114 L 196 130 L 288 158 L 380 198 L 472 224 L 536 244\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.5\"/>\
+             <circle cx=\"380\" cy=\"162\" r=\"6\" fill=\"{}\"/><circle cx=\"380\" cy=\"198\" r=\"6\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.coral, t.blue, t.accent, t.green
+        ),
+        "stock-market-history-shiller" => format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <path d=\"M 104 244 L 180 228 L 240 236 L 320 196 L 400 158 L 460 172 L 536 104\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.5\"/>\
+             <path d=\"M 104 244 L 180 232 L 240 240 L 320 208 L 400 176 L 460 188 L 536 128\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 3\"/>\
+             <circle cx=\"536\" cy=\"104\" r=\"6\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.green, t.accent, t.green
+        ),
+        _ => format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"104\" y1=\"124\" x2=\"536\" y2=\"232\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/>\
+             <circle cx=\"156\" cy=\"134\" r=\"5\" fill=\"{}\"/><circle cx=\"224\" cy=\"156\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"304\" cy=\"174\" r=\"5\" fill=\"{}\"/><circle cx=\"396\" cy=\"198\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"488\" cy=\"222\" r=\"6\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.blue, t.green, t.green, t.accent, t.accent, t.coral
+        ),
+    };
+    let badge = format!("{} // CITED FINANCE ({})", f.finance_id, f.license_spdx);
+    let footer = format!("vintage: {} | pack: {}", f.vintage_date, f.bundle);
+    wrap_poster(t, &badge, &f.title, &footer, &body)
+}
+
 /// Generate a deterministic SVG poster for Declarative Game Studio (`posters/games/studio.svg`, `<= 4,000 B`).
 pub fn studio_poster(g: &crate::content::GameStudioEntry, t: &Tokens) -> String {
     let body = format!(
@@ -963,6 +1003,11 @@ mod tests {
             let svg = game_poster(g, &c.tokens);
             assert!(svg.len() <= 4_000, "{} poster too large", g.slug);
             assert_eq!(svg, game_poster(g, &c.tokens));
+        }
+        for f in &c.finance {
+            let svg = finance_poster(f, &c.tokens);
+            assert!(svg.len() <= 4_000, "{} poster too large", f.slug);
+            assert_eq!(svg, finance_poster(f, &c.tokens));
         }
         let fav = favicon(&c.tokens);
         assert!(fav.contains(&c.tokens.accent));

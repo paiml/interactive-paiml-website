@@ -9,6 +9,15 @@ use std::path::Path;
 
 const SHAPES_YAML: &str = include_str!("../shapes.yaml");
 
+/// Per-finance-page citation and disclaimer facts for `ont:FinancePage` SHACL validation.
+pub struct FinancePageFact {
+    pub citation_count: usize,
+    pub vintage_date: String,
+    pub license_spdx: String,
+    pub mathml_count: usize,
+    pub disclaimer_present: bool,
+}
+
 /// Per-page facts captured during static inspection.
 pub struct PageFact {
     pub path: String,
@@ -22,6 +31,7 @@ pub struct PageFact {
     pub a11y_valid: bool,
     pub share_footer_count: usize,
     pub broken_internal_links: usize,
+    pub finance: Option<FinancePageFact>,
 }
 
 /// Bundle size tier used to select the SHACL budget subclass.
@@ -171,6 +181,43 @@ fn insert_page_nodes(g: &mut Graph, pages: &[PageFact]) {
             pred("internalLinkBrokenCount"),
             Term::integer(p.broken_internal_links as u64),
         );
+        if let Some(fin) = &p.finance {
+            g.insert(&id, RDF_TYPE, Term::iri(ont("FinancePage")));
+            g.insert(
+                &id,
+                pred("financeCitationCount"),
+                Term::integer(fin.citation_count as u64),
+            );
+            g.insert(
+                &id,
+                pred("financeVintageDate"),
+                Term::string(&fin.vintage_date),
+            );
+            g.insert(
+                &id,
+                pred("financeLicenseSpdx"),
+                Term::string(&fin.license_spdx),
+            );
+            g.insert(
+                &id,
+                pred("financeMathmlCount"),
+                Term::integer(fin.mathml_count as u64),
+            );
+            g.insert(
+                &id,
+                pred("financeDisclaimerPresent"),
+                Term::boolean(fin.disclaimer_present),
+            );
+        }
+    }
+}
+
+fn bundle_tier_class(tier: BundleTier) -> Option<(String, bool)> {
+    match tier {
+        BundleTier::Compact => Some((ont("CompactWasmBundle"), false)),
+        BundleTier::Games2d => Some((ont("Games2dBundle"), true)),
+        BundleTier::Games3d => Some((ont("Games3dBundle"), true)),
+        BundleTier::Standard => None,
     }
 }
 
@@ -180,13 +227,7 @@ fn insert_bundle_nodes(g: &mut Graph, bundles: &[BundleFact]) {
         let id = iri("wasm-bundle", &b.prefix);
         g.insert(&root, ont("hasWasmBundle"), Term::iri(id.clone()));
         g.insert(&id, RDF_TYPE, Term::iri(ont("WasmBundle")));
-        let extra_class = match b.tier {
-            BundleTier::Compact => Some((ont("CompactWasmBundle"), false)),
-            BundleTier::Games2d => Some((ont("Games2dBundle"), true)),
-            BundleTier::Games3d => Some((ont("Games3dBundle"), true)),
-            BundleTier::Standard => None,
-        };
-        if let Some((class_iri, emit_total)) = extra_class {
+        if let Some((class_iri, emit_total)) = bundle_tier_class(b.tier) {
             g.insert(&id, RDF_TYPE, Term::iri(class_iri));
             if emit_total {
                 g.insert(
@@ -293,19 +334,42 @@ mod tests {
             feed_items: 1,
             robots_valid: false,
             feed_deterministic: false,
-            pages: vec![PageFact {
-                path: "index.html".into(),
-                scripted: false,
-                bytes: 900_000,
-                script_count: 1,
-                forbidden_script_count: 1,
-                inline_handler_count: 1,
-                proven_literal_count: 1,
-                og_complete: false,
-                a11y_valid: false,
-                share_footer_count: 2,
-                broken_internal_links: 1,
-            }],
+            pages: vec![
+                PageFact {
+                    path: "index.html".into(),
+                    scripted: false,
+                    bytes: 900_000,
+                    script_count: 1,
+                    forbidden_script_count: 1,
+                    inline_handler_count: 1,
+                    proven_literal_count: 1,
+                    og_complete: false,
+                    a11y_valid: false,
+                    share_footer_count: 2,
+                    broken_internal_links: 1,
+                    finance: None,
+                },
+                PageFact {
+                    path: "finance/bad/index.html".into(),
+                    scripted: true,
+                    bytes: 1_000,
+                    script_count: 1,
+                    forbidden_script_count: 0,
+                    inline_handler_count: 0,
+                    proven_literal_count: 0,
+                    og_complete: true,
+                    a11y_valid: true,
+                    share_footer_count: 7,
+                    broken_internal_links: 0,
+                    finance: Some(FinancePageFact {
+                        citation_count: 0,
+                        vintage_date: String::new(),
+                        license_spdx: String::new(),
+                        mathml_count: 0,
+                        disclaimer_present: false,
+                    }),
+                },
+            ],
             bundles: vec![
                 BundleFact {
                     prefix: "math2".into(),
