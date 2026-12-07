@@ -435,6 +435,7 @@ fn wire_controls(root: &Element, mount: &Rc<RefCell<AeroMount>>) {
                 inner.controller.reset();
                 inner.sync_toggle_button();
                 inner.sync_scenario_button();
+                inner.sync_speed_button();
                 inner.update_readouts();
             }
         });

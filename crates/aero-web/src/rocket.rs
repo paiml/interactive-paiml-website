@@ -219,6 +219,11 @@ impl RocketSim {
     }
 
     #[must_use]
+    pub const fn sim_time_s(&self) -> f64 {
+        self.sim_time_s
+    }
+
+    #[must_use]
     pub const fn max_q_pa(&self) -> f64 {
         self.max_q_pa
     }
@@ -386,18 +391,21 @@ impl RocketSim {
 
     fn rk4_substep(&mut self, dt: f64, thrust: f64, mdot: f64, cd_a: f64) {
         let s0 = self.state;
+        let dry_floor = self.dry_mass_floor();
         let k1 = self.derivatives(s0, thrust, mdot, cd_a);
-        let k2 = self.derivatives(add_scaled(s0, k1, 0.5 * dt), thrust, mdot, cd_a);
-        let k3 = self.derivatives(add_scaled(s0, k2, 0.5 * dt), thrust, mdot, cd_a);
-        let k4 = self.derivatives(add_scaled(s0, k3, dt), thrust, mdot, cd_a);
+        let s1 = add_scaled(s0, k1, 0.5 * dt, dry_floor);
+        let k2 = self.derivatives(s1, thrust, mdot, cd_a);
+        let s2 = add_scaled(s0, k2, 0.5 * dt, dry_floor);
+        let k3 = self.derivatives(s2, thrust, mdot, cd_a);
+        let s3 = add_scaled(s0, k3, dt, dry_floor);
+        let k4 = self.derivatives(s3, thrust, mdot, cd_a);
 
         let next = State4 {
             x: s0.x + (dt / 6.0) * (k1.dx + 2.0 * k2.dx + 2.0 * k3.dx + k4.dx),
             y: (s0.y + (dt / 6.0) * (k1.dy + 2.0 * k2.dy + 2.0 * k3.dy + k4.dy)).max(0.0),
             vx: s0.vx + (dt / 6.0) * (k1.dvx + 2.0 * k2.dvx + 2.0 * k3.dvx + k4.dvx),
             vy: s0.vy + (dt / 6.0) * (k1.dvy + 2.0 * k2.dvy + 2.0 * k3.dvy + k4.dvy),
-            m: (s0.m + (dt / 6.0) * (k1.dm + 2.0 * k2.dm + 2.0 * k3.dm + k4.dm))
-                .max(self.dry_mass_floor()),
+            m: (s0.m + (dt / 6.0) * (k1.dm + 2.0 * k2.dm + 2.0 * k3.dm + k4.dm)).max(dry_floor),
         };
         if next.x.is_finite()
             && next.y.is_finite()
@@ -408,17 +416,29 @@ impl RocketSim {
             self.state = next;
         }
 
+        // Independent RK4 quadrature of thrust acceleration ∫(T / m(t)) dt so enforce_contract()
+        // cross-checks numerical thrust integration against analytical ve * ln(m0 / mf).
+        let dv_rk4 = if thrust > 0.0 {
+            let a1 = thrust / s0.m.max(1.0);
+            let a2 = thrust / s1.m.max(1.0);
+            let a3 = thrust / s2.m.max(1.0);
+            let a4 = thrust / s3.m.max(1.0);
+            (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4)
+        } else {
+            0.0
+        };
+
         let burned = (mdot * dt).max(0.0);
         match self.stage {
             FlightStage::Stage1Burn => {
                 let ve = STAGE1_ISP_S * G0;
-                self.dv_spent += ve * (s0.m / self.state.m).ln();
+                self.dv_spent += dv_rk4;
                 self.stage1_prop_left = (self.stage1_prop_left - burned).max(0.0);
                 self.stage1_dv_ideal = ve * (self.stage1_start_mass / self.state.m).ln();
             }
             FlightStage::Stage2Burn => {
                 let ve = STAGE2_ISP_S * G0;
-                self.dv_spent += ve * (s0.m / self.state.m).ln();
+                self.dv_spent += dv_rk4;
                 self.stage2_prop_left = (self.stage2_prop_left - burned).max(0.0);
                 self.stage2_dv_ideal = ve * (self.stage2_start_mass / self.state.m).ln();
             }
@@ -427,9 +447,11 @@ impl RocketSim {
         self.enforce_contract();
 
         if let Some((bx, by, bvx, bvy)) = self.booster.as_mut() {
-            let r = EARTH_RADIUS_M + (*by).max(0.0);
-            let g = G0 * (EARTH_RADIUS_M / r).powi(2);
-            *bvy -= g * dt;
+            if self.scenario != RocketScenario::VacuumTsiolkovsky {
+                let r = EARTH_RADIUS_M + (*by).max(0.0);
+                let g = G0 * (EARTH_RADIUS_M / r).powi(2);
+                *bvy -= g * dt;
+            }
             *bx += *bvx * dt;
             *by = (*by + *bvy * dt).max(0.0);
         }
@@ -449,6 +471,7 @@ impl RocketSim {
         if self.scenario == RocketScenario::LeoGravityTurn
             && self.state.y >= 160_000.0
             && self.state.vx >= 0.85 * v_circ
+            && self.specific_energy_j_per_kg() < 0.0
         {
             self.orbit_inserted = true;
         }
@@ -480,6 +503,7 @@ impl RocketSim {
             }
             _ => {}
         }
+        self.enforce_contract();
     }
 
     fn record_trail(&mut self) {
@@ -496,18 +520,24 @@ impl RocketSim {
         ));
     }
 
-    /// Advance animation frame (time-accelerated 12x for crisp orbital ascent).
-    pub fn advance_frame(&mut self, dt_sec: f32) {
+    /// Advance animation frame (time-accelerated 12x * speed for crisp orbital ascent).
+    pub fn advance_frame_scaled(&mut self, dt_sec: f32, speed: f32) {
         let clamped = f64::from(dt_sec.clamp(0.0, 0.05));
+        let sp = f64::from(speed.clamp(0.25, 4.0));
         if clamped <= 0.0 {
             return;
         }
-        let sim_dt = clamped * 12.0;
-        let substeps = 4;
+        let sim_dt = clamped * 12.0 * sp;
+        let substeps = (4.0 * sp).ceil().max(1.0) as u32;
         let h = sim_dt / f64::from(substeps);
         for _ in 0..substeps {
             self.step(h);
         }
+    }
+
+    /// Advance animation frame at nominal 1x speed.
+    pub fn advance_frame(&mut self, dt_sec: f32) {
+        self.advance_frame_scaled(dt_sec, 1.0);
     }
 
     /// Format `[data-sim-invariant]` readout (contract, stage, delta-v spent, specific energy).
@@ -531,7 +561,9 @@ impl RocketSim {
         let vel_mps = self.speed_mps();
         let q_kpa = self.dynamic_pressure_pa * 0.001;
         let max_q_kpa = self.max_q_pa * 0.001;
-        format!("Alt {alt_km:.1} km · Vel {vel_mps:.0} m/s · Q {q_kpa:.1} kPa (Max-Q {max_q_kpa:.1})")
+        format!(
+            "Alt {alt_km:.1} km · Vel {vel_mps:.0} m/s · Q {q_kpa:.1} kPa (Max-Q {max_q_kpa:.1})"
+        )
     }
 
     /// Emit 3D geometry for WebGL2 rendering.
@@ -593,13 +625,13 @@ pub fn atmosphere_density(alt_m: f64) -> f64 {
     }
 }
 
-fn add_scaled(s: State4, d: Deriv4, h: f64) -> State4 {
+fn add_scaled(s: State4, d: Deriv4, h: f64, dry_floor: f64) -> State4 {
     State4 {
         x: s.x + d.dx * h,
         y: s.y + d.dy * h,
         vx: s.vx + d.dvx * h,
         vy: s.vy + d.dvy * h,
-        m: (s.m + d.dm * h).max(STAGE2_DRY_KG),
+        m: (s.m + d.dm * h).max(dry_floor),
     }
 }
 
@@ -772,6 +804,10 @@ mod tests {
             (sim.tsiolkovsky_dv() - expected_dv).abs() / expected_dv < 1e-6,
             "tracked Tsiolkovsky Δv must match analytical formula"
         );
+        assert!(
+            (sim.dv_spent_mps() - actual_dv).abs() / expected_dv < 1e-4,
+            "RK4 dv_spent must match integrated vacuum speed"
+        );
     }
 
     #[test]
@@ -783,7 +819,11 @@ mod tests {
         assert!(sim.max_q_pa().is_finite() && sim.max_q_pa() > 1_000.0);
         assert!(sim.dynamic_pressure_pa().is_finite());
         assert_eq!(sim.stage(), FlightStage::OrbitCoast);
-        assert!(!sim.orbit_inserted(), "1-stage suborbital must not insert into LEO");
+        assert!(
+            !sim.orbit_inserted(),
+            "1-stage suborbital must not insert into LEO"
+        );
+        assert!(sim.invariant_readout().contains("COAST"));
         assert!(sim.specific_energy_j_per_kg().is_finite());
         let dv_err = (sim.dv_spent_mps() - sim.tsiolkovsky_dv()).abs();
         assert!(dv_err <= TSIOLKOVSKY_TOL * sim.tsiolkovsky_dv().max(1.0));
@@ -791,6 +831,27 @@ mod tests {
         sim.build_scene(&mut batch);
         assert_ne!(batch.lines.len(), 0);
         assert_ne!(batch.triangles.len(), 0);
+    }
+
+    #[test]
+    fn speed_multiplier_scales_sim_time_proportionally_across_025x_to_4x() {
+        let mut s_quarter = RocketSim::new(RocketScenario::LeoGravityTurn);
+        let mut s_one = RocketSim::new(RocketScenario::LeoGravityTurn);
+        let mut s_four = RocketSim::new(RocketScenario::LeoGravityTurn);
+        s_quarter.advance_frame_scaled(1.0 / 60.0, 0.25);
+        s_one.advance_frame_scaled(1.0 / 60.0, 1.0);
+        s_four.advance_frame_scaled(1.0 / 60.0, 4.0);
+        assert!((s_quarter.sim_time_s() * 4.0 - s_one.sim_time_s()).abs() < 1e-6);
+        assert!((s_four.sim_time_s() - s_one.sim_time_s() * 4.0).abs() < 1e-6);
+    }
+
+    #[test]
+    #[should_panic(expected = "staged-rocket-tsiolkovsky-energy-v1 violated")]
+    fn runtime_contract_panics_when_dv_accounting_is_corrupted() {
+        let mut sim = RocketSim::new(RocketScenario::LeoGravityTurn);
+        sim.step(0.5);
+        sim.dv_spent += 50.0;
+        sim.enforce_contract();
     }
 
     #[test]
@@ -808,7 +869,11 @@ mod tests {
         );
         let inv = sim.invariant_readout();
         let met = sim.metric_readout();
-        assert!(inv.contains(CONTRACT_TSIOLKOVSKY_ENERGY_V1) && inv.contains("Δv") && inv.contains("MJ/kg"));
+        assert!(
+            inv.contains(CONTRACT_TSIOLKOVSKY_ENERGY_V1)
+                && inv.contains("Δv")
+                && inv.contains("MJ/kg")
+        );
         assert!(met.contains("Alt") && met.contains("Vel") && met.contains("Max-Q"));
     }
 }

@@ -257,22 +257,22 @@ impl AeroController {
             return;
         }
         let dragging = (self.flags & FLAG_DRAGGING) != 0;
-        let scaled_dt = dt_sec * self.speed_multiplier();
+        let speed = self.speed_multiplier();
         match &mut self.sim {
             SimKind::Rocket(s) => {
-                s.advance_frame(scaled_dt);
+                s.advance_frame_scaled(dt_sec, speed);
                 if !dragging {
                     s.camera.orbit(dt_sec * 0.09, 0.0);
                 }
             }
             SimKind::Boids(s) => {
-                s.step(scaled_dt);
+                s.step(dt_sec);
                 if !dragging {
                     s.camera.orbit(dt_sec * 0.14, 0.0);
                 }
             }
             SimKind::Fluid(s) => {
-                s.step(scaled_dt);
+                s.step(dt_sec);
             }
         }
         self.flags |= FLAG_DIRTY;

@@ -4,4 +4,4 @@ aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
 [sha256]
 "aero_boot.js" = "f255ae2e1abafe16c4b21aa7e0d1707298810b098a0d303ae6b3d97d7e94adbc"
 "aero_web.js" = "cde8a7f618792edcd78847fc3026676262f7d7bc3234781c1b978bef50daad11"
-"aero_web_bg.wasm" = "851142bf0276579c3897aa0fa53f0b7db38162ec66877e84d81a72348aea62db"
+"aero_web_bg.wasm" = "27d68104049f5d4046957138c7944c80ec0607da8543018ebcafef785982df34"

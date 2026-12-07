@@ -1098,7 +1098,7 @@ fn wave1_controls(s: &SimulationEntry) -> El {
                 .text("Reset"),
         )
         .child(action_btn);
-    if s.bundle == "aero" {
+    if s.preset == "rocket_ascent_3d" {
         controls.child(
             el("button")
                 .attr("type", "button")
