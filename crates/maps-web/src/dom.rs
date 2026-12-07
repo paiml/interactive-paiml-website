@@ -15,8 +15,8 @@ use web_sys::{
 };
 
 use crate::atlas_data::{AtlasController, LENSES, STATES};
-use crate::live::{decode_delta_frame, validate_ws_url, FeedStatus};
-use crate::raster::Framebuffer;
+use crate::live::{decode_delta_frame, validate_ws_url, FeedStatus, MAX_FRAME_BYTES};
+use crate::raster::{Framebuffer, LAYER_MARGIN_PX};
 use crate::table::TableColumn;
 
 type RafCb = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
@@ -206,20 +206,24 @@ impl MountedAtlas {
         if overlay_dirty {
             self.overlay_layer.upload(&self.ctrl.layers.overlay);
         }
-        let w = self.ctrl.layers.base.width;
-        let h = self.ctrl.layers.base.height;
+        let w = self.ctrl.layers.overlay.width;
+        let h = self.ctrl.layers.overlay.height;
         if self.canvas.width() != w {
             self.canvas.set_width(w);
         }
         if self.canvas.height() != h {
             self.canvas.set_height(h);
         }
+        let (bx, by) = self
+            .ctrl
+            .layers
+            .blit_offset(self.ctrl.viewport.pan_x, self.ctrl.viewport.pan_y);
         let _ = self
             .ctx
-            .draw_image_with_html_canvas_element(&self.base_layer.canvas, 0.0, 0.0);
+            .draw_image_with_html_canvas_element(&self.base_layer.canvas, bx, by);
         let _ = self
             .ctx
-            .draw_image_with_html_canvas_element(&self.lens_layer.canvas, 0.0, 0.0);
+            .draw_image_with_html_canvas_element(&self.lens_layer.canvas, bx, by);
         let _ = self
             .ctx
             .draw_image_with_html_canvas_element(&self.overlay_layer.canvas, 0.0, 0.0);
@@ -270,6 +274,9 @@ fn wire_ws_feed(window: &Window, state: &SharedAtlas) {
     let st_msg = state.clone();
     let onmsg = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
         if let Ok(ab) = e.data().dyn_into::<ArrayBuffer>() {
+            if (ab.byte_length() as usize) > MAX_FRAME_BYTES {
+                return;
+            }
             let bytes = Uint8Array::new(&ab).to_vec();
             if let Ok(frame) = decode_delta_frame(&bytes) {
                 let mut s = st_msg.borrow_mut();
@@ -562,9 +569,10 @@ fn mount_one(window: &Window, doc: &Document, root: &Element) {
     let rect = canvas.get_bounding_client_rect();
     let w = (rect.width().round() as u32).clamp(320, 1600);
     let h = (rect.height().round() as u32).clamp(240, 1000);
+    let pad = 2 * LAYER_MARGIN_PX as u32;
     let (Some(base_layer), Some(lens_layer), Some(overlay_layer)) = (
-        OffscreenLayer::new(doc, w, h),
-        OffscreenLayer::new(doc, w, h),
+        OffscreenLayer::new(doc, w + pad, h + pad),
+        OffscreenLayer::new(doc, w + pad, h + pad),
         OffscreenLayer::new(doc, w, h),
     ) else {
         return;

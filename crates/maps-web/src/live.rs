@@ -200,6 +200,9 @@ pub fn validate_ws_url(raw: &str) -> Result<String, WsUrlError> {
     if host != "127.0.0.1" && host != "localhost" && host != "[::1]" {
         return Err(WsUrlError::NotLoopbackHost);
     }
+    if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(WsUrlError::InvalidPort);
+    }
     let port: u16 = port_str.parse().map_err(|_| WsUrlError::InvalidPort)?;
     if port == 0 {
         return Err(WsUrlError::InvalidPort);
@@ -475,6 +478,10 @@ mod tests {
         );
         assert_eq!(
             validate_ws_url("ws://127.0.0.1:0/map/feed/v1"),
+            Err(WsUrlError::InvalidPort)
+        );
+        assert_eq!(
+            validate_ws_url("ws://127.0.0.1:+8080/map/feed/v1"),
             Err(WsUrlError::InvalidPort)
         );
         assert_eq!(

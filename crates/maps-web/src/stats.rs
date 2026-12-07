@@ -361,9 +361,11 @@ mod tests {
     fn ratio_aggregation_and_summary_stats() {
         let nums = [10.0, 30.0, f32::NAN, 20.0];
         let dens = [100.0, 200.0, 50.0, 0.0];
-        // Valid pairs: (10/100) + (30/200) -> 40 / 300
+        // Valid pairs: (10/100) + (30/200) -> 40 / 300 (None and Some(&empty_brush))
+        let empty_bs = BrushBitset::new();
         let r = aggregate_ratio(&nums, &dens, None);
         assert!((r - (40.0 / 300.0)).abs() < 1e-5);
+        assert!((aggregate_ratio(&nums, &dens, Some(&empty_bs)) - r).abs() < 1e-5);
 
         // Brushed subset: only index 1 -> 30 / 200 = 0.15
         let mut bs = BrushBitset::new();
@@ -374,10 +376,10 @@ mod tests {
         // Empty denominator -> NaN
         assert!(aggregate_ratio(&[1.0], &[0.0], None).is_nan());
 
-        // SummaryStats with weights, missing, and single-element quantile
+        // SummaryStats with weights, missing, empty brush, and single-element quantile
         let vals = [10.0, 20.0, 30.0, 40.0, f32::NAN];
         let wts = [1.0, 2.0, 3.0, 4.0, 5.0];
-        let s = compute_summary(&vals, Some(&wts), None, 25.0);
+        let s = compute_summary(&vals, Some(&wts), Some(&empty_bs), 25.0);
         assert_eq!(s.n_valid, 4);
         assert_eq!(s.n_missing, 1);
         assert!((s.weighted_mean - 30.0).abs() < 1e-5);
@@ -404,7 +406,14 @@ mod tests {
         let mut bs = BrushBitset::new();
         bs.set(0);
         bs.set(99);
-        let h_all = Histogram::from_fixed_edges(edges.clone(), &[0.0, 50.0, 99.0, f32::NAN], None);
+        let empty_bs = BrushBitset::new();
+        let h_none = Histogram::from_fixed_edges(edges.clone(), &[0.0, 50.0, 99.0, f32::NAN], None);
+        assert_eq!(h_none.counts.iter().sum::<u32>(), 3);
+        let h_all = Histogram::from_fixed_edges(
+            edges.clone(),
+            &[0.0, 50.0, 99.0, f32::NAN],
+            Some(&empty_bs),
+        );
         assert_eq!(h_all.counts.iter().sum::<u32>(), 3);
         assert_eq!(h_all.n_missing, 1);
         let h_brush = Histogram::from_fixed_edges(edges, &data, Some(&bs));

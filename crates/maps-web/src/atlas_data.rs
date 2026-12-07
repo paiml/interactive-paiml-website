@@ -4,9 +4,10 @@
 use crate::geo::{AlbersUsa, AxialCoord, SubRegion, Viewport};
 use crate::live::{AtlasHashState, DeltaFrame, LiveState, LENS_COUNT, YEAR_MAX, YEAR_MIN};
 use crate::palette::{ColorLut, PaletteKind, Scale};
-use crate::raster::{HexMask, LayerStack};
+use crate::raster::{Framebuffer, HexMask, LayerStack, LAYER_MARGIN_PX};
 use crate::stats::{
-    compute_correlation, compute_summary, BrushBitset, Correlation, Histogram, SummaryStats,
+    aggregate_ratio, compute_correlation, compute_summary, BrushBitset, Correlation, Histogram,
+    SummaryStats,
 };
 use crate::table::{DataTable, StateRow};
 
@@ -1181,24 +1182,30 @@ impl AtlasController {
         self.layers.overlay_dirty = true;
     }
 
+    /// Weighted national reference across all 51 jurisdictions using `stats::aggregate_ratio`
+    /// (invariant under table sorting).
+    pub fn national_reference(&self) -> f32 {
+        let lens = self.lens_id;
+        let year = self.live.year;
+        let mut nums = [0.0_f32; 51];
+        let mut dens = [0.0_f32; 51];
+        for (i, s) in STATES.iter().enumerate() {
+            let v = state_lens_value(i, lens, year);
+            let w = match lens {
+                3 | 6 | 7 => s.aland_km2,
+                _ => s.pop_2024_k * 1000.0,
+            };
+            nums[i] = v * w;
+            dens[i] = w;
+        }
+        aggregate_ratio(&nums, &dens, None)
+    }
+
     fn rebuild_table(&mut self) {
         let lens = self.lens_id;
         let year = self.live.year;
         let prev_year = year.saturating_sub(1).max(YEAR_MIN);
-        let mut nat_sum = 0.0_f64;
-        let mut nat_n = 0usize;
-        for i in 0..STATES.len() {
-            let v = state_lens_value(i, lens, year);
-            if v.is_finite() {
-                nat_sum += f64::from(v);
-                nat_n += 1;
-            }
-        }
-        let nat_mean = if nat_n > 0 {
-            (nat_sum / nat_n as f64) as f32
-        } else {
-            f32::NAN
-        };
+        let nat_mean = self.national_reference();
         let mut rows = Vec::with_capacity(STATES.len());
         for (i, s) in STATES.iter().enumerate() {
             let value = state_lens_value(i, lens, year);
@@ -1278,6 +1285,8 @@ impl AtlasController {
     pub fn resize(&mut self, width: u32, height: u32) {
         self.viewport.width = f64::from(width.max(1));
         self.viewport.height = f64::from(height.max(1));
+        self.layers
+            .sync_anchor(self.viewport.pan_x, self.viewport.pan_y);
         self.layers.resize(width, height);
         self.update_hex_mask();
     }
@@ -1291,6 +1300,8 @@ impl AtlasController {
     pub fn set_zoom(&mut self, zoom: f64) {
         self.viewport.set_zoom(zoom);
         self.update_hex_mask();
+        self.layers
+            .sync_anchor(self.viewport.pan_x, self.viewport.pan_y);
         self.layers.invalidate_all();
     }
 
@@ -1303,120 +1314,62 @@ impl AtlasController {
         }
     }
 
-    /// Render any dirty layers (`base`, `lens`, `overlay`) into their RGBA framebuffers.
+    /// Render any dirty layers (`base`, `lens`, `overlay`) into their RGBA framebuffers
+    /// with zero per-frame heap allocations.
     pub fn render_dirty_layers(&mut self) {
         self.update_hex_mask();
-        let mask = self.hex_mask.clone();
-        let r_px = f64::from(mask.radius);
+        let r_px = f64::from(self.hex_mask.radius);
+        let margin = f64::from(LAYER_MARGIN_PX);
         if self.layers.base_dirty {
-            self.render_base_layer(&mask, r_px);
+            self.layers
+                .sync_anchor(self.viewport.pan_x, self.viewport.pan_y);
+            render_base_layer(
+                &mut self.layers.base,
+                &self.cells,
+                &self.viewport,
+                &self.hex_mask,
+                r_px,
+                margin,
+            );
+            self.layers.base_dirty = false;
         }
         if self.layers.lens_dirty {
-            self.render_lens_layer(&mask, r_px);
+            let lens_meta = LENSES[usize::from(self.lens_id.min(LENS_COUNT - 1))];
+            let lut = match lens_meta.palette {
+                PaletteKind::Viridis => &self.lut_viridis,
+                PaletteKind::Cividis => &self.lut_cividis,
+                PaletteKind::RdBu => &self.lut_rdbu,
+            };
+            render_lens_layer(
+                &mut self.layers.lens,
+                &self.cells,
+                &self.values,
+                &self.viewport,
+                &self.hex_mask,
+                r_px,
+                margin,
+                lens_meta.scale,
+                &lut.entries,
+            );
+            self.layers.lens_dirty = false;
         }
         if self.layers.overlay_dirty {
-            self.render_overlay_layer(&mask, r_px);
-        }
-    }
-
-    fn render_base_layer(&mut self, mask: &HexMask, r_px: f64) {
-        self.layers.base.clear([15, 23, 42, 255]);
-        let w = self.layers.base.width as i32;
-        let h = self.layers.base.height as i32;
-        let grid_col = [30, 41, 59, 255];
-        for gx in (0..w).step_by(96) {
-            self.layers.base.draw_line(gx, 0, gx, h - 1, grid_col);
-        }
-        for gy in (0..h).step_by(96) {
-            self.layers.base.draw_line(0, gy, w - 1, gy, grid_col);
-        }
-        for cell in &self.cells {
-            let (sx, sy) = self.viewport.world_to_screen(cell.wx, cell.wy);
-            if self.viewport.hex_visible(sx, sy, r_px, 16.0) {
-                self.layers.base.stroke_hex_outline(
-                    sx.round() as i32,
-                    sy.round() as i32,
-                    mask,
-                    [51, 65, 85, 255],
-                );
-            }
-        }
-        self.layers.base_dirty = false;
-    }
-
-    fn render_lens_layer(&mut self, mask: &HexMask, r_px: f64) {
-        self.layers.lens.clear([0, 0, 0, 0]);
-        let scale = self.active_lens().scale;
-        let lut_entries = self.active_lut().entries;
-        for (cell, &val) in self.cells.iter().zip(&self.values) {
-            let (sx, sy) = self.viewport.world_to_screen(cell.wx, cell.wy);
-            if !self.viewport.hex_visible(sx, sy, r_px, 16.0) {
-                continue;
-            }
-            let cx = sx.round() as i32;
-            let cy = sy.round() as i32;
-            match scale.normalize(val) {
-                Some(t) => {
-                    let idx = ((t * 255.0).round() as usize).min(255);
-                    self.layers
-                        .lens
-                        .fill_hex_solid(cx, cy, mask, lut_entries[idx]);
-                }
-                None => {
-                    self.layers.lens.fill_hex_na_hatch(
-                        cx,
-                        cy,
-                        mask,
-                        [30, 41, 59, 255],
-                        [148, 163, 184, 255],
-                    );
-                }
-            }
-        }
-        self.layers.lens_dirty = false;
-    }
-
-    fn render_overlay_layer(&mut self, mask: &HexMask, r_px: f64) {
-        self.layers.overlay.clear([0, 0, 0, 0]);
-        for (i, cell) in self.cells.iter().enumerate() {
-            let is_brushed = self.brush.contains(i);
-            let is_selected = self.selected_state == Some(cell.state_idx);
-            if !is_brushed && !is_selected {
-                continue;
-            }
-            let (sx, sy) = self.viewport.world_to_screen(cell.wx, cell.wy);
-            if self.viewport.hex_visible(sx, sy, r_px, 16.0) {
-                let col = if is_brushed {
-                    [250, 204, 21, 255]
-                } else {
-                    [56, 189, 248, 255]
-                };
-                self.layers.overlay.stroke_hex_outline(
-                    sx.round() as i32,
-                    sy.round() as i32,
-                    mask,
-                    col,
-                );
-            }
-        }
-        if let Some(cell) = self.hovered_cell.and_then(|hi| self.cells.get(hi)) {
-            let (sx, sy) = self.viewport.world_to_screen(cell.wx, cell.wy);
-            self.layers.overlay.stroke_hex_outline(
-                sx.round() as i32,
-                sy.round() as i32,
-                mask,
-                [255, 255, 255, 255],
+            render_overlay_layer(
+                &mut self.layers.overlay,
+                &self.cells,
+                &self.viewport,
+                &self.hex_mask,
+                r_px,
+                &self.brush,
+                self.selected_state,
+                self.hovered_cell,
             );
+            self.layers.overlay_dirty = false;
         }
-        self.layers.overlay_dirty = false;
     }
 
     pub fn summary_stats(&self) -> SummaryStats {
-        let nat_ref = self
-            .table
-            .visible_rows()
-            .first()
-            .map_or(f32::NAN, |(_, r)| r.value);
+        let nat_ref = self.national_reference();
         compute_summary(
             &self.values,
             Some(&self.weights),
@@ -1486,6 +1439,108 @@ impl AtlasController {
     }
 }
 
+fn render_base_layer(
+    fb: &mut Framebuffer,
+    cells: &[HexCell],
+    viewport: &Viewport,
+    mask: &HexMask,
+    r_px: f64,
+    margin: f64,
+) {
+    fb.clear([15, 23, 42, 255]);
+    let w = fb.width as i32;
+    let h = fb.height as i32;
+    let grid_col = [30, 41, 59, 255];
+    for gx in (0..w).step_by(96) {
+        fb.draw_line(gx, 0, gx, h - 1, grid_col);
+    }
+    for gy in (0..h).step_by(96) {
+        fb.draw_line(0, gy, w - 1, gy, grid_col);
+    }
+    for cell in cells {
+        let (sx, sy) = viewport.world_to_screen(cell.wx, cell.wy);
+        if viewport.hex_visible(sx, sy, r_px, margin) {
+            fb.stroke_hex_outline(
+                (sx + margin).round() as i32,
+                (sy + margin).round() as i32,
+                mask,
+                [51, 65, 85, 255],
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_lens_layer(
+    fb: &mut Framebuffer,
+    cells: &[HexCell],
+    values: &[f32],
+    viewport: &Viewport,
+    mask: &HexMask,
+    r_px: f64,
+    margin: f64,
+    scale: Scale,
+    lut_entries: &[[u8; 4]; 256],
+) {
+    fb.clear([0, 0, 0, 0]);
+    for (cell, &val) in cells.iter().zip(values) {
+        let (sx, sy) = viewport.world_to_screen(cell.wx, cell.wy);
+        if !viewport.hex_visible(sx, sy, r_px, margin) {
+            continue;
+        }
+        let cx = (sx + margin).round() as i32;
+        let cy = (sy + margin).round() as i32;
+        match scale.normalize(val) {
+            Some(t) => {
+                let idx = ((t * 255.0).round() as usize).min(255);
+                fb.fill_hex_solid(cx, cy, mask, lut_entries[idx]);
+            }
+            None => {
+                fb.fill_hex_na_hatch(cx, cy, mask, [30, 41, 59, 255], [148, 163, 184, 255]);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_overlay_layer(
+    fb: &mut Framebuffer,
+    cells: &[HexCell],
+    viewport: &Viewport,
+    mask: &HexMask,
+    r_px: f64,
+    brush: &BrushBitset,
+    selected_state: Option<u8>,
+    hovered_cell: Option<usize>,
+) {
+    fb.clear([0, 0, 0, 0]);
+    for (i, cell) in cells.iter().enumerate() {
+        let is_brushed = brush.contains(i);
+        let is_selected = selected_state == Some(cell.state_idx);
+        if !is_brushed && !is_selected {
+            continue;
+        }
+        let (sx, sy) = viewport.world_to_screen(cell.wx, cell.wy);
+        if viewport.hex_visible(sx, sy, r_px, 16.0) {
+            let col = if is_brushed {
+                [250, 204, 21, 255]
+            } else {
+                [56, 189, 248, 255]
+            };
+            fb.stroke_hex_outline(sx.round() as i32, sy.round() as i32, mask, col);
+        }
+    }
+    if let Some(cell) = hovered_cell.and_then(|hi| cells.get(hi)) {
+        let (sx, sy) = viewport.world_to_screen(cell.wx, cell.wy);
+        fb.stroke_hex_outline(
+            sx.round() as i32,
+            sy.round() as i32,
+            mask,
+            [255, 255, 255, 255],
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1503,15 +1558,19 @@ mod tests {
         }
         assert!(seen.iter().all(|&x| x));
 
-        // Cycle all 8 lenses and verify Gini 2000..=2005 produces explicit NA
+        // Cycle all 8 lenses (including no-op set_lens/set_year for branch coverage)
+        ctrl.set_lens(0);
+        ctrl.set_year(2024);
         for lens in 0..LENS_COUNT {
             ctrl.set_lens(lens);
             assert_eq!(ctrl.active_lens().id, lens);
             let _ = ctrl.active_lut();
+            ctrl.render_dirty_layers();
         }
         ctrl.set_lens(2); // Gini
         ctrl.set_year(2004);
         assert!(ctrl.values.iter().all(|v| v.is_nan()));
+        assert!(ctrl.national_reference().is_nan());
         ctrl.render_dirty_layers(); // Renders NA diagonal hatch!
 
         ctrl.set_year(2024);
@@ -1543,19 +1602,31 @@ mod tests {
         ctrl.resize(800, 500);
         ctrl.render_dirty_layers();
 
-        // Delta frame for active lens vs inactive lens
+        // Delta frame for active lens (non-empty + empty) vs inactive lens
         let f_ok = DeltaFrame {
             lens_id: ctrl.lens_id,
             year: 2024,
             updates: vec![(0, 99_999.0)],
         };
         assert_eq!(ctrl.apply_delta(&f_ok), 1);
+        let f_empty = DeltaFrame {
+            lens_id: ctrl.lens_id,
+            year: 2024,
+            updates: vec![],
+        };
+        assert_eq!(ctrl.apply_delta(&f_empty), 0);
         let f_other = DeltaFrame {
             lens_id: 7,
             year: 2024,
             updates: vec![(0, 100.0)],
         };
         assert_eq!(ctrl.apply_delta(&f_other), 0);
+
+        // Summary national_ref is invariant under table sorting
+        let nat_before = ctrl.summary_stats().national_ref;
+        ctrl.table.toggle_sort(crate::table::TableColumn::Value);
+        let nat_after = ctrl.summary_stats().national_ref;
+        assert!((nat_before - nat_after).abs() < 1e-5);
 
         // Summary, histogram, and correlations (both county-level and state-level N=51)
         let s = ctrl.summary_stats();

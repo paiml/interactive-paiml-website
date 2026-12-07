@@ -181,10 +181,13 @@ pub struct LayerStack {
 
 impl LayerStack {
     pub fn new(width: u32, height: u32) -> Self {
+        let w = width.max(1);
+        let h = height.max(1);
+        let pad = 2 * LAYER_MARGIN_PX as u32;
         Self {
-            base: Framebuffer::new(width, height),
-            lens: Framebuffer::new(width, height),
-            overlay: Framebuffer::new(width, height),
+            base: Framebuffer::new(w + pad, h + pad),
+            lens: Framebuffer::new(w + pad, h + pad),
+            overlay: Framebuffer::new(w, h),
             base_dirty: true,
             lens_dirty: true,
             overlay_dirty: true,
@@ -193,12 +196,15 @@ impl LayerStack {
         }
     }
 
-    /// Resize all 3 layers and mark dirty only if dimensions changed.
+    /// Resize all 3 layers (`base`/`lens` keep `+2*LAYER_MARGIN_PX` pan margin) when viewport changes.
     pub fn resize(&mut self, width: u32, height: u32) {
-        if self.base.width != width.max(1) || self.base.height != height.max(1) {
-            self.base.resize(width, height);
-            self.lens.resize(width, height);
-            self.overlay.resize(width, height);
+        let w = width.max(1);
+        let h = height.max(1);
+        let pad = 2 * LAYER_MARGIN_PX as u32;
+        if self.overlay.width != w || self.overlay.height != h {
+            self.base.resize(w + pad, h + pad);
+            self.lens.resize(w + pad, h + pad);
+            self.overlay.resize(w, h);
             self.invalidate_all();
         }
     }
@@ -207,6 +213,22 @@ impl LayerStack {
         self.base_dirty = true;
         self.lens_dirty = true;
         self.overlay_dirty = true;
+    }
+
+    /// Sync anchor pan to current viewport pan when base/lens are re-rendered.
+    pub fn sync_anchor(&mut self, pan_x: f64, pan_y: f64) {
+        self.anchor_pan_x = pan_x;
+        self.anchor_pan_y = pan_y;
+    }
+
+    /// Blit offset `(dx, dy)` for drawing the padded `base`/`lens` offscreen canvases onto the
+    /// viewport canvas so pans within `LAYER_MARGIN_PX` stay pixel-aligned with `overlay`.
+    pub fn blit_offset(&self, pan_x: f64, pan_y: f64) -> (f64, f64) {
+        let m = f64::from(LAYER_MARGIN_PX);
+        (
+            -m + (pan_x - self.anchor_pan_x),
+            -m + (pan_y - self.anchor_pan_y),
+        )
     }
 
     /// Check whether a pan delta exceeds the `160px` offscreen margin.
@@ -273,18 +295,25 @@ mod tests {
     #[test]
     fn layer_stack_pan_margin_and_resize() {
         let mut stack = LayerStack::new(100, 80);
+        let pad = 2 * LAYER_MARGIN_PX as u32;
+        assert_eq!(stack.base.width, 100 + pad);
+        assert_eq!(stack.lens.height, 80 + pad);
+        assert_eq!(stack.overlay.width, 100);
         assert!(stack.base_dirty && stack.lens_dirty && stack.overlay_dirty);
         stack.base_dirty = false;
         stack.lens_dirty = false;
         stack.overlay_dirty = false;
 
-        // Small pan within 160px margin keeps base & lens clean
+        // Small pan within 160px margin keeps base & lens clean and shifts blit_offset
         stack.on_pan(50.0, -40.0);
         assert!(!stack.base_dirty && !stack.lens_dirty && stack.overlay_dirty);
+        assert_eq!(stack.blit_offset(50.0, -40.0), (-110.0, -200.0));
 
-        // Large pan >= 160px invalidates all layers
+        // Large pan >= 160px invalidates all layers and recenters anchor
         stack.on_pan(200.0, 0.0);
         assert!(stack.base_dirty && stack.lens_dirty && stack.overlay_dirty);
+        assert_eq!(stack.blit_offset(200.0, 0.0), (-160.0, -160.0));
+        stack.sync_anchor(200.0, 0.0);
 
         // Same-size resize is a no-op; new size resizes all 3 buffers
         stack.base_dirty = false;
@@ -292,7 +321,7 @@ mod tests {
         assert!(!stack.base_dirty);
         stack.resize(120, 90);
         assert!(stack.base_dirty);
-        assert_eq!(stack.lens.width, 120);
+        assert_eq!(stack.lens.width, 120 + pad);
         assert_eq!(stack.overlay.height, 90);
     }
 }
