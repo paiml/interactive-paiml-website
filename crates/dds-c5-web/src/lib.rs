@@ -19,8 +19,8 @@ pub use math3d::{
     bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
 };
 pub use models::{
-    sql_check_towers, sql_k_grid, sql_mvp_scores, sql_recursive_cte_layers, sql_view_dag_counts,
-    HA_GRID, K_GRID,
+    sql_check_towers, sql_date_slot_stages, sql_k_grid, sql_mvp_scores, sql_params_sweep_grid,
+    sql_recursive_cte_layers, sql_view_dag_counts, C5CacheKey, C5QueryCache, HA_GRID, K_GRID,
 };
 pub use scenes_a::SceneParams;
 
@@ -61,6 +61,36 @@ pub const ALL_PRESETS: [DdsC5Preset; 11] = [
     DdsC5Preset::ViewDag,
 ];
 
+fn query_cte7(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
+    c.layers = sql_recursive_cte_layers(db, p.league_id, p.season_idx, 20.0, 100.0, 7).0;
+}
+fn query_date_slots(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
+    c.date_stages = sql_date_slot_stages(db, p.league_id, p.season_idx);
+}
+fn query_cte8(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
+    c.layers = sql_recursive_cte_layers(db, p.league_id, p.season_idx, 20.0, 100.0, 8).0;
+}
+fn query_checks(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
+    c.towers = sql_check_towers(db, p.league_id, p.season_idx, p.inject_fail);
+}
+fn query_k_grid(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
+    c.k_grid = sql_k_grid(db, p.league_id, p.season_idx);
+}
+fn query_mvp_floor(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
+    c.mvp_all = sql_mvp_scores(db, p.league_id, 0.7, 0);
+    c.mvp_elig = sql_mvp_scores(db, p.league_id, 0.7, p.min_starts);
+}
+fn query_mvp_elig(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
+    c.mvp_elig = sql_mvp_scores(db, p.league_id, 0.7, p.min_starts);
+}
+fn query_mvp_sweep(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
+    c.mvp_sweep = sql_params_sweep_grid(db, p.league_id);
+    c.mvp_elig = sql_mvp_scores(db, p.league_id, 0.7, p.min_starts);
+}
+fn query_view_dag(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
+    c.dag = sql_view_dag_counts(db, p.league_id);
+}
+
 struct PresetSpec {
     preset: DdsC5Preset,
     slug: &'static str,
@@ -68,7 +98,8 @@ struct PresetSpec {
     aria: &'static str,
     cam: [f32; 6],
     orbit: f32,
-    build: fn(&SoccerDb, &SceneParams, &mut SceneBatch),
+    query: fn(&SoccerDb, &SceneParams, &mut C5QueryCache),
+    build: fn(&C5QueryCache, &SceneParams, &mut SceneBatch),
 }
 
 const PRESET_SPECS: [PresetSpec; 11] = [
@@ -79,6 +110,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D stacked SQL Elo update rule layers showing state after each match",
         cam: [0.42, 0.34, 8.6, 0.0, 1.35, 0.0],
         orbit: 0.10,
+        query: query_cte7,
         build: scenes_a::build_update_rule_layers,
     },
     PresetSpec {
@@ -88,6 +120,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D date-ordered match timeline slots with same-day match ID stacks",
         cam: [0.32, 0.36, 8.6, 0.0, 0.95, 0.0],
         orbit: 0.07,
+        query: query_date_slots,
         build: scenes_a::build_order_date_slots,
     },
     PresetSpec {
@@ -97,6 +130,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D unrolled recursive CTE strata reading ratings from the layer below",
         cam: [0.46, 0.42, 8.8, 0.0, 1.35, 0.0],
         orbit: 0.16,
+        query: query_cte8,
         build: scenes_a::build_recursive_cte_unroll,
     },
     PresetSpec {
@@ -106,6 +140,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D five SQL invariant check towers showing pass and fail guards",
         cam: [0.24, 0.28, 8.4, 0.0, 1.20, 0.0],
         orbit: 0.07,
+        query: query_checks,
         build: scenes_a::build_check_towers,
     },
     PresetSpec {
@@ -115,6 +150,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D SQL elo_params K-factor error surface matching Python parity wireframe",
         cam: [0.60, 0.48, 8.6, 0.0, 1.05, 0.0],
         orbit: 0.16,
+        query: query_k_grid,
         build: scenes_a::build_sql_k_grid,
     },
     PresetSpec {
@@ -124,6 +160,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D player composite scores sliced by a minimum 10-starts floor plane",
         cam: [0.48, 0.38, 8.6, 0.0, 1.15, 0.0],
         orbit: 0.10,
+        query: query_mvp_floor,
         build: scenes_a::build_score_floor_cut,
     },
     PresetSpec {
@@ -133,6 +170,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D player MVP scores colored in depth bands by joined team Elo",
         cam: [0.44, 0.34, 8.6, 0.0, 1.15, 0.0],
         orbit: 0.10,
+        query: query_mvp_elig,
         build: scenes_b::build_team_elo_colors,
     },
     PresetSpec {
@@ -142,6 +180,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D SQL params CTE winner identity plateau over weight and minimum starts",
         cam: [0.58, 0.52, 9.8, 0.0, 1.15, 0.0],
         orbit: 0.16,
+        query: query_mvp_sweep,
         build: scenes_b::build_sql_params_sweep,
     },
     PresetSpec {
@@ -151,6 +190,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D parallel rating rank and score rank rails connected by crossing ribbons",
         cam: [0.22, 0.36, 8.6, 0.0, 1.15, 0.0],
         orbit: 0.07,
+        query: query_mvp_elig,
         build: scenes_b::build_rank_ribbons,
     },
     PresetSpec {
@@ -160,6 +200,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D stacked score breakdown blocks splitting 0.7 rating and 0.3 win share",
         cam: [0.26, 0.30, 8.6, 0.0, 1.10, 0.0],
         orbit: 0.07,
+        query: query_mvp_elig,
         build: scenes_b::build_score_breakdown_stacks,
     },
     PresetSpec {
@@ -169,6 +210,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D seven-view SQL dependency DAG with row-volume scaled monoliths",
         cam: [0.34, 0.42, 9.6, 0.0, 1.15, 0.0],
         orbit: 0.10,
+        query: query_view_dag,
         build: scenes_b::build_view_dag,
     },
 ];
@@ -226,6 +268,7 @@ pub struct DdsC5Controller {
     db: SoccerDb,
     camera: Camera3D,
     params: SceneParams,
+    cache: C5QueryCache,
     batch: SceneBatch,
     flags: u8,
     speed: f32,
@@ -321,18 +364,48 @@ impl DdsC5Controller {
         } else {
             flags |= FLAG_PLAYING;
         }
-        Self {
+        let mut ctrl = Self {
             preset,
             db: SoccerDb::generate(DEFAULT_SEED),
             camera: preset.default_camera(),
             params: SceneParams::default(),
+            cache: C5QueryCache::default(),
             batch: SceneBatch::new(),
             flags,
             speed: 1.0,
             steps: 0,
             scenario_idx: 0,
             last_readout_ms: -DEFAULT_READOUT_INTERVAL_MS,
+        };
+        ctrl.sync_cache();
+        ctrl
+    }
+
+    fn cache_key(&self) -> C5CacheKey {
+        C5CacheKey {
+            preset_idx: self.preset as u8,
+            seed: self.db.seed,
+            league_id: self.params.league_id,
+            season_idx: self.params.season_idx,
+            min_starts: self.params.min_starts,
+            inject_fail: self.params.inject_fail,
         }
+    }
+
+    fn sync_cache(&mut self) {
+        let key = self.cache_key();
+        if self.cache.key == Some(key) {
+            return;
+        }
+        (self.preset.spec().query)(&self.db, &self.params, &mut self.cache);
+        self.cache.key = Some(key);
+        self.cache.rebuilds = self.cache.rebuilds.saturating_add(1);
+    }
+
+    /// Number of times `SoccerDb` query outputs were recomputed (0 on pure animation frames).
+    #[must_use]
+    pub const fn cache_rebuilds(&self) -> u32 {
+        self.cache.rebuilds
     }
 
     #[must_use]
@@ -401,7 +474,15 @@ impl DdsC5Controller {
         self.params = SceneParams::default();
         self.steps = 0;
         self.scenario_idx = 0;
+        self.sync_cache();
         self.flags |= FLAG_DIRTY;
+    }
+
+    fn reset_scenario_params(&mut self) {
+        let def = SceneParams::default();
+        self.params.league_id = def.league_id;
+        self.params.inject_fail = def.inject_fail;
+        self.params.min_starts = def.min_starts;
     }
 
     /// Cycle interactive learner scenario across leagues and check-tower failure mode.
@@ -411,6 +492,7 @@ impl DdsC5Controller {
         self.params.league_id = leagues[usize::from(self.scenario_idx)];
         self.params.inject_fail = self.scenario_idx % 2 == 1;
         self.params.min_starts = 10 + self.scenario_idx * 4;
+        self.sync_cache();
         self.flags |= FLAG_DIRTY;
     }
 
@@ -440,14 +522,15 @@ impl DdsC5Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
+    /// Preserves prior camera `yaw`/`pitch`/`zoom`/`orbit_deg` overrides by applying delta orbit.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
-        self.camera = self.preset.default_camera();
+        let dt = t_sec - self.params.time_sec;
         self.params.time_sec = t_sec;
         self.camera
-            .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
+            .orbit(dt * self.preset.auto_orbit_rate(), 0.0);
         self.steps = (t_sec * 60.0).round() as u64;
         self.flags |= FLAG_DIRTY;
     }
@@ -498,6 +581,7 @@ impl DdsC5Controller {
     fn set_scenario_str(&mut self, val: &str) {
         let target = parse_u32_simple(val).unwrap_or(0) % 4;
         self.scenario_idx = 0;
+        self.reset_scenario_params();
         for _ in 0..target {
             self.cycle_scenario();
         }
@@ -513,12 +597,12 @@ impl DdsC5Controller {
     }
     fn set_season_str(&mut self, val: &str) {
         if let Some(idx) = parse_u32_simple(val) {
-            self.params.season_idx = (idx as u8).min(7);
+            self.params.season_idx = idx.min(7) as u8;
         }
     }
     fn set_min_starts_str(&mut self, val: &str) {
         if let Some(m) = parse_u32_simple(val) {
-            self.params.min_starts = (m as u8).clamp(4, 30);
+            self.params.min_starts = m.clamp(4, 30) as u8;
         }
     }
     fn set_inject_fail_str(&mut self, val: &str) {
@@ -580,6 +664,7 @@ impl DdsC5Controller {
             self.apply_discrete_override(key, val);
             self.apply_numeric_override(key, val);
         }
+        self.sync_cache();
         self.flags |= FLAG_DIRTY;
     }
 
@@ -627,19 +712,12 @@ impl DdsC5Controller {
                 s.push_str(" · CTE order=(date,id)");
             }
             DdsC5Preset::CheckTowers => {
-                let tw = sql_check_towers(
-                    &self.db,
-                    self.params.league_id,
-                    self.params.season_idx,
-                    self.params.inject_fail,
-                );
-                let ok = tw.iter().filter(|c| c.passed).count() as u32;
+                let ok = self.cache.towers.iter().filter(|c| c.passed).count() as u32;
                 push_u32(&mut s, ok);
                 s.push_str(" / 5 SQL checks pass");
             }
             DdsC5Preset::SqlKGrid => {
-                let (_, bk, bh, _) =
-                    sql_k_grid(&self.db, self.params.league_id, self.params.season_idx);
+                let (_, bk, bh, _) = self.cache.k_grid;
                 s.push_str("SQL==Py K=");
                 push_u32(&mut s, K_GRID[bk] as u32);
                 s.push_str(" · HA=");
@@ -650,13 +728,12 @@ impl DdsC5Controller {
             | DdsC5Preset::SqlParamsSweep
             | DdsC5Preset::RankRibbons
             | DdsC5Preset::ScoreBreakdownStacks => {
-                let rows = sql_mvp_scores(&self.db, self.params.league_id, 0.7, self.params.min_starts);
-                push_u32(&mut s, rows.len() as u32);
+                push_u32(&mut s, self.cache.mvp_elig.len() as u32);
                 s.push_str(" eligible · starts>=");
                 push_u32(&mut s, u32::from(self.params.min_starts));
             }
             DdsC5Preset::ViewDag => {
-                let c = sql_view_dag_counts(&self.db, self.params.league_id);
+                let c = self.cache.dag;
                 s.push_str("7 views · ");
                 push_u32(&mut s, c[1]);
                 s.push_str(" -> ");
@@ -681,8 +758,9 @@ impl DdsC5Controller {
 
     /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
     pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
+        self.sync_cache();
         self.batch.clear();
-        (self.preset.spec().build)(&self.db, &self.params, &mut self.batch);
+        (self.preset.spec().build)(&self.cache, &self.params, &mut self.batch);
         (&self.camera, &self.batch)
     }
 }
@@ -757,12 +835,23 @@ mod tests {
             assert!(ctrl.is_playing());
             assert!(!ctrl.is_reduced_motion());
             ctrl.step_to(3.2);
+            let rebuilds_before = ctrl.cache_rebuilds();
             let (_cam, batch) = ctrl.prepare_scene();
             assert!(
                 batch.total_vertices() > 150,
                 "{slug} emitted too few vertices: {}",
                 batch.total_vertices()
             );
+            assert!(batch
+                .solid_tris
+                .iter()
+                .chain(&batch.glass_tris)
+                .chain(&batch.lines)
+                .chain(&batch.points)
+                .all(|v| v.is_finite()));
+            ctrl.step_deterministic(1.0 / 60.0);
+            let _ = ctrl.prepare_scene();
+            assert_eq!(ctrl.cache_rebuilds(), rebuilds_before);
             assert!(!ctrl.invariant_readout().is_empty());
             assert!(ctrl.metric_readout().contains("seed=1208"));
         }
@@ -811,6 +900,25 @@ mod tests {
         ctrl.apply_params("preset=nope&season=bad&min_starts=bad&seed=bad&zoom=0");
         ctrl.apply_params("preset=c5-view-dag&progress=0.5&height=1.0&orbit_deg=15&yaw=0.1&pitch=0.05&zoom=1.1&speed=1.5&t=1.2&league=ESP&season=3&min_starts=14&inject_fail=true&scenario=2&step=3&seed=1208&bad&x=+1.5&y=-2.5&z=abc&u=&v=1x&zero=0&badf=.");
         assert_eq!(ctrl.preset(), DdsC5Preset::ViewDag);
+        assert_eq!(ctrl.params.progress, Some(0.5));
+        assert_eq!(ctrl.params.height, Some(1.0));
+        // u32 -> u8 clamp safety (256 must clamp to 7, not wrap to 0)
+        ctrl.apply_params("season=256&min_starts=300");
+        assert_eq!(ctrl.params.season_idx, 7);
+        assert_eq!(ctrl.params.min_starts, 30);
+        // scenario=0 restores scenario defaults deterministically
+        ctrl.apply_params("scenario=0");
+        assert_eq!(ctrl.params.league_id, 1);
+        assert!(!ctrl.params.inject_fail);
+        assert_eq!(ctrl.params.min_starts, 10);
+        // step_to preserves prior pitch/zoom/orbit overrides
+        ctrl.reset();
+        ctrl.apply_params("orbit_deg=20&pitch=0.12&zoom=1.25");
+        let pitch_before = ctrl.camera.pitch;
+        let dist_before = ctrl.camera.distance;
+        ctrl.step_to(2.0);
+        assert!((ctrl.camera.pitch - pitch_before).abs() < 1e-5);
+        assert!((ctrl.camera.distance - dist_before).abs() < 1e-5);
         for _ in 0..4 {
             ctrl.cycle_scenario();
             assert!(!ctrl.scenario_label().is_empty());

@@ -7,8 +7,6 @@
 //! 5. `c5-sql-k-grid` (1.3.4)
 //! 6. `c5-score-floor-cut` (2.1.4)
 
-use dds_sim_core::SoccerDb;
-
 use crate::geom3d::{
     push_bar_lit, push_box_lit, push_ring, push_sphere_lit, push_studio_grid, push_terrain_quad,
 };
@@ -16,10 +14,7 @@ use crate::math3d::{
     ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, CORAL, EMERALD,
     TEXT_PRIMARY,
 };
-use crate::models::{
-    sql_check_towers, sql_k_grid, sql_mvp_scores, sql_recursive_cte_layers, ELO_BASE, HA_GRID,
-    K_GRID,
-};
+use crate::models::{C5QueryCache, ELO_BASE, HA_GRID, K_GRID};
 
 /// Shared runtime animation & parameter state passed into each C5 scene builder.
 #[derive(Clone, Debug)]
@@ -48,9 +43,9 @@ impl Default for SceneParams {
 }
 
 /// 1. `c5-update-rule-layers` (C5 1.1.4): Vertical match-by-match rating state layers.
-pub fn build_update_rule_layers(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_update_rule_layers(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 2.4, 0.65);
-    let (layers, _, _) = sql_recursive_cte_layers(db, p.league_id, p.season_idx, 20.0, 100.0, 7);
+    let layers = &cache.layers;
     let prog = p
         .progress
         .unwrap_or_else(|| smoothstep(0.0, 4.5, p.time_sec + 1.4));
@@ -88,22 +83,16 @@ pub fn build_update_rule_layers(db: &SoccerDb, p: &SceneParams, batch: &mut Scen
 }
 
 /// 2. `c5-order-date-slots` (C5 1.2.2): Matches falling into date slots with same-day ID stacks.
-pub fn build_order_date_slots(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_order_date_slots(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.4, 0.65);
-    let matches: Vec<&dds_sim_core::MatchRow> = db
-        .matches
-        .iter()
-        .filter(|m| m.league_id == p.league_id && m.season_idx == p.season_idx)
-        .take(64)
-        .collect();
     let fall = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.9) / 3.2).clamp(0.2, 1.0)));
 
     // Group into 10 distinct matchdays (date slots along X); same-day matches stack in Z and Y
     let mut slot_counts = [0usize; 10];
-    for m in &matches {
-        let slot = (usize::from(m.stage).saturating_sub(1)) % 10;
+    for &stage in &cache.date_stages {
+        let slot = (usize::from(stage).saturating_sub(1)) % 10;
         let rank_in_day = slot_counts[slot];
         slot_counts[slot] += 1;
         if rank_in_day >= 7 {
@@ -128,9 +117,9 @@ pub fn build_order_date_slots(db: &SoccerDb, p: &SceneParams, batch: &mut SceneB
 }
 
 /// 3. `c5-recursive-cte-unroll` (C5 1.2.3): Stacked recursive CTE strata reading prior state.
-pub fn build_recursive_cte_unroll(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_recursive_cte_unroll(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
-    let (layers, _, _) = sql_recursive_cte_layers(db, p.league_id, p.season_idx, 20.0, 100.0, 8);
+    let layers = &cache.layers;
     let unroll = p
         .progress
         .unwrap_or_else(|| smoothstep(0.0, 5.0, p.time_sec + 1.8));
@@ -166,9 +155,9 @@ pub fn build_recursive_cte_unroll(db: &SoccerDb, p: &SceneParams, batch: &mut Sc
 }
 
 /// 4. `c5-check-towers` (C5 1.2.5): Five SQL invariant guard towers (emerald pass / coral broken).
-pub fn build_check_towers(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_check_towers(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.2, 0.7);
-    let towers = sql_check_towers(db, p.league_id, p.season_idx, p.inject_fail);
+    let towers = &cache.towers;
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.2, 1.0)));
@@ -189,9 +178,9 @@ pub fn build_check_towers(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch
 }
 
 /// 5. `c5-sql-k-grid` (C5 1.3.4): SQL `elo_params` 7×7 error basin with Python parity wireframe.
-pub fn build_sql_k_grid(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_sql_k_grid(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
-    let (grid, bk, bh, min_err) = sql_k_grid(db, p.league_id, p.season_idx);
+    let (grid, bk, bh, min_err) = cache.k_grid;
     let max_err = grid.iter().flatten().copied().fold(min_err + 1e-4, f32::max);
     let lift = p
         .height
@@ -226,9 +215,9 @@ pub fn build_sql_k_grid(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) 
 }
 
 /// 6. `c5-score-floor-cut` (C5 2.1.4): `HAVING starts >= 10` translucent cut plane excluding low-start players.
-pub fn build_score_floor_cut(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_score_floor_cut(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.4, 0.65);
-    let rows = sql_mvp_scores(db, p.league_id, 0.7, 0);
+    let rows = &cache.mvp_all;
     let cut_x = -2.8 + (f32::from(p.min_starts) / 36.0) * 5.6;
     let plane_a = 0.24 * smoothstep(0.0, 2.5, p.time_sec + 1.0);
 

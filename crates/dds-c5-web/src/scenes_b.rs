@@ -6,8 +6,6 @@
 //! 10. `c5-score-breakdown-stacks` (2.3.5)
 //! 11. `c5-view-dag` (3.1.2)
 
-use dds_sim_core::SoccerDb;
-
 use crate::geom3d::{
     push_bar_lit, push_bezier_arc, push_box_lit, push_ring, push_sphere_lit, push_studio_grid,
 };
@@ -15,13 +13,13 @@ use crate::math3d::{
     ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, CORAL, EMERALD,
     TEXT_PRIMARY,
 };
-use crate::models::{sql_mvp_scores, sql_view_dag_counts, ELO_BASE};
+use crate::models::{C5QueryCache, ELO_BASE};
 use crate::scenes_a::SceneParams;
 
 /// 7. `c5-team-elo-colors` (C5 2.2.3): Player scores colored in 3D bands by joined team Elo.
-pub fn build_team_elo_colors(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_team_elo_colors(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.4, 0.65);
-    let rows = sql_mvp_scores(db, p.league_id, 0.7, p.min_starts);
+    let rows = &cache.mvp_elig;
     let fade = p
         .progress
         .unwrap_or_else(|| smoothstep(0.0, 2.8, p.time_sec + 1.2));
@@ -51,31 +49,13 @@ pub fn build_team_elo_colors(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBa
 }
 
 /// 8. `c5-sql-params-sweep` (C5 2.2.5): SQL `params` CTE sensitivity surface over `(w_rating, min_starts)`.
-pub fn build_sql_params_sweep(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_sql_params_sweep(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.8, 0.65);
-    let weights = [0.30_f32, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90];
-    let starts = [6u8, 10, 14, 18, 22, 26];
     let palette = [AMBER, EMERALD, BLUE, CORAL];
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
-
-    let mut winners: Vec<u32> = Vec::new();
-    let mut cell_w = [[0usize; 6]; 7];
-    let mut cell_s = [[0.0_f32; 6]; 7];
-
-    for (wi, &w) in weights.iter().enumerate() {
-        for (si, &ms) in starts.iter().enumerate() {
-            let rows = sql_mvp_scores(db, p.league_id, w, ms);
-            let (pid, sc) = rows.first().map_or((0, 0.5), |r| (r.player_api_id, r.score));
-            let cidx = winners.iter().position(|&id| id == pid).unwrap_or_else(|| {
-                winners.push(pid);
-                winners.len() - 1
-            });
-            cell_w[wi][mi_idx(si)] = cidx;
-            cell_s[wi][mi_idx(si)] = sc;
-        }
-    }
+    let (cell_w, cell_s) = &cache.mvp_sweep;
 
     for wi in 0..7 {
         for si in 0..6 {
@@ -102,14 +82,10 @@ pub fn build_sql_params_sweep(db: &SoccerDb, p: &SceneParams, batch: &mut SceneB
     }
 }
 
-fn mi_idx(si: usize) -> usize {
-    si.min(5)
-}
-
 /// 9. `c5-rank-ribbons` (C5 2.3.2): Two parallel 3D rails (`rating_rank` -> `score_rank`) linked by crossing Bezier ribbons.
-pub fn build_rank_ribbons(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.6, 0.7);
-    let rows = sql_mvp_scores(db, p.league_id, 0.7, p.min_starts);
+    let rows = &cache.mvp_elig;
     let n = rows.len().min(18).max(2);
 
     // Left rail (rating_rank) and right rail (score_rank)
@@ -150,9 +126,9 @@ pub fn build_rank_ribbons(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch
 }
 
 /// 10. `c5-score-breakdown-stacks` (C5 2.3.5): Shortlisted top-6 players split into `0.7*rating` + `0.3*win_share` blocks.
-pub fn build_score_breakdown_stacks(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_score_breakdown_stacks(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 2.2, 0.7);
-    let rows = sql_mvp_scores(db, p.league_id, 0.7, p.min_starts);
+    let rows = &cache.mvp_elig;
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.2).clamp(0.2, 1.0)));
@@ -172,9 +148,9 @@ pub fn build_score_breakdown_stacks(db: &SoccerDb, p: &SceneParams, batch: &mut 
 }
 
 /// 11. `c5-view-dag` (C5 3.1.2): 7-view SQL dependency DAG (`elo_params`..`shortlist`) with volume-scaled monoliths.
-pub fn build_view_dag(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_view_dag(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.6, 2.8, 0.75);
-    let counts = sql_view_dag_counts(db, p.league_id);
+    let counts = cache.dag;
     let max_log = (counts.iter().copied().max().unwrap_or(10) as f32).ln().max(1.0);
     let positions = [
         Vec3::new(-3.6, 0.0, -1.1), // 0: elo_params

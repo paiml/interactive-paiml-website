@@ -200,6 +200,84 @@ pub fn sql_view_dag_counts(db: &SoccerDb, league_id: u16) -> [u32; 7] {
     [49, lm * 2, lm * 2, teams, all_mvp, elig_mvp, 6]
 }
 
+/// Precomputed SQL `params` CTE sensitivity surface (`c5-sql-params-sweep`).
+#[must_use]
+pub fn sql_params_sweep_grid(db: &SoccerDb, league_id: u16) -> ([[usize; 6]; 7], [[f32; 6]; 7]) {
+    const WEIGHTS: [f32; 7] = [0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90];
+    const STARTS: [u8; 6] = [6, 10, 14, 18, 22, 26];
+    let mut winners: Vec<u32> = Vec::new();
+    let mut cell_w = [[0usize; 6]; 7];
+    let mut cell_s = [[0.0_f32; 6]; 7];
+    for (wi, &w) in WEIGHTS.iter().enumerate() {
+        for (si, &ms) in STARTS.iter().enumerate() {
+            let rows = sql_mvp_scores(db, league_id, w, ms);
+            let (pid, sc) = rows.first().map_or((0, 0.5), |r| (r.player_api_id, r.score));
+            let cidx = winners.iter().position(|&id| id == pid).unwrap_or_else(|| {
+                winners.push(pid);
+                winners.len() - 1
+            });
+            cell_w[wi][si] = cidx;
+            cell_s[wi][si] = sc;
+        }
+    }
+    (cell_w, cell_s)
+}
+
+/// First 64 matchday stage indices for a league-season (`c5-order-date-slots`).
+#[must_use]
+pub fn sql_date_slot_stages(db: &SoccerDb, league_id: u16, season_idx: u8) -> Vec<u8> {
+    db.matches
+        .iter()
+        .filter(|m| m.league_id == league_id && m.season_idx == season_idx)
+        .take(64)
+        .map(|m| m.stage)
+        .collect()
+}
+
+/// Non-time parameter key controlling `C5QueryCache` invalidation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct C5CacheKey {
+    pub preset_idx: u8,
+    pub seed: u64,
+    pub league_id: u16,
+    pub season_idx: u8,
+    pub min_starts: u8,
+    pub inject_fail: bool,
+}
+
+/// Per-parameter cached `SoccerDb` query outputs so 60 fps animation frames never rescan tables.
+#[derive(Clone, Debug)]
+pub struct C5QueryCache {
+    pub key: Option<C5CacheKey>,
+    pub rebuilds: u32,
+    pub layers: Vec<[f32; 8]>,
+    pub date_stages: Vec<u8>,
+    pub towers: [CheckTower; 5],
+    pub k_grid: ([[f32; 7]; 7], usize, usize, f32),
+    pub mvp_all: Vec<SqlMvpRow>,
+    pub mvp_elig: Vec<SqlMvpRow>,
+    pub mvp_sweep: ([[usize; 6]; 7], [[f32; 6]; 7]),
+    pub dag: [u32; 7],
+}
+
+impl Default for C5QueryCache {
+    fn default() -> Self {
+        let z = CheckTower { passed: true, value_norm: 0.0 };
+        Self {
+            key: None,
+            rebuilds: 0,
+            layers: Vec::new(),
+            date_stages: Vec::new(),
+            towers: [z, z, z, z, z],
+            k_grid: ([[0.0; 7]; 7], 0, 0, 0.0),
+            mvp_all: Vec::new(),
+            mvp_elig: Vec::new(),
+            mvp_sweep: ([[0; 6]; 7], [[0.0; 6]; 7]),
+            dag: [0; 7],
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
