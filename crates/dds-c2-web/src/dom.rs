@@ -1,0 +1,626 @@
+//! Browser DOM mount, interactive learner controls, `embed=1&chrome=0&alpha=1`,
+//! and `SIM-BRIDGE-001` `window.__paimlSim` deterministic frame-step host (`wasm32` only).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::{
+    Document, Element, Event, HtmlCanvasElement, IntersectionObserver, IntersectionObserverEntry,
+    IntersectionObserverInit, PointerEvent, WebGlContextEvent, WheelEvent, Window,
+};
+
+use crate::webgl::WebGl2Renderer;
+use crate::{parse_embed_flags, parse_sim_query, DdsC2Controller, DdsC2Preset};
+
+type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
+
+#[allow(clippy::struct_excessive_bools)]
+struct DdsC2Mount {
+    window: Window,
+    root: Element,
+    canvas: HtmlCanvasElement,
+    controller: DdsC2Controller,
+    renderer: Option<WebGl2Renderer>,
+    last_tick_ms: Option<f64>,
+    last_pointer: Option<(f64, f64)>,
+    paused_by_context_loss: bool,
+    raf_running: bool,
+    needs_poster_hide: bool,
+    raf_gen: u32,
+    alpha_mode: bool,
+    manual_step: bool,
+    pending_size: Option<(u32, u32)>,
+}
+
+impl DdsC2Mount {
+    fn now_ms(&self) -> f64 {
+        self.window.performance().map_or(f64::NAN, |p| p.now())
+    }
+
+    fn set_poster_visible(&self, visible: bool) {
+        if let Ok(Some(poster)) = self.root.query_selector("[data-sim-poster]") {
+            if visible {
+                let _ = poster.remove_attribute("hidden");
+            } else {
+                let _ = poster.set_attribute("hidden", "");
+            }
+        }
+        if visible {
+            let _ = self.canvas.set_attribute("aria-hidden", "true");
+        } else {
+            let _ = self.canvas.remove_attribute("aria-hidden");
+        }
+    }
+
+    fn sync_toggle_button(&self) {
+        if let Ok(Some(btn)) = self.root.query_selector("[data-sim-toggle]") {
+            let playing = self.controller.is_playing();
+            let _ = btn.set_attribute("aria-pressed", if playing { "true" } else { "false" });
+            btn.set_text_content(Some(if playing { "Pause" } else { "Play" }));
+        }
+    }
+
+    fn sync_scenario_button(&self) {
+        if let Ok(Some(btn)) = self.root.query_selector("button[data-sim-scenario]") {
+            let label = self.controller.scenario_label();
+            let _ = btn.set_attribute("aria-label", label);
+            let _ = btn.set_attribute("title", label);
+            btn.set_text_content(Some(label));
+        }
+    }
+
+    fn set_text(&self, selector: &str, value: &str) {
+        if let Ok(Some(el)) = self.root.query_selector(selector) {
+            el.set_text_content(Some(value));
+        }
+    }
+
+    fn update_readouts(&self) {
+        self.set_text("[data-sim-steps]", &self.controller.steps_text());
+        self.set_text("[data-sim-invariant]", &self.controller.invariant_readout());
+        self.set_text("[data-sim-metric]", &self.controller.metric_readout());
+    }
+
+    fn render_current_frame(&mut self) -> bool {
+        let dpr = self.window.device_pixel_ratio();
+        let Some(gl) = self.renderer.as_ref() else {
+            return false;
+        };
+        let (cam, batch) = self.controller.prepare_scene();
+        if gl.render(&self.canvas, dpr, cam, batch) {
+            self.controller.mark_frame_rendered();
+            if self.needs_poster_hide {
+                self.needs_poster_hide = false;
+                self.set_poster_visible(false);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn init_renderer(&mut self) {
+        if self.renderer.is_some() {
+            return;
+        }
+        if let Ok(mut renderer) = WebGl2Renderer::new(&self.canvas, self.alpha_mode) {
+            if let Some((w, h)) = self.pending_size {
+                renderer.set_override_size(w, h);
+            }
+            self.renderer = Some(renderer);
+            self.needs_poster_hide = true;
+            self.controller.mark_dirty();
+            if self.paused_by_context_loss && !self.controller.is_reduced_motion() {
+                self.controller.play();
+            }
+            self.paused_by_context_loss = false;
+            self.render_current_frame();
+            self.sync_toggle_button();
+            self.sync_scenario_button();
+            self.update_readouts();
+        } else {
+            self.controller.pause();
+            self.needs_poster_hide = true;
+            self.set_poster_visible(true);
+            self.sync_toggle_button();
+        }
+    }
+
+    fn tick(&mut self) -> bool {
+        if self.manual_step || !self.canvas.is_connected() || self.renderer.is_none() {
+            if !self.canvas.is_connected() {
+                self.renderer = None;
+            }
+            self.raf_running = false;
+            return false;
+        }
+
+        let now = self.now_ms();
+        let dt_sec = if now.is_finite() {
+            let dt = self
+                .last_tick_ms
+                .map_or(1.0 / 60.0, |prev| ((now - prev) * 0.001).clamp(0.0, 0.1));
+            self.last_tick_ms = Some(now);
+            dt
+        } else {
+            1.0 / 60.0
+        };
+
+        self.controller.advance_frame(dt_sec as f32);
+        if self.controller.should_render_frame() {
+            self.render_current_frame();
+        }
+        if self.controller.should_update_readout(now) {
+            self.update_readouts();
+            self.sync_toggle_button();
+        }
+        true
+    }
+}
+
+/// Automatically executed when `dds_c2_boot.js` calls `init()`.
+#[wasm_bindgen(start)]
+pub fn start() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    if document.ready_state() == "loading" {
+        let doc_cb = document.clone();
+        let on_ready = Closure::once(move |_ev: Event| {
+            mount_all(&window, &doc_cb);
+        });
+        let _ = document.add_event_listener_with_callback(
+            "DOMContentLoaded",
+            on_ready.as_ref().unchecked_ref(),
+        );
+        on_ready.forget();
+    } else {
+        mount_all(&window, &document);
+    }
+}
+
+fn mount_all(window: &Window, document: &Document) {
+    let search = window.location().search().unwrap_or_default();
+    let (embed, chrome_zero, alpha) = parse_embed_flags(&search);
+    let query_preset = parse_sim_query(&search);
+    if let Some(html_el) = document.document_element() {
+        if chrome_zero {
+            let _ = html_el.set_attribute("data-embed-chrome", "0");
+        }
+        if alpha {
+            let _ = html_el.set_attribute("data-embed-alpha", "1");
+        }
+    }
+
+    let Ok(nodes) = document.query_selector_all("canvas[data-sim-preset]") else {
+        return;
+    };
+    let reduced = window
+        .match_media("(prefers-reduced-motion: reduce)")
+        .ok()
+        .flatten()
+        .is_some_and(|mql| mql.matches());
+
+    for i in 0..nodes.length() {
+        let Some(canvas) = nodes
+            .item(i)
+            .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
+        else {
+            continue;
+        };
+        let Some(preset) = query_preset.or_else(|| {
+            canvas
+                .get_attribute("data-sim-preset")
+                .and_then(|s| DdsC2Preset::from_attr(&s))
+        }) else {
+            continue;
+        };
+        mount_canvas(window, &canvas, preset, reduced, embed, alpha);
+    }
+}
+
+fn mount_canvas(
+    window: &Window,
+    canvas: &HtmlCanvasElement,
+    preset: DdsC2Preset,
+    reduced_motion: bool,
+    embed: bool,
+    alpha_mode: bool,
+) {
+    if canvas.get_attribute("data-dds-c2-mounted").as_deref() == Some("1") {
+        return;
+    }
+    let _ = canvas.set_attribute("data-dds-c2-mounted", "1");
+    let _ = canvas.set_attribute("role", "img");
+    if canvas.get_attribute("aria-label").is_none()
+        && canvas.get_attribute("aria-labelledby").is_none()
+    {
+        let _ = canvas.set_attribute("aria-label", preset.aria_label());
+    }
+
+    let root = canvas
+        .closest("[data-sim-root]")
+        .ok()
+        .flatten()
+        .or_else(|| canvas.parent_element())
+        .unwrap_or_else(|| canvas.clone().into());
+
+    let mount = Rc::new(RefCell::new(DdsC2Mount {
+        window: window.clone(),
+        root: root.clone(),
+        canvas: canvas.clone(),
+        controller: DdsC2Controller::new(preset, reduced_motion),
+        renderer: None,
+        last_tick_ms: None,
+        last_pointer: None,
+        paused_by_context_loss: false,
+        raf_running: false,
+        needs_poster_hide: true,
+        raf_gen: 0,
+        alpha_mode,
+        manual_step: embed,
+        pending_size: None,
+    }));
+
+    if let Ok(m) = mount.try_borrow() {
+        m.sync_toggle_button();
+        m.sync_scenario_button();
+        m.update_readouts();
+    }
+
+    expose_sim_bridge(window, &mount);
+    wire_reduced_motion(window, &mount);
+    wire_context_events(canvas, &mount);
+    wire_pointer_and_wheel(canvas, &mount);
+    wire_controls(&root, &mount);
+
+    if embed {
+        if let Ok(mut inner) = mount.try_borrow_mut() {
+            inner.init_renderer();
+        }
+    } else {
+        observe_intersection(canvas, &mount);
+    }
+}
+
+fn set_bridge_prop(bridge: &js_sys::Object, name: &str, val: &JsValue) {
+    let _ = js_sys::Reflect::set(bridge, &JsValue::from_str(name), val);
+}
+
+fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let bridge = js_sys::Object::new();
+
+    let m_manual = Rc::clone(mount);
+    let set_manual = Closure::<dyn FnMut(bool)>::new(move |enabled: bool| {
+        let should_resume = m_manual.try_borrow_mut().is_ok_and(|mut inner| {
+            inner.manual_step = enabled;
+            if enabled {
+                inner.raf_gen = inner.raf_gen.wrapping_add(1);
+                inner.raf_running = false;
+                false
+            } else {
+                inner.last_tick_ms = None;
+                true
+            }
+        });
+        if should_resume {
+            start_raf_loop(&m_manual);
+        }
+    });
+    set_bridge_prop(&bridge, "setManualStep", set_manual.as_ref());
+    set_manual.forget();
+
+    let m_size = Rc::clone(mount);
+    let set_size = Closure::<dyn FnMut(u32, u32)>::new(move |w: u32, h: u32| {
+        if let Ok(mut inner) = m_size.try_borrow_mut() {
+            inner.pending_size = if w > 0 && h > 0 { Some((w, h)) } else { None };
+            if let Some(gl) = inner.renderer.as_mut() {
+                gl.set_override_size(w, h);
+            }
+            inner.controller.mark_dirty();
+        }
+    });
+    set_bridge_prop(&bridge, "setSize", set_size.as_ref());
+    set_size.forget();
+
+    let m_params = Rc::clone(mount);
+    let set_params = Closure::<dyn FnMut(String)>::new(move |spec: String| {
+        if let Ok(mut inner) = m_params.try_borrow_mut() {
+            inner.controller.apply_params(&spec);
+            inner.sync_scenario_button();
+            inner.update_readouts();
+        }
+    });
+    set_bridge_prop(&bridge, "setParams", set_params.as_ref());
+    set_params.forget();
+
+    let m_step = Rc::clone(mount);
+    let step_fn = Closure::<dyn FnMut(f64)>::new(move |dt_sec: f64| {
+        if let Ok(mut inner) = m_step.try_borrow_mut() {
+            inner.controller.step_deterministic(dt_sec as f32);
+            inner.update_readouts();
+        }
+    });
+    set_bridge_prop(&bridge, "step", step_fn.as_ref());
+    step_fn.forget();
+
+    let m_step_to = Rc::clone(mount);
+    let step_to_fn = Closure::<dyn FnMut(f64)>::new(move |t_sec: f64| {
+        if let Ok(mut inner) = m_step_to.try_borrow_mut() {
+            inner.controller.step_to(t_sec as f32);
+            inner.update_readouts();
+        }
+    });
+    set_bridge_prop(&bridge, "stepTo", step_to_fn.as_ref());
+    step_to_fn.forget();
+
+    let m_render = Rc::clone(mount);
+    let render_fn = Closure::<dyn FnMut()>::new(move || {
+        if let Ok(mut inner) = m_render.try_borrow_mut() {
+            if inner.renderer.is_none() {
+                inner.init_renderer();
+            } else {
+                inner.render_current_frame();
+            }
+        }
+    });
+    set_bridge_prop(&bridge, "render", render_fn.as_ref());
+    set_bridge_prop(&bridge, "renderFrame", render_fn.as_ref());
+    render_fn.forget();
+
+    let _ = js_sys::Reflect::set(window, &JsValue::from_str("__paimlSim"), &bridge);
+}
+
+fn wire_reduced_motion(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let Ok(Some(mql)) = window.match_media("(prefers-reduced-motion: reduce)") else {
+        return;
+    };
+    let mql_cb = mql.clone();
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m.try_borrow_mut() {
+            inner.controller.set_reduced_motion(mql_cb.matches());
+            inner.sync_toggle_button();
+        }
+    });
+    let _ = mql.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn wire_context_events(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let m_lost = Rc::clone(mount);
+    let on_lost = Closure::<dyn FnMut(WebGlContextEvent)>::new(move |ev: WebGlContextEvent| {
+        ev.prevent_default();
+        if let Ok(mut inner) = m_lost.try_borrow_mut() {
+            inner.paused_by_context_loss |= inner.controller.is_playing();
+            inner.controller.pause();
+            inner.controller.set_dragging(false);
+            inner.last_pointer = None;
+            inner.renderer = None;
+            inner.raf_running = false;
+            inner.raf_gen = inner.raf_gen.wrapping_add(1);
+            inner.needs_poster_hide = true;
+            inner.set_poster_visible(true);
+            inner.sync_toggle_button();
+        }
+    });
+    let _ = canvas
+        .add_event_listener_with_callback("webglcontextlost", on_lost.as_ref().unchecked_ref());
+    on_lost.forget();
+
+    let m_rest = Rc::clone(mount);
+    let on_rest = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m_rest.try_borrow_mut() {
+            inner.needs_poster_hide = true;
+            inner.init_renderer();
+        }
+        start_raf_loop(&m_rest);
+    });
+    let _ = canvas
+        .add_event_listener_with_callback("webglcontextrestored", on_rest.as_ref().unchecked_ref());
+    on_rest.forget();
+}
+
+fn wire_pointer_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let m_down = Rc::clone(mount);
+    let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        if let Ok(mut inner) = m_down.try_borrow_mut() {
+            inner.controller.set_dragging(true);
+            inner.last_pointer = Some((f64::from(ev.client_x()), f64::from(ev.client_y())));
+            let _ = inner.canvas.set_pointer_capture(ev.pointer_id());
+        }
+    });
+    let _ =
+        canvas.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
+    on_down.forget();
+
+    let m_move = Rc::clone(mount);
+    let on_move = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        if ev.buttons() == 0 {
+            if let Ok(mut inner) = m_move.try_borrow_mut() {
+                inner.last_pointer = None;
+                inner.controller.set_dragging(false);
+            }
+            return;
+        }
+        if let Ok(mut inner) = m_move.try_borrow_mut() {
+            let cur = (f64::from(ev.client_x()), f64::from(ev.client_y()));
+            if let Some(prev) = inner.last_pointer {
+                let dx = (cur.0 - prev.0) as f32;
+                let dy = (cur.1 - prev.1) as f32;
+                inner.controller.orbit_camera(-dx * 0.008, dy * 0.008);
+            }
+            inner.last_pointer = Some(cur);
+        }
+    });
+    let _ =
+        canvas.add_event_listener_with_callback("pointermove", on_move.as_ref().unchecked_ref());
+    on_move.forget();
+
+    let m_up = Rc::clone(mount);
+    let on_up = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        if let Ok(mut inner) = m_up.try_borrow_mut() {
+            inner.controller.set_dragging(false);
+            inner.last_pointer = None;
+            let _ = inner.canvas.release_pointer_capture(ev.pointer_id());
+        }
+    });
+    let _ = canvas.add_event_listener_with_callback("pointerup", on_up.as_ref().unchecked_ref());
+    let _ =
+        canvas.add_event_listener_with_callback("pointercancel", on_up.as_ref().unchecked_ref());
+    on_up.forget();
+
+    let m_wheel = Rc::clone(mount);
+    let on_wheel = Closure::<dyn FnMut(WheelEvent)>::new(move |ev: WheelEvent| {
+        ev.prevent_default();
+        let factor = if ev.delta_y() > 0.0 { 1.10 } else { 1.0 / 1.10 };
+        if let Ok(mut inner) = m_wheel.try_borrow_mut() {
+            inner.controller.zoom_camera(factor);
+        }
+    });
+    let _ = canvas.add_event_listener_with_callback("wheel", on_wheel.as_ref().unchecked_ref());
+    on_wheel.forget();
+}
+
+fn wire_controls(root: &Element, mount: &Rc<RefCell<DdsC2Mount>>) {
+    if let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") {
+        let m = Rc::clone(mount);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+            if let Ok(mut inner) = m.try_borrow_mut() {
+                inner.controller.toggle_play();
+                inner.sync_toggle_button();
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+    if let Ok(Some(btn)) = root.query_selector("[data-sim-reset]") {
+        let m = Rc::clone(mount);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+            if let Ok(mut inner) = m.try_borrow_mut() {
+                inner.controller.reset();
+                inner.render_current_frame();
+                inner.sync_toggle_button();
+                inner.sync_scenario_button();
+                inner.update_readouts();
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+    if let Ok(Some(btn)) = root.query_selector("button[data-sim-scenario]") {
+        let m = Rc::clone(mount);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+            if let Ok(mut inner) = m.try_borrow_mut() {
+                inner.controller.cycle_scenario();
+                inner.render_current_frame();
+                inner.sync_scenario_button();
+                inner.update_readouts();
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+}
+
+fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let options = IntersectionObserverInit::new();
+    options.set_root_margin("200px");
+
+    let m_cb = Rc::clone(mount);
+    let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
+        move |entries: js_sys::Array, observer: IntersectionObserver| {
+            let mut hit = false;
+            for idx in 0..entries.length() {
+                if let Ok(entry) = entries.get(idx).dyn_into::<IntersectionObserverEntry>() {
+                    if entry.is_intersecting() {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if hit {
+                observer.disconnect();
+                if let Ok(mut inner) = m_cb.try_borrow_mut() {
+                    inner.init_renderer();
+                }
+                start_raf_loop(&m_cb);
+            }
+        },
+    );
+
+    if let Ok(observer) =
+        IntersectionObserver::new_with_options(callback.as_ref().unchecked_ref(), &options)
+    {
+        observer.observe(canvas);
+        callback.forget();
+    } else {
+        if let Ok(mut inner) = mount.try_borrow_mut() {
+            inner.init_renderer();
+        }
+        start_raf_loop(mount);
+    }
+}
+
+fn schedule_raf(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot) {
+    let Ok(m) = mount.try_borrow() else {
+        return;
+    };
+    let Ok(cb_ref) = slot.try_borrow() else {
+        return;
+    };
+    if let Some(cb) = cb_ref.as_ref() {
+        let _ = m
+            .window
+            .request_animation_frame(cb.as_ref().unchecked_ref());
+    }
+}
+
+fn raf_step(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot, epoch: u32) {
+    let keep_going = match mount.try_borrow_mut() {
+        Ok(mut m) => m.raf_gen == epoch && m.tick(),
+        Err(_) => true,
+    };
+    if !keep_going {
+        if let Ok(mut m) = mount.try_borrow_mut() {
+            if m.raf_gen == epoch {
+                m.raf_running = false;
+            }
+        }
+        if let Ok(mut s) = slot.try_borrow_mut() {
+            *s = None;
+        }
+        return;
+    }
+    schedule_raf(mount, slot);
+}
+
+fn start_raf_loop(mount: &Rc<RefCell<DdsC2Mount>>) {
+    let epoch = {
+        let Ok(mut m) = mount.try_borrow_mut() else {
+            return;
+        };
+        if m.raf_running || m.renderer.is_none() || !m.canvas.is_connected() {
+            return;
+        }
+        m.raf_running = true;
+        m.raf_gen = m.raf_gen.wrapping_add(1);
+        m.raf_gen
+    };
+
+    let slot: RafSlot = Rc::new(RefCell::new(None));
+    let slot_inner = Rc::clone(&slot);
+    let mount_inner = Rc::clone(mount);
+
+    if let Ok(mut guard) = slot.try_borrow_mut() {
+        *guard = Some(Closure::new(move || {
+            raf_step(&mount_inner, &slot_inner, epoch);
+        }));
+    }
+    schedule_raf(mount, &slot);
+}

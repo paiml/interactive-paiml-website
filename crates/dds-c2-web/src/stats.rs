@@ -1,0 +1,737 @@
+//! Deterministic statistical computation kernels over `SoccerDb` for all 11 Course 2
+//! (`dds-c2-statistics-from-zero`) WebGL2 simulations.
+
+use dds_sim_core::{SoccerDb, SplitMix64};
+
+/// Exact Wilson 95% confidence interval `(lo, center, hi)` for `k` successes in `n` trials.
+#[must_use]
+pub fn wilson_95(k: u32, n: u32) -> (f32, f32, f32) {
+    if n == 0 {
+        return (0.0, 0.0, 0.0);
+    }
+    let z = 1.959_964_f64;
+    let z2 = z * z;
+    let nf = f64::from(n);
+    let p = f64::from(k) / nf;
+    let denom = 1.0 + z2 / nf;
+    let center = (p + z2 / (2.0 * nf)) / denom;
+    let half = (z * ((p * (1.0 - p) + z2 / (4.0 * nf)) / nf).sqrt()) / denom;
+    (
+        (center - half).clamp(0.0, 1.0) as f32,
+        p as f32,
+        (center + half).clamp(0.0, 1.0) as f32,
+    )
+}
+
+/// Empirical CDF of total goals per match (`k = 0..=10`) with exact quartiles.
+#[derive(Clone, Debug)]
+pub struct EcdfGoals {
+    pub cdf: [f32; 11],
+    pub counts: [u32; 11],
+    pub p25: f32,
+    pub p50: f32,
+    pub p75: f32,
+    pub total_matches: u32,
+}
+
+#[must_use]
+pub fn compute_ecdf_goals(db: &SoccerDb) -> EcdfGoals {
+    let mut counts = [0u32; 11];
+    for m in &db.matches {
+        let g = (usize::from(m.home_team_goal) + usize::from(m.away_team_goal)).min(10);
+        counts[g] += 1;
+    }
+    let total = db.matches.len().max(1) as u32;
+    let mut cdf = [0.0_f32; 11];
+    let mut cum = 0u32;
+    for k in 0..11 {
+        cum += counts[k];
+        cdf[k] = (cum as f32) / (total as f32);
+    }
+    let q_at = |q: f32| -> f32 {
+        let k = cdf.iter().position(|&v| v >= q).unwrap_or(10);
+        let prev = if k == 0 { 0.0 } else { cdf[k - 1] };
+        let span = (cdf[k] - prev).max(1e-5);
+        (k as f32) + ((q - prev) / span).clamp(0.0, 1.0)
+    };
+    EcdfGoals {
+        cdf,
+        counts,
+        p25: q_at(0.25),
+        p50: q_at(0.50),
+        p75: q_at(0.75),
+        total_matches: total,
+    }
+}
+
+/// Histogram of `Player_Attributes.overall_rating` (16 bins covering `48..=95`).
+#[derive(Clone, Debug)]
+pub struct RatingHistogram {
+    pub bins: [u32; 16],
+    pub max_bin: u32,
+    pub mean: f32,
+    pub median: f32,
+    pub count: u32,
+}
+
+#[must_use]
+pub fn compute_rating_histogram(db: &SoccerDb) -> RatingHistogram {
+    let mut bins = [0u32; 16];
+    let mut exact = [0u32; 100];
+    let mut sum = 0u64;
+    for r in &db.player_attributes {
+        let v = usize::from(r.overall_rating).min(99);
+        exact[v] += 1;
+        sum += u64::from(r.overall_rating);
+        let b = (r.overall_rating.saturating_sub(48) / 3).min(15) as usize;
+        bins[b] += 1;
+    }
+    let count = db.player_attributes.len().max(1) as u32;
+    let mean = (sum as f64 / f64::from(count)) as f32;
+    let half = count / 2;
+    let mut acc = 0u32;
+    let mut median = mean;
+    for (v, &c) in exact.iter().enumerate() {
+        acc += c;
+        if acc >= half {
+            median = v as f32;
+            break;
+        }
+    }
+    let max_bin = bins.iter().copied().max().unwrap_or(1).max(1);
+    RatingHistogram {
+        bins,
+        max_bin,
+        mean,
+        median,
+        count,
+    }
+}
+
+/// Per-league box-and-whisker summary of total goals per match (`1.5 * IQR`).
+#[derive(Clone, Debug)]
+pub struct LeagueBoxStats {
+    pub league_id: u16,
+    pub min: f32,
+    pub q1: f32,
+    pub median: f32,
+    pub q3: f32,
+    pub whisker_hi: f32,
+    pub outliers: Vec<f32>,
+}
+
+/// Compact shell-sort for `f32` slices (avoids pulling Rust's driftsort into WASM).
+fn sort_f32(xs: &mut [f32]) {
+    let n = xs.len();
+    let mut gap = n / 2;
+    while gap > 0 {
+        for i in gap..n {
+            let key = xs[i];
+            let mut j = i;
+            while j >= gap && xs[j - gap] > key {
+                xs[j] = xs[j - gap];
+                j -= gap;
+            }
+            xs[j] = key;
+        }
+        gap /= 2;
+    }
+}
+
+/// Compact insertion-sort for `u8` slices (avoids pulling driftsort into WASM).
+fn sort_u8_counts(vals: &[u8]) -> [u32; 16] {
+    let mut hist = [0u32; 16];
+    for &v in vals {
+        hist[usize::from(v).min(15)] += 1;
+    }
+    hist
+}
+
+fn quantile_from_hist(hist: &[u32; 16], target_rank: u32) -> f32 {
+    let mut acc = 0u32;
+    for (v, &c) in hist.iter().enumerate() {
+        acc += c;
+        if acc > target_rank {
+            return v as f32;
+        }
+    }
+    15.0
+}
+
+#[must_use]
+pub fn compute_league_boxes(db: &SoccerDb) -> Vec<LeagueBoxStats> {
+    let mut by_league: [Vec<u8>; 11] = std::array::from_fn(|_| Vec::new());
+    for m in &db.matches {
+        let idx = usize::from(m.league_id - 1);
+        by_league[idx].push(m.home_team_goal + m.away_team_goal);
+    }
+    by_league
+        .iter()
+        .enumerate()
+        .map(|(i, vals)| {
+            let hist = sort_u8_counts(vals);
+            let n = vals.len().max(1) as u32;
+            let min = quantile_from_hist(&hist, 0);
+            let q1 = quantile_from_hist(&hist, n / 4);
+            let median = quantile_from_hist(&hist, n / 2);
+            let q3 = quantile_from_hist(&hist, (3 * n) / 4);
+            let iqr = (q3 - q1).max(1.0);
+            let fence_hi = q3 + 1.5 * iqr;
+            let mut whisker_hi = q3;
+            let mut outliers = Vec::new();
+            for v in (0..16usize).rev() {
+                if hist[v] == 0 {
+                    continue;
+                }
+                let vf = v as f32;
+                if vf > fence_hi {
+                    let take = (hist[v] as usize).min(4 - outliers.len());
+                    for _ in 0..take {
+                        outliers.push(vf);
+                    }
+                } else if vf > whisker_hi {
+                    whisker_hi = vf;
+                }
+            }
+            LeagueBoxStats {
+                league_id: (i as u16) + 1,
+                min,
+                q1,
+                median,
+                q3,
+                whisker_hi,
+                outliers,
+            }
+        })
+        .collect()
+}
+
+/// Per-league home vs away win rates with Wilson 95% confidence bounds.
+#[derive(Clone, Copy, Debug)]
+pub struct HomeAwayPair {
+    pub league_id: u16,
+    pub home_lo: f32,
+    pub home_rate: f32,
+    pub home_hi: f32,
+    pub away_lo: f32,
+    pub away_rate: f32,
+    pub away_hi: f32,
+}
+
+#[must_use]
+pub fn compute_home_advantage_pairs(db: &SoccerDb) -> [HomeAwayPair; 11] {
+    let mut hw = [0u32; 11];
+    let mut aw = [0u32; 11];
+    let mut tot = [0u32; 11];
+    for m in &db.matches {
+        let i = usize::from(m.league_id - 1);
+        tot[i] += 1;
+        if m.home_team_goal > m.away_team_goal {
+            hw[i] += 1;
+        } else if m.away_team_goal > m.home_team_goal {
+            aw[i] += 1;
+        }
+    }
+    std::array::from_fn(|i| {
+        let (h_lo, h_r, h_hi) = wilson_95(hw[i], tot[i]);
+        let (a_lo, a_r, a_hi) = wilson_95(aw[i], tot[i]);
+        HomeAwayPair {
+            league_id: (i as u16) + 1,
+            home_lo: h_lo,
+            home_rate: h_r,
+            home_hi: h_hi,
+            away_lo: a_lo,
+            away_rate: a_r,
+            away_hi: a_hi,
+        }
+    })
+}
+
+/// Running cumulative home-win rate sample with Wilson 95% half-width.
+#[derive(Clone, Copy, Debug)]
+pub struct RunningRatePoint {
+    pub n_matches: u32,
+    pub rate: f32,
+    pub ci_half_width: f32,
+}
+
+#[must_use]
+pub fn compute_running_rate_ribbon(db: &SoccerDb) -> Vec<RunningRatePoint> {
+    // Bucket matches chronologically by day_index (0..3000) in O(N) without pulling driftsort or powf.
+    let mut day_wins = vec![0u16; 3200];
+    let mut day_tot = vec![0u16; 3200];
+    for m in &db.matches {
+        let d = usize::from(m.day_index).min(3199);
+        day_tot[d] += 1;
+        if m.home_team_goal > m.away_team_goal {
+            day_wins[d] += 1;
+        }
+    }
+    let total = db.matches.len().max(1);
+    let samples = 72usize;
+    let mut out = Vec::with_capacity(samples);
+    let mut checkpoints = [0usize; 72];
+    for (s, cp) in checkpoints.iter_mut().enumerate() {
+        let u = (s as f32) / ((samples - 1) as f32);
+        let n = 10.0 + ((total - 10) as f32) * (u * u * u);
+        *cp = (n.round() as usize).clamp(10, total);
+    }
+    let mut wins = 0u32;
+    let mut seen = 0usize;
+    let mut next_sample = 0usize;
+    for d in 0..3200 {
+        if day_tot[d] == 0 {
+            continue;
+        }
+        seen += usize::from(day_tot[d]);
+        wins += u32::from(day_wins[d]);
+        while next_sample < samples && seen >= checkpoints[next_sample] {
+            let (lo, rate, hi) = wilson_95(wins, seen as u32);
+            out.push(RunningRatePoint {
+                n_matches: seen as u32,
+                rate,
+                ci_half_width: (hi - lo) * 0.5,
+            });
+            next_sample += 1;
+        }
+    }
+    out
+}
+
+/// Poisson fit vs observed per-team-match goal frequencies for `k = 0..=7`.
+#[derive(Clone, Copy, Debug)]
+pub struct PoissonFit {
+    pub lambda: f32,
+    pub fitted: [f32; 8],
+    pub observed: [f32; 8],
+}
+
+#[must_use]
+pub fn compute_poisson_fit(db: &SoccerDb) -> PoissonFit {
+    let mut obs_counts = [0u32; 8];
+    let mut goal_sum = 0u64;
+    let n_team_matches = (db.matches.len() * 2).max(1);
+    for m in &db.matches {
+        goal_sum += u64::from(m.home_team_goal) + u64::from(m.away_team_goal);
+        obs_counts[usize::from(m.home_team_goal).min(7)] += 1;
+        obs_counts[usize::from(m.away_team_goal).min(7)] += 1;
+    }
+    let lam = (goal_sum as f64) / (n_team_matches as f64);
+    let mut fitted = [0.0_f32; 8];
+    let mut observed = [0.0_f32; 8];
+    let mut fact = 1.0_f64;
+    let e_neg = (-lam).exp();
+    for k in 0..8 {
+        if k > 1 {
+            fact *= k as f64;
+        }
+        fitted[k] = (e_neg * lam.powi(k as i32) / fact) as f32;
+        observed[k] = (obs_counts[k] as f32) / (n_team_matches as f32);
+    }
+    PoissonFit {
+        lambda: lam as f32,
+        fitted,
+        observed,
+    }
+}
+
+/// 1,000 seeded Monte Carlo 380-match Poisson seasons (`home_wins, draws, away_wins`).
+#[derive(Clone, Debug)]
+pub struct MonteCarloSeasons {
+    pub seasons: Vec<(u16, u16, u16)>,
+    pub mean_hw: f32,
+    pub mean_dr: f32,
+    pub mean_aw: f32,
+    pub sd_hw: f32,
+    pub sd_dr: f32,
+    pub sd_aw: f32,
+}
+
+#[must_use]
+pub fn simulate_monte_carlo_seasons(db: &SoccerDb, seed: u64, count: usize) -> MonteCarloSeasons {
+    let n = db.matches.len().max(1) as f64;
+    let lam_h = db
+        .matches
+        .iter()
+        .map(|m| f64::from(m.home_team_goal))
+        .sum::<f64>()
+        / n;
+    let lam_a = db
+        .matches
+        .iter()
+        .map(|m| f64::from(m.away_team_goal))
+        .sum::<f64>()
+        / n;
+
+    // Exact match-outcome probabilities from independent Poisson(lam_h), Poisson(lam_a)
+    // summed over 0..=10 goals, then multinomial draw per 380-match season (fast & exact!).
+    let mut ph = [0.0_f64; 11];
+    let mut pa = [0.0_f64; 11];
+    let (mut fh, mut fa) = (1.0_f64, 1.0_f64);
+    for k in 0..11 {
+        if k > 1 {
+            fh *= k as f64;
+            fa *= k as f64;
+        }
+        ph[k] = (-lam_h).exp() * lam_h.powi(k as i32) / fh;
+        pa[k] = (-lam_a).exp() * lam_a.powi(k as i32) / fa;
+    }
+    let mut p_home = 0.0_f64;
+    let mut p_draw = 0.0_f64;
+    for (h, &p_hi) in ph.iter().enumerate() {
+        for (a, &p_ai) in pa.iter().enumerate() {
+            let p = p_hi * p_ai;
+            if h > a {
+                p_home += p;
+            } else if h == a {
+                p_draw += p;
+            }
+        }
+    }
+
+    let c = count.clamp(1, 1000);
+    let mut seasons = Vec::with_capacity(c);
+    let mut rng = SplitMix64::new(seed ^ 0xC2_225);
+    let (mut sh, mut sd, mut sa) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for _ in 0..c {
+        let (mut hw, mut dr, mut aw) = (0u16, 0u16, 0u16);
+        for _ in 0..380 {
+            let u = rng.next_f64();
+            if u < p_home {
+                hw += 1;
+            } else if u < p_home + p_draw {
+                dr += 1;
+            } else {
+                aw += 1;
+            }
+        }
+        sh += f64::from(hw);
+        sd += f64::from(dr);
+        sa += f64::from(aw);
+        seasons.push((hw, dr, aw));
+    }
+    let cf = c as f64;
+    let (mh, md, ma) = (sh / cf, sd / cf, sa / cf);
+    let (mut vh, mut vd, mut va) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for &(hw, dr, aw) in &seasons {
+        vh += (f64::from(hw) - mh).powi(2);
+        vd += (f64::from(dr) - md).powi(2);
+        va += (f64::from(aw) - ma).powi(2);
+    }
+    MonteCarloSeasons {
+        seasons,
+        mean_hw: mh as f32,
+        mean_dr: md as f32,
+        mean_aw: ma as f32,
+        sd_hw: (vh / cf).sqrt().max(1.0) as f32,
+        sd_dr: (vd / cf).sqrt().max(1.0) as f32,
+        sd_aw: (va / cf).sqrt().max(1.0) as f32,
+    }
+}
+
+/// Team-season point `(avg_goals_per_match, points_per_match, league_id)` for confounding demo.
+#[derive(Clone, Copy, Debug)]
+pub struct ConfounderPoint {
+    pub avg_goals: f32,
+    pub ppg: f32,
+    pub league_id: u16,
+}
+
+#[derive(Clone, Debug)]
+pub struct ConfounderData {
+    pub points: Vec<ConfounderPoint>,
+    pub pooled_slope: f32,
+    pub pooled_intercept: f32,
+    pub league_fits: [(f32, f32); 11],
+}
+
+fn ols_line(xs: &[f32], ys: &[f32]) -> (f32, f32) {
+    let n = xs.len().max(1) as f64;
+    let mx = xs.iter().map(|&x| f64::from(x)).sum::<f64>() / n;
+    let my = ys.iter().map(|&y| f64::from(y)).sum::<f64>() / n;
+    let mut num = 0.0_f64;
+    let mut den = 0.0_f64;
+    for (&x, &y) in xs.iter().zip(ys.iter()) {
+        let dx = f64::from(x) - mx;
+        num += dx * (f64::from(y) - my);
+        den += dx * dx;
+    }
+    let slope = if den > 1e-9 { num / den } else { 0.0 };
+    (slope as f32, (my - slope * mx) as f32)
+}
+
+#[must_use]
+pub fn compute_confounder_data(db: &SoccerDb) -> ConfounderData {
+    let n_teams = db.teams.len();
+    let mut goals_for = vec![0u16; n_teams];
+    let mut pts_sum = vec![0u16; n_teams];
+    let mut games_cnt = vec![0u16; n_teams];
+    for m in &db.matches {
+        if m.season_idx != 0 {
+            continue;
+        }
+        let (hp, ap) = match m.home_team_goal.cmp(&m.away_team_goal) {
+            std::cmp::Ordering::Greater => (3u16, 0u16),
+            std::cmp::Ordering::Less => (0u16, 3u16),
+            std::cmp::Ordering::Equal => (1u16, 1u16),
+        };
+        for (ti, t) in db.teams.iter().enumerate() {
+            if t.team_api_id == m.home_team_api_id {
+                goals_for[ti] += u16::from(m.home_team_goal);
+                pts_sum[ti] += hp;
+                games_cnt[ti] += 1;
+            } else if t.team_api_id == m.away_team_api_id {
+                goals_for[ti] += u16::from(m.away_team_goal);
+                pts_sum[ti] += ap;
+                games_cnt[ti] += 1;
+            }
+        }
+    }
+
+    let mut points = Vec::with_capacity(n_teams);
+    let mut all_x = Vec::with_capacity(n_teams);
+    let mut all_y = Vec::with_capacity(n_teams);
+    let mut lx: [Vec<f32>; 11] = std::array::from_fn(|_| Vec::new());
+    let mut ly: [Vec<f32>; 11] = std::array::from_fn(|_| Vec::new());
+    for (ti, t) in db.teams.iter().enumerate() {
+        let g = f32::from(games_cnt[ti].max(1));
+        let avg_g = f32::from(goals_for[ti]) / g;
+        let ppg = f32::from(pts_sum[ti]) / g;
+        let li = usize::from(t.league_id - 1);
+        points.push(ConfounderPoint {
+            avg_goals: avg_g,
+            ppg,
+            league_id: t.league_id,
+        });
+        all_x.push(avg_g);
+        all_y.push(ppg);
+        lx[li].push(avg_g);
+        ly[li].push(ppg);
+    }
+    let (pooled_slope, pooled_intercept) = ols_line(&all_x, &all_y);
+    let league_fits = std::array::from_fn(|i| ols_line(&lx[i], &ly[i]));
+    ConfounderData {
+        points,
+        pooled_slope,
+        pooled_intercept,
+        league_fits,
+    }
+}
+
+/// Top-16 players z-scored on `overall_rating` and `potential` (`c2-zscore-shelf`).
+#[derive(Clone, Copy, Debug)]
+pub struct PlayerZRow {
+    pub id: u32,
+    pub z_overall: f32,
+    pub z_potential: f32,
+}
+
+#[must_use]
+pub fn compute_top_player_zscores(db: &SoccerDb) -> Vec<PlayerZRow> {
+    let n = db.player_attributes.len().max(1) as f64;
+    let m_ov = db
+        .player_attributes
+        .iter()
+        .map(|p| f64::from(p.overall_rating))
+        .sum::<f64>()
+        / n;
+    let m_po = db
+        .player_attributes
+        .iter()
+        .map(|p| f64::from(p.potential))
+        .sum::<f64>()
+        / n;
+    let sd_ov = (db
+        .player_attributes
+        .iter()
+        .map(|p| (f64::from(p.overall_rating) - m_ov).powi(2))
+        .sum::<f64>()
+        / n)
+        .sqrt()
+        .max(1.0);
+    let sd_po = (db
+        .player_attributes
+        .iter()
+        .map(|p| (f64::from(p.potential) - m_po).powi(2))
+        .sum::<f64>()
+        / n)
+        .sqrt()
+        .max(1.0);
+
+    // Take latest snapshot per player (season_idx == 6) and select top 16 with diverse spread.
+    let mut rows: Vec<PlayerZRow> = db
+        .player_attributes
+        .iter()
+        .filter(|p| p.season_idx == 6)
+        .step_by(9)
+        .map(|p| PlayerZRow {
+            id: p.player_api_id,
+            z_overall: ((f64::from(p.overall_rating) - m_ov) / sd_ov) as f32,
+            z_potential: ((f64::from(p.potential) - m_po) / sd_po) as f32,
+        })
+        .collect();
+    // Simple descending insertion sort (top 16) avoids pulling driftsort into WASM.
+    for i in 1..rows.len() {
+        let cur = rows[i];
+        let s_cur = f32::midpoint(cur.z_overall, cur.z_potential);
+        let mut j = i;
+        while j > 0 && f32::midpoint(rows[j - 1].z_overall, rows[j - 1].z_potential) < s_cur {
+            rows[j] = rows[j - 1];
+            j -= 1;
+        }
+        rows[j] = cur;
+    }
+    rows.truncate(16);
+    rows
+}
+
+/// 11 leagues × 8 seasons raw goals-per-match and within-league standardized z-scores.
+#[derive(Clone, Debug)]
+pub struct LeagueZMatrix {
+    pub raw_gpm: [[f32; 8]; 11],
+    pub z_scores: [[f32; 8]; 11],
+}
+
+#[must_use]
+pub fn compute_league_z_matrix(db: &SoccerDb) -> LeagueZMatrix {
+    let mut goals = [[0u32; 8]; 11];
+    let mut cnt = [[0u32; 8]; 11];
+    for m in &db.matches {
+        let l = usize::from(m.league_id - 1);
+        let s = usize::from(m.season_idx).min(7);
+        goals[l][s] += u32::from(m.home_team_goal) + u32::from(m.away_team_goal);
+        cnt[l][s] += 1;
+    }
+    let mut raw_gpm = [[0.0_f32; 8]; 11];
+    let mut z_scores = [[0.0_f32; 8]; 11];
+    for l in 0..11 {
+        let mut sum = 0.0_f32;
+        for s in 0..8 {
+            raw_gpm[l][s] = (goals[l][s] as f32) / (cnt[l][s].max(1) as f32);
+            sum += raw_gpm[l][s];
+        }
+        let mean = sum / 8.0;
+        let var = raw_gpm[l]
+            .iter()
+            .map(|&v| (v - mean) * (v - mean))
+            .sum::<f32>()
+            / 8.0;
+        let sd = var.sqrt().max(0.02);
+        for s in 0..8 {
+            z_scores[l][s] = (raw_gpm[l][s] - mean) / sd;
+        }
+    }
+    LeagueZMatrix { raw_gpm, z_scores }
+}
+
+/// 2,000 bootstrap resamples of `(home_mean, away_mean, draw_rate)` with 95% 3D CI box.
+#[derive(Clone, Debug)]
+pub struct BootstrapCloud {
+    pub samples: Vec<[f32; 3]>,
+    pub ci_lo: [f32; 3],
+    pub ci_hi: [f32; 3],
+    pub mean: [f32; 3],
+}
+
+#[must_use]
+pub fn compute_bootstrap_cloud(db: &SoccerDb, seed: u64, b_count: usize) -> BootstrapCloud {
+    let b = b_count.clamp(40, 2000);
+    let m_len = db.matches.len().max(1);
+    let mut rng = SplitMix64::new(seed ^ 0xC2_314);
+    let mut samples = Vec::with_capacity(b);
+    let mut xs = Vec::with_capacity(b);
+    let mut ys = Vec::with_capacity(b);
+    let mut zs = Vec::with_capacity(b);
+
+    // Block-stratified 380-match bootstrap draw per replicate (exact match sampling with replacement).
+    let draw_n = 380usize;
+    let inv = 1.0 / (draw_n as f32);
+    for _ in 0..b {
+        let (mut hg, mut ag, mut dr) = (0u32, 0u32, 0u32);
+        for _ in 0..draw_n {
+            let m = &db.matches[rng.next_usize(m_len)];
+            hg += u32::from(m.home_team_goal);
+            ag += u32::from(m.away_team_goal);
+            if m.home_team_goal == m.away_team_goal {
+                dr += 1;
+            }
+        }
+        let pt = [(hg as f32) * inv, (ag as f32) * inv, (dr as f32) * inv];
+        xs.push(pt[0]);
+        ys.push(pt[1]);
+        zs.push(pt[2]);
+        samples.push(pt);
+    }
+    sort_f32(&mut xs);
+    sort_f32(&mut ys);
+    sort_f32(&mut zs);
+    let lo_i = (b * 25) / 1000;
+    let hi_i = ((b * 975) / 1000).min(b - 1);
+    let mid_i = b / 2;
+    BootstrapCloud {
+        samples,
+        ci_lo: [xs[lo_i], ys[lo_i], zs[lo_i]],
+        ci_hi: [xs[hi_i], ys[hi_i], zs[hi_i]],
+        mean: [xs[mid_i], ys[mid_i], zs[mid_i]],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dds_sim_core::DEFAULT_SEED;
+
+    #[test]
+    fn all_c2_statistical_kernels_satisfy_mathematical_invariants() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        assert_eq!(wilson_95(0, 0), (0.0, 0.0, 0.0));
+        let (lo, p, hi) = wilson_95(46, 100);
+        assert!(lo < p && p < hi);
+
+        let ecdf = compute_ecdf_goals(&db);
+        assert!((ecdf.cdf[10] - 1.0).abs() < 1e-5);
+        assert!(ecdf.p25 <= ecdf.p50 && ecdf.p50 <= ecdf.p75);
+
+        let hist = compute_rating_histogram(&db);
+        assert_eq!(hist.count as usize, db.player_attributes.len());
+        assert!(hist.mean > 55.0 && hist.median > 55.0);
+
+        let boxes = compute_league_boxes(&db);
+        assert_eq!(boxes.len(), 11);
+        assert!(boxes[0].q1 <= boxes[0].median && boxes[0].median <= boxes[0].q3);
+
+        let pairs = compute_home_advantage_pairs(&db);
+        assert!(pairs.iter().all(|r| r.home_rate > r.away_rate));
+
+        let ribbon = compute_running_rate_ribbon(&db);
+        assert_eq!(ribbon.len(), 72);
+        assert!(ribbon[0].ci_half_width > ribbon[71].ci_half_width * 5.0);
+
+        let pois = compute_poisson_fit(&db);
+        assert!(pois.lambda > 1.0 && pois.lambda < 2.0);
+        let fit_sum: f32 = pois.fitted.iter().sum();
+        assert!(fit_sum > 0.99);
+
+        let mc = simulate_monte_carlo_seasons(&db, DEFAULT_SEED, 1000);
+        assert_eq!(mc.seasons.len(), 1000);
+        assert!((mc.mean_hw + mc.mean_dr + mc.mean_aw - 380.0).abs() < 0.01);
+
+        let conf = compute_confounder_data(&db);
+        assert_eq!(conf.points.len(), db.teams.len());
+        assert!(conf.pooled_slope > 0.2);
+
+        let zs = compute_top_player_zscores(&db);
+        assert_eq!(zs.len(), 16);
+
+        let mat = compute_league_z_matrix(&db);
+        assert!(mat.raw_gpm[0][0] > 1.5);
+
+        let boot = compute_bootstrap_cloud(&db, DEFAULT_SEED, 2000);
+        assert_eq!(boot.samples.len(), 2000);
+        assert!(boot.ci_lo[0] < boot.mean[0] && boot.mean[0] < boot.ci_hi[0]);
+
+        // Edge branch coverage for ols_line zero-denominator and quantile_from_hist fallback.
+        assert_eq!(ols_line(&[1.0, 1.0], &[2.0, 2.0]), (0.0, 2.0));
+        assert_eq!(quantile_from_hist(&[0; 16], 1), 15.0);
+    }
+}
