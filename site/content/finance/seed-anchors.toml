@@ -263,3 +263,35 @@ license = "US-Gov-PD"
 label = "Bureau of Labor Statistics CPI-U Annual Average (CUUR0000SA0, 1982-84 = 100) & US Census Bureau Historical Income Table H-6 Median Household Income, 1975-2024"
 url = ""
 license = "US-Gov-PD"
+
+[[finance]]
+slug = "bond-duration-convexity"
+finance_id = "F09"
+preset = "bond_duration_convexity"
+bundle = "finance-pack-05"
+seed = 2024
+featured = true
+title = "Bond Pricing, Macaulay/Modified Duration & Convexity"
+summary = "Pure-Rust f64 semi-annual fixed-income pricing simulator grounded in FRED DGS10 US Treasury yield benchmarks (US-Gov-PD). Compare exact present value P(y + dy) against first-order linear duration and second-order duration-plus-convexity Taylor approximations across five historical Treasury regimes from 1981 Volcker yields and 2020 zero-lower-bound ultra-longs to the 2022 rate-hike shock and zero-coupon STRIPs."
+equation_label = "Exact semi-annual bond PV, Macaulay/Modified duration & second-order convexity"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>P</mi><mo>(</mo><mi>y</mi><mo>)</mo><mo>=</mo><munderover><mo>&#x2211;</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mrow><mn>2</mn><mi>T</mi></mrow></munderover><mfrac><msub><mtext>CF</mtext><mi>k</mi></msub><msup><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mi>y</mi><mo>/</mo><mn>2</mn><mo>)</mo></mrow><mi>k</mi></msup></mfrac><mo>,</mo><mspace width=\"1em\"/><mfrac><mrow><mi>&#x0394;</mi><mi>P</mi></mrow><mi>P</mi></mfrac><mo>&#x2248;</mo><mo>&#x2212;</mo><msub><mi>D</mi><mtext>mod</mtext></msub><mspace width=\"0.167em\"/><mi>&#x0394;</mi><mi>y</mi><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>C</mi><msup><mrow><mo>(</mo><mi>&#x0394;</mi><mi>y</mi><mo>)</mo></mrow><mn>2</mn></msup></math>"
+default_spec = """coupon_pct=4.2500
+ytm_pct=4.2100
+maturity_yr=10
+shock_bps=100.0000"""
+contract = "|(P(y+h) - P(y-h))/(2h) + D_mod*P(y)|/P(y) <= 1e-6 (h=1e-5) and |P(y+dy) - (P(y)+dP_dc)| <= |P(y+dy) - (P(y)+dP_dur)| + 1e-9 in f64; coupon_pct in [0, 15], ytm_pct in [0.25, 18], maturity_yr in [1, 30], shock_bps in [-400, 400]."
+falsification = "Push coupon_pct, ytm_pct, maturity_yr, or shock_bps outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid fixed-income pricing domain."
+vintage_date = "2025-03-01"
+license_spdx = "US-Gov-PD"
+dataset_sha256 = "6be0f6922e62f13aa34f6d784df7da1590ad2f203507875219941fc969456f2f"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Federal Reserve Board H.15 Selected Interest Rates via FRED: DGS10 (10-Year US Treasury Constant Maturity Yield) historical benchmark regimes, 1977-2025"
+url = ""
+license = "US-Gov-PD"
+
+[[finance.citations]]
+label = "Macaulay, F. R. (1938), Some Theoretical Problems Suggested by the Movements of Interest Rates, Bond Yields and Stock Prices in the United States Since 1856, NBER; Hicks, J. R. (1939), Value and Capital"
+url = ""
+license = "US-Gov-PD"

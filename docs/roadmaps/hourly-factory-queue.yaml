@@ -76,7 +76,7 @@ finance_queue:
     dataset: "FRED DGS10 benchmark + exact fixed-income pricing (US-Gov-PD)"
     license_spdx: "US-Gov-PD"
     contract: "Exact PV = sum(CF_t / (1+y)^t); second-order Taylor error bound vs duration-convexity approximation."
-    status: queued
+    status: shipped
   - id: F10
     slug: real-wage-productivity-gap
     pack: finance-pack-05
