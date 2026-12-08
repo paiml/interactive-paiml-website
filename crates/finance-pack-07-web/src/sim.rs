@@ -18,6 +18,11 @@ pub enum SimKind {
     Mortgage(Box<MortgageSim>),
 }
 
+const F13_FALSIFY_SPEC: &str =
+    "rf_pct=9.0000\ncorr_sb=0.9500\neq_vol_pct=45.0000\ntarget_ret_pct=15.0000";
+const F14_FALSIFY_SPEC: &str =
+    "principal_k=1500.0000\nrate_pct=14.0000\nterm_years=45\nrefi_rate_pct=12.0000";
+
 impl SimKind {
     pub fn new(preset: SimPreset) -> Self {
         match preset {
@@ -98,6 +103,15 @@ impl SimKind {
             Self::Markowitz(s) => s.invariant_ok(),
             Self::Mortgage(s) => s.invariant_ok(),
         }
+    }
+
+    pub fn falsify(&mut self) -> String {
+        let bad = match self {
+            Self::Markowitz(_) => F13_FALSIFY_SPEC,
+            Self::Mortgage(_) => F14_FALSIFY_SPEC,
+        };
+        let _ = self.apply_spec_str(bad);
+        bad.to_string()
     }
 
     pub fn fix_and_recover(&mut self) -> String {
@@ -286,6 +300,13 @@ impl FinancePack07Controller {
         self.spec_error.is_none() && self.sim.bounds_valid() && self.sim.invariant_ok()
     }
 
+    pub fn falsify(&mut self) -> String {
+        let bad = self.sim.falsify();
+        self.spec_error = None;
+        self.dirty = true;
+        bad
+    }
+
     pub fn fix_and_recover(&mut self) -> String {
         let fixed = self.sim.fix_and_recover();
         self.spec_error = None;
@@ -375,6 +396,10 @@ mod tests {
         );
         assert_eq!(FinancePack07Controller::decode_share_hash("bad"), None);
 
+        let bad = ctrl.falsify();
+        assert!(bad.contains("corr_sb=0.9500"));
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+
         ctrl.apply_spec_str(
             "rf_pct=9.0000\ncorr_sb=0.9500\neq_vol_pct=45.0000\ntarget_ret_pct=15.0000",
         );
@@ -450,6 +475,10 @@ mod tests {
             FinancePack07Controller::decode_share_hash(&hash).as_deref(),
             Some(spec.as_str())
         );
+
+        let bad = ctrl.falsify();
+        assert!(bad.contains("rate_pct=14.0000"));
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
 
         ctrl.apply_spec_str(
             "principal_k=1500.0000\nrate_pct=14.0000\nterm_years=45\nrefi_rate_pct=12.0000",

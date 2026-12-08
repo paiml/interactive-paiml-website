@@ -217,21 +217,28 @@ fn build_preset_select(
 ) -> Option<HtmlSelectElement> {
     let controls = q_sel(scope, ".sim-controls")?;
     let sel_el = doc.create_element("select").ok()?;
-    let (aria, attr, labels): (&str, &str, Vec<&str>) = match preset {
+    let (sel_id, aria, attr, labels): (&str, &str, &str, Vec<&str>) = match preset {
         SimPreset::BondDurationConvexity => (
+            "f09-preset-select",
             "FRED DGS10 Benchmark Bond Preset",
             "data-bond-preset",
             ALL_BOND_PRESETS.iter().map(|p| p.label()).collect(),
         ),
         SimPreset::RealWageProductivityGap => (
+            "f10-regime-select",
             "Historical Wage-Productivity Regime Preset",
             "data-wage-regime",
             ALL_WAGE_REGIMES.iter().map(|r| r.label()).collect(),
         ),
     };
+    let lbl = doc.create_element("label").ok()?;
+    let _ = lbl.set_attribute("for", sel_id);
+    lbl.set_text_content(Some("Preset"));
+    let _ = sel_el.set_attribute("id", sel_id);
     let _ = sel_el.set_attribute("aria-label", aria);
     let _ = sel_el.set_attribute(attr, "");
     append_select_options(doc, &sel_el, &labels);
+    let _ = controls.append_child(&lbl);
     let _ = controls.append_child(&sel_el);
     sel_el.dyn_into::<HtmlSelectElement>().ok()
 }
@@ -282,15 +289,23 @@ const F10_SLIDERS: [SliderSpec; 4] = [
     ),
 ];
 
-fn build_one_slider(doc: &Document, grid: &Element, spec: SliderSpec) -> Option<SliderBinding> {
+fn build_one_slider(
+    doc: &Document,
+    grid: &Element,
+    prefix: &str,
+    spec: SliderSpec,
+) -> Option<SliderBinding> {
     let (key, label, is_int, bounds) = spec;
+    let input_id = format!("{prefix}-{key}");
     let wrap = doc.create_element("div").ok()?;
     let _ = wrap.set_attribute("class", "studio-field");
     let lbl = doc.create_element("label").ok()?;
+    let _ = lbl.set_attribute("for", &input_id);
     lbl.set_text_content(Some(&format!("{label}: ")));
     let val_span = doc.create_element("span").ok()?;
     let _ = lbl.append_child(&val_span);
     let inp_el = doc.create_element("input").ok()?;
+    let _ = inp_el.set_attribute("id", &input_id);
     let _ = inp_el.set_attribute("type", "range");
     let _ = inp_el.set_attribute("class", "studio-slider");
     let _ = inp_el.set_attribute("min", bounds.0);
@@ -316,15 +331,15 @@ fn build_preset_sliders(doc: &Document, scope: &Element, preset: SimPreset) -> V
     let Ok(grid) = doc.create_element("div") else {
         return Vec::new();
     };
-    let (attr, specs): (&str, &[SliderSpec]) = match preset {
-        SimPreset::BondDurationConvexity => ("data-bond-sliders", &F09_SLIDERS),
-        SimPreset::RealWageProductivityGap => ("data-wage-sliders", &F10_SLIDERS),
+    let (prefix, attr, specs): (&str, &str, &[SliderSpec]) = match preset {
+        SimPreset::BondDurationConvexity => ("f09", "data-bond-sliders", &F09_SLIDERS),
+        SimPreset::RealWageProductivityGap => ("f10", "data-wage-sliders", &F10_SLIDERS),
     };
     let _ = grid.set_attribute("class", "studio-sliders");
     let _ = grid.set_attribute(attr, "");
     let mut out = Vec::new();
     for &spec in specs {
-        if let Some(b) = build_one_slider(doc, &grid, spec) {
+        if let Some(b) = build_one_slider(doc, &grid, prefix, spec) {
             out.push(b);
         }
     }

@@ -11,6 +11,8 @@ use crate::vendor::AprAssets;
 use std::collections::BTreeMap;
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
+const DEFAULT_SCRIPTED_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
+const DEFAULT_STATIC_CSP: &str = "default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'";
 const MAPS_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'";
 
 const MAPS_LENS_OPTIONS: &[(&str, &str)] = &[
@@ -96,11 +98,16 @@ fn head(
     extra_script: Option<&str>,
     csp: Option<&str>,
 ) -> El {
-    let csp_el = csp.map(|policy| {
-        el("meta")
-            .attr("http-equiv", "Content-Security-Policy")
-            .attr("content", policy)
+    let effective_csp = csp.unwrap_or_else(|| {
+        if boot_script.is_some() {
+            DEFAULT_SCRIPTED_CSP
+        } else {
+            DEFAULT_STATIC_CSP
+        }
     });
+    let csp_el = el("meta")
+        .attr("http-equiv", "Content-Security-Policy")
+        .attr("content", effective_csp);
     let script_el = boot_script.map(|src| {
         el("script")
             .attr("type", "module")
@@ -118,7 +125,7 @@ fn head(
                 .attr("name", "viewport")
                 .attr("content", "width=device-width, initial-scale=1"),
         )
-        .maybe_child(csp_el)
+        .child(csp_el)
         .child(el("title").text(title))
         .child(
             el("meta")
@@ -2313,6 +2320,7 @@ fn game_detail_canvas(g: &GameEntry, poster_src: &str, apr_sha: Option<&str>) ->
         .attr("data-sim-seed", g.seed.to_string())
         .attr("width", "960")
         .attr("height", "540")
+        .attr("tabindex", "0")
         .attr("role", "img")
         .attr(
             "aria-label",
@@ -3424,6 +3432,7 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str, mp4_bo
                                 .attr("data-sim-preset", "pillar_boss_3d")
                                 .attr("width", "960")
                                 .attr("height", "540")
+                                .attr("tabindex", "0")
                                 .attr("role", "img")
                                 .attr(
                                     "aria-label",
@@ -3689,7 +3698,7 @@ pub fn maps_index_page(c: &Content) -> El {
                 .child(el("h2").text("8 US-Gov-PD Federal Lenses"))
                 .child(el("div").class("grid").children(lens_cards)),
         );
-    shell_with_csp(c, &url, &title, desc, None, Some(MAPS_CSP), main)
+    shell_with_csp(c, &url, &title, desc, None, None, main)
 }
 
 fn maps_atlas_controls(m: &MapsDatasetLock) -> El {
@@ -3733,6 +3742,20 @@ fn maps_atlas_controls(m: &MapsDatasetLock) -> El {
                 .attr("data-maps-play", "")
                 .attr("aria-pressed", "false")
                 .text("Play"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-maps-zoom-in", "")
+                .attr("aria-label", "Zoom in")
+                .text("+"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-maps-zoom-out", "")
+                .attr("aria-label", "Zoom out")
+                .text("-"),
         )
         .child(
             el("button")

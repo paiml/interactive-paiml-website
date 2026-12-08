@@ -14,8 +14,8 @@ cpi_base_year = 2024
 fips_crosswalk_vintage = "2020-canonical-ct-8-counties"
 source_table_path = "crates/maps-web/src/atlas_data.rs"
 source_table_sha256 = "7ca9f82e0a49070ba122c0c4d624c7e1689dcf96f43bbeb8a94883a8826bd8d0"
-wasm_sha256 = "391207e8093cafec3da4e093bbe972ba5d56e69940313ea25e45110e6f06394f"
-bundle_sha256 = "fb8e90233ad1ed434e285d3a2cf82f4c52c35cdd4a5fd554a238f9d05c1c6b4e"
+wasm_sha256 = "afb4d39a3af12118c22ad309535913dbdc10bca086331db1500498de4929f438"
+bundle_sha256 = "99706879d97e2bdf391562b3dfb697b0e6c2bd554d9d709cc5fc29c4270e455b"
 
 [[lens]]
 id = 0
