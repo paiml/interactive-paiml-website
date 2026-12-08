@@ -11,7 +11,7 @@ use crate::markowitz::{
 use crate::sim::{FinancePack07Controller, SimKind};
 
 const FRONTIER_STEPS: i32 = 56;
-const MU_MIN: f64 = 0.03;
+const MU_MIN: f64 = 0.00;
 const MU_MAX: f64 = 0.13;
 
 pub struct Canvas2dRenderer {
@@ -188,9 +188,11 @@ fn draw_cml_line(
     x_max: f64,
 ) {
     let (gx, gy, gw, gh) = rect;
-    let x0 = map_lin(0.0, 0.0, x_max, gx, gw);
-    let y0 = map_y(sol.rf, MU_MIN, MU_MAX, gy, gh);
-    let end_vol = x_max.min((MU_MAX - sol.rf) / sol.tangency.sharpe.max(1e-6));
+    let slope = sol.tangency.sharpe.max(1e-6);
+    let start_vol = ((MU_MIN - sol.rf) / slope).max(0.0);
+    let end_vol = x_max.min((MU_MAX - sol.rf) / slope).max(start_vol);
+    let x0 = map_lin(start_vol, 0.0, x_max, gx, gw);
+    let y0 = map_y(sol.cml_return(start_vol), MU_MIN, MU_MAX, gy, gh);
     let x1 = map_lin(end_vol, 0.0, x_max, gx, gw);
     let y1 = map_y(sol.cml_return(end_vol), MU_MIN, MU_MAX, gy, gh);
     ctx.set_stroke_style_str(&pal.green.css_rgb());
@@ -273,7 +275,8 @@ fn draw_frontier_panel(
 
     ctx.set_stroke_style_str(&pal.coral.css_rgba(0.65));
     ctx.set_line_width(1.5);
-    stroke_frontier_branch(ctx, sol, rect, x_max, (MU_MIN, sol.gmv.ret));
+    let lower_min = 0.02_f64.min(sol.gmv.ret);
+    stroke_frontier_branch(ctx, sol, rect, x_max, (lower_min, sol.gmv.ret));
 
     ctx.set_stroke_style_str(&pal.accent.css_rgb());
     ctx.set_line_width(2.4);
