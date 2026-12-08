@@ -3,7 +3,7 @@ name = "finance-pack-05-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Cited financial simulations pack 05 (F09 Bond Pricing, Macaulay/Modified Duration & Convexity) in zero-JS Rust+WASM Canvas2D"
+description = "Cited financial simulations pack 05 (F09 Bond Pricing, Duration & Convexity + F10 US Real Wages vs Nonfarm Business Productivity) in zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 

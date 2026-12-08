@@ -1,5 +1,5 @@
 //! HiDPI Canvas2D renderer (`wasm32` only) for F09 (Bond Pricing, Macaulay/Modified
-//! Duration & Convexity).
+//! Duration & Convexity) and F10 (US Real Wages vs Nonfarm Business Productivity, 1947-2024).
 
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
@@ -9,7 +9,9 @@ use crate::bond_duration::{
     BondDurationSim, BondMetrics, BondParams,
 };
 use crate::common::{bounded_canvas_dims, fmt_fixed2, Palette, ARENA_H, ARENA_W};
+use crate::data::{WAGE_END_YEAR, WAGE_START_YEAR};
 use crate::sim::{FinancePack05Controller, SimKind};
+use crate::wage_productivity::{evaluate_year, WageProdParams, WageProductivitySim};
 
 const PLOT_BPS_MIN: f64 = -300.0;
 const PLOT_BPS_MAX: f64 = 300.0;
@@ -79,6 +81,10 @@ impl Canvas2dRenderer {
             SimKind::BondDuration(sim) => {
                 draw_price_yield_panel(ctx, &self.pal, sim);
                 draw_error_panel(ctx, &self.pal, sim);
+            }
+            SimKind::WageProductivity(sim) => {
+                draw_wage_index_panel(ctx, &self.pal, sim);
+                draw_wedge_panel(ctx, &self.pal, sim);
             }
         }
         draw_hud(ctx, &self.pal, ctrl);
@@ -356,6 +362,283 @@ fn draw_error_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &BondDur
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(
         "Coral: Exact - Linear Duration | Green: Exact - (Duration + Convexity)",
+        px + 10.0,
+        py + ph - 6.0,
+    );
+}
+
+// --- F10: US Real Wages vs Nonfarm Business Productivity (1947-2024) ---
+
+fn map_year_x(year: i32, gx: f64, gw: f64) -> f64 {
+    let span = (WAGE_END_YEAR - WAGE_START_YEAR).max(1) as f64;
+    let frac = (f64::from(year - WAGE_START_YEAR) / span).clamp(0.0, 1.0);
+    gx + frac * gw
+}
+
+fn safe_wage_params(sim: &WageProductivitySim) -> WageProdParams {
+    if sim.params.bounds_valid() {
+        sim.params
+    } else {
+        WageProdParams::default()
+    }
+}
+
+fn wage_index_bounds(p: &WageProdParams) -> (f64, f64) {
+    let mut lo = 100.0_f64;
+    let mut hi = 100.0_f64;
+    for y in WAGE_START_YEAR..=WAGE_END_YEAR {
+        let m = evaluate_year(p, y);
+        lo = lo.min(m.i_prod).min(m.i_wage_cpi).min(m.i_wage_pce);
+        hi = hi.max(m.i_prod).max(m.i_wage_cpi).max(m.i_wage_pce);
+    }
+    let pad = ((hi - lo) * 0.08).max(10.0);
+    ((lo - pad).max(0.0), hi + pad)
+}
+
+fn fill_productivity_gap(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    p: &WageProdParams,
+    rect: (f64, f64, f64, f64),
+    bounds: (f64, f64),
+) {
+    let (gx, gy, gw, gh) = rect;
+    let (lo, hi) = bounds;
+    ctx.set_fill_style_str(&pal.coral.css_rgba(0.14));
+    ctx.begin_path();
+    for y in WAGE_START_YEAR..=WAGE_END_YEAR {
+        let m = evaluate_year(p, y);
+        let px = map_year_x(y, gx, gw);
+        let py = map_y(m.i_prod, lo, hi, gy, gh);
+        if y == WAGE_START_YEAR {
+            ctx.move_to(px, py);
+        } else {
+            ctx.line_to(px, py);
+        }
+    }
+    for y in (WAGE_START_YEAR..=WAGE_END_YEAR).rev() {
+        let m = evaluate_year(p, y);
+        let px = map_year_x(y, gx, gw);
+        let py = map_y(m.i_wage_cpi, lo, hi, gy, gh);
+        ctx.line_to(px, py);
+    }
+    ctx.close_path();
+    ctx.fill();
+}
+
+fn stroke_wage_series(
+    ctx: &CanvasRenderingContext2d,
+    p: &WageProdParams,
+    rect: (f64, f64, f64, f64),
+    bounds: (f64, f64),
+    mode: u8,
+) {
+    let (gx, gy, gw, gh) = rect;
+    let (lo, hi) = bounds;
+    ctx.begin_path();
+    for y in WAGE_START_YEAR..=WAGE_END_YEAR {
+        let m = evaluate_year(p, y);
+        let val = match mode {
+            0 => m.i_prod,
+            1 => m.i_wage_pce,
+            _ => m.i_wage_cpi,
+        };
+        let px = map_year_x(y, gx, gw);
+        let py = map_y(val, lo, hi, gy, gh);
+        if y == WAGE_START_YEAR {
+            ctx.move_to(px, py);
+        } else {
+            ctx.line_to(px, py);
+        }
+    }
+    ctx.stroke();
+}
+
+fn draw_wage_index_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &WageProductivitySim) {
+    let (px, py, pw, ph) = (24.0, 48.0, 592.0, 168.0);
+    draw_panel(ctx, pal, px, py, pw, ph);
+    let rect = (px + 42.0, py + 24.0, pw - 56.0, ph - 44.0);
+    let p = safe_wage_params(sim);
+    let bounds = wage_index_bounds(&p);
+
+    let bx = map_year_x(p.base_year, rect.0, rect.2);
+    let y100 = map_y(100.0, bounds.0, bounds.1, rect.1, rect.3);
+    draw_axis_line(
+        ctx,
+        &pal.border_subtle.css_rgb(),
+        bx,
+        rect.1,
+        bx,
+        rect.1 + rect.3,
+    );
+    draw_axis_line(
+        ctx,
+        &pal.border_subtle.css_rgb(),
+        rect.0,
+        y100,
+        rect.0 + rect.2,
+        y100,
+    );
+
+    fill_productivity_gap(ctx, pal, &p, rect, bounds);
+
+    ctx.set_stroke_style_str(&pal.blue.css_rgb());
+    ctx.set_line_width(2.0);
+    stroke_wage_series(ctx, &p, rect, bounds, 2);
+
+    ctx.set_stroke_style_str(&pal.green.css_rgb());
+    ctx.set_line_width(2.0);
+    stroke_wage_series(ctx, &p, rect, bounds, 1);
+
+    ctx.set_stroke_style_str(&pal.accent.css_rgb());
+    ctx.set_line_width(2.4);
+    stroke_wage_series(ctx, &p, rect, bounds, 0);
+
+    let cy = sim.cursor_year.clamp(WAGE_START_YEAR, WAGE_END_YEAR);
+    let m = evaluate_year(&p, cy);
+    let cx = map_year_x(cy, rect.0, rect.2);
+    let yp = map_y(m.i_prod, bounds.0, bounds.1, rect.1, rect.3);
+    let yc = map_y(m.i_wage_cpi, bounds.0, bounds.1, rect.1, rect.3);
+    let ye = map_y(m.i_wage_pce, bounds.0, bounds.1, rect.1, rect.3);
+    ctx.set_fill_style_str(&pal.accent.css_rgb());
+    ctx.fill_rect(cx - 3.5, yp - 3.5, 7.0, 7.0);
+    ctx.set_fill_style_str(&pal.green.css_rgb());
+    ctx.fill_rect(cx - 3.0, ye - 3.0, 6.0, 6.0);
+    ctx.set_fill_style_str(&pal.blue.css_rgb());
+    ctx.fill_rect(cx - 3.0, yc - 3.0, 6.0, 6.0);
+
+    ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+    let _ = ctx.fill_text(
+        &format!(
+            "INDEXED PRODUCTIVITY vs REAL WAGE (base {}=100) | {}: Prod={} PCE={} CPI={}",
+            p.base_year,
+            cy,
+            fmt_fixed2(m.i_prod),
+            fmt_fixed2(m.i_wage_pce),
+            fmt_fixed2(m.i_wage_cpi),
+        ),
+        px + 10.0,
+        py + 15.0,
+    );
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text(
+        "Amber: BLS OPHNFB | Green: Real Comp (PCE) | Blue: Real Comp (CPI-U) | Shade: Gap",
+        px + 10.0,
+        py + ph - 7.0,
+    );
+}
+
+fn wedge_y_bounds(p: &WageProdParams) -> (f64, f64) {
+    let mut lo = -10.0_f64;
+    let mut hi = 20.0_f64;
+    for y in WAGE_START_YEAR..=WAGE_END_YEAR {
+        let m = evaluate_year(p, y);
+        lo = lo.min(m.total_gap_pct).min(m.deflator_wedge_pct);
+        hi = hi.max(m.total_gap_pct).max(m.deflator_wedge_pct);
+    }
+    let pad = ((hi - lo) * 0.12).max(4.0);
+    (lo - pad, hi + pad)
+}
+
+fn draw_wedge_bars(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    p: &WageProdParams,
+    rect: (f64, f64, f64, f64),
+    bounds: (f64, f64),
+    zero_y: f64,
+) {
+    let (gx, gy, gw, gh) = rect;
+    let (lo, hi) = bounds;
+    let span = (WAGE_END_YEAR - WAGE_START_YEAR) as f64;
+    let bar_w = (gw / span).max(2.0);
+    ctx.set_fill_style_str(&pal.green.css_rgba(0.45));
+    for y in WAGE_START_YEAR..=WAGE_END_YEAR {
+        let m = evaluate_year(p, y);
+        let tx = map_year_x(y, gx, gw);
+        let ty = map_y(m.deflator_wedge_pct, lo, hi, gy, gh);
+        ctx.fill_rect(
+            tx - bar_w * 0.4,
+            ty.min(zero_y),
+            bar_w * 0.8,
+            (ty - zero_y).abs().max(1.2),
+        );
+    }
+}
+
+fn stroke_total_gap_pct(
+    ctx: &CanvasRenderingContext2d,
+    p: &WageProdParams,
+    rect: (f64, f64, f64, f64),
+    bounds: (f64, f64),
+) {
+    let (gx, gy, gw, gh) = rect;
+    let (lo, hi) = bounds;
+    ctx.begin_path();
+    for y in WAGE_START_YEAR..=WAGE_END_YEAR {
+        let m = evaluate_year(p, y);
+        let tx = map_year_x(y, gx, gw);
+        let ty = map_y(m.total_gap_pct, lo, hi, gy, gh);
+        if y == WAGE_START_YEAR {
+            ctx.move_to(tx, ty);
+        } else {
+            ctx.line_to(tx, ty);
+        }
+    }
+    ctx.stroke();
+}
+
+fn draw_wedge_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &WageProductivitySim) {
+    let (px, py, pw, ph) = (24.0, 224.0, 592.0, 102.0);
+    draw_panel(ctx, pal, px, py, pw, ph);
+    let rect = (px + 42.0, py + 22.0, pw - 56.0, ph - 38.0);
+    let p = safe_wage_params(sim);
+    let bounds = wedge_y_bounds(&p);
+    let zero_y = map_y(0.0, bounds.0, bounds.1, rect.1, rect.3);
+    draw_axis_line(
+        ctx,
+        &pal.border_subtle.css_rgb(),
+        rect.0,
+        zero_y,
+        rect.0 + rect.2,
+        zero_y,
+    );
+
+    draw_wedge_bars(ctx, pal, &p, rect, bounds, zero_y);
+
+    ctx.set_stroke_style_str(&pal.coral.css_rgb());
+    ctx.set_line_width(2.2);
+    stroke_total_gap_pct(ctx, &p, rect, bounds);
+
+    let cy = sim.cursor_year.clamp(WAGE_START_YEAR, WAGE_END_YEAR);
+    let m = evaluate_year(&p, cy);
+    let cx = map_year_x(cy, rect.0, rect.2);
+    let yg = map_y(m.total_gap_pct, bounds.0, bounds.1, rect.1, rect.3);
+    ctx.set_fill_style_str(&pal.coral.css_rgb());
+    ctx.fill_rect(cx - 3.5, yg - 3.5, 7.0, 7.0);
+
+    ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+    let _ = ctx.fill_text(
+        &format!(
+            "DEFLATOR WEDGE vs TOTAL GAP (% of Prod) | {}: Total={}% | PCE-CPI={}%",
+            cy,
+            fmt_fixed2(m.total_gap_pct),
+            fmt_fixed2(m.deflator_wedge_pct),
+        ),
+        px + 10.0,
+        py + 14.0,
+    );
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text(
+        &format!(
+            "Coral Line: Total Gap | Green Bars: PCE-CPI Wedge | Blend={} Cash={}",
+            fmt_fixed2(m.i_wage_blended),
+            fmt_fixed2(m.i_cash_wage),
+        ),
         px + 10.0,
         py + ph - 6.0,
     );

@@ -899,6 +899,12 @@ fn finance_core_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <circle cx=\"536\" cy=\"104\" r=\"6\" fill=\"{}\"/>",
             t.bg_elev, t.border_subtle, t.green, t.accent, t.green
         )),
+        _ => None,
+    }
+}
+
+fn finance_macro_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    match slug {
         "bond-duration-convexity" => Some(format!(
             "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
              <line x1=\"320\" y1=\"96\" x2=\"320\" y2=\"256\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\
@@ -907,6 +913,15 @@ fn finance_core_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <path d=\"M 116 108 Q 300 196 524 236\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
              <circle cx=\"320\" cy=\"187\" r=\"5\" fill=\"{}\"/><circle cx=\"440\" cy=\"218\" r=\"5\" fill=\"{}\"/>",
             t.bg_elev, t.border_subtle, t.text_muted, t.coral, t.accent, t.blue, t.green, t.accent
+        )),
+        "real-wage-productivity-gap" => Some(format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"256\" y1=\"96\" x2=\"256\" y2=\"256\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\
+             <path d=\"M 104 244 L 256 196 L 390 146 L 536 98\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.8\"/>\
+             <path d=\"M 104 244 L 256 196 L 390 164 L 536 134\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.2\"/>\
+             <path d=\"M 104 244 L 256 196 L 390 184 L 536 168\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 3\"/>\
+             <circle cx=\"256\" cy=\"196\" r=\"5\" fill=\"{}\"/><circle cx=\"536\" cy=\"98\" r=\"5\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.text_muted, t.accent, t.green, t.blue, t.coral, t.accent
         )),
         _ => None,
     }
@@ -960,8 +975,9 @@ fn finance_rates_graphic(slug: &str, t: &Tokens) -> String {
 
 /// Generate a deterministic SVG poster for a cited financial simulation (`<= 4,000 B`).
 pub fn finance_poster(f: &FinanceEntry, t: &Tokens) -> String {
-    let body =
-        finance_core_graphic(&f.slug, t).unwrap_or_else(|| finance_rates_graphic(&f.slug, t));
+    let body = finance_core_graphic(&f.slug, t)
+        .or_else(|| finance_macro_graphic(&f.slug, t))
+        .unwrap_or_else(|| finance_rates_graphic(&f.slug, t));
     let badge = format!("{} // CITED FINANCE ({})", f.finance_id, f.license_spdx);
     let footer = format!("vintage: {} | pack: {}", f.vintage_date, f.bundle);
     wrap_poster(t, &badge, &f.title, &footer, &body)

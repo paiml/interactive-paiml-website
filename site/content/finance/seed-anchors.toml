@@ -295,3 +295,35 @@ license = "US-Gov-PD"
 label = "Macaulay, F. R. (1938), Some Theoretical Problems Suggested by the Movements of Interest Rates, Bond Yields and Stock Prices in the United States Since 1856, NBER; Hicks, J. R. (1939), Value and Capital"
 url = ""
 license = "US-Gov-PD"
+
+[[finance]]
+slug = "real-wage-productivity-gap"
+finance_id = "F10"
+preset = "real_wage_productivity_gap"
+bundle = "finance-pack-05"
+seed = 1973
+featured = true
+title = "US Real Wages vs Nonfarm Business Productivity (1947-2024)"
+summary = "Pure-Rust f64 real compensation and labor productivity index simulator grounded in annual BLS Nonfarm Business Output Per Hour (OPHNFB), Hourly Compensation (COMPNFB), BLS CPI-U, and BEA PCE Price Index (PCEPI) benchmarks from 1947 to 2024 (US-Gov-PD). Rebase to any historical year and decompose the total productivity-wage gap into the CPI-U vs PCE deflator wedge and the remaining labor-share and non-wage benefit wedge across five postwar regimes."
+equation_label = "Base-year index normalization & CPI-U vs PCE deflator wedge identity"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>I</mi><mtext>prod</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><mn>100</mn><mfrac><mrow><mtext>OPH</mtext><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mrow><mtext>OPH</mtext><mo>(</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow></mfrac><mo>,</mo><mspace width=\"1em\"/><mfrac><mrow><msub><mi>I</mi><mtext>PCE</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mrow><msub><mi>I</mi><mtext>CPI</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mfrac><mo>=</mo><mfrac><mrow><mtext>CPI</mtext><mo>(</mo><mi>t</mi><mo>)</mo><mo>/</mo><mtext>CPI</mtext><mo>(</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow><mrow><mtext>PCE</mtext><mo>(</mo><mi>t</mi><mo>)</mo><mo>/</mo><mtext>PCE</mtext><mo>(</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow></mfrac></math>"
+default_spec = """base_year=1973
+focus_year=2024
+pce_weight_pct=50.0000
+benefit_share_pct=19.0000"""
+contract = "|I(base_year) - 100| <= 1e-9 across productivity, CPI-U, and PCE series; |I_pce/I_cpi - (cpi/cpi_0)/(pce/pce_0)| <= 1e-9; total_gap = deflator_wedge + labor_benefit_wedge in f64; base_year/focus_year in [1947, 2024], pce_weight_pct in [0, 100], benefit_share_pct in [0, 40]."
+falsification = "Push base_year, focus_year, pce_weight_pct, or benefit_share_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid macroeconomic domain."
+vintage_date = "2025-03-01"
+license_spdx = "US-Gov-PD"
+dataset_sha256 = "a14129ca2f0e23f8f977e0ddc41e056fa593183271e54771121f07064e8e010e"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Bureau of Labor Statistics (BLS) Labor Productivity and Costs (OPHNFB, COMPNFB) & CPI-U Annual Average (CUUR0000SA0), 1947-2024"
+url = ""
+license = "US-Gov-PD"
+
+[[finance.citations]]
+label = "Bureau of Economic Analysis (BEA) Personal Consumption Expenditures Chain-Type Price Index (PCEPI), 1947-2024; Feldstein, M. (2008), Did Wages Reflect Growth in Productivity?, Journal of Policy Modeling"
+url = ""
+license = "US-Gov-PD"

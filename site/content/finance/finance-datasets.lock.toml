@@ -97,3 +97,16 @@ coverage_years = "1975-2024"
 rows = 50
 sha256 = "038301d1e8c6175de3737a22a1590a381f6ea00b2ab24ba785699457c6065d8d"
 methodology_note = "Annual US FHFA All-Transactions House Price Index (USSTHPI, 1980 Q1 = 100), BLS CPI-U annual average (1982-84 = 100), US Census Bureau nominal median household income (Table H-6), and FHFA MIRS / Federal Reserve H.15 30-year fixed mortgage rate benchmark from 1975 to 2024."
+
+[[datasets]]
+id = "bls-wage-productivity-annual"
+sim_ids = ["F10"]
+file = "data/bls_wage_productivity_annual.csv"
+title = "BLS Nonfarm Business Output Per Hour (OPHNFB), Hourly Compensation (COMPNFB), BLS CPI-U, and BEA PCE Price Index (PCEPI), 1947-2024"
+source_url = "https://fred.stlouisfed.org/series/OPHNFB"
+license_spdx = "US-Gov-PD"
+vintage_date = "2025-03-01"
+coverage_years = "1947-2024"
+rows = 78
+sha256 = "a14129ca2f0e23f8f977e0ddc41e056fa593183271e54771121f07064e8e010e"
+methodology_note = "Annual US BLS Nonfarm Business Output Per Hour (OPHNFB) and Hourly Compensation (COMPNFB) alongside BLS CPI-U annual average (1982-84 = 100) and BEA PCE chain-type price index (PCEPI) from 1947 to 2024 for exact base-year index normalization and CPI-U vs PCE deflator wedge decomposition."
