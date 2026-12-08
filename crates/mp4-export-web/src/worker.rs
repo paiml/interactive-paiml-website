@@ -1,8 +1,7 @@
-//! Dedicated Web Worker off-main-thread H.264 WebCodecs encoder & ISO-BMFF muxer
-//! (`wasm32` only). Zero `thread_local!`, zero `unsafe`. Receives zero-copy
-//! transferred `VideoFrame`s via `postMessage` and replies with bounded-backpressure
-//! `ack` telemetry and the final fast-start `.mp4` `Blob`. Cancel is the main
-//! thread terminating this worker.
+//! Dedicated Web Worker off-main-thread H.264 WebCodecs encoder (`wasm32` only).
+//!
+//! Negotiates the exact supported `ExportTier` (`4k60 -> 1440p60 -> 1080p60 -> 1080p30`)
+//! and replies `{kind: "ready", ok, tier}` so main thread and worker stay synchronized.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -11,8 +10,10 @@ use js_sys::{Function, Object};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::cadence::BackpressureGate;
-use crate::encoder::{get_prop, probe_webcodecs_config, set_prop, JsVideoFrame, WebCodecsSession};
+use crate::cadence::{BackpressureGate, ExportTier};
+use crate::encoder::{
+    get_prop, probe_webcodecs_tier, set_f64, set_prop, set_str, JsVideoFrame, WebCodecsSession,
+};
 
 type SessionSlot = Rc<RefCell<Option<WebCodecsSession>>>;
 
@@ -23,34 +24,35 @@ fn post_msg(msg: &Object) {
     }
 }
 
-fn post_ready(ok: bool) {
+fn msg_obj(kind: &str) -> Object {
     let obj = Object::new();
-    set_prop(&obj, "kind", &JsValue::from_str("ready"));
+    set_str(&obj, "kind", kind);
+    obj
+}
+
+fn post_ready(ok: bool, tier: Option<ExportTier>) {
+    let obj = msg_obj("ready");
     set_prop(&obj, "ok", &JsValue::from_bool(ok));
+    if let Some(t) = tier {
+        set_str(&obj, "tier", t.tag());
+    }
     post_msg(&obj);
 }
 
-/// Post one `ack` for every frame the gate releases at the current queue depth.
 fn post_released_acks(sess: &WebCodecsSession, gate: &Cell<BackpressureGate>) {
     let mut g = gate.get();
     let released = g.release(sess.queue_size());
     gate.set(g);
     for _ in 0..released {
-        let obj = Object::new();
-        set_prop(&obj, "kind", &JsValue::from_str("ack"));
-        set_prop(
-            &obj,
-            "bytes",
-            &JsValue::from_f64(sess.payload_bytes() as f64),
-        );
+        let obj = msg_obj("ack");
+        set_f64(&obj, "bytes", sess.payload_bytes() as f64);
         post_msg(&obj);
     }
 }
 
 fn post_err(err: &str) {
-    let obj = Object::new();
-    set_prop(&obj, "kind", &JsValue::from_str("err"));
-    set_prop(&obj, "msg", &JsValue::from_str(err));
+    let obj = msg_obj("err");
+    set_str(&obj, "msg", err);
     post_msg(&obj);
 }
 
@@ -73,7 +75,7 @@ impl Mp4Worker {
 
     pub fn on_message(&self, msg: &JsValue) {
         match get_prop(msg, "cmd").as_string().as_deref() {
-            Some("init") => self.handle_init(),
+            Some("init") => self.handle_init(msg),
             Some("frame") => self.handle_frame(msg),
             Some("finish") => self.handle_finish(),
             _ => {}
@@ -82,12 +84,16 @@ impl Mp4Worker {
 }
 
 impl Mp4Worker {
-    fn handle_init(&self) {
+    fn handle_init(&self, msg: &JsValue) {
+        let requested = get_prop(msg, "tier")
+            .as_string()
+            .map_or(ExportTier::Qhd1440p60, |s| ExportTier::from_value(&s));
         let slot_ref = Rc::clone(&self.session);
         let gate = Rc::clone(&self.gate);
-        probe_webcodecs_config(move |maybe_cfg| {
-            if let Some(cfg) = maybe_cfg {
-                let mut sess = WebCodecsSession::new(&cfg, || post_err("VideoEncoder error"));
+        probe_webcodecs_tier(requested, move |maybe_res| {
+            if let Some((actual_tier, cfg)) = maybe_res {
+                let mut sess =
+                    WebCodecsSession::new(actual_tier, &cfg, || post_err("VideoEncoder error"));
                 let s_ref = Rc::clone(&slot_ref);
                 sess.listen_dequeue(move |_ev: JsValue| {
                     if let Ok(slot) = s_ref.try_borrow() {
@@ -99,9 +105,9 @@ impl Mp4Worker {
                 if let Ok(mut slot) = slot_ref.try_borrow_mut() {
                     *slot = Some(sess);
                 }
-                post_ready(true);
+                post_ready(true, Some(actual_tier));
             } else {
-                post_ready(false);
+                post_ready(false, None);
             }
         });
     }
@@ -117,7 +123,7 @@ impl Mp4Worker {
         };
         let Some(ref sess) = *borrow else {
             frame.close();
-            post_err("worker encoder not initialized");
+            post_err("no encoder");
             return;
         };
         if let Err(e) = sess.encode_frame(&frame, idx) {
@@ -137,15 +143,14 @@ impl Mp4Worker {
             .ok()
             .and_then(|mut s| s.take());
         let Some(sess) = maybe_sess else {
-            post_err("worker encoder missing");
+            post_err("no encoder");
             return;
         };
         sess.finish(|res| match res {
             Ok((blob, ext)) => {
-                let obj = Object::new();
-                set_prop(&obj, "kind", &JsValue::from_str("done"));
+                let obj = msg_obj("done");
                 set_prop(&obj, "blob", blob.as_ref());
-                set_prop(&obj, "ext", &JsValue::from_str(ext));
+                set_str(&obj, "ext", ext);
                 post_msg(&obj);
             }
             Err(e) => post_err(e),

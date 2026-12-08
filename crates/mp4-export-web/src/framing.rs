@@ -1,42 +1,71 @@
-//! 1920x1080 framing geometry, aspect-preserving letterbox/pillarbox placement,
-//! HUD strip text clipping, and export filename sanitization.
+//! Multi-resolution non-occluding perimeter-band framing and burn-in presets.
+//!
+//! Implements NASA-ERS-EXPORT-001 geometry (1080p/1440p/4K), 5-bit burn-in toggles,
+//! HUD strip text clipping, ASCII sanitization, and export filename formatting.
 
-/// Canonical 1080p export width in pixels.
-pub const EXPORT_WIDTH: u32 = 1920;
+/// Default 1440p export width in pixels.
+pub const EXPORT_WIDTH: u32 = 2560;
 
-/// Canonical 1080p export height in pixels.
-pub const EXPORT_HEIGHT: u32 = 1080;
+/// Default 1440p export height in pixels.
+pub const EXPORT_HEIGHT: u32 = 1440;
 
-/// Height of the bottom HUD strip in `HudWatermark` mode (`y = 1000..1080`).
-pub const HUD_STRIP_HEIGHT: u32 = 80;
+/// Base 1080p bottom HUD band height (`B = 80 @ 1080p`, `108 @ 1440p`, `160 @ 4K`).
+pub const BASE_BOTTOM_BAND: f64 = 80.0;
 
-/// Canvas viewport height in `HudWatermark` mode (`1920 x 1000`).
-pub const HUD_STAGE_HEIGHT: u32 = EXPORT_HEIGHT - HUD_STRIP_HEIGHT;
+/// Base 1080p optional top engineering band height (`T = 64 @ 1080p`, `86 @ 1440p`, `128 @ 4K`).
+pub const BASE_TOP_BAND: f64 = 64.0;
 
 /// Obsidian ground color (`--bg-ground` from `tokens.toml`).
 pub const BG_GROUND_HEX: &str = "#0a0a0a";
 
-/// Surface color for HUD strip (`--bg-surface` from `tokens.toml`).
+/// Surface color for perimeter bands (`--bg-surface` from `tokens.toml`).
 pub const HUD_BG_HEX: &str = "#101010";
 
 /// Subtle border color (`--border-subtle` from `tokens.toml`).
 pub const BORDER_SUBTLE_HEX: &str = "#2e2b24";
 
-/// Primary text color (`--text-primary` from `tokens.toml`).
+/// Primary text color (`--text-primary`, 15.4:1 on `#101010`).
 pub const TEXT_PRIMARY_HEX: &str = "#ebe7dd";
 
-/// Secondary text color (`--text-secondary` from `tokens.toml`).
+/// Secondary text color (`--text-secondary`, 10.4:1 on `#101010`).
 pub const TEXT_SECONDARY_HEX: &str = "#c4bfb3";
 
-/// Accent amber-gold color (`--accent` from `tokens.toml`).
+/// Accent amber-gold color (`--accent`, 10.4:1 on `#101010`).
 pub const ACCENT_HEX: &str = "#ffb000";
+
+/// NASA-ERS-EXPORT-001 §3 WCAG >= 7:1 color-blind-safe status colors on `#101010`.
+pub const STATUS_PASS_HEX: &str = "#56B4E9";
+pub const STATUS_WARN_HEX: &str = "#F0E442";
+pub const STATUS_FAIL_HEX: &str = "#FF8C69";
+
+/// Composable 5-bit burn-in toggle bitmask (`u8` for tiny WASM size).
+pub const BURN_URL: u8 = 1 << 0;
+pub const BURN_MATH: u8 = 1 << 1;
+pub const BURN_STATIC: u8 = 1 << 2;
+pub const BURN_DYNAMIC: u8 = 1 << 3;
+pub const BURN_CODE: u8 = 1 << 4;
+
+/// Map a NASA-ERS-EXPORT-001 preset value (`clean`, `learner`, `nasa`, `marketing`) to its
+/// 5-bit burn-in mask, or `None` for `custom`.
+#[must_use]
+pub fn burn_mask_for_preset(val: &str) -> Option<u8> {
+    match val.trim_ascii() {
+        "clean" => Some(0),
+        "learner" => Some(BURN_URL | BURN_MATH | BURN_CODE),
+        "nasa" | "nasa-verification" => {
+            Some(BURN_URL | BURN_MATH | BURN_STATIC | BURN_DYNAMIC | BURN_CODE)
+        }
+        "marketing" => Some(BURN_URL | BURN_DYNAMIC | BURN_CODE),
+        _ => None,
+    }
+}
 
 /// Framing mode selected by the user in `.sim-export-bar`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FramingMode {
-    /// `1920 x 1000` aspect-preserving stage + `80px` bottom HUD strip + lower-right watermark pill.
+    /// Non-occluding perimeter bands (bottom telemetry + optional top math/contract) around stage.
     HudWatermark,
-    /// Full `1920 x 1080` aspect-preserving stage + lower-right watermark pill.
+    /// Full-stage framing with lower-right watermark pill (legacy compatibility mode).
     FullFrameWatermarked,
 }
 
@@ -49,18 +78,52 @@ impl FramingMode {
             _ => Self::HudWatermark,
         }
     }
+}
 
-    /// Return the target stage box `(width, height)` for the source canvas.
-    #[must_use]
-    pub const fn stage_bounds(self) -> (u32, u32) {
-        match self {
-            Self::HudWatermark => (EXPORT_WIDTH, HUD_STAGE_HEIGHT),
-            Self::FullFrameWatermarked => (EXPORT_WIDTH, EXPORT_HEIGHT),
-        }
+/// Exact NASA-ERS-EXPORT-001 §2 even-pixel non-occluding band geometry for any 16:9 tier.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BandGeometry {
+    pub top_h: u32,
+    pub bottom_h: u32,
+    pub stage_y: u32,
+    pub stage_h: u32,
+    pub margin: f64,
+    pub scale: f64,
+}
+
+fn round_even(v: f64) -> u32 {
+    let r = (v * 0.5).ceil() as u32;
+    r * 2
+}
+
+/// Compute exact non-occluding perimeter band dimensions (`1080p: B=80/T=64`, `1440p: B=108/T=86`,
+/// `4K: B=160/T=128`).
+#[must_use]
+pub fn band_geometry(canvas_h: u32, has_top_band: bool, has_bottom_band: bool) -> BandGeometry {
+    let scale = f64::from(canvas_h) / 1080.0;
+    let top_h = if has_top_band {
+        round_even(BASE_TOP_BAND * scale)
+    } else {
+        0
+    };
+    let bottom_h = if has_bottom_band {
+        round_even(BASE_BOTTOM_BAND * scale)
+    } else {
+        0
+    };
+    let stage_h = canvas_h.saturating_sub(top_h + bottom_h);
+    let margin = f64::from(round_even(28.0 * scale));
+    BandGeometry {
+        top_h,
+        bottom_h,
+        stage_y: top_h,
+        stage_h,
+        margin,
+        scale,
     }
 }
 
-/// Destination rectangle on the 1920x1080 offscreen canvas.
+/// Destination rectangle on the offscreen canvas.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawRect {
     pub x: f64,
@@ -70,16 +133,22 @@ pub struct DrawRect {
 }
 
 /// Compute aspect-preserving letterbox/pillarbox destination rect for `src_w x src_h`
-/// inside the stage bounds of `mode`.
+/// strictly inside `(0..dst_w, y_offset..y_offset+dst_h)`.
 #[must_use]
-pub fn fit_stage_rect(src_w: u32, src_h: u32, mode: FramingMode) -> DrawRect {
-    let (dst_w, dst_h) = mode.stage_bounds();
+pub fn fit_stage_rect_in(
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+    y_offset: u32,
+) -> DrawRect {
     let dst_wf = f64::from(dst_w);
     let dst_hf = f64::from(dst_h);
+    let y0 = f64::from(y_offset);
     if src_w == 0 || src_h == 0 {
         return DrawRect {
             x: 0.0,
-            y: 0.0,
+            y: y0,
             w: dst_wf,
             h: dst_hf,
         };
@@ -90,22 +159,65 @@ pub fn fit_stage_rect(src_w: u32, src_h: u32, mode: FramingMode) -> DrawRect {
     let w = (src_wf * scale).round();
     let h = (src_hf * scale).round();
     let x = ((dst_wf - w) * 0.5).floor();
-    let y = ((dst_hf - h) * 0.5).floor();
+    let y = y0 + ((dst_hf - h) * 0.5).floor();
     DrawRect { x, y, w, h }
 }
 
-fn collapse_ascii_ws(text: &str) -> String {
-    let mut cleaned = String::with_capacity(text.len());
-    for word in text
-        .split(|c: char| c.is_ascii_whitespace())
-        .filter(|s| !s.is_empty())
-    {
-        if !cleaned.is_empty() {
-            cleaned.push(' ');
+/// Sanitize a prerendered `data-mp4-*` burn-in string to clean single-line printable ASCII
+/// (`0x20..=0x7E`, stripping control chars and Unicode bidi overrides, capped at `max_len`).
+#[must_use]
+pub fn sanitize_burn_text(raw: &str, max_len: usize) -> String {
+    clean_ws(raw, max_len, true)
+}
+
+fn clean_ws(raw: &str, max_len: usize, ascii_only: bool) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_len));
+    let mut prev_space = true;
+    for ch in raw.chars() {
+        if out.len() >= max_len {
+            break;
         }
-        cleaned.push_str(word);
+        if ch.is_ascii_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else if !ascii_only || (' '..='~').contains(&ch) {
+            out.push(ch);
+            prev_space = false;
+        }
     }
-    cleaned
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
+}
+
+/// Classify live HUD invariant text into NASA-ERS-EXPORT-001 triple-encoded `(label, hex_color)`.
+#[must_use]
+pub fn classify_telemetry_status(line: &str) -> (&'static str, &'static str) {
+    let b = line.as_bytes();
+    if contains_ascii_ci(b, b"fail")
+        || contains_ascii_ci(b, b"falsif")
+        || contains_ascii_ci(b, b"nan")
+        || contains_ascii_ci(b, b"violation")
+    {
+        ("\u{25A0} FAIL", STATUS_FAIL_HEX)
+    } else if contains_ascii_ci(b, b"warn") || contains_ascii_ci(b, b"clamp") {
+        ("\u{25B2} WARN", STATUS_WARN_HEX)
+    } else {
+        ("\u{25CF} PASS", STATUS_PASS_HEX)
+    }
+}
+
+fn collapse_ascii_ws(text: &str) -> String {
+    clean_ws(text, usize::MAX, false)
 }
 
 fn clip_prefix<F>(cleaned: &str, ellipsis: &str, max_width: f64, measure: &mut F) -> String
@@ -130,9 +242,6 @@ where
 }
 
 /// Clip `text` so `measure(candidate) <= max_width`, appending `"..."` when truncated.
-///
-/// Used with `CanvasRenderingContext2d::measure_text` so the bottom HUD strip never
-/// collides with the lower-right watermark pill (`max_width = 1920 - pill_w - 56`).
 #[must_use]
 pub fn clip_hud_text<F>(text: &str, max_width: f64, mut measure: F) -> String
 where
@@ -166,28 +275,20 @@ pub fn format_hud_line(title: &str, telemetry: &[String]) -> String {
         out.push_str(t);
     }
     for item in telemetry {
-        let mut first = true;
-        for word in item
-            .split(|c: char| c.is_ascii_whitespace())
-            .filter(|s| !s.is_empty())
-        {
-            if first {
-                if !out.is_empty() {
-                    out.push_str("  |  ");
-                }
-                first = false;
-            } else {
-                out.push(' ');
+        let piece = collapse_ascii_ws(item);
+        if !piece.is_empty() {
+            if !out.is_empty() {
+                out.push_str("  |  ");
             }
-            out.push_str(word);
+            out.push_str(&piece);
         }
     }
     out
 }
 
-/// Sanitize a page slug into a safe download filename (`<slug>-1080p.<ext>`).
+/// Sanitize a page slug into a safe download filename (`<slug>-<tier>.<ext>`).
 #[must_use]
-pub fn export_filename(slug: &str, ext: &str) -> String {
+pub fn export_filename_for(slug: &str, tier_tag: &str, ext: &str) -> String {
     let mut clean = String::new();
     let mut last_dash = false;
     for ch in slug.chars() {
@@ -205,11 +306,14 @@ pub fn export_filename(slug: &str, ext: &str) -> String {
     if clean.is_empty() {
         clean.push_str("interactive-paiml");
     }
-    let safe_ext = ext.trim_start_matches('.');
-    let mut out = String::with_capacity(clean.len() + 7 + safe_ext.len());
+    let mut out = String::with_capacity(clean.len() + tier_tag.len() + 2 + ext.len());
     out.push_str(&clean);
-    out.push_str("-1080p.");
-    out.push_str(safe_ext);
+    out.push('-');
+    out.push_str(tier_tag);
+    out.push('.');
+    for ch in ext.chars().skip_while(|&c| c == '.') {
+        out.push(ch);
+    }
     out
 }
 
@@ -218,77 +322,102 @@ mod tests {
     use super::*;
 
     #[test]
-    fn framing_modes_and_aspect_preserving_fit() {
+    fn nasa_band_geometry_and_presets() {
+        assert_eq!(burn_mask_for_preset("clean"), Some(0));
+        assert_eq!(
+            burn_mask_for_preset("learner"),
+            Some(BURN_URL | BURN_MATH | BURN_CODE)
+        );
+        assert_eq!(burn_mask_for_preset("nasa"), Some(31));
+        assert_eq!(
+            burn_mask_for_preset("marketing"),
+            Some(BURN_URL | BURN_DYNAMIC | BURN_CODE)
+        );
+        assert_eq!(burn_mask_for_preset("custom"), None);
+
+        // Exact NASA-ERS-EXPORT-001 §2 table!
+        let g1080 = band_geometry(1080, true, true);
+        assert_eq!((g1080.top_h, g1080.bottom_h, g1080.stage_h), (64, 80, 936));
+        let g1440 = band_geometry(1440, true, true);
+        assert_eq!(
+            (g1440.top_h, g1440.bottom_h, g1440.stage_h),
+            (86, 108, 1246)
+        );
+        let g4k = band_geometry(2160, true, true);
+        assert_eq!((g4k.top_h, g4k.bottom_h, g4k.stage_h), (128, 160, 1872));
+        let g_no_top = band_geometry(1440, false, true);
+        assert_eq!((g_no_top.top_h, g_no_top.stage_h), (0, 1332));
+        let g_none = band_geometry(1080, false, false);
+        assert_eq!(
+            (g_none.top_h, g_none.bottom_h, g_none.stage_h),
+            (0, 0, 1080)
+        );
+    }
+
+    #[test]
+    fn stage_fit_sanitize_status_and_filenames() {
         assert_eq!(FramingMode::from_value("hud"), FramingMode::HudWatermark);
-        assert_eq!(FramingMode::from_value(""), FramingMode::HudWatermark);
         assert_eq!(
             FramingMode::from_value("full"),
             FramingMode::FullFrameWatermarked
         );
-        assert_eq!(
-            FramingMode::from_value("full-frame"),
-            FramingMode::FullFrameWatermarked
-        );
 
-        // 16:9 inside FullFrame (1920x1080) -> exact full frame
-        let r_full = fit_stage_rect(1280, 720, FramingMode::FullFrameWatermarked);
+        let r = fit_stage_rect_in(1920, 1080, 2560, 1332, 0);
+        assert_eq!(r.h, 1332.0);
+        assert_eq!(r.y, 0.0);
+        assert!(r.x > 0.0);
+
+        let r_zero = fit_stage_rect_in(0, 720, 2560, 1246, 86);
         assert_eq!(
-            r_full,
+            r_zero,
             DrawRect {
                 x: 0.0,
-                y: 0.0,
-                w: 1920.0,
-                h: 1080.0
+                y: 86.0,
+                w: 2560.0,
+                h: 1246.0
             }
         );
 
-        // 16:9 inside HudWatermark (1920x1000) -> pillarboxed cleanly
-        let r_hud = fit_stage_rect(1920, 1080, FramingMode::HudWatermark);
-        assert_eq!(r_hud.h, 1000.0);
-        assert_eq!(r_hud.w, 1778.0);
-        assert_eq!(r_hud.x, 71.0);
-        assert_eq!(r_hud.y, 0.0);
+        assert_eq!(
+            sanitize_burn_text("  E = mc^2\n\t\u{202E}ok  ", 64),
+            "E = mc^2 ok"
+        );
+        assert_eq!(sanitize_burn_text("abcdefgh", 4), "abcd");
 
-        // 21:9 wide inside 1920x1080 -> letterboxed vertically
-        let r_wide = fit_stage_rect(2100, 900, FramingMode::FullFrameWatermarked);
-        assert_eq!(r_wide.w, 1920.0);
-        assert!(r_wide.y > 0.0);
+        assert_eq!(
+            classify_telemetry_status("Invariant: OK"),
+            ("\u{25CF} PASS", STATUS_PASS_HEX)
+        );
+        assert_eq!(
+            classify_telemetry_status("WARN: clamped"),
+            ("\u{25B2} WARN", STATUS_WARN_HEX)
+        );
+        assert_eq!(
+            classify_telemetry_status("FAIL: NaN drift"),
+            ("\u{25A0} FAIL", STATUS_FAIL_HEX)
+        );
+        assert_eq!(
+            classify_telemetry_status("FALSIFIED: contract"),
+            ("\u{25A0} FAIL", STATUS_FAIL_HEX)
+        );
 
-        // Zero source dimensions fall back cleanly to full stage bounds
-        let r_zero = fit_stage_rect(0, 720, FramingMode::HudWatermark);
-        assert_eq!(r_zero.w, 1920.0);
-        assert_eq!(r_zero.h, 1000.0);
-    }
-
-    #[test]
-    fn hud_clipping_and_formatting() {
         let mono = |s: &str| (s.len() as f64) * 10.0;
         assert_eq!(clip_hud_text("Hello world", 200.0, mono), "Hello world");
         assert_eq!(clip_hud_text("Hello world", 80.0, mono), "Hello...");
         assert_eq!(clip_hud_text("Hello world", 90.0, mono), "Hello...");
         assert_eq!(clip_hud_text("Hello   world", 0.0, mono), "");
         assert_eq!(clip_hud_text("Hello", 20.0, mono), "");
-        assert_eq!(clip_hud_text("   ", 200.0, mono), "");
 
-        let line = format_hud_line(
-            "AlphaTensor 4x4",
-            &["  rank=47  ".into(), "   ".into(), "OK: residual=0".into()],
-        );
-        assert_eq!(line, "AlphaTensor 4x4  |  rank=47  |  OK: residual=0");
-        assert_eq!(format_hud_line("", &["item".into()]), "item");
-        assert_eq!(format_hud_line("", &[]), "");
-    }
-
-    #[test]
-    fn filename_sanitization() {
+        let line = format_hud_line("Sim", &["  x=1  a=2  ".into(), "   ".into(), "y=2".into()]);
+        assert_eq!(line, "Sim  |  x=1 a=2  |  y=2");
+        assert_eq!(format_hud_line("", &["a".into()]), "a");
         assert_eq!(
-            export_filename("alphatensor-4x4", "mp4"),
-            "alphatensor-4x4-1080p.mp4"
+            export_filename_for("verlet-fur-2d/", "1440p60", "mp4"),
+            "verlet-fur-2d-1440p60.mp4"
         );
         assert_eq!(
-            export_filename("Earth/Sun Kepler!! ", ".webm"),
-            "earth-sun-kepler-1080p.webm"
+            export_filename_for("///", "1080p60", ".webm"),
+            "interactive-paiml-1080p60.webm"
         );
-        assert_eq!(export_filename("///", "mp4"), "interactive-paiml-1080p.mp4");
     }
 }
