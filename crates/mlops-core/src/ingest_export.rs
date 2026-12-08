@@ -1,18 +1,19 @@
 //! Client-side custom model ingestion (HF `config.json` & raw 64 KB GGUF v2/v3 binary header)
 //! and actionable Export Run Packs (HF accelerate, trl SFT/LoRA, vLLM, entrenar/apr TOML,
-//! K8s GPU Job YAML with `/dev/shm` & `NCCL_*`, and SHA-256 FinOps Pre-Flight Receipt).
+//! K8s GPU Job / Indexed Job YAML with `/dev/shm` & `NCCL_*`, and SHA-256 FinOps Pre-Flight Receipt).
 
 use std::collections::BTreeMap;
 
 use sim_contract_core::sha256_hex;
 
 use crate::llm_math::{
-    compute_distributed_plan, compute_inference_roofline, compute_training_vram, DistributedConfig,
-    InferenceConfig, TrainingConfig,
+    compute_distributed_plan, compute_inference_roofline, compute_training_vram,
+    ActivationCheckpoint, DistributedConfig, InferenceConfig, KvCacheDtype, ShardingMode,
+    TrainMethod, TrainingConfig,
 };
 use crate::presets::{GpuSpec, ModelSpec};
 
-/// Parse a Hugging Face `config.json` string into a `ModelSpec` without external JSON crates.
+/// Parse a Hugging Face `config.json` string (dense, GQA, MLA, or MoE) into a `ModelSpec`.
 pub fn parse_hf_config_json(json: &str) -> Result<ModelSpec, String> {
     let layers = extract_json_usize(json, "num_hidden_layers")
         .ok_or_else(|| "missing num_hidden_layers in config.json".to_string())?;
@@ -31,20 +32,29 @@ pub fn parse_hf_config_json(json: &str) -> Result<ModelSpec, String> {
     let sliding_window = extract_json_usize(json, "sliding_window");
     let model_type = extract_json_str(json, "model_type").unwrap_or_else(|| "custom".to_string());
 
-    // Exact parameter count estimate from transformer dimensions
+    // MoE support (`num_local_experts` or `n_routed_experts` + `num_experts_per_tok`)
+    let num_experts = extract_json_usize(json, "num_local_experts")
+        .or_else(|| extract_json_usize(json, "n_routed_experts"))
+        .unwrap_or(1)
+        .max(1);
+    let active_experts = extract_json_usize(json, "num_experts_per_tok")
+        .unwrap_or(1)
+        .clamp(1, num_experts);
+
     let q_dim = heads * head_dim;
     let kv_dim = kv_heads * head_dim;
-    let per_layer =
-        (hidden * q_dim) + 2 * (hidden * kv_dim) + (q_dim * hidden) + 3 * (hidden * inter);
+    let attn_layer = (hidden * q_dim) + 2 * (hidden * kv_dim) + (q_dim * hidden);
+    let ffn_single = 3 * (hidden * inter);
     let embed_mult = if tie { 1 } else { 2 };
-    let total_params = (layers * per_layer + embed_mult * vocab * hidden) as f64;
-    let params_b = total_params / 1e9;
+    let embed_params = (embed_mult * vocab * hidden) as f64;
+    let total_params = (layers * (attn_layer + num_experts * ffn_single)) as f64 + embed_params;
+    let active_params = (layers * (attn_layer + active_experts * ffn_single)) as f64 + embed_params;
 
     Ok(ModelSpec {
         id: format!("hf-{model_type}"),
-        display_name: format!("HF Custom ({model_type} {params_b:.2}B)"),
-        total_params_b: params_b,
-        active_params_b: params_b,
+        display_name: format!("HF Custom ({model_type} {:.2}B)", total_params / 1e9),
+        total_params_b: total_params / 1e9,
+        active_params_b: active_params / 1e9,
         num_layers: layers,
         hidden_size: hidden,
         num_heads: heads,
@@ -93,7 +103,7 @@ pub struct GgufHeaderSummary {
     pub metadata: BTreeMap<String, String>,
 }
 
-/// Parse a raw GGUF v2/v3 binary header safely with strict bounds checks.
+/// Parse a raw GGUF v2/v3 binary header safely across ALL GGUF vtypes (`0..=12`).
 pub fn parse_gguf_header(bytes: &[u8]) -> Result<GgufHeaderSummary, String> {
     if bytes.len() < 24 {
         return Err("GGUF header truncated (< 24 bytes)".to_string());
@@ -118,18 +128,10 @@ pub fn parse_gguf_header(bytes: &[u8]) -> Result<GgufHeaderSummary, String> {
         let Some(vtype) = read_u32(bytes, &mut pos) else {
             break;
         };
-        let val_str = match vtype {
-            4 => read_u32(bytes, &mut pos).map(|v| v.to_string()), // UINT32
-            6 => read_u32(bytes, &mut pos).map(|b| f32::from_bits(b).to_string()), // FLOAT32
-            8 => read_gguf_string(bytes, &mut pos),                // STRING
-            10 => read_u64(bytes, &mut pos).map(|v| v.to_string()), // UINT64
-            _ => None,
-        };
-        if let Some(v) = val_str {
-            metadata.insert(key, v);
-        } else {
+        let Some(val_str) = read_gguf_value(bytes, &mut pos, vtype) else {
             break;
-        }
+        };
+        metadata.insert(key, val_str);
     }
 
     let architecture = metadata
@@ -146,27 +148,73 @@ pub fn parse_gguf_header(bytes: &[u8]) -> Result<GgufHeaderSummary, String> {
     })
 }
 
-fn read_u32(buf: &[u8], pos: &mut usize) -> Option<u32> {
-    let end = pos.checked_add(4)?;
+fn gguf_fixed_size(vtype: u32) -> Option<usize> {
+    match vtype {
+        0 | 1 | 7 => Some(1), // UINT8, INT8, BOOL
+        2 | 3 => Some(2),     // UINT16, INT16
+        4..=6 => Some(4),     // UINT32, INT32, FLOAT32
+        10..=12 => Some(8),   // UINT64, INT64, FLOAT64
+        _ => None,
+    }
+}
+
+fn read_gguf_value(buf: &[u8], pos: &mut usize, vtype: u32) -> Option<String> {
+    match vtype {
+        0 => read_bytes(buf, pos, 1).map(|s| s[0].to_string()),
+        1 => read_bytes(buf, pos, 1).map(|s| (s[0] as i8).to_string()),
+        2 => read_bytes(buf, pos, 2).map(|s| u16::from_le_bytes([s[0], s[1]]).to_string()),
+        3 => read_bytes(buf, pos, 2).map(|s| i16::from_le_bytes([s[0], s[1]]).to_string()),
+        4 => read_u32(buf, pos).map(|v| v.to_string()),
+        5 => read_u32(buf, pos).map(|v| (v as i32).to_string()),
+        6 => read_u32(buf, pos).map(|b| f32::from_bits(b).to_string()),
+        7 => read_bytes(buf, pos, 1).map(|s| (s[0] != 0).to_string()),
+        8 => read_gguf_string(buf, pos),
+        9 => skip_gguf_array(buf, pos),
+        10 => read_u64(buf, pos).map(|v| v.to_string()),
+        11 => read_u64(buf, pos).map(|v| (v as i64).to_string()),
+        12 => read_u64(buf, pos).map(|b| f64::from_bits(b).to_string()),
+        _ => None,
+    }
+}
+
+fn skip_gguf_array(buf: &[u8], pos: &mut usize) -> Option<String> {
+    let elem_type = read_u32(buf, pos)?;
+    let count = usize::try_from(read_u64(buf, pos)?).ok()?;
+    if let Some(elem_sz) = gguf_fixed_size(elem_type) {
+        let total = count.checked_mul(elem_sz)?;
+        read_bytes(buf, pos, total)?;
+    } else if elem_type == 8 {
+        for _ in 0..count {
+            read_gguf_string(buf, pos)?;
+        }
+    } else {
+        return None;
+    }
+    Some(format!("[array:{count}]"))
+}
+
+fn read_bytes<'a>(buf: &'a [u8], pos: &mut usize, n: usize) -> Option<&'a [u8]> {
+    let end = pos.checked_add(n)?;
     let slice = buf.get(*pos..end)?;
     *pos = end;
-    Some(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+    Some(slice)
+}
+
+fn read_u32(buf: &[u8], pos: &mut usize) -> Option<u32> {
+    let s = read_bytes(buf, pos, 4)?;
+    Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
 
 fn read_u64(buf: &[u8], pos: &mut usize) -> Option<u64> {
-    let end = pos.checked_add(8)?;
-    let slice = buf.get(*pos..end)?;
-    *pos = end;
+    let s = read_bytes(buf, pos, 8)?;
     Some(u64::from_le_bytes([
-        slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
+        s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
     ]))
 }
 
 fn read_gguf_string(buf: &[u8], pos: &mut usize) -> Option<String> {
     let len = usize::try_from(read_u64(buf, pos)?).ok()?;
-    let end = pos.checked_add(len)?;
-    let slice = buf.get(*pos..end)?;
-    *pos = end;
+    let slice = read_bytes(buf, pos, len)?;
     Some(String::from_utf8_lossy(slice).into_owned())
 }
 
@@ -183,94 +231,134 @@ pub struct ExportRunPack {
     pub receipt_sha256: String,
 }
 
-/// Generate all 6 actionable MLOps export artifacts plus SHA-256 FinOps Pre-Flight Receipt.
-#[must_use]
-pub fn generate_export_run_pack(
-    model: &ModelSpec,
-    gpu: &GpuSpec,
-    train_cfg: &TrainingConfig,
-    dist: &DistributedConfig,
-    infer_cfg: &InferenceConfig,
-) -> ExportRunPack {
-    let train_rep = compute_training_vram(model, gpu, train_cfg);
-    let dist_rep = compute_distributed_plan(model, gpu, train_cfg, dist);
-    let infer_rep = compute_inference_roofline(model, gpu, infer_cfg);
-
-    let accelerate_config_yaml = format!(
-        concat!(
-            "compute_environment: LOCAL_MACHINE\n",
-            "distributed_type: FSDP\n",
-            "mixed_precision: bf16\n",
-            "num_processes: {}\n",
-            "fsdp_config:\n",
-            "  fsdp_sharding_strategy: FULL_SHARD\n",
-            "  fsdp_auto_wrap_policy: TRANSFORMER_BASED_WRAP\n"
+fn build_accelerate_yaml(sharding: ShardingMode, world_size: usize) -> String {
+    match sharding {
+        ShardingMode::None => format!(
+            concat!(
+                "compute_environment: LOCAL_MACHINE\n",
+                "distributed_type: MULTI_GPU\n",
+                "mixed_precision: bf16\n",
+                "num_processes: {}\n"
+            ),
+            world_size
         ),
-        dist_rep.world_size
-    );
+        ShardingMode::Zero1 => format!(
+            concat!(
+                "compute_environment: LOCAL_MACHINE\n",
+                "distributed_type: DEEPSPEED\n",
+                "mixed_precision: bf16\n",
+                "num_processes: {}\n",
+                "deepspeed_config:\n",
+                "  zero_stage: 1\n"
+            ),
+            world_size
+        ),
+        ShardingMode::Zero2 => format!(
+            concat!(
+                "compute_environment: LOCAL_MACHINE\n",
+                "distributed_type: DEEPSPEED\n",
+                "mixed_precision: bf16\n",
+                "num_processes: {}\n",
+                "deepspeed_config:\n",
+                "  zero_stage: 2\n"
+            ),
+            world_size
+        ),
+        ShardingMode::Zero3Fsdp => format!(
+            concat!(
+                "compute_environment: LOCAL_MACHINE\n",
+                "distributed_type: FSDP\n",
+                "mixed_precision: bf16\n",
+                "num_processes: {}\n",
+                "fsdp_config:\n",
+                "  fsdp_sharding_strategy: FULL_SHARD\n",
+                "  fsdp_auto_wrap_policy: TRANSFORMER_BASED_WRAP\n"
+            ),
+            world_size
+        ),
+    }
+}
 
-    let trl_sft_python = format!(
+fn build_trl_python(model: &ModelSpec, train_cfg: &TrainingConfig) -> String {
+    let grad_ckpt = !matches!(
+        train_cfg.checkpoint,
+        ActivationCheckpoint::NoneStandard | ActivationCheckpoint::NoneFlash
+    );
+    let liger = if train_cfg.chunked_ce {
+        "True"
+    } else {
+        "False"
+    };
+    let ckpt_py = if grad_ckpt { "True" } else { "False" };
+    let lora_block = match train_cfg.method {
+        TrainMethod::FullFt => String::from("# Full fine-tuning (no LoRA adapter)\n"),
+        TrainMethod::LoRa {
+            rank,
+            target_all_linear,
+        } => format!(
+            "from peft import LoraConfig\nlora = LoraConfig(r={rank}, lora_alpha={}, target_modules={})\n",
+            rank * 2,
+            if target_all_linear {
+                "\"all-linear\""
+            } else {
+                "[\"q_proj\", \"k_proj\", \"v_proj\", \"o_proj\"]"
+            }
+        ),
+        TrainMethod::QLoRa {
+            rank,
+            target_all_linear,
+            double_quant,
+        } => format!(
+            "from peft import LoraConfig\n# QLoRA NF4 (double_quant={double_quant})\nlora = LoraConfig(r={rank}, lora_alpha={}, target_modules={})\n",
+            rank * 2,
+            if target_all_linear {
+                "\"all-linear\""
+            } else {
+                "[\"q_proj\", \"k_proj\", \"v_proj\", \"o_proj\"]"
+            }
+        ),
+        TrainMethod::Dpo { rank, .. } | TrainMethod::Grpo { rank, .. } => format!(
+            "from peft import LoraConfig\nlora = LoraConfig(r={rank}, lora_alpha={}, target_modules=\"all-linear\")\n",
+            rank * 2
+        ),
+    };
+    format!(
         concat!(
             "from trl import SFTConfig, SFTTrainer\n",
-            "from peft import LoraConfig\n\n",
-            "lora = LoraConfig(r=16, lora_alpha=32, target_modules=\"all-linear\")\n",
+            "{}",
             "cfg = SFTConfig(\n",
             "    output_dir=\"out/{}\",\n",
             "    per_device_train_batch_size={},\n",
             "    max_length={},\n",
             "    bf16=True,\n",
-            "    gradient_checkpointing=True,\n",
+            "    gradient_checkpointing={},\n",
             "    use_liger_kernel={},\n",
             ")\n"
         ),
-        model.id,
-        train_cfg.micro_batch_size,
-        train_cfg.seq_len,
-        if train_cfg.chunked_ce {
-            "True"
-        } else {
-            "False"
-        }
-    );
+        lora_block, model.id, train_cfg.micro_batch_size, train_cfg.seq_len, ckpt_py, liger
+    )
+}
 
-    let vllm_serve_cmd = format!(
-        "vllm serve {} --tensor-parallel-size {} --max-model-len {} --kv-cache-dtype {} --gpu-memory-utilization 0.90",
-        model.id,
-        dist.tp.max(1),
-        infer_cfg.seq_len,
-        match infer_cfg.kv_dtype {
-            crate::llm_math::KvCacheDtype::Fp16 => "auto",
-            crate::llm_math::KvCacheDtype::Fp8 => "fp8",
-            crate::llm_math::KvCacheDtype::Int8 => "int8",
-        }
-    );
+fn build_k8s_gpu_job_yaml(model_id: &str, world_size: usize) -> String {
+    let safe_name = model_id.replace('.', "-");
+    let (indexed_block, gpus_per_pod) = if world_size > 8 {
+        let nodes = world_size.div_ceil(8);
+        (
+            format!("  completionMode: Indexed\n  completions: {nodes}\n  parallelism: {nodes}\n"),
+            8usize,
+        )
+    } else {
+        (String::new(), world_size.max(1))
+    };
 
-    let entrenar_apr_toml = format!(
-        concat!(
-            "[model]\n",
-            "id = \"{}\"\n",
-            "quant = \"{}\"\n\n",
-            "[training]\n",
-            "micro_batch_size = {}\n",
-            "seq_len = {}\n",
-            "chunked_ce = {}\n",
-            "estimated_vram_gib = {:.2}\n"
-        ),
-        model.id,
-        infer_cfg.weight_quant.label(),
-        train_cfg.micro_batch_size,
-        train_cfg.seq_len,
-        train_cfg.chunked_ce,
-        train_rep.total_gib
-    );
-
-    let k8s_gpu_job_yaml = format!(
+    format!(
         concat!(
             "apiVersion: batch/v1\n",
             "kind: Job\n",
             "metadata:\n",
             "  name: preflight-{}\n",
             "spec:\n",
+            "{}",
             "  template:\n",
             "    spec:\n",
             "      restartPolicy: Never\n",
@@ -294,9 +382,55 @@ pub fn generate_export_run_pack(
             "            medium: Memory\n",
             "            sizeLimit: 16Gi\n"
         ),
-        model.id.replace('.', "-"),
-        dist_rep.world_size
+        safe_name, indexed_block, gpus_per_pod
+    )
+}
+
+/// Generate all 6 actionable MLOps export artifacts plus SHA-256 FinOps Pre-Flight Receipt.
+#[must_use]
+pub fn generate_export_run_pack(
+    model: &ModelSpec,
+    gpu: &GpuSpec,
+    train_cfg: &TrainingConfig,
+    dist: &DistributedConfig,
+    infer_cfg: &InferenceConfig,
+) -> ExportRunPack {
+    let train_rep = compute_training_vram(model, gpu, train_cfg);
+    let dist_rep = compute_distributed_plan(model, gpu, train_cfg, dist);
+    let infer_rep = compute_inference_roofline(model, gpu, infer_cfg);
+
+    let accelerate_config_yaml = build_accelerate_yaml(dist.sharding, dist_rep.world_size);
+    let trl_sft_python = build_trl_python(model, train_cfg);
+    let vllm_serve_cmd = format!(
+        "vllm serve {} --tensor-parallel-size {} --max-model-len {} --kv-cache-dtype {} --gpu-memory-utilization 0.90",
+        model.id,
+        dist.tp.max(1),
+        infer_cfg.seq_len,
+        match infer_cfg.kv_dtype {
+            KvCacheDtype::Fp16 => "auto",
+            KvCacheDtype::Fp8 => "fp8",
+            KvCacheDtype::Int8 => "int8",
+        }
     );
+    let entrenar_apr_toml = format!(
+        concat!(
+            "[model]\n",
+            "id = \"{}\"\n",
+            "quant = \"{}\"\n\n",
+            "[training]\n",
+            "micro_batch_size = {}\n",
+            "seq_len = {}\n",
+            "chunked_ce = {}\n",
+            "estimated_vram_gib = {:.2}\n"
+        ),
+        model.id,
+        infer_cfg.weight_quant.label(),
+        train_cfg.micro_batch_size,
+        train_cfg.seq_len,
+        train_cfg.chunked_ce,
+        train_rep.total_gib
+    );
+    let k8s_gpu_job_yaml = build_k8s_gpu_job_yaml(&model.id, dist_rep.world_size);
 
     let core_payload = format!(
         "model={};gpu={};train_gib={:.3};per_gpu_gib={:.3};infer_gib={:.3};mfu={:.3};world={}",
@@ -314,7 +448,7 @@ pub fn generate_export_run_pack(
         concat!(
             "# FinOps Pre-Flight Receipt\n\n",
             "- **Model:** {} ({:.2}B)\n",
-            "- **GPU:** {} ({:.0} GiB, ${:.2}/hr)\n",
+            "- **GPU:** {} ({:.2} GiB, ${:.2}/hr)\n",
             "- **Single-GPU Train VRAM:** {:.2} GiB (fits={})\n",
             "- **Distributed Per-GPU VRAM ({} GPUs):** {:.2} GiB (MFU {:.1}%)\n",
             "- **Inference VRAM ({}):** {:.2} GiB (decode {:.1} tok/s)\n",

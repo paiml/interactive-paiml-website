@@ -34,7 +34,11 @@ pub fn compute_serving_sla(
             saturated: true,
         };
     }
-    let mean_queue_ms = (rho / (1.0 - rho))
+    // Multi-server Sakasegawa Kingman approximation:
+    // W_q ~= (rho^(sqrt(2(c+1)) - 1) / (c * (1 - rho))) * ((c_a^2 + c_s^2) / 2) * s_bar
+    let c = replicas.max(1) as f64;
+    let sakasegawa_exp = (2.0 * (c + 1.0)).sqrt() - 1.0;
+    let mean_queue_ms = (rho.powf(sakasegawa_exp) / (c * (1.0 - rho)))
         * ((cv_arrival * cv_arrival + cv_service * cv_service) * 0.5)
         * service_ms;
     let mean_total_ms = service_ms + mean_queue_ms;
@@ -144,11 +148,17 @@ pub fn compute_pr_metrics(
     let mut step_ap = 0.0;
     let mut trap_auc = 0.0;
 
-    for (_, is_pos) in &sorted {
-        if *is_pos {
-            tp += 1;
-        } else {
-            fp += 1;
+    // Group tied scores before emitting each (recall, precision) step (exact sklearn AP semantics)
+    let mut i = 0;
+    while i < sorted.len() {
+        let group_score = sorted[i].0;
+        while i < sorted.len() && sorted[i].0.total_cmp(&group_score).is_eq() {
+            if sorted[i].1 {
+                tp += 1;
+            } else {
+                fp += 1;
+            }
+            i += 1;
         }
         let recall = tp as f64 / total_pos as f64;
         let prec = tp as f64 / (tp + fp) as f64;
@@ -159,7 +169,6 @@ pub fn compute_pr_metrics(
             prev_recall = recall;
             prev_prec = prec;
         } else {
-            // Track precision drop at unchanged recall so trapezoid upper-envelope uses prev point
             prev_prec = prev_prec.max(prec);
         }
     }

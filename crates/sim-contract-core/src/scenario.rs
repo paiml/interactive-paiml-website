@@ -7,7 +7,8 @@ use crate::hash::digest_hex;
 use crate::product::SimProduct;
 use crate::state::{CameraState, ContractError, SimStateV1};
 
-/// Minimum & maximum durations for `share-hook` (12–15s in media res).
+/// Maximum timestamp for the opening *in media res* viral hook beat (`share-hook` profile).
+pub const SHARE_HOOK_OPENING_WINDOW_S: f64 = 3.0;
 pub const SHARE_HOOK_MIN_S: f64 = 12.0;
 pub const SHARE_HOOK_MAX_S: f64 = 15.0;
 /// Minimum & maximum durations for `lecture` (60–120s).
@@ -116,10 +117,7 @@ fn validate_matte_pill(pill: &MattePillSpec) -> Result<(), ContractError> {
     Ok(())
 }
 
-fn validate_beats(beats: &[Beat], duration_s: f64) -> Result<(), ContractError> {
-    if beats.is_empty() {
-        return Err(ContractError::new("sim-scenario-v1", "empty_beats", "0"));
-    }
+fn validate_beat_ordering(beats: &[Beat], duration_s: f64) -> Result<(), ContractError> {
     let mut prev_t: Option<f64> = None;
     for beat in beats {
         if !beat.at_s.is_finite() || beat.at_s < 0.0 || beat.at_s > duration_s {
@@ -141,6 +139,26 @@ fn validate_beats(beats: &[Beat], duration_s: f64) -> Result<(), ContractError> 
         prev_t = Some(beat.at_s);
     }
     Ok(())
+}
+
+fn validate_beats(
+    beats: &[Beat],
+    duration_s: f64,
+    profile: ScenarioProfile,
+) -> Result<(), ContractError> {
+    if beats.is_empty() {
+        return Err(ContractError::new("sim-scenario-v1", "empty_beats", "0"));
+    }
+    if profile == ScenarioProfile::ShareHook
+        && !beats.iter().any(|b| b.at_s <= SHARE_HOOK_OPENING_WINDOW_S)
+    {
+        return Err(ContractError::new(
+            "sim-scenario-v1",
+            "share_hook_missing_3s_beat",
+            beats[0].at_s.to_string(),
+        ));
+    }
+    validate_beat_ordering(beats, duration_s)
 }
 
 /// Validate `sim-scenario-v1` invariants (profile duration, ordered beats, matte pill, fps).
@@ -168,7 +186,7 @@ pub fn validate_scenario(sc: &SimScenarioV1) -> Result<(), ContractError> {
         ));
     }
     validate_matte_pill(&sc.matte_pill)?;
-    validate_beats(&sc.beats, sc.duration_s)
+    validate_beats(&sc.beats, sc.duration_s, sc.profile)
 }
 
 /// Execute `scenario` deterministically on `product`, returning receipts at every beat boundary.

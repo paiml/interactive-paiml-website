@@ -16,6 +16,7 @@ pub mod state;
 pub use hash::{digest_hex, sha256, sha256_hex};
 pub use parity::{
     verify_visual_parity, ParityReport, RgbaFrame, TokenParity, GROUND_RGB, SOVEREIGN_TOKENS,
+    TOKEN_MSAA_NOISE_FLOOR_PX,
 };
 pub use product::{
     Camera3dCap, CheckResult, CommandCap, CommandOutput, ControlSpec, ManifestCap, ManifestDiff,
@@ -23,13 +24,13 @@ pub use product::{
 };
 pub use scenario::{
     run_scenario, validate_scenario, verify_deterministic_scenario, Beat, BeatReceipt,
-    MattePillSpec, ScenarioProfile, SimScenarioV1,
+    MattePillSpec, ScenarioProfile, SimScenarioV1, SHARE_HOOK_OPENING_WINDOW_S,
 };
 pub use state::{
     base64url_decode, base64url_encode, decode_file, decode_url, deflate_raw, encode_url_or_file,
     format_canonical_f64, normalize_finite, streaming_inflate_capped, CameraState, ContractError,
-    EncodedState, SimStateV1, FILE_MAGIC, MAX_FILE_INFLATE_BYTES, MAX_URL_ENCODED_BYTES,
-    MAX_URL_INFLATE_BYTES, SIM_STATE_SCHEMA_V1,
+    EncodedState, SimStateV1, FILE_MAGIC, MAX_FILE_ENCODED_BYTES, MAX_FILE_INFLATE_BYTES,
+    MAX_URL_ENCODED_BYTES, MAX_URL_INFLATE_BYTES, SIM_STATE_SCHEMA_V1,
 };
 
 #[cfg(test)]
@@ -301,6 +302,18 @@ mod tests {
         let ferr = decode_file(&fbytes).unwrap_err();
         assert!(ferr.to_string().contains("inflate_limit_exceeded"));
 
+        // Pre-decode input ceiling guards (zero-allocation rejection of 1 MB URL & >2 MiB file)
+        let giant_url = format!("#s={}", "A".repeat(1024 * 1024));
+        assert!(decode_url(&giant_url)
+            .unwrap_err()
+            .to_string()
+            .contains("url_payload_too_large"));
+        let giant_file = vec![0u8; MAX_FILE_ENCODED_BYTES + 1];
+        assert!(decode_file(&giant_file)
+            .unwrap_err()
+            .to_string()
+            .contains("file_payload_too_large"));
+
         // Corrupt / truncated deflate / bad prefix / bad base64url / bad utf8
         assert!(decode_url("no-prefix").is_err());
         assert!(decode_url("#s=a").is_err());
@@ -560,6 +573,15 @@ mod tests {
         let mut bad = sc.clone();
         bad.beats[1].at_s = 0.0; // Not strictly ordered
         assert!(validate_scenario(&bad).is_err());
+
+        // ShareHook missing a beat within 0..=3.0s fails
+        let mut late_hook = sc.clone();
+        late_hook.beats[0].at_s = 4.0;
+        late_hook.beats[1].at_s = 8.0;
+        assert!(validate_scenario(&late_hook)
+            .unwrap_err()
+            .to_string()
+            .contains("share_hook_missing_3s_beat"));
     }
 
     fn draw_rect(frame: &mut RgbaFrame, x0: usize, y0: usize, w: usize, h: usize, rgb: [u8; 3]) {
@@ -607,6 +629,16 @@ mod tests {
         draw_rect(&mut aa_shift, 70, 10, 1, 10, blue_aa);
         let rep_aa = verify_visual_parity(&reference, &aa_shift).expect("aa report");
         assert!(rep_aa.passed, "0.5px AA shift must pass: {rep_aa:?}");
+
+        // (a2) < 4 px MSAA corner noise of an otherwise-absent token (#ebe7dd) still passes
+        let mut aa_noise = reference.clone();
+        aa_noise.set_pixel(0, 0, [0xeb, 0xe7, 0xdd]);
+        aa_noise.set_pixel(1, 0, [0xeb, 0xe7, 0xdd]);
+        let rep_noise = verify_visual_parity(&reference, &aa_noise).expect("noise report");
+        assert!(
+            rep_noise.passed,
+            "2 stray MSAA pixels must pass noise floor"
+        );
 
         // (b) 10px shift -> FAILS
         let mut shift10 = RgbaFrame::filled(96, 64, GROUND_RGB);

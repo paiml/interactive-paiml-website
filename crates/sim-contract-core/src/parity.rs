@@ -15,6 +15,8 @@ pub const MIN_FOREGROUND_IOU: f64 = 0.90;
 pub const MAX_TOKEN_RATIO_DELTA: f64 = 0.15;
 /// Maximum allowed Euclidean centroid shift in pixels per Sovereign token (`+/-4.0px`).
 pub const MAX_TOKEN_CENTROID_PX: f64 = 4.0;
+/// Sub-4px MSAA corner noise floor so 1–3 stray AA pixels never false-fail an absent token.
+pub const TOKEN_MSAA_NOISE_FLOOR_PX: usize = 4;
 /// Maximum RGB Euclidean distance for assigning a foreground pixel to a Sovereign token.
 const TOKEN_MATCH_MAX_DIST_SQ: i32 = 120 * 120;
 
@@ -199,20 +201,21 @@ fn evaluate_token_parity(
 ) -> TokenParity {
     let ref_ratio = rs.count as f64 / total_px;
     let cand_ratio = cs.count as f64 / total_px;
-    let (ratio_delta, centroid_shift_px, passed) = match (rs.count, cs.count) {
-        (0, 0) => (0.0, 0.0, true),
-        (0, _) | (_, 0) => (1.0, f64::INFINITY, false),
-        (rc, cc) => {
+    let (ratio_delta, centroid_shift_px, passed) =
+        if rs.count < TOKEN_MSAA_NOISE_FLOOR_PX && cs.count < TOKEN_MSAA_NOISE_FLOOR_PX {
+            (0.0, 0.0, true)
+        } else if rs.count == 0 || cs.count == 0 {
+            (1.0, f64::INFINITY, false)
+        } else {
             let rd = (cand_ratio - ref_ratio).abs() / ref_ratio;
-            let shift = (cs.sum_x / cc as f64 - rs.sum_x / rc as f64)
-                .hypot(cs.sum_y / cc as f64 - rs.sum_y / rc as f64);
+            let shift = (cs.sum_x / cs.count as f64 - rs.sum_x / rs.count as f64)
+                .hypot(cs.sum_y / cs.count as f64 - rs.sum_y / rs.count as f64);
             (
                 rd,
                 shift,
                 rd <= MAX_TOKEN_RATIO_DELTA && shift <= MAX_TOKEN_CENTROID_PX,
             )
-        }
-    };
+        };
     TokenParity {
         name,
         ref_ratio,

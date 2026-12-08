@@ -31,6 +31,22 @@ use sim_contract_core::{
     SimProduct, SimStateV1,
 };
 
+/// Pixar GPU Silicon & Memory Theater telemetry snapshot rendered at 60 fps.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuTheaterSnapshot {
+    pub hbm_weights_ratio: f64,
+    pub hbm_kv_or_act_ratio: f64,
+    pub hbm_opt_grad_ratio: f64,
+    pub hbm_workspace_ratio: f64,
+    pub hbm_total_ratio: f64,
+    pub is_oom: bool,
+    pub roofline_ai_flops_per_byte: f64,
+    pub roofline_achieved_tflops: f64,
+    pub roofline_ridge_flops_per_byte: f64,
+    pub sm_utilization: f64,
+    pub pipeline_bubble_fraction: f64,
+}
+
 /// Stateful MLOps Pre-Flight simulation engine implementing `SimProduct` + `ManifestCap`.
 #[derive(Clone, Debug)]
 pub struct MlopsPreFlightSim {
@@ -99,6 +115,34 @@ impl MlopsPreFlightSim {
             &self.dist_cfg,
             &self.infer_cfg,
         )
+    }
+
+    /// Compute the synchronized Pixar 3D HBM Tower + SM Compute Grid + Roofline telemetry snapshot.
+    #[must_use]
+    pub fn snapshot(&self) -> GpuTheaterSnapshot {
+        let tr = compute_training_vram(&self.model, &self.gpu, &self.train_cfg);
+        let dist =
+            compute_distributed_plan(&self.model, &self.gpu, &self.train_cfg, &self.dist_cfg);
+        let inf = compute_inference_roofline(&self.model, &self.gpu, &self.infer_cfg);
+        let cap = self.gpu.vram_gib.max(1.0);
+        let peak_tflops = self.gpu.effective_tflops(self.infer_cfg.weight_quant);
+        let bw_tb_s = self.gpu.hbm_bw_gb_s / 1000.0;
+        let achieved_tflops = peak_tflops.min(inf.decode_intensity * bw_tb_s);
+        let sm_utilization = (achieved_tflops / peak_tflops.max(1e-6)).clamp(0.0, 1.0);
+
+        GpuTheaterSnapshot {
+            hbm_weights_ratio: (tr.weights_gib + tr.ref_model_gib) / cap,
+            hbm_kv_or_act_ratio: (tr.activations_gib + tr.vocab_logits_gib) / cap,
+            hbm_opt_grad_ratio: (tr.grads_gib + tr.optimizer_gib) / cap,
+            hbm_workspace_ratio: tr.workspace_gib / cap,
+            hbm_total_ratio: tr.total_gib / cap,
+            is_oom: !tr.fits_gpu,
+            roofline_ai_flops_per_byte: inf.decode_intensity,
+            roofline_achieved_tflops: achieved_tflops,
+            roofline_ridge_flops_per_byte: inf.ridge_flops_per_byte,
+            sm_utilization,
+            pipeline_bubble_fraction: dist.pipeline_bubble_fraction,
+        }
     }
 }
 
@@ -792,5 +836,279 @@ mod tests {
         st.preset_id = "custom-unknown".into();
         st.params.clear();
         sim.import_state(&st).expect("import");
+
+        // Verify Pixar GpuTheaterSnapshot
+        let snap = sim.snapshot();
+        assert!(snap.hbm_total_ratio > 0.0);
+        assert!(snap.roofline_ridge_flops_per_byte > 0.0);
+        assert!(snap.sm_utilization >= 0.0 && snap.sm_utilization <= 1.0);
+    }
+
+    #[test]
+    fn audit_fixes_physics_gguf_vtypes_moe_and_dynamic_exports() {
+        // 1. Hardware specs: A100/H100 79.15 GiB, M4 Max 96 GiB/36 TFLOPS, M3 Ultra 144 GiB/54 TFLOPS, FP8 fallback
+        let a100 = find_gpu("a100-80gb").unwrap();
+        let h100 = find_gpu("h100-80gb").unwrap();
+        let m4 = find_gpu("m4-max-128gb").unwrap();
+        let m3 = find_gpu("m3-ultra-192gb").unwrap();
+        assert!((a100.vram_gib - 79.15).abs() < 1e-6);
+        assert!((h100.vram_gib - 79.15).abs() < 1e-6);
+        assert!((m4.vram_gib - 96.0).abs() < 1e-6 && (m4.bf16_tflops - 36.0).abs() < 1e-6);
+        assert!((m3.vram_gib - 144.0).abs() < 1e-6 && (m3.bf16_tflops - 54.0).abs() < 1e-6);
+        assert!((a100.effective_tflops(QuantFormat::Fp8) - 312.0).abs() < 1e-6);
+        assert!((h100.effective_tflops(QuantFormat::Fp8) - 1979.0).abs() < 1e-6);
+
+        // 2. 1F1B activations are NOT divided by pp, and LoRA dp_comm scales by trainable_params
+        let q7 = find_model("qwen2.5-7b").unwrap();
+        let lora_cfg = TrainingConfig {
+            method: TrainMethod::LoRa {
+                rank: 16,
+                target_all_linear: true,
+            },
+            optimizer: OptimizerKind::AdamW { fp32_grads: false },
+            checkpoint: ActivationCheckpoint::Full,
+            chunked_ce: true,
+            micro_batch_size: 2,
+            seq_len: 2048,
+        };
+        let d_pp1 = compute_distributed_plan(
+            &q7,
+            &h100,
+            &lora_cfg,
+            &DistributedConfig {
+                dp: 4,
+                tp: 1,
+                pp: 1,
+                cp: 1,
+                sharding: ShardingMode::Zero1,
+                schedule: PipelineSchedule::OneF1B,
+                num_microbatches: 4,
+                interconnect: Interconnect::NvLink,
+            },
+        );
+        let d_pp2 = compute_distributed_plan(
+            &q7,
+            &h100,
+            &lora_cfg,
+            &DistributedConfig {
+                dp: 4,
+                tp: 1,
+                pp: 2,
+                cp: 1,
+                sharding: ShardingMode::Zero1,
+                schedule: PipelineSchedule::OneF1B,
+                num_microbatches: 4,
+                interconnect: Interconnect::NvLink,
+            },
+        );
+        // LoRA dp_comm is tiny (< 0.5 GB/step, NOT 15 GB/step) and halves with pp=2
+        assert!(d_pp1.collective_comm_gb_per_step < 0.5);
+        assert!(d_pp2.collective_comm_gb_per_step < d_pp1.collective_comm_gb_per_step);
+
+        // 3. MoE batch decode scales weights read smoothly with batch size B; Gemma-2 50% sliding/50% global KV
+        let ds = find_model("deepseek-v3").unwrap();
+        let inf_b1 = compute_inference_roofline(
+            &ds,
+            &h100,
+            &InferenceConfig {
+                weight_quant: QuantFormat::Fp8,
+                kv_dtype: KvCacheDtype::Fp8,
+                batch_size: 1,
+                prompt_tokens: 512,
+                seq_len: 2048,
+                paged_block_size: 16,
+            },
+        );
+        let inf_b16 = compute_inference_roofline(
+            &ds,
+            &h100,
+            &InferenceConfig {
+                weight_quant: QuantFormat::Fp8,
+                kv_dtype: KvCacheDtype::Fp8,
+                batch_size: 16,
+                prompt_tokens: 512,
+                seq_len: 2048,
+                paged_block_size: 16,
+            },
+        );
+        assert!(inf_b16.tpot_ms > inf_b1.tpot_ms);
+
+        // 4. Tied-score grouping in compute_pr_metrics (sklearn parity) & multi-server Sakasegawa Kingman
+        let tied = vec![(0.8, true), (0.8, false), (0.5, true), (0.5, false)];
+        let pr_tied = compute_pr_metrics(&tied, 0.5, 1.0, 1.0);
+        // At score 0.8: TP=1, FP=1 -> R=0.5, P=0.5. At score 0.5: TP=2, FP=2 -> R=1.0, P=0.5. Step AP = 0.5!
+        assert!((pr_tied.step_ap - 0.5).abs() < 1e-9);
+        let s1 = compute_serving_sla(40.0, 20.0, 1, 1.0, 1.0);
+        let s4 = compute_serving_sla(160.0, 20.0, 4, 1.0, 1.0);
+        // Same rho=0.80, but 4 servers have strictly lower Sakasegawa queueing delay than 1 server!
+        assert!(s4.mean_queue_ms < s1.mean_queue_ms);
+
+        // 5. HF config.json MoE keys (`num_local_experts` + `num_experts_per_tok`) & `n_routed_experts`
+        let mixtral_json = r#"{
+            "model_type": "mixtral",
+            "num_hidden_layers": 32,
+            "hidden_size": 4096,
+            "num_attention_heads": 32,
+            "num_key_value_heads": 8,
+            "intermediate_size": 14336,
+            "vocab_size": 32000,
+            "num_local_experts": 8,
+            "num_experts_per_tok": 2
+        }"#;
+        let mix = parse_hf_config_json(mixtral_json).expect("parse mixtral moe");
+        assert!(mix.total_params_b > 40.0 && mix.active_params_b < 16.0);
+
+        // 6. GGUF header parsing across ALL vtypes 0..=12 (UINT8..FLOAT64 + STRING + ARRAY of fixed & strings)
+        let mut gguf = b"GGUF".to_vec();
+        gguf.extend_from_slice(&3u32.to_le_bytes());
+        gguf.extend_from_slice(&12u64.to_le_bytes());
+        gguf.extend_from_slice(&17u64.to_le_bytes());
+        let push_str = |buf: &mut Vec<u8>, s: &str| {
+            buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
+            buf.extend_from_slice(s.as_bytes());
+        };
+        // vtype 0 UINT8
+        push_str(&mut gguf, "k0");
+        gguf.extend_from_slice(&0u32.to_le_bytes());
+        gguf.push(7u8);
+        // vtype 1 INT8
+        push_str(&mut gguf, "k1");
+        gguf.extend_from_slice(&1u32.to_le_bytes());
+        gguf.push((-3i8) as u8);
+        // vtype 2 UINT16
+        push_str(&mut gguf, "k2");
+        gguf.extend_from_slice(&2u32.to_le_bytes());
+        gguf.extend_from_slice(&42u16.to_le_bytes());
+        // vtype 3 INT16
+        push_str(&mut gguf, "k3");
+        gguf.extend_from_slice(&3u32.to_le_bytes());
+        gguf.extend_from_slice(&(-9i16).to_le_bytes());
+        // vtype 5 INT32
+        push_str(&mut gguf, "k5");
+        gguf.extend_from_slice(&5u32.to_le_bytes());
+        gguf.extend_from_slice(&(-123i32).to_le_bytes());
+        // vtype 7 BOOL
+        push_str(&mut gguf, "k7");
+        gguf.extend_from_slice(&7u32.to_le_bytes());
+        gguf.push(1u8);
+        // vtype 9 ARRAY of UINT32 (2 elems)
+        push_str(&mut gguf, "k9_u32");
+        gguf.extend_from_slice(&9u32.to_le_bytes());
+        gguf.extend_from_slice(&4u32.to_le_bytes());
+        gguf.extend_from_slice(&2u64.to_le_bytes());
+        gguf.extend_from_slice(&10u32.to_le_bytes());
+        gguf.extend_from_slice(&20u32.to_le_bytes());
+        // vtype 9 ARRAY of UINT8, UINT16, UINT64 (1 elem each)
+        push_str(&mut gguf, "k9_u8");
+        gguf.extend_from_slice(&9u32.to_le_bytes());
+        gguf.extend_from_slice(&0u32.to_le_bytes());
+        gguf.extend_from_slice(&1u64.to_le_bytes());
+        gguf.push(5u8);
+        push_str(&mut gguf, "k9_u16");
+        gguf.extend_from_slice(&9u32.to_le_bytes());
+        gguf.extend_from_slice(&2u32.to_le_bytes());
+        gguf.extend_from_slice(&1u64.to_le_bytes());
+        gguf.extend_from_slice(&5u16.to_le_bytes());
+        push_str(&mut gguf, "k9_u64");
+        gguf.extend_from_slice(&9u32.to_le_bytes());
+        gguf.extend_from_slice(&10u32.to_le_bytes());
+        gguf.extend_from_slice(&1u64.to_le_bytes());
+        gguf.extend_from_slice(&5u64.to_le_bytes());
+        // vtype 9 ARRAY of STRING (2 elems)
+        push_str(&mut gguf, "k9_str");
+        gguf.extend_from_slice(&9u32.to_le_bytes());
+        gguf.extend_from_slice(&8u32.to_le_bytes());
+        gguf.extend_from_slice(&2u64.to_le_bytes());
+        push_str(&mut gguf, "tok0");
+        push_str(&mut gguf, "tok1");
+        // vtype 11 INT64
+        push_str(&mut gguf, "k11");
+        gguf.extend_from_slice(&11u32.to_le_bytes());
+        gguf.extend_from_slice(&(-555i64).to_le_bytes());
+        // vtype 12 FLOAT64
+        push_str(&mut gguf, "k12");
+        gguf.extend_from_slice(&12u32.to_le_bytes());
+        gguf.extend_from_slice(&3.5f64.to_bits().to_le_bytes());
+        // general.architecture AFTER arrays (proves arrays did NOT abort early!)
+        push_str(&mut gguf, "general.architecture");
+        gguf.extend_from_slice(&8u32.to_le_bytes());
+        push_str(&mut gguf, "llama");
+        // vtype 9 ARRAY of unsupported nested elem_type 99 -> breaks cleanly
+        push_str(&mut gguf, "k9_bad");
+        gguf.extend_from_slice(&9u32.to_le_bytes());
+        gguf.extend_from_slice(&99u32.to_le_bytes());
+        gguf.extend_from_slice(&1u64.to_le_bytes());
+
+        let hdr = parse_gguf_header(&gguf).expect("parse full gguf vtypes");
+        assert_eq!(hdr.architecture, "llama");
+        assert_eq!(hdr.metadata.get("k7").map(String::as_str), Some("true"));
+        assert_eq!(
+            hdr.metadata.get("k9_str").map(String::as_str),
+            Some("[array:2]")
+        );
+
+        // 7. Dynamic accelerate, trl, and Indexed K8s Job (> 8 GPUs) exports
+        let mut sim = MlopsPreFlightSim::default();
+        for (sharding, expect_acc) in [
+            (ShardingMode::None, "MULTI_GPU"),
+            (ShardingMode::Zero1, "zero_stage: 1"),
+            (ShardingMode::Zero2, "zero_stage: 2"),
+            (ShardingMode::Zero3Fsdp, "FULL_SHARD"),
+        ] {
+            sim.dist_cfg.sharding = sharding;
+            assert!(sim
+                .export_run_pack()
+                .accelerate_config_yaml
+                .contains(expect_acc));
+        }
+        sim.train_cfg.method = TrainMethod::FullFt;
+        sim.train_cfg.checkpoint = ActivationCheckpoint::NoneFlash;
+        let p_full = sim.export_run_pack();
+        assert!(p_full.trl_sft_python.contains("Full fine-tuning"));
+        assert!(p_full
+            .trl_sft_python
+            .contains("gradient_checkpointing=False"));
+
+        sim.train_cfg.method = TrainMethod::LoRa {
+            rank: 32,
+            target_all_linear: false,
+        };
+        assert!(sim
+            .export_run_pack()
+            .trl_sft_python
+            .contains("r=32, lora_alpha=64"));
+        sim.train_cfg.method = TrainMethod::LoRa {
+            rank: 16,
+            target_all_linear: true,
+        };
+        assert!(sim
+            .export_run_pack()
+            .trl_sft_python
+            .contains("\"all-linear\""));
+        sim.train_cfg.method = TrainMethod::QLoRa {
+            rank: 8,
+            target_all_linear: false,
+            double_quant: false,
+        };
+        assert!(sim
+            .export_run_pack()
+            .trl_sft_python
+            .contains("r=8, lora_alpha=16"));
+        sim.train_cfg.method = TrainMethod::Dpo {
+            rank: 16,
+            use_lora_ref_disable: true,
+        };
+        assert!(sim
+            .export_run_pack()
+            .trl_sft_python
+            .contains("r=16, lora_alpha=32"));
+
+        // World size 16 -> Indexed Job with parallelism: 2 and nvidia.com/gpu: "8"
+        sim.dist_cfg.dp = 4;
+        sim.dist_cfg.tp = 4;
+        let p_idx = sim.export_run_pack();
+        assert!(p_idx.k8s_gpu_job_yaml.contains("completionMode: Indexed"));
+        assert!(p_idx.k8s_gpu_job_yaml.contains("parallelism: 2"));
+        assert!(p_idx.k8s_gpu_job_yaml.contains("nvidia.com/gpu: \"8\""));
     }
 }

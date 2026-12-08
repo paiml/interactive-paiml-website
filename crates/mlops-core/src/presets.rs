@@ -100,9 +100,23 @@ pub struct GpuSpec {
     pub display_name: &'static str,
     pub vram_gib: f64,
     pub bf16_tflops: f64,
+    /// Native FP8 Tensor Core TFLOPS (`0.0` when hardware lacks native FP8).
+    pub fp8_tflops: f64,
     pub hbm_bw_gb_s: f64,
     pub interconnect_gb_s: f64,
     pub hourly_usd: f64,
+}
+
+impl GpuSpec {
+    /// Effective peak compute TFLOPS for `quant` (uses native FP8 when available, else BF16).
+    #[must_use]
+    pub fn effective_tflops(&self, quant: QuantFormat) -> f64 {
+        if quant == QuantFormat::Fp8 && self.fp8_tflops > 0.0 {
+            self.fp8_tflops
+        } else {
+            self.bf16_tflops
+        }
+    }
 }
 
 /// 10 cited open-weight model presets.
@@ -272,7 +286,7 @@ pub fn model_presets() -> Vec<ModelSpec> {
     ]
 }
 
-/// 7 cited GPU / Apple Silicon presets.
+/// 7 cited GPU / Apple Silicon presets (usable HBM & 75% macOS wired memory caps).
 #[must_use]
 pub fn gpu_presets() -> Vec<GpuSpec> {
     vec![
@@ -281,6 +295,7 @@ pub fn gpu_presets() -> Vec<GpuSpec> {
             display_name: "NVIDIA RTX 4090 24GB",
             vram_gib: 24.0,
             bf16_tflops: 165.2,
+            fp8_tflops: 330.3,
             hbm_bw_gb_s: 1008.0,
             interconnect_gb_s: 32.0,
             hourly_usd: 0.44,
@@ -288,8 +303,9 @@ pub fn gpu_presets() -> Vec<GpuSpec> {
         GpuSpec {
             id: "a100-80gb",
             display_name: "NVIDIA A100 80GB SXM",
-            vram_gib: 80.0,
+            vram_gib: 79.15,
             bf16_tflops: 312.0,
+            fp8_tflops: 0.0,
             hbm_bw_gb_s: 2039.0,
             interconnect_gb_s: 600.0,
             hourly_usd: 1.69,
@@ -297,8 +313,9 @@ pub fn gpu_presets() -> Vec<GpuSpec> {
         GpuSpec {
             id: "h100-80gb",
             display_name: "NVIDIA H100 80GB SXM",
-            vram_gib: 80.0,
+            vram_gib: 79.15,
             bf16_tflops: 989.0,
+            fp8_tflops: 1979.0,
             hbm_bw_gb_s: 3350.0,
             interconnect_gb_s: 900.0,
             hourly_usd: 2.99,
@@ -308,6 +325,7 @@ pub fn gpu_presets() -> Vec<GpuSpec> {
             display_name: "NVIDIA H200 141GB SXM",
             vram_gib: 141.0,
             bf16_tflops: 989.0,
+            fp8_tflops: 1979.0,
             hbm_bw_gb_s: 4800.0,
             interconnect_gb_s: 900.0,
             hourly_usd: 3.99,
@@ -317,24 +335,27 @@ pub fn gpu_presets() -> Vec<GpuSpec> {
             display_name: "NVIDIA B200 192GB",
             vram_gib: 192.0,
             bf16_tflops: 2250.0,
+            fp8_tflops: 4500.0,
             hbm_bw_gb_s: 8000.0,
             interconnect_gb_s: 1800.0,
             hourly_usd: 6.50,
         },
         GpuSpec {
             id: "m4-max-128gb",
-            display_name: "Apple M4 Max 128GB",
-            vram_gib: 128.0,
-            bf16_tflops: 54.0,
+            display_name: "Apple M4 Max 128GB (96 GiB wired)",
+            vram_gib: 96.0,
+            bf16_tflops: 36.0,
+            fp8_tflops: 0.0,
             hbm_bw_gb_s: 546.0,
             interconnect_gb_s: 120.0,
             hourly_usd: 0.80,
         },
         GpuSpec {
             id: "m3-ultra-192gb",
-            display_name: "Apple M3 Ultra 192GB",
-            vram_gib: 192.0,
-            bf16_tflops: 108.0,
+            display_name: "Apple M3 Ultra 192GB (144 GiB wired)",
+            vram_gib: 144.0,
+            bf16_tflops: 54.0,
+            fp8_tflops: 0.0,
             hbm_bw_gb_s: 819.0,
             interconnect_gb_s: 120.0,
             hourly_usd: 1.20,

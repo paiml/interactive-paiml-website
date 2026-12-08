@@ -19,6 +19,8 @@ pub const MAX_URL_ENCODED_BYTES: usize = 2_000;
 pub const MAX_URL_INFLATE_BYTES: usize = 64 * 1024;
 /// Streaming inflate cap for untrusted `.paimlsim` files (`1 MiB`).
 pub const MAX_FILE_INFLATE_BYTES: usize = 1024 * 1024;
+/// Raw encoded `.paimlsim` input ceiling checked BEFORE inflate (`2 MiB`).
+pub const MAX_FILE_ENCODED_BYTES: usize = 2 * 1024 * 1024;
 /// Binary header for `.paimlsim` overflow files.
 pub const FILE_MAGIC: &[u8; 9] = b"PAIMLSIM\x01";
 
@@ -265,8 +267,15 @@ pub fn encode_url_or_file(state: &SimStateV1) -> Result<EncodedState, ContractEr
     }
 }
 
-/// Decode a URL fragment `#s=...` with streaming `64 KiB` inflate bomb guard.
+/// Decode a URL fragment `#s=...` with pre-decode length check (`< 2000 B`)
+/// and streaming `64 KiB` inflate bomb guard.
 pub fn decode_url(fragment: &str) -> Result<SimStateV1, ContractError> {
+    if fragment.len() >= MAX_URL_ENCODED_BYTES {
+        return Err(ContractError::state_fail(
+            "url_payload_too_large",
+            fragment.len().to_string(),
+        ));
+    }
     let encoded = fragment
         .strip_prefix("#s=")
         .ok_or_else(|| ContractError::state_fail("missing_url_prefix", fragment))?;
@@ -279,8 +288,15 @@ pub fn decode_url(fragment: &str) -> Result<SimStateV1, ContractError> {
     Ok(state)
 }
 
-/// Decode a `.paimlsim` binary payload with streaming `1 MiB` inflate bomb guard.
+/// Decode a `.paimlsim` binary payload with pre-inflate raw input cap (`<= 2 MiB`)
+/// and streaming `1 MiB` inflate bomb guard.
 pub fn decode_file(bytes: &[u8]) -> Result<SimStateV1, ContractError> {
+    if bytes.len() > MAX_FILE_ENCODED_BYTES {
+        return Err(ContractError::state_fail(
+            "file_payload_too_large",
+            bytes.len().to_string(),
+        ));
+    }
     let compressed = bytes
         .strip_prefix(FILE_MAGIC)
         .ok_or_else(|| ContractError::state_fail("invalid_file_magic", bytes.len().to_string()))?;

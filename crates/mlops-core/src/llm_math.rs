@@ -327,12 +327,18 @@ pub fn compute_distributed_plan(
         ShardingMode::Zero3Fsdp => (tp * pp * dp, tp * pp * dp, tp * pp * dp),
     };
 
-    // 1F1B limits peak in-flight microbatch activations to `pp`, GPipe holds all `m`
-    let in_flight_factor = match dist.schedule {
-        PipelineSchedule::OneF1B => 1.0,
-        PipelineSchedule::GPipe => (m / pp).max(1.0),
+    // Under 1F1B, stage 0 holds up to `pp` in-flight microbatches each with `1/pp` of the layers
+    // -> `pp * (act / (tp * pp * cp)) = act / (tp * cp)` (do NOT divide by `pp`!).
+    // Under GPipe, stage 0 buffers all `m` microbatches -> scales by `(m / pp).max(1.0)`.
+    let in_flight_factor = if pp <= 1.0 {
+        1.0
+    } else {
+        match dist.schedule {
+            PipelineSchedule::OneF1B => 1.0,
+            PipelineSchedule::GPipe => (m / pp).max(1.0),
+        }
     };
-    let act_per_gpu = (base.activations_gib / (tp * pp * cp)) * in_flight_factor;
+    let act_per_gpu = (base.activations_gib / (tp * cp)) * in_flight_factor;
     let logits_per_gpu = base.vocab_logits_gib / (tp * cp);
     let per_gpu_vram_gib = (base.weights_gib + base.ref_model_gib) / w_div
         + base.grads_gib / g_div
@@ -347,13 +353,14 @@ pub fn compute_distributed_plan(
         (pp - 1.0) / (m + pp - 1.0)
     };
 
-    // Collective communication volume (GB/step): DP AllReduce/ReduceScatter + TP AllReduce
+    // Collective communication volume (GB/step): DP AllReduce/ReduceScatter over trainable params
+    // sharded per TP*PP rank + TP AllReduce.
     let dp_comm_mult = match dist.sharding {
         ShardingMode::Zero3Fsdp => 3.0,
         _ => 2.0,
     };
     let dp_comm_gb = if dp > 1.0 {
-        dp_comm_mult * (model.total_params_b * 2.0) * ((dp - 1.0) / dp)
+        dp_comm_mult * ((base.trainable_params * 2.0 / 1e9) / (tp * pp)) * ((dp - 1.0) / dp)
     } else {
         0.0
     };
@@ -445,19 +452,36 @@ pub fn compute_inference_roofline(
     gpu: &GpuSpec,
     cfg: &InferenceConfig,
 ) -> InferenceRooflineReport {
-    let weights_bytes = model.total_params_b * 1e9 * (cfg.weight_quant.bits_per_param() / 8.0);
+    // Keep embed_tokens + lm_head + norms in BF16 (2 B/param); quantize transformer body weights.
+    let total_params = model.total_params_b * 1e9;
+    let unquant_params = (model.embed_and_head_params() + model.norm_params()).min(total_params);
+    let body_params = (total_params - unquant_params).max(0.0);
+    let bpp_bytes = cfg.weight_quant.bits_per_param() / 8.0;
+    let weights_bytes = body_params * bpp_bytes + unquant_params * 2.0;
     let weights_gib = weights_bytes / GIB;
 
-    let eff_seq = match model.sliding_window {
-        Some(win) => cfg.seq_len.min(win),
-        None => cfg.seq_len,
-    };
     let blk = cfg.paged_block_size.max(1);
-    let alloc_tokens = eff_seq.div_ceil(blk) * blk;
-    let paged_waste_fraction = if alloc_tokens == 0 {
+    let full_alloc_tokens = cfg.seq_len.div_ceil(blk) * blk;
+    let (avg_eff_seq, avg_alloc_tokens) = match model.sliding_window {
+        // Gemma-2 alternates 50% sliding-window + 50% global attention layers
+        Some(win) => {
+            let win_seq = cfg.seq_len.min(win);
+            let win_alloc = win_seq.div_ceil(blk) * blk;
+            let local_layers = (model.num_layers / 2) as f64;
+            let global_layers = (model.num_layers - model.num_layers / 2) as f64;
+            let total_l = model.num_layers.max(1) as f64;
+            (
+                (local_layers * win_seq as f64 + global_layers * cfg.seq_len as f64) / total_l,
+                (local_layers * win_alloc as f64 + global_layers * full_alloc_tokens as f64)
+                    / total_l,
+            )
+        }
+        None => (cfg.seq_len as f64, full_alloc_tokens as f64),
+    };
+    let paged_waste_fraction = if avg_alloc_tokens <= 0.0 {
         0.0
     } else {
-        (alloc_tokens - eff_seq) as f64 / alloc_tokens as f64
+        (avg_alloc_tokens - avg_eff_seq) / avg_alloc_tokens
     };
 
     // Exact GQA / MQA / DeepSeek-MLA KV-cache bytes per token across all layers
@@ -467,11 +491,12 @@ pub fn compute_inference_roofline(
         (2 * model.num_layers * model.num_kv_heads * model.head_dim) as f64
             * cfg.kv_dtype.bytes_per_elem()
     };
-    let kv_bytes = (cfg.batch_size * alloc_tokens) as f64 * kv_bytes_per_token;
+    let kv_bytes = (cfg.batch_size as f64) * avg_alloc_tokens * kv_bytes_per_token;
     let kv_cache_gib = kv_bytes / GIB;
 
     // Naive MHA baseline (for MLA / GQA savings comparison)
-    let naive_mha_kv_bytes = (cfg.batch_size * alloc_tokens) as f64
+    let naive_mha_kv_bytes = (cfg.batch_size as f64)
+        * avg_alloc_tokens
         * (2 * model.num_layers * model.num_heads * model.head_dim) as f64
         * cfg.kv_dtype.bytes_per_elem();
     let naive_mha_kv_gib = naive_mha_kv_bytes / GIB;
@@ -479,30 +504,47 @@ pub fn compute_inference_roofline(
     let total_vram_gib = weights_gib + kv_cache_gib + CUDA_WORKSPACE_GIB;
     let fits_gpu = total_vram_gib <= gpu.vram_gib;
 
-    // Hardware Roofline ridge I* = Peak FLOP/s / HBM BW (FLOPs/byte)
-    let peak_flops = gpu.bf16_tflops * 1e12;
+    // Hardware Roofline ridge I* = Peak FLOP/s / HBM BW (uses FP8 TFLOPS when weight_quant == Fp8)
+    let peak_flops = gpu.effective_tflops(cfg.weight_quant) * 1e12;
     let hbm_bw_bytes_s = gpu.hbm_bw_gb_s * 1e9;
     let ridge_flops_per_byte = peak_flops / hbm_bw_bytes_s.max(1.0);
 
-    // Active weights read per forward pass
-    let active_weight_bytes =
-        model.active_params_b * 1e9 * (cfg.weight_quant.bits_per_param() / 8.0);
-    let prefill_flops =
-        2.0 * (model.active_params_b * 1e9) * (cfg.batch_size * cfg.prompt_tokens) as f64;
-    let prefill_intensity = prefill_flops / (active_weight_bytes + kv_bytes).max(1.0);
+    // MoE decode scales effective weights read from active_params toward total_params with batch B:
+    // E[params_read] = total * (1 - (1 - active/total)^B)
+    let eff_decode_params = if model.active_params_b < model.total_params_b {
+        let p_act = (model.active_params_b / model.total_params_b).clamp(0.0, 1.0);
+        let frac = 1.0 - (1.0 - p_act).powi(cfg.batch_size.max(1) as i32);
+        total_params * frac
+    } else {
+        total_params
+    };
+    let decode_weight_bytes = eff_decode_params * bpp_bytes;
+
+    // Prefill FLOPs: linear GEMM (2 * active_params * B * S) + causal O(S^2) attention (2 * L * B * S^2 * n_q * d_head)
+    let b_f = cfg.batch_size as f64;
+    let s_p = cfg.prompt_tokens as f64;
+    let attn_prefill_flops = 2.0
+        * (model.num_layers as f64)
+        * b_f
+        * s_p
+        * s_p
+        * (model.num_heads as f64)
+        * (model.head_dim as f64);
+    let prefill_flops = 2.0 * (model.active_params_b * 1e9) * b_f * s_p + attn_prefill_flops;
+    let prefill_intensity = prefill_flops / (weights_bytes + kv_bytes).max(1.0);
     let prefill_eff_flops = (peak_flops * 0.65).min(prefill_intensity * hbm_bw_bytes_s);
     let ttft_ms = (prefill_flops / prefill_eff_flops.max(1.0)) * 1000.0;
 
-    let decode_flops = 2.0 * (model.active_params_b * 1e9) * cfg.batch_size as f64;
-    let decode_bytes_read = active_weight_bytes + kv_bytes;
+    let decode_flops = 2.0 * (model.active_params_b * 1e9) * b_f;
+    let decode_bytes_read = decode_weight_bytes + kv_bytes;
     let decode_intensity = decode_flops / decode_bytes_read.max(1.0);
     let decode_is_memory_bound = decode_intensity < ridge_flops_per_byte;
     let tpot_s =
         (decode_bytes_read / (hbm_bw_bytes_s * 0.80)).max(decode_flops / (peak_flops * 0.65));
     let tpot_ms = tpot_s * 1000.0;
-    let decode_tok_per_s = cfg.batch_size as f64 / tpot_s.max(1e-9);
+    let decode_tok_per_s = b_f / tpot_s.max(1e-9);
 
-    let per_seq_kv_gib = (alloc_tokens as f64 * kv_bytes_per_token) / GIB;
+    let per_seq_kv_gib = (avg_alloc_tokens * kv_bytes_per_token) / GIB;
     let free_for_kv = (gpu.vram_gib - weights_gib - CUDA_WORKSPACE_GIB).max(0.0);
     let max_batch_before_oom = if per_seq_kv_gib <= 0.0 {
         0
@@ -563,13 +605,16 @@ pub fn compute_chinchilla_lifecycle(
     let infer_gpu_hrs_per_1m = (2.0 * n * 1e6) / (gpu.bf16_tflops * 1e12 * 0.30) / 3600.0;
     let inference_cost_per_million_tok_usd = infer_gpu_hrs_per_1m * gpu.hourly_usd;
 
-    // Compare extra training cost vs per-token inference savings against larger Chinchilla model
+    // Compare delta training cost (over-trained - Chinchilla-optimal larger model) vs per-token inference savings
     let larger_n = larger_alt_params_b.max(params_b) * 1e9;
+    let chinchilla_alt_flops = 6.0 * larger_n * (20.0 * larger_n);
+    let chinchilla_alt_train_usd = (chinchilla_alt_flops / eff_flops_s / 3600.0) * gpu.hourly_usd;
+    let delta_train_usd = (training_cost_usd - chinchilla_alt_train_usd).max(0.0);
     let alt_infer_cost_per_1m =
         ((2.0 * larger_n * 1e6) / (gpu.bf16_tflops * 1e12 * 0.30) / 3600.0) * gpu.hourly_usd;
     let savings_per_1b_tok = (alt_infer_cost_per_1m - inference_cost_per_million_tok_usd) * 1000.0;
     let breakeven_billion_infer_tokens = if savings_per_1b_tok > 1e-9 {
-        training_cost_usd / savings_per_1b_tok
+        delta_train_usd / savings_per_1b_tok
     } else {
         f64::INFINITY
     };
