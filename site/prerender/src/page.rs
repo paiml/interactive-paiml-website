@@ -95,6 +95,7 @@ fn head(
     title: &str,
     description: &str,
     boot_script: Option<&str>,
+    extra_script: Option<&str>,
     csp: Option<&str>,
 ) -> El {
     let effective_csp = csp.unwrap_or_else(|| {
@@ -108,6 +109,11 @@ fn head(
         .attr("http-equiv", "Content-Security-Policy")
         .attr("content", effective_csp);
     let script_el = boot_script.map(|src| {
+        el("script")
+            .attr("type", "module")
+            .attr("src", format!("/{src}"))
+    });
+    let extra_script_el = extra_script.map(|src| {
         el("script")
             .attr("type", "module")
             .attr("src", format!("/{src}"))
@@ -160,6 +166,7 @@ fn head(
                 .attr("content", default_og_image(&c.site.origin, url)),
         )
         .maybe_child(script_el)
+        .maybe_child(extra_script_el)
 }
 
 fn header(c: &Content) -> El {
@@ -346,6 +353,28 @@ pub(crate) fn share_menu(url: &str, title: &str, label: &str) -> El {
         )
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn shell_with_csp_and_export(
+    c: &Content,
+    url: &str,
+    title: &str,
+    description: &str,
+    boot_script: Option<&str>,
+    mp4_boot: Option<&str>,
+    csp: Option<&str>,
+    main: El,
+) -> El {
+    el("html")
+        .attr("lang", "en")
+        .child(head(c, url, title, description, boot_script, mp4_boot, csp))
+        .child(
+            el("body")
+                .child(header(c))
+                .child(main)
+                .child(share_brand_footer()),
+        )
+}
+
 pub(crate) fn shell_with_csp(
     c: &Content,
     url: &str,
@@ -355,15 +384,7 @@ pub(crate) fn shell_with_csp(
     csp: Option<&str>,
     main: El,
 ) -> El {
-    el("html")
-        .attr("lang", "en")
-        .child(head(c, url, title, description, boot_script, csp))
-        .child(
-            el("body")
-                .child(header(c))
-                .child(main)
-                .child(share_brand_footer()),
-        )
+    shell_with_csp_and_export(c, url, title, description, boot_script, None, csp, main)
 }
 
 pub(crate) fn shell(
@@ -375,6 +396,91 @@ pub(crate) fn shell(
     main: El,
 ) -> El {
     shell_with_csp(c, url, title, description, boot_script, None, main)
+}
+
+pub(crate) fn shell_with_export(
+    c: &Content,
+    url: &str,
+    title: &str,
+    description: &str,
+    boot_script: Option<&str>,
+    mp4_boot: Option<&str>,
+    main: El,
+) -> El {
+    shell_with_csp_and_export(
+        c,
+        url,
+        title,
+        description,
+        boot_script,
+        mp4_boot,
+        None,
+        main,
+    )
+}
+
+/// Render the dedicated `.sim-export-bar` wrapping flex row below `.sim-controls`
+/// for universal 1080p MP4 export (`VIDEO-EXPORT-001`).
+pub(crate) fn mp4_export_bar(
+    slug: &str,
+    title: &str,
+    canvas_selector: &str,
+    hud_selectors: &str,
+) -> El {
+    let dur_id = format!("mp4-dur-{slug}");
+    let frame_id = format!("mp4-frame-{slug}");
+    el("div")
+        .class("sim-export-bar")
+        .attr("data-mp4-export-bar", "")
+        .attr("data-mp4-slug", slug)
+        .attr("data-mp4-title", title)
+        .attr("data-mp4-canvas", canvas_selector)
+        .attr("data-mp4-hud-selectors", hud_selectors)
+        .child(el("label").attr("for", &dur_id).text("Clip"))
+        .child(
+            el("select")
+                .attr("id", &dur_id)
+                .attr("data-mp4-duration", "")
+                .child(el("option").attr("value", "5").text("5s"))
+                .child(
+                    el("option")
+                        .attr("value", "10")
+                        .attr("selected", "")
+                        .text("10s"),
+                )
+                .child(el("option").attr("value", "15").text("15s"))
+                .child(el("option").attr("value", "30").text("30s"))
+                .child(el("option").attr("value", "manual").text("Manual")),
+        )
+        .child(el("label").attr("for", &frame_id).text("Framing"))
+        .child(
+            el("select")
+                .attr("id", &frame_id)
+                .attr("data-mp4-framing", "")
+                .child(
+                    el("option")
+                        .attr("value", "hud")
+                        .attr("selected", "")
+                        .text("HUD + Watermark"),
+                )
+                .child(
+                    el("option")
+                        .attr("value", "full")
+                        .text("Full Frame (Watermarked)"),
+                ),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-mp4-export-trigger", "")
+                .text("Download MP4 (1080p)"),
+        )
+        .child(
+            el("output")
+                .attr("aria-live", "polite")
+                .attr("data-mp4-output", "")
+                .text("1080p 30fps ready"),
+        )
 }
 
 fn model_card(m: &ModelEntry) -> El {
@@ -1407,11 +1513,21 @@ fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<
         live_readouts(s)
     };
     let stage = simulation_stage_canvas(s, poster_src, apr_sha);
+    let hud_sel = if is_wave {
+        "[data-sim-invariant],[data-sim-metric]"
+    } else {
+        "[data-sim-readout=\"sim-days\"],[data-sim-readout=\"energy-drift\"]"
+    };
+    let export_bar = mp4_export_bar(&s.slug, &s.title, "canvas[data-sim-canvas]", hud_sel);
     let mut root = el("div").attr("data-sim-root", "");
     if is_sim_pack {
         root = root.class("sim-stage-wrap");
     }
-    root = root.child(stage).child(controls).child(readouts);
+    root = root
+        .child(stage)
+        .child(controls)
+        .child(export_bar)
+        .child(readouts);
     if is_sim_pack {
         root = root.child(simulation_stage_editor(s));
     }
@@ -1494,7 +1610,8 @@ pub fn simulation_detail_page(
                 ),
             ),
     );
-    shell(c, &url, &title, &s.summary, boot, main)
+    let mp4_boot = boot.and_then(|_| boots.get("mp4-export"));
+    shell_with_export(c, &url, &title, &s.summary, boot, mp4_boot, main)
 }
 
 /// Render `/solutions/index.html` with 0 scripts and collapsible `<details class="group">`.
@@ -1938,7 +2055,7 @@ pub fn math_index_page(c: &Content) -> El {
 }
 
 /// Render `/math/<slug>/index.html` with live WASM canvas, native MathML, proof-tree, upstream citation, and Rust/`pv` receipt.
-pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
+pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str, mp4_boot: &str) -> El {
     let url = format!("{}math/{}/", c.site.origin, m.slug);
     let title = format!("{} ({}) — {}", m.title, m.math_id, c.site.site_name);
     let poster_src = format!("/posters/math/{}.svg", m.slug);
@@ -2007,6 +2124,12 @@ pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
                 )
                 .child(action_btn),
         )
+        .child(mp4_export_bar(
+            &m.slug,
+            &m.title,
+            "canvas[data-sim-canvas]",
+            "[data-sim-invariant],[data-sim-metric]",
+        ))
         .child(
             el("div")
                 .class("sim-readouts")
@@ -2105,7 +2228,15 @@ pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str) -> El {
                 ),
             ),
     );
-    shell(c, &url, &title, &m.summary, Some(math_boot), main)
+    shell_with_export(
+        c,
+        &url,
+        &title,
+        &m.summary,
+        Some(math_boot),
+        Some(mp4_boot),
+        main,
+    )
 }
 
 /// Render `/games/index.html` (`ScriptPolicy::Zero`).
@@ -2291,6 +2422,12 @@ fn game_detail_stage(g: &GameEntry, poster_src: &str, apr_sha: Option<&str>) -> 
         .child(game_detail_canvas(g, poster_src, apr_sha))
         .child(game_touch_pad_for(&g.preset))
         .child(controls)
+        .child(mp4_export_bar(
+            &g.slug,
+            &g.title,
+            "canvas[data-sim-canvas]",
+            "[data-sim-invariant],[data-sim-metric]",
+        ))
         .child(
             el("div")
                 .class("kbd-legend")
@@ -2386,7 +2523,8 @@ pub fn game_detail_page(
         )
         .child(game_detail_contract_section(c, g, meta));
     let boot = boots.get(&g.bundle);
-    shell(c, &url, &title, &g.summary, boot, main)
+    let mp4_boot = boot.and_then(|_| boots.get("mp4-export"));
+    shell_with_export(c, &url, &title, &g.summary, boot, mp4_boot, main)
 }
 
 fn game_detail_meta(
@@ -2589,6 +2727,12 @@ fn terminal_stage(t: &TerminalEntry) -> El {
                 ),
         )
         .child(terminal_controls())
+        .child(mp4_export_bar(
+            &t.slug,
+            &t.title,
+            "canvas[data-sim-canvas]",
+            "[data-sim-readout],[data-sim-metric]",
+        ))
         .child(terminal_readouts())
 }
 
@@ -2622,7 +2766,12 @@ fn terminal_meta(t: &TerminalEntry) -> El {
 }
 
 /// Render `/terminals/<slug>/index.html` booting `termsim_web` with a grounded `<pre>` fallback.
-pub fn terminal_detail_page(c: &Content, t: &TerminalEntry, termsim_boot: &str) -> El {
+pub fn terminal_detail_page(
+    c: &Content,
+    t: &TerminalEntry,
+    termsim_boot: &str,
+    mp4_boot: &str,
+) -> El {
     let url = format!("{}terminals/{}/", c.site.origin, t.slug);
     let title = format!("{} ({}) — {}", t.title, t.tool, c.site.site_name);
     let summary = format!(
@@ -2664,7 +2813,15 @@ pub fn terminal_detail_page(c: &Content, t: &TerminalEntry, termsim_boot: &str) 
                     ),
                 ),
         );
-    shell(c, &url, &title, &summary, Some(termsim_boot), main)
+    shell_with_export(
+        c,
+        &url,
+        &title,
+        &summary,
+        Some(termsim_boot),
+        Some(mp4_boot),
+        main,
+    )
 }
 
 /// Render `/finance/index.html` (0 scripts).
@@ -2776,12 +2933,23 @@ fn finance_live_stage(f: &FinanceEntry, poster_src: &str) -> El {
         .attr("data-sim-root", "")
         .child(stage)
         .child(controls)
+        .child(mp4_export_bar(
+            &f.slug,
+            &f.title,
+            "canvas[data-sim-canvas]",
+            "[data-sim-invariant],[data-sim-metric]",
+        ))
         .child(readouts)
         .child(apr_editor(&f.default_spec, "Repair Financial Contract"))
 }
 
 /// Render `/finance/<slug>/index.html`.
-pub fn finance_detail_page(c: &Content, f: &FinanceEntry, finance_boot: &str) -> El {
+pub fn finance_detail_page(
+    c: &Content,
+    f: &FinanceEntry,
+    finance_boot: &str,
+    mp4_boot: &str,
+) -> El {
     let url = format!("{}finance/{}/", c.site.origin, f.slug);
     let title = format!("{} ({}) — {}", f.title, f.finance_id, c.site.site_name);
     let poster_src = format!("/posters/finance/{}.svg", f.slug);
@@ -2919,7 +3087,15 @@ pub fn finance_detail_page(c: &Content, f: &FinanceEntry, finance_boot: &str) ->
                 ),
         );
 
-    shell(c, &url, &title, &f.summary, Some(finance_boot), main)
+    shell_with_export(
+        c,
+        &url,
+        &title,
+        &f.summary,
+        Some(finance_boot),
+        Some(mp4_boot),
+        main,
+    )
 }
 
 /// Render `/404.html`.
@@ -3231,7 +3407,7 @@ fn studio_contracts_table() -> El {
 }
 
 /// Render `/games/studio/index.html` Declarative Dual-Pane Game Studio page.
-pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El {
+pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str, mp4_boot: &str) -> El {
     let g = &c.game_studio;
     let url = format!("{}games/studio/", c.site.origin);
     let title = format!("{} ({}) — {}", g.title, g.studio_id, c.site.site_name);
@@ -3303,6 +3479,12 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
                         )
                         .child(fullscreen_button()),
                 )
+                .child(mp4_export_bar(
+                    &g.slug,
+                    &g.title,
+                    "canvas[data-sim-canvas]",
+                    "[data-sim-invariant],[data-sim-metric]",
+                ))
                 .child(
                     el("div")
                         .class("sim-readouts")
@@ -3417,7 +3599,15 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str) -> El 
                     ),
             ),
     );
-    shell(c, &url, &title, &g.summary, Some(studio_boot), main)
+    shell_with_export(
+        c,
+        &url,
+        &title,
+        &g.summary,
+        Some(studio_boot),
+        Some(mp4_boot),
+        main,
+    )
 }
 
 /// Render `/maps/index.html` (0 scripts, strict CSP, gallery landing page).
@@ -3624,6 +3814,12 @@ fn maps_atlas_stage_col(m: &MapsDatasetLock) -> El {
     el("div")
         .class("maps-stage-col")
         .child(maps_atlas_controls(m))
+        .child(mp4_export_bar(
+            "us-economic-atlas",
+            "U.S. Economic Atlas",
+            "[data-maps-atlas] canvas",
+            "[data-maps-status],[data-maps-stats]",
+        ))
         .child(stage)
         .child(
             el("p").class("notice maps-disclosure").text(format!(
@@ -3755,7 +3951,7 @@ fn maps_atlas_lineage(m: &MapsDatasetLock) -> El {
 }
 
 /// Render `/maps/us-economic-atlas/index.html` booting `/maps/maps_boot.<16hex>.js` with strict CSP.
-pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
+pub fn maps_atlas_page(c: &Content, maps_boot: &str, mp4_boot: &str) -> El {
     let url = format!("{}maps/us-economic-atlas/", c.site.origin);
     let title = format!("U.S. Economic Atlas (2000-2024) — {}", c.site.site_name);
     let desc = "Pure-Rust WASM AlbersUsa hex choropleth across 50 states + DC (2000-2024) with 8 US-Gov-PD lenses, OKLab palettes, Alaska 0.35x inset disclosure, and ecological fallacy methodology.";
@@ -3789,7 +3985,16 @@ pub fn maps_atlas_page(c: &Content, maps_boot: &str) -> El {
         )
         .child(maps_atlas_lineage(&c.maps_atlas));
 
-    shell_with_csp(c, &url, &title, desc, Some(maps_boot), Some(MAPS_CSP), main)
+    shell_with_csp_and_export(
+        c,
+        &url,
+        &title,
+        desc,
+        Some(maps_boot),
+        Some(mp4_boot),
+        Some(MAPS_CSP),
+        main,
+    )
 }
 
 fn push_section_urls<'a>(
@@ -3934,6 +4139,7 @@ mod tests {
             &"a".repeat(64),
             &std::collections::BTreeMap::new(),
             "apr_rt/boot.js",
+            "mp4-export/mp4_export_boot.0123456789abcdef.js",
         ));
         let mut s = c.simulations[0].clone();
         s.bundle = "static".into();
@@ -4035,8 +4241,11 @@ mod tests {
         let maps_idx = crate::html::render_doc(&maps_index_page(&c));
         assert!(maps_idx.contains("/maps/us-economic-atlas/"));
         assert!(maps_idx.contains("Content-Security-Policy"));
-        let maps_pg =
-            crate::html::render_doc(&maps_atlas_page(&c, "maps/maps_boot.0123456789abcdef.js"));
+        let maps_pg = crate::html::render_doc(&maps_atlas_page(
+            &c,
+            "maps/maps_boot.0123456789abcdef.js",
+            "mp4-export/mp4_export_boot.0123456789abcdef.js",
+        ));
         assert!(maps_pg.contains("data-maps-atlas"));
         assert!(maps_pg.contains("0.35x"));
         assert!(maps_pg.contains("[State-Level, N=51]"));

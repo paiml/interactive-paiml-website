@@ -5,8 +5,8 @@
 
 use wasm_bindgen::JsCast;
 use web_sys::{
-    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlProgram, WebGlShader,
-    WebGlUniformLocation, WebGlVertexArrayObject,
+    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlContextAttributes,
+    WebGlProgram, WebGlShader, WebGlUniformLocation, WebGlVertexArrayObject,
 };
 
 use crate::math3d::{bounded_canvas_dims, Camera3D, SceneBatch, OBSIDIAN, VERTEX_FLOATS};
@@ -21,13 +21,18 @@ pub struct WebGl2Renderer {
     u_vp: Option<WebGlUniformLocation>,
     u_point_size: Option<WebGlUniformLocation>,
     u_point_mode: Option<WebGlUniformLocation>,
+    alpha_mode: bool,
+    override_size: Option<(u32, u32)>,
 }
 
 impl WebGl2Renderer {
-    /// Acquire WebGL2 context and compile/link the unified 3D shader program.
-    pub fn new(canvas: &HtmlCanvasElement) -> Result<Self, String> {
+    /// Acquire WebGL2 context (`preserveDrawingBuffer: true`) and compile/link the unified 3D shader program.
+    pub fn new(canvas: &HtmlCanvasElement, alpha_mode: bool) -> Result<Self, String> {
+        let attrs = WebGlContextAttributes::new();
+        attrs.set_preserve_drawing_buffer(true);
+        attrs.set_alpha(true);
         let ctx = canvas
-            .get_context("webgl2")
+            .get_context_with_context_options("webgl2", &attrs)
             .map_err(|_| "getContext('webgl2') failed".to_string())?
             .ok_or_else(|| "WebGL2 context unavailable".to_string())?;
         let gl = ctx
@@ -66,7 +71,16 @@ impl WebGl2Renderer {
         gl.enable(Gl::DEPTH_TEST);
         gl.depth_func(Gl::LEQUAL);
         gl.enable(Gl::BLEND);
-        gl.blend_func(Gl::SRC_ALPHA, Gl::ONE_MINUS_SRC_ALPHA);
+        if alpha_mode {
+            gl.blend_func_separate(
+                Gl::SRC_ALPHA,
+                Gl::ONE_MINUS_SRC_ALPHA,
+                Gl::ONE,
+                Gl::ONE_MINUS_SRC_ALPHA,
+            );
+        } else {
+            gl.blend_func(Gl::SRC_ALPHA, Gl::ONE_MINUS_SRC_ALPHA);
+        }
 
         Ok(Self {
             gl,
@@ -76,12 +90,27 @@ impl WebGl2Renderer {
             u_vp,
             u_point_size,
             u_point_mode,
+            alpha_mode,
+            override_size: None,
         })
     }
 
+    /// Override physical backing-store resolution (`width == 0 || height == 0` restores responsive sizing).
+    pub fn set_override_size(&mut self, width: u32, height: u32) {
+        self.override_size = if width > 0 && height > 0 {
+            Some((width, height))
+        } else {
+            None
+        };
+    }
+
     fn sync_viewport(&self, canvas: &HtmlCanvasElement, dpr: f64) -> (f32, f32) {
-        let rect = canvas.get_bounding_client_rect();
-        let (w, h, scale) = bounded_canvas_dims(rect.width(), rect.height(), dpr);
+        let (w, h, scale) = if let Some((ow, oh)) = self.override_size {
+            (ow, oh, (f64::from(ow) / 960.0).clamp(1.0, 2.0))
+        } else {
+            let rect = canvas.get_bounding_client_rect();
+            bounded_canvas_dims(rect.width(), rect.height(), dpr)
+        };
         if canvas.width() != w {
             canvas.set_width(w);
         }
@@ -89,10 +118,10 @@ impl WebGl2Renderer {
             canvas.set_height(h);
         }
         self.gl.viewport(0, 0, w as i32, h as i32);
-        ((w as f32) / (h as f32), scale as f32)
+        ((w as f32) / (h.max(1) as f32), scale as f32)
     }
 
-    /// Render a `SceneBatch` with `HiDPI` DPR scaling.
+    /// Render a `SceneBatch` with `HiDPI` DPR scaling (or deterministic `override_size`).
     pub fn render(
         &self,
         canvas: &HtmlCanvasElement,
@@ -106,8 +135,12 @@ impl WebGl2Renderer {
         let (aspect, scale) = self.sync_viewport(canvas, dpr);
         let vp = camera.view_proj_matrix(aspect);
 
-        self.gl
-            .clear_color(OBSIDIAN[0], OBSIDIAN[1], OBSIDIAN[2], 1.0);
+        if self.alpha_mode {
+            self.gl.clear_color(0.0, 0.0, 0.0, 0.0);
+        } else {
+            self.gl
+                .clear_color(OBSIDIAN[0], OBSIDIAN[1], OBSIDIAN[2], 1.0);
+        }
         self.gl.clear(Gl::COLOR_BUFFER_BIT | Gl::DEPTH_BUFFER_BIT);
 
         self.gl.use_program(Some(&self.program));

@@ -788,6 +788,24 @@ fn check_boot_script_tag(
     }
 }
 
+const MP4_EXPORT_BOOT_PATTERN: &str = r"^/mp4-export/mp4_export_boot\.[0-9a-f]{16}\.js$";
+
+fn check_mp4_export_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    require_sim_markers(
+        doc,
+        path,
+        &[
+            ".sim-export-bar[data-mp4-export-bar][data-mp4-canvas][data-mp4-hud-selectors]",
+            "select[data-mp4-duration]",
+            "select[data-mp4-framing]",
+            "button[data-mp4-export-trigger]",
+            "output[data-mp4-output]",
+        ],
+        "canvas page missing",
+        out,
+    );
+}
+
 fn check_scripts_inner(
     doc: &Html,
     html: &str,
@@ -813,15 +831,22 @@ fn check_scripts_inner(
         regex::escape(&prefix)
     );
     check_pack_dom(doc, html, path, pack, built_dir, out);
-    if scripts.len() != 1 {
+    if scripts.len() == 1 {
+        check_boot_script_tag(scripts[0], &pattern, path, built_dir, out);
+    } else if scripts.len() == 2 && pack != "bashrs" {
+        check_boot_script_tag(scripts[0], &pattern, path, built_dir, out);
+        check_boot_script_tag(scripts[1], MP4_EXPORT_BOOT_PATTERN, path, built_dir, out);
+        check_mp4_export_dom(doc, path, out);
+    } else {
         out.push(Finding::new(
             "zero-js",
             path,
-            format!("expected 1 module boot script, found {}", scripts.len()),
+            format!(
+                "expected 1 module boot script (or 2 with mp4-export), found {}",
+                scripts.len()
+            ),
         ));
-        return;
     }
-    check_boot_script_tag(scripts[0], &pattern, path, built_dir, out);
 }
 
 fn check_inline_handlers(doc: &Html, path: &str, out: &mut Vec<Finding>) -> usize {
@@ -1841,5 +1866,52 @@ mod tests {
             .iter()
             .any(|f| f.rule == "live-notebooks" && f.message.contains("NOTEBOOKS_CSP")));
         assert!(out.len() >= 16);
+    }
+
+    #[test]
+    fn enforces_mp4_export_support_pack_script_policy() {
+        let tmp = std::env::temp_dir().join(format!("ipaiml-mp4-chk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("math2")).unwrap();
+        fs::create_dir_all(tmp.join("mp4-export")).unwrap();
+        fs::create_dir_all(tmp.join("bashrs")).unwrap();
+        fs::write(tmp.join("math2/math2_boot.0123456789abcdef.js"), "x").unwrap();
+        fs::write(
+            tmp.join("mp4-export/mp4_export_boot.0123456789abcdef.js"),
+            "x",
+        )
+        .unwrap();
+        fs::write(tmp.join("bashrs/bashrs_boot.0123456789abcdef.js"), "x").unwrap();
+
+        let two_scripts_no_bar = "<!DOCTYPE html><html><head>\
+            <script type=\"module\" src=\"/math2/math2_boot.0123456789abcdef.js\"></script>\
+            <script type=\"module\" src=\"/mp4-export/mp4_export_boot.0123456789abcdef.js\"></script>\
+            </head><body><h1>M</h1></body></html>";
+        let f_no_bar = check_html_page(
+            two_scripts_no_bar,
+            "math/x/index.html",
+            ScriptPolicy::Pack("math2"),
+            false,
+            &tmp,
+        );
+        assert!(f_no_bar
+            .iter()
+            .any(|f| f.message.contains("data-mp4-export-bar")));
+
+        let bashrs_two = "<!DOCTYPE html><html><head>\
+            <script type=\"module\" src=\"/bashrs/bashrs_boot.0123456789abcdef.js\"></script>\
+            <script type=\"module\" src=\"/mp4-export/mp4_export_boot.0123456789abcdef.js\"></script>\
+            </head><body><h1>B</h1></body></html>";
+        let f_bashrs = check_html_page(
+            bashrs_two,
+            "solutions/bashrs-strict-ci-gate/index.html",
+            ScriptPolicy::Pack("bashrs"),
+            false,
+            &tmp,
+        );
+        assert!(f_bashrs
+            .iter()
+            .any(|f| f.rule == "zero-js" && f.message.contains("found 2")));
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

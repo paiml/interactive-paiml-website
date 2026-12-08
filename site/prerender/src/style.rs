@@ -86,6 +86,12 @@ pub fn render_css(t: &Tokens) -> String {
          .sim-controls button, .sim-controls select {{ min-height: 44px; max-width: 100%; min-width: 0; padding: 8px 14px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; cursor: pointer; }}\n\
          .sim-controls button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); }}\n\
          .sim-controls label {{ color: var(--text-muted); font-size: 0.85rem; }}\n\
+         .sim-export-bar {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 14px; padding: 8px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; max-width: 100%; min-width: 0; }}\n\
+         .sim-export-bar label {{ color: var(--text-muted); font-size: 0.84rem; }}\n\
+         .sim-export-bar select, .sim-export-bar button {{ min-height: 44px; min-width: 44px; max-width: 100%; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.86rem; cursor: pointer; }}\n\
+         .sim-export-bar button {{ border-color: var(--accent); color: var(--accent); font-weight: 700; }}\n\
+         .sim-export-bar button:focus-visible, .sim-export-bar select:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
+         .sim-export-bar output {{ color: var(--text-secondary); font-size: 0.82rem; }}\n\
          .sim-stage canvas.nb-pan, .nb-pan {{ touch-action: pan-y; }}\n\
          .sim-stage canvas.nb-brush, .nb-brush {{ touch-action: none; }}\n\
          .nb-controls button {{ min-height: 44px; min-width: 44px; }}\n\
@@ -107,7 +113,7 @@ pub fn render_css(t: &Tokens) -> String {
          .sim-stage-wrap:fullscreen .sim-stage, .sim-stage-wrap.is-fullscreen .sim-stage {{ order: 3; flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; container-type: size; display: flex; align-items: center; justify-content: center; }}\n\
          .sim-stage-wrap:fullscreen .sim-stage canvas, .sim-stage-wrap.is-fullscreen .sim-stage canvas {{ width: min(100cqw, calc(100cqh * 16 / 9)); height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 16 / 9; }}\n\
          .sim-stage-wrap:fullscreen .touch-pad, .sim-stage-wrap.is-fullscreen .touch-pad {{ order: 4; flex-shrink: 0; width: 100%; max-width: 560px; margin: 0; background: color-mix(in srgb, var(--bg-surface) 88%, transparent); }}\n\
-         .sim-stage-wrap:fullscreen .kbd-legend, .sim-stage-wrap.is-fullscreen .kbd-legend {{ display: none; }}\n\
+         .sim-stage-wrap:fullscreen .kbd-legend, .sim-stage-wrap.is-fullscreen .kbd-legend, .sim-stage-wrap:fullscreen .sim-export-bar, .sim-stage-wrap.is-fullscreen .sim-export-bar {{ display: none; }}\n\
          @media (orientation: landscape) and (max-height: 520px) {{\n\
            .sim-stage-wrap:fullscreen .sim-readouts, .sim-stage-wrap.is-fullscreen .sim-readouts {{ display: none; }}\n\
            .sim-stage-wrap:fullscreen .touch-pad, .sim-stage-wrap.is-fullscreen .touch-pad {{ position: fixed; left: 12px; right: 12px; bottom: 10px; max-width: none; width: auto; padding: 0; background: transparent; border-color: transparent; pointer-events: none; z-index: 10; }}\n\
@@ -271,7 +277,12 @@ pub fn render_css(t: &Tokens) -> String {
            .cheatsheet-board {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }}\n\
            .sheet-panel {{ break-inside: avoid; page-break-inside: avoid; }}\n\
            pre, .sheet-snippet {{ white-space: pre-wrap; overflow-wrap: anywhere; }}\n\
-         }}\n",
+         }}\n\
+         [data-embed-chrome=\"0\"], [data-embed-chrome=\"0\"] body {{ overflow: hidden; margin: 0; padding: 0; width: 100vw; height: 100vh; }}\n\
+         [data-embed-chrome=\"0\"] .site-header, [data-embed-chrome=\"0\"] footer.share-brand, [data-embed-chrome=\"0\"] .sim-controls, [data-embed-chrome=\"0\"] .sim-export-bar, [data-embed-chrome=\"0\"] .sim-readouts, [data-embed-chrome=\"0\"] .touch-pad, [data-embed-chrome=\"0\"] .kbd-legend, [data-embed-chrome=\"0\"] details.share-menu, [data-embed-chrome=\"0\"] details.apr-editor, [data-embed-chrome=\"0\"] .actions, [data-embed-chrome=\"0\"] .breadcrumb, [data-embed-chrome=\"0\"] .eyebrow, [data-embed-chrome=\"0\"] h1, [data-embed-chrome=\"0\"] h2, [data-embed-chrome=\"0\"] .lede, [data-embed-chrome=\"0\"] .muted, [data-embed-chrome=\"0\"] .math-box, [data-embed-chrome=\"0\"] .proof-tree, [data-embed-chrome=\"0\"] .meta-grid, [data-embed-chrome=\"0\"] .notice, [data-embed-chrome=\"0\"] pre {{ display: none; }}\n\
+         [data-embed-chrome=\"0\"] main, [data-embed-chrome=\"0\"] .wrap, [data-embed-chrome=\"0\"] .sim-stage-wrap, [data-embed-chrome=\"0\"] .game-stage-wrap, [data-embed-chrome=\"0\"] .sim-stage {{ max-width: none; max-height: none; width: 100vw; height: 100vh; margin: 0; padding: 0; border: none; border-radius: 0; }}\n\
+         [data-embed-chrome=\"0\"] .sim-stage canvas {{ width: 100vw; height: 100vh; max-width: none; max-height: none; aspect-ratio: auto; }}\n\
+         [data-embed-alpha=\"1\"], [data-embed-alpha=\"1\"] body, [data-embed-alpha=\"1\"] .sim-stage, [data-embed-alpha=\"1\"] .sim-stage canvas {{ background: transparent; }}\n",
         bg_ground = t.bg_ground,
         bg_surface = t.bg_surface,
         bg_elev = t.bg_elev,
@@ -335,5 +346,8 @@ mod tests {
         assert!(css.contains(".nb-brush { touch-action: none; }"));
         assert!(css.contains(".nb-controls button { min-height: 44px; min-width: 44px; }"));
         assert!(css.contains("input[data-nb-share]"));
+        assert!(css.contains(".sim-export-bar"));
+        assert!(css.contains("[data-embed-chrome=\"0\"]"));
+        assert!(css.contains("[data-embed-alpha=\"1\"]"));
     }
 }

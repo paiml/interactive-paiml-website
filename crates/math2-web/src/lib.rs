@@ -89,7 +89,58 @@ pub struct Math2Controller {
     sim: SimKind,
     batch: SceneBatch,
     flags: u8,
+    speed: f32,
     last_readout_ms: f64,
+}
+
+fn parse_u32_simple(s: &str) -> Option<u32> {
+    if s.is_empty() {
+        return None;
+    }
+    let mut acc = 0u32;
+    for b in s.bytes() {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        acc = acc.saturating_mul(10).saturating_add(u32::from(b - b'0'));
+    }
+    Some(acc)
+}
+
+fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
+    let mut val = 0.0_f32;
+    let mut frac = 0.0_f32;
+    let mut seen = false;
+    for &b in rest {
+        if b == b'.' && frac == 0.0 {
+            frac = 0.1;
+            continue;
+        }
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        seen = true;
+        let d = f32::from(b - b'0');
+        val = if frac == 0.0 {
+            val * 10.0 + d
+        } else {
+            val + d * frac
+        };
+        if frac != 0.0 {
+            frac *= 0.1;
+        }
+    }
+    seen.then_some(val)
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = match s.as_bytes().split_first()? {
+        (b'-', r) => (true, r),
+        (b'+', r) => (false, r),
+        _ => (false, s.as_bytes()),
+    };
+    let val = parse_unsigned_f32(rest)?;
+    Some(if neg { -val } else { val })
 }
 
 impl Math2Controller {
@@ -111,6 +162,7 @@ impl Math2Controller {
             sim,
             batch: SceneBatch::new(),
             flags,
+            speed: 1.0,
             last_readout_ms: -DEFAULT_READOUT_INTERVAL_MS,
         }
     }
@@ -204,26 +256,88 @@ impl Math2Controller {
         if !self.is_playing() || !dt_sec.is_finite() || dt_sec <= 0.0 {
             return;
         }
-        let dragging = (self.flags & FLAG_DRAGGING) != 0;
-        match &mut self.sim {
+        self.step_inner(dt_sec * self.speed);
+    }
+
+    /// Deterministically advance by exact `dt_sec` (even when paused or under `prefers-reduced-motion`).
+    pub fn step_deterministic(&mut self, dt_sec: f32) {
+        if !dt_sec.is_finite() || dt_sec <= 0.0 {
+            return;
+        }
+        self.step_inner(dt_sec * self.speed);
+    }
+
+    fn step_inner(&mut self, dt_sec: f32) {
+        let orbit_rate = match &mut self.sim {
             SimKind::E8(s) => {
                 s.step(dt_sec);
-                if !dragging {
-                    s.camera.orbit(dt_sec * 0.16, 0.0);
-                }
+                0.16
             }
             SimKind::Alpha(s) => {
                 s.step(dt_sec);
-                if !dragging {
-                    s.camera.orbit(dt_sec * 0.12, 0.0);
-                }
+                0.12
             }
             SimKind::Diff(s) => {
                 s.step(dt_sec);
-                if !dragging {
-                    s.camera.orbit(dt_sec * 0.14, 0.0);
-                }
+                0.14
             }
+        };
+        if (self.flags & FLAG_DRAGGING) == 0 {
+            self.orbit_camera(dt_sec * orbit_rate, 0.0);
+        }
+        self.flags |= FLAG_DIRTY;
+    }
+
+    fn apply_scalar_param(&mut self, key: &str, val: &str) {
+        if key == "speed" {
+            if let Some(s) = parse_f32_simple(val) {
+                self.speed = s.clamp(0.05, 8.0);
+            }
+        } else if key == "preset" || key == "scenario" {
+            self.set_scenario_index(parse_u32_simple(val).unwrap_or(0).min(8));
+        } else if key == "step" {
+            self.step_n(parse_u32_simple(val).unwrap_or(0).min(600));
+        }
+    }
+
+    fn set_scenario_index(&mut self, idx: u32) {
+        self.sim = match self.sim {
+            SimKind::E8(_) => SimKind::E8(E8Sim::new()),
+            SimKind::Alpha(_) => SimKind::Alpha(AlphaTensorSim::new()),
+            SimKind::Diff(_) => SimKind::Diff(DiffusionSim::new()),
+        };
+        for _ in 0..idx {
+            self.cycle_scenario();
+        }
+    }
+
+    fn step_n(&mut self, count: u32) {
+        for _ in 0..count {
+            self.step_deterministic(1.0 / 30.0);
+        }
+    }
+
+    fn apply_camera_param(&mut self, key: &str, val: &str) {
+        let Some(num) = parse_f32_simple(val) else {
+            return;
+        };
+        match key {
+            "yaw" => self.orbit_camera(num, 0.0),
+            "pitch" => self.orbit_camera(0.0, num),
+            "zoom" if num > 0.0 => self.zoom_camera(num.clamp(0.25, 4.0)),
+            _ => {}
+        }
+    }
+
+    /// Apply compact `key=val` parameter overrides (`speed=`, `preset=`, `step=`, `yaw=`, `pitch=`, `zoom=`).
+    pub fn apply_params(&mut self, spec: &str) {
+        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
+            let Some((k, v)) = pair.trim().split_once('=') else {
+                continue;
+            };
+            let (key, val) = (k.trim(), v.trim());
+            self.apply_scalar_param(key, val);
+            self.apply_camera_param(key, val);
         }
         self.flags |= FLAG_DIRTY;
     }
@@ -303,6 +417,26 @@ impl Math2Controller {
             }
         }
     }
+}
+
+/// Parse URL query string (`?embed=1&chrome=0&alpha=1`) into `(embed, chrome_zero, alpha)`.
+#[must_use]
+pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
+    let mut embed = false;
+    let mut chrome_zero = false;
+    let mut alpha = false;
+    for pair in search.trim_start_matches('?').split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        match (k, v) {
+            ("embed", "1" | "true") => embed = true,
+            ("chrome", "0" | "false") => chrome_zero = true,
+            ("alpha", "1" | "true") => alpha = true,
+            _ => {}
+        }
+    }
+    (embed, chrome_zero, alpha)
 }
 
 /// Generate the 2-line ES module boot script (`math2_boot.js`).
@@ -406,5 +540,46 @@ mod tests {
             assert!(ctrl.should_render_frame());
         }
         assert_eq!(Math2Preset::from_attr("unknown"), None);
+    }
+
+    #[test]
+    fn deterministic_bridge_params_and_embed_flags() {
+        assert_eq!(
+            parse_embed_flags("?embed=1&chrome=0&alpha=1"),
+            (true, true, true)
+        );
+        assert_eq!(parse_embed_flags("?foo=bar&noval"), (false, false, false));
+
+        let mut ctrl = Math2Controller::new(Math2Preset::Alphatensor4x4, true);
+        let initial_label = ctrl.scenario_label();
+        assert!(!ctrl.is_playing());
+        ctrl.step_deterministic(-1.0);
+        assert_eq!(ctrl.steps(), 0);
+        ctrl.step_deterministic(1.0 / 30.0);
+        assert_eq!(ctrl.steps(), 1);
+
+        // Idempotent preset selection: calling preset=1 twice lands on the same scenario,
+        // and preset=0 restores scenario 0.
+        ctrl.apply_params("preset=1");
+        let label_one = ctrl.scenario_label();
+        ctrl.apply_params("preset=1");
+        assert_eq!(ctrl.scenario_label(), label_one);
+        ctrl.apply_params("preset=0");
+        assert_eq!(ctrl.scenario_label(), initial_label);
+
+        ctrl.apply_params("speed=+2.0&preset=1&step=2&yaw=-0.1&pitch=0.05&zoom=1.1&ignored=1&bare");
+        ctrl.apply_params("speed=&step=&speed=bad&step=bad&yaw=bad&pitch=bad&zoom=bad&zoom=-1");
+        assert_eq!(ctrl.steps(), 2);
+
+        for preset in [Math2Preset::E8SpherePacking, Math2Preset::DiffusionSdeOt] {
+            let mut c = Math2Controller::new(preset, true);
+            let s0 = c.scenario_label();
+            c.apply_params("scenario=1");
+            let s1 = c.scenario_label();
+            c.apply_params("scenario=1");
+            assert_eq!(c.scenario_label(), s1);
+            c.apply_params("scenario=0");
+            assert_eq!(c.scenario_label(), s0);
+        }
     }
 }

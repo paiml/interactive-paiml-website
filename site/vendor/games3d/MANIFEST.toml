@@ -3,5 +3,5 @@ aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
 
 [sha256]
 "games3d_boot.js" = "f2a8d50a219cd391d3eb457468725b05f3017fe1a41b9a349f33c4bad7546af7"
-"games3d_web.js" = "a91a3520a651e7ede200044eb18f12c0ffc2a10b02bf26480dfe913da8595a42"
-"games3d_web_bg.wasm" = "1548e5e7000b0972527f913fd963c36f53bbb8a8aac692f317b34717334c1e2b"
+"games3d_web.js" = "14c83e8fdf84637855bcd5786adb63b9dd534387041ad7fbc95f5d5e72ebd8ab"
+"games3d_web_bg.wasm" = "e2efd2f12367f2207649d7e984f3d4d7cefeba5a1126b9afb091e265051da088"

@@ -1,0 +1,59 @@
+[package]
+name = "mp4-export-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Universal client-side 1080p MP4 exporter (ISO-BMFF H.264 muxer + WebCodecs + mandatory PAIML watermark)"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Zero native dependencies for ultra-compact wasm32 bundle (<= 28,672 B gz).
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "CanvasRenderingContext2d",
+    "CanvasWindingRule",
+    "Document",
+    "Element",
+    "HtmlCanvasElement",
+    "Path2d",
+    "Window",
+] }
+
+[[example]]
+name = "mp4_export_boot"
+path = "examples/mp4_export_boot.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cast_precision_loss = { level = "allow", priority = 1 }
+cast_possible_truncation = { level = "allow", priority = 1 }
+cast_possible_wrap = { level = "allow", priority = 1 }
+cast_sign_loss = { level = "allow", priority = 1 }
+module_name_repetitions = { level = "allow", priority = 1 }
+missing_errors_doc = { level = "allow", priority = 1 }
+missing_panics_doc = { level = "allow", priority = 1 }
+missing_const_for_fn = { level = "allow", priority = 1 }
+suboptimal_flops = { level = "allow", priority = 1 }
+similar_names = { level = "allow", priority = 1 }
+doc_markdown = { level = "allow", priority = 1 }
+float_cmp = { level = "allow", priority = 1 }
+future_not_send = { level = "allow", priority = 1 }

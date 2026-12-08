@@ -100,7 +100,7 @@ shapes:
         datatype: xsd:integer
         minCount: 1
         minInclusive: 1
-        maxInclusive: 1
+        maxInclusive: 2
 
   - id: finance-page-core
     targetClass: ont:FinancePage

@@ -31,6 +31,7 @@ const MAX_GAMES2D_WASM_GZ: usize = 55 * 1024;
 const MAX_GAMES3D_WASM_GZ: usize = 57 * 1024;
 const MAX_PACK_WASM_GZ: usize = 58_368;
 const MAX_TERMSIM_WASM_GZ: usize = 30 * 1024;
+const MAX_MP4_EXPORT_WASM_GZ: usize = 28_672;
 const MAX_GAME_BUNDLE_GZ: usize = 65_000;
 
 fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {
@@ -522,6 +523,14 @@ fn check_pack_budget(
             MAX_TERMSIM_WASM_GZ,
             findings,
         )
+    } else if pack == "mp4-export" {
+        check_game_bundle_gz(
+            &built_dir.join(pack),
+            pack,
+            wasm_gz,
+            MAX_MP4_EXPORT_WASM_GZ,
+            findings,
+        )
     } else if pack == "maps"
         || pack == "apr_rt"
         || pack.starts_with("arcade-pack-")
@@ -595,7 +604,15 @@ fn check_receipt_lock(
     }
 }
 
-const COMPACT_PACKS: &[&str] = &["math2", "chaos", "quant", "opt", "labs", "termsim"];
+const COMPACT_PACKS: &[&str] = &[
+    "math2",
+    "chaos",
+    "quant",
+    "opt",
+    "labs",
+    "termsim",
+    "mp4-export",
+];
 const GAMES3D_PACKS: &[&str] = &["games3d", "dracula3d", "maps"];
 
 fn pack_tier(pack: &str) -> BundleTier {

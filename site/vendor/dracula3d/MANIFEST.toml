@@ -3,5 +3,5 @@ aprender_rev = "38eb8fb915c6bf2e198f70118dce5c6b1ed8840f"
 
 [sha256]
 "dracula3d_boot.js" = "a607c76137d4a2683a1bc75d6c9dc13cc988ff1d15db2753782a152dfaffc96a"
-"dracula3d_web.js" = "da0a804e25ddb9634e879ca5073c73fea8e3ec47742c3e0a82fcf1a5821ce4ca"
-"dracula3d_web_bg.wasm" = "7c8126ccc443be1539a5eb0be6db7ab240f9e7608ffdcf785e4435b56e42265c"
+"dracula3d_web.js" = "91d64683b272f509f7ae7aab0a0e7bffcf5201f6c8fbd267925e710107697c56"
+"dracula3d_web_bg.wasm" = "45806a2481723d70a807e6a7b0921b31a69cb306ade0c2e64b75c551d397dc4e"
