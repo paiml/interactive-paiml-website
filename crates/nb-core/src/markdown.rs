@@ -74,17 +74,17 @@ fn flush_list(items: &mut Vec<Vec<MdSpan>>, blocks: &mut Vec<MdBlock>) {
     }
 }
 
-fn parse_heading_line(line: &str) -> Option<(u8, &str)> {
+pub(crate) fn parse_heading_line(line: &str) -> Option<(u8, &str)> {
     let hashes = line.bytes().take_while(|&b| b == b'#').count();
     if hashes == 0 {
         return None;
     }
-    let rest = line[hashes..].strip_prefix(' ')?.trim();
+    let rest = line.get(hashes..)?.strip_prefix(' ')?.trim();
     if rest.is_empty() {
         return None;
     }
     // Clamp # -> h3, ## -> h4, ### -> h5, ####+ -> h6 (strictly under cell h2/h3)
-    let level = (hashes as u8).saturating_add(2).min(6);
+    let level = hashes.min(4) as u8 + 2;
     Some((level, rest))
 }
 
@@ -101,24 +101,41 @@ fn find_sub(hay: &[u8], needle: &[u8]) -> Option<usize> {
 fn try_parse_delimited<'a>(s: &'a str, delim: &str) -> Option<(&'a str, &'a str)> {
     let rest = s.strip_prefix(delim)?;
     let end = find_sub(rest.as_bytes(), delim.as_bytes())?;
-    let inner = &rest[..end];
+    let inner = rest.get(..end)?;
     if inner.is_empty() {
         return None;
     }
-    Some((inner, &rest[end + delim.len()..]))
+    Some((inner, rest.get(end + delim.len()..)?))
 }
 
 fn try_parse_link(s: &str) -> Option<(&str, &str, &str)> {
     let rest = s.strip_prefix('[')?;
     let close_br = find_sub(rest.as_bytes(), b"](")?;
-    let label = &rest[..close_br];
-    let after = &rest[close_br + 2..];
+    let label = rest.get(..close_br)?;
+    let after = rest.get(close_br + 2..)?;
     let close_paren = after.as_bytes().iter().position(|&b| b == b')')?;
-    let href = after[..close_paren].trim();
+    let href = after.get(..close_paren)?.trim();
     if label.is_empty() || !href.starts_with("https://") {
         return None;
     }
-    Some((label, href, &after[close_paren + 1..]))
+    Some((label, href, after.get(close_paren + 1..)?))
+}
+
+/// The span starting at byte `i` of `s`, as `(tag, href, text, end)`, for the DOM renderer.
+///
+/// This path and its helpers use byte search and `get`, never `str` indexing or
+/// `str::find`, which would link kilobytes of panic formatting into every WASM pack.
+pub fn match_span(s: &str, i: usize) -> Option<(&'static str, &str, &str, usize)> {
+    let at = s.get(i..)?;
+    let (tag, href, text, rest) = if let Some((inner, rest)) = try_parse_delimited(at, "**") {
+        ("strong", "", inner, rest)
+    } else if let Some((inner, rest)) = try_parse_delimited(at, "`") {
+        ("code", "", inner, rest)
+    } else {
+        let (label, href, rest) = try_parse_link(at)?;
+        ("a", href, label, rest)
+    };
+    Some((tag, href, text, s.len() - rest.len()))
 }
 
 /// Parse inline Markdown spans: `**bold**`, `` `code` ``, and safe `[label](https://...)`.
@@ -154,6 +171,44 @@ pub fn parse_inline(mut s: &str) -> Vec<MdSpan> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn match_span_returns_tag_href_text_and_end_offset() {
+        let s = "é **b** `c` [d](https://e.io) f";
+        assert_eq!(match_span(s, 3), Some(("strong", "", "b", 8)));
+        assert_eq!(match_span(s, 9), Some(("code", "", "c", 12)));
+        assert_eq!(
+            match_span(s, 13),
+            Some(("a", "https://e.io", "d", s.len() - 2))
+        );
+    }
+
+    #[test]
+    fn match_span_rejects_text_open_empty_and_unsafe_spans() {
+        for s in [
+            "plain",
+            "**open",
+            "****",
+            "`open",
+            "``",
+            "[a]",
+            "[a](https://e",
+            "[](https://e.io)",
+            "[a](http://e.io)",
+            "[a](javascript:x)",
+        ] {
+            assert_eq!(match_span(s, 0), None, "{s}");
+        }
+        // Inside a multi-byte character, and past the end.
+        assert_eq!(match_span("é", 1), None);
+        assert_eq!(match_span("a", 9), None);
+    }
+
+    #[test]
+    fn heading_level_stays_clamped_for_very_long_hash_runs() {
+        let line = format!("{} t", "#".repeat(256));
+        assert_eq!(parse_heading_line(&line), Some((6, "t")));
+    }
 
     #[test]
     fn parses_clamped_headings_lists_bold_code_and_https_links() {

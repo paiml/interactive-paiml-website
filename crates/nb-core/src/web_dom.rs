@@ -18,6 +18,7 @@ use crate::colab::{
     SidebarTab,
 };
 use crate::keys::{shortcut_for, KeyTarget, Modifiers, Shortcut};
+use crate::markdown::{match_span, parse_heading_line};
 use crate::web_render::paint_canvas;
 use crate::NotebookId;
 
@@ -513,35 +514,6 @@ fn append_kv(doc: &Document, dl: &Element, k: &str, v: &str) {
     }
 }
 
-fn match_md_link(s: &str, i: usize) -> Option<(&'static str, &str, &str, usize)> {
-    let cb = s[i + 1..].find("](")?;
-    let hs = i + 3 + cb;
-    let cp = s[hs..].find(')')?;
-    let href = s[hs..hs + cp].trim();
-    (cb > 0 && href.starts_with("https://")).then_some((
-        "a",
-        href,
-        &s[i + 1..i + 1 + cb],
-        hs + cp + 1,
-    ))
-}
-
-fn match_md_span(s: &str, i: usize) -> Option<(&'static str, &str, &str, usize)> {
-    let b = s.as_bytes();
-    if i + 1 < b.len() && b[i] == b'*' && b[i + 1] == b'*' {
-        let rel = s[i + 2..].find("**").filter(|&r| r > 0)?;
-        return Some(("strong", "", &s[i + 2..i + 2 + rel], i + 4 + rel));
-    }
-    if b[i] == b'`' {
-        let rel = s[i + 1..].find('`').filter(|&r| r > 0)?;
-        return Some(("code", "", &s[i + 1..i + 1 + rel], i + 2 + rel));
-    }
-    if b[i] == b'[' {
-        return match_md_link(s, i);
-    }
-    None
-}
-
 fn append_span(doc: &Document, parent: &Element, txt: &str) {
     if !txt.is_empty() {
         if let Some(sp) = mk(doc, "span", &[], txt) {
@@ -554,8 +526,8 @@ fn append_span(doc: &Document, parent: &Element, txt: &str) {
 fn render_md_inline(doc: &Document, parent: &Element, s: &str) {
     let (mut i, mut start) = (0, 0);
     while i < s.len() {
-        if let Some((tag, href, txt, next_i)) = match_md_span(s, i) {
-            append_span(doc, parent, &s[start..i]);
+        if let Some((tag, href, txt, next_i)) = match_span(s, i) {
+            append_span(doc, parent, s.get(start..i).unwrap_or_default());
             let attrs: &[(&str, &str)] = if href.is_empty() {
                 &[]
             } else {
@@ -570,20 +542,14 @@ fn render_md_inline(doc: &Document, parent: &Element, s: &str) {
             i += 1;
         }
     }
-    append_span(doc, parent, &s[start..]);
+    append_span(doc, parent, s.get(start..).unwrap_or_default());
 }
 
 fn try_render_heading(doc: &Document, preview: &Element, line: &str) -> bool {
-    let hashes = line.bytes().take_while(|&b| b == b'#').count();
-    let Some(rest) = (hashes > 0)
-        .then(|| line[hashes..].strip_prefix(' '))
-        .flatten()
-        .map(str::trim)
-        .filter(|r| !r.is_empty())
-    else {
+    let Some((level, rest)) = parse_heading_line(line) else {
         return false;
     };
-    let tag = match (hashes + 2).min(6) {
+    let tag = match level {
         3 => "h3",
         4 => "h4",
         5 => "h5",
