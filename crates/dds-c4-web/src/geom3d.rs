@@ -8,8 +8,9 @@ use crate::math3d::{lerp_rgb, SceneBatch, Vec3, AMBER, BORDER, ELEV, TEXT_PRIMAR
 
 /// Push a studio reference floor grid centered at `(0, y, 0)` with subtle amber origin axes.
 pub fn push_studio_grid(batch: &mut SceneBatch, y: f32, half_x: f32, half_z: f32, step: f32) {
-    let mut x = -half_x;
-    while x <= half_x + 0.001 {
+    let nx = ((2.0 * half_x) / step + 0.001).floor() as usize;
+    for i in 0..=nx {
+        let x = -half_x + (i as f32) * step;
         let is_axis = x.abs() < 0.05;
         let col = if is_axis {
             [AMBER[0], AMBER[1], AMBER[2], 0.34]
@@ -17,10 +18,10 @@ pub fn push_studio_grid(batch: &mut SceneBatch, y: f32, half_x: f32, half_z: f32
             [BORDER[0], BORDER[1], BORDER[2], 0.55]
         };
         batch.push_line(Vec3::new(x, y, -half_z), Vec3::new(x, y, half_z), col);
-        x += step;
     }
-    let mut z = -half_z;
-    while z <= half_z + 0.001 {
+    let nz = ((2.0 * half_z) / step + 0.001).floor() as usize;
+    for i in 0..=nz {
+        let z = -half_z + (i as f32) * step;
         let is_axis = z.abs() < 0.05;
         let col = if is_axis {
             [AMBER[0], AMBER[1], AMBER[2], 0.34]
@@ -28,7 +29,6 @@ pub fn push_studio_grid(batch: &mut SceneBatch, y: f32, half_x: f32, half_z: f32
             [BORDER[0], BORDER[1], BORDER[2], 0.55]
         };
         batch.push_line(Vec3::new(-half_x, y, z), Vec3::new(half_x, y, z), col);
-        z += step;
     }
     // Subtle obsidian floor slab underneath the grid for studio depth grounding.
     let n = Vec3::new(0.0, 1.0, 0.0);

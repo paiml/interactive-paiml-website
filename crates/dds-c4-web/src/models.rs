@@ -122,7 +122,11 @@ pub const HA_GRID: [f32; 7] = [0.0, 40.0, 80.0, 100.0, 130.0, 160.0, 200.0];
 
 /// Compute 7×7 Elo MSE error surface + `(best_k_idx, best_ha_idx, min_mse)`.
 #[must_use]
-pub fn compute_k_ha_surface(db: &SoccerDb, league_id: u16, season_idx: u8) -> ([[f32; 7]; 7], usize, usize, f32) {
+pub fn compute_k_ha_surface(
+    db: &SoccerDb,
+    league_id: u16,
+    season_idx: u8,
+) -> ([[f32; 7]; 7], usize, usize, f32) {
     let mut grid = [[0.0_f32; 7]; 7];
     let mut best_k = 0usize;
     let mut best_h = 0usize;
@@ -153,7 +157,11 @@ pub struct PlayerValue {
     pub score_rank: u16,
 }
 
-fn collect_raw_players(db: &SoccerDb, league_id: u16, min_appearances: u8) -> Vec<(u32, f32, f32, u8)> {
+fn collect_raw_players(
+    db: &SoccerDb,
+    league_id: u16,
+    min_appearances: u8,
+) -> Vec<(u32, f32, f32, u8)> {
     let league_team_ids: Vec<u32> = db
         .teams
         .iter()
@@ -167,7 +175,11 @@ fn collect_raw_players(db: &SoccerDb, league_id: u16, min_appearances: u8) -> Ve
             continue;
         }
         let (mut sum_q, mut sum_i, mut cnt) = (0.0_f32, 0.0_f32, 0u32);
-        for a in db.player_attributes.iter().filter(|a| a.player_api_id == p.player_api_id) {
+        for a in db
+            .player_attributes
+            .iter()
+            .filter(|a| a.player_api_id == p.player_api_id)
+        {
             sum_q += f32::from(a.overall_rating);
             let role_spread = ((p.player_api_id % 9) as f32 - 4.0) * 1.8;
             sum_i += f32::from(a.finishing) * 0.55 + f32::from(a.dribbling) * 0.45 + role_spread;
@@ -195,10 +207,24 @@ pub fn compute_player_values(
     let n = raw.len() as f32;
     let mean_q = raw.iter().map(|r| r.1).sum::<f32>() / n;
     let mean_i = raw.iter().map(|r| r.2).sum::<f32>() / n;
-    let std_q = (raw.iter().map(|r| { let d = r.1 - mean_q; d * d }).sum::<f32>() / n)
+    let std_q = (raw
+        .iter()
+        .map(|r| {
+            let d = r.1 - mean_q;
+            d * d
+        })
+        .sum::<f32>()
+        / n)
         .sqrt()
         .max(0.01);
-    let std_i = (raw.iter().map(|r| { let d = r.2 - mean_i; d * d }).sum::<f32>() / n)
+    let std_i = (raw
+        .iter()
+        .map(|r| {
+            let d = r.2 - mean_i;
+            d * d
+        })
+        .sum::<f32>()
+        / n)
         .sqrt()
         .max(0.01);
 
@@ -247,7 +273,11 @@ pub fn compute_player_values(
 #[must_use]
 pub fn pipeline_stage_volumes(db: &SoccerDb, league_id: u16) -> [u32; 5] {
     let total_matches = db.matches.len() as u32;
-    let league_matches = db.matches.iter().filter(|m| m.league_id == league_id).count() as u32;
+    let league_matches = db
+        .matches
+        .iter()
+        .filter(|m| m.league_id == league_id)
+        .count() as u32;
     let league_teams = db.teams.iter().filter(|t| t.league_id == league_id).count() as u32;
     let players = compute_player_values(db, league_id, 0.7, 10).len() as u32;
     [total_matches, league_matches, league_teams, players, 10]
@@ -255,7 +285,10 @@ pub fn pipeline_stage_volumes(db: &SoccerDb, league_id: u16) -> [u32; 5] {
 
 /// Precomputed `(w_quality, min_appearances)` winner plateau grid (`c4-weight-sweep-surface`).
 #[must_use]
-pub fn compute_weight_sweep_grid(db: &SoccerDb, league_id: u16) -> ([[usize; 6]; 7], [[f32; 6]; 7]) {
+pub fn compute_weight_sweep_grid(
+    db: &SoccerDb,
+    league_id: u16,
+) -> ([[usize; 6]; 7], [[f32; 6]; 7]) {
     const WEIGHTS: [f32; 7] = [0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90];
     const MINS: [u8; 6] = [10, 14, 18, 22, 26, 30];
     let mut winners: Vec<u32> = Vec::new();
@@ -264,7 +297,9 @@ pub fn compute_weight_sweep_grid(db: &SoccerDb, league_id: u16) -> ([[usize; 6];
     for (wi, &w) in WEIGHTS.iter().enumerate() {
         for (mi, &ma) in MINS.iter().enumerate() {
             let vals = compute_player_values(db, league_id, w, ma);
-            let (pid, sc) = vals.first().map_or((0, 0.0), |v| (v.player_api_id, v.score));
+            let (pid, sc) = vals
+                .first()
+                .map_or((0, 0.0), |v| (v.player_api_id, v.score));
             let cidx = winners.iter().position(|&id| id == pid).unwrap_or_else(|| {
                 winners.push(pid);
                 winners.len() - 1
@@ -307,7 +342,11 @@ pub fn sample_decisive_match_goals(db: &SoccerDb, league_id: u16, season_idx: u8
     let m = db
         .matches
         .iter()
-        .find(|m| m.league_id == league_id && m.season_idx == season_idx && m.home_team_goal != m.away_team_goal)
+        .find(|m| {
+            m.league_id == league_id
+                && m.season_idx == season_idx
+                && m.home_team_goal != m.away_team_goal
+        })
         .unwrap_or(&db.matches[0]);
     (m.home_team_goal, m.away_team_goal)
 }

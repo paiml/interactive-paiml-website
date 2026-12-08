@@ -50,6 +50,55 @@ impl Default for SceneParams {
     }
 }
 
+fn push_elo_team_track(
+    batch: &mut SceneBatch,
+    hist: &[(f32, u16, u16)],
+    prog: f32,
+    col: [f32; 3],
+    z: f32,
+) {
+    let max_steps = hist.len().max(2);
+    let vis = (((max_steps - 1) as f32 * prog).round() as usize).clamp(1, max_steps - 1);
+    let mut prev = Vec3::new(-3.4, 1.25, z);
+    for s in 0..=vis {
+        let frac = (s as f32) / ((max_steps - 1) as f32);
+        let x = -3.4 + frac * 6.8;
+        let y = (1.25 + (hist[s].0 - ELO_BASE) * 0.011).clamp(0.15, 2.9);
+        let cur = Vec3::new(x, y, z);
+        if s > 0 {
+            let corner = Vec3::new(cur.x, prev.y, z);
+            batch.push_line(prev, corner, [col[0], col[1], col[2], 0.92]);
+            batch.push_line(corner, cur, [col[0], col[1], col[2], 0.92]);
+            let dy = (cur.y - prev.y).abs();
+            let bar_c = if cur.y >= prev.y { EMERALD } else { CORAL };
+            if s % 2 == 0 {
+                push_bar_lit(
+                    batch,
+                    x,
+                    z,
+                    0.11,
+                    0.18,
+                    0.0,
+                    y,
+                    lerp_rgb(col, bar_c, dy.min(0.45)),
+                );
+            }
+        }
+        if s == vis {
+            push_sphere_lit(batch, cur, 0.14, 10, 14, col, 1.0);
+            push_ring(
+                batch,
+                cur,
+                Vec3::new(0.0, 1.0, 0.0),
+                0.24,
+                18,
+                [col[0], col[1], col[2], 0.85],
+            );
+        }
+        prev = cur;
+    }
+}
+
 /// 1. `c4-elo-trajectory` (C4 1.1.2): Step-by-step Elo trajectory for two top clubs.
 pub fn build_elo_trajectory(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.2, 0.7);
@@ -73,35 +122,13 @@ pub fn build_elo_trajectory(cache: &C4QueryCache, p: &SceneParams, batch: &mut S
     let colors = [AMBER, BLUE];
     let z_offsets = [-0.65_f32, 0.65_f32];
     for idx in 0..n_show {
-        let hist = &states[idx].history;
-        let max_steps = hist.len().max(2);
-        let vis = (((max_steps - 1) as f32 * prog).round() as usize)
-            .clamp(1, max_steps - 1);
-        let col = colors[idx];
-        let z = z_offsets[idx];
-        let mut prev = Vec3::new(-3.4, 1.25, z);
-        for s in 0..=vis {
-            let frac = (s as f32) / ((max_steps - 1) as f32);
-            let x = -3.4 + frac * 6.8;
-            let y = (1.25 + (hist[s].0 - ELO_BASE) * 0.011).clamp(0.15, 2.9);
-            let cur = Vec3::new(x, y, z);
-            if s > 0 {
-                // Step horizontal + vertical segment
-                let corner = Vec3::new(cur.x, prev.y, z);
-                batch.push_line(prev, corner, [col[0], col[1], col[2], 0.92]);
-                batch.push_line(corner, cur, [col[0], col[1], col[2], 0.92]);
-                let dy = (cur.y - prev.y).abs();
-                let bar_c = if cur.y >= prev.y { EMERALD } else { CORAL };
-                if s % 2 == 0 {
-                    push_bar_lit(batch, x, z, 0.11, 0.18, 0.0, y, lerp_rgb(col, bar_c, dy.min(0.45)));
-                }
-            }
-            if s == vis {
-                push_sphere_lit(batch, cur, 0.14, 10, 14, col, 1.0);
-                push_ring(batch, cur, Vec3::new(0.0, 1.0, 0.0), 0.24, 18, [col[0], col[1], col[2], 0.85]);
-            }
-            prev = cur;
-        }
+        push_elo_team_track(
+            batch,
+            &states[idx].history,
+            prog,
+            colors[idx],
+            z_offsets[idx],
+        );
     }
 }
 
@@ -132,8 +159,26 @@ pub fn build_elo_update_vector(cache: &C4QueryCache, p: &SceneParams, batch: &mu
     let a_col = if dh >= 0.0 { CORAL } else { EMERALD };
     let h_tip = (h_base + dh).clamp(0.25, 2.9);
     let a_tip = (a_base - dh).clamp(0.25, 2.9);
-    push_bar_lit(batch, -1.55, 0.0, 0.64, 0.64, h_base.min(h_tip), h_base.max(h_tip) + 0.05, h_col);
-    push_bar_lit(batch, 1.55, 0.0, 0.64, 0.64, a_base.min(a_tip), a_base.max(a_tip) + 0.05, a_col);
+    push_bar_lit(
+        batch,
+        -1.55,
+        0.0,
+        0.64,
+        0.64,
+        h_base.min(h_tip),
+        h_base.max(h_tip) + 0.05,
+        h_col,
+    );
+    push_bar_lit(
+        batch,
+        1.55,
+        0.0,
+        0.64,
+        0.64,
+        a_base.min(a_tip),
+        a_base.max(a_tip) + 0.05,
+        a_col,
+    );
 
     // Opposed vector shafts + arrowheads
     let dir_h = if dh >= 0.0 { 1.0 } else { -1.0 };
@@ -157,10 +202,24 @@ pub fn build_elo_update_vector(cache: &C4QueryCache, p: &SceneParams, batch: &mu
     );
 
     // Central zero-sum conservation balance beam & verification ring
-    push_box_lit(batch, Vec3::new(0.0, 0.25, 0.0), Vec3::new(1.55, 0.05, 0.14), BORDER, 1.0, 0.5);
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, 0.25, 0.0),
+        Vec3::new(1.55, 0.05, 0.14),
+        BORDER,
+        1.0,
+        0.5,
+    );
     push_sphere_lit(batch, Vec3::new(0.0, 0.55, 0.0), 0.22, 12, 16, EMERALD, 1.0);
     let ring_r = 0.42 + 0.08 * (p.time_sec * 2.5).sin().abs();
-    push_ring(batch, Vec3::new(0.0, 0.55, 0.0), Vec3::new(0.0, 1.0, 0.0), ring_r, 24, [EMERALD[0], EMERALD[1], EMERALD[2], 0.9]);
+    push_ring(
+        batch,
+        Vec3::new(0.0, 0.55, 0.0),
+        Vec3::new(0.0, 1.0, 0.0),
+        ring_r,
+        24,
+        [EMERALD[0], EMERALD[1], EMERALD[2], 0.9],
+    );
     push_bezier_arc(
         batch,
         Vec3::new(-1.55, h_tip, 0.0),
@@ -184,7 +243,11 @@ fn replay_tier_color(rank: usize) -> [f32; 3] {
 }
 
 /// 3. `c4-season-replay-rating-space` (C4 1.2.4): 20 teams moving in `(Elo, points, played)` space.
-pub fn build_season_replay_rating_space(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_season_replay_rating_space(
+    cache: &C4QueryCache,
+    p: &SceneParams,
+    batch: &mut SceneBatch,
+) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
     let mut states = cache.elo.0.clone();
     sort_small_by(&mut states, |a, b| b.points.cmp(&a.points));
@@ -211,7 +274,11 @@ pub fn build_season_replay_rating_space(cache: &C4QueryCache, p: &SceneParams, b
             if s == vis {
                 let rad = 0.09 + 0.06 * (1.0 - rank_t);
                 push_sphere_lit(batch, cur, rad, 8, 12, col, 1.0);
-                batch.push_line(cur, Vec3::new(cur.x, 0.0, cur.z), [col[0], col[1], col[2], 0.28]);
+                batch.push_line(
+                    cur,
+                    Vec3::new(cur.x, 0.0, cur.z),
+                    [col[0], col[1], col[2], 0.28],
+                );
             }
             prev = cur;
         }
@@ -257,10 +324,34 @@ pub fn build_k_error_surface(cache: &C4QueryCache, p: &SceneParams, batch: &mut 
 
     // Pulsing amber beacon at surface minimum
     let min_pos = pt(best_k, best_h);
-    push_sphere_lit(batch, min_pos.add(Vec3::new(0.0, 0.14, 0.0)), 0.16, 10, 14, AMBER, 1.0);
-    push_bar_lit(batch, min_pos.x, min_pos.z, 0.09, 0.09, 0.0, min_pos.y + 0.85, AMBER);
+    push_sphere_lit(
+        batch,
+        min_pos.add(Vec3::new(0.0, 0.14, 0.0)),
+        0.16,
+        10,
+        14,
+        AMBER,
+        1.0,
+    );
+    push_bar_lit(
+        batch,
+        min_pos.x,
+        min_pos.z,
+        0.09,
+        0.09,
+        0.0,
+        min_pos.y + 0.85,
+        AMBER,
+    );
     let r = 0.28 + 0.14 * (p.time_sec * 3.0).sin().abs();
-    push_ring(batch, min_pos.add(Vec3::new(0.0, 0.14, 0.0)), Vec3::new(0.0, 1.0, 0.0), r, 24, [AMBER[0], AMBER[1], AMBER[2], 0.92]);
+    push_ring(
+        batch,
+        min_pos.add(Vec3::new(0.0, 0.14, 0.0)),
+        Vec3::new(0.0, 1.0, 0.0),
+        r,
+        24,
+        [AMBER[0], AMBER[1], AMBER[2], 0.92],
+    );
 }
 
 /// 5. `c4-elo-vs-points-3d` (C4 1.3.5): Points rank vs Elo rank with Spearman agreement plane.
@@ -270,9 +361,13 @@ pub fn build_elo_vs_points_3d(cache: &C4QueryCache, _p: &SceneParams, batch: &mu
     let n = states.len().max(2);
 
     let mut by_pts: Vec<usize> = (0..n).collect();
-    sort_small_by(&mut by_pts, |&a, &b| states[b].points.cmp(&states[a].points));
+    sort_small_by(&mut by_pts, |&a, &b| {
+        states[b].points.cmp(&states[a].points)
+    });
     let mut by_elo: Vec<usize> = (0..n).collect();
-    sort_small_by(&mut by_elo, |&a, &b| states[b].elo.total_cmp(&states[a].elo));
+    sort_small_by(&mut by_elo, |&a, &b| {
+        states[b].elo.total_cmp(&states[a].elo)
+    });
 
     let mut pts_rank = vec![0usize; n];
     let mut elo_rank = vec![0usize; n];
@@ -289,8 +384,20 @@ pub fn build_elo_vs_points_3d(cache: &C4QueryCache, _p: &SceneParams, batch: &mu
     let p_c = Vec3::new(2.6, 2.5, 2.6);
     let p_d = Vec3::new(-2.6, 0.1, 2.6);
     let norm = Vec3::new(-0.42, 0.91, 0.0);
-    batch.push_glass_tri(p_a, p_b, p_c, norm, [EMERALD[0], EMERALD[1], EMERALD[2], 0.18]);
-    batch.push_glass_tri(p_a, p_c, p_d, norm, [EMERALD[0], EMERALD[1], EMERALD[2], 0.18]);
+    batch.push_glass_tri(
+        p_a,
+        p_b,
+        p_c,
+        norm,
+        [EMERALD[0], EMERALD[1], EMERALD[2], 0.18],
+    );
+    batch.push_glass_tri(
+        p_a,
+        p_c,
+        p_d,
+        norm,
+        [EMERALD[0], EMERALD[1], EMERALD[2], 0.18],
+    );
     batch.push_line(p_a, p_b, [EMERALD[0], EMERALD[1], EMERALD[2], 0.75]);
     batch.push_line(p_d, p_c, [EMERALD[0], EMERALD[1], EMERALD[2], 0.75]);
 
@@ -313,7 +420,10 @@ pub fn build_elo_vs_points_3d(cache: &C4QueryCache, _p: &SceneParams, batch: &mu
         let pt = Vec3::new(x, y, z);
         push_sphere_lit(batch, pt, 0.13, 10, 12, col, 1.0);
         batch.push_line(pt, Vec3::new(x, plane_y, z), [col[0], col[1], col[2], 0.85]);
-        batch.push_point(Vec3::new(x, plane_y, z), [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.8]);
+        batch.push_point(
+            Vec3::new(x, plane_y, z),
+            [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.8],
+        );
     }
 }
 
@@ -358,6 +468,10 @@ pub fn build_score_weight_plane(cache: &C4QueryCache, p: &SceneParams, batch: &m
         };
         let rad = if idx < 5 { 0.13 } else { 0.08 };
         push_sphere_lit(batch, pos, rad, 8, 10, col, 1.0);
-        batch.push_line(pos, Vec3::new(pos.x, 0.0, pos.z), [col[0], col[1], col[2], 0.35]);
+        batch.push_line(
+            pos,
+            Vec3::new(pos.x, 0.0, pos.z),
+            [col[0], col[1], col[2], 0.35],
+        );
     }
 }
