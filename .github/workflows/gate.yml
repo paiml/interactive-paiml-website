@@ -374,6 +374,26 @@ jobs:
           test "${wasm_gz}" -gt 0
           test "${wasm_gz}" -le 58368
           test "${combined_gz}" -le 65000
+      - name: DDS C5 Web Check, Clippy, Tests, Coverage (100% lines) & WASM Size Gate
+        working-directory: crates/dds-c5-web
+        run: |
+          set -euo pipefail
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100
+          cargo build --locked --target wasm32-unknown-unknown --release
+          rm -rf /tmp/dds-c5-pkg
+          wasm-bindgen --target web --no-typescript --out-dir /tmp/dds-c5-pkg target/wasm32-unknown-unknown/release/dds_c5_web.wasm
+          wasm_gz=$(gzip -9 -c /tmp/dds-c5-pkg/dds_c5_web_bg.wasm | wc -c)
+          js_gz=$(gzip -9 -c /tmp/dds-c5-pkg/dds_c5_web.js | wc -c)
+          combined_gz=$((wasm_gz + js_gz))
+          echo "dds-c5-web post-bindgen wasm gz: ${wasm_gz} B (<= 58368 B), combined gz: ${combined_gz} B (<= 65000 B)"
+          rm -rf /tmp/dds-c5-pkg
+          test "${wasm_gz}" -gt 0
+          test "${wasm_gz}" -le 58368
+          test "${combined_gz}" -le 65000
       - name: E2E Playbook & Headless Chrome Probar Gate
         run: |
           probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out

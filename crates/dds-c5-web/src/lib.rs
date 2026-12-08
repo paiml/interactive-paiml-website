@@ -1,5 +1,6 @@
 //! `dds-c5-web` — 11 bespoke WebGL2 WASM simulations for Databricks Data Science Course 5
-//! (Sports Analytics with SQL: recursive CTE Elo, check towers, SQL K-grid, floor cut, rank ribbons, 7-view DAG).
+//! (*Generative AI and LLMs for Data Science* / `dds-c5-generative-ai-and-llms-for-data-science`:
+//! recursive CTE Elo, check towers, SQL K-grid, floor cut, rank ribbons, and 7-view DAG).
 
 pub mod geom3d;
 pub mod math3d;
@@ -261,6 +262,7 @@ const FLAG_REDUCED: u8 = 1 << 1;
 const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
+const FLAG_CAM_OVERRIDE: u8 = 1 << 5;
 
 /// Unified pure-Rust controller for all 11 Course 5 WebGL2 simulations.
 pub struct DdsC5Controller {
@@ -450,10 +452,11 @@ impl DdsC5Controller {
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if reduced {
-            self.flags |= FLAG_REDUCED;
+            self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            self.flags |= FLAG_DIRTY;
         }
     }
 
@@ -474,6 +477,7 @@ impl DdsC5Controller {
         self.params = SceneParams::default();
         self.steps = 0;
         self.scenario_idx = 0;
+        self.flags &= !FLAG_CAM_OVERRIDE;
         self.sync_cache();
         self.flags |= FLAG_DIRTY;
     }
@@ -498,12 +502,12 @@ impl DdsC5Controller {
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         self.camera.orbit(d_yaw, d_pitch);
-        self.flags |= FLAG_DIRTY;
+        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn zoom_camera(&mut self, factor: f32) {
         self.camera.zoom(factor);
-        self.flags |= FLAG_DIRTY;
+        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn advance_frame(&mut self, dt_sec: f32) {
@@ -522,15 +526,17 @@ impl DdsC5Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
-    /// Preserves prior camera `yaw`/`pitch`/`zoom`/`orbit_deg` overrides by applying delta orbit.
+    /// Preserves custom camera overrides (`yaw`/`pitch`/`zoom`/`orbit_deg`) when active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
-        let dt = t_sec - self.params.time_sec;
         self.params.time_sec = t_sec;
-        self.camera
-            .orbit(dt * self.preset.auto_orbit_rate(), 0.0);
+        if (self.flags & FLAG_CAM_OVERRIDE) == 0 {
+            self.camera = self.preset.default_camera();
+            self.camera
+                .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
+        }
         self.steps = (t_sec * 60.0).round() as u64;
         self.flags |= FLAG_DIRTY;
     }
@@ -553,16 +559,21 @@ impl DdsC5Controller {
     }
     fn set_orbit_deg(&mut self, n: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + n.to_radians();
+        self.flags |= FLAG_CAM_OVERRIDE;
     }
     fn set_yaw(&mut self, n: f32) {
-        self.camera.orbit(n, 0.0);
+        self.camera.yaw = self.preset.default_camera().yaw + n;
+        self.flags |= FLAG_CAM_OVERRIDE;
     }
     fn set_pitch(&mut self, n: f32) {
-        self.camera.orbit(0.0, n);
+        self.camera.pitch = (self.preset.default_camera().pitch + n).clamp(-1.35, 1.35);
+        self.flags |= FLAG_CAM_OVERRIDE;
     }
     fn set_zoom(&mut self, n: f32) {
         if n > 0.0 {
-            self.camera.zoom(n.clamp(0.25, 4.0));
+            self.camera.distance =
+                (self.preset.default_camera().distance * n.clamp(0.25, 4.0)).clamp(2.2, 42.0);
+            self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
     fn set_progress(&mut self, n: f32) {
@@ -576,6 +587,7 @@ impl DdsC5Controller {
         if let Some(p) = DdsC5Preset::from_attr(val) {
             self.preset = p;
             self.camera = p.default_camera();
+            self.flags &= !FLAG_CAM_OVERRIDE;
         }
     }
     fn set_scenario_str(&mut self, val: &str) {
@@ -692,13 +704,20 @@ impl DdsC5Controller {
 
     #[must_use]
     pub fn scenario_label(&self) -> &'static str {
-        match self.params.league_id {
-            1 => "ENG · SQL",
-            2 => "ESP · SQL",
-            5 => "GER · SQL",
-            3 => "ITA · SQL",
-            _ => "EUR · SQL",
-        }
+        const LABELS: [&str; 11] = [
+            "ENG · Premier",
+            "ESP · Primera",
+            "ITA · Serie Uno",
+            "FRA · Ligue Un",
+            "GER · Federal",
+            "NED · Eerste",
+            "POR · Liga Norte",
+            "BEL · Pro League",
+            "SCO · Highland",
+            "POL · Ekstra",
+            "SUI · Alpine",
+        ];
+        LABELS[usize::from(self.params.league_id.saturating_sub(1)).min(10)]
     }
 
     #[must_use]
@@ -765,6 +784,15 @@ impl DdsC5Controller {
     }
 }
 
+/// Return true when `?manual_step=1` or `?manual_step=true` requests paused deterministic capture.
+#[must_use]
+pub fn parse_manual_step_query(search: &str) -> bool {
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .any(|pair| matches!(pair.split_once('='), Some(("manual_step", "1" | "true"))))
+}
+
 /// Parse URL query string (`?embed=1&chrome=0&alpha=1`) into `(embed, chrome_zero, alpha)`.
 #[must_use]
 pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
@@ -783,6 +811,16 @@ pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
         }
     }
     (embed, chrome_zero, alpha)
+}
+
+/// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
+/// prefers the first canvas marked `data-sim-primary="1"`, falling back to canvas `0` only if none is marked.
+#[must_use]
+pub fn select_bridge_canvas_index(is_primary: &[bool]) -> Option<usize> {
+    if is_primary.is_empty() {
+        return None;
+    }
+    is_primary.iter().position(|&p| p).or(Some(0))
 }
 
 /// Extract optional `?sim=<slug>` override from query string.
@@ -870,8 +908,13 @@ mod tests {
         assert!(!ctrl.is_playing());
         ctrl.advance_frame(0.1);
         assert_eq!(ctrl.steps(), 0);
+        ctrl.mark_frame_rendered();
+        assert!(!ctrl.should_render_frame());
         ctrl.set_reduced_motion(false);
+        assert!(ctrl.should_render_frame());
+        ctrl.mark_frame_rendered();
         ctrl.set_reduced_motion(true);
+        assert!(ctrl.should_render_frame());
         ctrl.play();
         assert!(ctrl.is_playing());
         ctrl.advance_frame(1.0 / 60.0);
@@ -911,12 +954,24 @@ mod tests {
         assert_eq!(ctrl.params.league_id, 1);
         assert!(!ctrl.params.inject_fail);
         assert_eq!(ctrl.params.min_starts, 10);
-        // step_to preserves prior pitch/zoom/orbit overrides
+        // Absolute, idempotent camera overrides + preservation across step_to
         ctrl.reset();
-        ctrl.apply_params("orbit_deg=20&pitch=0.12&zoom=1.25");
+        let base_cam = ctrl.preset().default_camera();
+        ctrl.apply_params("orbit_deg=20");
+        assert!((ctrl.camera.yaw - (base_cam.yaw + 20.0_f32.to_radians())).abs() < 1e-4);
+        ctrl.apply_params("yaw=0.1&pitch=0.12&zoom=1.25");
+        let yaw_before = ctrl.camera.yaw;
         let pitch_before = ctrl.camera.pitch;
         let dist_before = ctrl.camera.distance;
+        assert!((yaw_before - (base_cam.yaw + 0.1)).abs() < 1e-5);
+        assert!((pitch_before - (base_cam.pitch + 0.12)).abs() < 1e-5);
+        // Double-application must be strictly idempotent (zero drift).
+        ctrl.apply_params("yaw=0.1&pitch=0.12&zoom=1.25");
+        assert!((ctrl.camera.yaw - yaw_before).abs() < 1e-6);
+        assert!((ctrl.camera.pitch - pitch_before).abs() < 1e-6);
+        assert!((ctrl.camera.distance - dist_before).abs() < 1e-6);
         ctrl.step_to(2.0);
+        assert!((ctrl.camera.yaw - yaw_before).abs() < 1e-5);
         assert!((ctrl.camera.pitch - pitch_before).abs() < 1e-5);
         assert!((ctrl.camera.distance - dist_before).abs() < 1e-5);
         for _ in 0..4 {
@@ -924,10 +979,15 @@ mod tests {
             assert!(!ctrl.scenario_label().is_empty());
         }
         ctrl.apply_params("league=FRA");
-        assert_eq!(ctrl.scenario_label(), "EUR · SQL");
+        assert_eq!(ctrl.scenario_label(), "FRA · Ligue Un");
+        ctrl.apply_params("league=11");
+        assert_eq!(ctrl.scenario_label(), "SUI · Alpine");
         ctrl.reset();
         assert_eq!(ctrl.steps_text(), "0");
+    }
 
+    #[test]
+    fn c5_parse_embed_bridge_and_boot_js() {
         assert_eq!(parse_u32_simple(""), None);
         assert_eq!(parse_u32_simple("12a"), None);
         assert_eq!(parse_f32_simple(""), None);
@@ -935,9 +995,24 @@ mod tests {
         assert_eq!(parse_f32_simple("-0.5"), Some(-0.5));
         assert_eq!(parse_f32_simple("1.2.3"), None);
 
-        assert_eq!(parse_embed_flags("?embed=1&chrome=0&alpha=1&x&foo=bar"), (true, true, true));
+        assert_eq!(select_bridge_canvas_index(&[]), None);
+        assert_eq!(select_bridge_canvas_index(&[false, false]), Some(0));
+        assert_eq!(select_bridge_canvas_index(&[false, true, false]), Some(1));
+        assert_eq!(select_bridge_canvas_index(&[true, true]), Some(0));
+        assert!(parse_manual_step_query("?manual_step=1"));
+        assert!(parse_manual_step_query("?embed=1&manual_step=true"));
+        assert!(!parse_manual_step_query("?manual_step=0"));
+        assert!(!parse_manual_step_query(""));
+
+        assert_eq!(
+            parse_embed_flags("?embed=1&chrome=0&alpha=1&x&foo=bar"),
+            (true, true, true)
+        );
         assert_eq!(parse_embed_flags(""), (false, false, false));
-        assert_eq!(parse_sim_query("?sim=c5-rank-ribbons"), Some(DdsC5Preset::RankRibbons));
+        assert_eq!(
+            parse_sim_query("?sim=c5-rank-ribbons"),
+            Some(DdsC5Preset::RankRibbons)
+        );
         assert_eq!(parse_sim_query("?x=1"), None);
         assert!(boot_js("dds_c5_web.js").unwrap().contains("dds_c5_web.js"));
         assert!(boot_js("dds_c5_web.mjs").is_ok());

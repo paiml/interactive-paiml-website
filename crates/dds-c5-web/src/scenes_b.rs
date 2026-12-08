@@ -45,7 +45,14 @@ pub fn build_team_elo_colors(cache: &C5QueryCache, p: &SceneParams, batch: &mut 
     }
 
     // Translucent high-Elo band highlight plane
-    push_box_lit(batch, Vec3::new(0.0, 1.35, 1.45), Vec3::new(3.1, 1.15, 0.85), AMBER, 0.09, 0.42);
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, 1.35, 1.45),
+        Vec3::new(3.1, 1.15, 0.85),
+        AMBER,
+        0.09,
+        0.42,
+    );
 }
 
 /// 8. `c5-sql-params-sweep` (C5 2.2.5): SQL `params` CTE sensitivity surface over `(w_rating, min_starts)`.
@@ -89,12 +96,28 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
     let n = rows.len().min(18).max(2);
 
     // Left rail (rating_rank) and right rail (score_rank)
-    push_box_lit(batch, Vec3::new(-2.8, 0.18, 0.0), Vec3::new(0.14, 0.18, 2.3), BLUE, 1.0, 0.55);
-    push_box_lit(batch, Vec3::new(2.8, 0.18, 0.0), Vec3::new(0.14, 0.18, 2.3), AMBER, 1.0, 0.55);
+    push_box_lit(
+        batch,
+        Vec3::new(-2.8, 0.18, 0.0),
+        Vec3::new(0.14, 0.18, 2.3),
+        BLUE,
+        1.0,
+        0.55,
+    );
+    push_box_lit(
+        batch,
+        Vec3::new(2.8, 0.18, 0.0),
+        Vec3::new(0.14, 0.18, 2.3),
+        AMBER,
+        1.0,
+        0.55,
+    );
 
     let slice = &rows[..n];
     let mut by_rat: Vec<usize> = (0..n).collect();
-    crate::models::sort_small_by(&mut by_rat, |&a, &b| slice[a].rating_rank.cmp(&slice[b].rating_rank));
+    crate::models::sort_small_by(&mut by_rat, |&a, &b| {
+        slice[a].rating_rank.cmp(&slice[b].rating_rank)
+    });
     let mut left_slot = [0usize; 18];
     for (slot, &i) in by_rat.iter().enumerate() {
         left_slot[i] = slot;
@@ -120,7 +143,14 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
         // Thick multi-strand glowing ribbon
         for off in [-0.04_f32, 0.0, 0.04] {
             let dv = Vec3::new(0.0, off, 0.0);
-            push_bezier_arc(batch, a.add(dv), b.add(dv), ctrl.add(dv), 18, [col[0], col[1], col[2], 0.88]);
+            push_bezier_arc(
+                batch,
+                a.add(dv),
+                b.add(dv),
+                ctrl.add(dv),
+                18,
+                [col[0], col[1], col[2], 0.88],
+            );
         }
     }
 }
@@ -140,10 +170,34 @@ pub fn build_score_breakdown_stacks(cache: &C5QueryCache, p: &SceneParams, batch
         // Bottom block: 0.7 * rating (sky blue)
         push_bar_lit(batch, x, 0.0, 0.76, 0.76, 0.0, h_rat, BLUE);
         // Top block: 0.3 * win_share (amber-gold)
-        push_bar_lit(batch, x, 0.0, 0.72, 0.72, h_rat + 0.04, h_rat + 0.04 + h_win, AMBER);
+        push_bar_lit(
+            batch,
+            x,
+            0.0,
+            0.72,
+            0.72,
+            h_rat + 0.04,
+            h_rat + 0.04 + h_win,
+            AMBER,
+        );
         // Seam ring separating the two SQL terms
-        push_ring(batch, Vec3::new(x, h_rat + 0.02, 0.0), Vec3::new(0.0, 1.0, 0.0), 0.50, 20, [EMERALD[0], EMERALD[1], EMERALD[2], 0.85]);
-        push_sphere_lit(batch, Vec3::new(x, h_rat + h_win + 0.20, 0.0), 0.11, 8, 12, EMERALD, 1.0);
+        push_ring(
+            batch,
+            Vec3::new(x, h_rat + 0.02, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            0.50,
+            20,
+            [EMERALD[0], EMERALD[1], EMERALD[2], 0.85],
+        );
+        push_sphere_lit(
+            batch,
+            Vec3::new(x, h_rat + h_win + 0.20, 0.0),
+            0.11,
+            8,
+            12,
+            EMERALD,
+            1.0,
+        );
     }
 }
 
@@ -151,7 +205,9 @@ pub fn build_score_breakdown_stacks(cache: &C5QueryCache, p: &SceneParams, batch
 pub fn build_view_dag(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.6, 2.8, 0.75);
     let counts = cache.dag;
-    let max_log = (counts.iter().copied().max().unwrap_or(10) as f32).ln().max(1.0);
+    let max_log = (counts.iter().copied().max().unwrap_or(10) as f32)
+        .ln()
+        .max(1.0);
     let positions = [
         Vec3::new(-3.6, 0.0, -1.1), // 0: elo_params
         Vec3::new(-3.6, 0.0, 1.1),  // 1: elo_sides
@@ -169,8 +225,24 @@ pub fn build_view_dag(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBa
     for i in 0..7 {
         let frac = ((counts[i].max(2) as f32).ln() / max_log).clamp(0.22, 1.0);
         let h = 0.48 + frac * 2.15;
-        push_bar_lit(batch, positions[i].x, positions[i].z, 0.68, 0.68, 0.0, h, cols[i]);
-        push_box_lit(batch, Vec3::new(positions[i].x, h * 0.5, positions[i].z), Vec3::new(0.42, h * 0.52, 0.42), cols[i], 0.14, 0.55);
+        push_bar_lit(
+            batch,
+            positions[i].x,
+            positions[i].z,
+            0.68,
+            0.68,
+            0.0,
+            h,
+            cols[i],
+        );
+        push_box_lit(
+            batch,
+            Vec3::new(positions[i].x, h * 0.5, positions[i].z),
+            Vec3::new(0.42, h * 0.52, 0.42),
+            cols[i],
+            0.14,
+            0.55,
+        );
         tops[i] = Vec3::new(positions[i].x, h + 0.10, positions[i].z);
         push_sphere_lit(batch, tops[i], 0.11, 8, 10, cols[i], 1.0);
     }
@@ -182,7 +254,10 @@ pub fn build_view_dag(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBa
         push_bezier_arc(batch, a, b, ctrl, 16, [AMBER[0], AMBER[1], AMBER[2], 0.85]);
         let pt_t = ((wave + ei as f32 * 0.16) % 1.0 + 1.0) % 1.0;
         let omt = 1.0 - pt_t;
-        let pk = a.scale(omt * omt).add(ctrl.scale(2.0 * omt * pt_t)).add(b.scale(pt_t * pt_t));
+        let pk = a
+            .scale(omt * omt)
+            .add(ctrl.scale(2.0 * omt * pt_t))
+            .add(b.scale(pt_t * pt_t));
         push_sphere_lit(batch, pk, 0.09, 6, 8, TEXT_PRIMARY, 1.0);
     }
 }

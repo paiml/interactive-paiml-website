@@ -49,13 +49,22 @@ pub fn build_update_rule_layers(cache: &C5QueryCache, p: &SceneParams, batch: &m
     let prog = p
         .progress
         .unwrap_or_else(|| smoothstep(0.0, 4.5, p.time_sec + 1.4));
-    let n_vis = (((layers.len() as f32) * prog) as usize + 1).min(layers.len()).max(1);
+    let n_vis = (((layers.len() as f32) * prog) as usize + 1)
+        .min(layers.len())
+        .max(1);
 
     for (li, row) in layers.iter().take(n_vis).enumerate() {
         let y = 0.20 + (li as f32) * 0.36;
         let frac = (li as f32) / (layers.len().max(2) - 1) as f32;
         let plate_col = lerp_rgb(BLUE, AMBER, frac);
-        push_box_lit(batch, Vec3::new(0.0, y, 0.0), Vec3::new(3.1, 0.022, 1.05), plate_col, 0.24, 0.65);
+        push_box_lit(
+            batch,
+            Vec3::new(0.0, y, 0.0),
+            Vec3::new(3.1, 0.022, 1.05),
+            plate_col,
+            0.24,
+            0.65,
+        );
 
         let cols = row.len().max(2);
         for (ti, &elo) in row.iter().enumerate() {
@@ -109,11 +118,29 @@ pub fn build_order_date_slots(cache: &C5QueryCache, p: &SceneParams, batch: &mut
         } else {
             EMERALD
         };
-        push_box_lit(batch, Vec3::new(x, y, z), Vec3::new(0.24, 0.11, 0.16), col, 1.0, 0.55);
-        batch.push_line(Vec3::new(x, 0.0, z), Vec3::new(x, y - 0.11, z), [col[0], col[1], col[2], 0.35]);
+        push_box_lit(
+            batch,
+            Vec3::new(x, y, z),
+            Vec3::new(0.24, 0.11, 0.16),
+            col,
+            1.0,
+            0.55,
+        );
+        batch.push_line(
+            Vec3::new(x, 0.0, z),
+            Vec3::new(x, y - 0.11, z),
+            [col[0], col[1], col[2], 0.35],
+        );
     }
     // Timeline rail
-    push_box_lit(batch, Vec3::new(0.0, 0.03, -1.75), Vec3::new(3.8, 0.03, 0.08), AMBER, 1.0, 0.6);
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, 0.03, -1.75),
+        Vec3::new(3.8, 0.03, 0.08),
+        AMBER,
+        1.0,
+        0.6,
+    );
 }
 
 /// 3. `c5-recursive-cte-unroll` (C5 1.2.3): Stacked recursive CTE strata reading prior state.
@@ -123,20 +150,40 @@ pub fn build_recursive_cte_unroll(cache: &C5QueryCache, p: &SceneParams, batch: 
     let unroll = p
         .progress
         .unwrap_or_else(|| smoothstep(0.0, 5.0, p.time_sec + 1.8));
-    let n_vis = (((layers.len() as f32) * unroll) as usize + 1).min(layers.len()).max(1);
+    let n_vis = (((layers.len() as f32) * unroll) as usize + 1)
+        .min(layers.len())
+        .max(1);
 
     for (li, row) in layers.iter().take(n_vis).enumerate() {
         let y = 0.18 + (li as f32) * 0.33;
         let radius = 2.45 - (li as f32) * 0.14;
         let frac = (li as f32) / (layers.len().max(2) - 1) as f32;
         let ring_col = lerp_rgb(BLUE, EMERALD, frac);
-        push_ring(batch, Vec3::new(0.0, y, 0.0), Vec3::new(0.0, 1.0, 0.0), radius, 32, [ring_col[0], ring_col[1], ring_col[2], 0.85]);
-        push_box_lit(batch, Vec3::new(0.0, y, 0.0), Vec3::new(radius * 0.72, 0.014, radius * 0.72), ring_col, 0.16, 0.45);
+        push_ring(
+            batch,
+            Vec3::new(0.0, y, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            radius,
+            32,
+            [ring_col[0], ring_col[1], ring_col[2], 0.85],
+        );
+        push_box_lit(
+            batch,
+            Vec3::new(0.0, y, 0.0),
+            Vec3::new(radius * 0.72, 0.014, radius * 0.72),
+            ring_col,
+            0.16,
+            0.45,
+        );
 
         let n_t = row.len().max(1);
         for (ti, &elo) in row.iter().enumerate() {
             let ang = std::f32::consts::TAU * (ti as f32) / (n_t as f32);
-            let pt = Vec3::new(ang.cos() * radius * 0.82, y + 0.08, ang.sin() * radius * 0.82);
+            let pt = Vec3::new(
+                ang.cos() * radius * 0.82,
+                y + 0.08,
+                ang.sin() * radius * 0.82,
+            );
             let col = if elo >= ELO_BASE + 8.0 {
                 AMBER
             } else if elo <= ELO_BASE - 8.0 {
@@ -147,7 +194,11 @@ pub fn build_recursive_cte_unroll(cache: &C5QueryCache, p: &SceneParams, batch: 
             push_sphere_lit(batch, pt, 0.095, 8, 10, col, 1.0);
             if li > 0 {
                 let prev_r = 2.45 - ((li - 1) as f32) * 0.14;
-                let prev_pt = Vec3::new(ang.cos() * prev_r * 0.82, y - 0.25, ang.sin() * prev_r * 0.82);
+                let prev_pt = Vec3::new(
+                    ang.cos() * prev_r * 0.82,
+                    y - 0.25,
+                    ang.sin() * prev_r * 0.82,
+                );
                 batch.push_line(prev_pt, pt, [AMBER[0], AMBER[1], AMBER[2], 0.65]);
             }
         }
@@ -168,12 +219,34 @@ pub fn build_check_towers(cache: &C5QueryCache, p: &SceneParams, batch: &mut Sce
         let col = if tw.passed { EMERALD } else { CORAL };
         push_bar_lit(batch, x, 0.0, 0.72, 0.72, 0.0, h, col);
         // Translucent guard shield housing
-        push_box_lit(batch, Vec3::new(x, h * 0.5, 0.0), Vec3::new(0.46, h * 0.52, 0.46), col, 0.14, 0.55);
+        push_box_lit(
+            batch,
+            Vec3::new(x, h * 0.5, 0.0),
+            Vec3::new(0.46, h * 0.52, 0.46),
+            col,
+            0.14,
+            0.55,
+        );
         // Crown beacon + verification ring
         let crown = Vec3::new(x, h + 0.22, 0.0);
-        push_sphere_lit(batch, crown, 0.15, 10, 14, if tw.passed { AMBER } else { CORAL }, 1.0);
+        push_sphere_lit(
+            batch,
+            crown,
+            0.15,
+            10,
+            14,
+            if tw.passed { AMBER } else { CORAL },
+            1.0,
+        );
         let r = 0.26 + 0.06 * (p.time_sec * 2.8 + i as f32).sin().abs();
-        push_ring(batch, crown, Vec3::new(0.0, 1.0, 0.0), r, 20, [col[0], col[1], col[2], 0.88]);
+        push_ring(
+            batch,
+            crown,
+            Vec3::new(0.0, 1.0, 0.0),
+            r,
+            20,
+            [col[0], col[1], col[2], 0.88],
+        );
     }
 }
 
@@ -181,7 +254,11 @@ pub fn build_check_towers(cache: &C5QueryCache, p: &SceneParams, batch: &mut Sce
 pub fn build_sql_k_grid(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
     let (grid, bk, bh, min_err) = cache.k_grid;
-    let max_err = grid.iter().flatten().copied().fold(min_err + 1e-4, f32::max);
+    let max_err = grid
+        .iter()
+        .flatten()
+        .copied()
+        .fold(min_err + 1e-4, f32::max);
     let lift = p
         .height
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
@@ -204,14 +281,37 @@ pub fn build_sql_k_grid(cache: &C5QueryCache, p: &SceneParams, batch: &mut Scene
             push_terrain_quad(batch, p00, p10, p11, p01, rgb, 0.45);
             // Floating golden parity lattice slightly above SQL surface
             let off = Vec3::new(0.0, 0.12, 0.0);
-            batch.push_line(p00.add(off), p10.add(off), [EMERALD[0], EMERALD[1], EMERALD[2], 0.72]);
-            batch.push_line(p00.add(off), p01.add(off), [EMERALD[0], EMERALD[1], EMERALD[2], 0.72]);
+            batch.push_line(
+                p00.add(off),
+                p10.add(off),
+                [EMERALD[0], EMERALD[1], EMERALD[2], 0.72],
+            );
+            batch.push_line(
+                p00.add(off),
+                p01.add(off),
+                [EMERALD[0], EMERALD[1], EMERALD[2], 0.72],
+            );
         }
     }
 
     let mp = pt(bk, bh);
-    push_sphere_lit(batch, mp.add(Vec3::new(0.0, 0.16, 0.0)), 0.17, 10, 14, EMERALD, 1.0);
-    push_ring(batch, mp.add(Vec3::new(0.0, 0.16, 0.0)), Vec3::new(0.0, 1.0, 0.0), 0.34, 24, [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.9]);
+    push_sphere_lit(
+        batch,
+        mp.add(Vec3::new(0.0, 0.16, 0.0)),
+        0.17,
+        10,
+        14,
+        EMERALD,
+        1.0,
+    );
+    push_ring(
+        batch,
+        mp.add(Vec3::new(0.0, 0.16, 0.0)),
+        Vec3::new(0.0, 1.0, 0.0),
+        0.34,
+        24,
+        [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.9],
+    );
 }
 
 /// 6. `c5-score-floor-cut` (C5 2.1.4): `HAVING starts >= 10` translucent cut plane excluding low-start players.
@@ -222,7 +322,14 @@ pub fn build_score_floor_cut(cache: &C5QueryCache, p: &SceneParams, batch: &mut 
     let plane_a = 0.24 * smoothstep(0.0, 2.5, p.time_sec + 1.0);
 
     // Vertical min_starts floor cut plane
-    push_box_lit(batch, Vec3::new(cut_x, 1.35, 0.0), Vec3::new(0.03, 1.35, 2.8), AMBER, plane_a, 0.80);
+    push_box_lit(
+        batch,
+        Vec3::new(cut_x, 1.35, 0.0),
+        Vec3::new(0.03, 1.35, 2.8),
+        AMBER,
+        plane_a,
+        0.80,
+    );
 
     for r in rows.iter().take(64) {
         let x = -2.8 + (f32::from(r.starts) / 36.0) * 5.6;
@@ -233,6 +340,10 @@ pub fn build_score_floor_cut(cache: &C5QueryCache, p: &SceneParams, batch: &mut 
         let alpha = if eligible { 1.0 } else { 0.45 };
         let rad = if eligible { 0.11 } else { 0.075 };
         push_sphere_lit(batch, Vec3::new(x, y, z), rad, 8, 10, col, alpha);
-        batch.push_line(Vec3::new(x, 0.0, z), Vec3::new(x, y, z), [col[0], col[1], col[2], if eligible { 0.42 } else { 0.15 }]);
+        batch.push_line(
+            Vec3::new(x, 0.0, z),
+            Vec3::new(x, y, z),
+            [col[0], col[1], col[2], if eligible { 0.42 } else { 0.15 }],
+        );
     }
 }

@@ -38,6 +38,7 @@ NB06_MANIFEST := crates/nb-pack-06-web/Cargo.toml
 MP4_MANIFEST := crates/mp4-export-web/Cargo.toml
 DDS_CORE_MANIFEST := crates/dds-sim-core/Cargo.toml
 DDS_C1_MANIFEST := crates/dds-c1-web/Cargo.toml
+DDS_C5_MANIFEST := crates/dds-c5-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 SITE_NT ?= /tmp/interactive-paiml-site.nt
 export PROPTEST_CASES ?= 64
@@ -106,6 +107,7 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(MP4_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_C1_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --lib --manifest-path $(DDS_C5_MANIFEST) --show-missing-lines --fail-under-lines 100
 
 comply:
 	pmat comply check
@@ -255,6 +257,20 @@ test: build gate
 	js_gz=$$(gzip -9 -c crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web.js | wc -c)
 	combined_gz=$$((wasm_gz + js_gz))
 	rm -rf crates/dds-c1-web/target/dds-c1-pkg
+	test "$$wasm_gz" -gt 0
+	test "$$wasm_gz" -le 58368
+	test "$$combined_gz" -le 65000
+	cargo fmt --manifest-path $(DDS_C5_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_C5_MANIFEST)
+	cargo build --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --release
+	rm -rf crates/dds-c5-web/target/dds-c5-pkg
+	wasm-bindgen --target web --no-typescript --out-dir crates/dds-c5-web/target/dds-c5-pkg crates/dds-c5-web/target/wasm32-unknown-unknown/release/dds_c5_web.wasm
+	wasm_gz=$$(gzip -9 -c crates/dds-c5-web/target/dds-c5-pkg/dds_c5_web_bg.wasm | wc -c)
+	js_gz=$$(gzip -9 -c crates/dds-c5-web/target/dds-c5-pkg/dds_c5_web.js | wc -c)
+	combined_gz=$$((wasm_gz + js_gz))
+	rm -rf crates/dds-c5-web/target/dds-c5-pkg
 	test "$$wasm_gz" -gt 0
 	test "$$wasm_gz" -le 58368
 	test "$$combined_gz" -le 65000
