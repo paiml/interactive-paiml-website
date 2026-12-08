@@ -22,22 +22,47 @@ impl Color {
         Self { r, g, b, a }
     }
 
-    /// Format as `#rrggbb` (or `rgba(r,g,b,a)` when translucent) without `core::fmt::float`.
+    /// Format as `#rrggbb` (or `rgba(r,g,b,a)` when translucent) without `core::fmt::float` or `LowerHex`.
     pub fn to_css(self) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
         if self.a == 255 {
-            format!("#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
+            let mut s = String::with_capacity(7);
+            s.push('#');
+            for b in [self.r, self.g, self.b] {
+                s.push(HEX[(b >> 4) as usize] as char);
+                s.push(HEX[(b & 0xf) as usize] as char);
+            }
+            s
         } else {
             let pct = ((self.a as u32) * 100 + 127) / 255;
-            format!(
-                "rgba({},{},{},{}.{:02})",
-                self.r,
-                self.g,
-                self.b,
-                pct / 100,
-                pct % 100
-            )
+            let mut s = String::with_capacity(22);
+            s.push_str("rgba(");
+            for (i, b) in [self.r, self.g, self.b].iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                push_u8(&mut s, *b);
+            }
+            s.push(',');
+            s.push((b'0' + (pct / 100) as u8) as char);
+            s.push('.');
+            let rem = pct % 100;
+            s.push((b'0' + (rem / 10) as u8) as char);
+            s.push((b'0' + (rem % 10) as u8) as char);
+            s.push(')');
+            s
         }
     }
+}
+
+fn push_u8(out: &mut String, n: u8) {
+    if n >= 100 {
+        out.push((b'0' + n / 100) as char);
+    }
+    if n >= 10 {
+        out.push((b'0' + (n / 10) % 10) as char);
+    }
+    out.push((b'0' + n % 10) as char);
 }
 
 /// Core Sovereign Stack UI surface & typography colors from `tokens.toml`.
@@ -96,6 +121,10 @@ mod tests {
         assert_eq!(ACCENT.to_css(), "#ffb000");
         assert_eq!(BG_GROUND.to_css(), "#0a0a0a");
         assert_eq!(Color::rgba(10, 20, 30, 128).to_css(), "rgba(10,20,30,0.50)");
+        assert_eq!(
+            Color::rgba(255, 100, 5, 128).to_css(),
+            "rgba(255,100,5,0.50)"
+        );
         assert_eq!(discrete_color(0), ACCENT);
         assert_eq!(discrete_color(12), ACCENT);
         assert_eq!(discrete_color(1), BLUE);

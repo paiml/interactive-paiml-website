@@ -101,7 +101,7 @@ impl DagGraph {
     ) -> Result<(), String> {
         let id_str = id.into();
         if self.nodes.iter().any(|n| n.id == id_str) {
-            return Err(format!("duplicate DAG node '{id_str}'"));
+            return Err("duplicate DAG node".into());
         }
         self.nodes.push(DagNode {
             id: id_str,
@@ -124,7 +124,7 @@ impl DagGraph {
         for (i, node) in self.nodes.iter().enumerate() {
             for dep in &node.deps {
                 let Some(dep_idx) = self.nodes.iter().position(|other| &other.id == dep) else {
-                    return Err(format!("node '{}' depends on missing '{dep}'", node.id));
+                    return Err("node depends on missing dep".into());
                 };
                 adj[dep_idx].push(i);
                 indegree[i] += 1;

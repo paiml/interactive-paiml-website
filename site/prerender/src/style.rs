@@ -30,7 +30,7 @@ pub fn render_css(t: &Tokens) -> String {
          a:hover, a:focus-visible {{ color: var(--text-primary); outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .skip-link {{ position: absolute; left: -9999px; top: 0; padding: 12px 16px; background: var(--accent); color: var(--accent-ink); font-weight: 700; opacity: 0; pointer-events: none; }}\n\
          .skip-link:focus {{ left: 16px; top: 16px; z-index: 100; opacity: 1; pointer-events: auto; }}\n\
-         input[type=\"range\"] {{ width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; accent-color: var(--accent); }}\n\
+         input[type=\"range\"] {{ width: 100%; max-width: 100%; min-width: 0; margin: 0; box-sizing: border-box; accent-color: var(--accent); }}\n\
          .wrap {{ max-width: 1200px; margin: 0 auto; padding: 0 20px; }}\n\
          .site-header {{ border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface); }}\n\
          .nav-bar {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; }}\n\
@@ -100,6 +100,70 @@ pub fn render_css(t: &Tokens) -> String {
          .nb-controls button {{ min-height: 44px; min-width: 44px; }}\n\
          [data-notebook-stage] label {{ min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; color: var(--text-secondary); font-size: 0.85rem; font-weight: 700; }}\n\
          input[data-nb-share] {{ width: 100%; max-width: 100%; min-width: 44px; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
+         .nb-field-label {{ display: inline-flex; align-items: center; min-height: 44px; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }}\n\
+         .nb-md-editor-wrap {{ display: flex; flex-direction: column; gap: 6px; }}\n\
+         .nb-df-toolbar {{ display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }}\n\
+         .nb-colab-shell {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; max-width: 100%; }}\n\
+         .nb-toolbar {{ position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; max-width: 100%; }}\n\
+         .nb-toolbar button, .nb-file-menu > summary {{ min-height: 44px; min-width: 44px; padding: 8px 12px; display: inline-flex; align-items: center; justify-content: center; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; list-style: none; }}\n\
+         .nb-toolbar button:hover, .nb-file-menu > summary:hover {{ border-color: var(--accent); color: var(--accent); }}\n\
+         .nb-file-menu {{ position: relative; }}\n\
+         .nb-file-dropdown {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding: 8px; background: var(--bg-ground); border: 1px solid var(--border-subtle); border-radius: 6px; }}\n\
+         .nb-runtime-pill {{ padding: 6px 10px; border-radius: 6px; background: var(--bg-elev); border: 1px solid var(--border-subtle); color: var(--green); font-size: 0.78rem; font-weight: 700; margin-left: auto; max-width: 100%; overflow-wrap: anywhere; }}\n\
+         .nb-workspace {{ display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; min-width: 0; max-width: 100%; }}\n\
+         .nb-sidebar {{ flex: 0 1 260px; min-width: 0; max-width: 100%; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 12px; display: grid; gap: 10px; }}\n\
+         .nb-sidebar[hidden], .nb-sidebar-panel[hidden], .nb-stale-badge[hidden], .nb-cell-error[hidden], .nb-md-preview[hidden], .nb-md-editor-wrap[hidden], .nb-param-form[hidden], .nb-param-code[hidden], .nb-cell-body[hidden], .nb-cell-output[hidden] {{ display: none; }}\n\
+         .nb-sidebar-tabs {{ display: flex; flex-wrap: wrap; gap: 6px; }}\n\
+         .nb-sidebar-tabs button {{ min-height: 44px; min-width: 44px; flex: 1 1 90px; padding: 6px 10px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }}\n\
+         .nb-sidebar-tabs button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); }}\n\
+         .nb-sidebar-panel ol {{ margin: 0; padding-left: 18px; display: grid; gap: 4px; }}\n\
+         .nb-sidebar-panel a {{ min-height: 44px; display: inline-flex; align-items: center; font-size: 0.82rem; }}\n\
+         .nb-vars-dl {{ margin: 0; display: grid; gap: 4px; font-size: 0.8rem; }}\n\
+         .nb-vars-dl dt {{ color: var(--accent); font-weight: 700; }}\n\
+         .nb-vars-dl dd {{ margin: 0 0 6px; color: var(--text-secondary); overflow-wrap: anywhere; }}\n\
+         .nb-cell-stream {{ flex: 1 1 520px; min-width: 0; max-width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }}\n\
+         .nb-cell {{ background: var(--bg-surface); border: 1px solid var(--border-subtle); border-left: 3px solid var(--border-subtle); border-radius: 8px; padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; max-width: 100%; margin: 0; }}\n\
+         .nb-cell.is-focused {{ border-left-color: var(--accent); }}\n\
+         .nb-cell-header {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 8px; min-width: 0; }}\n\
+         .nb-cell-gutter {{ display: inline-flex; align-items: center; gap: 6px; }}\n\
+         .nb-run-btn {{ min-height: 44px; min-width: 44px; padding: 6px 10px; background: var(--bg-elev); color: var(--accent); border: 1px solid var(--accent); border-radius: 6px; font-family: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }}\n\
+         .nb-stale-badge {{ padding: 2px 8px; border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--coral); color: var(--coral); font-size: 0.74rem; font-weight: 700; }}\n\
+         .nb-cell-title {{ margin: 0; font-size: 0.96rem; color: var(--text-primary); flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }}\n\
+         .nb-cell-actions {{ display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }}\n\
+         .nb-cell-actions button {{ min-height: 44px; min-width: 44px; padding: 6px 10px; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }}\n\
+         .nb-cell-actions button:hover {{ border-color: var(--accent); color: var(--accent); }}\n\
+         .nb-cell-body, .nb-cell-output {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; max-width: 100%; }}\n\
+         .nb-cell-footer {{ margin: 0; padding-top: 6px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 0.78rem; overflow-wrap: anywhere; }}\n\
+         .nb-cell-error {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--bg-elev); border: 1px solid var(--coral); border-left: 3px solid var(--coral); border-radius: 6px; color: var(--coral); font-size: 0.84rem; }}\n\
+         .nb-cell-error button {{ min-height: 44px; min-width: 44px; padding: 8px 12px; background: var(--coral); color: var(--accent-ink); border: 1px solid var(--coral); border-radius: 6px; font-family: inherit; font-weight: 700; cursor: pointer; }}\n\
+         .nb-param-toggle {{ display: flex; flex-wrap: wrap; gap: 6px; }}\n\
+         .nb-param-toggle button {{ min-height: 44px; min-width: 44px; padding: 6px 12px; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }}\n\
+         .nb-param-toggle button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); }}\n\
+         .nb-param-form {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 12px; background: var(--bg-elev); border: 1px solid var(--border-subtle); border-radius: 6px; min-width: 0; }}\n\
+         .nb-param-field {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }}\n\
+         .nb-param-field select {{ min-height: 44px; width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
+         .nb-param-field input[type=\"range\"] {{ min-height: 44px; margin: 0; }}\n\
+         .nb-param-readout {{ color: var(--accent); margin-left: 4px; }}\n\
+         .nb-param-code {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }}\n\
+         .nb-code-preview {{ margin: 0; padding: 12px; background: var(--bg-ground); border: 1px solid var(--border-subtle); border-radius: 6px; overflow-x: auto; font-size: 0.82rem; line-height: 1.5; }}\n\
+         .tok-kw {{ color: var(--accent); font-weight: 700; }}\n\
+         .tok-ident {{ color: var(--text-primary); }}\n\
+         .tok-num {{ color: var(--green); }}\n\
+         .tok-op {{ color: var(--blue); }}\n\
+         .tok-cmt {{ color: var(--text-muted); }}\n\
+         .nb-kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }}\n\
+         .nb-kpi-card {{ background: var(--bg-elev); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 10px 12px; display: grid; gap: 4px; }}\n\
+         .nb-kpi-label {{ color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; }}\n\
+         .nb-kpi-card strong {{ color: var(--accent); font-size: 0.92rem; }}\n\
+         .nb-df-toolbar input[type=\"search\"] {{ width: 100%; max-width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
+         .nb-sort-btn {{ min-height: 44px; min-width: 44px; padding: 6px 10px; background: var(--bg-elev); color: var(--accent); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }}\n\
+         @media (max-width: 640px) {{\n\
+           [data-notebook-stage] .table-scroll table {{ width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.74rem; overflow-wrap: anywhere; }}\n\
+           [data-notebook-stage] .table-scroll .nb-sort-btn {{ width: 100%; padding: 6px 2px; font-size: 0.72rem; overflow-wrap: anywhere; }}\n\
+         }}\n\
+         .nb-md-preview {{ color: var(--text-secondary); font-size: 0.9rem; line-height: 1.6; }}\n\
+         .nb-md-preview p {{ margin: 0 0 8px; }}\n\
+         .nb-md-preview code {{ padding: 1px 5px; background: var(--bg-elev); border-radius: 4px; color: var(--green); }}\n\
          .touch-pad {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; max-width: 100%; }}\n\
          .touch-dpad {{ display: grid; grid-template-columns: repeat(3, minmax(48px, 58px)); grid-template-rows: repeat(2, 48px); gap: 6px; }}\n\
          .touch-up {{ grid-column: 2; grid-row: 1; }}\n\
@@ -349,6 +413,7 @@ mod tests {
         assert!(css.contains(".nb-brush { touch-action: none; }"));
         assert!(css.contains(".nb-controls button { min-height: 44px; min-width: 44px; }"));
         assert!(css.contains("input[data-nb-share]"));
+        assert!(css.contains(".table-scroll table { width: 100%; table-layout: fixed;"));
         assert!(css.contains(".sim-export-bar"));
         assert!(css.contains("[data-embed-chrome=\"0\"]"));
         assert!(css.contains("[data-embed-alpha=\"1\"]"));

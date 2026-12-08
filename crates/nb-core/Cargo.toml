@@ -8,13 +8,48 @@ description = "Zero-dependency reactive notebook DAG, ChaCha8 per-cell PRNG, can
 [workspace]
 
 [features]
-default = ["pack01", "pack02", "pack03"]
+default = ["pack01", "pack02", "pack03", "pack04", "pack05", "pack06"]
 pack01 = []
 pack02 = []
 pack03 = []
+pack04 = []
+pack05 = []
+pack06 = []
+web = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
 
 [dependencies]
 gg-core = { path = "../gg-core" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "=0.2.118", optional = true }
+js-sys = { version = "0.3.95", optional = true }
+web-sys = { version = "0.3.95", optional = true, features = [
+    "AddEventListenerOptions",
+    "Blob",
+    "BlobPropertyBag",
+    "CanvasRenderingContext2d",
+    "Document",
+    "DomRect",
+    "Element",
+    "Event",
+    "EventTarget",
+    "History",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlSelectElement",
+    "HtmlTextAreaElement",
+    "ImageData",
+    "KeyboardEvent",
+    "Location",
+    "Node",
+    "NodeList",
+    "PointerEvent",
+    "Url",
+    "WheelEvent",
+    "Window",
+] }
 
 [lints.rust]
 unsafe_code = "deny"
