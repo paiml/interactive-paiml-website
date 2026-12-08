@@ -4,7 +4,7 @@ use chromiumoxide::page::Page as CdpPage;
 use site_e2e::{
     assert_canvas_animates, assert_canvas_non_blank, assert_no_horizontal_overflow,
     assert_no_network_or_console_errors, assert_touch_pad_geometry, assert_zero_js_dir,
-    click_element, open_and_check_clean, parse_positive_f64, replace_textarea_text,
+    click_element, navigate, open_and_check_clean, parse_positive_f64, replace_textarea_text,
     scroll_into_view, set_viewport, wait_element_attr, wait_element_text, wait_poster_hidden,
     CdpErrorLog, HeadlessSession, StaticSiteServer,
 };
@@ -363,8 +363,10 @@ async fn verify_apr_editor_roundtrip(
         .split_once('#')
         .expect("share_val must contain #p=");
     let share_route = format!("{route}#{share_hash}");
-    page.goto("about:blank").await.expect("clear page state");
-    page.goto(&srv.url(&share_route))
+    navigate(page, "about:blank")
+        .await
+        .expect("clear page state");
+    navigate(page, &srv.url(&share_route))
         .await
         .unwrap_or_else(|e| panic!("navigate share URL {share_route}: {e}"));
     wait_element_attr(

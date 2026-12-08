@@ -14,7 +14,7 @@ use site_e2e::layout_audit::{
     discover_routes, probe_page_geometry, set_viewport, verify_range_sliders, LayoutAudit,
     STANDARD_VIEWPORTS,
 };
-use site_e2e::{CdpErrorLog, HeadlessSession, StaticSiteServer};
+use site_e2e::{navigate, CdpErrorLog, HeadlessSession, StaticSiteServer};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -57,7 +57,7 @@ async fn audit_single_route(
     log.take();
 
     let url = format!("{base_url}{route}");
-    if let Err(e) = page.goto(&url).await {
+    if let Err(e) = navigate(page, &url).await {
         totals
             .failures
             .push(format!("{route}: navigate failed: {e}"));
