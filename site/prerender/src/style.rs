@@ -30,7 +30,7 @@ pub fn render_css(t: &Tokens) -> String {
          a:hover, a:focus-visible {{ color: var(--text-primary); outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .skip-link {{ position: absolute; left: -9999px; top: 0; padding: 12px 16px; background: var(--accent); color: var(--accent-ink); font-weight: 700; opacity: 0; pointer-events: none; }}\n\
          .skip-link:focus {{ left: 16px; top: 16px; z-index: 100; opacity: 1; pointer-events: auto; }}\n\
-         input[type=\"range\"] {{ width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; accent-color: var(--accent); }}\n\
+         input[type=\"range\"] {{ width: 100%; max-width: 100%; min-width: 0; margin: 0; box-sizing: border-box; accent-color: var(--accent); }}\n\
          .wrap {{ max-width: 1200px; margin: 0 auto; padding: 0 20px; }}\n\
          .site-header {{ border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface); }}\n\
          .nav-bar {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; }}\n\
@@ -139,7 +139,7 @@ pub fn render_css(t: &Tokens) -> String {
          .nb-param-form {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 12px; background: var(--bg-elev); border: 1px solid var(--border-subtle); border-radius: 6px; min-width: 0; }}\n\
          .nb-param-field {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }}\n\
          .nb-param-field select {{ min-height: 44px; width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
-         .nb-param-field input[type=\"range\"] {{ min-height: 44px; }}\n\
+         .nb-param-field input[type=\"range\"] {{ min-height: 44px; margin: 0; }}\n\
          .nb-param-readout {{ color: var(--accent); margin-left: 4px; }}\n\
          .nb-param-code {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }}\n\
          .nb-code-preview {{ margin: 0; padding: 12px; background: var(--bg-ground); border: 1px solid var(--border-subtle); border-radius: 6px; overflow-x: auto; font-size: 0.82rem; line-height: 1.5; }}\n\
