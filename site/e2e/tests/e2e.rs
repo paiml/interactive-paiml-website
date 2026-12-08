@@ -2557,5 +2557,46 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     assert_zero_csp_violations(&page, maps_route).await;
     assert_no_network_or_console_errors(&log, &srv, maps_route);
 
+    // 5. VIDEO-EXPORT-002: Live click of [data-mp4-export-trigger] must have zero ReferenceError,
+    // show <progress data-mp4-progress> + [data-mp4-cancel], and cancel/finish cleanly without error.
+    let mp4_route = "/simulations/wave-equation-2d/";
+    open_and_check_clean(&page, &log, &srv, mp4_route).await;
+    scroll_into_view(&page, "canvas[data-sim-canvas]").await;
+    wait_element_attr(
+        &page,
+        mp4_route,
+        "canvas[data-sim-canvas]",
+        "data-sim-mounted",
+        "1",
+        Duration::from_secs(10),
+    )
+    .await;
+    click_element(&page, mp4_route, "[data-mp4-export-trigger]").await;
+    let mp4_status = wait_element_text(
+        &page,
+        mp4_route,
+        "output[data-mp4-output]",
+        Duration::from_secs(8),
+        |t| t != "1080p 30fps ready" && !t.is_empty(),
+    )
+    .await;
+    assert!(
+        !mp4_status.starts_with("Export failed:"),
+        "{mp4_route}: MP4 export failed unexpectedly: {mp4_status}"
+    );
+    if !mp4_status.starts_with("Saved ") {
+        click_element(&page, mp4_route, "[data-mp4-cancel]").await;
+        wait_element_text(
+            &page,
+            mp4_route,
+            "output[data-mp4-output]",
+            Duration::from_secs(5),
+            |t| t == "Export cancelled",
+        )
+        .await;
+    }
+    assert_zero_csp_violations(&page, mp4_route).await;
+    assert_no_network_or_console_errors(&log, &srv, mp4_route);
+
     session.close().await;
 }

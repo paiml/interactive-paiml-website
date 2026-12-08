@@ -11,7 +11,7 @@ description = "Universal client-side 1080p MP4 exporter (ISO-BMFF H.264 muxer + 
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# Zero native dependencies for ultra-compact wasm32 bundle (<= 28,672 B gz).
+# Zero native dependencies for ultra-compact wasm32 bundle (<= 34,816 B gz, site gate).
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.118"

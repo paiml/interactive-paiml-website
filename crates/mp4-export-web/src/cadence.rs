@@ -19,6 +19,9 @@ pub const KEYFRAME_INTERVAL: u32 = 60;
 /// Maximum pending frames in `VideoEncoder.encodeQueueSize` before awaiting `ondequeue`.
 pub const MAX_ENCODE_QUEUE: u32 = 8;
 
+/// Maximum in-flight frames between main thread and Dedicated Worker encoder pipeline.
+pub const MAX_IN_FLIGHT: u32 = 4;
+
 /// Hard duration cap in `Manual` recording mode (120 seconds).
 pub const MAX_MANUAL_SECS: u32 = 120;
 
@@ -123,6 +126,33 @@ pub const fn needs_backpressure(queue_size: u32) -> bool {
     queue_size >= MAX_ENCODE_QUEUE
 }
 
+/// Work held back while the encoder queue is full.
+///
+/// Counts worker frame `ack`s, or the main-thread's next capture tick.
+/// `VideoEncoder.ondequeue` is a single slot, so the holder installs one handler
+/// and this gate counts everything waiting on it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BackpressureGate {
+    held: u32,
+}
+
+impl BackpressureGate {
+    /// Record one more unit of held work.
+    pub fn hold(&mut self) {
+        self.held = self.held.saturating_add(1);
+    }
+
+    /// Take **every** held unit once the queue has room; `0` while it is still full.
+    #[must_use]
+    pub fn release(&mut self, queue_size: u32) -> u32 {
+        if needs_backpressure(queue_size) {
+            0
+        } else {
+            std::mem::take(&mut self.held)
+        }
+    }
+}
+
 /// True if recording must stop because frame count or manual byte cap was reached.
 #[must_use]
 pub const fn cap_reached(
@@ -193,6 +223,59 @@ pub fn format_progress(duration: CaptureDuration, frames: u32, mode_tag: &str) -
     out
 }
 
+/// Progress percentage (`0..=100`) for determinate durations, or `None` for `Manual` (indeterminate).
+#[must_use]
+pub const fn progress_percent(duration: CaptureDuration, frames: u32) -> Option<u32> {
+    match duration {
+        CaptureDuration::FixedSecs(total_s) => {
+            let total_f = total_s * EXPORT_FPS;
+            if total_f == 0 {
+                return Some(100);
+            }
+            let pct = (frames as u64 * 100) / (total_f as u64);
+            Some(if pct > 100 { 100 } else { pct as u32 })
+        }
+        CaptureDuration::Manual => None,
+    }
+}
+
+/// Format an ASCII-only progress status line with live fps, MB, and ETA (zero `core::fmt::float`).
+#[must_use]
+pub fn format_progress_telemetry(
+    duration: CaptureDuration,
+    frames: u32,
+    elapsed_ms: u64,
+    payload_bytes: usize,
+    mode_tag: &str,
+) -> String {
+    let mut out = format_progress(duration, frames, mode_tag);
+    if elapsed_ms >= 100 && frames > 0 {
+        let fps = (u64::from(frames) * 1000) / elapsed_ms;
+        out.push_str(" | ");
+        push_u64(&mut out, fps);
+        out.push_str(" fps");
+    }
+    if payload_bytes > 0 {
+        let tenths_mb = ((payload_bytes as u64) * 10) / (1024 * 1024);
+        out.push_str(" | ");
+        push_u64(&mut out, tenths_mb / 10);
+        out.push('.');
+        push_u64(&mut out, tenths_mb % 10);
+        out.push_str(" MB");
+    }
+    if let CaptureDuration::FixedSecs(total_s) = duration {
+        let total_f = total_s * EXPORT_FPS;
+        if frames > 0 && frames < total_f && elapsed_ms >= 100 {
+            let rem_frames = u64::from(total_f - frames);
+            let eta_secs = (rem_frames * elapsed_ms).div_ceil(u64::from(frames) * 1000);
+            out.push_str(" | ETA ");
+            push_u64(&mut out, eta_secs);
+            out.push('s');
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,6 +336,22 @@ mod tests {
         assert!(needs_backpressure(8));
     }
 
+    /// F1: every frame encoded while the queue is full must still be acked by the
+    /// dequeue that follows, or the main thread waits at `MAX_IN_FLIGHT` forever.
+    #[test]
+    fn backpressure_gate_releases_every_held_ack() {
+        let mut gate = BackpressureGate::default();
+        for _ in 0..MAX_IN_FLIGHT {
+            gate.hold();
+            assert_eq!(gate.release(MAX_ENCODE_QUEUE), 0);
+        }
+        assert_eq!(gate.release(MAX_ENCODE_QUEUE - 1), MAX_IN_FLIGHT);
+        assert_eq!(gate.release(0), 0);
+        gate.hold();
+        assert_eq!(gate.release(0), 1);
+        assert_ne!(format!("{gate:?}"), "");
+    }
+
     #[test]
     fn fallback_picker_and_progress_strings() {
         let pick =
@@ -309,5 +408,40 @@ mod tests {
         let p_manual = format_progress(CaptureDuration::Manual, 45, "1080p MP4");
         assert!(p_manual.is_ascii());
         assert!(p_manual.contains("45 frames"));
+
+        assert_eq!(MAX_IN_FLIGHT, 4);
+        assert_eq!(
+            progress_percent(CaptureDuration::FixedSecs(10), 150),
+            Some(50)
+        );
+        assert_eq!(
+            progress_percent(CaptureDuration::FixedSecs(10), 400),
+            Some(100)
+        );
+        assert_eq!(
+            progress_percent(CaptureDuration::FixedSecs(0), 0),
+            Some(100)
+        );
+        assert_eq!(progress_percent(CaptureDuration::Manual, 45), None);
+
+        let t_fixed = format_progress_telemetry(
+            CaptureDuration::FixedSecs(10),
+            150,
+            2_500,
+            2 * 1024 * 1024 + 512 * 1024,
+            "1080p MP4 (Worker)",
+        );
+        assert!(t_fixed.is_ascii());
+        assert!(t_fixed.contains("60 fps"));
+        assert!(t_fixed.contains("2.5 MB"));
+        assert!(t_fixed.contains("ETA 3s"));
+
+        let t_done =
+            format_progress_telemetry(CaptureDuration::FixedSecs(10), 300, 5_000, 0, "1080p MP4");
+        assert!(!t_done.contains("ETA"));
+        assert!(!t_done.contains("MB"));
+
+        let t_early = format_progress_telemetry(CaptureDuration::Manual, 1, 50, 0, "1080p MP4");
+        assert!(!t_early.contains("fps"));
     }
 }

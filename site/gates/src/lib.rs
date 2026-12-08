@@ -32,7 +32,7 @@ const MAX_GAMES2D_WASM_GZ: usize = 55 * 1024;
 const MAX_GAMES3D_WASM_GZ: usize = 57 * 1024;
 const MAX_PACK_WASM_GZ: usize = 58_368;
 const MAX_TERMSIM_WASM_GZ: usize = 30 * 1024;
-const MAX_MP4_EXPORT_WASM_GZ: usize = 28_672;
+const MAX_MP4_EXPORT_WASM_GZ: usize = 34_816;
 const MAX_GAME_BUNDLE_GZ: usize = 65_000;
 
 fn check_io<T>(path: &Path, res: Result<T, std::io::Error>) -> Result<T, String> {

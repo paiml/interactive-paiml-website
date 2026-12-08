@@ -90,6 +90,9 @@ pub fn render_css(t: &Tokens) -> String {
          .sim-export-bar label {{ color: var(--text-muted); font-size: 0.84rem; }}\n\
          .sim-export-bar select, .sim-export-bar button {{ min-height: 44px; min-width: 44px; max-width: 100%; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.86rem; cursor: pointer; }}\n\
          .sim-export-bar button {{ border-color: var(--accent); color: var(--accent); font-weight: 700; }}\n\
+         .sim-export-bar button.mp4-cancel {{ border-color: var(--coral); color: var(--coral); }}\n\
+         .sim-export-bar button[hidden], .sim-export-bar progress[hidden] {{ display: none; }}\n\
+         .sim-export-bar progress.mp4-progress {{ flex: 1 1 160px; min-width: 120px; max-width: 100%; height: 10px; accent-color: var(--accent); background: var(--bg-elev); border: 1px solid var(--border-subtle); border-radius: 999px; overflow: hidden; }}\n\
          .sim-export-bar button:focus-visible, .sim-export-bar select:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .sim-export-bar output {{ color: var(--text-secondary); font-size: 0.82rem; }}\n\
          .sim-stage canvas.nb-pan, .nb-pan {{ touch-action: pan-y; }}\n\
