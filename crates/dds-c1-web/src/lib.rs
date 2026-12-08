@@ -15,6 +15,10 @@ mod dom;
 #[cfg(target_arch = "wasm32")]
 mod webgl;
 
+use dds_sim_core::queries::{
+    FanoutStats, FilterCloudStats, JoinOutcome, LeagueMatchCount, ParquetColumnFootprint,
+    PlayerSplitStats, SchemaSummary, SeasonGoalRow, TeamGoalTotal, TeamPoints, TeamSeasonMatrix,
+};
 use dds_sim_core::{SoccerDb, DEFAULT_SEED, SEASONS};
 
 pub use math3d::{
@@ -70,13 +74,15 @@ struct PresetMeta {
 const PRESET_META: [PresetMeta; 11] = [
     PresetMeta {
         slug: "c1-globe-leagues",
-        aria_label: "3D European globe showing match counts across 11 soccer leagues",
+        aria_label:
+            "Stylized 3D European globe projection showing match counts across 11 soccer leagues",
         cam: [-0.42, 0.36, 6.4, 0.0, 0.18, 0.0],
         orbit_rate: 0.16,
     },
     PresetMeta {
         slug: "c1-two-engines",
-        aria_label: "3D side-by-side SQL and Python engines converging on identical goal counts",
+        aria_label:
+            "3D twin-algorithm parity lanes verifying identical goal counts across 8 seasons",
         cam: [0.46, 0.48, 8.2, 0.0, 0.85, 0.0],
         orbit_rate: 0.10,
     },
@@ -88,7 +94,8 @@ const PRESET_META: [PresetMeta; 11] = [
     },
     PresetMeta {
         slug: "c1-parquet-columns",
-        aria_label: "3D Parquet columnar byte slabs showing selective two-column projection",
+        aria_label:
+            "3D schema-derived Parquet column byte slabs showing selective column projection",
         cam: [0.42, 0.32, 8.8, 0.0, 1.35, 0.25],
         orbit_rate: 0.10,
     },
@@ -186,6 +193,103 @@ const FLAG_REDUCED: u8 = 1 << 1;
 const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
+const FLAG_CAM_OVERRIDE: u8 = 1 << 5;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CacheKey {
+    preset: DdsC1Preset,
+    seed: u64,
+    league_id: u16,
+    season_idx: u8,
+    dup_factor: u32,
+    dropped_teams: usize,
+}
+
+enum CachedQuery {
+    Globe(Vec<LeagueMatchCount>),
+    TwoEngines(Box<([SeasonGoalRow; 8], [SeasonGoalRow; 8])>),
+    Schema(Box<SchemaSummary>),
+    Parquet(Box<[ParquetColumnFootprint; 10]>),
+    WhereFilter(FilterCloudStats, Vec<u8>),
+    Normalize(PlayerSplitStats),
+    Join(JoinOutcome, usize),
+    Fanout(FanoutStats),
+    GroupBars(Vec<TeamGoalTotal>),
+    Terrain(Box<TeamSeasonMatrix>),
+    PointsRace(Box<[Vec<TeamPoints>; 8]>),
+}
+
+fn build_q_globe(db: &SoccerDb, _p: &SceneParams) -> CachedQuery {
+    CachedQuery::Globe(db.league_match_counts())
+}
+fn build_q_engines(db: &SoccerDb, p: &SceneParams) -> CachedQuery {
+    CachedQuery::TwoEngines(Box::new((
+        db.goals_per_season_sql(p.league_id),
+        db.goals_per_season_python(p.league_id),
+    )))
+}
+fn build_q_schema(db: &SoccerDb, _p: &SceneParams) -> CachedQuery {
+    CachedQuery::Schema(Box::new(db.schema_summary()))
+}
+fn build_q_parquet(db: &SoccerDb, _p: &SceneParams) -> CachedQuery {
+    CachedQuery::Parquet(Box::new(db.match_parquet_column_bytes()))
+}
+fn build_q_where(db: &SoccerDb, p: &SceneParams) -> CachedQuery {
+    let stride = (db.matches.len() / 2000).max(1);
+    let sampled = db
+        .matches
+        .iter()
+        .step_by(stride)
+        .map(|m| m.season_idx)
+        .collect();
+    CachedQuery::WhereFilter(db.filter_matches_by_season(p.season_idx), sampled)
+}
+fn build_q_normalize(db: &SoccerDb, _p: &SceneParams) -> CachedQuery {
+    CachedQuery::Normalize(db.player_attribute_split_stats())
+}
+fn build_q_join(db: &SoccerDb, p: &SceneParams) -> CachedQuery {
+    let n_teams = db
+        .teams
+        .iter()
+        .filter(|t| t.league_id == p.league_id)
+        .count();
+    let clamped_drop = p.dropped_teams.min(n_teams.saturating_sub(1));
+    CachedQuery::Join(
+        db.inner_join_matches_teams(p.league_id, clamped_drop),
+        n_teams,
+    )
+}
+fn build_q_fanout(db: &SoccerDb, p: &SceneParams) -> CachedQuery {
+    CachedQuery::Fanout(db.fanout_simulation(p.league_id, 4, p.dup_factor))
+}
+fn build_q_group(db: &SoccerDb, p: &SceneParams) -> CachedQuery {
+    CachedQuery::GroupBars(db.team_goal_totals(p.league_id, p.season_idx))
+}
+fn build_q_terrain(db: &SoccerDb, p: &SceneParams) -> CachedQuery {
+    CachedQuery::Terrain(Box::new(db.team_season_goal_matrix(p.league_id)))
+}
+fn build_q_race(db: &SoccerDb, p: &SceneParams) -> CachedQuery {
+    CachedQuery::PointsRace(Box::new(db.season_points_race(p.league_id)))
+}
+
+impl CachedQuery {
+    fn build(preset: DdsC1Preset, db: &SoccerDb, p: &SceneParams) -> Self {
+        const BUILDERS: [fn(&SoccerDb, &SceneParams) -> CachedQuery; 11] = [
+            build_q_globe,
+            build_q_engines,
+            build_q_schema,
+            build_q_parquet,
+            build_q_where,
+            build_q_normalize,
+            build_q_join,
+            build_q_fanout,
+            build_q_group,
+            build_q_terrain,
+            build_q_race,
+        ];
+        BUILDERS[preset as usize](db, p)
+    }
+}
 
 /// Unified pure-Rust controller for all 11 Course 1 WebGL2 simulations.
 pub struct DdsC1Controller {
@@ -193,6 +297,8 @@ pub struct DdsC1Controller {
     db: SoccerDb,
     camera: Camera3D,
     params: SceneParams,
+    cache_key: CacheKey,
+    cached: CachedQuery,
     batch: SceneBatch,
     flags: u8,
     speed: f32,
@@ -288,17 +394,49 @@ impl DdsC1Controller {
         } else {
             flags |= FLAG_PLAYING;
         }
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let params = SceneParams::default();
+        let cache_key = CacheKey {
+            preset,
+            seed: db.seed,
+            league_id: params.league_id,
+            season_idx: params.season_idx,
+            dup_factor: params.dup_factor,
+            dropped_teams: params.dropped_teams,
+        };
+        let cached = CachedQuery::build(preset, &db, &params);
         Self {
             preset,
-            db: SoccerDb::generate(DEFAULT_SEED),
+            db,
             camera: preset.default_camera(),
-            params: SceneParams::default(),
+            params,
+            cache_key,
+            cached,
             batch: SceneBatch::new(),
             flags,
             speed: 1.0,
             steps: 0,
             scenario_idx: 0,
             last_readout_ms: -DEFAULT_READOUT_INTERVAL_MS,
+        }
+    }
+
+    fn current_cache_key(&self) -> CacheKey {
+        CacheKey {
+            preset: self.preset,
+            seed: self.db.seed,
+            league_id: self.params.league_id,
+            season_idx: self.params.season_idx,
+            dup_factor: self.params.dup_factor,
+            dropped_teams: self.params.dropped_teams,
+        }
+    }
+
+    fn sync_cache(&mut self) {
+        let key = self.current_cache_key();
+        if key != self.cache_key {
+            self.cached = CachedQuery::build(self.preset, &self.db, &self.params);
+            self.cache_key = key;
         }
     }
 
@@ -368,29 +506,38 @@ impl DdsC1Controller {
         self.params = SceneParams::default();
         self.steps = 0;
         self.scenario_idx = 0;
+        self.flags &= !FLAG_CAM_OVERRIDE;
         self.flags |= FLAG_DIRTY;
+        self.sync_cache();
     }
 
-    /// Cycle interactive learner scenario (league, season, or query mode depending on sim).
-    pub fn cycle_scenario(&mut self) {
-        self.scenario_idx = (self.scenario_idx + 1) % 4;
+    fn apply_scenario(&mut self, idx: u8) {
+        let s = idx % 4;
+        self.scenario_idx = s;
         let leagues = [1u16, 2, 5, 3];
-        self.params.league_id = leagues[usize::from(self.scenario_idx)];
-        self.params.season_idx = (7 - self.scenario_idx * 2).min(7);
-        self.params.dup_factor = 2 + u32::from(self.scenario_idx);
-        self.params.dropped_teams = usize::from(self.scenario_idx) * 2 + 2;
-        self.params.query_all_cols = self.scenario_idx % 2 == 1;
+        self.params.league_id = leagues[usize::from(s)];
+        self.params.season_idx = if s == 0 { 4 } else { (7 - s * 2).min(7) };
+        self.params.dup_factor = if s == 0 { 3 } else { 2 + u32::from(s) };
+        self.params.dropped_teams = if s == 0 { 4 } else { usize::from(s) * 2 + 2 };
+        self.params.query_all_cols = s % 2 == 1;
+        self.params.highlight_idx = usize::from(s);
         self.flags |= FLAG_DIRTY;
+        self.sync_cache();
+    }
+
+    /// Cycle interactive learner scenario (league, season, highlight, or query mode).
+    pub fn cycle_scenario(&mut self) {
+        self.apply_scenario((self.scenario_idx + 1) % 4);
     }
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         self.camera.orbit(d_yaw, d_pitch);
-        self.flags |= FLAG_DIRTY;
+        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn zoom_camera(&mut self, factor: f32) {
         self.camera.zoom(factor);
-        self.flags |= FLAG_DIRTY;
+        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn advance_frame(&mut self, dt_sec: f32) {
@@ -409,14 +556,17 @@ impl DdsC1Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
+    /// Preserves custom camera overrides (`yaw`/`pitch`/`zoom`/`orbit_deg`) when active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
-        self.camera = self.preset.default_camera();
         self.params.time_sec = t_sec;
-        self.camera
-            .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
+        if (self.flags & FLAG_CAM_OVERRIDE) == 0 {
+            self.camera = self.preset.default_camera();
+            self.camera
+                .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
+        }
         self.steps = (t_sec * 60.0).round() as u64;
         self.flags |= FLAG_DIRTY;
     }
@@ -451,6 +601,10 @@ impl DdsC1Controller {
         self.params.explode = Some(num.clamp(0.0, 1.0));
     }
 
+    fn set_dup_plates(&mut self, num: f32) {
+        self.params.dup_factor = (num.max(1.0).round() as u32).clamp(1, 6);
+    }
+
     fn set_merge(&mut self, num: f32) {
         self.params.merge = Some(num.clamp(0.0, 1.0));
     }
@@ -461,19 +615,23 @@ impl DdsC1Controller {
 
     fn set_orbit_deg(&mut self, num: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + num.to_radians();
+        self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_yaw(&mut self, num: f32) {
         self.camera.orbit(num, 0.0);
+        self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_pitch(&mut self, num: f32) {
         self.camera.orbit(0.0, num);
+        self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
             self.camera.zoom(num.clamp(0.25, 4.0));
+            self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
 
@@ -486,7 +644,7 @@ impl DdsC1Controller {
             ("bar_scale", DdsC1Controller::set_bar_scale),
             ("plane_sweep", DdsC1Controller::set_plane_sweep),
             ("explode", DdsC1Controller::set_explode),
-            ("dup_plates", DdsC1Controller::set_explode),
+            ("dup_plates", DdsC1Controller::set_dup_plates),
             ("merge", DdsC1Controller::set_merge),
             ("height", DdsC1Controller::set_height),
             ("orbit_deg", DdsC1Controller::set_orbit_deg),
@@ -506,15 +664,13 @@ impl DdsC1Controller {
         if let Some(p) = DdsC1Preset::from_attr(val) {
             self.preset = p;
             self.camera = p.default_camera();
+            self.flags &= !FLAG_CAM_OVERRIDE;
         }
     }
 
     fn set_scenario_str(&mut self, val: &str) {
-        let target = parse_u32_simple(val).unwrap_or(0) % 4;
-        self.scenario_idx = 0;
-        for _ in 0..target {
-            self.cycle_scenario();
-        }
+        let target = (parse_u32_simple(val).unwrap_or(0) % 4) as u8;
+        self.apply_scenario(target);
     }
 
     fn set_league_str(&mut self, val: &str) {
@@ -529,7 +685,7 @@ impl DdsC1Controller {
 
     fn set_season_str(&mut self, val: &str) {
         if let Some(idx) = parse_u32_simple(val) {
-            self.params.season_idx = (idx as u8).min(7);
+            self.params.season_idx = idx.min(7) as u8;
         }
     }
 
@@ -585,6 +741,7 @@ impl DdsC1Controller {
             self.apply_discrete_override(key, val);
             self.apply_numeric_override(key, val);
         }
+        self.sync_cache();
         self.flags |= FLAG_DIRTY;
     }
 
@@ -621,32 +778,11 @@ impl DdsC1Controller {
         }
     }
 
-    fn fmt_globe(&self, s: &mut String) {
-        s.push_str("11 leagues · ");
-        push_u32(s, self.db.matches.len() as u32);
-        s.push_str(" matches");
-    }
-
-    fn fmt_two_engines(&self, s: &mut String) {
-        let ok = self.db.two_engines_parity(self.params.league_id);
-        s.push_str("SQL == Python: ");
-        push_u32(s, u32::from(ok));
-        s.push_str(" (8 seasons)");
-    }
-
-    fn fmt_schema(&self, s: &mut String) {
-        let sc = self.db.schema_summary();
-        s.push_str("7 tables · 7 FKs · hub=Match(");
-        push_u32(s, sc.nodes[0].row_count);
-        s.push(')');
-    }
-
-    fn fmt_parquet(&self, s: &mut String) {
-        let cols = self.db.match_parquet_column_bytes();
+    fn fmt_parquet_bytes(cols: &[ParquetColumnFootprint; 10], all_cols: bool, s: &mut String) {
         let total: u32 = cols.iter().map(|c| c.bytes).sum();
         let read: u32 = cols
             .iter()
-            .filter(|c| self.params.query_all_cols || c.queried_default)
+            .filter(|c| all_cols || c.queried_default)
             .map(|c| c.bytes)
             .sum();
         s.push_str("Read ");
@@ -656,95 +792,99 @@ impl DdsC1Controller {
         s.push_str(" B");
     }
 
-    fn fmt_where(&self, s: &mut String) {
-        let f = self.db.filter_matches_by_season(self.params.season_idx);
-        s.push_str("WHERE ");
-        s.push_str(SEASONS[usize::from(f.season_idx)]);
-        s.push_str(" -> ");
-        push_u32(s, f.survivor_rows);
-        s.push_str(" / ");
-        push_u32(s, f.total_rows);
+    fn format_cached_1(cached: &CachedQuery, params: &SceneParams, s: &mut String) {
+        match cached {
+            CachedQuery::Globe(counts) => {
+                let total: u32 = counts.iter().map(|c| c.match_count).sum();
+                s.push_str("11 leagues · ");
+                push_u32(s, total);
+                s.push_str(" matches");
+            }
+            CachedQuery::TwoEngines(pair) => {
+                s.push_str("Twin parity: ");
+                push_u32(s, u32::from(pair.0 == pair.1));
+                s.push_str(" (8 seasons)");
+            }
+            CachedQuery::Schema(sc) => {
+                s.push_str("7 tables · 7 FKs · hub=Match(");
+                push_u32(s, sc.nodes[0].row_count);
+                s.push(')');
+            }
+            CachedQuery::Parquet(cols) => Self::fmt_parquet_bytes(cols, params.query_all_cols, s),
+            _ => {}
+        }
     }
 
-    fn fmt_normalize(&self, s: &mut String) {
-        let sp = self.db.player_attribute_split_stats();
-        push_u32(s, sp.player_rows);
-        s.push_str(" Players -> ");
-        push_u32(s, sp.attr_rows);
-        s.push_str(" Attrs (1:");
-        push_u32(s, sp.snapshots_per_player);
-        s.push(')');
+    fn format_cached_2(cached: &CachedQuery, s: &mut String) {
+        match cached {
+            CachedQuery::WhereFilter(f, _) => {
+                s.push_str("WHERE ");
+                s.push_str(SEASONS[usize::from(f.season_idx)]);
+                s.push_str(" -> ");
+                push_u32(s, f.survivor_rows);
+                s.push_str(" / ");
+                push_u32(s, f.total_rows);
+            }
+            CachedQuery::Normalize(sp) => {
+                push_u32(s, sp.player_rows);
+                s.push_str(" Players -> ");
+                push_u32(s, sp.attr_rows);
+                s.push_str(" Attrs (1:");
+                push_u32(s, sp.snapshots_per_player);
+                s.push(')');
+            }
+            CachedQuery::Join(j, _) => {
+                s.push_str("Matched ");
+                push_u32(s, j.matched_rows);
+                s.push_str(" · Dropped ");
+                push_u32(s, j.unmatched_left);
+            }
+            CachedQuery::Fanout(f) => {
+                s.push_str("Rows ");
+                push_u32(s, f.base_rows);
+                s.push_str(" -> ");
+                push_u32(s, f.output_rows);
+                s.push_str(" (");
+                push_u32(s, f.dup_factor);
+                s.push_str("x dup)");
+            }
+            _ => {}
+        }
     }
 
-    fn fmt_join(&self, s: &mut String) {
-        let j = self
-            .db
-            .inner_join_matches_teams(self.params.league_id, self.params.dropped_teams);
-        s.push_str("Matched ");
-        push_u32(s, j.matched_rows);
-        s.push_str(" · Dropped ");
-        push_u32(s, j.unmatched_left);
-    }
-
-    fn fmt_fanout(&self, s: &mut String) {
-        let f = self
-            .db
-            .fanout_simulation(self.params.league_id, 4, self.params.dup_factor);
-        s.push_str("Rows ");
-        push_u32(s, f.base_rows);
-        s.push_str(" -> ");
-        push_u32(s, f.output_rows);
-        s.push_str(" (");
-        push_u32(s, f.dup_factor);
-        s.push_str("x dup)");
-    }
-
-    fn fmt_group(&self, s: &mut String) {
-        let t = self
-            .db
-            .team_goal_totals(self.params.league_id, self.params.season_idx);
-        let top = t.first().map_or(0, |r| r.total_goals);
-        push_u32(s, t.len() as u32);
-        s.push_str(" teams · leader ");
-        push_u32(s, top);
-        s.push_str(" goals");
-    }
-
-    fn fmt_terrain(&self, s: &mut String) {
-        let m = self.db.team_season_goal_matrix(self.params.league_id);
-        push_u32(s, m.team_names.len() as u32);
-        s.push_str("x8 grid · peak ");
-        push_u32(s, u32::from(m.max_goals));
-        s.push_str(" goals");
-    }
-
-    fn fmt_race(&self, s: &mut String) {
-        let r = self.db.season_points_race(self.params.league_id);
-        let si = usize::from(self.params.season_idx).min(7);
-        let lead = r[si].first().map_or(0, |x| x.points);
-        s.push_str(SEASONS[si]);
-        s.push_str(" · leader ");
-        push_u32(s, u32::from(lead));
-        s.push_str(" pts");
+    fn format_cached_3(cached: &CachedQuery, params: &SceneParams, s: &mut String) {
+        match cached {
+            CachedQuery::GroupBars(t) => {
+                let top = t.first().map_or(0, |r| r.total_goals);
+                push_u32(s, t.len() as u32);
+                s.push_str(" teams · leader ");
+                push_u32(s, top);
+                s.push_str(" goals");
+            }
+            CachedQuery::Terrain(m) => {
+                push_u32(s, m.team_names.len() as u32);
+                s.push_str("x8 grid · peak ");
+                push_u32(s, u32::from(m.max_goals));
+                s.push_str(" goals");
+            }
+            CachedQuery::PointsRace(r) => {
+                let (si, _, _) = scenes_b::active_race_state(params.season_idx, params.time_sec);
+                let lead = r[si].first().map_or(0, |x| x.points);
+                s.push_str(SEASONS[si]);
+                s.push_str(" · leader ");
+                push_u32(s, u32::from(lead));
+                s.push_str(" pts");
+            }
+            _ => {}
+        }
     }
 
     #[must_use]
     pub fn invariant_readout(&self) -> String {
-        const FORMATTERS: [fn(&DdsC1Controller, &mut String); 11] = [
-            DdsC1Controller::fmt_globe,
-            DdsC1Controller::fmt_two_engines,
-            DdsC1Controller::fmt_schema,
-            DdsC1Controller::fmt_parquet,
-            DdsC1Controller::fmt_where,
-            DdsC1Controller::fmt_normalize,
-            DdsC1Controller::fmt_join,
-            DdsC1Controller::fmt_fanout,
-            DdsC1Controller::fmt_group,
-            DdsC1Controller::fmt_terrain,
-            DdsC1Controller::fmt_race,
-        ];
         let mut s = String::with_capacity(48);
-        FORMATTERS[self.preset as usize](self, &mut s);
+        Self::format_cached_1(&self.cached, &self.params, &mut s);
+        Self::format_cached_2(&self.cached, &mut s);
+        Self::format_cached_3(&self.cached, &self.params, &mut s);
         s
     }
 
@@ -761,25 +901,59 @@ impl DdsC1Controller {
         s
     }
 
-    /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
+    fn dispatch_scene_1(cached: &CachedQuery, params: &SceneParams, batch: &mut SceneBatch) {
+        match cached {
+            CachedQuery::Globe(c) => scenes_a::build_globe_leagues(c, params, batch),
+            CachedQuery::TwoEngines(pair) => {
+                scenes_a::build_two_engines(&pair.0, &pair.1, params, batch);
+            }
+            CachedQuery::Schema(sc) => scenes_a::build_schema_graph(sc, params, batch),
+            CachedQuery::Parquet(cols) => scenes_a::build_parquet_columns(cols, params, batch),
+            _ => {}
+        }
+    }
+
+    fn dispatch_scene_2(cached: &CachedQuery, params: &SceneParams, batch: &mut SceneBatch) {
+        match cached {
+            CachedQuery::WhereFilter(st, samp) => {
+                scenes_a::build_where_filter_cloud(st, samp, params, batch);
+            }
+            CachedQuery::Normalize(sp) => scenes_a::build_normalize_explode(sp, params, batch),
+            CachedQuery::Join(j, n_teams) => {
+                scenes_b::build_join_particles(j, *n_teams, params, batch);
+            }
+            CachedQuery::Fanout(f) => scenes_b::build_fanout_check(f, params, batch),
+            _ => {}
+        }
+    }
+
+    fn dispatch_scene_3(cached: &CachedQuery, params: &SceneParams, batch: &mut SceneBatch) {
+        match cached {
+            CachedQuery::GroupBars(t) => scenes_b::build_group_bars(t, params, batch),
+            CachedQuery::Terrain(m) => scenes_b::build_season_team_terrain(m, params, batch),
+            CachedQuery::PointsRace(r) => scenes_b::build_points_race(r, params, batch),
+            _ => {}
+        }
+    }
+
+    /// Populate and return `(camera, scene_batch)` for WebGL2 rendering using cached query data.
     pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
-        const BUILDERS: [fn(&SoccerDb, &SceneParams, &mut SceneBatch); 11] = [
-            scenes_a::build_globe_leagues,
-            scenes_a::build_two_engines,
-            scenes_a::build_schema_graph,
-            scenes_a::build_parquet_columns,
-            scenes_a::build_where_filter_cloud,
-            scenes_a::build_normalize_explode,
-            scenes_b::build_join_particles,
-            scenes_b::build_fanout_check,
-            scenes_b::build_group_bars,
-            scenes_b::build_season_team_terrain,
-            scenes_b::build_points_race,
-        ];
+        self.sync_cache();
         self.batch.clear();
-        BUILDERS[self.preset as usize](&self.db, &self.params, &mut self.batch);
+        Self::dispatch_scene_1(&self.cached, &self.params, &mut self.batch);
+        Self::dispatch_scene_2(&self.cached, &self.params, &mut self.batch);
+        Self::dispatch_scene_3(&self.cached, &self.params, &mut self.batch);
         (&self.camera, &self.batch)
     }
+}
+
+/// Extract optional `?manual_step=1` override from query string.
+#[must_use]
+pub fn parse_manual_step_query(search: &str) -> bool {
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .any(|pair| matches!(pair.split_once('='), Some(("manual_step", "1" | "true"))))
 }
 
 /// Parse URL query string (`?embed=1&chrome=0&alpha=1`) into `(embed, chrome_zero, alpha)`.
@@ -837,6 +1011,29 @@ pub fn boot_js(loader_filename: &str) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    fn assert_batch_finite_and_bounded(batch: &SceneBatch, slug: &str) {
+        for buf in [
+            &batch.solid_tris,
+            &batch.glass_tris,
+            &batch.lines,
+            &batch.points,
+        ] {
+            assert_eq!(buf.len() % VERTEX_FLOATS, 0, "{slug} unaligned vertex buf");
+            for base in (0..buf.len()).step_by(VERTEX_FLOATS) {
+                let chunk = &buf[base..base + VERTEX_FLOATS];
+                for &v in chunk {
+                    assert!(v.is_finite(), "{slug} emitted non-finite vertex float");
+                }
+                for &coord in &chunk[0..3] {
+                    assert!(
+                        coord.abs() < 25.0,
+                        "{slug} vertex {coord} out of studio frustum bounds"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn all_11_presets_parse_render_and_report_invariants() {
         assert_eq!(ALL_PRESETS.len(), 11);
@@ -858,6 +1055,7 @@ mod tests {
                 "{slug} emitted too few vertices: {}",
                 batch.total_vertices()
             );
+            assert_batch_finite_and_bounded(batch, slug);
             assert_ne!(ctrl.invariant_readout(), "");
             assert!(ctrl.metric_readout().contains("seed=1208"));
         }
@@ -897,21 +1095,62 @@ mod tests {
         assert!(!ctrl.should_update_readout(100.0));
         assert!(ctrl.should_update_readout(300.0));
 
-        // Exercise every scenario & parameter override branch.
+        // Exercise scenario cycling + scenario=0 clean reset of stale scenario=2 state.
         for _ in 0..4 {
             ctrl.cycle_scenario();
             assert_ne!(ctrl.scenario_label(), "");
         }
+        ctrl.apply_params("scenario=2");
+        assert_eq!(ctrl.params.league_id, 5);
+        assert_eq!(ctrl.params.dup_factor, 4);
+        assert_eq!(ctrl.params.dropped_teams, 6);
+        ctrl.apply_params("scenario=0");
+        assert_eq!(ctrl.params.league_id, 1);
+        assert_eq!(ctrl.params.season_idx, 4);
+        assert_eq!(ctrl.params.dup_factor, 3);
+        assert_eq!(ctrl.params.dropped_teams, 4);
+        assert!(!ctrl.params.query_all_cols);
+
+        // Verify every numeric and discrete override mutates its target field accurately.
         ctrl.apply_params("league=11");
         assert_eq!(ctrl.scenario_label(), "EUR · 11 Leagues");
         ctrl.apply_params(
-            "speed=1.5&t=2.0&bar_scale=0.8&plane_sweep=0.5&explode=0.7&merge=0.6&height=0.9&\
-             orbit_deg=45&yaw=0.1&pitch=0.05&zoom=1.1&zoom=0&preset=c1-two-engines&scenario=2&\
-             league=GER&season=4&dup_factor=4&dropped_teams=3&query=all&step=2&seed=1208&\
-             badpair&speed=+2.0&yaw=-0.1&speed=bad&season=&preset=unknown&\
-             dup_factor=bad&dropped_teams=bad&seed=bad&unknown=1",
+            "preset=c1-two-engines&speed=1.5&bar_scale=0.8&plane_sweep=0.5&explode=0.7&\
+             dup_plates=5&merge=0.6&height=0.9&league=GER&season=256&dropped_teams=3&\
+             query=all&step=2&seed=1209",
         );
         assert_eq!(ctrl.preset(), DdsC1Preset::TwoEngines);
+        assert!((ctrl.speed - 1.5).abs() < 1e-5);
+        assert!((ctrl.params.bar_scale.unwrap() - 0.8).abs() < 1e-5);
+        assert!((ctrl.params.plane_sweep.unwrap() - 0.5).abs() < 1e-5);
+        assert!((ctrl.params.explode.unwrap() - 0.7).abs() < 1e-5);
+        assert_eq!(ctrl.params.dup_factor, 5);
+        assert!((ctrl.params.merge.unwrap() - 0.6).abs() < 1e-5);
+        assert!((ctrl.params.height.unwrap() - 0.9).abs() < 1e-5);
+        assert_eq!(ctrl.params.league_id, 5);
+        assert_eq!(ctrl.params.season_idx, 7); // 256 clamped before cast, never wraps to 0
+        assert_eq!(ctrl.params.dropped_teams, 3);
+        assert!(ctrl.params.query_all_cols);
+        assert_eq!(ctrl.db.seed, 1209);
+
+        // Verify custom camera overrides survive subsequent step_to calls.
+        let base_yaw = ctrl.preset().default_camera().yaw;
+        ctrl.apply_params("orbit_deg=45&yaw=0.1&pitch=0.05&zoom=1.1&zoom=0");
+        let cam_yaw = ctrl.camera.yaw;
+        let cam_pitch = ctrl.camera.pitch;
+        let cam_dist = ctrl.camera.distance;
+        assert!((cam_yaw - (base_yaw + 45.0_f32.to_radians() + 0.1)).abs() < 1e-4);
+        ctrl.apply_params("t=2.0");
+        assert!((ctrl.camera.yaw - cam_yaw).abs() < 1e-6);
+        assert!((ctrl.camera.pitch - cam_pitch).abs() < 1e-6);
+        assert!((ctrl.camera.distance - cam_dist).abs() < 1e-6);
+
+        // Cover dup_factor explicit override & malformed inputs.
+        ctrl.apply_params(
+            "dup_factor=4&badpair&speed=+2.0&yaw=-0.1&speed=bad&season=&preset=unknown&\
+             dup_factor=bad&dropped_teams=bad&seed=bad&unknown=1",
+        );
+        assert_eq!(ctrl.params.dup_factor, 4);
         ctrl.reset();
         assert_eq!(ctrl.steps(), 0);
         assert_eq!(ctrl.steps_text(), "0");
@@ -921,6 +1160,8 @@ mod tests {
             (true, true, true)
         );
         assert_eq!(parse_embed_flags("?foo=bar"), (false, false, false));
+        assert!(parse_manual_step_query("?embed=1&manual_step=1"));
+        assert!(!parse_manual_step_query("?embed=1"));
         assert_eq!(
             parse_sim_query("?embed=1&sim=c1-points-race"),
             Some(DdsC1Preset::PointsRace)
