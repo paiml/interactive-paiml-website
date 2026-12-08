@@ -78,7 +78,7 @@ pub fn render_css(t: &Tokens) -> String {
          .meta-item dd {{ margin: 0; color: var(--text-secondary); font-size: 0.9rem; overflow-wrap: anywhere; }}\n\
          .sim-stage {{ position: relative; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; margin: 16px 0; }}\n\
          .sim-stage-wrap {{ outline: none; border-radius: 8px; }}\n\
-         .sim-stage-wrap:focus-visible, [data-sim-root]:focus-visible, .sim-controls button:focus-visible, .sim-controls select:focus-visible, .touch-pad button:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
+         .sim-stage-wrap:focus-visible, [data-sim-root]:focus-visible, canvas:focus-visible, .sim-controls button:focus-visible, .sim-controls select:focus-visible, .touch-pad button:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .sim-stage canvas {{ width: 100%; aspect-ratio: 16 / 9; background: var(--bg-ground); touch-action: none; user-select: none; -webkit-user-select: none; }}\n\
          .sim-poster {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-ground); }}\n\
          .sim-poster[hidden] {{ display: none; }}\n\
@@ -328,6 +328,9 @@ pub fn render_css(t: &Tokens) -> String {
          .sheet-cmd code {{ display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--border-subtle); color: var(--green); font-size: 0.84rem; overflow-wrap: anywhere; word-break: break-word; }}\n\
          .sheet-desc {{ margin: 0; color: var(--text-secondary); font-size: 0.86rem; line-height: 1.45; overflow-wrap: anywhere; }}\n\
          .sheet-snippet {{ margin: 4px 0 0; font-size: 0.82rem; max-width: 100%; overflow-x: auto; }}\n\
+         @media (prefers-reduced-motion: reduce) {{\n\
+           *, *::before, *::after {{ animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }}\n\
+         }}\n\
          @media print {{\n\
            .site-header, details.share-menu, .actions, footer.share-brand {{ display: none; }}\n\
            body, html {{ background: var(--bg-ground); }}\n\
@@ -397,6 +400,8 @@ mod tests {
         assert!(css.contains(".cheatsheet-board"));
         assert!(css.contains(".sheet-panel"));
         assert!(css.contains("@media print"));
+        assert!(css.contains("@media (prefers-reduced-motion: reduce)"));
+        assert!(css.contains("canvas:focus-visible"));
         assert!(css.contains(".nb-pan { touch-action: pan-y; }"));
         assert!(css.contains(".nb-brush { touch-action: none; }"));
         assert!(css.contains(".nb-controls button { min-height: 44px; min-width: 44px; }"));

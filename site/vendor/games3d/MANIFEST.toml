@@ -1,6 +1,7 @@
+# Machine-generated games3d WASM bundle.
 aprender_rev = "a487fdd9db24dde27d57d1b7993faacd1d19f11e"
 
 [sha256]
 "games3d_boot.js" = "f2a8d50a219cd391d3eb457468725b05f3017fe1a41b9a349f33c4bad7546af7"
-"games3d_web.js" = "0550ca874d8c8becfc0db9bf5fb647fe2954bf8f56024382e0bc61f7b3c8b269"
-"games3d_web_bg.wasm" = "fd08e82332be36b4b760217ab78b4e3faedc78aaaff6e57f4c26968056feeb20"
+"games3d_web.js" = "14c83e8fdf84637855bcd5786adb63b9dd534387041ad7fbc95f5d5e72ebd8ab"
+"games3d_web_bg.wasm" = "e2efd2f12367f2207649d7e984f3d4d7cefeba5a1126b9afb091e265051da088"

@@ -286,7 +286,7 @@ fn mount_canvas(
     }
     let _ = canvas.set_attribute("data-games-mounted", "1");
     let _ = canvas.set_attribute("role", "img");
-    let _ = canvas.remove_attribute("tabindex");
+    let _ = canvas.set_attribute("tabindex", "0");
     if canvas.get_attribute("aria-label").is_none()
         && canvas.get_attribute("aria-labelledby").is_none()
     {
@@ -400,7 +400,7 @@ fn is_interactive_target(ev: &KeyboardEvent) -> bool {
 fn root_owns_focus(document: &Document, root: &Element) -> bool {
     document
         .active_element()
-        .is_some_and(|active| active == *root)
+        .is_some_and(|active| active == *root || root.contains(Some(&active)))
 }
 
 fn handle_escape_key(inner: &mut Games3dMount) {

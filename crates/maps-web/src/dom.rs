@@ -135,6 +135,12 @@ impl MountedAtlas {
         txt.push_str(&fmt_fixed2(c.spearman_rho, false));
         txt.push_str(" (N=");
         txt.push_str(&c.n_pairs.to_string());
+        txt.push_str(") | zoom=");
+        txt.push_str(&fmt_fixed2(self.ctrl.viewport.zoom as f32, false));
+        txt.push_str("x pan=(");
+        txt.push_str(&(self.ctrl.viewport.pan_x.round() as i64).to_string());
+        txt.push(',');
+        txt.push_str(&(self.ctrl.viewport.pan_y.round() as i64).to_string());
         txt.push(')');
         el.set_text_content(Some(&txt));
     }
@@ -363,8 +369,36 @@ fn wire_controls(
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
         cb.forget();
     }
+    wire_zoom_buttons(root, state);
     wire_reset_button(root, state);
     wire_sort_headers(root, state);
+}
+
+fn wire_zoom_buttons(root: &Element, state: &SharedAtlas) {
+    if let Ok(Some(btn)) = root.query_selector("[data-maps-zoom-in]") {
+        let st = state.clone();
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_e: Event| {
+            let mut s = st.borrow_mut();
+            s.ctrl.zoom_in();
+            s.render();
+            s.sync_ui();
+            s.sync_hash();
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+    if let Ok(Some(btn)) = root.query_selector("[data-maps-zoom-out]") {
+        let st = state.clone();
+        let cb = Closure::<dyn FnMut(Event)>::new(move |_e: Event| {
+            let mut s = st.borrow_mut();
+            s.ctrl.zoom_out();
+            s.render();
+            s.sync_ui();
+            s.sync_hash();
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
 }
 
 fn wire_reset_button(root: &Element, state: &SharedAtlas) {
@@ -448,6 +482,7 @@ fn wire_mouse_move(canvas: &HtmlCanvasElement, state: &SharedAtlas) {
             s.last_y = y;
             s.ctrl.pan_by(dx, dy);
             s.render();
+            s.sync_stats();
         } else {
             let hit = s.ctrl.pick_screen(x, y);
             if hit != s.ctrl.hovered_cell {
@@ -502,6 +537,7 @@ fn wire_mouse_up_and_wheel(window: &Window, canvas: &HtmlCanvasElement, state: &
         let next_zoom = s.ctrl.viewport.zoom * factor;
         s.ctrl.set_zoom(next_zoom);
         s.render();
+        s.sync_stats();
     });
     let _ = canvas.add_event_listener_with_callback("wheel", on_wheel.as_ref().unchecked_ref());
     on_wheel.forget();

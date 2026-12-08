@@ -284,7 +284,7 @@ fn mount_canvas(
     }
     let _ = canvas.set_attribute("data-games-mounted", "1");
     let _ = canvas.set_attribute("role", "img");
-    let _ = canvas.remove_attribute("tabindex");
+    let _ = canvas.set_attribute("tabindex", "0");
     if canvas.get_attribute("aria-label").is_none()
         && canvas.get_attribute("aria-labelledby").is_none()
     {
@@ -397,7 +397,7 @@ fn is_interactive_target(ev: &KeyboardEvent) -> bool {
 fn root_owns_focus(document: &Document, root: &Element) -> bool {
     document
         .active_element()
-        .is_some_and(|active| active == *root)
+        .is_some_and(|active| active == *root || root.contains(Some(&active)))
 }
 
 fn apply_key_event(inner: &mut DraculaMount, ev: &KeyboardEvent, pressed: bool) {
@@ -407,8 +407,10 @@ fn apply_key_event(inner: &mut DraculaMount, ev: &KeyboardEvent, pressed: bool) 
         .handle_key(&ev.key(), &ev.code(), pressed, ev.repeat());
     if pressed && out.effect == crate::KeyEffect::Escape {
         inner.clear_input_state();
-        if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
-            let _ = el.blur();
+        if let Some(active) = inner.document.active_element() {
+            if let Ok(el) = active.dyn_into::<HtmlElement>() {
+                let _ = el.blur();
+            }
         }
         return;
     }
@@ -468,9 +470,7 @@ fn attach_focus_listener(
     let m_click = Rc::clone(mount);
     let on_focus = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
         if let Ok(inner) = m_click.try_borrow() {
-            if let Ok(el) = inner.root.clone().dyn_into::<HtmlElement>() {
-                let _ = el.focus();
-            }
+            let _ = inner.canvas.focus();
         }
     });
     let _ = canvas.add_event_listener_with_callback(ev_name, on_focus.as_ref().unchecked_ref());
