@@ -154,6 +154,10 @@ pub fn render_css(t: &Tokens) -> String {
          .nb-kpi-card strong {{ color: var(--accent); font-size: 0.92rem; }}\n\
          .nb-df-toolbar input[type=\"search\"] {{ width: 100%; max-width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
          .nb-sort-btn {{ min-height: 44px; min-width: 44px; padding: 6px 10px; background: var(--bg-elev); color: var(--accent); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }}\n\
+         @media (max-width: 640px) {{\n\
+           [data-notebook-stage] .table-scroll table {{ width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.74rem; overflow-wrap: anywhere; }}\n\
+           [data-notebook-stage] .table-scroll .nb-sort-btn {{ width: 100%; padding: 6px 2px; font-size: 0.72rem; overflow-wrap: anywhere; }}\n\
+         }}\n\
          .nb-md-preview {{ color: var(--text-secondary); font-size: 0.9rem; line-height: 1.6; }}\n\
          .nb-md-preview p {{ margin: 0 0 8px; }}\n\
          .nb-md-preview code {{ padding: 1px 5px; background: var(--bg-elev); border-radius: 4px; color: var(--green); }}\n\
@@ -406,6 +410,7 @@ mod tests {
         assert!(css.contains(".nb-brush { touch-action: none; }"));
         assert!(css.contains(".nb-controls button { min-height: 44px; min-width: 44px; }"));
         assert!(css.contains("input[data-nb-share]"));
+        assert!(css.contains(".table-scroll table { width: 100%; table-layout: fixed;"));
         assert!(css.contains(".sim-export-bar"));
         assert!(css.contains("[data-embed-chrome=\"0\"]"));
         assert!(css.contains("[data-embed-alpha=\"1\"]"));

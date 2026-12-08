@@ -1133,20 +1133,17 @@ fn handle_keydown(m: &mut MountedNotebook, e: &KeyboardEvent) {
     let Some(action) = shortcut_for(&e.key(), mods, target) else {
         return;
     };
+    // Without this, `Enter` on a cell would also type a newline into the textarea it focuses.
+    if action != Shortcut::Escape {
+        e.prevent_default();
+    }
     match action {
         Shortcut::Escape => handle_escape_shortcut(m, &el),
         Shortcut::EditCell => handle_enter_edit_shortcut(m),
-        _ => {
-            e.prevent_default();
-            if matches!(
-                action,
-                Shortcut::Run | Shortcut::RunAndAdvance | Shortcut::RunAndInsert
-            ) {
-                handle_run_shortcut(m, action);
-            } else {
-                handle_nav_key(m, action);
-            }
+        Shortcut::Run | Shortcut::RunAndAdvance | Shortcut::RunAndInsert => {
+            handle_run_shortcut(m, action);
         }
+        _ => handle_nav_key(m, action),
     }
 }
 
