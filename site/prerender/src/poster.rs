@@ -1281,7 +1281,7 @@ pub fn site_og_svg(c: &Content) -> String {
          <text x=\"512\" y=\"146\" text-anchor=\"middle\" fill=\"{mut}\" font-family=\"monospace\" font-size=\"10\">ARTIFACTS</text>\
          <line x1=\"72\" y1=\"182\" x2=\"568\" y2=\"182\" stroke=\"{bdr}\" stroke-width=\"1\"/>\
          <text x=\"72\" y=\"210\" fill=\"{pri}\" font-family=\"monospace\" font-size=\"14\" font-weight=\"700\">Pure-Rust + WebAssembly // Zero Hand-Written JS</text>\
-         <text x=\"72\" y=\"236\" fill=\"{sec}\" font-family=\"monospace\" font-size=\"11\">Models | Sims | Solutions | Sheets | Math | Games | Maps | Finance | Notebooks | CLI</text>",
+         <text x=\"72\" y=\"236\" fill=\"{sec}\" font-family=\"monospace\" font-size=\"9\">Models | Sims | Solutions | Sheets | Math | Games | Maps | Finance | Notebooks | CLI</text>",
         elev = t.bg_elev,
         bdr = t.border_subtle,
         ground = t.bg_ground,
