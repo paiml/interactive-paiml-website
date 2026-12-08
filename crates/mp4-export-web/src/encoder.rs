@@ -26,20 +26,22 @@ extern "C" {
     #[wasm_bindgen(constructor, js_class = VideoEncoder)]
     fn new_with_init(init: &Object) -> JsVideoEncoder;
 
-    #[wasm_bindgen(static_method_of = JsVideoEncoder, js_name = isConfigSupported)]
+    #[wasm_bindgen(static_method_of = JsVideoEncoder, js_class = VideoEncoder, js_name = isConfigSupported)]
     fn is_config_supported(config: &Object) -> Promise;
 
     #[wasm_bindgen(method)]
     fn configure(this: &JsVideoEncoder, config: &Object);
 
-    #[wasm_bindgen(method)]
-    fn encode(this: &JsVideoEncoder, frame: &JsVideoFrame, options: &Object);
+    #[wasm_bindgen(method, catch)]
+    fn encode(this: &JsVideoEncoder, frame: &JsVideoFrame, options: &Object)
+        -> Result<(), JsValue>;
 
     #[wasm_bindgen(method)]
     fn flush(this: &JsVideoEncoder) -> Promise;
 
-    #[wasm_bindgen(method)]
-    fn close(this: &JsVideoEncoder);
+    /// Throws `InvalidStateError` if an encoder error already closed it.
+    #[wasm_bindgen(method, catch)]
+    fn close(this: &JsVideoEncoder) -> Result<(), JsValue>;
 
     #[wasm_bindgen(method, getter, js_name = encodeQueueSize)]
     fn encode_queue_size(this: &JsVideoEncoder) -> u32;
@@ -48,13 +50,13 @@ extern "C" {
     fn set_ondequeue(this: &JsVideoEncoder, cb: Option<&Function>);
 
     #[wasm_bindgen(js_name = VideoFrame)]
-    type JsVideoFrame;
+    pub type JsVideoFrame;
 
     #[wasm_bindgen(constructor, js_class = VideoFrame)]
     fn new_from_canvas(canvas: &HtmlCanvasElement, init: &Object) -> JsVideoFrame;
 
     #[wasm_bindgen(method)]
-    fn close(this: &JsVideoFrame);
+    pub fn close(this: &JsVideoFrame);
 
     #[wasm_bindgen(js_name = MediaRecorder)]
     type JsMediaRecorder;
@@ -62,7 +64,7 @@ extern "C" {
     #[wasm_bindgen(constructor, js_class = MediaRecorder)]
     fn new_recorder(stream: &JsValue, options: &Object) -> JsMediaRecorder;
 
-    #[wasm_bindgen(static_method_of = JsMediaRecorder, js_name = isTypeSupported)]
+    #[wasm_bindgen(static_method_of = JsMediaRecorder, js_class = MediaRecorder, js_name = isTypeSupported)]
     fn is_type_supported(mime: &str) -> bool;
 
     #[wasm_bindgen(method)]
@@ -81,7 +83,7 @@ extern "C" {
     pub fn size(this: &JsBlob) -> f64;
 }
 
-fn set_prop(obj: &Object, key: &str, val: &JsValue) {
+pub fn set_prop(obj: &Object, key: &str, val: &JsValue) {
     let _ = Reflect::set(obj, &JsValue::from_str(key), val);
 }
 
@@ -89,9 +91,25 @@ pub fn get_prop(obj: &JsValue, key: &str) -> JsValue {
     Reflect::get(obj, &JsValue::from_str(key)).unwrap_or(JsValue::UNDEFINED)
 }
 
-fn has_global(name: &str) -> bool {
+pub fn has_global(name: &str) -> bool {
     let v = get_prop(&js_sys::global(), name);
     !v.is_undefined() && !v.is_null()
+}
+
+/// Construct a zero-copy GPU `VideoFrame` from a `1920x1080` canvas at `frame_idx`.
+pub fn new_video_frame(canvas: &HtmlCanvasElement, frame_idx: u32) -> JsVideoFrame {
+    let init = Object::new();
+    set_prop(
+        &init,
+        "timestamp",
+        &JsValue::from_f64(f64::from(frame_idx) * (FRAME_DURATION_US as f64)),
+    );
+    set_prop(
+        &init,
+        "duration",
+        &JsValue::from_f64(FRAME_DURATION_US as f64),
+    );
+    JsVideoFrame::new_from_canvas(canvas, &init)
 }
 
 fn build_encoder_config(codec: &str) -> Object {
@@ -106,6 +124,8 @@ fn build_encoder_config(codec: &str) -> Object {
     );
     set_prop(&cfg, "framerate", &JsValue::from_f64(f64::from(EXPORT_FPS)));
     set_prop(&cfg, "latencyMode", &JsValue::from_str("realtime"));
+    // No `hardwareAcceleration`: `prefer-hardware` reports "unsupported" on a browser
+    // that only has a software H.264 encoder, which skips WebCodecs altogether.
     let avc = Object::new();
     set_prop(&avc, "format", &JsValue::from_str("avc"));
     set_prop(&cfg, "avc", &avc);
@@ -159,11 +179,13 @@ pub struct WebCodecsSession {
     error_flag: Rc<RefCell<Option<&'static str>>>,
     _on_output: Closure<dyn FnMut(JsValue, JsValue)>,
     _on_error: Closure<dyn FnMut(JsValue)>,
+    on_dequeue: Option<Closure<dyn FnMut(JsValue)>>,
 }
 
 impl WebCodecsSession {
-    /// Configure and open a new WebCodecs H.264 encoder session.
-    pub fn new(config: &Object) -> Self {
+    /// Configure and open a new WebCodecs H.264 encoder session. `on_fatal` runs
+    /// when the encoder reports an error, since no further output will arrive.
+    pub fn new<E: Fn() + 'static>(config: &Object, on_fatal: E) -> Self {
         let muxer = Rc::new(RefCell::new(Mp4Muxer::new(
             EXPORT_WIDTH as u16,
             EXPORT_HEIGHT as u16,
@@ -200,6 +222,7 @@ impl WebCodecsSession {
             if let Ok(mut slot) = err_ref.try_borrow_mut() {
                 *slot = Some("VideoEncoder error");
             }
+            on_fatal();
         });
 
         let init = Object::new();
@@ -214,6 +237,7 @@ impl WebCodecsSession {
             error_flag,
             _on_output: on_output,
             _on_error: on_error,
+            on_dequeue: None,
         }
     }
 
@@ -223,19 +247,45 @@ impl WebCodecsSession {
     }
 
     #[must_use]
-    pub fn queue_full(&self) -> bool {
-        needs_backpressure(self.encoder.encode_queue_size())
+    pub fn queue_size(&self) -> u32 {
+        self.encoder.encode_queue_size()
     }
 
-    pub fn on_dequeue_once<F: FnMut(JsValue) + 'static>(&self, cb: F) {
+    #[must_use]
+    pub fn queue_full(&self) -> bool {
+        needs_backpressure(self.queue_size())
+    }
+
+    /// Install the session's only `ondequeue` handler, owned until abort/finish.
+    pub fn listen_dequeue<F: FnMut(JsValue) + 'static>(&mut self, cb: F) {
         let closure = Closure::<dyn FnMut(JsValue)>::new(cb);
         self.encoder
             .set_ondequeue(Some(closure.as_ref().unchecked_ref()));
-        closure.forget();
+        self.on_dequeue = Some(closure);
     }
 
-    pub fn clear_dequeue(&self) {
+    fn unlisten_dequeue(&mut self) {
         self.encoder.set_ondequeue(None);
+        self.on_dequeue = None;
+    }
+
+    /// Encode a transferred or local `VideoFrame` and immediately `frame.close()`.
+    pub fn encode_frame(&self, frame: &JsVideoFrame, frame_idx: u32) -> Result<(), &'static str> {
+        if let Ok(slot) = self.error_flag.try_borrow() {
+            if let Some(err) = *slot {
+                frame.close();
+                return Err(err);
+            }
+        }
+        let opts = Object::new();
+        set_prop(
+            &opts,
+            "keyFrame",
+            &JsValue::from_bool(is_keyframe_index(frame_idx)),
+        );
+        let res = self.encoder.encode(frame, &opts);
+        frame.close();
+        res.map_err(|_| "VideoEncoder encode failed")
     }
 
     /// Encode one `1920x1080` offscreen canvas frame and immediately `frame.close()`.
@@ -244,40 +294,22 @@ impl WebCodecsSession {
         canvas: &HtmlCanvasElement,
         frame_idx: u32,
     ) -> Result<(), &'static str> {
-        if let Ok(slot) = self.error_flag.try_borrow() {
-            if let Some(err) = *slot {
-                return Err(err);
-            }
-        }
-        let init = Object::new();
-        set_prop(
-            &init,
-            "timestamp",
-            &JsValue::from_f64(f64::from(frame_idx) * (FRAME_DURATION_US as f64)),
-        );
-        set_prop(
-            &init,
-            "duration",
-            &JsValue::from_f64(FRAME_DURATION_US as f64),
-        );
-        let frame = JsVideoFrame::new_from_canvas(canvas, &init);
+        let frame = new_video_frame(canvas, frame_idx);
+        self.encode_frame(&frame, frame_idx)
+    }
 
-        let opts = Object::new();
-        set_prop(
-            &opts,
-            "keyFrame",
-            &JsValue::from_bool(is_keyframe_index(frame_idx)),
-        );
-        self.encoder.encode(&frame, &opts);
-        frame.close();
-        Ok(())
+    /// Abort encoding immediately without flushing or muxing.
+    pub fn abort(mut self) {
+        self.unlisten_dequeue();
+        let _ = self.encoder.close();
     }
 
     /// Flush encoder, close it, and finalize into a fast-start `.mp4` `Blob`.
     pub fn finish<F: FnOnce(Result<(JsBlob, &'static str), &'static str>) + 'static>(
-        self,
+        mut self,
         on_done: F,
     ) {
+        self.unlisten_dequeue();
         let done = Rc::new(RefCell::new(Some(on_done)));
         let muxer = Rc::clone(&self.muxer);
         let error_flag = Rc::clone(&self.error_flag);
@@ -295,7 +327,7 @@ impl WebCodecsSession {
 fn close_session(slot: &Rc<RefCell<Option<WebCodecsSession>>>) {
     if let Ok(mut s_slot) = slot.try_borrow_mut() {
         if let Some(s) = s_slot.take() {
-            s.encoder.close();
+            let _ = s.encoder.close();
         }
     }
 }
@@ -441,6 +473,17 @@ impl MediaRecorderSession {
     #[must_use]
     pub fn payload_bytes(&self) -> usize {
         self.bytes.try_borrow().map_or(0, |b| *b)
+    }
+
+    /// Abort recording without emitting a final Blob.
+    ///
+    /// `stop()` still queues a last `dataavailable` event, so detach the handlers
+    /// first: their closures die with `self`.
+    pub fn abort(self) {
+        for handler in ["ondataavailable", "onstop"] {
+            let _ = Reflect::set(&self.recorder, &JsValue::from_str(handler), &JsValue::NULL);
+        }
+        self.recorder.stop();
     }
 
     /// Stop `MediaRecorder`, await `onstop`, and assemble the final `Blob`.
