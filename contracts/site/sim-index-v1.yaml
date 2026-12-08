@@ -6,13 +6,15 @@ entity:
     min_concept_tags: 3
     min_failure_modes: 1
     min_scenarios: 1
+    max_track_d_score: 125
 
 metadata:
   version: "1.0.0"
-  description: "Track F sim-index-v1 discovery index schema, per-scenario behavioral fingerprints, required-field refusal rules, and structured retirement provenance for api/v1/sim-index.json."
+  description: "Track F sim-index-v1 discovery index schema, TF-1 locked per-scenario behavioral fingerprints (sim-product-v1 vs pack-wasm-legacy), controlled concept_tags vocabulary, Track D product scoring (1..=125), difficulty & presets taxonomy, and structured retirement provenance for api/v1/sim-index.json."
   references:
     - "CLAUDE.md"
     - "site/prerender/src/sim_index.rs"
+    - "site/content/fingerprints/reference-sims.toml"
     - "site/gates/src/checks.rs"
   kind: pattern
 
@@ -28,26 +30,27 @@ equations:
     formula: "simIndexRecordComplete(e) == true && simIndexTagCount(e) >= 3 && simIndexFailureModeCount(e) >= 1 && simIndexScenarioCount(e) >= 1"
     domain: "e in SimIndexEntry"
     invariants:
-      - "Each simulation record populates non-empty id, title, category, mechanism, concept_tags (>= 3), failure_modes (>= 1), course_topics, contract, crate_name, repo_commit, fingerprint, track_d_score, page_url, poster_image, poster_sha256, pack, boot_js, web_js, wasm_file, wasm_sha256, and scenarios[] (>= 1)"
+      - "Each simulation record populates non-empty id, title, category, difficulty ('intro' | 'practitioner' | 'production'), mechanism, concept_tags (>= 3 unique entries from CONTROLLED_CONCEPT_TAGS), failure_modes (>= 1), presets (>= 1), course_topics (>= 1), contract, crate_name, repo_commit, fingerprint, fingerprint_source ('sim-product-v1' | 'pack-wasm-legacy'), track_d_score (share_pull * teach_value * build_cost in 1..=125), page_url, poster_image, poster_sha256, pack, boot_js, web_js, wasm_file, wasm_sha256, and scenarios[] (>= 1)"
       - "poster_image, boot_js, web_js, and wasm_file resolve to built files on disk with matching poster_sha256 and wasm_sha256"
   scenario_and_beat_contract:
     formula: "simIndexScenarioValid(s) == true"
     domain: "s in SimScenario"
     invariants:
-      - "Each scenario carries id, title, scenario_hash, behavior_state_hash, behavior_frame_hash, duration_s > 0, silent, and non-empty beats[]"
+      - "Each scenario carries id, title, scenario_hash (computed solely from canonical scenario metadata), behavior_state_hash, behavior_frame_hash, duration_s > 0, silent, and non-empty beats[]"
       - "Each beat carries at_s in [0, duration_s], non-empty label, and narration; narration may be empty ONLY when silent == true"
   behavioral_fingerprint_and_retirement:
     formula: "simIndexFingerprintValid(e) == true && simIndexNoSilentDrop(e) == true"
     domain: "e in SimIndexEntry"
     invariants:
       - "fingerprint equals compute_sim_fingerprint(scenarios) derived from per-scenario scenario_hash, behavior_state_hash, and behavior_frame_hash"
-      - "Comment-only source edits leave behavioral fingerprints unchanged; shared-math constant changes flip behavior_state_hash and fingerprint of every affected simulation while isolating unaffected scenarios"
+      - "sim-product-v1 entries load committed site/content/fingerprints/*.toml locks whose behavior_state_hash and behavior_frame_hash never mix pack-wide wasm_sha256; unmigrated packs declare fingerprint_source == 'pack-wasm-legacy' honestly without synthetic oscillators"
+      - "Comment-only source edits leave committed behavioral hashes unchanged; editing Scenario B causes 0 change to Scenario A hashes; changing a shared math constant updates behavior_state_hash and fingerprint of affected simulations"
       - "Each retired[] record carries id, retired_at, reason, and replacement_id; any id present in prior_published missing from simulations[] without a retired[] entry is refused"
 
 proof_obligations:
   - id: PO-SIM-INDEX-001
     type: completeness
-    property: "Every built simulation page has a complete, unique sim-index-v1 record with >= 3 concept_tags, >= 1 failure_modes, and >= 1 scenarios"
+    property: "Every built simulation page has a complete, unique sim-index-v1 record with controlled concept_tags (>= 3), difficulty, presets, Track D product score (1..=125), >= 1 failure_modes, and >= 1 scenarios"
     formal: "∀e ∈ SimIndexEntry: simIndexSchemaValid(e) == true ∧ simIndexRecordComplete(e) == true ∧ simIndexTagCount(e) >= 3 ∧ simIndexFailureModeCount(e) >= 1 ∧ simIndexScenarioCount(e) >= 1"
   - id: PO-SIM-INDEX-002
     type: invariant
@@ -55,7 +58,7 @@ proof_obligations:
     formal: "∀s ∈ SimScenario: simIndexScenarioValid(s) == true"
   - id: PO-SIM-INDEX-003
     type: determinism
-    property: "Behavioral fingerprints are deterministic and prior-published simulation ids cannot be silently dropped without retired[] entries"
+    property: "Behavioral fingerprints honor TF-1 provenance (sim-product-v1 vs pack-wasm-legacy) deterministically and prior-published simulation ids cannot be silently dropped without retired[] entries"
     formal: "∀e ∈ SimIndexEntry: simIndexFingerprintValid(e) == true ∧ simIndexNoSilentDrop(e) == true"
 
 falsification_tests:
@@ -64,14 +67,14 @@ falsification_tests:
     prediction: "An empty simulations[] array or missing route-manifest simulation id fails validate_sim_index and site-gates"
     if_fails: "sim-index.json accepted empty catalog or dropped a live simulation page"
   - id: FALSIFY-SIM-INDEX-002
-    rule: "required_fields_and_scenarios"
-    prediction: "A simulation with 0 scenarios, < 3 concept_tags, 0 failure_modes, any empty required field, or empty beat narration when silent == false is refused"
-    if_fails: "Incomplete simulation metadata or silent narration gap passed validation"
+    rule: "required_fields_and_taxonomy"
+    prediction: "A simulation with 0 scenarios, uncontrolled or < 3 concept_tags, invalid difficulty, empty presets, track_d_score outside 1..=125, or empty beat narration when silent == false is refused"
+    if_fails: "Incomplete simulation metadata, raw slug tag garbage, or silent narration gap passed validation"
   - id: FALSIFY-SIM-INDEX-003
     rule: "unique_ids_and_structured_retirement"
     prediction: "Duplicate simulation id or dropping an id present in prior_published without a retired[] entry is refused"
     if_fails: "Duplicate id or silent simulation removal bypassed retirement provenance"
   - id: FALSIFY-SIM-INDEX-004
-    rule: "behavioral_fingerprint_isolation"
-    prediction: "Comment-only edits produce 0 diff, shared-math constant edits flip behavior_state_hash and fingerprint of affected sims, and editing Scenario B causes 0 change to Scenario A hashes"
-    if_fails: "Behavioral fingerprint suffered false positives on comments or cross-scenario leakage"
+    rule: "tf1_behavioral_provenance_and_isolation"
+    prediction: "Stale lock scenario_hash, sim-product-v1 mixing wasm_sha256, or pack-wasm-legacy fabricating non-wasm hashes is refused; comment-only edits produce 0 diff, Scenario B edits leave Scenario A unchanged, and shared math constant edits flip behavior_state_hash"
+    if_fails: "TF-1 provenance was falsified by synthetic hashes, wasm_sha256 mixing, or cross-scenario leakage"

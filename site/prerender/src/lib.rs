@@ -322,9 +322,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         html::render_doc(&page::not_found_page(&c)).into_bytes(),
     );
     emit_models_and_sims(&c, &boots, &apr_assets.hashes, &game_apr_assets, &mut files)?;
+    let fp_locks = sim_index::load_fingerprint_locks(&site_dir.join("content"))?;
     files.insert(
         "api/v1/sim-index.json".into(),
-        sim_index::render_sim_index(&c, &pack_meta, &files)?.into_bytes(),
+        sim_index::render_sim_index(&c, &pack_meta, &files, &fp_locks)?.into_bytes(),
     );
     emit_solutions_sheets_math(&c, &boots, &mut files)?;
 
