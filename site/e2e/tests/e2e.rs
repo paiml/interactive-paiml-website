@@ -2591,7 +2591,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
             mp4_route,
             "output[data-mp4-output]",
             Duration::from_secs(5),
-            |t| t == "Export cancelled" || t.starts_with("Saved "),
+            |t| t == "Export cancelled",
         )
         .await;
     }

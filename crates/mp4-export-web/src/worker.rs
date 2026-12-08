@@ -1,16 +1,20 @@
 //! Dedicated Web Worker off-main-thread H.264 WebCodecs encoder & ISO-BMFF muxer
 //! (`wasm32` only). Zero `thread_local!`, zero `unsafe`. Receives zero-copy
 //! transferred `VideoFrame`s via `postMessage` and replies with bounded-backpressure
-//! `ack` telemetry and the final fast-start `.mp4` `Blob`.
+//! `ack` telemetry and the final fast-start `.mp4` `Blob`. Cancel is the main
+//! thread terminating this worker.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use js_sys::{Function, Object};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::cadence::BackpressureGate;
 use crate::encoder::{get_prop, probe_webcodecs_config, set_prop, JsVideoFrame, WebCodecsSession};
+
+type SessionSlot = Rc<RefCell<Option<WebCodecsSession>>>;
 
 fn post_msg(msg: &Object) {
     let global = js_sys::global();
@@ -26,12 +30,21 @@ fn post_ready(ok: bool) {
     post_msg(&obj);
 }
 
-fn post_ack(encoded: u32, bytes: usize) {
-    let obj = Object::new();
-    set_prop(&obj, "kind", &JsValue::from_str("ack"));
-    set_prop(&obj, "encoded", &JsValue::from_f64(f64::from(encoded)));
-    set_prop(&obj, "bytes", &JsValue::from_f64(bytes as f64));
-    post_msg(&obj);
+/// Post one `ack` for every frame the gate releases at the current queue depth.
+fn post_released_acks(sess: &WebCodecsSession, gate: &Cell<BackpressureGate>) {
+    let mut g = gate.get();
+    let released = g.release(sess.queue_size());
+    gate.set(g);
+    for _ in 0..released {
+        let obj = Object::new();
+        set_prop(&obj, "kind", &JsValue::from_str("ack"));
+        set_prop(
+            &obj,
+            "bytes",
+            &JsValue::from_f64(sess.payload_bytes() as f64),
+        );
+        post_msg(&obj);
+    }
 }
 
 fn post_err(err: &str) {
@@ -44,7 +57,8 @@ fn post_err(err: &str) {
 /// Stateful Dedicated Worker handle owned by the worker module scope (zero `thread_local!`).
 #[wasm_bindgen]
 pub struct Mp4Worker {
-    session: Rc<RefCell<Option<WebCodecsSession>>>,
+    session: SessionSlot,
+    gate: Rc<Cell<BackpressureGate>>,
 }
 
 #[wasm_bindgen]
@@ -53,15 +67,15 @@ impl Mp4Worker {
     pub fn new() -> Self {
         Self {
             session: Rc::new(RefCell::new(None)),
+            gate: Rc::default(),
         }
     }
 
-    pub fn on_message(&self, msg: JsValue) {
-        match get_prop(&msg, "cmd").as_string().as_deref() {
+    pub fn on_message(&self, msg: &JsValue) {
+        match get_prop(msg, "cmd").as_string().as_deref() {
             Some("init") => self.handle_init(),
-            Some("frame") => self.handle_frame(&msg),
+            Some("frame") => self.handle_frame(msg),
             Some("finish") => self.handle_finish(),
-            Some("cancel") => self.handle_cancel(),
             _ => {}
         }
     }
@@ -69,15 +83,19 @@ impl Mp4Worker {
 
 impl Mp4Worker {
     fn handle_init(&self) {
-        if let Ok(mut slot) = self.session.try_borrow_mut() {
-            if let Some(prev) = slot.take() {
-                prev.abort();
-            }
-        }
         let slot_ref = Rc::clone(&self.session);
+        let gate = Rc::clone(&self.gate);
         probe_webcodecs_config(move |maybe_cfg| {
             if let Some(cfg) = maybe_cfg {
-                let sess = WebCodecsSession::new(&cfg);
+                let mut sess = WebCodecsSession::new(&cfg, || post_err("VideoEncoder error"));
+                let s_ref = Rc::clone(&slot_ref);
+                sess.listen_dequeue(move |_ev: JsValue| {
+                    if let Ok(slot) = s_ref.try_borrow() {
+                        if let Some(ref wc) = *slot {
+                            post_released_acks(wc, &gate);
+                        }
+                    }
+                });
                 if let Ok(mut slot) = slot_ref.try_borrow_mut() {
                     *slot = Some(sess);
                 }
@@ -91,49 +109,25 @@ impl Mp4Worker {
     fn handle_frame(&self, msg: &JsValue) {
         let frame: JsVideoFrame = get_prop(msg, "frame").unchecked_into();
         let idx = get_prop(msg, "idx").as_f64().unwrap_or(0.0) as u32;
-        let encoded = idx.saturating_add(1);
 
-        let res = {
-            let Ok(borrow) = self.session.try_borrow() else {
-                frame.close();
-                post_err("worker busy");
-                return;
-            };
-            let Some(ref sess) = *borrow else {
-                frame.close();
-                post_err("worker encoder not initialized");
-                return;
-            };
-            match sess.encode_frame(&frame, idx) {
-                Err(e) => Err(e),
-                Ok(()) => {
-                    let bytes = sess.payload_bytes();
-                    if sess.queue_full() {
-                        let s_ref = Rc::clone(&self.session);
-                        sess.on_dequeue_once(move |_ev: JsValue| {
-                            let cur_bytes = s_ref.try_borrow().ok().map_or(bytes, |b| {
-                                if let Some(ref wc) = *b {
-                                    wc.clear_dequeue();
-                                    wc.payload_bytes()
-                                } else {
-                                    bytes
-                                }
-                            });
-                            post_ack(encoded, cur_bytes);
-                        });
-                        Ok(None)
-                    } else {
-                        Ok(Some(bytes))
-                    }
-                }
-            }
+        let Ok(borrow) = self.session.try_borrow() else {
+            frame.close();
+            post_err("worker busy");
+            return;
         };
-
-        match res {
-            Ok(Some(bytes)) => post_ack(encoded, bytes),
-            Ok(None) => {}
-            Err(e) => post_err(e),
+        let Some(ref sess) = *borrow else {
+            frame.close();
+            post_err("worker encoder not initialized");
+            return;
+        };
+        if let Err(e) = sess.encode_frame(&frame, idx) {
+            post_err(e);
+            return;
         }
+        let mut g = self.gate.get();
+        g.hold();
+        self.gate.set(g);
+        post_released_acks(sess, &self.gate);
     }
 
     fn handle_finish(&self) {
@@ -156,13 +150,5 @@ impl Mp4Worker {
             }
             Err(e) => post_err(e),
         });
-    }
-
-    fn handle_cancel(&self) {
-        if let Ok(mut slot) = self.session.try_borrow_mut() {
-            if let Some(sess) = slot.take() {
-                sess.abort();
-            }
-        }
     }
 }

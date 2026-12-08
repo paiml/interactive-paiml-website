@@ -3,6 +3,9 @@
 pub mod layout_audit;
 
 use chromiumoxide::browser::{Browser as CdpBrowser, BrowserConfig as CdpConfig};
+use chromiumoxide::cdp::browser_protocol::browser::{
+    SetDownloadBehaviorBehavior, SetDownloadBehaviorParams,
+};
 use chromiumoxide::cdp::browser_protocol::emulation::SetDeviceMetricsOverrideParams;
 use chromiumoxide::cdp::browser_protocol::input::{
     DispatchKeyEventParams, DispatchKeyEventType, InsertTextParams,
@@ -25,34 +28,75 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
+/// How to break the MP4 export worker's own `.wasm` fetch. The page's first fetch is
+/// always served, so only the worker's initialization is affected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkerWasmFault {
+    /// Never answer: the worker stays silent forever.
+    Stall,
+    /// Answer 503: worker initialization rejects.
+    ServerError,
+}
+
+#[derive(Debug)]
+struct FaultPlan {
+    fault: WorkerWasmFault,
+    fetches: AtomicU64,
+}
+
 /// Embedded HTTP static server serving `site/public` with strict MIME types and error logging.
 pub struct StaticSiteServer {
     addr: SocketAddr,
     bad_responses: Arc<Mutex<Vec<String>>>,
+    fault: Option<Arc<FaultPlan>>,
     task: JoinHandle<()>,
 }
 
 impl StaticSiteServer {
     /// Start serving `root` on `127.0.0.1:0`.
     pub async fn start(root: PathBuf) -> Self {
+        Self::launch(root, None).await
+    }
+
+    /// Start serving `root`, injecting `fault` into the MP4 export worker's wasm fetch.
+    pub async fn start_with_fault(root: PathBuf, fault: WorkerWasmFault) -> Self {
+        let plan = FaultPlan {
+            fault,
+            fetches: AtomicU64::new(0),
+        };
+        Self::launch(root, Some(Arc::new(plan))).await
+    }
+
+    /// Number of MP4 export `.wasm` requests seen by a fault-injecting server.
+    #[must_use]
+    pub fn mp4_wasm_fetches(&self) -> u64 {
+        self.fault
+            .as_ref()
+            .map_or(0, |p| p.fetches.load(Ordering::SeqCst))
+    }
+
+    async fn launch(root: PathBuf, fault: Option<Arc<FaultPlan>>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind loopback static server");
         let addr = listener.local_addr().expect("local addr");
         let bad_responses = Arc::new(Mutex::new(Vec::new()));
         let bad_clone = Arc::clone(&bad_responses);
+        let plan = fault.clone();
         let task = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let r = root.clone();
                 let bad = Arc::clone(&bad_clone);
+                let plan = plan.clone();
                 tokio::spawn(async move {
-                    serve_connection(stream, &r, &bad).await;
+                    serve_connection(stream, &r, &bad, plan.as_deref()).await;
                 });
             }
         });
         Self {
             addr,
             bad_responses,
+            fault,
             task,
         }
     }
@@ -123,10 +167,31 @@ async fn write_http_ok(stream: &mut TcpStream, method: &str, bytes: &[u8], mime:
     }
 }
 
+/// The fault to apply to `target`, if it is a worker (non-first) MP4 export wasm fetch.
+fn fault_for(target: &str, plan: Option<&FaultPlan>) -> Option<WorkerWasmFault> {
+    let plan = plan?;
+    if !(target.contains("/mp4-export/") && target.ends_with(".wasm")) {
+        return None;
+    }
+    (plan.fetches.fetch_add(1, Ordering::SeqCst) > 0).then_some(plan.fault)
+}
+
+async fn apply_fault(stream: &mut TcpStream, fault: WorkerWasmFault) {
+    match fault {
+        WorkerWasmFault::Stall => std::future::pending::<()>().await,
+        WorkerWasmFault::ServerError => {
+            let _ = stream
+                .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+        }
+    }
+}
+
 async fn serve_connection(
     mut stream: TcpStream,
     root: &StdPath,
     bad_responses: &Arc<Mutex<Vec<String>>>,
+    plan: Option<&FaultPlan>,
 ) {
     let mut buf = [0u8; 8192];
     let Ok(n) = stream.read(&mut buf).await else {
@@ -146,6 +211,10 @@ async fn serve_connection(
         let _ = stream
             .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             .await;
+        return;
+    }
+    if let Some(fault) = fault_for(target, plan) {
+        apply_fault(&mut stream, fault).await;
         return;
     }
     let found = safe_resolve(root, target)
@@ -238,6 +307,16 @@ impl HeadlessSession {
             .expect("open browser page");
         let log = CdpErrorLog::attach(&page).await;
         (page, log)
+    }
+
+    /// Save page-initiated downloads into `dir`, so a test can read the file back.
+    pub async fn allow_downloads(&self, dir: &StdPath) {
+        let params = SetDownloadBehaviorParams::builder()
+            .behavior(SetDownloadBehaviorBehavior::Allow)
+            .download_path(dir.to_string_lossy())
+            .build()
+            .expect("build download behavior");
+        self.browser.execute(params).await.expect("allow downloads");
     }
 
     /// Shut down browser cleanly.

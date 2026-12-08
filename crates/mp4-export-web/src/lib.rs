@@ -34,8 +34,10 @@ fn is_valid_loader_name(name: &str) -> bool {
 /// Emit the tiny lazy ES module booter (~260 B gz) that ALSO serves as the
 /// same-origin Dedicated Web Worker entry point (`worker-src 'self'`).
 ///
-/// - In a Dedicated Worker (`typeof document === "undefined"`): imports `./<loader_filename>`
-///   once and forwards `self.onmessage` to `mp4_worker_message`.
+/// - In a Dedicated Worker (no `self.document`): imports `./<loader_filename>` once and
+///   forwards `onmessage` to `Mp4Worker.on_message`. A failed import, init or message
+///   is an unhandled rejection, which `Worker.onerror` on main never sees, so it is
+///   posted back as `{kind:"err"}`.
 /// - On the main thread: attaches a single delegated click listener on `document` matching
 ///   `[data-mp4-export-trigger],[data-mp4-cancel]` and dynamically imports `./<loader_filename>`
 ///   ONLY on first click (0 bytes WASM on initial page load), passing `import.meta.url` as
@@ -48,13 +50,14 @@ pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
     js.push_str("let m;const u=\"./");
     js.push_str(loader_filename);
     js.push_str(
-        "\";if(typeof document===\"undefined\"){\
+        "\";if(!self.document){\
+         onunhandledrejection=()=>postMessage({kind:\"err\"});\
          const r=import(u).then(async x=>{await x.default();return new x.Mp4Worker();});\
-         self.onmessage=async e=>(await r).on_message(e.data);\
+         onmessage=async e=>(await r).on_message(e.data);\
          }else{\
          const w=import.meta.url;\
          document.addEventListener(\"click\",async e=>{\
-         const b=e.target&&e.target.closest&&e.target.closest(\"[data-mp4-export-trigger],[data-mp4-cancel]\");\
+         const b=e.target?.closest?.(\"[data-mp4-export-trigger],[data-mp4-cancel]\");\
          if(!b)return;\
          if(!m){m=await import(u);await m.default();}\
          m.mp4_export_trigger(b,w);});}\n",
@@ -75,6 +78,7 @@ mod tests {
         assert!(js.contains("Mp4Worker"));
         assert!(js.contains("import.meta.url"));
         assert!(js.contains("mp4_export_trigger"));
+        assert!(js.contains("onunhandledrejection=()=>postMessage({kind:\"err\"})"));
         assert!(js.len() < 480);
 
         assert!(boot_js("").is_err());

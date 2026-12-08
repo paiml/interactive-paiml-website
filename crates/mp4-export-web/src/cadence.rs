@@ -126,6 +126,33 @@ pub const fn needs_backpressure(queue_size: u32) -> bool {
     queue_size >= MAX_ENCODE_QUEUE
 }
 
+/// Work held back while the encoder queue is full.
+///
+/// Counts worker frame `ack`s, or the main-thread's next capture tick.
+/// `VideoEncoder.ondequeue` is a single slot, so the holder installs one handler
+/// and this gate counts everything waiting on it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BackpressureGate {
+    held: u32,
+}
+
+impl BackpressureGate {
+    /// Record one more unit of held work.
+    pub fn hold(&mut self) {
+        self.held = self.held.saturating_add(1);
+    }
+
+    /// Take **every** held unit once the queue has room; `0` while it is still full.
+    #[must_use]
+    pub fn release(&mut self, queue_size: u32) -> u32 {
+        if needs_backpressure(queue_size) {
+            0
+        } else {
+            std::mem::take(&mut self.held)
+        }
+    }
+}
+
 /// True if recording must stop because frame count or manual byte cap was reached.
 #[must_use]
 pub const fn cap_reached(
@@ -307,6 +334,22 @@ mod tests {
         assert!(is_keyframe_index(60));
         assert!(!needs_backpressure(7));
         assert!(needs_backpressure(8));
+    }
+
+    /// F1: every frame encoded while the queue is full must still be acked by the
+    /// dequeue that follows, or the main thread waits at `MAX_IN_FLIGHT` forever.
+    #[test]
+    fn backpressure_gate_releases_every_held_ack() {
+        let mut gate = BackpressureGate::default();
+        for _ in 0..MAX_IN_FLIGHT {
+            gate.hold();
+            assert_eq!(gate.release(MAX_ENCODE_QUEUE), 0);
+        }
+        assert_eq!(gate.release(MAX_ENCODE_QUEUE - 1), MAX_IN_FLIGHT);
+        assert_eq!(gate.release(0), 0);
+        gate.hold();
+        assert_eq!(gate.release(0), 1);
+        assert_ne!(format!("{gate:?}"), "");
     }
 
     #[test]

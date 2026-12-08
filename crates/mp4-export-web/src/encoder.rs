@@ -32,14 +32,16 @@ extern "C" {
     #[wasm_bindgen(method)]
     fn configure(this: &JsVideoEncoder, config: &Object);
 
-    #[wasm_bindgen(method)]
-    fn encode(this: &JsVideoEncoder, frame: &JsVideoFrame, options: &Object);
+    #[wasm_bindgen(method, catch)]
+    fn encode(this: &JsVideoEncoder, frame: &JsVideoFrame, options: &Object)
+        -> Result<(), JsValue>;
 
     #[wasm_bindgen(method)]
     fn flush(this: &JsVideoEncoder) -> Promise;
 
-    #[wasm_bindgen(method)]
-    fn close(this: &JsVideoEncoder);
+    /// Throws `InvalidStateError` if an encoder error already closed it.
+    #[wasm_bindgen(method, catch)]
+    fn close(this: &JsVideoEncoder) -> Result<(), JsValue>;
 
     #[wasm_bindgen(method, getter, js_name = encodeQueueSize)]
     fn encode_queue_size(this: &JsVideoEncoder) -> u32;
@@ -180,11 +182,13 @@ pub struct WebCodecsSession {
     error_flag: Rc<RefCell<Option<&'static str>>>,
     _on_output: Closure<dyn FnMut(JsValue, JsValue)>,
     _on_error: Closure<dyn FnMut(JsValue)>,
+    on_dequeue: Option<Closure<dyn FnMut(JsValue)>>,
 }
 
 impl WebCodecsSession {
-    /// Configure and open a new WebCodecs H.264 encoder session.
-    pub fn new(config: &Object) -> Self {
+    /// Configure and open a new WebCodecs H.264 encoder session. `on_fatal` runs
+    /// when the encoder reports an error, since no further output will arrive.
+    pub fn new<E: Fn() + 'static>(config: &Object, on_fatal: E) -> Self {
         let muxer = Rc::new(RefCell::new(Mp4Muxer::new(
             EXPORT_WIDTH as u16,
             EXPORT_HEIGHT as u16,
@@ -221,6 +225,7 @@ impl WebCodecsSession {
             if let Ok(mut slot) = err_ref.try_borrow_mut() {
                 *slot = Some("VideoEncoder error");
             }
+            on_fatal();
         });
 
         let init = Object::new();
@@ -235,6 +240,7 @@ impl WebCodecsSession {
             error_flag,
             _on_output: on_output,
             _on_error: on_error,
+            on_dequeue: None,
         }
     }
 
@@ -244,19 +250,26 @@ impl WebCodecsSession {
     }
 
     #[must_use]
-    pub fn queue_full(&self) -> bool {
-        needs_backpressure(self.encoder.encode_queue_size())
+    pub fn queue_size(&self) -> u32 {
+        self.encoder.encode_queue_size()
     }
 
-    pub fn on_dequeue_once<F: FnMut(JsValue) + 'static>(&self, cb: F) {
+    #[must_use]
+    pub fn queue_full(&self) -> bool {
+        needs_backpressure(self.queue_size())
+    }
+
+    /// Install the session's only `ondequeue` handler, owned until abort/finish.
+    pub fn listen_dequeue<F: FnMut(JsValue) + 'static>(&mut self, cb: F) {
         let closure = Closure::<dyn FnMut(JsValue)>::new(cb);
         self.encoder
             .set_ondequeue(Some(closure.as_ref().unchecked_ref()));
-        closure.forget();
+        self.on_dequeue = Some(closure);
     }
 
-    pub fn clear_dequeue(&self) {
+    fn unlisten_dequeue(&mut self) {
         self.encoder.set_ondequeue(None);
+        self.on_dequeue = None;
     }
 
     /// Encode a transferred or local `VideoFrame` and immediately `frame.close()`.
@@ -273,9 +286,9 @@ impl WebCodecsSession {
             "keyFrame",
             &JsValue::from_bool(is_keyframe_index(frame_idx)),
         );
-        self.encoder.encode(frame, &opts);
+        let res = self.encoder.encode(frame, &opts);
         frame.close();
-        Ok(())
+        res.map_err(|_| "VideoEncoder encode failed")
     }
 
     /// Encode one `1920x1080` offscreen canvas frame and immediately `frame.close()`.
@@ -289,16 +302,17 @@ impl WebCodecsSession {
     }
 
     /// Abort encoding immediately without flushing or muxing.
-    pub fn abort(self) {
-        self.encoder.set_ondequeue(None);
-        self.encoder.close();
+    pub fn abort(mut self) {
+        self.unlisten_dequeue();
+        let _ = self.encoder.close();
     }
 
     /// Flush encoder, close it, and finalize into a fast-start `.mp4` `Blob`.
     pub fn finish<F: FnOnce(Result<(JsBlob, &'static str), &'static str>) + 'static>(
-        self,
+        mut self,
         on_done: F,
     ) {
+        self.unlisten_dequeue();
         let done = Rc::new(RefCell::new(Some(on_done)));
         let muxer = Rc::clone(&self.muxer);
         let error_flag = Rc::clone(&self.error_flag);
@@ -316,7 +330,7 @@ impl WebCodecsSession {
 fn close_session(slot: &Rc<RefCell<Option<WebCodecsSession>>>) {
     if let Ok(mut s_slot) = slot.try_borrow_mut() {
         if let Some(s) = s_slot.take() {
-            s.encoder.close();
+            let _ = s.encoder.close();
         }
     }
 }
