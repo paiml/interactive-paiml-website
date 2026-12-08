@@ -30,6 +30,7 @@ pub struct SceneParams {
     pub height: Option<f32>,
     pub weight_override: Option<f32>,
     pub z_mode: bool,
+    pub reduced_motion: bool,
 }
 
 impl Default for SceneParams {
@@ -44,8 +45,36 @@ impl Default for SceneParams {
             height: None,
             weight_override: None,
             z_mode: true,
+            reduced_motion: false,
         }
     }
+}
+
+pub(crate) fn anim_ease(ov: Option<f32>, reduced: bool, t: f32, dur: f32, floor: f32) -> f32 {
+    ov.unwrap_or_else(|| {
+        if reduced {
+            1.0
+        } else {
+            ease_out_cubic((t / dur).max(floor).min(1.0))
+        }
+    })
+}
+
+pub(crate) fn anim_smooth(
+    ov: Option<f32>,
+    reduced: bool,
+    t: f32,
+    a: f32,
+    b: f32,
+    floor: f32,
+) -> f32 {
+    ov.unwrap_or_else(|| {
+        if reduced {
+            1.0
+        } else {
+            smoothstep(a, b, t).max(floor)
+        }
+    })
 }
 
 fn ecdf_step_color(k: usize) -> [f32; 3] {
@@ -60,12 +89,8 @@ fn ecdf_step_color(k: usize) -> [f32; 3] {
 /// 1. `c2-percentile-staircase` (C2 1.1.5): 3D ECDF staircase of total match goals + P25/P50/P75 glass planes.
 pub fn build_percentile_staircase(ecdf: &EcdfGoals, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.4, 2.8, 0.7);
-    let rise = p
-        .bar_scale
-        .unwrap_or_else(|| ease_out_cubic((p.time_sec / 2.8).clamp(0.15, 1.0)));
-    let plane_in = p
-        .plane_sweep
-        .unwrap_or_else(|| smoothstep(1.4, 3.6, p.time_sec).max(0.25));
+    let rise = anim_ease(p.bar_scale, p.reduced_motion, p.time_sec, 2.8, 0.15);
+    let plane_in = anim_smooth(p.plane_sweep, p.reduced_motion, p.time_sec, 1.4, 3.6, 0.25);
 
     let max_h = 3.2_f32;
     let step_w = 0.62_f32;
@@ -132,17 +157,14 @@ pub fn build_percentile_staircase(ecdf: &EcdfGoals, p: &SceneParams, batch: &mut
 /// 2. `c2-skew-tails-hist` (C2 1.2.3): Extruded `overall_rating` histogram + mean & median pillars.
 pub fn build_skew_tails_hist(hist: &RatingHistogram, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.6, 2.8, 0.7);
-    let grow = p
-        .bar_scale
-        .unwrap_or_else(|| ease_out_cubic((p.time_sec / 2.6).clamp(0.18, 1.0)));
-    let pillar_rise = p
-        .height
-        .unwrap_or_else(|| smoothstep(1.2, 3.8, p.time_sec).max(0.35));
+    let grow = anim_ease(p.bar_scale, p.reduced_motion, p.time_sec, 2.6, 0.18);
+    let pillar_rise = anim_smooth(p.height, p.reduced_motion, p.time_sec, 1.2, 3.8, 0.35);
 
     let max_b = hist.max_bin as f32;
     let bin_w = 0.48_f32;
     let x_start = -3.6_f32;
-    let rating_to_x = |r: f32| -> f32 { x_start + ((r - 48.0) / 3.0) * bin_w };
+    // Bin i covers ratings [48 + 3i ..= 50 + 3i], centered at 49 + 3i.
+    let rating_to_x = |r: f32| -> f32 { x_start + ((r - 49.0) / 3.0) * bin_w };
 
     for (i, &cnt) in hist.bins.iter().enumerate() {
         let frac = (cnt as f32) / max_b;
@@ -224,12 +246,8 @@ pub fn build_skew_tails_hist(hist: &RatingHistogram, p: &SceneParams, batch: &mu
 /// 3. `c2-league-box-array` (C2 1.3.2): 11-league 3D box-and-whisker array with floating outlier spheres.
 pub fn build_league_box_array(boxes: &[LeagueBoxStats], p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.8, 2.4, 0.7);
-    let grow = p
-        .bar_scale
-        .unwrap_or_else(|| ease_out_cubic((p.time_sec / 2.6).clamp(0.20, 1.0)));
-    let out_show = p
-        .explode
-        .unwrap_or_else(|| smoothstep(1.6, 4.0, p.time_sec).max(0.30));
+    let grow = anim_ease(p.bar_scale, p.reduced_motion, p.time_sec, 2.6, 0.20);
+    let out_show = anim_smooth(p.explode, p.reduced_motion, p.time_sec, 1.6, 4.0, 0.30);
 
     let y_scale = 0.36_f32;
     let spacing = 0.78_f32;
@@ -312,12 +330,8 @@ pub fn build_home_advantage_pairs(
     batch: &mut SceneBatch,
 ) {
     push_studio_grid(batch, 0.0, 4.8, 2.4, 0.7);
-    let grow = p
-        .bar_scale
-        .unwrap_or_else(|| ease_out_cubic((p.time_sec / 2.8).clamp(0.18, 1.0)));
-    let cap_show = p
-        .explode
-        .unwrap_or_else(|| smoothstep(1.8, 4.2, p.time_sec).max(0.35));
+    let grow = anim_ease(p.bar_scale, p.reduced_motion, p.time_sec, 2.8, 0.18);
+    let cap_show = anim_smooth(p.explode, p.reduced_motion, p.time_sec, 1.8, 4.2, 0.35);
 
     let y_scale = 5.4_f32;
     let spacing = 0.78_f32;
@@ -337,9 +351,20 @@ pub fn build_home_advantage_pairs(
         let x = x0 + (i as f32) * spacing;
         let hy = r.home_rate * y_scale * grow;
         let ay = r.away_rate * y_scale * grow;
+        let selected = r.league_id == p.league_id;
 
         push_bar_lit(batch, x, 0.58, 0.28, 0.28, 0.0, hy, AMBER);
         push_bar_lit(batch, x, -0.58, 0.28, 0.28, 0.0, ay, BLUE);
+        if selected {
+            push_ring(
+                batch,
+                Vec3::new(x, 0.03, 0.58),
+                Vec3::new(0.0, 1.0, 0.0),
+                0.28,
+                16,
+                [AMBER[0], AMBER[1], AMBER[2], 0.95],
+            );
+        }
 
         // Wilson 95% CI translucent error caps + vertical stems.
         let h_lo = r.home_lo * y_scale * grow;
@@ -388,9 +413,7 @@ pub fn build_running_rate_ribbon(
     batch: &mut SceneBatch,
 ) {
     push_studio_grid(batch, 0.0, 4.8, 2.8, 0.7);
-    let path_frac = p
-        .plane_sweep
-        .unwrap_or_else(|| smoothstep(0.0, 5.5, p.time_sec).max(0.45));
+    let path_frac = anim_smooth(p.plane_sweep, p.reduced_motion, p.time_sec, 0.0, 5.5, 0.45);
     let rib_scale = p.height.unwrap_or(1.0).clamp(0.25, 1.8);
 
     let count = (((pts.len() as f32) * path_frac).round() as usize).clamp(3, pts.len().max(3));
@@ -465,12 +488,8 @@ pub fn build_running_rate_ribbon(
 /// 6. `c2-poisson-fit-bars` (C2 2.2.3): Fitted Poisson PMF bars vs observed goal frequency bars (`k = 0..=7`).
 pub fn build_poisson_fit_bars(pois: &PoissonFit, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.4, 2.4, 0.7);
-    let fit_grow = p
-        .bar_scale
-        .unwrap_or_else(|| ease_out_cubic((p.time_sec / 2.2).clamp(0.20, 1.0)));
-    let obs_grow = p
-        .merge
-        .unwrap_or_else(|| smoothstep(1.2, 3.6, p.time_sec).max(0.35));
+    let fit_grow = anim_ease(p.bar_scale, p.reduced_motion, p.time_sec, 2.2, 0.20);
+    let obs_grow = anim_smooth(p.merge, p.reduced_motion, p.time_sec, 1.2, 3.6, 0.35);
 
     let y_scale = 8.2_f32;
     let spacing = 0.92_f32;

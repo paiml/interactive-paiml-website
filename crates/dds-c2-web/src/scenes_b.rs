@@ -13,28 +13,23 @@ use crate::geom3d::{
     push_terrain_quad,
 };
 use crate::math3d::{
-    ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, BORDER, CORAL, ELEV,
-    EMERALD, TEXT_MUTED, TEXT_PRIMARY,
+    lerp_rgb, SceneBatch, Vec3, AMBER, BLUE, CORAL, ELEV, EMERALD, TEXT_MUTED, TEXT_PRIMARY,
 };
-use crate::scenes_a::SceneParams;
+use crate::scenes_a::{anim_ease, anim_smooth, SceneParams};
 use crate::stats::{BootstrapCloud, ConfounderData, LeagueZMatrix, MonteCarloSeasons, PlayerZRow};
 
-fn push_ellipse_ring(
+fn push_simplex_ellipse(
     batch: &mut SceneBatch,
     center: Vec3,
-    rx: f32,
-    ry: f32,
-    rz: f32,
-    plane: u8,
+    basis_u: Vec3,
+    basis_v: Vec3,
     rgba: [f32; 4],
 ) {
-    let segs = 36usize;
-    let pt = |a: f32| -> Vec3 {
-        match plane {
-            0 => Vec3::new(center.x + rx * a.cos(), center.y + ry * a.sin(), center.z),
-            1 => Vec3::new(center.x + rx * a.cos(), center.y, center.z + rz * a.sin()),
-            _ => Vec3::new(center.x, center.y + ry * a.cos(), center.z + rz * a.sin()),
-        }
+    let segs = 40usize;
+    let pt = |ang: f32| -> Vec3 {
+        center
+            .add(basis_u.scale(ang.cos()))
+            .add(basis_v.scale(ang.sin()))
     };
     for i in 0..segs {
         let a0 = TAU * (i as f32) / (segs as f32);
@@ -43,12 +38,21 @@ fn push_ellipse_ring(
     }
 }
 
-fn mc_point_color(idx: usize, z_dist: f32) -> [f32; 4] {
+fn mc_mahalanobis_2d(dh: f32, dd: f32, mc: &MonteCarloSeasons) -> f32 {
+    let vh = (mc.sd_hw * mc.sd_hw).max(1.0);
+    let vd = (mc.sd_dr * mc.sd_dr).max(1.0);
+    let c = mc.cov_hd;
+    let det = (vh * vd - c.powi(2)).max(1.0);
+    let q = (vd * dh * dh - 2.0 * c * dh * dd + vh * dd * dd) / det;
+    q.max(0.0).sqrt()
+}
+
+fn mc_point_color(idx: usize, maha: f32) -> [f32; 4] {
     let col = if idx == 0 {
         AMBER
-    } else if z_dist <= 1.25 {
+    } else if maha <= 1.25 {
         EMERALD
-    } else if z_dist <= 2.1 {
+    } else if maha <= 2.1 {
         BLUE
     } else {
         CORAL
@@ -56,19 +60,15 @@ fn mc_point_color(idx: usize, z_dist: f32) -> [f32; 4] {
     [col[0], col[1], col[2], if idx == 0 { 1.0 } else { 0.82 }]
 }
 
-/// 7. `c2-season-monte-carlo-cloud` (C2 2.2.5): 1,000 seeded Poisson seasons + mean & ±1 SD 3D ellipsoid.
+/// 7. `c2-season-monte-carlo-cloud` (C2 2.2.5): 1,000 seeded Poisson seasons on the `hw + dr + aw = 380` simplex plane with correlated 2D covariance ellipses.
 pub fn build_season_monte_carlo_cloud(
     mc: &MonteCarloSeasons,
     p: &SceneParams,
     batch: &mut SceneBatch,
 ) {
     push_studio_grid(batch, -0.2, 4.2, 4.2, 0.7);
-    let frac = p
-        .bar_scale
-        .unwrap_or_else(|| smoothstep(0.0, 4.0, p.time_sec).max(0.55));
-    let ell_show = p
-        .explode
-        .unwrap_or_else(|| smoothstep(1.8, 4.2, p.time_sec).max(0.45));
+    let frac = anim_smooth(p.bar_scale, p.reduced_motion, p.time_sec, 0.0, 4.0, 0.55);
+    let ell_show = anim_smooth(p.explode, p.reduced_motion, p.time_sec, 1.8, 4.2, 0.45);
 
     let shown =
         (((mc.seasons.len() as f32) * frac).round() as usize).clamp(1, mc.seasons.len().max(1));
@@ -76,16 +76,16 @@ pub fn build_season_monte_carlo_cloud(
     let scale = 0.075_f32;
 
     for (idx, &(hw, dr, aw)) in mc.seasons.iter().take(shown).enumerate() {
+        let dh = f32::from(hw) - mc.mean_hw;
+        let dd = f32::from(dr) - mc.mean_dr;
+        let da = f32::from(aw) - mc.mean_aw;
         let pos = Vec3::new(
-            center.x + (f32::from(hw) - mc.mean_hw) * scale,
-            center.y + (f32::from(dr) - mc.mean_dr) * scale,
-            center.z + (f32::from(aw) - mc.mean_aw) * scale,
+            center.x + dh * scale,
+            center.y + dd * scale,
+            center.z + da * scale,
         );
-        let z_dist = (((f32::from(hw) - mc.mean_hw) / mc.sd_hw).powi(2)
-            + ((f32::from(dr) - mc.mean_dr) / mc.sd_dr).powi(2)
-            + ((f32::from(aw) - mc.mean_aw) / mc.sd_aw).powi(2))
-        .sqrt();
-        batch.push_point(pos, mc_point_color(idx, z_dist));
+        let maha = mc_mahalanobis_2d(dh, dd, mc);
+        batch.push_point(pos, mc_point_color(idx, maha));
     }
 
     // Highlight Season #1 as a solid amber hero sphere ("any real season table is one draw").
@@ -98,47 +98,28 @@ pub fn build_season_monte_carlo_cloud(
     push_sphere_lit(batch, p0, 0.14, 10, 14, AMBER, 1.0);
     batch.push_line(center, p0, [AMBER[0], AMBER[1], AMBER[2], 0.90]);
 
-    // Central mean beacon + 3 orthogonal ±1 SD ellipsoid rings.
+    // Central mean beacon + exact Cholesky in-plane covariance ellipses on dh + dd + da = 0.
     push_sphere_lit(batch, center, 0.11, 8, 12, TEXT_PRIMARY, 1.0);
-    let rx = mc.sd_hw * scale * 1.45 * ell_show;
-    let ry = mc.sd_dr * scale * 1.45 * ell_show;
-    let rz = mc.sd_aw * scale * 1.45 * ell_show;
-    push_ellipse_ring(
+    let l11 = mc.sd_hw;
+    let l21 = mc.cov_hd / l11.max(1.0);
+    let l22 = (mc.sd_dr * mc.sd_dr - l21 * l21).max(1.0).sqrt();
+    let s1 = scale * ell_show;
+    // Columns of Cholesky factor lifted onto simplex plane da = -(dh + dd).
+    let basis_u = Vec3::new(l11 * s1, l21 * s1, -(l11 + l21) * s1);
+    let basis_v = Vec3::new(0.0, l22 * s1, -l22 * s1);
+    push_simplex_ellipse(
         batch,
         center,
-        rx,
-        ry,
-        rz,
-        0,
-        [AMBER[0], AMBER[1], AMBER[2], 0.90],
+        basis_u,
+        basis_v,
+        [AMBER[0], AMBER[1], AMBER[2], 0.92],
     );
-    push_ellipse_ring(
+    push_simplex_ellipse(
         batch,
         center,
-        rx,
-        ry,
-        rz,
-        1,
-        [EMERALD[0], EMERALD[1], EMERALD[2], 0.85],
-    );
-    push_ellipse_ring(
-        batch,
-        center,
-        rx,
-        ry,
-        rz,
-        2,
-        [BLUE[0], BLUE[1], BLUE[2], 0.85],
-    );
-    // Outer ±2 SD subtle containment ring.
-    push_ellipse_ring(
-        batch,
-        center,
-        rx * 1.85,
-        ry * 1.85,
-        rz * 1.85,
-        1,
-        [BORDER[0] * 2.0, BORDER[1] * 2.0, BORDER[2] * 2.0, 0.55],
+        basis_u.scale(2.0),
+        basis_v.scale(2.0),
+        [EMERALD[0], EMERALD[1], EMERALD[2], 0.72],
     );
     batch.point_size = 9.5;
 }
@@ -150,12 +131,22 @@ pub fn build_confounder_planes(
     batch: &mut SceneBatch,
 ) {
     push_studio_grid(batch, 0.0, 4.4, 3.6, 0.7);
-    let pooled_in = params
-        .plane_sweep
-        .unwrap_or_else(|| smoothstep(0.6, 2.6, params.time_sec).max(0.45));
-    let within_in = params
-        .merge
-        .unwrap_or_else(|| smoothstep(2.0, 4.2, params.time_sec).max(0.45));
+    let pooled_in = anim_smooth(
+        params.plane_sweep,
+        params.reduced_motion,
+        params.time_sec,
+        0.6,
+        2.6,
+        0.45,
+    );
+    let within_in = anim_smooth(
+        params.merge,
+        params.reduced_motion,
+        params.time_sec,
+        2.0,
+        4.2,
+        0.45,
+    );
 
     let map_x = |avg_g: f32| -> f32 { ((avg_g - 1.35) * 2.9).clamp(-3.6, 3.6) };
     let map_y = |ppg: f32| -> f32 { (ppg * 1.35).clamp(0.15, 3.5) };
@@ -173,7 +164,7 @@ pub fn build_confounder_planes(
     let py0 = map_y(conf.pooled_intercept + conf.pooled_slope * g0);
     let py1 = map_y(conf.pooled_intercept + conf.pooled_slope * g1);
     let (x0, x1) = (map_x(g0), map_x(g1));
-    let plane_n = Vec3::new(x0 - x1, py1 - py0, 0.0).normalize_or(Vec3::new(0.0, 1.0, 0.0));
+    let plane_n = Vec3::new(py0 - py1, x1 - x0, 0.0).normalize_or(Vec3::new(0.0, 1.0, 0.0));
     let p_col = [CORAL[0], CORAL[1], CORAL[2], 0.28 * pooled_in];
     let pa = Vec3::new(x0, py0, -2.7);
     let pb = Vec3::new(x1, py1, -2.7);
@@ -186,17 +177,30 @@ pub fn build_confounder_planes(
 
     // Per-league within-group slope ribbons at distinct league Z tiers.
     for (idx, &(sl, ic)) in conf.league_fits.iter().enumerate() {
-        let lz = map_z((idx as u16) + 1);
+        let lid = (idx as u16) + 1;
+        let lz = map_z(lid);
         let y0 = map_y(ic + sl * g0);
         let y1 = map_y(ic + sl * g1);
-        let col = palette[idx % palette.len()];
-        let qa = Vec3::new(x0, y0, lz - 0.14);
-        let qb = Vec3::new(x1, y1, lz - 0.14);
-        let qc = Vec3::new(x1, y1, lz + 0.14);
-        let qd = Vec3::new(x0, y0, lz + 0.14);
-        let gc = [col[0], col[1], col[2], 0.42 * within_in];
-        batch.push_glass_tri(qa, qb, qc, Vec3::new(0.0, 1.0, 0.0), gc);
-        batch.push_glass_tri(qa, qc, qd, Vec3::new(0.0, 1.0, 0.0), gc);
+        let selected = lid == params.league_id;
+        let col = if selected {
+            AMBER
+        } else {
+            palette[idx % palette.len()]
+        };
+        let rib_n = Vec3::new(y0 - y1, x1 - x0, 0.0).normalize_or(Vec3::new(0.0, 1.0, 0.0));
+        let half_z = if selected { 0.20 } else { 0.14 };
+        let qa = Vec3::new(x0, y0, lz - half_z);
+        let qb = Vec3::new(x1, y1, lz - half_z);
+        let qc = Vec3::new(x1, y1, lz + half_z);
+        let qd = Vec3::new(x0, y0, lz + half_z);
+        let gc = [
+            col[0],
+            col[1],
+            col[2],
+            (if selected { 0.65 } else { 0.42 }) * within_in,
+        ];
+        batch.push_glass_tri(qa, qb, qc, rib_n, gc);
+        batch.push_glass_tri(qa, qc, qd, rib_n, gc);
         batch.push_line(
             Vec3::new(x0, y0 + 0.015, lz),
             Vec3::new(x1, y1 + 0.015, lz),
@@ -298,8 +302,8 @@ pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut Scen
             |m| 0.20 + 0.65 * m.clamp(0.0, 1.0),
         )
     });
-    let base_rank = sort_player_ranks(rows, 0.5);
-    let cur_rank = sort_player_ranks(rows, w);
+    let rank_lo = sort_player_ranks(rows, 0.20);
+    let rank_hi = sort_player_ranks(rows, 0.85);
 
     push_box_lit(
         batch,
@@ -309,9 +313,10 @@ pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut Scen
         1.0,
         0.45,
     );
-    let slide = ease_out_cubic(((p.time_sec * 0.55) % 1.0).max(0.65));
+    // Monotonic weight-driven interpolation between w=0.20 and w=0.85 ranks (no sawtooth wrap jump).
+    let slide = ((w - 0.20) / 0.65).clamp(0.0, 1.0);
     for (idx, row) in rows.iter().enumerate() {
-        push_zscore_pillar(row, (base_rank[idx], cur_rank[idx]), w, slide, batch);
+        push_zscore_pillar(row, (rank_lo[idx], rank_hi[idx]), w, slide, batch);
     }
     batch.point_size = 11.0;
 }
@@ -352,11 +357,10 @@ fn push_z_peak_pins(mat: &LeagueZMatrix, morph: f32, h_scale: f32, batch: &mut S
 /// 10. `c2-league-z-terrain` (C2 3.1.3): 11 leagues × 8 seasons within-league z-score terrain + z=0 plane.
 pub fn build_league_z_terrain(mat: &LeagueZMatrix, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.35, 4.6, 3.6, 0.7);
-    let h_scale = p
-        .height
-        .unwrap_or_else(|| ease_out_cubic((p.time_sec / 2.6).clamp(0.25, 1.0)));
+    let h_scale = anim_ease(p.height, p.reduced_motion, p.time_sec, 2.6, 0.25);
     let morph = p.merge.unwrap_or(if p.z_mode { 1.0 } else { 0.0 });
 
+    // Reference baseline plane: z = 0 in z-mode; 2.65 goals/match league average in raw mode.
     push_box_lit(
         batch,
         Vec3::new(0.0, 1.25, 0.0),
@@ -391,21 +395,17 @@ fn sample_in_ci(sample: [f32; 3], boot: &BootstrapCloud) -> bool {
 /// 11. `c2-bootstrap-cloud` (C2 3.1.4): 2,000 bootstrap resamples + 3D 95% confidence bounding box.
 pub fn build_bootstrap_cloud(boot: &BootstrapCloud, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.2, 4.2, 4.2, 0.7);
-    let frac = p
-        .bar_scale
-        .unwrap_or_else(|| smoothstep(0.0, 3.8, p.time_sec).max(0.55));
-    let box_in = p
-        .explode
-        .unwrap_or_else(|| smoothstep(1.8, 4.2, p.time_sec).max(0.45));
+    let frac = anim_smooth(p.bar_scale, p.reduced_motion, p.time_sec, 0.0, 3.8, 0.55);
+    let box_in = anim_smooth(p.explode, p.reduced_motion, p.time_sec, 1.8, 4.2, 0.45);
 
     let shown = (((boot.samples.len() as f32) * frac).round() as usize)
         .clamp(20, boot.samples.len().max(20));
     let origin = Vec3::new(0.0, 1.65, 0.0);
     let map = |pt: [f32; 3]| -> Vec3 {
         Vec3::new(
-            origin.x + (pt[0] - boot.mean[0]) * 12.5,
-            origin.y + (pt[1] - boot.mean[1]) * 14.0,
-            origin.z + (pt[2] - boot.mean[2]) * 24.0,
+            origin.x + (pt[0] - boot.median[0]) * 12.5,
+            origin.y + (pt[1] - boot.median[1]) * 14.0,
+            origin.z + (pt[2] - boot.median[2]) * 24.0,
         )
     };
 

@@ -49,10 +49,8 @@ pub fn compute_ecdf_goals(db: &SoccerDb) -> EcdfGoals {
         cdf[k] = (cum as f32) / (total as f32);
     }
     let q_at = |q: f32| -> f32 {
-        let k = cdf.iter().position(|&v| v >= q).unwrap_or(10);
-        let prev = if k == 0 { 0.0 } else { cdf[k - 1] };
-        let span = (cdf[k] - prev).max(1e-5);
-        (k as f32) + ((q - prev) / span).clamp(0.0, 1.0)
+        // Exact empirical discrete quantile: smallest integer k where CDF(k) >= q.
+        cdf.iter().position(|&v| v >= q).unwrap_or(10) as f32
     };
     EcdfGoals {
         cdf,
@@ -330,13 +328,19 @@ pub fn compute_poisson_fit(db: &SoccerDb) -> PoissonFit {
     let mut observed = [0.0_f32; 8];
     let mut fact = 1.0_f64;
     let e_neg = (-lam).exp();
-    for k in 0..8 {
+    let mut head_sum = 0.0_f64;
+    for k in 0..7 {
         if k > 1 {
             fact *= k as f64;
         }
-        fitted[k] = (e_neg * lam.powi(k as i32) / fact) as f32;
+        let pmf = e_neg * lam.powi(k as i32) / fact;
+        head_sum += pmf;
+        fitted[k] = pmf as f32;
         observed[k] = (obs_counts[k] as f32) / (n_team_matches as f32);
     }
+    // Bin 7 is the tail P(X >= 7) for BOTH observed and fitted so both sum to 1.0.
+    fitted[7] = (1.0 - head_sum).max(0.0) as f32;
+    observed[7] = (obs_counts[7] as f32) / (n_team_matches as f32);
     PoissonFit {
         lambda: lam as f32,
         fitted,
@@ -354,6 +358,8 @@ pub struct MonteCarloSeasons {
     pub sd_hw: f32,
     pub sd_dr: f32,
     pub sd_aw: f32,
+    /// Empirical covariance `Cov(home_wins, draws)` on the `hw + dr + aw = 380` simplex plane.
+    pub cov_hd: f32,
 }
 
 fn poisson_pmf_11(lam: f64) -> [f64; 11] {
@@ -431,11 +437,14 @@ pub fn simulate_monte_carlo_seasons(db: &SoccerDb, seed: u64, count: usize) -> M
     }
     let cf = c as f64;
     let (mh, md, ma) = (sh / cf, sd / cf, sa / cf);
-    let (mut vh, mut vd, mut va) = (0.0_f64, 0.0_f64, 0.0_f64);
+    let (mut vh, mut vd, mut va, mut chd) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
     for &(hw, dr, aw) in &seasons {
-        vh += (f64::from(hw) - mh).powi(2);
-        vd += (f64::from(dr) - md).powi(2);
+        let dh = f64::from(hw) - mh;
+        let dd = f64::from(dr) - md;
+        vh += dh * dh;
+        vd += dd * dd;
         va += (f64::from(aw) - ma).powi(2);
+        chd += dh * dd;
     }
     MonteCarloSeasons {
         seasons,
@@ -445,6 +454,7 @@ pub fn simulate_monte_carlo_seasons(db: &SoccerDb, seed: u64, count: usize) -> M
         sd_hw: (vh / cf).sqrt().max(1.0) as f32,
         sd_dr: (vd / cf).sqrt().max(1.0) as f32,
         sd_aw: (va / cf).sqrt().max(1.0) as f32,
+        cov_hd: (chd / cf) as f32,
     }
 }
 
@@ -584,31 +594,27 @@ pub fn compute_top_player_zscores(db: &SoccerDb) -> Vec<PlayerZRow> {
         .sqrt()
         .max(1.0);
 
-    // Take latest snapshot per player (season_idx == 6) and select top 16 with diverse spread.
-    let mut rows: Vec<PlayerZRow> = db
-        .player_attributes
-        .iter()
-        .filter(|p| p.season_idx == 6)
-        .step_by(9)
-        .map(|p| PlayerZRow {
+    // Scan ALL latest-snapshot rows (season_idx == 6) and maintain exact top 16 without driftsort.
+    let mut top = Vec::<PlayerZRow>::with_capacity(17);
+    for p in db.player_attributes.iter().filter(|p| p.season_idx == 6) {
+        let cand = PlayerZRow {
             id: p.player_api_id,
             z_overall: ((f64::from(p.overall_rating) - m_ov) / sd_ov) as f32,
             z_potential: ((f64::from(p.potential) - m_po) / sd_po) as f32,
-        })
-        .collect();
-    // Simple descending insertion sort (top 16) avoids pulling driftsort into WASM.
-    for i in 1..rows.len() {
-        let cur = rows[i];
-        let s_cur = f32::midpoint(cur.z_overall, cur.z_potential);
-        let mut j = i;
-        while j > 0 && f32::midpoint(rows[j - 1].z_overall, rows[j - 1].z_potential) < s_cur {
-            rows[j] = rows[j - 1];
-            j -= 1;
+        };
+        let sc = f32::midpoint(cand.z_overall, cand.z_potential);
+        let pos = top
+            .iter()
+            .position(|r| f32::midpoint(r.z_overall, r.z_potential) < sc)
+            .unwrap_or(top.len());
+        if pos < 16 {
+            top.insert(pos, cand);
+            if top.len() > 16 {
+                top.pop();
+            }
         }
-        rows[j] = cur;
     }
-    rows.truncate(16);
-    rows
+    top
 }
 
 /// 11 leagues × 8 seasons raw goals-per-match and within-league standardized z-scores.
@@ -650,13 +656,15 @@ pub fn compute_league_z_matrix(db: &SoccerDb) -> LeagueZMatrix {
     LeagueZMatrix { raw_gpm, z_scores }
 }
 
-/// 2,000 bootstrap resamples of `(home_mean, away_mean, draw_rate)` with 95% 3D CI box.
+/// 2,000 unstratified single-season (`n = 380` matches/draw) bootstrap resamples of
+/// `(home_mean, away_mean, draw_rate)` with 95% empirical CI box and bootstrap median.
 #[derive(Clone, Debug)]
 pub struct BootstrapCloud {
     pub samples: Vec<[f32; 3]>,
     pub ci_lo: [f32; 3],
     pub ci_hi: [f32; 3],
-    pub mean: [f32; 3],
+    pub median: [f32; 3],
+    pub draw_n: u32,
 }
 
 #[must_use]
@@ -669,7 +677,7 @@ pub fn compute_bootstrap_cloud(db: &SoccerDb, seed: u64, b_count: usize) -> Boot
     let mut ys = Vec::with_capacity(b);
     let mut zs = Vec::with_capacity(b);
 
-    // Block-stratified 380-match bootstrap draw per replicate (exact match sampling with replacement).
+    // Unstratified 380-match single-season bootstrap draw with replacement from full DB.
     let draw_n = 380usize;
     let inv = 1.0 / (draw_n as f32);
     for _ in 0..b {
@@ -698,7 +706,8 @@ pub fn compute_bootstrap_cloud(db: &SoccerDb, seed: u64, b_count: usize) -> Boot
         samples,
         ci_lo: [xs[lo_i], ys[lo_i], zs[lo_i]],
         ci_hi: [xs[hi_i], ys[hi_i], zs[hi_i]],
-        mean: [xs[mid_i], ys[mid_i], zs[mid_i]],
+        median: [xs[mid_i], ys[mid_i], zs[mid_i]],
+        draw_n: draw_n as u32,
     }
 }
 
@@ -712,10 +721,17 @@ mod tests {
         let db = SoccerDb::generate(DEFAULT_SEED);
         assert_eq!(wilson_95(0, 0), (0.0, 0.0, 0.0));
         let (lo, p, hi) = wilson_95(46, 100);
-        assert!(lo < p && p < hi);
+        // Exact analytical Wilson 95% bounds for 46/100: [0.3656, 0.5574]
+        assert!((p - 0.46).abs() < 1e-5);
+        assert!((lo - 0.3656).abs() < 0.002);
+        assert!((hi - 0.5574).abs() < 0.002);
 
         let ecdf = compute_ecdf_goals(&db);
         assert!((ecdf.cdf[10] - 1.0).abs() < 1e-5);
+        assert_eq!(ecdf.p25.fract(), 0.0);
+        assert_eq!(ecdf.p50.fract(), 0.0);
+        assert_eq!(ecdf.p75.fract(), 0.0);
+        assert!(ecdf.cdf[ecdf.p50 as usize] >= 0.50);
         assert!(ecdf.p25 <= ecdf.p50 && ecdf.p50 <= ecdf.p75);
 
         let hist = compute_rating_histogram(&db);
@@ -735,12 +751,14 @@ mod tests {
 
         let pois = compute_poisson_fit(&db);
         assert!(pois.lambda > 1.0 && pois.lambda < 2.0);
-        let fit_sum: f32 = pois.fitted.iter().sum();
-        assert!(fit_sum > 0.99);
+        assert!((pois.fitted[0] - (-pois.lambda).exp()).abs() < 1e-4);
+        assert!((pois.fitted.iter().sum::<f32>() - 1.0).abs() < 1e-4);
+        assert!((pois.observed.iter().sum::<f32>() - 1.0).abs() < 1e-4);
 
         let mc = simulate_monte_carlo_seasons(&db, DEFAULT_SEED, 1000);
         assert_eq!(mc.seasons.len(), 1000);
         assert!((mc.mean_hw + mc.mean_dr + mc.mean_aw - 380.0).abs() < 0.01);
+        assert!(mc.cov_hd < 0.0); // negative correlation on hw + dr + aw = 380 simplex
 
         let conf = compute_confounder_data(&db);
         assert_eq!(conf.points.len(), db.teams.len());
@@ -748,13 +766,20 @@ mod tests {
 
         let zs = compute_top_player_zscores(&db);
         assert_eq!(zs.len(), 16);
+        for w in zs.windows(2) {
+            assert!(
+                f32::midpoint(w[0].z_overall, w[0].z_potential)
+                    >= f32::midpoint(w[1].z_overall, w[1].z_potential) - 1e-6
+            );
+        }
 
         let mat = compute_league_z_matrix(&db);
         assert!(mat.raw_gpm[0][0] > 1.5);
 
         let boot = compute_bootstrap_cloud(&db, DEFAULT_SEED, 2000);
         assert_eq!(boot.samples.len(), 2000);
-        assert!(boot.ci_lo[0] < boot.mean[0] && boot.mean[0] < boot.ci_hi[0]);
+        assert_eq!(boot.draw_n, 380);
+        assert!(boot.ci_lo[0] < boot.median[0] && boot.median[0] < boot.ci_hi[0]);
 
         // Edge branch coverage for ols_line zero-denominator and quantile_from_hist fallback.
         assert_eq!(ols_line(&[1.0, 1.0], &[2.0, 2.0]), (0.0, 2.0));
