@@ -1,12 +1,6 @@
-//! `nb-pack-01-web` — Sovereign Rust/WASM Notebooks Pack 01 (`N01` Anscombe & Simpson,
-//! `N02` BLS CPI-U LOESS-STL) built on `gg-core` and `nb-core`.
+//! `nb-pack-01-web` — Sovereign Rust/WASM Notebooks Pack 01 (`N01` Anscombe & Simpson).
 
-pub mod controller;
-
-#[cfg(target_arch = "wasm32")]
-mod dom;
-#[cfg(target_arch = "wasm32")]
-mod render;
+pub use nb_core::colab::{InteractionMode, NotebookController};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::closure::Closure;
@@ -23,9 +17,7 @@ pub fn boot_js(loader_filename: &str) -> Result<String, String> {
     let stem = loader_filename
         .strip_suffix(".js")
         .or_else(|| loader_filename.strip_suffix(".mjs"))
-        .ok_or_else(|| {
-            format!("invalid loader filename {loader_filename:?}: must end with .js or .mjs")
-        })?;
+        .ok_or_else(|| format!("invalid loader filename {loader_filename:?}"))?;
     if stem.is_empty()
         || loader_filename.starts_with('.')
         || loader_filename.contains("..")
@@ -50,26 +42,38 @@ pub fn start() {
         return;
     };
     if doc.ready_state() == "loading" {
-        let cb = Closure::once(dom::mount_all);
+        let cb = Closure::once(|| nb_core::web_dom::mount_all(env!("NB_PACK_GIT_SHA")));
         let _ =
             doc.add_event_listener_with_callback("DOMContentLoaded", cb.as_ref().unchecked_ref());
         cb.forget();
     } else {
-        dom::mount_all();
+        nb_core::web_dom::mount_all(env!("NB_PACK_GIT_SHA"));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nb_core::NotebookId;
 
     #[test]
-    fn boot_js_emits_two_line_module_and_rejects_bad_filenames() {
-        let js = boot_js(DEFAULT_LOADER_FILENAME).expect("valid");
-        assert_eq!(js, "import init from \"./nb_pack_01_web.js\";\ninit();\n");
-        assert!(boot_js("../evil.js").is_err());
+    fn boot_js_and_pack01_controller_work() {
+        assert_eq!(
+            boot_js(DEFAULT_LOADER_FILENAME).unwrap(),
+            "import init from \"./nb_pack_01_web.js\";\ninit();\n"
+        );
+        assert!(boot_js("../bad.js").is_err());
+        assert!(boot_js("bad.wasm").is_err());
         assert!(boot_js("").is_err());
         assert!(boot_js(".js").is_err());
-        assert!(boot_js("nb_pack_01_web.wasm").is_err());
+        let c = NotebookController::new(
+            NotebookId::N01Anscombe,
+            640.0,
+            360.0,
+            "s".into(),
+            "w".into(),
+            env!("NB_PACK_GIT_SHA").into(),
+        );
+        assert!(c.frame.assertion_ok);
     }
 }

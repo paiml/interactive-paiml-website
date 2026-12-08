@@ -143,7 +143,30 @@ impl PlotIr {
 
     /// 16-char lowercase hex display-list digest.
     pub fn digest_hex(&self) -> String {
-        format!("{:016x}", self.fnv1a_64())
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let v = self.fnv1a_64();
+        let mut s = String::with_capacity(16);
+        for shift in (0..16).rev() {
+            s.push(HEX[((v >> (shift * 4)) & 0xf) as usize] as char);
+        }
+        s
+    }
+}
+
+fn push_u64_dec(out: &mut String, mut n: u64) {
+    if n == 0 {
+        out.push('0');
+        return;
+    }
+    let mut buf = [0u8; 20];
+    let mut len = 0;
+    while n > 0 {
+        buf[len] = b'0' + (n % 10) as u8;
+        n /= 10;
+        len += 1;
+    }
+    for &b in buf[..len].iter().rev() {
+        out.push(b as char);
     }
 }
 
@@ -154,8 +177,14 @@ pub fn fmt_coord(v: f64) -> String {
     }
     let tenths = (v * 10.0).round() as i64;
     let abs = tenths.unsigned_abs();
-    let sign = if tenths < 0 { "-" } else { "" };
-    format!("{sign}{}.{}", abs / 10, abs % 10)
+    let mut s = String::with_capacity(12);
+    if tenths < 0 {
+        s.push('-');
+    }
+    push_u64_dec(&mut s, abs / 10);
+    s.push('.');
+    s.push((b'0' + (abs % 10) as u8) as char);
+    s
 }
 
 /// Format a finite `f64` to 2 decimal places without `core::fmt::float`.
@@ -165,8 +194,16 @@ pub fn fmt_fixed2(v: f64) -> String {
     }
     let scaled = (v * 100.0).round() as i64;
     let abs = scaled.unsigned_abs();
-    let sign = if scaled < 0 { "-" } else { "" };
-    format!("{sign}{}.{:02}", abs / 100, abs % 100)
+    let mut s = String::with_capacity(12);
+    if scaled < 0 {
+        s.push('-');
+    }
+    push_u64_dec(&mut s, abs / 100);
+    s.push('.');
+    let rem = (abs % 100) as u8;
+    s.push((b'0' + rem / 10) as char);
+    s.push((b'0' + rem % 10) as char);
+    s
 }
 
 const XML_ESCAPES: &[(char, &str)] = &[
@@ -190,15 +227,26 @@ pub fn xml_escape(s: &str) -> String {
     out
 }
 
+fn push_attr(out: &mut String, name: &str, val: &str) {
+    out.push(' ');
+    out.push_str(name);
+    out.push_str("=\"");
+    out.push_str(val);
+    out.push('"');
+}
+
 fn emit_svg_clip_push(out: &mut String, clip_id: &mut usize, x: f64, y: f64, w: f64, h: f64) {
     *clip_id += 1;
-    out.push_str(&format!(
-        "<defs><clipPath id=\"c{clip_id}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></clipPath></defs><g clip-path=\"url(#c{clip_id})\">",
-        fmt_coord(x),
-        fmt_coord(y),
-        fmt_coord(w),
-        fmt_coord(h),
-    ));
+    out.push_str("<defs><clipPath id=\"c");
+    push_u64_dec(out, *clip_id as u64);
+    out.push_str("\"><rect");
+    push_attr(out, "x", &fmt_coord(x));
+    push_attr(out, "y", &fmt_coord(y));
+    push_attr(out, "width", &fmt_coord(w));
+    push_attr(out, "height", &fmt_coord(h));
+    out.push_str("/></clipPath></defs><g clip-path=\"url(#c");
+    push_u64_dec(out, *clip_id as u64);
+    out.push_str(")\">");
 }
 
 fn emit_svg_cmd(out: &mut String, cmd: &PlotCmd, clip_id: &mut usize) {
@@ -265,19 +313,15 @@ fn emit_svg_rect(
     stroke_width: f64,
 ) {
     let fill_str = fill.map_or_else(|| "none".to_string(), Color::to_css);
-    out.push_str(&format!(
-        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{fill_str}\"",
-        fmt_coord(x),
-        fmt_coord(y),
-        fmt_coord(w.max(0.0)),
-        fmt_coord(h.max(0.0)),
-    ));
+    out.push_str("<rect");
+    push_attr(out, "x", &fmt_coord(x));
+    push_attr(out, "y", &fmt_coord(y));
+    push_attr(out, "width", &fmt_coord(w.max(0.0)));
+    push_attr(out, "height", &fmt_coord(h.max(0.0)));
+    push_attr(out, "fill", &fill_str);
     if let Some(sc) = stroke {
-        out.push_str(&format!(
-            " stroke=\"{}\" stroke-width=\"{}\"",
-            sc.to_css(),
-            fmt_coord(stroke_width)
-        ));
+        push_attr(out, "stroke", &sc.to_css());
+        push_attr(out, "stroke-width", &fmt_coord(stroke_width));
     }
     out.push_str("/>");
 }
@@ -293,15 +337,13 @@ fn emit_svg_line(
     width: f64,
     dashed: bool,
 ) {
-    out.push_str(&format!(
-        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{}\"",
-        fmt_coord(x1),
-        fmt_coord(y1),
-        fmt_coord(x2),
-        fmt_coord(y2),
-        stroke.to_css(),
-        fmt_coord(width),
-    ));
+    out.push_str("<line");
+    push_attr(out, "x1", &fmt_coord(x1));
+    push_attr(out, "y1", &fmt_coord(y1));
+    push_attr(out, "x2", &fmt_coord(x2));
+    push_attr(out, "y2", &fmt_coord(y2));
+    push_attr(out, "stroke", &stroke.to_css());
+    push_attr(out, "stroke-width", &fmt_coord(width));
     if dashed {
         out.push_str(" stroke-dasharray=\"4,3\"");
     }
@@ -309,15 +351,14 @@ fn emit_svg_line(
 }
 
 fn emit_svg_circle(out: &mut String, cx: f64, cy: f64, r: f64, fill: Color, stroke: Option<Color>) {
-    out.push_str(&format!(
-        "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\"",
-        fmt_coord(cx),
-        fmt_coord(cy),
-        fmt_coord(r.max(0.0)),
-        fill.to_css(),
-    ));
+    out.push_str("<circle");
+    push_attr(out, "cx", &fmt_coord(cx));
+    push_attr(out, "cy", &fmt_coord(cy));
+    push_attr(out, "r", &fmt_coord(r.max(0.0)));
+    push_attr(out, "fill", &fill.to_css());
     if let Some(sc) = stroke {
-        out.push_str(&format!(" stroke=\"{}\" stroke-width=\"1.0\"", sc.to_css()));
+        push_attr(out, "stroke", &sc.to_css());
+        out.push_str(" stroke-width=\"1.0\"");
     }
     out.push_str("/>");
 }
@@ -331,15 +372,16 @@ fn emit_svg_text(
     size: f64,
     align: TextAlign,
 ) {
-    out.push_str(&format!(
-        "<text x=\"{}\" y=\"{}\" fill=\"{}\" font-size=\"{}\" font-family=\"monospace\" text-anchor=\"{}\">{}</text>",
-        fmt_coord(x),
-        fmt_coord(y),
-        color.to_css(),
-        fmt_coord(size),
-        align.svg_anchor(),
-        xml_escape(text),
-    ));
+    out.push_str("<text");
+    push_attr(out, "x", &fmt_coord(x));
+    push_attr(out, "y", &fmt_coord(y));
+    push_attr(out, "fill", &color.to_css());
+    push_attr(out, "font-size", &fmt_coord(size));
+    out.push_str(" font-family=\"monospace\"");
+    push_attr(out, "text-anchor", align.svg_anchor());
+    out.push('>');
+    out.push_str(&xml_escape(text));
+    out.push_str("</text>");
 }
 
 fn fnv_bytes(h: &mut u64, bytes: &[u8]) {

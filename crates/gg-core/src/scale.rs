@@ -79,7 +79,7 @@ impl Domain {
                 let hi = self.max.max(self.min.max(1e-12) * 1.0001).log10();
                 let step = (hi - lo) / ((n - 1) as f64);
                 (0..n)
-                    .map(|i| 10.0_f64.powf(lo + step * (i as f64)))
+                    .map(|i| ((lo + step * (i as f64)) * core::f64::consts::LN_10).exp())
                     .collect()
             }
         }

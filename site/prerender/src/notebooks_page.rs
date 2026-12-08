@@ -1,4 +1,4 @@
-//! Prerendered `/notebooks/` index (0 scripts) and `/notebooks/<slug>/` interactive
+//! Prerendered `/notebooks/` index (0 scripts) and `/notebooks/<slug>/` Colab-style
 //! Sovereign Rust/WASM notebook pages with `NOTEBOOKS_CSP` (`img-src 'self' data: blob:`).
 
 use crate::content::{Content, NotebookEntry};
@@ -68,7 +68,672 @@ pub fn notebooks_index_page(c: &Content) -> El {
     shell_with_csp(c, &url, &title, intro, None, None, main)
 }
 
-fn notebook_stage(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El {
+enum ParamControl {
+    Range {
+        key: &'static str,
+        label: &'static str,
+        min: &'static str,
+        max: &'static str,
+        step: &'static str,
+        val: &'static str,
+    },
+    Select {
+        key: &'static str,
+        label: &'static str,
+        options: &'static [(&'static str, &'static str)],
+    },
+}
+
+const PARAM_TABLE: &[(&str, &[ParamControl])] = &[
+    (
+        "anscombe_simpson_paradox",
+        &[
+            ParamControl::Select {
+                key: "view",
+                label: "Active View",
+                options: &[
+                    ("0", "Anscombe Quartet (4x11)"),
+                    ("1", "UC Berkeley Simpson's Paradox"),
+                ],
+            },
+            ParamControl::Range {
+                key: "outlier_y3",
+                label: "Anscombe III Outlier y3",
+                min: "5.00",
+                max: "25.00",
+                step: "0.02",
+                val: "12.74",
+            },
+            ParamControl::Range {
+                key: "dept_a_weight",
+                label: "Dept A Applicant Weight",
+                min: "0.25",
+                max: "3.00",
+                step: "0.05",
+                val: "1.00",
+            },
+        ],
+    ),
+    (
+        "bls_cpi_seasonal_decomposition",
+        &[
+            ParamControl::Range {
+                key: "start_year",
+                label: "Start Year",
+                min: "1913",
+                max: "1990",
+                step: "1",
+                val: "1950",
+            },
+            ParamControl::Range {
+                key: "end_year",
+                label: "End Year",
+                min: "1995",
+                max: "2024",
+                step: "1",
+                val: "2024",
+            },
+            ParamControl::Range {
+                key: "period",
+                label: "Cycle Period (years)",
+                min: "4",
+                max: "20",
+                step: "1",
+                val: "10",
+            },
+            ParamControl::Range {
+                key: "trend_win",
+                label: "LOESS Trend Window",
+                min: "5",
+                max: "31",
+                step: "2",
+                val: "15",
+            },
+            ParamControl::Range {
+                key: "cpi_scale",
+                label: "CPI Scale Multiplier",
+                min: "0.20",
+                max: "3.00",
+                step: "0.05",
+                val: "1.00",
+            },
+        ],
+    ),
+    (
+        "bias_variance_regularization",
+        &[
+            ParamControl::Select {
+                key: "model",
+                label: "Regularization Penalty",
+                options: &[
+                    ("0", "Ridge (L2 Gauss-Jordan)"),
+                    ("1", "Lasso (L1 Coordinate Descent)"),
+                ],
+            },
+            ParamControl::Range {
+                key: "degree",
+                label: "Chebyshev Degree",
+                min: "1",
+                max: "12",
+                step: "1",
+                val: "5",
+            },
+            ParamControl::Range {
+                key: "lambda",
+                label: "Regularization Lambda",
+                min: "0.0000",
+                max: "1.0000",
+                step: "0.0100",
+                val: "0.0500",
+            },
+            ParamControl::Range {
+                key: "noise_std",
+                label: "Observation Noise Std",
+                min: "0.05",
+                max: "1.00",
+                step: "0.05",
+                val: "0.25",
+            },
+        ],
+    ),
+    (
+        "roc_pr_calibration_drift",
+        &[
+            ParamControl::Range {
+                key: "drift_shift",
+                label: "Covariate Drift Shift",
+                min: "0.00",
+                max: "2.00",
+                step: "0.05",
+                val: "0.45",
+            },
+            ParamControl::Range {
+                key: "temp_scale",
+                label: "Temperature Scaling",
+                min: "0.30",
+                max: "3.00",
+                step: "0.05",
+                val: "1.35",
+            },
+            ParamControl::Range {
+                key: "bins",
+                label: "Calibration Bins",
+                min: "4",
+                max: "20",
+                step: "1",
+                val: "10",
+            },
+            ParamControl::Range {
+                key: "pos_rate",
+                label: "Positive Class Rate",
+                min: "0.10",
+                max: "0.90",
+                step: "0.05",
+                val: "0.35",
+            },
+        ],
+    ),
+    (
+        "rnaseq_volcano_differential_expr",
+        &[
+            ParamControl::Range {
+                key: "lfc_thresh",
+                label: "Log2 Fold-Change Threshold",
+                min: "0.25",
+                max: "3.00",
+                step: "0.05",
+                val: "1.00",
+            },
+            ParamControl::Range {
+                key: "fdr_alpha",
+                label: "BH-FDR Alpha",
+                min: "0.0050",
+                max: "0.2500",
+                step: "0.0050",
+                val: "0.0500",
+            },
+            ParamControl::Range {
+                key: "min_base_mean",
+                label: "Min BaseMean Filter",
+                min: "0.00",
+                max: "100.00",
+                step: "2.00",
+                val: "10.00",
+            },
+        ],
+    ),
+];
+
+const N06_PARAMS: &[ParamControl] = &[
+    ParamControl::Select {
+        key: "view",
+        label: "Bioinformatics View",
+        options: &[
+            ("0", "Kyte-Doolittle Hydropathy & GC%"),
+            ("1", "BLOSUM62 Gotoh SW Heatmap"),
+        ],
+    },
+    ParamControl::Range {
+        key: "kd_window",
+        label: "Kyte-Doolittle Odd Window",
+        min: "3",
+        max: "25",
+        step: "2",
+        val: "9",
+    },
+    ParamControl::Range {
+        key: "kmer_k",
+        label: "Canonical DNA k-mer Size",
+        min: "2",
+        max: "5",
+        step: "1",
+        val: "3",
+    },
+    ParamControl::Range {
+        key: "gap_open",
+        label: "Gotoh Gap Open Penalty",
+        min: "2",
+        max: "20",
+        step: "1",
+        val: "10",
+    },
+    ParamControl::Range {
+        key: "gap_extend",
+        label: "Gotoh Gap Extend Penalty",
+        min: "1",
+        max: "5",
+        step: "1",
+        val: "1",
+    },
+];
+
+fn notebook_param_controls(preset: &str) -> &'static [ParamControl] {
+    PARAM_TABLE
+        .iter()
+        .find(|(k, _)| *k == preset)
+        .map_or(N06_PARAMS, |(_, v)| *v)
+}
+
+fn btn_act(attr_name: &'static str, act: &'static str, label: &str) -> El {
+    el("button")
+        .attr("type", "button")
+        .attr(attr_name, "")
+        .attr("data-nb-act", act)
+        .text(label)
+}
+
+fn cell_action_btn(attr_name: &'static str, act: &'static str, cell_id: &str, label: &str) -> El {
+    el("button")
+        .attr("type", "button")
+        .attr(attr_name, cell_id)
+        .attr("data-nb-act", act)
+        .text(label)
+}
+
+fn cell_header(cell_id: &str, title: &str, gutter: &str, is_code: bool) -> El {
+    let mut left = el("div").class("nb-cell-gutter").child(
+        el("button")
+            .attr("type", "button")
+            .class("nb-run-btn")
+            .attr("data-nb-cell-run", cell_id)
+            .attr("data-nb-act", "cell-run")
+            .attr("aria-label", format!("Run {title}"))
+            .text(gutter),
+    );
+    if is_code {
+        left = left.child(
+            el("span")
+                .class("nb-stale-badge")
+                .attr("data-nb-cell-stale", cell_id)
+                .attr("hidden", "")
+                .text("[STALE]"),
+        );
+    }
+    let actions = el("div")
+        .class("nb-cell-actions")
+        .child(cell_action_btn("data-nb-cell-up", "cell-up", cell_id, "Up"))
+        .child(cell_action_btn(
+            "data-nb-cell-down",
+            "cell-down",
+            cell_id,
+            "Down",
+        ))
+        .child(cell_action_btn(
+            "data-nb-cell-dup",
+            "cell-dup",
+            cell_id,
+            "Dup",
+        ))
+        // Built-in cells cannot be deleted; the host un-hides this on scratch cells.
+        .child(cell_action_btn("data-nb-cell-del", "cell-del", cell_id, "Del").attr("hidden", ""))
+        .child(cell_action_btn(
+            "data-nb-cell-fold",
+            "cell-fold",
+            cell_id,
+            "Fold",
+        ))
+        .child(cell_action_btn(
+            "data-nb-cell-edit",
+            "cell-edit",
+            cell_id,
+            "Edit",
+        ))
+        .child(cell_action_btn(
+            "data-nb-cell-link",
+            "cell-link",
+            cell_id,
+            "Link",
+        ));
+
+    el("div")
+        .class("nb-cell-header")
+        .child(left)
+        .child(el("h3").class("nb-cell-title").text(title))
+        .child(actions)
+}
+
+fn colab_toolbar() -> El {
+    let file_menu = el("details")
+        .class("nb-file-menu")
+        .child(el("summary").text("File"))
+        .child(
+            el("div")
+                .class("nb-file-dropdown")
+                .child(btn_act(
+                    "data-nb-export-json",
+                    "exp-json",
+                    "Export .apr-nb.json",
+                ))
+                .child(btn_act(
+                    "data-nb-export-ipynb",
+                    "exp-ipynb",
+                    "Export .ipynb",
+                ))
+                .child(btn_act("data-nb-export-svg", "exp-svg", "Export .svg"))
+                .child(btn_act("data-nb-export-png", "exp-png", "Export .png"))
+                .child(btn_act(
+                    "data-nb-copy-share",
+                    "copy-share",
+                    "Copy Share URL",
+                )),
+        );
+
+    el("div")
+        .class("nb-toolbar")
+        .attr("role", "toolbar")
+        .attr("aria-label", "Notebook actions")
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-nb-toggle-sidebar", "")
+                .attr("data-nb-act", "sidebar")
+                .attr("aria-expanded", "false")
+                .text("Outline"),
+        )
+        .child(btn_act("data-nb-add-code", "add-code", "+ Code"))
+        .child(btn_act("data-nb-add-text", "add-text", "+ Text"))
+        .child(btn_act("data-nb-run-all", "run-all", "Run All"))
+        .child(btn_act(
+            "data-nb-restart-run",
+            "restart",
+            "Restart & Run All",
+        ))
+        .child(btn_act("data-nb-reset-params", "reset-p", "Reset Params"))
+        .child(btn_act("data-nb-clear-outputs", "clear", "Clear Outputs"))
+        .child(file_menu)
+        .child(
+            el("span")
+                .class("nb-runtime-pill")
+                .attr("data-nb-runtime-pill", "")
+                .text("WASM | ChaCha8 | 0.80ms | OK"),
+        )
+}
+
+fn colab_sidebar(n: &NotebookEntry) -> El {
+    let outline_items = [
+        ("prose-1", "Prose Cell 1"),
+        ("params", "Reactive @param Cell"),
+        ("plot", "Compute & Plot Cell"),
+        ("prose-2", "Prose Cell 2"),
+        ("dataframe", "DataFrame Table Cell"),
+        ("assertion", "Falsifiable Assertion Cell"),
+        ("prose-3", "Prose Cell 3"),
+    ];
+    let outline_list =
+        el("ol")
+            .attr("data-nb-outline-list", "")
+            .children(outline_items.iter().map(|(cid, lbl)| {
+                el("li").child(el("a").attr("href", format!("#cell-{cid}")).text(*lbl))
+            }));
+
+    let mut vars = el("dl").class("nb-vars-dl").attr("data-nb-vars-list", "");
+    for (k, v) in n
+        .default_spec
+        .lines()
+        .filter_map(|line| line.split_once('='))
+    {
+        vars = vars
+            .child(el("dt").text(k.trim()))
+            .child(el("dd").text(v.trim()));
+    }
+
+    el("aside")
+        .class("nb-sidebar")
+        .attr("data-nb-sidebar", "")
+        .attr("aria-label", "Notebook Outline and Variables")
+        .attr("hidden", "")
+        .child(
+            el("div")
+                .class("nb-sidebar-tabs")
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-nb-tab", "outline")
+                        .attr("aria-pressed", "true")
+                        .text("Outline"),
+                )
+                .child(
+                    el("button")
+                        .attr("type", "button")
+                        .attr("data-nb-tab", "vars")
+                        .attr("aria-pressed", "false")
+                        .text("Variables"),
+                ),
+        )
+        .child(
+            el("div")
+                .class("nb-sidebar-panel")
+                .attr("data-nb-outline-panel", "")
+                .child(outline_list),
+        )
+        .child(
+            el("div")
+                .class("nb-sidebar-panel")
+                .attr("data-nb-vars-panel", "")
+                .attr("hidden", "")
+                .child(vars),
+        )
+}
+
+fn prose_cell(slug: &str, idx: usize, text: &str) -> El {
+    let cid = format!("prose-{idx}");
+    let title = format!("Prose Cell {idx}");
+    let ta_id = format!("nb-md-{slug}-{idx}");
+    el("section")
+        .class("nb-cell")
+        .attr("id", format!("cell-{cid}"))
+        .attr("data-cell-id", &cid)
+        .attr("tabindex", "-1")
+        .attr("data-nb-prose-cell", idx.to_string())
+        .child(cell_header(&cid, &title, "[ ]", false))
+        .child(
+            el("div")
+                .class("nb-cell-body")
+                .child(
+                    el("div")
+                        .class("nb-md-preview")
+                        .attr("data-nb-md-preview", &cid)
+                        .child(el("p").text(text)),
+                )
+                .child(
+                    el("div")
+                        .class("nb-md-editor-wrap")
+                        .attr("hidden", "")
+                        .child(
+                            el("label")
+                                .class("nb-field-label")
+                                .attr("for", &ta_id)
+                                .text("Markdown source"),
+                        )
+                        .child(
+                            el("textarea")
+                                .class("playground-textarea nb-md-editor")
+                                .attr("id", &ta_id)
+                                .attr("rows", "4")
+                                .attr("data-nb-cell-src", &cid)
+                                .text(text),
+                        ),
+                ),
+        )
+}
+
+fn syntax_highlighted_spec(n: &NotebookEntry) -> El {
+    let mut pre = el("pre").class("nb-code-preview").child(
+        el("span")
+            .class("tok-cmt")
+            .text(format!("// {} ({}) @param spec\n", n.notebook_id, n.preset)),
+    );
+    for (k, v) in n
+        .default_spec
+        .lines()
+        .filter_map(|line| line.split_once('='))
+    {
+        pre = pre
+            .child(el("span").class("tok-kw").text("let "))
+            .child(el("span").class("tok-ident").text(k.trim()))
+            .child(el("span").class("tok-op").text(" = "))
+            .child(el("span").class("tok-num").text(v.trim()))
+            .child(el("span").class("tok-op").text(";\n"));
+    }
+    pre
+}
+
+fn param_form_fields(n: &NotebookEntry) -> El {
+    let mut grid = el("div")
+        .class("nb-param-form")
+        .attr("data-nb-param-form", "");
+    for ctrl in notebook_param_controls(&n.preset) {
+        match *ctrl {
+            ParamControl::Range {
+                key,
+                label,
+                min,
+                max,
+                step,
+                val,
+            } => {
+                let fid = format!("nb-p-{}-{key}", n.slug);
+                grid = grid.child(
+                    el("div")
+                        .class("nb-param-field")
+                        .child(
+                            el("label")
+                                .attr("for", &fid)
+                                .text(format!("{label} ({key}): "))
+                                .child(
+                                    el("span")
+                                        .class("nb-param-readout")
+                                        .attr("data-nb-param-val", key)
+                                        .text(val),
+                                ),
+                        )
+                        .child(
+                            el("input")
+                                .attr("id", &fid)
+                                .attr("type", "range")
+                                .attr("min", min)
+                                .attr("max", max)
+                                .attr("step", step)
+                                .attr("value", val)
+                                .attr("data-nb-param", key),
+                        ),
+                );
+            }
+            ParamControl::Select {
+                key,
+                label,
+                options,
+            } => {
+                let fid = format!("nb-p-{}-{key}", n.slug);
+                let select = el("select")
+                    .attr("id", &fid)
+                    .attr("data-nb-param", key)
+                    .children(
+                        options
+                            .iter()
+                            .map(|(v, lbl)| el("option").attr("value", *v).text(*lbl)),
+                    );
+                grid = grid.child(
+                    el("div")
+                        .class("nb-param-field")
+                        .child(
+                            el("label")
+                                .attr("for", &fid)
+                                .text(format!("{label} ({key})")),
+                        )
+                        .child(select),
+                );
+            }
+        }
+    }
+    grid
+}
+
+fn params_cell(n: &NotebookEntry) -> El {
+    let spec_id = format!("nb-spec-{}", n.slug);
+    let share_id = format!("nb-share-{}", n.slug);
+    let view_toggle = el("div")
+        .class("nb-param-toggle")
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-nb-param-view", "form")
+                .attr("aria-pressed", "false")
+                .text("Form"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-nb-param-view", "code")
+                .attr("aria-pressed", "false")
+                .text("Code"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-nb-param-view", "both")
+                .attr("aria-pressed", "true")
+                .text("Both"),
+        );
+
+    let code_block = el("div")
+        .class("nb-param-code")
+        .attr("data-nb-param-code", "")
+        .child(syntax_highlighted_spec(n))
+        .child(
+            el("label")
+                .attr("for", &spec_id)
+                .text("Reactive Parameter Cell (key=val):"),
+        )
+        .child(
+            el("textarea")
+                .class("playground-textarea")
+                .attr("id", &spec_id)
+                .attr("data-nb-spec", "")
+                .attr("rows", "4")
+                .text(&n.default_spec),
+        )
+        .child(el("div").class("sim-controls nb-controls").child(btn_act(
+            "data-nb-apply",
+            "run-all",
+            "Apply Params",
+        )))
+        .child(
+            el("label")
+                .attr("for", &share_id)
+                .text("Compact Share URL (#nb= parameter diff):"),
+        )
+        .child(
+            el("input")
+                .attr("id", &share_id)
+                .attr("type", "text")
+                .attr("readonly", "")
+                .attr("data-nb-share", "")
+                .attr("value", "#nb=v1"),
+        );
+
+    el("section")
+        .class("nb-cell is-focused")
+        .attr("id", "cell-params")
+        .attr("data-cell-id", "params")
+        .attr("tabindex", "-1")
+        .child(cell_header("params", "Reactive @param Cell", "[1]", true))
+        .child(
+            el("div")
+                .class("nb-cell-body")
+                .child(view_toggle)
+                .child(param_form_fields(n))
+                .child(code_block),
+        )
+        .child(
+            el("p")
+                .class("nb-cell-footer")
+                .attr("data-nb-cell-footer", "params")
+                .text(format!("OK | 0.20ms | exec #1 | seed 0x{:08x}", n.seed)),
+        )
+}
+
+fn plot_cell(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El {
     let canvas = el("canvas")
         .class("nb-pan")
         .attr("data-notebook-preset", &n.preset)
@@ -90,26 +755,131 @@ fn notebook_stage(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El 
     );
     let controls = el("div")
         .class("sim-controls nb-controls")
-        .child(btn("data-nb-apply", "Apply Params"))
-        .child(btn("data-nb-scenario", "Cycle View"))
-        .child(btn("data-nb-mode", "Mode: Pan (pan-y)"))
-        .child(btn("data-nb-falsify", "Falsify"))
-        .child(btn("data-nb-repair", "Repair"))
-        .child(btn("data-nb-export-json", "Export .apr-nb.json"))
-        .child(btn("data-nb-export-ipynb", "Export .ipynb"))
-        .child(btn("data-nb-export-svg", "Export .svg"))
-        .child(btn("data-nb-export-png", "Export .png"));
+        .child(btn_act("data-nb-scenario", "scenario", "Cycle View"))
+        .child(btn_act("data-nb-mode", "mode", "Mode: Pan (pan-y)"))
+        .child(btn_act("data-nb-falsify", "falsify", "Falsify"))
+        .child(btn_act("data-nb-repair", "repair", "Repair"));
+
+    let kpis = el("div")
+        .class("nb-kpi-grid")
+        .child(kpi_card("Selection", "data-nb-kpi-sel", "All"))
+        .child(kpi_card("Execution", "data-nb-kpi-exec", "#4"))
+        .child(kpi_card("Status", "data-nb-kpi-status", "OK"));
+
+    let output = el("div")
+        .class("nb-cell-output")
+        .child(stage)
+        .child(controls)
+        .child(mp4_export_bar(
+            &n.slug,
+            &n.title,
+            "canvas[data-notebook-preset]",
+            "[data-nb-assertion],[data-nb-telemetry]",
+        ))
+        .child(kpis)
+        .child(
+            el("div").class("sim-readouts").child(
+                el("p").text("Cursor: ").child(
+                    el("output")
+                        .attr("aria-live", "polite")
+                        .attr("data-nb-live", "")
+                        .text("Ready"),
+                ),
+            ),
+        );
+
+    el("section")
+        .class("nb-cell")
+        .attr("id", "cell-plot")
+        .attr("data-cell-id", "plot")
+        .attr("tabindex", "-1")
+        .child(cell_header("plot", "Compute & Plot Cell", "[2]", true))
+        .child(el("div").class("nb-cell-body").child(output))
+        .child(
+            el("p")
+                .class("nb-cell-footer")
+                .attr("data-nb-cell-footer", "plot")
+                .text(format!("OK | 0.50ms | exec #2 | seed 0x{:08x}", n.seed)),
+        )
+}
+
+fn kpi_card(label: &str, attr_name: &'static str, init: &str) -> El {
+    el("div")
+        .class("nb-kpi-card")
+        .child(el("span").class("nb-kpi-label").text(label))
+        .child(el("strong").attr(attr_name, "").text(init))
+}
+
+fn dataframe_cell(n: &NotebookEntry) -> El {
+    let search_id = format!("nb-df-search-{}", n.slug);
+    let filter_bar = el("div")
+        .class("nb-df-toolbar")
+        .child(
+            el("label")
+                .class("nb-field-label")
+                .attr("for", &search_id)
+                .text("Filter rows"),
+        )
+        .child(
+            el("input")
+                .attr("id", &search_id)
+                .attr("type", "search")
+                .attr("data-nb-df-search", "")
+                .attr("placeholder", "Filter DataFrame rows..."),
+        );
+
+    let table = el("div").class("table-scroll").child(
+        el("table")
+            .child(
+                el("thead").attr("data-nb-thead", "").child(
+                    el("tr")
+                        .child(el("th").text("Stratum / Row"))
+                        .child(el("th").text("Col 1"))
+                        .child(el("th").text("Col 2"))
+                        .child(el("th").text("Col 3"))
+                        .child(el("th").text("Col 4")),
+                ),
+            )
+            .child(el("tbody").attr("data-nb-table", "")),
+    );
+
+    el("section")
+        .class("nb-cell")
+        .attr("id", "cell-dataframe")
+        .attr("data-cell-id", "dataframe")
+        .attr("tabindex", "-1")
+        .child(cell_header(
+            "dataframe",
+            "DataFrame Table Cell",
+            "[3]",
+            true,
+        ))
+        .child(
+            el("div").class("nb-cell-body").child(
+                el("div")
+                    .class("nb-cell-output")
+                    .child(filter_bar)
+                    .child(table),
+            ),
+        )
+        .child(
+            el("p")
+                .class("nb-cell-footer")
+                .attr("data-nb-cell-footer", "dataframe")
+                .text(format!("OK | 0.10ms | exec #3 | seed 0x{:08x}", n.seed)),
+        )
+}
+
+fn assertion_cell(n: &NotebookEntry) -> El {
+    let err_banner = el("div")
+        .class("nb-cell-error")
+        .attr("data-nb-error-banner", "")
+        .attr("hidden", "")
+        .child(el("span").attr("data-nb-error-msg", "").text("FALSIFIED"))
+        .child(btn_act("data-nb-cell-repair", "repair", "Repair Cell"));
 
     let live = el("div")
         .class("sim-readouts")
-        .child(
-            el("p").text("Cursor: ").child(
-                el("output")
-                    .attr("aria-live", "polite")
-                    .attr("data-nb-live", "")
-                    .text("Ready"),
-            ),
-        )
         .child(
             el("p")
                 .text("Assertion: ")
@@ -123,77 +893,59 @@ fn notebook_stage(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El 
             ),
         );
 
-    el("div")
-        .class("sim-stage-wrap")
-        .attr("data-notebook-stage", "")
-        .child(stage)
-        .child(controls)
-        .child(mp4_export_bar(
-            &n.slug,
-            &n.title,
-            "canvas[data-notebook-preset]",
-            "[data-nb-assertion],[data-nb-telemetry]",
+    el("section")
+        .class("nb-cell")
+        .attr("id", "cell-assertion")
+        .attr("data-cell-id", "assertion")
+        .attr("tabindex", "-1")
+        .child(cell_header(
+            "assertion",
+            "Falsifiable Assertion Cell",
+            "[4]",
+            true,
         ))
-        .child(live)
-        .child(notebook_inputs(n))
-        .child(notebook_table())
+        .child(
+            el("div").class("nb-cell-body").child(
+                el("div")
+                    .class("nb-cell-output")
+                    .child(live)
+                    .child(err_banner),
+            ),
+        )
+        .child(
+            el("p")
+                .class("nb-cell-footer")
+                .attr("data-nb-cell-footer", "assertion")
+                .text(format!("OK | 0.10ms | exec #4 | seed 0x{:08x}", n.seed)),
+        )
 }
 
-fn btn(attr_name: &'static str, label: &str) -> El {
-    el("button")
-        .attr("type", "button")
-        .attr(attr_name, "")
-        .text(label)
-}
+fn notebook_stage(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El {
+    let p1 = n.prose_cells.first().map(String::as_str).unwrap_or("");
+    let p2 = n.prose_cells.get(1).map(String::as_str).unwrap_or("");
+    let p3 = n.prose_cells.get(2).map(String::as_str).unwrap_or("");
 
-fn notebook_inputs(n: &NotebookEntry) -> El {
-    let spec_id = format!("nb-spec-{}", n.slug);
-    let share_id = format!("nb-share-{}", n.slug);
+    let stream = el("div")
+        .class("nb-cell-stream")
+        .attr("data-nb-cell-stream", "")
+        .child(prose_cell(&n.slug, 1, p1))
+        .child(params_cell(n))
+        .child(plot_cell(n, poster_src, wasm_sha256))
+        .child(prose_cell(&n.slug, 2, p2))
+        .child(dataframe_cell(n))
+        .child(assertion_cell(n))
+        .child(prose_cell(&n.slug, 3, p3));
+
+    let workspace = el("div")
+        .class("nb-workspace")
+        .child(colab_sidebar(n))
+        .child(stream);
+
     el("div")
-        .class("card")
-        .child(
-            el("label")
-                .attr("for", &spec_id)
-                .text("Reactive Parameter Cell (key=val):"),
-        )
-        .child(
-            el("textarea")
-                .class("playground-textarea")
-                .attr("id", &spec_id)
-                .attr("data-nb-spec", "")
-                .attr("rows", "4")
-                .text(&n.default_spec),
-        )
-        .child(
-            el("label")
-                .attr("for", &share_id)
-                .text("Compact Share URL (#nb= parameter diff):"),
-        )
-        .child(
-            el("input")
-                .attr("id", &share_id)
-                .attr("type", "text")
-                .attr("readonly", "")
-                .attr("data-nb-share", "")
-                .attr("value", "#nb=v1"),
-        )
-}
-
-fn notebook_table() -> El {
-    el("div").class("table-scroll").child(
-        el("table")
-            .child(
-                el("thead").attr("data-nb-thead", "").child(
-                    el("tr")
-                        .child(el("th").text("Stratum / Row"))
-                        .child(el("th").text("Col 1"))
-                        .child(el("th").text("Col 2"))
-                        .child(el("th").text("Col 3"))
-                        .child(el("th").text("Col 4")),
-                ),
-            )
-            .child(el("tbody").attr("data-nb-table", "")),
-    )
+        .class("sim-stage-wrap nb-colab-shell")
+        .attr("data-notebook-stage", "")
+        .child(colab_toolbar())
+        .child(workspace)
 }
 
 fn notebook_metadata_dl(n: &NotebookEntry) -> El {
@@ -230,16 +982,6 @@ fn meta_dt_dd(label: &str, attr_name: &'static str, value: &str) -> El {
         .child(el("dd").attr(attr_name, "").text(value))
 }
 
-fn notebook_prose_sections(n: &NotebookEntry) -> El {
-    el("div").children(n.prose_cells.iter().enumerate().map(|(i, text)| {
-        el("section")
-            .class("card")
-            .attr("data-nb-prose-cell", (i + 1).to_string())
-            .child(el("h3").text(format!("Prose Cell {}", i + 1)))
-            .child(el("p").text(text))
-    }))
-}
-
 fn notebook_citations_table(n: &NotebookEntry) -> El {
     let rows = n.citations.iter().map(|cite| {
         let cell = if cite.url.is_empty() {
@@ -270,7 +1012,7 @@ fn notebook_citations_table(n: &NotebookEntry) -> El {
     )
 }
 
-/// Render `/notebooks/<slug>/index.html` booting `/nb-pack-01/nb_pack_01_boot.<16hex>.js`.
+/// Render `/notebooks/<slug>/index.html` booting `/nb-pack-XX/nb_pack_XX_boot.<16hex>.js`.
 pub fn notebook_detail_page(
     c: &Content,
     n: &NotebookEntry,
@@ -298,7 +1040,7 @@ pub fn notebook_detail_page(
         )
         .child(
             el("section")
-                .child(el("h2").text("Interactive Reactive Stage"))
+                .child(el("h2").text("Interactive Colab Notebook"))
                 .child(notebook_stage(n, &poster_src, wasm_sha256)),
         )
         .child(
@@ -308,11 +1050,6 @@ pub fn notebook_detail_page(
                 .child(el("div").class("math-box").raw(&n.equation_mathml))
                 .child(el("p").class("notice").text(&n.contract))
                 .child(notebook_metadata_dl(n)),
-        )
-        .child(
-            el("section")
-                .child(el("h2").text("Notebook Prose & Methodology"))
-                .child(notebook_prose_sections(n)),
         )
         .child(
             el("section")
