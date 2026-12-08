@@ -112,7 +112,7 @@ finance_queue:
     dataset: "Synthetic pedagogical covariance matrix (PSD-enforced)"
     license_spdx: "CC0-1.0"
     contract: "Covariance Sigma SPD (det > 0); sum(w_i)=1; Sharpe-maximizing tangency portfolio optimality."
-    status: queued
+    status: shipped
   - id: F14
     slug: mortgage-amortization-refinance
     pack: finance-pack-07

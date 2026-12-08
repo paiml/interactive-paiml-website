@@ -1001,10 +1001,36 @@ fn finance_rates_graphic(slug: &str, t: &Tokens) -> String {
     }
 }
 
+fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    match slug {
+        "markowitz-efficient-frontier" => Some(format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"104\" y1=\"236\" x2=\"536\" y2=\"104\" stroke=\"{}\" stroke-width=\"2.2\"/>\
+             <path d=\"M 212 248 Q 148 196 212 162 Q 320 116 536 98\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.8\"/>\
+             <circle cx=\"176\" cy=\"192\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"316\" cy=\"171\" r=\"6\" fill=\"{}\"/>\
+             <circle cx=\"428\" cy=\"130\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"236\" cy=\"214\" r=\"4\" fill=\"{}\"/>\
+             <circle cx=\"348\" cy=\"198\" r=\"4\" fill=\"{}\"/>",
+            t.bg_elev,
+            t.border_subtle,
+            t.green,
+            t.accent,
+            t.coral,
+            t.green,
+            t.accent,
+            t.blue,
+            t.blue
+        )),
+        _ => None,
+    }
+}
+
 /// Generate a deterministic SVG poster for a cited financial simulation (`<= 4,000 B`).
 pub fn finance_poster(f: &FinanceEntry, t: &Tokens) -> String {
     let body = finance_core_graphic(&f.slug, t)
         .or_else(|| finance_macro_graphic(&f.slug, t))
+        .or_else(|| finance_portfolio_graphic(&f.slug, t))
         .unwrap_or_else(|| finance_rates_graphic(&f.slug, t));
     let badge = format!("{} // CITED FINANCE ({})", f.finance_id, f.license_spdx);
     let footer = format!("vintage: {} | pack: {}", f.vintage_date, f.bundle);
