@@ -7,12 +7,16 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimPreset {
     TaylorRuleFedFunds,
+    HousingPriceIndexFhfa,
 }
 
 impl SimPreset {
     pub fn from_attr(s: &str) -> Option<Self> {
         match s.trim() {
             "taylor_rule_fed_funds" | "taylor-rule-fed-funds" => Some(Self::TaylorRuleFedFunds),
+            "housing_price_index_fhfa" | "housing-price-index-fhfa" => {
+                Some(Self::HousingPriceIndexFhfa)
+            }
             _ => None,
         }
     }
@@ -20,6 +24,7 @@ impl SimPreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::TaylorRuleFedFunds => "TAYLOR RULE vs EFFECTIVE FED FUNDS RATE (F07)",
+            Self::HousingPriceIndexFhfa => "US REAL HOME PRICES & PRICE-TO-INCOME (F08)",
         }
     }
 }
@@ -404,8 +409,17 @@ mod tests {
             SimPreset::from_attr("taylor-rule-fed-funds"),
             Some(SimPreset::TaylorRuleFedFunds)
         );
+        assert_eq!(
+            SimPreset::from_attr("housing_price_index_fhfa"),
+            Some(SimPreset::HousingPriceIndexFhfa)
+        );
+        assert_eq!(
+            SimPreset::from_attr("housing-price-index-fhfa"),
+            Some(SimPreset::HousingPriceIndexFhfa)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert!(SimPreset::TaylorRuleFedFunds.hud_title().contains("F07"));
+        assert!(SimPreset::HousingPriceIndexFhfa.hud_title().contains("F08"));
 
         assert!(check_tol(true, "ok").is_ok());
         assert!(check_tol(false, "bad").is_err());

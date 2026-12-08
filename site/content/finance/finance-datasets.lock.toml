@@ -84,3 +84,16 @@ coverage_years = "1960-2024"
 rows = 65
 sha256 = "406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5"
 methodology_note = "Annual average Effective Federal Funds Rate (FEDFUNDS), Core PCE YoY inflation (PCEPILFE), and CBO output gap ((GDPC1-GDPPOT)/GDPPOT * 100) from 1960 to 2024 for Taylor (1993) and Taylor (1999) monetary policy benchmarking."
+
+[[datasets]]
+id = "fhfa-hpi-affordability-annual"
+sim_ids = ["F08"]
+file = "data/fhfa_hpi_affordability_annual.csv"
+title = "FHFA All-Transactions House Price Index (USSTHPI, 1980=100), BLS CPI-U, US Census Median Household Income (H-6), and 30Y Fixed Mortgage Rate Benchmark, 1975-2024"
+source_url = "https://www.fhfa.gov/data/hpi/datasets"
+license_spdx = "US-Gov-PD"
+vintage_date = "2025-03-01"
+coverage_years = "1975-2024"
+rows = 50
+sha256 = "038301d1e8c6175de3737a22a1590a381f6ea00b2ab24ba785699457c6065d8d"
+methodology_note = "Annual US FHFA All-Transactions House Price Index (USSTHPI, 1980 Q1 = 100), BLS CPI-U annual average (1982-84 = 100), US Census Bureau nominal median household income (Table H-6), and FHFA MIRS / Federal Reserve H.15 30-year fixed mortgage rate benchmark from 1975 to 2024."
