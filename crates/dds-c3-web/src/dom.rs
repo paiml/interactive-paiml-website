@@ -13,7 +13,9 @@ use web_sys::{
 };
 
 use crate::webgl::WebGl2Renderer;
-use crate::{parse_embed_flags, parse_sim_query, DdsC3Controller, DdsC3Preset};
+use crate::{
+    parse_embed_flags, parse_manual_step_query, parse_sim_query, DdsC3Controller, DdsC3Preset,
+};
 
 type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
 
@@ -24,6 +26,7 @@ struct DdsC3Mount {
     canvas: HtmlCanvasElement,
     controller: DdsC3Controller,
     renderer: Option<WebGl2Renderer>,
+    retired_raf: Option<Closure<dyn FnMut()>>,
     last_tick_ms: Option<f64>,
     last_pointer: Option<(f64, f64)>,
     paused_by_context_loss: bool,
@@ -184,18 +187,39 @@ pub fn start() {
     }
 }
 
+fn apply_embed_attrs(document: &Document, chrome_zero: bool, alpha: bool) {
+    let Some(html_el) = document.document_element() else {
+        return;
+    };
+    if chrome_zero {
+        let _ = html_el.set_attribute("data-embed-chrome", "0");
+    }
+    if alpha {
+        let _ = html_el.set_attribute("data-embed-alpha", "1");
+    }
+}
+
+fn resolve_canvas_preset(
+    canvas: &HtmlCanvasElement,
+    is_primary: bool,
+    query_preset: Option<DdsC3Preset>,
+) -> Option<DdsC3Preset> {
+    let attr = canvas
+        .get_attribute("data-sim-preset")
+        .and_then(|s| DdsC3Preset::from_attr(&s));
+    if is_primary {
+        query_preset.or(attr)
+    } else {
+        attr
+    }
+}
+
 fn mount_all(window: &Window, document: &Document) {
     let search = window.location().search().unwrap_or_default();
     let (embed, chrome_zero, alpha) = parse_embed_flags(&search);
+    let start_manual = chrome_zero || parse_manual_step_query(&search);
     let query_preset = parse_sim_query(&search);
-    if let Some(html_el) = document.document_element() {
-        if chrome_zero {
-            let _ = html_el.set_attribute("data-embed-chrome", "0");
-        }
-        if alpha {
-            let _ = html_el.set_attribute("data-embed-alpha", "1");
-        }
-    }
+    apply_embed_attrs(document, chrome_zero, alpha);
 
     let Ok(nodes) = document.query_selector_all("canvas[data-sim-preset]") else {
         return;
@@ -206,6 +230,8 @@ fn mount_all(window: &Window, document: &Document) {
         .flatten()
         .is_some_and(|mql| mql.matches());
 
+    let single_canvas = nodes.length() == 1;
+    let mut bridge_bound = false;
     for i in 0..nodes.length() {
         let Some(canvas) = nodes
             .item(i)
@@ -213,25 +239,51 @@ fn mount_all(window: &Window, document: &Document) {
         else {
             continue;
         };
-        let Some(preset) = query_preset.or_else(|| {
-            canvas
-                .get_attribute("data-sim-preset")
-                .and_then(|s| DdsC3Preset::from_attr(&s))
-        }) else {
+        let is_primary =
+            single_canvas || canvas.get_attribute("data-sim-primary").as_deref() == Some("1");
+        let Some(preset) = resolve_canvas_preset(&canvas, is_primary, query_preset) else {
             continue;
         };
-        mount_canvas(window, &canvas, preset, reduced, embed, alpha);
+        let bind_bridge = !bridge_bound && (is_primary || i == 0);
+        bridge_bound |= bind_bridge;
+        mount_canvas(
+            window,
+            &canvas,
+            preset,
+            reduced,
+            (embed, start_manual, alpha, bind_bridge),
+        );
     }
 }
 
+fn start_mount_lifecycle(
+    canvas: &HtmlCanvasElement,
+    mount: &Rc<RefCell<DdsC3Mount>>,
+    embed: bool,
+    start_manual: bool,
+) {
+    if embed {
+        if let Ok(mut inner) = mount.try_borrow_mut() {
+            inner.init_renderer();
+        }
+        if !start_manual {
+            start_raf_loop(mount);
+        }
+    } else {
+        observe_intersection(canvas, mount);
+    }
+}
+
+/// Mount one WebGL2 simulation canvas. `window.__paimlSim` (`SIM-BRIDGE-001`) is single-sim
+/// scoped and attaches to the primary/first mounted canvas (`bind_bridge = true`).
 fn mount_canvas(
     window: &Window,
     canvas: &HtmlCanvasElement,
     preset: DdsC3Preset,
     reduced_motion: bool,
-    embed: bool,
-    alpha_mode: bool,
+    flags: (bool, bool, bool, bool),
 ) {
+    let (embed, start_manual, alpha_mode, bind_bridge) = flags;
     if canvas.get_attribute("data-dds-c3-mounted").as_deref() == Some("1") {
         return;
     }
@@ -256,6 +308,7 @@ fn mount_canvas(
         canvas: canvas.clone(),
         controller: DdsC3Controller::new(preset, reduced_motion),
         renderer: None,
+        retired_raf: None,
         last_tick_ms: None,
         last_pointer: None,
         paused_by_context_loss: false,
@@ -263,7 +316,7 @@ fn mount_canvas(
         needs_poster_hide: true,
         raf_gen: 0,
         alpha_mode,
-        manual_step: embed,
+        manual_step: start_manual,
         pending_size: None,
     }));
 
@@ -273,19 +326,14 @@ fn mount_canvas(
         m.update_readouts();
     }
 
-    expose_sim_bridge(window, &mount);
+    if bind_bridge {
+        expose_sim_bridge(window, &mount);
+    }
     wire_reduced_motion(window, &mount);
     wire_context_events(canvas, &mount);
     wire_pointer_and_wheel(canvas, &mount);
     wire_controls(&root, &mount);
-
-    if embed {
-        if let Ok(mut inner) = mount.try_borrow_mut() {
-            inner.init_renderer();
-        }
-    } else {
-        observe_intersection(canvas, &mount);
-    }
+    start_mount_lifecycle(canvas, &mount, embed, start_manual);
 }
 
 fn set_bridge_prop(bridge: &js_sys::Object, name: &str, val: &JsValue) {
@@ -595,14 +643,15 @@ fn schedule_raf(mount: &Rc<RefCell<DdsC3Mount>>, slot: &RafSlot) {
     }
 }
 
+/// Defer dropping the currently-executing rAF `Closure` until the next loop start or mount drop
+/// so `raf_step` never frees its own active closure while still on the stack.
 fn stop_raf_slot(mount: &Rc<RefCell<DdsC3Mount>>, slot: &RafSlot, epoch: u32) {
+    let taken = slot.try_borrow_mut().ok().and_then(|mut s| s.take());
     if let Ok(mut m) = mount.try_borrow_mut() {
         if m.raf_gen == epoch {
             m.raf_running = false;
         }
-    }
-    if let Ok(mut s) = slot.try_borrow_mut() {
-        *s = None;
+        m.retired_raf = taken;
     }
 }
 
@@ -625,6 +674,7 @@ fn start_raf_loop(mount: &Rc<RefCell<DdsC3Mount>>) {
         if m.raf_running || m.renderer.is_none() || !m.canvas.is_connected() {
             return;
         }
+        m.retired_raf = None;
         m.raf_running = true;
         m.raf_gen = m.raf_gen.wrapping_add(1);
         m.raf_gen

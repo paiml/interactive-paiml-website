@@ -25,6 +25,7 @@ use crate::math3d::{
 #[derive(Clone, Debug)]
 pub struct SceneParams {
     pub time_sec: f32,
+    pub seed: u64,
     pub league_id: u16,
     pub bar_scale: Option<f32>,
     pub plane_sweep: Option<f32>,
@@ -32,12 +33,14 @@ pub struct SceneParams {
     pub merge: Option<f32>,
     pub height: Option<f32>,
     pub clean_mode: bool,
+    pub reduced_motion: bool,
 }
 
 impl Default for SceneParams {
     fn default() -> Self {
         Self {
             time_sec: 0.0,
+            seed: dds_sim_core::DEFAULT_SEED,
             league_id: 1,
             bar_scale: None,
             plane_sweep: None,
@@ -45,16 +48,49 @@ impl Default for SceneParams {
             merge: None,
             height: None,
             clean_mode: false,
+            reduced_motion: false,
         }
     }
+}
+
+pub(crate) fn anim_ease(ov: Option<f32>, reduced: bool, t: f32, dur: f32, floor: f32) -> f32 {
+    ov.unwrap_or_else(|| {
+        if reduced {
+            1.0
+        } else {
+            ease_out_cubic((t / dur).max(floor).min(1.0))
+        }
+    })
+}
+
+pub(crate) fn anim_smooth(
+    ov: Option<f32>,
+    reduced: bool,
+    t: f32,
+    a: f32,
+    b: f32,
+    floor: f32,
+) -> f32 {
+    ov.unwrap_or_else(|| {
+        if reduced {
+            1.0
+        } else {
+            smoothstep(a, b, t).max(floor)
+        }
+    })
 }
 
 /// 1. `c3-null-voids` (C3 1.2.2): 3D Player × Attribute matrix where null cells drop out as glowing coral voids.
 pub fn build_null_voids(grid: &NullGridData, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.8, 3.0, 0.7);
-    let drop = params
-        .explode
-        .unwrap_or_else(|| smoothstep(0.8, 3.2, params.time_sec).max(0.55));
+    let drop = anim_smooth(
+        params.explode,
+        params.reduced_motion,
+        params.time_sec,
+        0.8,
+        3.2,
+        0.55,
+    );
 
     let dx = 0.44_f32;
     let dz = 0.56_f32;
@@ -155,9 +191,13 @@ pub fn build_duplicate_stacks(
     batch: &mut SceneBatch,
 ) {
     push_studio_grid(batch, 0.0, 5.2, 2.2, 0.7);
-    let rise = params
-        .bar_scale
-        .unwrap_or_else(|| ease_out_cubic((params.time_sec / 2.6).clamp(0.25, 1.0)));
+    let rise = anim_ease(
+        params.bar_scale,
+        params.reduced_motion,
+        params.time_sec,
+        2.6,
+        0.25,
+    );
     let spacing = 0.28_f32;
     let x0 = -((data.slots.len() as f32 - 1.0) * 0.5) * spacing;
 
@@ -195,9 +235,14 @@ pub fn build_duplicate_stacks(
 /// 3. `c3-form-trails` (C3 1.3.2): Rolling 5-match points trails per team + early partial-window zone.
 pub fn build_form_trails(data: &FormTrailsData, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 5.0, 3.2, 0.7);
-    let trail_frac = params
-        .plane_sweep
-        .unwrap_or_else(|| smoothstep(0.0, 4.6, params.time_sec).max(0.55));
+    let trail_frac = anim_smooth(
+        params.plane_sweep,
+        params.reduced_motion,
+        params.time_sec,
+        0.0,
+        4.6,
+        0.55,
+    );
 
     let x0 = -4.2_f32;
     let x_span = 8.4_f32;
@@ -255,21 +300,41 @@ pub fn build_form_trails(data: &FormTrailsData, params: &SceneParams, batch: &mu
     batch.point_size = 10.5;
 }
 
+fn rest_surface_point(data: &RestSurfaceData, l: usize, r: usize, h_scale: f32) -> (Vec3, f32) {
+    let rate = data.rates[l][r];
+    let y = (0.35 + (rate - 0.30) * 6.5) * h_scale;
+    (
+        Vec3::new(-3.6 + (l as f32) * 0.72, y, -2.73 + (r as f32) * 0.78),
+        rate,
+    )
+}
+
+fn push_rest_pins(data: &RestSurfaceData, league_id: u16, h_scale: f32, batch: &mut SceneBatch) {
+    for l in 0..11usize {
+        let (tip, rate) = rest_surface_point(data, l, 7, h_scale);
+        let selected = (l as u16) + 1 == league_id;
+        if selected || rate > data.baseline_rate + 0.01 {
+            let col = if selected { AMBER } else { EMERALD };
+            let top = Vec3::new(tip.x, tip.y + if selected { 0.48 } else { 0.35 }, tip.z);
+            batch.push_line(tip, top, [col[0], col[1], col[2], 0.90]);
+            batch.push_point(top, [col[0], col[1], col[2], 1.0]);
+        }
+    }
+}
+
 /// 4. `c3-rest-surface` (C3 1.3.4): Home-win rate surface across `rest_diff (0..7)` × `11 leagues`.
 pub fn build_rest_surface(data: &RestSurfaceData, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.6, 3.6, 0.7);
-    let h_scale = params
-        .height
-        .unwrap_or_else(|| ease_out_cubic((params.time_sec / 2.6).clamp(0.25, 1.0)));
-
-    let dx = 0.72_f32;
-    let dz = 0.78_f32;
-    let x0 = -3.6_f32;
-    let z0 = -2.73_f32;
-    let y_of = |rate: f32| -> f32 { (0.35 + (rate - 0.30) * 6.5) * h_scale };
+    let h_scale = anim_ease(
+        params.height,
+        params.reduced_motion,
+        params.time_sec,
+        2.6,
+        0.25,
+    );
 
     // Translucent baseline average home-win rate plane.
-    let base_y = y_of(data.baseline_rate);
+    let base_y = (0.35 + (data.baseline_rate - 0.30) * 6.5) * h_scale;
     push_box_lit(
         batch,
         Vec3::new(0.0, base_y, 0.0),
@@ -279,20 +344,12 @@ pub fn build_rest_surface(data: &RestSurfaceData, params: &SceneParams, batch: &
         0.48,
     );
 
-    let pt = |l: usize, r: usize| -> (Vec3, f32) {
-        let rate = data.rates[l][r];
-        (
-            Vec3::new(x0 + (l as f32) * dx, y_of(rate), z0 + (r as f32) * dz),
-            rate,
-        )
-    };
-
     for l in 0..10usize {
         for r in 0..7usize {
-            let (p00, v00) = pt(l, r);
-            let (p10, v10) = pt(l + 1, r);
-            let (p11, v11) = pt(l + 1, r + 1);
-            let (p01, v01) = pt(l, r + 1);
+            let (p00, v00) = rest_surface_point(data, l, r, h_scale);
+            let (p10, v10) = rest_surface_point(data, l + 1, r, h_scale);
+            let (p11, v11) = rest_surface_point(data, l + 1, r + 1, h_scale);
+            let (p01, v01) = rest_surface_point(data, l, r + 1, h_scale);
             let avg = (v00 + v10 + v11 + v01) * 0.25;
             let delta = (avg - data.baseline_rate) * 14.0;
             let col = if delta >= 0.0 {
@@ -304,14 +361,7 @@ pub fn build_rest_surface(data: &RestSurfaceData, params: &SceneParams, batch: &
         }
     }
 
-    for l in 0..11usize {
-        let (tip, rate) = pt(l, 7);
-        if rate > data.baseline_rate + 0.01 {
-            let top = Vec3::new(tip.x, tip.y + 0.35, tip.z);
-            batch.push_line(tip, top, [AMBER[0], AMBER[1], AMBER[2], 0.85]);
-            batch.push_point(top, [AMBER[0], AMBER[1], AMBER[2], 1.0]);
-        }
-    }
+    push_rest_pins(data, params.league_id, h_scale, batch);
     batch.point_size = 10.5;
 }
 
@@ -331,12 +381,16 @@ fn compute_leak_strength(params: &SceneParams) -> f32 {
 }
 
 fn spawn_leak_nodes(
+    split: &SplitSummary,
     leak_strength: f32,
     rng: &mut SplitMix64,
     batch: &mut SceneBatch,
 ) -> (Vec<Vec3>, Vec<Vec3>) {
-    let mut train_nodes = Vec::with_capacity(24);
-    for i in 0..24usize {
+    let total = split.total_rows.max(1) as f32;
+    let n_train = (((split.train_rows as f32) / total) * 36.0).round() as usize;
+    let n_test = (36usize.saturating_sub(n_train)).max(6);
+    let mut train_nodes = Vec::with_capacity(n_train);
+    for i in 0..n_train {
         let p = Vec3::new(
             -0.65 - rng.next_f32() * 3.4,
             0.35 + rng.next_f32() * 2.2,
@@ -351,8 +405,8 @@ fn spawn_leak_nodes(
         batch.push_point(p, [col[0], col[1], col[2], 0.95]);
         train_nodes.push(p);
     }
-    let mut test_nodes = Vec::with_capacity(14);
-    for _ in 0..14usize {
+    let mut test_nodes = Vec::with_capacity(n_test);
+    for _ in 0..n_test {
         let p = Vec3::new(
             0.65 + rng.next_f32() * 3.2,
             0.45 + rng.next_f32() * 2.2,
@@ -366,7 +420,7 @@ fn spawn_leak_nodes(
 }
 
 /// 5. `c3-leakage-beams` (C3 1.3.5): Future-to-past leakage beams piercing the temporal cutoff wall, then severed cleanly.
-pub fn build_leakage_beams(_split: &SplitSummary, params: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_leakage_beams(split: &SplitSummary, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.8, 3.0, 0.7);
     let leak_strength = compute_leak_strength(params);
 
@@ -380,11 +434,15 @@ pub fn build_leakage_beams(_split: &SplitSummary, params: &SceneParams, batch: &
         0.95,
     );
 
-    let mut rng = SplitMix64::new(0x04b8 ^ 0xC3_135);
-    let (train_nodes, test_nodes) = spawn_leak_nodes(leak_strength, &mut rng, batch);
+    let mut rng = SplitMix64::new(params.seed ^ 0xC3_135);
+    let (train_nodes, test_nodes) = spawn_leak_nodes(split, leak_strength, &mut rng, batch);
+    let leak_arcs = (((split.random_leaked_future as f32) / (split.test_rows.max(1) as f32)) * 15.0)
+        .round()
+        .max(4.0)
+        .min(train_nodes.len() as f32) as usize;
 
     if leak_strength > 0.03 {
-        for (i, &dst) in train_nodes.iter().take(12).enumerate() {
+        for (i, &dst) in train_nodes.iter().take(leak_arcs).enumerate() {
             let src = test_nodes[i % test_nodes.len()];
             let end = src.lerp(dst, leak_strength);
             let ctrl = Vec3::new(
@@ -420,11 +478,20 @@ pub fn build_leakage_beams(_split: &SplitSummary, params: &SceneParams, batch: &
 }
 
 /// 6. `c3-random-split-conveyor` (C3 2.1.2): Random 80/20 split conveyor interleaving train & test across time.
-pub fn build_random_split_conveyor(params: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_random_split_conveyor(
+    split: &SplitSummary,
+    params: &SceneParams,
+    batch: &mut SceneBatch,
+) {
     push_studio_grid(batch, 0.0, 5.0, 2.8, 0.7);
-    let divert = params
-        .explode
-        .unwrap_or_else(|| smoothstep(0.6, 3.2, params.time_sec).max(0.55));
+    let divert = anim_smooth(
+        params.explode,
+        params.reduced_motion,
+        params.time_sec,
+        0.6,
+        3.2,
+        0.55,
+    );
 
     // Main chronological conveyor belt (train) and parallel test diverter bin.
     push_box_lit(
@@ -444,14 +511,17 @@ pub fn build_random_split_conveyor(params: &SceneParams, batch: &mut SceneBatch)
         0.75,
     );
 
-    let mut rng = SplitMix64::new(0x04b8 ^ 0xC3_212);
+    let mut rng = SplitMix64::new(params.seed ^ 0xC3_212);
     let n = 40usize;
     let x0 = -4.1_f32;
     let dx = 8.2 / ((n - 1) as f32);
+    let cutoff_slot = (((split.train_rows as f32) / (split.total_rows.max(1) as f32)) * (n as f32))
+        .round() as usize;
 
     for i in 0..n {
         let x = x0 + (i as f32) * dx;
-        let is_test = rng.next_f32() < 0.22;
+        // Exact 80/20 random split probability matching `compute_split_summary`.
+        let is_test = rng.next_f64() >= 0.80;
         if is_test {
             let z = -0.55 + 1.90 * divert;
             let arc_y = 0.38 + (divert * (1.0 - divert) * 3.4).max(0.0);
@@ -477,8 +547,8 @@ pub fn build_random_split_conveyor(params: &SceneParams, batch: &mut SceneBatch)
                 [CORAL[0], CORAL[1], CORAL[2], 0.98],
             );
         } else {
-            // Training block staying on main belt (note: late-time training blocks sit AFTER early test blocks!).
-            let is_late = i > 28;
+            // Training block staying on main belt (future-era blocks after cutoff are leaked into train!).
+            let is_late = i >= cutoff_slot;
             let col = if is_late { AMBER } else { BLUE };
             push_box_lit(
                 batch,

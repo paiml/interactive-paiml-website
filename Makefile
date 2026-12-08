@@ -38,6 +38,7 @@ NB06_MANIFEST := crates/nb-pack-06-web/Cargo.toml
 MP4_MANIFEST := crates/mp4-export-web/Cargo.toml
 DDS_CORE_MANIFEST := crates/dds-sim-core/Cargo.toml
 DDS_C1_MANIFEST := crates/dds-c1-web/Cargo.toml
+DDS_C3_MANIFEST := crates/dds-c3-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 SITE_NT ?= /tmp/interactive-paiml-site.nt
 export PROPTEST_CASES ?= 64
@@ -248,6 +249,10 @@ test: build gate
 	cargo clippy --manifest-path $(DDS_C1_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --manifest-path $(DDS_C1_MANIFEST)
+	cargo fmt --manifest-path $(DDS_C3_MANIFEST) -- --check
+	cargo clippy --manifest-path $(DDS_C3_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(DDS_C3_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(DDS_C3_MANIFEST)
 
 sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 

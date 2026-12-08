@@ -363,6 +363,18 @@ jobs:
           raw_gz=$(gzip -9 -c target/wasm32-unknown-unknown/release/dds_c1_web.wasm | wc -c)
           echo "dds-c1-web pre-bindgen wasm gz: ${raw_gz} B (includes __wasm_bindgen_unstable metadata; post-bindgen <= 58368 B)"
           test "${raw_gz}" -le 240000
+      - name: DDS C3 Web Check, Clippy, Tests, Coverage (100% lines) & WASM Size Gate
+        working-directory: crates/dds-c3-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test
+          cargo llvm-cov --show-missing-lines --fail-under-lines 100
+          cargo build --target wasm32-unknown-unknown --release
+          raw_gz=$(gzip -9 -c target/wasm32-unknown-unknown/release/dds_c3_web.wasm | wc -c)
+          echo "dds-c3-web pre-bindgen wasm gz: ${raw_gz} B (includes __wasm_bindgen_unstable metadata; post-bindgen <= 58368 B)"
+          test "${raw_gz}" -le 240000
       - name: E2E Playbook & Headless Chrome Probar Gate
         run: |
           probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out

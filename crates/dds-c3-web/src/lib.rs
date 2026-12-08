@@ -240,6 +240,7 @@ const FLAG_REDUCED: u8 = 1 << 1;
 const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
+const FLAG_CAM_OVERRIDE: u8 = 1 << 5;
 
 /// Unified pure-Rust controller for all 11 Course 3 WebGL2 simulations.
 pub struct DdsC3Controller {
@@ -355,12 +356,16 @@ impl DdsC3Controller {
         }
         let db = SoccerDb::generate(DEFAULT_SEED);
         let cached = CachedData::build(preset, &db, 1);
+        let params = SceneParams {
+            reduced_motion,
+            ..SceneParams::default()
+        };
         Self {
             preset,
             db,
             cached,
             camera: preset.default_camera(),
-            params: SceneParams::default(),
+            params,
             batch: SceneBatch::new(),
             flags,
             speed: 1.0,
@@ -411,6 +416,7 @@ impl DdsC3Controller {
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.params.reduced_motion = reduced;
         if reduced {
             self.flags |= FLAG_REDUCED;
             self.flags &= !FLAG_PLAYING;
@@ -433,32 +439,56 @@ impl DdsC3Controller {
 
     pub fn reset(&mut self) {
         self.camera = self.preset.default_camera();
-        self.params = SceneParams::default();
+        self.params = SceneParams {
+            reduced_motion: self.is_reduced_motion(),
+            ..SceneParams::default()
+        };
         self.steps = 0;
         self.scenario_idx = 0;
+        if self.db.seed != DEFAULT_SEED {
+            self.db = SoccerDb::generate(DEFAULT_SEED);
+        }
+        self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+        self.flags &= !FLAG_CAM_OVERRIDE;
+        self.flags |= FLAG_DIRTY;
+    }
+
+    fn apply_scenario(&mut self, idx: u8) {
+        let s = idx % 4;
+        self.scenario_idx = s;
+        let leagues = [1u16, 2, 5, 3];
+        self.params.league_id = leagues[usize::from(s)];
+        self.params.clean_mode = !s.is_multiple_of(2);
+        match self.preset {
+            DdsC3Preset::FormTrails => {
+                self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+            }
+            DdsC3Preset::RestSurface | DdsC3Preset::LeakageBeams => {}
+            _ => {
+                let new_seed = DEFAULT_SEED + u64::from(s);
+                if self.db.seed != new_seed {
+                    self.db = SoccerDb::generate(new_seed);
+                    self.params.seed = new_seed;
+                    self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+                }
+            }
+        }
         self.flags |= FLAG_DIRTY;
     }
 
     /// Cycle interactive learner scenario.
     pub fn cycle_scenario(&mut self) {
-        self.scenario_idx = (self.scenario_idx + 1) % 4;
-        let leagues = [1u16, 2, 5, 3];
-        self.params.league_id = leagues[usize::from(self.scenario_idx)];
-        self.params.clean_mode = !self.scenario_idx.is_multiple_of(2);
-        if self.preset == DdsC3Preset::FormTrails {
-            self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
-        }
-        self.flags |= FLAG_DIRTY;
+        self.apply_scenario((self.scenario_idx + 1) % 4);
     }
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         self.camera.orbit(d_yaw, d_pitch);
-        self.flags |= FLAG_DIRTY;
+        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn zoom_camera(&mut self, factor: f32) {
         self.camera.zoom(factor);
-        self.flags |= FLAG_DIRTY;
+        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn advance_frame(&mut self, dt_sec: f32) {
@@ -477,14 +507,17 @@ impl DdsC3Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
+    /// Preserves custom camera overrides (`yaw`/`pitch`/`zoom`/`orbit_deg`) when active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
-        self.camera = self.preset.default_camera();
         self.params.time_sec = t_sec;
-        self.camera
-            .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
+        if (self.flags & FLAG_CAM_OVERRIDE) == 0 {
+            self.camera = self.preset.default_camera();
+            self.camera
+                .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
+        }
         self.steps = (t_sec * 60.0).round() as u64;
         self.flags |= FLAG_DIRTY;
     }
@@ -529,19 +562,23 @@ impl DdsC3Controller {
 
     fn set_orbit_deg(&mut self, num: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + num.to_radians();
+        self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_yaw(&mut self, num: f32) {
         self.camera.orbit(num, 0.0);
+        self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_pitch(&mut self, num: f32) {
         self.camera.orbit(0.0, num);
+        self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
             self.camera.zoom(num.clamp(0.25, 4.0));
+            self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
 
@@ -584,20 +621,19 @@ impl DdsC3Controller {
             self.preset = p;
             self.camera = p.default_camera();
             self.cached = CachedData::build(p, &self.db, self.params.league_id);
+            self.flags &= !FLAG_CAM_OVERRIDE;
         }
     }
 
     fn set_scenario_str(&mut self, val: &str) {
-        let target = parse_u32_simple(val).unwrap_or(0) % 4;
-        self.scenario_idx = 0;
-        for _ in 0..target {
-            self.cycle_scenario();
-        }
+        let target = (parse_u32_simple(val).unwrap_or(0) % 4) as u8;
+        self.apply_scenario(target);
     }
 
     fn set_seed_str(&mut self, val: &str) {
         if let Some(s) = parse_u32_simple(val) {
             self.db = SoccerDb::generate(u64::from(s));
+            self.params.seed = u64::from(s);
             self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
         }
     }
@@ -673,12 +709,37 @@ impl DdsC3Controller {
 
     #[must_use]
     pub fn scenario_label(&self) -> &'static str {
-        match self.params.league_id {
-            1 => "ENG · Premier",
-            2 => "ESP · Primera",
-            3 => "ITA · Serie Uno",
-            5 => "GER · Federal",
-            _ => "EUR · 11 Leagues",
+        const LEAGUES: [&str; 11] = [
+            "ENG · Premier",
+            "ESP · Primera",
+            "ITA · Serie Uno",
+            "FRA · Ligue Un",
+            "GER · Federal",
+            "NED · Eerste",
+            "POR · Liga Norte",
+            "BEL · Pro League",
+            "SCO · Highland",
+            "POL · Ekstra",
+            "SUI · Alpine",
+        ];
+        const SEEDS: [&str; 4] = [
+            "EUR · Seed 1208",
+            "EUR · Seed 1209",
+            "EUR · Seed 1210",
+            "EUR · Seed 1211",
+        ];
+        match self.preset {
+            DdsC3Preset::LeakageBeams => {
+                if self.params.clean_mode {
+                    "Mode · Clean"
+                } else {
+                    "Mode · Leaky"
+                }
+            }
+            DdsC3Preset::FormTrails | DdsC3Preset::RestSurface => {
+                LEAGUES[usize::from(self.params.league_id.saturating_sub(1)).min(10)]
+            }
+            _ => SEEDS[usize::from(self.scenario_idx % 4)],
         }
     }
 
@@ -687,7 +748,7 @@ impl DdsC3Controller {
             CachedData::NullGrid(g) => {
                 s.push_str("Null voids=");
                 push_u32(s, g.null_count);
-                s.push_str(" · grid=");
+                s.push_str(" / ");
                 push_u32(s, g.total_cells);
             }
             CachedData::Duplicates(d) => {
@@ -709,13 +770,18 @@ impl DdsC3Controller {
         }
     }
 
-    fn format_cached_b(cached: &CachedData, s: &mut String) {
+    fn format_cached_b(preset: DdsC3Preset, cached: &CachedData, s: &mut String) {
         match cached {
             CachedData::Split(sp) => {
-                s.push_str("Train=");
-                push_u32(s, sp.train_rows);
-                s.push_str(" · Test=");
-                push_u32(s, sp.test_rows);
+                if preset == DdsC3Preset::RandomSplitConveyor {
+                    s.push_str("80/20 · Leaked=");
+                    push_u32(s, sp.random_leaked_future);
+                } else {
+                    s.push_str("Train=");
+                    push_u32(s, sp.train_rows);
+                    s.push_str(" · Test=");
+                    push_u32(s, sp.test_rows);
+                }
             }
             CachedData::Ols(o) => {
                 s.push_str("OLS RMSE=");
@@ -737,7 +803,7 @@ impl DdsC3Controller {
     pub fn invariant_readout(&self) -> String {
         let mut s = String::with_capacity(48);
         Self::format_cached_a(&self.cached, &mut s);
-        Self::format_cached_b(&self.cached, &mut s);
+        Self::format_cached_b(self.preset, &self.cached, &mut s);
         s
     }
 
@@ -763,7 +829,7 @@ impl DdsC3Controller {
         match preset {
             DdsC3Preset::LeakageBeams => scenes_a::build_leakage_beams(sp, params, batch),
             DdsC3Preset::RandomSplitConveyor => {
-                scenes_a::build_random_split_conveyor(params, batch);
+                scenes_a::build_random_split_conveyor(sp, params, batch);
             }
             _ => scenes_b::build_time_cutoff_plane(sp, params, batch),
         }
@@ -848,6 +914,15 @@ pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
     (embed, chrome_zero, alpha)
 }
 
+/// Extract optional `?manual_step=1` override from query string.
+#[must_use]
+pub fn parse_manual_step_query(search: &str) -> bool {
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .any(|pair| matches!(pair.split_once('='), Some(("manual_step", "1" | "true"))))
+}
+
 /// Extract optional `?sim=<slug>` override from query string.
 #[must_use]
 pub fn parse_sim_query(search: &str) -> Option<DdsC3Preset> {
@@ -904,8 +979,23 @@ mod tests {
                 "{slug} emitted too few vertices: {}",
                 batch.total_vertices()
             );
+            for buf in [
+                &batch.solid_tris,
+                &batch.glass_tris,
+                &batch.lines,
+                &batch.points,
+            ] {
+                for &v in buf {
+                    assert!(v.is_finite(), "{slug} emitted non-finite vertex");
+                }
+            }
             assert_ne!(ctrl.invariant_readout(), "");
             assert!(ctrl.metric_readout().contains("seed=1208"));
+
+            // Reduced-motion renders full final-state geometry even at t=0.
+            let mut rm = DdsC3Controller::new(preset, true);
+            let (_cam_rm, batch_rm) = rm.prepare_scene();
+            assert!(batch_rm.total_vertices() > 150);
         }
         assert_eq!(DdsC3Preset::from_attr("unknown"), None);
     }
@@ -953,28 +1043,93 @@ mod tests {
         assert!(!ctrl.should_update_readout(f64::NAN));
         assert_ne!(ctrl.steps_text(), "");
 
+        assert_eq!(ctrl.scenario_label(), "Mode · Clean");
         ctrl.cycle_scenario();
-        assert_eq!(ctrl.scenario_label(), "ESP · Primera");
+        assert_eq!(ctrl.scenario_label(), "Mode · Clean");
         ctrl.cycle_scenario();
-        assert_eq!(ctrl.scenario_label(), "GER · Federal");
-        ctrl.cycle_scenario();
-        assert_eq!(ctrl.scenario_label(), "ITA · Serie Uno");
-        ctrl.cycle_scenario();
-        assert_eq!(ctrl.scenario_label(), "ENG · Premier");
+        assert_eq!(ctrl.scenario_label(), "Mode · Leaky");
+
+        // All-league preset cycles deterministic seeds cleanly & resets back to DEFAULT_SEED.
+        let mut null_ctrl = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        assert_eq!(null_ctrl.scenario_label(), "EUR · Seed 1208");
+        null_ctrl.cycle_scenario();
+        assert_eq!(null_ctrl.scenario_label(), "EUR · Seed 1209");
+        assert_eq!(null_ctrl.db.seed, 1209);
+        null_ctrl.apply_params("scenario=0");
+        assert_eq!(null_ctrl.db.seed, DEFAULT_SEED);
+        null_ctrl.apply_params("scenario=0");
+        null_ctrl.cycle_scenario();
+        null_ctrl.reset();
+        assert_eq!(null_ctrl.db.seed, DEFAULT_SEED);
+
+        // Verify FormTrails reset rebuilds cached trails back to league 1.
+        let mut ft_ctrl = DdsC3Controller::new(DdsC3Preset::FormTrails, false);
+        let eng_lines = ft_ctrl.prepare_scene().1.lines.clone();
+        ft_ctrl.cycle_scenario();
+        assert_eq!(ft_ctrl.scenario_label(), "ESP · Primera");
+        let esp_lines = ft_ctrl.prepare_scene().1.lines.clone();
+        assert_ne!(eng_lines, esp_lines);
+        ft_ctrl.reset();
+        assert_eq!(ft_ctrl.scenario_label(), "ENG · Premier");
+        assert_eq!(ft_ctrl.prepare_scene().1.lines, eng_lines);
 
         ctrl.apply_params("league=ESP");
         ctrl.apply_params(
             "preset=bad&seed=bad&preset=c3-form-trails&scenario=1&league=FRA&mode=leaky&speed=2.0\
-             &t=2.0&bar_scale=0.8&plane_sweep=0.6&explode=0.7&merge=0.5&height=1.1\
+             &bar_scale=0.8&plane_sweep=0.6&explode=0.7&merge=0.5&height=1.1\
              &orbit_deg=30&yaw=+0.1&pitch=-0.05&zoom=1.1&zoom=0&step=3&seed=1209&bad=xyz&noop",
         );
         assert_eq!(ctrl.preset(), DdsC3Preset::FormTrails);
-        assert_eq!(ctrl.scenario_label(), "EUR · 11 Leagues");
+        assert_eq!(ctrl.scenario_label(), "FRA · Ligue Un");
+        assert!((ctrl.speed - 2.0).abs() < 1e-5);
+        assert!((ctrl.params.bar_scale.unwrap() - 0.8).abs() < 1e-5);
+        assert!((ctrl.params.plane_sweep.unwrap() - 0.6).abs() < 1e-5);
+        assert!((ctrl.params.explode.unwrap() - 0.7).abs() < 1e-5);
+        assert!((ctrl.params.merge.unwrap() - 0.5).abs() < 1e-5);
+        assert!((ctrl.params.height.unwrap() - 1.1).abs() < 1e-5);
+        assert!(!ctrl.params.clean_mode);
+        assert_eq!(ctrl.db.seed, 1209);
+        let cam_yaw = ctrl.camera.yaw;
+        ctrl.apply_params("t=2.0");
+        assert!((ctrl.camera.yaw - cam_yaw).abs() < 1e-6);
+        ctrl.apply_params("scenario=0");
+        assert_eq!(ctrl.params.league_id, 1);
+        assert!(!ctrl.params.clean_mode);
         let (_c, b) = ctrl.prepare_scene();
         assert!(b.total_vertices() > 100);
+        assert!(parse_manual_step_query("?embed=1&manual_step=1"));
+        assert!(!parse_manual_step_query("?embed=1"));
         ctrl.reset();
         assert_eq!(ctrl.steps(), 0);
         assert_eq!(ctrl.steps_text(), "0");
+    }
+
+    #[test]
+    fn parsers_split_cutoff_embed_and_boot_js() {
+        // Verify RandomSplitConveyor readout reports leaked future count and calibration skips empty bins.
+        let rsc = DdsC3Controller::new(DdsC3Preset::RandomSplitConveyor, true);
+        assert!(rsc.invariant_readout().contains("Leaked="));
+
+        let mut cal_eval = analytics::ModelEvalData {
+            cal_pred_mean: [0.0; 10],
+            cal_obs_rate: [0.0; 10],
+            cal_counts: [0; 10],
+            max_cal_count: 100,
+            ece: 0.08,
+            w0: 0.0,
+            w1: 1.0,
+            p_base: 0.46,
+            base_acc: [0.5; 8],
+            log_acc: [0.6; 8],
+            base_loss: [0.69; 8],
+            log_loss: [0.64; 8],
+        };
+        cal_eval.cal_counts[7] = 100;
+        cal_eval.cal_pred_mean[7] = 0.78;
+        cal_eval.cal_obs_rate[7] = 0.65;
+        let mut cal_batch = SceneBatch::new();
+        scenes_b::build_calibration_surface(&cal_eval, &SceneParams::default(), &mut cal_batch);
+        assert!(cal_batch.total_vertices() > 40);
 
         let mut neg_buf = String::new();
         push_fixed2(&mut neg_buf, -1.25);

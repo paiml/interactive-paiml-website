@@ -11,23 +11,22 @@ use dds_sim_core::SplitMix64;
 use crate::analytics::{ModelEvalData, RatingOlsData, SplitSummary};
 use crate::geom3d::{push_bar_lit, push_box_lit, push_ring, push_sphere_lit, push_studio_grid};
 use crate::math3d::{
-    ease_out_cubic, smoothstep, SceneBatch, Vec3, AMBER, BLUE, CORAL, ELEV, EMERALD, TEXT_MUTED,
-    TEXT_PRIMARY,
+    SceneBatch, Vec3, AMBER, BLUE, CORAL, ELEV, EMERALD, TEXT_MUTED, TEXT_PRIMARY,
 };
-use crate::scenes_a::SceneParams;
+use crate::scenes_a::{anim_ease, anim_smooth, SceneParams};
 
 /// 7. `c3-time-cutoff-plane` (C3 2.1.3): Clean chronological time-based split plane separating train & test eras.
-pub fn build_time_cutoff_plane(
-    _split: &SplitSummary,
-    params: &SceneParams,
-    batch: &mut SceneBatch,
-) {
+pub fn build_time_cutoff_plane(split: &SplitSummary, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.8, 3.0, 0.7);
-    let slice = params
-        .plane_sweep
-        .unwrap_or_else(|| ease_out_cubic((params.time_sec / 2.8).clamp(0.25, 1.0)));
+    let slice = anim_ease(
+        params.plane_sweep,
+        params.reduced_motion,
+        params.time_sec,
+        2.8,
+        0.25,
+    );
 
-    // Cutoff at 75% along timeline (6 train seasons vs 2 test seasons): X_cut = +1.5.
+    // Cutoff at `split.cutoff_season` (6 train seasons vs 2 test seasons): X_cut = +1.45.
     let cut_x = 1.45_f32;
     let plane_y = 3.2 - 1.55 * slice;
     push_box_lit(
@@ -47,22 +46,29 @@ pub fn build_time_cutoff_plane(
         [EMERALD[0], EMERALD[1], EMERALD[2], 0.85],
     );
 
-    let mut rng = SplitMix64::new(0x04b8 ^ 0xC3_213);
+    let cutoff = usize::from(split.cutoff_season);
+    let mut rng = SplitMix64::new(params.seed ^ 0xC3_213);
     for s in 0..8usize {
-        let is_test = s >= 6;
-        let sx0 = -4.1 + (s as f32) * 0.98;
+        let is_test = s >= cutoff;
+        // Strict non-overlapping spans: train seasons 0..6 stay <= cut_x - 0.18; test seasons 6..8 stay >= cut_x + 0.18.
+        let sx0 = if is_test {
+            cut_x + 0.25 + ((s - cutoff) as f32) * 1.10
+        } else {
+            -4.10 + (s as f32) * 0.88
+        };
         let col = if is_test { AMBER } else { BLUE };
         // Season pillar marker on the floor rail.
-        push_bar_lit(batch, sx0 + 0.42, -2.2, 0.45, 0.18, 0.0, 0.30, col);
+        push_bar_lit(batch, sx0 + 0.36, -2.2, 0.45, 0.18, 0.0, 0.30, col);
         for _ in 0..42 {
-            let x = sx0 + rng.next_f32() * 0.85;
+            let x_raw = sx0 + rng.next_f32() * 0.76;
+            let x = if is_test {
+                (x_raw + 0.22 * slice).max(cut_x + 0.18)
+            } else {
+                (x_raw - 0.16 * slice).min(cut_x - 0.18)
+            };
             let y = 0.35 + rng.next_f32() * 2.35;
             let z = (rng.next_f32() - 0.5) * 3.8;
-            let gap_shift = if is_test { 0.42 * slice } else { -0.18 * slice };
-            batch.push_point(
-                Vec3::new(x + gap_shift, y, z),
-                [col[0], col[1], col[2], 0.88],
-            );
+            batch.push_point(Vec3::new(x, y, z), [col[0], col[1], col[2], 0.88]);
         }
     }
     // Crisp floor separator bars framing the non-overlapping train & test eras.
@@ -88,12 +94,22 @@ pub fn build_time_cutoff_plane(
 /// 8. `c3-rating-plane-fit` (C3 2.2.2): 2-feature OLS regression plane + vertical residual error sticks.
 pub fn build_rating_plane_fit(ols: &RatingOlsData, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.4, 4.4, 0.7);
-    let plane_in = params
-        .plane_sweep
-        .unwrap_or_else(|| smoothstep(0.6, 2.6, params.time_sec).max(0.55));
-    let stick_in = params
-        .explode
-        .unwrap_or_else(|| smoothstep(1.8, 4.0, params.time_sec).max(0.55));
+    let plane_in = anim_smooth(
+        params.plane_sweep,
+        params.reduced_motion,
+        params.time_sec,
+        0.6,
+        2.6,
+        0.55,
+    );
+    let stick_in = anim_smooth(
+        params.explode,
+        params.reduced_motion,
+        params.time_sec,
+        1.8,
+        4.0,
+        0.55,
+    );
 
     let map_x = |v: f32| -> f32 { ((v - 68.0) / 14.0) * 1.85 };
     let map_z = |v: f32| -> f32 { ((v - 68.0) / 14.0) * 1.85 };
@@ -158,9 +174,13 @@ pub fn build_rating_plane_fit(ols: &RatingOlsData, params: &SceneParams, batch: 
 /// 9. `c3-residual-wall` (C3 2.2.4): 15-bin OLS residual histogram wall extruded across 11 leagues.
 pub fn build_residual_wall(ols: &RatingOlsData, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.8, 3.6, 0.7);
-    let rise = params
-        .height
-        .unwrap_or_else(|| ease_out_cubic((params.time_sec / 2.6).clamp(0.25, 1.0)));
+    let rise = anim_ease(
+        params.height,
+        params.reduced_motion,
+        params.time_sec,
+        2.6,
+        0.25,
+    );
 
     let max_c = ols.max_wall_bin.max(1) as f32;
     let dx = 0.52_f32;
@@ -207,9 +227,13 @@ pub fn build_calibration_surface(
     batch: &mut SceneBatch,
 ) {
     push_studio_grid(batch, 0.0, 4.4, 4.4, 0.7);
-    let rise = params
-        .height
-        .unwrap_or_else(|| ease_out_cubic((params.time_sec / 2.6).clamp(0.25, 1.0)));
+    let rise = anim_ease(
+        params.height,
+        params.reduced_motion,
+        params.time_sec,
+        2.6,
+        0.25,
+    );
 
     let span = 6.4_f32;
     let x0 = -3.2_f32;
@@ -238,6 +262,9 @@ pub fn build_calibration_surface(
     );
 
     for b in 0..10usize {
+        if eval.cal_counts[b] == 0 {
+            continue;
+        }
         let pm = eval.cal_pred_mean[b];
         let om = eval.cal_obs_rate[b];
         let frac = (eval.cal_counts[b] as f32) / max_c;
@@ -273,9 +300,13 @@ pub fn build_model_compare_bars(
     batch: &mut SceneBatch,
 ) {
     push_studio_grid(batch, 0.0, 4.8, 2.8, 0.7);
-    let rise = params
-        .bar_scale
-        .unwrap_or_else(|| ease_out_cubic((params.time_sec / 2.6).clamp(0.22, 1.0)));
+    let rise = anim_ease(
+        params.bar_scale,
+        params.reduced_motion,
+        params.time_sec,
+        2.6,
+        0.22,
+    );
 
     let spacing = 1.04_f32;
     let x0 = -3.64_f32;
