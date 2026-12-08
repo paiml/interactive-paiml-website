@@ -18,7 +18,7 @@ use crate::math3d::{
 };
 use crate::scenes_a::SceneParams;
 
-/// 7. `c1-join-particles` (C1 2.2.3): Inner join Match.home_team_api_id = Team.team_api_id.
+/// 7. `c1-join-particles` (C1 2.2.3): Inner join `Match.home_team_api_id` = `Team.team_api_id`.
 pub fn build_join_particles(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.6, 3.6, 0.6);
     let outcome = db.inner_join_matches_teams(p.league_id, p.dropped_teams);
@@ -164,7 +164,7 @@ pub fn build_fanout_check(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch
 pub fn build_group_bars(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.8, 3.2, 0.6);
     let totals = db.team_goal_totals(p.league_id, p.season_idx);
-    let n = totals.len().min(20).max(1);
+    let n = totals.len().clamp(1, 20);
     let max_g = totals
         .iter()
         .map(|t| t.total_goals)
@@ -272,87 +272,69 @@ pub fn build_season_team_terrain(db: &SoccerDb, p: &SceneParams, batch: &mut Sce
     batch.point_size = 11.5;
 }
 
-/// 11. `c1-points-race` (C1 3.1.4): Animated 3D points leaderboard bar race across 8 seasons.
-pub fn build_points_race(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
-    push_studio_grid(batch, -0.02, 4.8, 3.8, 0.6);
-    let tables = db.season_points_race(p.league_id);
-    let season_pos = ((p.time_sec / 1.2) + f32::from(p.season_idx % 7)) % 7.0;
-    let s0 = (season_pos.floor() as usize).min(6);
-    let s1 = (s0 + 1).min(7);
-    let frac = ease_out_cubic(season_pos.fract());
-
-    let t0 = &tables[s0];
-    let t1 = &tables[s1];
-    let max_pts = t0
-        .iter()
-        .chain(t1.iter())
-        .map(|r| r.points)
-        .max()
-        .unwrap_or(80)
-        .max(1) as f32;
-
-    let top_n = t0.len().min(12);
-    for (rank0, row0) in t0.iter().take(top_n).enumerate() {
-        let (rank1, pts1) = t1
-            .iter()
-            .enumerate()
-            .find(|(_, r)| r.team_api_id == row0.team_api_id)
-            .map_or((rank0, row0.points), |(idx, r)| {
-                (idx.min(top_n - 1), r.points)
-            });
-
-        let rank_f = (rank0 as f32) + ((rank1 as f32) - (rank0 as f32)) * frac;
-        let pts_f = f32::from(row0.points) + (f32::from(pts1) - f32::from(row0.points)) * frac;
-        let len_x = (pts_f / max_pts) * 5.6;
-        let z = -2.85 + rank_f * 0.52;
-        let bar_h = 0.22 + (1.0 - rank_f / (top_n as f32)) * 0.28;
-        let hop_y = if rank1 < rank0 {
-            (frac * std::f32::consts::PI).sin() * 0.34
-        } else {
-            0.0
-        };
-
-        let col = if rank_f < 2.5 {
-            AMBER
-        } else if rank_f < 5.5 {
-            EMERALD
-        } else if rank_f < 9.0 {
-            BLUE
-        } else {
-            CORAL
-        };
-
-        push_box_lit(
-            batch,
-            Vec3::new(-2.8 + len_x * 0.5, hop_y + bar_h * 0.5, z),
-            Vec3::new(len_x * 0.5, bar_h * 0.5, 0.14),
-            col,
-            1.0,
-            0.78,
-        );
-        batch.push_point(
-            Vec3::new(-2.8 + len_x + 0.14, hop_y + bar_h * 0.55, z),
-            [col[0], col[1], col[2], 0.98],
-        );
-
-        // Overtake arc trail whenever a team changes rank between seasons.
-        if rank0 != rank1 {
-            let z0 = -2.85 + (rank0 as f32) * 0.52;
-            let z1 = -2.85 + (rank1 as f32) * 0.52;
-            let a = Vec3::new(-2.8 + len_x, bar_h + 0.06, z0);
-            let b = Vec3::new(-2.8 + len_x, bar_h + 0.06, z1);
-            push_bezier_arc(
-                batch,
-                a,
-                b,
-                a.lerp(b, 0.5).add(Vec3::new(0.0, 0.52, 0.0)),
-                10,
-                [col[0], col[1], col[2], 0.68],
-            );
-        }
+fn race_rank_color(rank_f: f32) -> [f32; 3] {
+    if rank_f < 2.5 {
+        AMBER
+    } else if rank_f < 5.5 {
+        EMERALD
+    } else if rank_f < 9.0 {
+        BLUE
+    } else {
+        CORAL
     }
+}
 
-    // Season timeline rail along the front edge.
+#[allow(clippy::too_many_arguments)]
+fn push_race_bar(
+    rank0: usize,
+    rank1: usize,
+    pts0: u16,
+    pts1: u16,
+    frac: f32,
+    max_pts: f32,
+    top_n: usize,
+    batch: &mut SceneBatch,
+) {
+    let rank_f = (rank0 as f32) + ((rank1 as f32) - (rank0 as f32)) * frac;
+    let pts_f = f32::from(pts0) + (f32::from(pts1) - f32::from(pts0)) * frac;
+    let len_x = (pts_f / max_pts) * 5.6;
+    let z = -2.85 + rank_f * 0.52;
+    let bar_h = 0.22 + (1.0 - rank_f / (top_n as f32)) * 0.28;
+    let hop_y = if rank1 < rank0 {
+        (frac * std::f32::consts::PI).sin() * 0.34
+    } else {
+        0.0
+    };
+    let col = race_rank_color(rank_f);
+    push_box_lit(
+        batch,
+        Vec3::new(-2.8 + len_x * 0.5, hop_y + bar_h * 0.5, z),
+        Vec3::new(len_x * 0.5, bar_h * 0.5, 0.14),
+        col,
+        1.0,
+        0.78,
+    );
+    batch.push_point(
+        Vec3::new(-2.8 + len_x + 0.14, hop_y + bar_h * 0.55, z),
+        [col[0], col[1], col[2], 0.98],
+    );
+    if rank0 != rank1 {
+        let z0 = -2.85 + (rank0 as f32) * 0.52;
+        let z1 = -2.85 + (rank1 as f32) * 0.52;
+        let a = Vec3::new(-2.8 + len_x, bar_h + 0.06, z0);
+        let b = Vec3::new(-2.8 + len_x, bar_h + 0.06, z1);
+        push_bezier_arc(
+            batch,
+            a,
+            b,
+            a.lerp(b, 0.5).add(Vec3::new(0.0, 0.52, 0.0)),
+            10,
+            [col[0], col[1], col[2], 0.68],
+        );
+    }
+}
+
+fn push_season_rail(s0: usize, s1: usize, batch: &mut SceneBatch) {
     for s in 0..8usize {
         let sx = -2.8 + (s as f32) * 0.80;
         let active = s == s0 || s == s1;
@@ -366,6 +348,39 @@ pub fn build_points_race(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch)
             [c[0], c[1], c[2], if active { 0.95 } else { 0.45 }],
         );
     }
+}
+
+/// 11. `c1-points-race` (C1 3.1.4): Animated 3D points bar race across 8 European seasons.
+pub fn build_points_race(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.8, 3.6, 0.6);
+    let tables = db.season_points_race(p.league_id);
+    let raw_s = (p.time_sec / 1.45) % 7.0;
+    let s0 = (raw_s.floor() as usize).min(6);
+    let s1 = (s0 + 1).min(7);
+    let frac = smoothstep(0.15, 0.85, raw_s.fract());
+    let t0 = &tables[s0];
+    let t1 = &tables[s1];
+    let max_pts = f32::from(
+        t0.iter()
+            .chain(t1.iter())
+            .map(|r| r.points)
+            .max()
+            .unwrap_or(80)
+            .max(1),
+    );
+
+    let top_n = t0.len().min(12);
+    for (rank0, row0) in t0.iter().take(top_n).enumerate() {
+        let (rank1, pts1) = t1
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.team_api_id == row0.team_api_id)
+            .map_or((rank0, row0.points), |(idx, r)| {
+                (idx.min(top_n - 1), r.points)
+            });
+        push_race_bar(rank0, rank1, row0.points, pts1, frac, max_pts, top_n, batch);
+    }
+    push_season_rail(s0, s1, batch);
     batch.point_size = 11.0;
 }
 

@@ -174,7 +174,7 @@ impl SoccerDb {
         })
     }
 
-    /// C1 1.2.3 (Python DataFrame path): Independent filter-and-sum per season verifying exact parity.
+    /// C1 1.2.3 (Python `DataFrame` path): Independent filter-and-sum per season verifying exact parity.
     #[must_use]
     pub fn goals_per_season_python(&self, league_id: u16) -> [SeasonGoalRow; 8] {
         std::array::from_fn(|s| {
@@ -516,7 +516,34 @@ impl SoccerDb {
             max_goals,
         }
     }
+}
 
+fn match_points_tuple(home_goal: u8, away_goal: u8) -> (u16, u16, u8, u8, u8) {
+    match home_goal.cmp(&away_goal) {
+        std::cmp::Ordering::Greater => (3, 0, 1, 0, 0),
+        std::cmp::Ordering::Less => (0, 3, 0, 1, 0),
+        std::cmp::Ordering::Equal => (1, 1, 0, 0, 1),
+    }
+}
+
+fn credit_match_points(table: &mut [TeamPoints], m: &crate::schema::MatchRow) {
+    let (h_pts, a_pts, h_w, a_w, draw) = match_points_tuple(m.home_team_goal, m.away_team_goal);
+    for row in table.iter_mut() {
+        if row.team_api_id == m.home_team_api_id {
+            row.points += h_pts;
+            row.wins += h_w;
+            row.draws += draw;
+            row.goals_for += u16::from(m.home_team_goal);
+        } else if row.team_api_id == m.away_team_api_id {
+            row.points += a_pts;
+            row.wins += a_w;
+            row.draws += draw;
+            row.goals_for += u16::from(m.away_team_goal);
+        }
+    }
+}
+
+impl SoccerDb {
     /// C1 3.1.4: Points per team per season (3 win, 1 draw, deterministic name tie-break).
     #[must_use]
     pub fn season_points_race(&self, league_id: u16) -> [Vec<TeamPoints>; 8] {
@@ -539,31 +566,8 @@ impl SoccerDb {
                 .collect()
         });
 
-        for m in &self.matches {
-            if m.league_id != league_id {
-                continue;
-            }
-            let table = &mut tables[usize::from(m.season_idx)];
-            let (h_pts, a_pts, h_w, a_w, draw) = if m.home_team_goal > m.away_team_goal {
-                (3u16, 0u16, 1u8, 0u8, 0u8)
-            } else if m.home_team_goal < m.away_team_goal {
-                (0u16, 3u16, 0u8, 1u8, 0u8)
-            } else {
-                (1u16, 1u16, 0u8, 0u8, 1u8)
-            };
-            for row in table.iter_mut() {
-                if row.team_api_id == m.home_team_api_id {
-                    row.points += h_pts;
-                    row.wins += h_w;
-                    row.draws += draw;
-                    row.goals_for += u16::from(m.home_team_goal);
-                } else if row.team_api_id == m.away_team_api_id {
-                    row.points += a_pts;
-                    row.wins += a_w;
-                    row.draws += draw;
-                    row.goals_for += u16::from(m.away_team_goal);
-                }
-            }
+        for m in self.matches.iter().filter(|m| m.league_id == league_id) {
+            credit_match_points(&mut tables[usize::from(m.season_idx)], m);
         }
 
         for table in &mut tables {

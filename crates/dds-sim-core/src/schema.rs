@@ -374,7 +374,7 @@ fn populate_squad_and_attrs(
             let delta = (rng.next_usize(15) as i32) - 7 + i32::from(snap);
             let overall = (base_rating + delta).clamp(48, 92) as u8;
             let potential = (overall + (rng.next_usize(7) as u8)).min(95);
-            let stamina = if (aid % 53) == 0 {
+            let stamina = if aid.is_multiple_of(53) {
                 None
             } else {
                 Some(((i32::from(overall) + (rng.next_usize(13) as i32) - 6).clamp(40, 96)) as u8)
@@ -482,13 +482,14 @@ impl SoccerDb {
             for team in &league_teams {
                 for snap in 0..4u8 {
                     let ta_id = (team_attributes.len() as u32) + 1;
-                    let speed = (42 + (team.strength * 28.0) as u8 + (rng.next_usize(12) as u8))
-                        .clamp(30, 88);
+                    let build_speed =
+                        (42 + (team.strength * 28.0) as u8 + (rng.next_usize(12) as u8))
+                            .clamp(30, 88);
                     team_attributes.push(TeamAttributesRow {
                         id: ta_id,
                         team_api_id: team.team_api_id,
                         season_idx: snap * 2,
-                        build_up_play_speed: speed,
+                        build_up_play_speed: build_speed,
                     });
                 }
                 populate_squad_and_attrs(team, &mut rng, &mut players, &mut player_attributes);

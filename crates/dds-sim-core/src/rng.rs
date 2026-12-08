@@ -1,6 +1,6 @@
-//! Deterministic SplitMix64 PRNG and Knuth Poisson sampler for CC0 synthetic soccer generation.
+//! Deterministic `SplitMix64` PRNG and Knuth Poisson sampler for CC0 synthetic soccer generation.
 
-/// Fast, deterministic SplitMix64 generator (zero external dependencies).
+/// Fast, deterministic `SplitMix64` generator (zero external dependencies).
 #[derive(Clone, Debug)]
 pub struct SplitMix64 {
     state: u64,
