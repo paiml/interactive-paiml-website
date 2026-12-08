@@ -26,7 +26,7 @@ extern "C" {
     #[wasm_bindgen(constructor, js_class = VideoEncoder)]
     fn new_with_init(init: &Object) -> JsVideoEncoder;
 
-    #[wasm_bindgen(static_method_of = JsVideoEncoder, js_name = isConfigSupported)]
+    #[wasm_bindgen(static_method_of = JsVideoEncoder, js_class = VideoEncoder, js_name = isConfigSupported)]
     fn is_config_supported(config: &Object) -> Promise;
 
     #[wasm_bindgen(method)]
@@ -48,13 +48,13 @@ extern "C" {
     fn set_ondequeue(this: &JsVideoEncoder, cb: Option<&Function>);
 
     #[wasm_bindgen(js_name = VideoFrame)]
-    type JsVideoFrame;
+    pub type JsVideoFrame;
 
     #[wasm_bindgen(constructor, js_class = VideoFrame)]
     fn new_from_canvas(canvas: &HtmlCanvasElement, init: &Object) -> JsVideoFrame;
 
     #[wasm_bindgen(method)]
-    fn close(this: &JsVideoFrame);
+    pub fn close(this: &JsVideoFrame);
 
     #[wasm_bindgen(js_name = MediaRecorder)]
     type JsMediaRecorder;
@@ -62,7 +62,7 @@ extern "C" {
     #[wasm_bindgen(constructor, js_class = MediaRecorder)]
     fn new_recorder(stream: &JsValue, options: &Object) -> JsMediaRecorder;
 
-    #[wasm_bindgen(static_method_of = JsMediaRecorder, js_name = isTypeSupported)]
+    #[wasm_bindgen(static_method_of = JsMediaRecorder, js_class = MediaRecorder, js_name = isTypeSupported)]
     fn is_type_supported(mime: &str) -> bool;
 
     #[wasm_bindgen(method)]
@@ -81,7 +81,7 @@ extern "C" {
     pub fn size(this: &JsBlob) -> f64;
 }
 
-fn set_prop(obj: &Object, key: &str, val: &JsValue) {
+pub fn set_prop(obj: &Object, key: &str, val: &JsValue) {
     let _ = Reflect::set(obj, &JsValue::from_str(key), val);
 }
 
@@ -89,9 +89,25 @@ pub fn get_prop(obj: &JsValue, key: &str) -> JsValue {
     Reflect::get(obj, &JsValue::from_str(key)).unwrap_or(JsValue::UNDEFINED)
 }
 
-fn has_global(name: &str) -> bool {
+pub fn has_global(name: &str) -> bool {
     let v = get_prop(&js_sys::global(), name);
     !v.is_undefined() && !v.is_null()
+}
+
+/// Construct a zero-copy GPU `VideoFrame` from a `1920x1080` canvas at `frame_idx`.
+pub fn new_video_frame(canvas: &HtmlCanvasElement, frame_idx: u32) -> JsVideoFrame {
+    let init = Object::new();
+    set_prop(
+        &init,
+        "timestamp",
+        &JsValue::from_f64(f64::from(frame_idx) * (FRAME_DURATION_US as f64)),
+    );
+    set_prop(
+        &init,
+        "duration",
+        &JsValue::from_f64(FRAME_DURATION_US as f64),
+    );
+    JsVideoFrame::new_from_canvas(canvas, &init)
 }
 
 fn build_encoder_config(codec: &str) -> Object {
@@ -106,6 +122,11 @@ fn build_encoder_config(codec: &str) -> Object {
     );
     set_prop(&cfg, "framerate", &JsValue::from_f64(f64::from(EXPORT_FPS)));
     set_prop(&cfg, "latencyMode", &JsValue::from_str("realtime"));
+    set_prop(
+        &cfg,
+        "hardwareAcceleration",
+        &JsValue::from_str("prefer-hardware"),
+    );
     let avc = Object::new();
     set_prop(&avc, "format", &JsValue::from_str("avc"));
     set_prop(&cfg, "avc", &avc);
@@ -238,39 +259,39 @@ impl WebCodecsSession {
         self.encoder.set_ondequeue(None);
     }
 
-    /// Encode one `1920x1080` offscreen canvas frame and immediately `frame.close()`.
-    pub fn encode_canvas(
-        &self,
-        canvas: &HtmlCanvasElement,
-        frame_idx: u32,
-    ) -> Result<(), &'static str> {
+    /// Encode a transferred or local `VideoFrame` and immediately `frame.close()`.
+    pub fn encode_frame(&self, frame: &JsVideoFrame, frame_idx: u32) -> Result<(), &'static str> {
         if let Ok(slot) = self.error_flag.try_borrow() {
             if let Some(err) = *slot {
+                frame.close();
                 return Err(err);
             }
         }
-        let init = Object::new();
-        set_prop(
-            &init,
-            "timestamp",
-            &JsValue::from_f64(f64::from(frame_idx) * (FRAME_DURATION_US as f64)),
-        );
-        set_prop(
-            &init,
-            "duration",
-            &JsValue::from_f64(FRAME_DURATION_US as f64),
-        );
-        let frame = JsVideoFrame::new_from_canvas(canvas, &init);
-
         let opts = Object::new();
         set_prop(
             &opts,
             "keyFrame",
             &JsValue::from_bool(is_keyframe_index(frame_idx)),
         );
-        self.encoder.encode(&frame, &opts);
+        self.encoder.encode(frame, &opts);
         frame.close();
         Ok(())
+    }
+
+    /// Encode one `1920x1080` offscreen canvas frame and immediately `frame.close()`.
+    pub fn encode_canvas(
+        &self,
+        canvas: &HtmlCanvasElement,
+        frame_idx: u32,
+    ) -> Result<(), &'static str> {
+        let frame = new_video_frame(canvas, frame_idx);
+        self.encode_frame(&frame, frame_idx)
+    }
+
+    /// Abort encoding immediately without flushing or muxing.
+    pub fn abort(self) {
+        self.encoder.set_ondequeue(None);
+        self.encoder.close();
     }
 
     /// Flush encoder, close it, and finalize into a fast-start `.mp4` `Blob`.
@@ -441,6 +462,12 @@ impl MediaRecorderSession {
     #[must_use]
     pub fn payload_bytes(&self) -> usize {
         self.bytes.try_borrow().map_or(0, |b| *b)
+    }
+
+    /// Abort recording without emitting a final Blob.
+    pub fn abort(self) {
+        let _ = Reflect::set(&self.recorder, &JsValue::from_str("onstop"), &JsValue::NULL);
+        self.recorder.stop();
     }
 
     /// Stop `MediaRecorder`, await `onstop`, and assemble the final `Blob`.

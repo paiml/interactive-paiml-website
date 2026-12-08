@@ -11,9 +11,9 @@ use crate::vendor::AprAssets;
 use std::collections::BTreeMap;
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
-const DEFAULT_SCRIPTED_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
+const DEFAULT_SCRIPTED_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
 const DEFAULT_STATIC_CSP: &str = "default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'";
-const MAPS_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'";
+const MAPS_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'";
 
 const MAPS_LENS_OPTIONS: &[(&str, &str)] = &[
     ("0", "Median Household Income (2024 USD)"),
@@ -474,6 +474,23 @@ pub(crate) fn mp4_export_bar(
                 .attr("type", "button")
                 .attr("data-mp4-export-trigger", "")
                 .text("Download MP4 (1080p)"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .class("mp4-cancel")
+                .attr("data-mp4-cancel", "")
+                .attr("hidden", "")
+                .text("Cancel"),
+        )
+        .child(
+            el("progress")
+                .class("mp4-progress")
+                .attr("data-mp4-progress", "")
+                .attr("max", "100")
+                .attr("value", "0")
+                .attr("aria-label", "MP4 export progress")
+                .attr("hidden", ""),
         )
         .child(
             el("output")

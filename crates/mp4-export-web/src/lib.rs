@@ -15,6 +15,8 @@ pub mod watermark;
 mod dom;
 #[cfg(target_arch = "wasm32")]
 mod encoder;
+#[cfg(target_arch = "wasm32")]
+mod worker;
 
 /// Default `wasm-bindgen --target web` loader filename replaced by `vendor.rs`.
 pub const DEFAULT_LOADER_FILENAME: &str = "mp4_export_web.js";
@@ -29,24 +31,34 @@ fn is_valid_loader_name(name: &str) -> bool {
     !name.is_empty() && is_js && !name.contains("..") && safe_chars
 }
 
-/// Emit the tiny lazy ES module booter (~300 B gz).
+/// Emit the tiny lazy ES module booter (~260 B gz) that ALSO serves as the
+/// same-origin Dedicated Web Worker entry point (`worker-src 'self'`).
 ///
-/// Attaches a single delegated click listener on `document` matching
-/// `[data-mp4-export-trigger]` and dynamically imports `./<loader_filename>` ONLY
-/// on first click (0 bytes WASM on initial page load).
+/// - In a Dedicated Worker (`typeof document === "undefined"`): imports `./<loader_filename>`
+///   once and forwards `self.onmessage` to `mp4_worker_message`.
+/// - On the main thread: attaches a single delegated click listener on `document` matching
+///   `[data-mp4-export-trigger],[data-mp4-cancel]` and dynamically imports `./<loader_filename>`
+///   ONLY on first click (0 bytes WASM on initial page load), passing `import.meta.url` as
+///   the same-origin worker URL.
 pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
     if !is_valid_loader_name(loader_filename) {
         return Err("loader filename must be a simple .js filename");
     }
-    let mut js = String::with_capacity(240 + loader_filename.len());
-    js.push_str(
-        "let m;document.addEventListener(\"click\",async e=>{\
-         const b=e.target&&e.target.closest&&e.target.closest(\"[data-mp4-export-trigger]\");\
-         if(!b)return;\
-         if(!m){m=await import(\"./",
-    );
+    let mut js = String::with_capacity(420 + loader_filename.len());
+    js.push_str("let m;const u=\"./");
     js.push_str(loader_filename);
-    js.push_str("\");await m.default();}m.mp4_export_trigger(b);});\n");
+    js.push_str(
+        "\";if(typeof document===\"undefined\"){\
+         const r=import(u).then(async x=>{await x.default();return new x.Mp4Worker();});\
+         self.onmessage=async e=>(await r).on_message(e.data);\
+         }else{\
+         const w=import.meta.url;\
+         document.addEventListener(\"click\",async e=>{\
+         const b=e.target&&e.target.closest&&e.target.closest(\"[data-mp4-export-trigger],[data-mp4-cancel]\");\
+         if(!b)return;\
+         if(!m){m=await import(u);await m.default();}\
+         m.mp4_export_trigger(b,w);});}\n",
+    );
     Ok(js)
 }
 
@@ -59,9 +71,11 @@ mod tests {
         let js = boot_js(DEFAULT_LOADER_FILENAME).expect("valid boot");
         assert_eq!(js.matches(DEFAULT_LOADER_FILENAME).count(), 1);
         assert!(js.contains("data-mp4-export-trigger"));
-        assert!(js.contains("import(\"./mp4_export_web.js\")"));
+        assert!(js.contains("data-mp4-cancel"));
+        assert!(js.contains("Mp4Worker"));
+        assert!(js.contains("import.meta.url"));
         assert!(js.contains("mp4_export_trigger"));
-        assert!(js.len() < 320);
+        assert!(js.len() < 480);
 
         assert!(boot_js("").is_err());
         assert!(boot_js("../evil.js").is_err());

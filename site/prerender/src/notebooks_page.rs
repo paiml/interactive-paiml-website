@@ -7,7 +7,7 @@ use crate::page::{mp4_export_bar, share_menu, shell_with_csp, shell_with_csp_and
 
 /// Strict CSP for `/notebooks/` pages: permits `blob:`/`data:` images for PNG/SVG exports
 /// while keeping `script-src 'self' 'wasm-unsafe-eval'`, `object-src 'none'`, `base-uri 'none'`.
-pub const NOTEBOOKS_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
+pub const NOTEBOOKS_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
 
 /// Render one notebook catalog card for `/notebooks/` and the homepage.
 pub fn notebook_card(n: &NotebookEntry) -> El {

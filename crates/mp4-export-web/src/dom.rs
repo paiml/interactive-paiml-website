@@ -10,15 +10,19 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use js_sys::{Function, Object, Reflect};
+use js_sys::{Array, Function, Object, Reflect};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, Document, Element, HtmlCanvasElement, Path2d, Window};
 
-use crate::cadence::{cap_reached, format_progress, push_u64, CaptureDuration, EXPORT_FPS};
+use crate::cadence::{
+    cap_reached, format_progress_telemetry, progress_percent, push_u64, CaptureDuration,
+    EXPORT_FPS, MAX_IN_FLIGHT,
+};
 use crate::encoder::{
-    get_prop, probe_webcodecs_config, JsBlob, MediaRecorderSession, WebCodecsSession,
+    get_prop, has_global, new_video_frame, probe_webcodecs_config, set_prop, JsBlob,
+    MediaRecorderSession, WebCodecsSession,
 };
 use crate::framing::{
     clip_hud_text, export_filename, fit_stage_rect, format_hud_line, FramingMode, ACCENT_HEX,
@@ -31,25 +35,34 @@ use crate::watermark::{
     PILL_BG_CSS, PILL_RADIUS, WATERMARK_WORDMARK,
 };
 
-/// Entry point invoked by the lazy `mp4_export_boot.js` listener on `[data-mp4-export-trigger]` click.
+/// Entry point invoked by the lazy `mp4_export_boot.js` listener on
+/// `[data-mp4-export-trigger]` or `[data-mp4-cancel]` click.
 #[wasm_bindgen]
-pub fn mp4_export_trigger(trigger: &Element) {
-    let Ok(Some(bar)) = trigger.closest("[data-mp4-export-bar]") else {
+pub fn mp4_export_trigger(clicked: &Element, worker_url: Option<String>) {
+    let Ok(Some(bar)) = clicked.closest("[data-mp4-export-bar]") else {
         return;
     };
+    if clicked.has_attribute("data-mp4-cancel") {
+        if bar.get_attribute("data-mp4-state").is_some() {
+            let _ = bar.set_attribute("data-mp4-state", "cancelled");
+            set_output(&bar, "Cancelling export...");
+        }
+        return;
+    }
     match bar.get_attribute("data-mp4-state").as_deref() {
         Some("running") => {
             let _ = bar.set_attribute("data-mp4-state", "stopping");
             return;
         }
-        Some("stopping") => return,
+        Some("stopping" | "cancelled") => return,
         _ => {}
     }
     let _ = bar.set_attribute("data-mp4-state", "running");
-    if let Err(err) = start_export(trigger, &bar) {
+    if let Err(err) = start_export(clicked, &bar, worker_url) {
         let _ = bar.remove_attribute("data-mp4-state");
+        hide_progress_ui(&bar);
         set_err_output(&bar, err);
-        reset_button(trigger);
+        reset_button(clicked);
     }
 }
 
@@ -63,6 +76,38 @@ fn set_err_output(bar: &Element, err: &str) {
     let mut msg = String::from("Export failed: ");
     msg.push_str(err);
     set_output(bar, &msg);
+}
+
+fn update_progress_bar(bar: &Element, pct: Option<u32>) {
+    if let Ok(Some(prog)) = bar.query_selector("progress[data-mp4-progress]") {
+        let _ = prog.remove_attribute("hidden");
+        match pct {
+            Some(p) => {
+                let mut s = String::with_capacity(4);
+                push_u64(&mut s, u64::from(p.min(100)));
+                let _ = prog.set_attribute("value", &s);
+            }
+            None => {
+                let _ = prog.remove_attribute("value");
+            }
+        }
+    }
+}
+
+fn show_cancel_button(bar: &Element) {
+    if let Ok(Some(btn)) = bar.query_selector("[data-mp4-cancel]") {
+        let _ = btn.remove_attribute("hidden");
+    }
+}
+
+fn hide_progress_ui(bar: &Element) {
+    if let Ok(Some(prog)) = bar.query_selector("progress[data-mp4-progress]") {
+        let _ = prog.set_attribute("hidden", "");
+        let _ = prog.set_attribute("value", "0");
+    }
+    if let Ok(Some(btn)) = bar.query_selector("[data-mp4-cancel]") {
+        let _ = btn.set_attribute("hidden", "");
+    }
 }
 
 fn reset_button(trigger: &Element) {
@@ -175,7 +220,60 @@ fn collect_telemetry(doc: &Document, selectors_csv: &str) -> Vec<String> {
     out
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = Worker)]
+    type JsWorker;
+
+    #[wasm_bindgen(constructor, js_class = Worker)]
+    fn new_worker(url: &str, opts: &Object) -> JsWorker;
+
+    #[wasm_bindgen(method, js_name = postMessage)]
+    fn post_message(this: &JsWorker, msg: &JsValue);
+
+    #[wasm_bindgen(method, js_name = postMessage)]
+    fn post_message_transfer(this: &JsWorker, msg: &JsValue, transfer: &Array);
+
+    #[wasm_bindgen(method)]
+    fn terminate(this: &JsWorker);
+}
+
+struct WorkerSession {
+    worker: JsWorker,
+    in_flight: u32,
+    payload_bytes: usize,
+    waiting_resume: bool,
+    finishing: bool,
+    _on_msg: Closure<dyn FnMut(JsValue)>,
+    _on_err: Closure<dyn FnMut(JsValue)>,
+}
+
+impl WorkerSession {
+    fn send_cmd(&self, cmd: &str) {
+        let obj = Object::new();
+        set_prop(&obj, "cmd", &JsValue::from_str(cmd));
+        self.worker.post_message(&obj);
+    }
+
+    fn send_canvas_frame(&mut self, canvas: &HtmlCanvasElement, frame_idx: u32) {
+        let frame = new_video_frame(canvas, frame_idx);
+        let msg = Object::new();
+        set_prop(&msg, "cmd", &JsValue::from_str("frame"));
+        set_prop(&msg, "frame", frame.as_ref());
+        set_prop(&msg, "idx", &JsValue::from_f64(f64::from(frame_idx)));
+        let transfer = Array::of1(frame.as_ref());
+        self.worker.post_message_transfer(&msg, &transfer);
+        self.in_flight = self.in_flight.saturating_add(1);
+    }
+
+    fn abort(self) {
+        self.send_cmd("cancel");
+        self.worker.terminate();
+    }
+}
+
 enum ActiveBackend {
+    Worker(WorkerSession),
     WebCodecs(WebCodecsSession),
     Recorder(MediaRecorderSession),
 }
@@ -197,10 +295,15 @@ struct ExportJob {
     sim_bridge: Option<SimBridgeGuard>,
     backend: Option<ActiveBackend>,
     frame_idx: u32,
+    start_ms: f64,
     next_tick_ms: f64,
 }
 
-fn start_export(trigger: &Element, bar: &Element) -> Result<(), &'static str> {
+fn start_export(
+    trigger: &Element,
+    bar: &Element,
+    worker_url: Option<String>,
+) -> Result<(), &'static str> {
     let window = web_sys::window().ok_or("no window")?;
     let doc = window.document().ok_or("no document")?;
 
@@ -232,6 +335,9 @@ fn start_export(trigger: &Element, bar: &Element) -> Result<(), &'static str> {
         let _ = Reflect::set(trigger, &JsValue::from_str("disabled"), &JsValue::TRUE);
         trigger.set_text_content(Some("Encoding 1080p..."));
     }
+    update_progress_bar(bar, progress_percent(duration, 0));
+    show_cancel_button(bar);
+    set_output(bar, "Initializing 1080p encoder...");
 
     let offscreen: HtmlCanvasElement = doc
         .create_element("canvas")
@@ -268,10 +374,29 @@ fn start_export(trigger: &Element, bar: &Element) -> Result<(), &'static str> {
         sim_bridge,
         backend: None,
         frame_idx: 0,
+        start_ms,
         next_tick_ms: start_ms,
     }));
 
+    if let Some(url) = worker_url.filter(|u| !u.is_empty()) {
+        if has_global("Worker") && has_global("VideoFrame") {
+            start_worker_backend(job, &url);
+            return Ok(());
+        }
+    }
+    start_main_thread_backend(job);
+    Ok(())
+}
+
+fn start_main_thread_backend(job: Rc<RefCell<ExportJob>>) {
     probe_webcodecs_config(move |maybe_cfg: Option<Object>| {
+        if job
+            .try_borrow()
+            .is_ok_and(|j| j.bar.get_attribute("data-mp4-state").as_deref() == Some("cancelled"))
+        {
+            cancel_job(&job);
+            return;
+        }
         let init_res = if let Ok(mut j) = job.try_borrow_mut() {
             if let Some(cfg) = maybe_cfg {
                 j.backend = Some(ActiveBackend::WebCodecs(WebCodecsSession::new(&cfg)));
@@ -290,7 +415,115 @@ fn start_export(trigger: &Element, bar: &Element) -> Result<(), &'static str> {
             schedule_next_tick(&job, 0);
         }
     });
-    Ok(())
+}
+
+fn start_worker_backend(job: Rc<RefCell<ExportJob>>, worker_url: &str) {
+    let opts = Object::new();
+    set_prop(&opts, "type", &JsValue::from_str("module"));
+    let worker = JsWorker::new_worker(worker_url, &opts);
+
+    let j_msg = Rc::clone(&job);
+    let on_msg =
+        Closure::new(move |ev: JsValue| handle_worker_event(&j_msg, get_prop(&ev, "data")));
+    let j_err = Rc::clone(&job);
+    let on_err = Closure::new(move |_ev: JsValue| {
+        let should_fallback = j_err.try_borrow_mut().ok().is_some_and(|mut j| {
+            let not_started = j.frame_idx == 0;
+            if let Some(ActiveBackend::Worker(ws)) = j.backend.take() {
+                ws.worker.terminate();
+            }
+            not_started
+        });
+        if should_fallback {
+            start_main_thread_backend(Rc::clone(&j_err));
+        } else {
+            fail_job(&j_err, "worker encoder error");
+        }
+    });
+
+    let _ = Reflect::set(&worker, &JsValue::from_str("onmessage"), on_msg.as_ref());
+    let _ = Reflect::set(&worker, &JsValue::from_str("onerror"), on_err.as_ref());
+    let session = WorkerSession {
+        worker,
+        in_flight: 0,
+        payload_bytes: 0,
+        waiting_resume: false,
+        finishing: false,
+        _on_msg: on_msg,
+        _on_err: on_err,
+    };
+    session.send_cmd("init");
+    if let Ok(mut j) = job.try_borrow_mut() {
+        j.backend = Some(ActiveBackend::Worker(session));
+    }
+}
+
+fn terminate_worker_backend(job: &Rc<RefCell<ExportJob>>) {
+    if let Ok(mut j) = job.try_borrow_mut() {
+        if let Some(ActiveBackend::Worker(ws)) = j.backend.take() {
+            ws.worker.terminate();
+        }
+    }
+}
+
+fn on_worker_ready(job: &Rc<RefCell<ExportJob>>, ok: bool) {
+    let cancelled = job
+        .try_borrow()
+        .is_ok_and(|j| j.bar.get_attribute("data-mp4-state").as_deref() == Some("cancelled"));
+    if cancelled {
+        cancel_job(job);
+    } else if ok {
+        schedule_next_tick(job, 0);
+    } else {
+        terminate_worker_backend(job);
+        start_main_thread_backend(Rc::clone(job));
+    }
+}
+
+fn on_worker_ack(job: &Rc<RefCell<ExportJob>>, bytes: usize) {
+    let resume = job.try_borrow_mut().ok().is_some_and(|mut j| {
+        let Some(ActiveBackend::Worker(ref mut ws)) = j.backend else {
+            return false;
+        };
+        ws.in_flight = ws.in_flight.saturating_sub(1);
+        ws.payload_bytes = bytes;
+        let ready = ws.waiting_resume && ws.in_flight < MAX_IN_FLIGHT && !ws.finishing;
+        if ready {
+            ws.waiting_resume = false;
+        }
+        ready
+    });
+    if resume {
+        schedule_next_tick(job, 0);
+    }
+}
+
+fn on_worker_done(job: &Rc<RefCell<ExportJob>>, data: &JsValue) {
+    let blob: JsBlob = get_prop(data, "blob").unchecked_into();
+    let ext_str = get_prop(data, "ext").as_string().unwrap_or_default();
+    let ext: &'static str = if ext_str == "webm" { "webm" } else { "mp4" };
+    if let Ok(mut j) = job.try_borrow_mut() {
+        if let Some(ActiveBackend::Worker(ws)) = j.backend.take() {
+            ws.worker.terminate();
+        }
+        deliver_download_result(&j, Ok((blob, ext)));
+    }
+}
+
+fn handle_worker_event(job: &Rc<RefCell<ExportJob>>, data: JsValue) {
+    match get_prop(&data, "kind").as_string().as_deref() {
+        Some("ready") => on_worker_ready(job, get_prop(&data, "ok").as_bool().unwrap_or(false)),
+        Some("ack") => on_worker_ack(
+            job,
+            get_prop(&data, "bytes").as_f64().unwrap_or(0.0) as usize,
+        ),
+        Some("done") => on_worker_done(job, &data),
+        Some("err") => {
+            terminate_worker_backend(job);
+            fail_job(job, "worker encoder failed");
+        }
+        _ => {}
+    }
 }
 
 fn schedule_next_tick(job: &Rc<RefCell<ExportJob>>, delay_ms: i32) {
@@ -300,7 +533,10 @@ fn schedule_next_tick(job: &Rc<RefCell<ExportJob>>, delay_ms: i32) {
     };
     let j_cb = Rc::clone(job);
     let cb = Closure::<dyn FnMut(JsValue)>::new(move |_ts: JsValue| tick_job(&j_cb));
-    if delay_ms <= 2 {
+    if delay_ms < 0 {
+        let _ = win
+            .set_timeout_with_callback_and_timeout_and_arguments_0(cb.as_ref().unchecked_ref(), 0);
+    } else if delay_ms <= 2 {
         let _ = win.request_animation_frame(cb.as_ref().unchecked_ref());
     } else {
         let _ = win.set_timeout_with_callback_and_timeout_and_arguments_0(
@@ -313,6 +549,7 @@ fn schedule_next_tick(job: &Rc<RefCell<ExportJob>>, delay_ms: i32) {
 
 fn job_payload_bytes(j: &ExportJob) -> usize {
     match j.backend.as_ref() {
+        Some(ActiveBackend::Worker(ws)) => ws.payload_bytes,
         Some(ActiveBackend::WebCodecs(wc)) => wc.payload_bytes(),
         Some(ActiveBackend::Recorder(rec)) => rec.payload_bytes(),
         None => 0,
@@ -325,23 +562,32 @@ fn job_should_finish(j: &ExportJob) -> bool {
         || (j.duration.is_manual() && stop_req && j.frame_idx > 0)
 }
 
-fn wait_for_dequeue_if_full(job: &Rc<RefCell<ExportJob>>, j: &ExportJob) -> bool {
-    let Some(ActiveBackend::WebCodecs(ref wc)) = j.backend else {
-        return false;
-    };
-    if !wc.queue_full() {
-        return false;
-    }
-    let j_res = Rc::clone(job);
-    wc.on_dequeue_once(move |_ev: JsValue| {
-        if let Ok(inner) = j_res.try_borrow() {
-            if let Some(ActiveBackend::WebCodecs(ref w)) = inner.backend {
-                w.clear_dequeue();
+fn wait_for_backpressure(job: &Rc<RefCell<ExportJob>>, j: &mut ExportJob) -> bool {
+    match j.backend.as_mut() {
+        Some(ActiveBackend::Worker(ws)) => {
+            if ws.in_flight >= MAX_IN_FLIGHT {
+                ws.waiting_resume = true;
+                return true;
             }
+            false
         }
-        schedule_next_tick(&j_res, 0);
-    });
-    true
+        Some(ActiveBackend::WebCodecs(wc)) => {
+            if !wc.queue_full() {
+                return false;
+            }
+            let j_res = Rc::clone(job);
+            wc.on_dequeue_once(move |_ev: JsValue| {
+                if let Ok(inner) = j_res.try_borrow() {
+                    if let Some(ActiveBackend::WebCodecs(ref w)) = inner.backend {
+                        w.clear_dequeue();
+                    }
+                }
+                schedule_next_tick(&j_res, 0);
+            });
+            true
+        }
+        _ => false,
+    }
 }
 
 fn step_and_encode_frame(j: &mut ExportJob) -> Result<i32, &'static str> {
@@ -357,17 +603,34 @@ fn step_and_encode_frame(j: &mut ExportJob) -> Result<i32, &'static str> {
         j.framing,
         &j.emblem,
     );
-    let is_wc = matches!(j.backend, Some(ActiveBackend::WebCodecs(_)));
-    if let Some(ActiveBackend::WebCodecs(ref wc)) = j.backend {
-        wc.encode_canvas(&j.offscreen, j.frame_idx)?;
-    }
+    let mode_tag = match j.backend.as_mut() {
+        Some(ActiveBackend::Worker(ws)) => {
+            ws.send_canvas_frame(&j.offscreen, j.frame_idx);
+            "1080p MP4 (Worker)"
+        }
+        Some(ActiveBackend::WebCodecs(wc)) => {
+            wc.encode_canvas(&j.offscreen, j.frame_idx)?;
+            "1080p MP4"
+        }
+        Some(ActiveBackend::Recorder(_)) => "1080p Video",
+        None => return Err("encoder backend missing"),
+    };
+    let fast_capable = matches!(
+        j.backend,
+        Some(ActiveBackend::Worker(_) | ActiveBackend::WebCodecs(_))
+    );
     j.frame_idx += 1;
-    if j.frame_idx == 1 || j.frame_idx.is_multiple_of(5) {
-        let tag = if is_wc { "1080p MP4" } else { "1080p Video" };
-        set_output(&j.bar, &format_progress(j.duration, j.frame_idx, tag));
+    if j.frame_idx == 1 || j.frame_idx.is_multiple_of(5) || job_should_finish(j) {
+        update_progress_bar(&j.bar, progress_percent(j.duration, j.frame_idx));
+        let elapsed = (now_ms(&j.window) - j.start_ms).max(0.0) as u64;
+        let bytes = job_payload_bytes(j);
+        set_output(
+            &j.bar,
+            &format_progress_telemetry(j.duration, j.frame_idx, elapsed, bytes, mode_tag),
+        );
     }
-    if j.sim_bridge.is_some() && is_wc {
-        return Ok(0);
+    if j.sim_bridge.is_some() && fast_capable {
+        return Ok(-1);
     }
     j.next_tick_ms += 1000.0 / f64::from(EXPORT_FPS);
     Ok((j.next_tick_ms - now_ms(&j.window)).round().max(0.0) as i32)
@@ -375,16 +638,20 @@ fn step_and_encode_frame(j: &mut ExportJob) -> Result<i32, &'static str> {
 
 enum TickAction {
     WaitDequeue,
+    Cancel,
     Finish,
     Fail(&'static str),
     Next(i32),
 }
 
 fn compute_tick_action(job: &Rc<RefCell<ExportJob>>, j: &mut ExportJob) -> TickAction {
+    if j.bar.get_attribute("data-mp4-state").as_deref() == Some("cancelled") {
+        return TickAction::Cancel;
+    }
     if job_should_finish(j) {
         return TickAction::Finish;
     }
-    if wait_for_dequeue_if_full(job, j) {
+    if wait_for_backpressure(job, j) {
         return TickAction::WaitDequeue;
     }
     match step_and_encode_frame(j) {
@@ -401,14 +668,32 @@ fn tick_job(job: &Rc<RefCell<ExportJob>>) {
     drop(j);
     match action {
         TickAction::WaitDequeue => {}
+        TickAction::Cancel => cancel_job(job),
         TickAction::Fail(e) => fail_job(job, e),
         TickAction::Finish => finish_job(job),
         TickAction::Next(delay) => schedule_next_tick(job, delay),
     }
 }
 
+fn cancel_job(job: &Rc<RefCell<ExportJob>>) {
+    if let Ok(mut j) = job.try_borrow_mut() {
+        j.sim_bridge = None;
+        match j.backend.take() {
+            Some(ActiveBackend::Worker(ws)) => ws.abort(),
+            Some(ActiveBackend::WebCodecs(wc)) => wc.abort(),
+            Some(ActiveBackend::Recorder(rec)) => rec.abort(),
+            None => {}
+        }
+        let _ = j.bar.remove_attribute("data-mp4-state");
+        hide_progress_ui(&j.bar);
+        set_output(&j.bar, "Export cancelled");
+        reset_button(&j.trigger);
+    }
+}
+
 fn deliver_download_result(j: &ExportJob, res: Result<(JsBlob, &'static str), &'static str>) {
     let _ = j.bar.remove_attribute("data-mp4-state");
+    hide_progress_ui(&j.bar);
     match res {
         Ok((blob, ext)) => {
             let filename = export_filename(&j.slug, ext);
@@ -430,11 +715,21 @@ fn deliver_download_result(j: &ExportJob, res: Result<(JsBlob, &'static str), &'
 }
 
 fn finish_job(job: &Rc<RefCell<ExportJob>>) {
-    let backend = job.try_borrow_mut().ok().and_then(|mut j| {
+    let is_worker = job.try_borrow_mut().ok().is_some_and(|mut j| {
         j.sim_bridge = None;
+        update_progress_bar(&j.bar, None);
         set_output(&j.bar, "Finalizing fast-start MP4...");
-        j.backend.take()
+        if let Some(ActiveBackend::Worker(ref mut ws)) = j.backend {
+            ws.finishing = true;
+            ws.send_cmd("finish");
+            return true;
+        }
+        false
     });
+    if is_worker {
+        return;
+    }
+    let backend = job.try_borrow_mut().ok().and_then(|mut j| j.backend.take());
     let j_done = Rc::clone(job);
     let on_done = move |res: Result<(JsBlob, &'static str), &'static str>| {
         if let Ok(j) = j_done.try_borrow() {
@@ -444,15 +739,21 @@ fn finish_job(job: &Rc<RefCell<ExportJob>>) {
     match backend {
         Some(ActiveBackend::WebCodecs(wc)) => wc.finish(on_done),
         Some(ActiveBackend::Recorder(rec)) => rec.finish(on_done),
-        None => fail_job(job, "encoder backend missing"),
+        Some(ActiveBackend::Worker(_)) | None => fail_job(job, "encoder backend missing"),
     }
 }
 
 fn fail_job(job: &Rc<RefCell<ExportJob>>, err: &'static str) {
     if let Ok(mut j) = job.try_borrow_mut() {
         j.sim_bridge = None;
-        j.backend = None;
+        match j.backend.take() {
+            Some(ActiveBackend::Worker(ws)) => ws.worker.terminate(),
+            Some(ActiveBackend::WebCodecs(wc)) => wc.abort(),
+            Some(ActiveBackend::Recorder(rec)) => rec.abort(),
+            None => {}
+        }
         let _ = j.bar.remove_attribute("data-mp4-state");
+        hide_progress_ui(&j.bar);
         set_err_output(&j.bar, err);
         reset_button(&j.trigger);
     }
