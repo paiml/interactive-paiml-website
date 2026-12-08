@@ -1043,17 +1043,37 @@ pub struct PageInspection {
     pub notebook_sibling_present: bool,
 }
 
-fn check_universal_csp(doc: &Html, path: &str, out: &mut Vec<Finding>) {
-    let ok = doc
+fn csp_script_src(policy: &str) -> &str {
+    policy
+        .split(';')
+        .map(str::trim)
+        .find(|d| d.starts_with("script-src"))
+        .unwrap_or("")
+}
+
+fn check_universal_csp(doc: &Html, path: &str, policy: ScriptPolicy<'_>, out: &mut Vec<Finding>) {
+    let Some(content) = doc
         .select(&sel("meta[http-equiv=\"Content-Security-Policy\"]"))
         .next()
         .and_then(|m| m.value().attr("content"))
-        .is_some_and(|c| c.contains("default-src 'self'") && c.contains("object-src 'none'"));
-    if !ok {
+    else {
         out.push(Finding::new(
             "csp",
             path,
             "HTML page missing strict <meta http-equiv=\"Content-Security-Policy\">",
+        ));
+        return;
+    };
+    let script_src = csp_script_src(content);
+    let base_ok = content.contains("default-src 'self'") && content.contains("object-src 'none'");
+    let script_safe =
+        !script_src.contains("'unsafe-inline'") && !script_src.contains("'unsafe-eval'");
+    let zero_ok = !matches!(policy, ScriptPolicy::Zero) || script_src == "script-src 'none'";
+    if !(base_ok && script_safe && zero_ok) {
+        out.push(Finding::new(
+            "csp",
+            path,
+            format!("HTML page has weak or mismatched Content-Security-Policy: '{content}'"),
         ));
     }
 }
@@ -1068,7 +1088,7 @@ pub fn inspect_html_page(
 ) -> (PageInspection, Vec<Finding>) {
     let doc = Html::parse_document(html);
     let mut out = Vec::new();
-    check_universal_csp(&doc, path, &mut out);
+    check_universal_csp(&doc, path, policy, &mut out);
     let script_count = doc.select(&sel("script")).count();
     let forbidden_script_count = check_scripts(&doc, html, path, policy, built_dir, &mut out);
     let inline_handler_count = check_inline_handlers(&doc, path, &mut out);
@@ -1381,6 +1401,11 @@ mod tests {
         let f = check_html_page(bad_html, "bad.html", ScriptPolicy::Zero, true, dir);
         assert!(f.iter().any(|x| x.rule == "zero-js"));
         assert!(f.iter().any(|x| x.rule == "csp"));
+        let weak_csp = "<!DOCTYPE html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline'; object-src 'none'\"></head><body><h1>A</h1></body></html>";
+        let f_wcsp = check_html_page(weak_csp, "weak.html", ScriptPolicy::Zero, false, dir);
+        assert!(f_wcsp
+            .iter()
+            .any(|x| x.rule == "csp" && x.message.contains("weak or mismatched")));
         assert!(f.iter().any(|x| x.rule == "s-a11y"));
         assert!(f.iter().any(|x| x.rule == "share-template"));
         assert!(f.iter().any(|x| x.rule == "proof-first"));

@@ -3,5 +3,5 @@ aprender_rev = "38eb8fb915c6bf2e198f70118dce5c6b1ed8840f"
 
 [sha256]
 "gamestudio_boot.js" = "5bda7537bc8c1d07800a877c49c8d95dc2da718176c9ef8509e29568213876ba"
-"gamestudio_web.js" = "485a3afe159dfc4264cd9a44000ba756176cae23a424f179139a5e497523d5ba"
-"gamestudio_web_bg.wasm" = "b0080d23db6b439c3d6e954009d3cd3f711e0258167f9c4c223cc793cb8a367e"
+"gamestudio_web.js" = "fcf99fa415d96d8c2372e2b76e4a1efd7f59af716eb7be649a58e1044400b1dc"
+"gamestudio_web_bg.wasm" = "d66b8a2fdf4bf0c66b34449708b22621cc64447aca1beb05ce62cd4680c6cd3a"

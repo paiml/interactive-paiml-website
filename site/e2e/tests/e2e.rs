@@ -2340,12 +2340,30 @@ async fn assert_hydrated_controls_have_explicit_labels(page: &CdpPage, route: &s
     );
 }
 
+async fn assert_zero_csp_violations(page: &CdpPage, route: &str) {
+    let violations: Vec<String> = page
+        .evaluate("window.__qa120CspViolations || []")
+        .await
+        .unwrap_or_else(|e| panic!("{route}: read CSP violations failed: {e}"))
+        .into_value()
+        .unwrap_or_else(|e| panic!("{route}: parse CSP violations failed: {e}"));
+    assert!(
+        violations.is_empty(),
+        "{route}: detected Content-Security-Policy violation(s): {violations:?}"
+    );
+}
+
 #[tokio::test]
 async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     let public = public_dir();
     let srv = StaticSiteServer::start(public).await;
     let session = HeadlessSession::launch().await;
     let (page, log) = session.open_page().await;
+    page.evaluate_on_new_document(
+        "window.__qa120CspViolations = []; document.addEventListener('securitypolicyviolation', (e) => window.__qa120CspViolations.push(`${e.violatedDirective}: ${e.blockedURI || 'inline'}`));",
+    )
+    .await
+    .expect("install CSP violation listener");
     set_viewport(&page, 1440, 900, false).await;
 
     // 1. QA-069: /games/dracula-boss-3d/ canvas tabindex="0" & 0px scroll on Space + ArrowDown
@@ -2408,6 +2426,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
         (after_y - before_y).abs() <= 0.5,
         "{drac_route}: focused canvas Space + ArrowDown scrolled window from {before_y} to {after_y}"
     );
+    assert_zero_csp_violations(&page, drac_route).await;
     assert_no_network_or_console_errors(&log, &srv, drac_route);
 
     // 2. QA-057 & QA-101: F13 & F14 Falsify + Repair + explicit id & <label for>
@@ -2449,6 +2468,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
             |t| t.starts_with("OK:"),
         )
         .await;
+        assert_zero_csp_violations(&page, fin_route).await;
         assert_no_network_or_console_errors(&log, &srv, fin_route);
     }
 
@@ -2477,6 +2497,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
         )
         .await;
         assert_hydrated_controls_have_explicit_labels(&page, route).await;
+        assert_zero_csp_violations(&page, route).await;
         assert_no_network_or_console_errors(&log, &srv, route);
     }
     let nb_route = "/notebooks/anscombe-simpson-paradox/";
@@ -2491,6 +2512,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     )
     .await;
     assert_hydrated_controls_have_explicit_labels(&page, nb_route).await;
+    assert_zero_csp_violations(&page, nb_route).await;
     assert_no_network_or_console_errors(&log, &srv, nb_route);
 
     // 4. QA-081: /maps/us-economic-atlas/ live zoom/pan stats + zoom buttons
@@ -2506,7 +2528,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     )
     .await;
     click_element(&page, maps_route, "button[data-maps-zoom-in]").await;
-    wait_element_text(
+    let zoomed_in_stats = wait_element_text(
         &page,
         maps_route,
         "[data-maps-stats]",
@@ -2515,6 +2537,14 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     )
     .await;
     click_element(&page, maps_route, "button[data-maps-zoom-out]").await;
+    wait_element_text(
+        &page,
+        maps_route,
+        "[data-maps-stats]",
+        Duration::from_secs(5),
+        |t| t != zoomed_in_stats && t.contains("zoom="),
+    )
+    .await;
     click_element(&page, maps_route, "button[data-maps-reset]").await;
     wait_element_text(
         &page,
@@ -2524,6 +2554,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
         |t| t.contains("zoom=1.00x"),
     )
     .await;
+    assert_zero_csp_violations(&page, maps_route).await;
     assert_no_network_or_console_errors(&log, &srv, maps_route);
 
     session.close().await;

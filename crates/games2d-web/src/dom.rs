@@ -561,6 +561,11 @@ fn wire_canvas_drag(scope: &Element, canvas: &HtmlCanvasElement, state: &Rc<RefC
     }
 }
 
+fn root_owns_focus(doc: &Document, root: &Element) -> bool {
+    doc.active_element()
+        .is_some_and(|act| act == *root || root.contains(Some(&act)))
+}
+
 fn handle_keydown(
     ev: &KeyboardEvent,
     doc: &Document,
@@ -571,8 +576,7 @@ fn handle_keydown(
         return;
     }
     let key = ev.key();
-    let owns_focus = doc.active_element().as_ref() == Some(root);
-    if owns_focus && should_prevent_scroll(&key) {
+    if root_owns_focus(doc, root) && should_prevent_scroll(&key) {
         ev.prevent_default();
     }
     let Ok(mut m) = state.try_borrow_mut() else {

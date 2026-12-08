@@ -18,6 +18,11 @@ pub enum SimKind {
     Mortgage(Box<MortgageSim>),
 }
 
+const F13_FALSIFY_SPEC: &str =
+    "rf_pct=9.0000\ncorr_sb=0.9500\neq_vol_pct=45.0000\ntarget_ret_pct=15.0000";
+const F14_FALSIFY_SPEC: &str =
+    "principal_k=1500.0000\nrate_pct=14.0000\nterm_years=45\nrefi_rate_pct=12.0000";
+
 impl SimKind {
     pub fn new(preset: SimPreset) -> Self {
         match preset {
@@ -102,12 +107,8 @@ impl SimKind {
 
     pub fn falsify(&mut self) -> String {
         let bad = match self {
-            Self::Markowitz(_) => {
-                "rf_pct=9.0000\ncorr_sb=0.9500\neq_vol_pct=45.0000\ntarget_ret_pct=15.0000"
-            }
-            Self::Mortgage(_) => {
-                "principal_k=1500.0000\nrate_pct=14.0000\nterm_years=45\nrefi_rate_pct=12.0000"
-            }
+            Self::Markowitz(_) => F13_FALSIFY_SPEC,
+            Self::Mortgage(_) => F14_FALSIFY_SPEC,
         };
         let _ = self.apply_spec_str(bad);
         bad.to_string()

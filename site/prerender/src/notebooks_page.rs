@@ -65,7 +65,7 @@ pub fn notebooks_index_page(c: &Content) -> El {
                     .children(c.notebooks.iter().map(notebook_card)),
             ),
     );
-    shell_with_csp(c, &url, &title, intro, None, Some(NOTEBOOKS_CSP), main)
+    shell_with_csp(c, &url, &title, intro, None, None, main)
 }
 
 fn notebook_stage(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El {

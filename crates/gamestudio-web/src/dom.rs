@@ -445,7 +445,10 @@ fn handle_keydown(m: &mut StudioState, ev: &KeyboardEvent) {
         return;
     }
     let key = ev.key();
-    let is_root_focused = m.doc.active_element().is_some_and(|act| act == m.root);
+    let is_root_focused = m
+        .doc
+        .active_element()
+        .is_some_and(|act| act == m.root || m.root.contains(Some(&act)));
     if is_root_focused
         && matches!(
             key.as_str(),

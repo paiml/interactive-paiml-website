@@ -11,7 +11,7 @@ use crate::vendor::AprAssets;
 use std::collections::BTreeMap;
 
 const SHARE_TAGLINE: &str = "via interactive.paiml.com | aprender | paiml.com";
-const DEFAULT_SCRIPTED_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
+const DEFAULT_SCRIPTED_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
 const DEFAULT_STATIC_CSP: &str = "default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'";
 const MAPS_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'";
 
@@ -3508,7 +3508,7 @@ pub fn maps_index_page(c: &Content) -> El {
                 .child(el("h2").text("8 US-Gov-PD Federal Lenses"))
                 .child(el("div").class("grid").children(lens_cards)),
         );
-    shell_with_csp(c, &url, &title, desc, None, Some(MAPS_CSP), main)
+    shell_with_csp(c, &url, &title, desc, None, None, main)
 }
 
 fn maps_atlas_controls(m: &MapsDatasetLock) -> El {
