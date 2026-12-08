@@ -58,7 +58,7 @@ finance_queue:
     dataset: "FRED FEDFUNDS, PCEPILFE, GDPC1, GDPPOT (US-Gov-PD)"
     license_spdx: "US-Gov-PD"
     contract: "i_taylor = r* + pi + 0.5*(pi - pi*) + 0.5*output_gap with ZLB floor toggle in f64."
-    status: queued
+    status: shipped
   - id: F08
     slug: housing-price-index-fhfa
     pack: finance-pack-04

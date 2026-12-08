@@ -71,3 +71,16 @@ coverage_years = "1977-2025"
 rows = 49
 sha256 = "6be0f6922e62f13aa34f6d784df7da1590ad2f203507875219941fc969456f2f"
 methodology_note = "Annual average benchmarks of Federal Reserve H.15 DTB3 (3-Month), DGS2 (2-Year), and DGS10 (10-Year) yields for historical 10Y-2Y spread context alongside continuous Nelson-Siegel spot and forward curves."
+
+[[datasets]]
+id = "fred-taylor-rule-annual"
+sim_ids = ["F07"]
+file = "data/fred_taylor_rule_annual.csv"
+title = "Federal Reserve / FRED Effective Federal Funds Rate (FEDFUNDS), Core PCE Inflation (PCEPILFE), and CBO Output Gap (GDPC1/GDPPOT), 1960-2024"
+source_url = "https://fred.stlouisfed.org/series/FEDFUNDS"
+license_spdx = "US-Gov-PD"
+vintage_date = "2025-03-01"
+coverage_years = "1960-2024"
+rows = 65
+sha256 = "406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5"
+methodology_note = "Annual average Effective Federal Funds Rate (FEDFUNDS), Core PCE YoY inflation (PCEPILFE), and CBO output gap ((GDPC1-GDPPOT)/GDPPOT * 100) from 1960 to 2024 for Taylor (1993) and Taylor (1999) monetary policy benchmarking."
