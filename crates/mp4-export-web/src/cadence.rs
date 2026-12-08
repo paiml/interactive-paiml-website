@@ -263,16 +263,16 @@ mod tests {
         assert_eq!(mp4.codec_mime, "video/mp4;codecs=avc1");
         let mp4_copy = mp4;
         assert_eq!(mp4, mp4_copy);
-        assert!(!format!("{mp4:?}").is_empty());
+        assert_ne!(format!("{mp4:?}"), "");
         assert_eq!(CaptureDuration::Manual, CaptureDuration::Manual);
         assert_ne!(CaptureDuration::Manual, CaptureDuration::FixedSecs(5));
         assert_ne!(
             CaptureDuration::FixedSecs(5),
             CaptureDuration::FixedSecs(10)
         );
-        assert!(!format!("{:?}", CaptureDuration::Manual).is_empty());
+        assert_ne!(format!("{:?}", CaptureDuration::Manual), "");
         assert_eq!(CaptureDuration::FixedSecs(5), CaptureDuration::FixedSecs(5));
-        assert!(!format!("{:?}", CaptureDuration::FixedSecs(5)).is_empty());
+        assert_ne!(format!("{:?}", CaptureDuration::FixedSecs(5)), "");
         assert!(cap_reached(CaptureDuration::Manual, 3600, 0));
 
         let vp9 = pick("vp9").expect("vp9");
