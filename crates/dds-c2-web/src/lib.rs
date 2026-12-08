@@ -108,7 +108,7 @@ const PRESET_META: [PresetMeta; 11] = [
     },
     PresetMeta {
         slug: "c2-season-monte-carlo-cloud",
-        aria_label: "3D Monte Carlo cloud of 1000 seeded Poisson seasons with mean and one-SD ellipsoid",
+        aria_label: "3D Monte Carlo cloud of 1000 seeded Poisson seasons on the outcome simplex with 2D covariance ellipses",
         cam: [0.56, 0.34, 7.2, 0.0, 1.45, 0.0],
         orbit_rate: 0.18,
     },
@@ -434,10 +434,11 @@ impl DdsC2Controller {
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.params.reduced_motion = reduced;
         if reduced {
-            self.flags |= FLAG_REDUCED;
+            self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            self.flags |= FLAG_DIRTY;
         }
     }
 
@@ -591,18 +592,19 @@ impl DdsC2Controller {
     }
 
     fn set_yaw(&mut self, num: f32) {
-        self.camera.orbit(num, 0.0);
+        self.camera.yaw = self.preset.default_camera().yaw + num;
         self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_pitch(&mut self, num: f32) {
-        self.camera.orbit(0.0, num);
+        self.camera.pitch = (self.preset.default_camera().pitch + num).clamp(-1.35, 1.35);
         self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
-            self.camera.zoom(num.clamp(0.25, 4.0));
+            self.camera.distance =
+                (self.preset.default_camera().distance * num.clamp(0.25, 4.0)).clamp(2.2, 42.0);
             self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
@@ -745,13 +747,7 @@ impl DdsC2Controller {
             "POL · Ekstra",
             "SUI · Alpine",
         ];
-        const WEIGHTS: [&str; 4] = ["Wt 50/50", "Wt 70/30", "Wt 30/70", "Wt 85/15"];
-        const SEEDS: [&str; 4] = [
-            "EUR · Seed 1208",
-            "EUR · Seed 1209",
-            "EUR · Seed 1210",
-            "EUR · Seed 1211",
-        ];
+        const WEIGHTS: [&str; 4] = ["Wt · Sweep", "Wt 70/30", "Wt 30/70", "Wt 85/15"];
         match self.preset {
             DdsC2Preset::ZscoreShelf => WEIGHTS[usize::from(self.scenario_idx % 4)],
             DdsC2Preset::LeagueBoxArray
@@ -760,7 +756,13 @@ impl DdsC2Controller {
             | DdsC2Preset::LeagueZTerrain => {
                 LEAGUES[usize::from(self.params.league_id.saturating_sub(1)).min(10)]
             }
-            _ => SEEDS[usize::from(self.scenario_idx % 4)],
+            _ => match self.db.seed {
+                1208 => "EUR · Seed 1208",
+                1209 => "EUR · Seed 1209",
+                1210 => "EUR · Seed 1210",
+                1211 => "EUR · Seed 1211",
+                _ => "EUR · Custom Seed",
+            },
         }
     }
 
@@ -799,7 +801,7 @@ impl DdsC2Controller {
         }
     }
 
-    fn format_cached_2(cached: &CachedData, s: &mut String) {
+    fn format_cached_2(cached: &CachedData, league_idx: usize, s: &mut String) {
         match cached {
             CachedData::Ribbon(r) => {
                 let last = r[r.len() - 1];
@@ -821,9 +823,11 @@ impl DdsC2Controller {
                 push_fixed2(s, mc.sd_hw);
             }
             CachedData::Confounder(cf) => {
-                s.push_str("Pooled slope=");
+                let (w_sl, _) = cf.league_fits[league_idx.min(10)];
+                s.push_str("Pooled=");
                 push_fixed2(s, cf.pooled_slope);
-                s.push_str(" · 11 leagues");
+                s.push_str(" · Within=");
+                push_fixed2(s, w_sl);
             }
             _ => {}
         }
@@ -866,7 +870,7 @@ impl DdsC2Controller {
         let li = usize::from(self.params.league_id.saturating_sub(1)).min(10);
         let mut s = String::with_capacity(56);
         Self::format_cached_1(&self.cached, li, &mut s);
-        Self::format_cached_2(&self.cached, &mut s);
+        Self::format_cached_2(&self.cached, li, &mut s);
         Self::format_cached_3(&self.cached, li, self.params.z_mode, &mut s);
         s
     }
@@ -952,6 +956,16 @@ pub fn parse_manual_step_query(search: &str) -> bool {
         .trim_start_matches('?')
         .split('&')
         .any(|pair| matches!(pair.split_once('='), Some(("manual_step", "1" | "true"))))
+}
+
+/// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
+/// prefers the first canvas marked `data-sim-primary="1"`, falling back to canvas `0` only if none is marked.
+#[must_use]
+pub fn select_bridge_canvas_index(is_primary: &[bool]) -> Option<usize> {
+    if is_primary.is_empty() {
+        return None;
+    }
+    is_primary.iter().position(|&p| p).or(Some(0))
 }
 
 /// Extract optional `?sim=<slug>` override from query string.
@@ -1075,6 +1089,10 @@ mod tests {
         assert_eq!(ctrl.scenario_label(), "EUR · Seed 1211");
         ctrl.cycle_scenario();
         assert_eq!(ctrl.scenario_label(), "EUR · Seed 1208");
+        ctrl.apply_params("seed=42");
+        assert_eq!(ctrl.scenario_label(), "EUR · Custom Seed");
+        ctrl.apply_params("scenario=0");
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
         ctrl.apply_params("scenario=0");
         assert_eq!(ctrl.db.seed, DEFAULT_SEED);
 
@@ -1106,7 +1124,14 @@ mod tests {
         assert!((ctrl.params.weight_override.unwrap() - 0.7).abs() < 1e-5);
         assert!(!ctrl.params.z_mode);
         assert_eq!(ctrl.db.seed, 1209);
+        ctrl.apply_params("yaw=+0.1&pitch=-0.05&zoom=1.1");
         let cam_yaw = ctrl.camera.yaw;
+        let cam_pitch = ctrl.camera.pitch;
+        let cam_dist = ctrl.camera.distance;
+        ctrl.apply_params("yaw=+0.1&pitch=-0.05&zoom=1.1");
+        assert!((ctrl.camera.yaw - cam_yaw).abs() < 1e-6);
+        assert!((ctrl.camera.pitch - cam_pitch).abs() < 1e-6);
+        assert!((ctrl.camera.distance - cam_dist).abs() < 1e-6);
         ctrl.apply_params("t=2.0");
         assert!((ctrl.camera.yaw - cam_yaw).abs() < 1e-6);
         ctrl.apply_params("scenario=0");
@@ -1129,6 +1154,18 @@ mod tests {
 
     #[test]
     fn parsers_zscore_rank_swap_embed_and_boot_js() {
+        // Verify LeagueZTerrain highlights selected league & ConfounderPlanes shows within-league slope.
+        let mut tz = DdsC2Controller::new(DdsC2Preset::LeagueZTerrain, false);
+        let l1_lines = tz.prepare_scene().1.lines.clone();
+        tz.apply_params("league=GER");
+        assert_eq!(tz.scenario_label(), "GER · Federal");
+        assert_ne!(tz.prepare_scene().1.lines, l1_lines);
+        let mut cf = DdsC2Controller::new(DdsC2Preset::ConfounderPlanes, false);
+        let cf_eng = cf.invariant_readout();
+        assert!(cf_eng.contains("Within="));
+        cf.apply_params("league=GER");
+        assert_ne!(cf.invariant_readout(), cf_eng);
+
         // Cover negative push_fixed2, parse_u32_simple empty/non-digit, parse_f32_simple empty/bad.
         let mut neg_buf = String::new();
         push_fixed2(&mut neg_buf, -1.25);
@@ -1138,9 +1175,9 @@ mod tests {
         assert_eq!(parse_f32_simple(""), None);
         assert_eq!(parse_f32_simple("1.2.3"), None);
 
-        // Cover zscore shelf merge-driven weight, scenario label, rank-swap, and stationary rank.
+        // Cover zscore shelf live ranking, scenario label, merge-driven weight, and stationary rank.
         let mut zs = DdsC2Controller::new(DdsC2Preset::ZscoreShelf, false);
-        assert_eq!(zs.scenario_label(), "Wt 50/50");
+        assert_eq!(zs.scenario_label(), "Wt · Sweep");
         zs.apply_params("merge=0.65&t=1.2");
         let _ = zs.prepare_scene();
         zs.cycle_scenario();
@@ -1153,16 +1190,17 @@ mod tests {
             b_hi, b_lo,
             "changing weight must reposition z-score pillars"
         );
-        let steady = [
+        // Verify sort_player_ranks orders strictly by live weighted score (rank swap between w=0.2 and w=0.8).
+        let swap_rows = [
             stats::PlayerZRow {
                 id: 1,
                 z_overall: 3.0,
-                z_potential: 3.0,
+                z_potential: 0.5,
             },
             stats::PlayerZRow {
                 id: 2,
-                z_overall: 2.0,
-                z_potential: 2.0,
+                z_overall: 0.5,
+                z_potential: 3.0,
             },
             stats::PlayerZRow {
                 id: 3,
@@ -1175,9 +1213,19 @@ mod tests {
                 z_potential: 0.0,
             },
         ];
+        let r_pot = scenes_b::sort_player_ranks(&swap_rows, 0.20);
+        let r_cur = scenes_b::sort_player_ranks(&swap_rows, 0.80);
+        assert_eq!(r_pot[1], 0);
+        assert_eq!(r_cur[0], 0);
+        assert_eq!(r_pot[3], 3);
+        assert_eq!(r_cur[3], 3);
         let mut steady_batch = SceneBatch::new();
-        scenes_b::build_zscore_shelf(&steady, &SceneParams::default(), &mut steady_batch);
+        scenes_b::build_zscore_shelf(&swap_rows, &SceneParams::default(), &mut steady_batch);
         assert!(steady_batch.total_vertices() > 100);
+        assert_eq!(select_bridge_canvas_index(&[]), None);
+        assert_eq!(select_bridge_canvas_index(&[false, false]), Some(0));
+        assert_eq!(select_bridge_canvas_index(&[false, true, false]), Some(1));
+        assert_eq!(select_bridge_canvas_index(&[true, true]), Some(0));
 
         // Cover embed flags & sim query parsing & boot_js.
         assert_eq!(

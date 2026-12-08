@@ -171,7 +171,7 @@ pub fn build_skew_tails_hist(hist: &RatingHistogram, p: &SceneParams, batch: &mu
         let h = (0.08 + 2.55 * frac) * grow;
         let depth = 0.42 + 1.35 * frac;
         let x = x_start + (i as f32) * bin_w;
-        let rating_mid = 49.5 + (i as f32) * 3.0;
+        let rating_mid = 49.0 + (i as f32) * 3.0;
         let col = if rating_mid < hist.mean - 6.0 {
             CORAL
         } else if rating_mid > hist.mean + 6.0 {

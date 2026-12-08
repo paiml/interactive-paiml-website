@@ -105,9 +105,9 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(NB05_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB06_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(MP4_MANIFEST) --show-missing-lines --fail-under-lines 100
-	cargo llvm-cov --manifest-path $(DDS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100
-	cargo llvm-cov --manifest-path $(DDS_C1_MANIFEST) --show-missing-lines --fail-under-lines 100
-	cargo llvm-cov --manifest-path $(DDS_C2_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --lib --manifest-path $(DDS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --lib --manifest-path $(DDS_C1_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --lib --manifest-path $(DDS_C2_MANIFEST) --show-missing-lines --fail-under-lines 100
 
 comply:
 	pmat comply check
@@ -243,17 +243,37 @@ test: build gate
 	cargo clippy --locked --manifest-path $(MP4_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(MP4_MANIFEST)
 	cargo fmt --manifest-path $(DDS_CORE_MANIFEST) -- --check
-	cargo clippy --manifest-path $(DDS_CORE_MANIFEST) --all-targets -- -D warnings
-	cargo clippy --manifest-path $(DDS_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
-	cargo test --manifest-path $(DDS_CORE_MANIFEST)
+	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_CORE_MANIFEST)
 	cargo fmt --manifest-path $(DDS_C1_MANIFEST) -- --check
-	cargo clippy --manifest-path $(DDS_C1_MANIFEST) --all-targets -- -D warnings
-	cargo clippy --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
-	cargo test --manifest-path $(DDS_C1_MANIFEST)
+	cargo clippy --locked --manifest-path $(DDS_C1_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_C1_MANIFEST)
+	cargo build --locked --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --release
+	rm -rf crates/dds-c1-web/target/dds-c1-pkg
+	wasm-bindgen --target web --no-typescript --out-dir crates/dds-c1-web/target/dds-c1-pkg crates/dds-c1-web/target/wasm32-unknown-unknown/release/dds_c1_web.wasm
+	wasm_gz=$$(gzip -9 -c crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web_bg.wasm | wc -c)
+	js_gz=$$(gzip -9 -c crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web.js | wc -c)
+	combined_gz=$$((wasm_gz + js_gz))
+	rm -rf crates/dds-c1-web/target/dds-c1-pkg
+	test "$$wasm_gz" -gt 0
+	test "$$wasm_gz" -le 58368
+	test "$$combined_gz" -le 65000
 	cargo fmt --manifest-path $(DDS_C2_MANIFEST) -- --check
-	cargo clippy --manifest-path $(DDS_C2_MANIFEST) --all-targets -- -D warnings
-	cargo clippy --manifest-path $(DDS_C2_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
-	cargo test --manifest-path $(DDS_C2_MANIFEST)
+	cargo clippy --locked --manifest-path $(DDS_C2_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_C2_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_C2_MANIFEST)
+	cargo build --locked --manifest-path $(DDS_C2_MANIFEST) --target wasm32-unknown-unknown --release
+	rm -rf crates/dds-c2-web/target/dds-c2-pkg
+	wasm-bindgen --target web --no-typescript --out-dir crates/dds-c2-web/target/dds-c2-pkg crates/dds-c2-web/target/wasm32-unknown-unknown/release/dds_c2_web.wasm
+	wasm_gz=$$(gzip -9 -c crates/dds-c2-web/target/dds-c2-pkg/dds_c2_web_bg.wasm | wc -c)
+	js_gz=$$(gzip -9 -c crates/dds-c2-web/target/dds-c2-pkg/dds_c2_web.js | wc -c)
+	combined_gz=$$((wasm_gz + js_gz))
+	rm -rf crates/dds-c2-web/target/dds-c2-pkg
+	test "$$wasm_gz" -gt 0
+	test "$$wasm_gz" -le 58368
+	test "$$combined_gz" -le 65000
 
 sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 

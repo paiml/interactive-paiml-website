@@ -482,10 +482,11 @@ impl DdsC1Controller {
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if reduced {
-            self.flags |= FLAG_REDUCED;
+            self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            self.flags |= FLAG_DIRTY;
         }
     }
 
@@ -619,18 +620,19 @@ impl DdsC1Controller {
     }
 
     fn set_yaw(&mut self, num: f32) {
-        self.camera.orbit(num, 0.0);
+        self.camera.yaw = self.preset.default_camera().yaw + num;
         self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_pitch(&mut self, num: f32) {
-        self.camera.orbit(0.0, num);
+        self.camera.pitch = (self.preset.default_camera().pitch + num).clamp(-1.35, 1.35);
         self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
-            self.camera.zoom(num.clamp(0.25, 4.0));
+            self.camera.distance =
+                (self.preset.default_camera().distance * num.clamp(0.25, 4.0)).clamp(2.2, 42.0);
             self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
@@ -769,13 +771,20 @@ impl DdsC1Controller {
 
     #[must_use]
     pub fn scenario_label(&self) -> &'static str {
-        match self.params.league_id {
-            1 => "ENG · Premier",
-            2 => "ESP · Primera",
-            3 => "ITA · Serie Uno",
-            5 => "GER · Federal",
-            _ => "EUR · 11 Leagues",
-        }
+        const LABELS: [&str; 11] = [
+            "ENG · Premier",
+            "ESP · Primera",
+            "ITA · Serie Uno",
+            "FRA · Ligue Un",
+            "GER · Federal",
+            "NED · Eerste",
+            "POR · Liga Norte",
+            "BEL · Pro League",
+            "SCO · Highland",
+            "POL · Ekstra",
+            "SUI · Alpine",
+        ];
+        LABELS[usize::from(self.params.league_id.saturating_sub(1)).min(10)]
     }
 
     fn fmt_parquet_bytes(cols: &[ParquetColumnFootprint; 10], all_cols: bool, s: &mut String) {
@@ -801,9 +810,9 @@ impl DdsC1Controller {
                 s.push_str(" matches");
             }
             CachedQuery::TwoEngines(pair) => {
-                s.push_str("Twin parity: ");
-                push_u32(s, u32::from(pair.0 == pair.1));
-                s.push_str(" (8 seasons)");
+                s.push_str("Agg parity: ");
+                push_u32(s, u32::from(pair.0 == pair.1) * 8);
+                s.push_str("/8 seasons");
             }
             CachedQuery::Schema(sc) => {
                 s.push_str("7 tables · 7 FKs · hub=Match(");
@@ -976,6 +985,16 @@ pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
     (embed, chrome_zero, alpha)
 }
 
+/// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
+/// prefers the first canvas marked `data-sim-primary="1"`, falling back to canvas `0` only if none is marked.
+#[must_use]
+pub fn select_bridge_canvas_index(is_primary: &[bool]) -> Option<usize> {
+    if is_primary.is_empty() {
+        return None;
+    }
+    is_primary.iter().position(|&p| p).or(Some(0))
+}
+
 /// Extract optional `?sim=<slug>` override from query string.
 #[must_use]
 pub fn parse_sim_query(search: &str) -> Option<DdsC1Preset> {
@@ -1113,7 +1132,9 @@ mod tests {
 
         // Verify every numeric and discrete override mutates its target field accurately.
         ctrl.apply_params("league=11");
-        assert_eq!(ctrl.scenario_label(), "EUR · 11 Leagues");
+        assert_eq!(ctrl.scenario_label(), "SUI · Alpine");
+        ctrl.apply_params("league=FRA");
+        assert_eq!(ctrl.scenario_label(), "FRA · Ligue Un");
         ctrl.apply_params(
             "preset=c1-two-engines&speed=1.5&bar_scale=0.8&plane_sweep=0.5&explode=0.7&\
              dup_plates=5&merge=0.6&height=0.9&league=GER&season=256&dropped_teams=3&\
@@ -1133,13 +1154,21 @@ mod tests {
         assert!(ctrl.params.query_all_cols);
         assert_eq!(ctrl.db.seed, 1209);
 
-        // Verify custom camera overrides survive subsequent step_to calls.
-        let base_yaw = ctrl.preset().default_camera().yaw;
-        ctrl.apply_params("orbit_deg=45&yaw=0.1&pitch=0.05&zoom=1.1&zoom=0");
+        // Verify custom camera overrides are absolute, idempotent, and survive subsequent step_to calls.
+        let base_cam = ctrl.preset().default_camera();
+        ctrl.apply_params("orbit_deg=45");
+        assert!((ctrl.camera.yaw - (base_cam.yaw + 45.0_f32.to_radians())).abs() < 1e-4);
+        ctrl.apply_params("yaw=0.1&pitch=0.05&zoom=1.1&zoom=0");
         let cam_yaw = ctrl.camera.yaw;
         let cam_pitch = ctrl.camera.pitch;
         let cam_dist = ctrl.camera.distance;
-        assert!((cam_yaw - (base_yaw + 45.0_f32.to_radians() + 0.1)).abs() < 1e-4);
+        assert!((cam_yaw - (base_cam.yaw + 0.1)).abs() < 1e-5);
+        assert!((cam_pitch - (base_cam.pitch + 0.05)).abs() < 1e-5);
+        // Re-sending the exact same setParams spec must be idempotent (zero drift).
+        ctrl.apply_params("yaw=0.1&pitch=0.05&zoom=1.1");
+        assert!((ctrl.camera.yaw - cam_yaw).abs() < 1e-6);
+        assert!((ctrl.camera.pitch - cam_pitch).abs() < 1e-6);
+        assert!((ctrl.camera.distance - cam_dist).abs() < 1e-6);
         ctrl.apply_params("t=2.0");
         assert!((ctrl.camera.yaw - cam_yaw).abs() < 1e-6);
         assert!((ctrl.camera.pitch - cam_pitch).abs() < 1e-6);
@@ -1154,6 +1183,14 @@ mod tests {
         ctrl.reset();
         assert_eq!(ctrl.steps(), 0);
         assert_eq!(ctrl.steps_text(), "0");
+    }
+
+    #[test]
+    fn embed_bridge_selection_and_boot_js() {
+        assert_eq!(select_bridge_canvas_index(&[]), None);
+        assert_eq!(select_bridge_canvas_index(&[false, false]), Some(0));
+        assert_eq!(select_bridge_canvas_index(&[false, true, false]), Some(1));
+        assert_eq!(select_bridge_canvas_index(&[true, true]), Some(0));
 
         assert_eq!(
             parse_embed_flags("?embed=1&chrome=0&alpha=1&other"),

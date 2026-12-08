@@ -136,8 +136,8 @@ fn sort_f32(xs: &mut [f32]) {
     }
 }
 
-/// Compact insertion-sort for `u8` slices (avoids pulling driftsort into WASM).
-fn sort_u8_counts(vals: &[u8]) -> [u32; 16] {
+/// Counting histogram for `u8` goal counts (`0..=15`) used for O(N) exact quantiles.
+fn count_u8_hist(vals: &[u8]) -> [u32; 16] {
     let mut hist = [0u32; 16];
     for &v in vals {
         hist[usize::from(v).min(15)] += 1;
@@ -156,6 +156,7 @@ fn quantile_from_hist(hist: &[u32; 16], target_rank: u32) -> f32 {
     15.0
 }
 
+/// Extract upper whisker (`<= fence_hi`) and up to 4 representative high-scoring outliers.
 fn extract_whisker_and_outliers(hist: &[u32; 16], q3: f32, fence_hi: f32) -> (f32, Vec<f32>) {
     let mut whisker_hi = q3;
     let mut outliers = Vec::new();
@@ -175,13 +176,15 @@ fn extract_whisker_and_outliers(hist: &[u32; 16], q3: f32, fence_hi: f32) -> (f3
 }
 
 fn league_box_from_vals(league_id: u16, vals: &[u8]) -> LeagueBoxStats {
-    let hist = sort_u8_counts(vals);
+    let hist = count_u8_hist(vals);
     let n = vals.len().max(1) as u32;
-    let min = quantile_from_hist(&hist, 0);
+    let raw_min = quantile_from_hist(&hist, 0);
     let q1 = quantile_from_hist(&hist, n / 4);
     let median = quantile_from_hist(&hist, n / 2);
     let q3 = quantile_from_hist(&hist, (3 * n) / 4);
     let iqr = (q3 - q1).max(1.0);
+    let fence_lo = (q1 - 1.5 * iqr).max(0.0);
+    let min = raw_min.max(fence_lo);
     let (whisker_hi, outliers) = extract_whisker_and_outliers(&hist, q3, q3 + 1.5 * iqr);
     LeagueBoxStats {
         league_id,
@@ -530,7 +533,10 @@ pub fn compute_confounder_data(db: &SoccerDb) -> ConfounderData {
     let mut lx: [Vec<f32>; 11] = std::array::from_fn(|_| Vec::new());
     let mut ly: [Vec<f32>; 11] = std::array::from_fn(|_| Vec::new());
     for (ti, t) in db.teams.iter().enumerate() {
-        let g = f32::from(games_cnt[ti].max(1));
+        if games_cnt[ti] == 0 {
+            continue;
+        }
+        let g = f32::from(games_cnt[ti]);
         let avg_g = f32::from(goals_for[ti]) / g;
         let ppg = f32::from(pts_sum[ti]) / g;
         let li = usize::from(t.league_id - 1);
@@ -728,11 +734,11 @@ mod tests {
 
         let ecdf = compute_ecdf_goals(&db);
         assert!((ecdf.cdf[10] - 1.0).abs() < 1e-5);
-        assert_eq!(ecdf.p25.fract(), 0.0);
-        assert_eq!(ecdf.p50.fract(), 0.0);
-        assert_eq!(ecdf.p75.fract(), 0.0);
+        assert_eq!(ecdf.p25, 2.0);
+        assert_eq!(ecdf.p50, 3.0);
+        assert_eq!(ecdf.p75, 4.0);
         assert!(ecdf.cdf[ecdf.p50 as usize] >= 0.50);
-        assert!(ecdf.p25 <= ecdf.p50 && ecdf.p50 <= ecdf.p75);
+        assert!(ecdf.cdf[(ecdf.p50 as usize) - 1] < 0.50);
 
         let hist = compute_rating_histogram(&db);
         assert_eq!(hist.count as usize, db.player_attributes.len());
@@ -752,7 +758,9 @@ mod tests {
         let pois = compute_poisson_fit(&db);
         assert!(pois.lambda > 1.0 && pois.lambda < 2.0);
         assert!((pois.fitted[0] - (-pois.lambda).exp()).abs() < 1e-4);
-        assert!((pois.fitted.iter().sum::<f32>() - 1.0).abs() < 1e-4);
+        // Verify bin 7 holds exact upper tail mass P(X >= 7) = 1 - sum_{k=0..6} P(X = k).
+        let exact_p0_6: f32 = pois.fitted[..7].iter().sum();
+        assert!((pois.fitted[7] - (1.0 - exact_p0_6)).abs() < 1e-5);
         assert!((pois.observed.iter().sum::<f32>() - 1.0).abs() < 1e-4);
 
         let mc = simulate_monte_carlo_seasons(&db, DEFAULT_SEED, 1000);
@@ -781,8 +789,11 @@ mod tests {
         assert_eq!(boot.draw_n, 380);
         assert!(boot.ci_lo[0] < boot.median[0] && boot.median[0] < boot.ci_hi[0]);
 
-        // Edge branch coverage for ols_line zero-denominator and quantile_from_hist fallback.
+        // Edge branch coverage for ols_line, quantile_from_hist, and zero-game team filter.
         assert_eq!(ols_line(&[1.0, 1.0], &[2.0, 2.0]), (0.0, 2.0));
         assert_eq!(quantile_from_hist(&[0; 16], 1), 15.0);
+        let mut partial = db;
+        partial.matches.clear();
+        assert!(compute_confounder_data(&partial).points.is_empty());
     }
 }

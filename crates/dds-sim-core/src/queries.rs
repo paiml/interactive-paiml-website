@@ -312,7 +312,7 @@ impl SoccerDb {
                 queried_default: false,
             },
             ParquetColumnFootprint {
-                name: "season",
+                name: "season_idx",
                 bytes: (n / 6) + 512,
                 queried_default: true,
             },

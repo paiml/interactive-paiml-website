@@ -179,46 +179,6 @@ pub fn sphere_dir(phi: f32, theta: f32) -> Vec3 {
     Vec3::new(cp * theta.sin(), phi.sin(), cp * theta.cos())
 }
 
-/// Push a lit 3D radial prism growing from `base` along unit `axis` (used for globe league towers).
-pub fn push_radial_pillar(
-    batch: &mut SceneBatch,
-    base: Vec3,
-    axis: Vec3,
-    radius: f32,
-    height: f32,
-    sides: usize,
-    rgb: [f32; 3],
-) {
-    let up = axis.normalize_or(Vec3::new(0.0, 1.0, 0.0));
-    let ref_v = if up.y.abs() < 0.9 {
-        Vec3::new(0.0, 1.0, 0.0)
-    } else {
-        Vec3::new(1.0, 0.0, 0.0)
-    };
-    let t1 = up.cross(ref_v).normalize_or(Vec3::new(1.0, 0.0, 0.0));
-    let t2 = up.cross(t1).normalize_or(Vec3::new(0.0, 0.0, 1.0));
-    let tip = base.add(up.scale(height.max(0.03)));
-    let side_col = [rgb[0], rgb[1], rgb[2], 1.0];
-    let cap_rgb = lerp_rgb(rgb, TEXT_PRIMARY, 0.35);
-    let cap_col = [cap_rgb[0], cap_rgb[1], cap_rgb[2], 1.0];
-    let rim_col = [cap_rgb[0], cap_rgb[1], cap_rgb[2], 0.85];
-
-    for i in 0..sides {
-        let a0 = TAU * (i as f32) / (sides as f32);
-        let a1 = TAU * ((i + 1) as f32) / (sides as f32);
-        let d0 = t1.scale(a0.cos()).add(t2.scale(a0.sin()));
-        let d1 = t1.scale(a1.cos()).add(t2.scale(a1.sin()));
-        let b0 = base.add(d0.scale(radius));
-        let b1 = base.add(d1.scale(radius));
-        let u0 = tip.add(d0.scale(radius * 0.82));
-        let u1 = tip.add(d1.scale(radius * 0.82));
-        batch.push_solid_tri_smooth(b0, d0, b1, d1, u1, d1, side_col);
-        batch.push_solid_tri_smooth(b0, d0, u1, d1, u0, d0, side_col);
-        batch.push_solid_tri(tip, u0, u1, up, cap_col);
-        batch.push_line(u0, u1, rim_col);
-    }
-}
-
 /// Push a flat circle ring in the plane orthogonal to `axis`.
 pub fn push_ring(
     batch: &mut SceneBatch,
@@ -325,24 +285,6 @@ mod tests {
         push_bar_lit(&mut b, 0.0, 0.0, 0.3, 0.3, 0.0, 1.5, EMERALD);
         push_sphere_lit(&mut b, Vec3::new(0.0, 0.0, 0.0), 1.0, 4, 6, BLUE, 1.0);
         push_sphere_lit(&mut b, Vec3::new(0.0, 0.0, 0.0), 1.1, 4, 6, BLUE, 0.2);
-        push_radial_pillar(
-            &mut b,
-            Vec3::new(0.0, 1.0, 0.0),
-            Vec3::new(0.0, 1.0, 0.0),
-            0.1,
-            0.8,
-            6,
-            AMBER,
-        );
-        push_radial_pillar(
-            &mut b,
-            Vec3::new(1.0, 0.0, 0.0),
-            Vec3::new(1.0, 0.0, 0.0),
-            0.1,
-            0.8,
-            6,
-            AMBER,
-        );
         push_ring(
             &mut b,
             Vec3::new(0.0, 0.0, 0.0),

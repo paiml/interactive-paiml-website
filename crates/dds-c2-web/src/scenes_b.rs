@@ -210,7 +210,7 @@ pub fn build_confounder_planes(
     batch.point_size = 11.5;
 }
 
-fn sort_player_ranks(rows: &[PlayerZRow], wt: f32) -> [usize; 16] {
+pub(crate) fn sort_player_ranks(rows: &[PlayerZRow], wt: f32) -> [usize; 16] {
     let mut order: [usize; 16] = std::array::from_fn(|i| i);
     let n = rows.len().min(16);
     for i in 1..n {
@@ -235,19 +235,13 @@ fn sort_player_ranks(rows: &[PlayerZRow], wt: f32) -> [usize; 16] {
     rank
 }
 
-fn push_zscore_pillar(
-    row: &PlayerZRow,
-    ranks: (usize, usize),
-    w: f32,
-    slide: f32,
-    batch: &mut SceneBatch,
-) {
+fn push_zscore_pillar(row: &PlayerZRow, ranks: (usize, usize), w: f32, batch: &mut SceneBatch) {
     let (base_r, cur_r) = ranks;
     let spacing = 0.52_f32;
     let x0 = -3.9_f32;
     let r0 = base_r as f32;
     let r1 = cur_r as f32;
-    let rx = x0 + (r0 + (r1 - r0) * slide) * spacing;
+    let rx = x0 + r1 * spacing;
     let score = w * row.z_overall + (1.0 - w) * row.z_potential;
     let h_tot = (0.65 + score * 0.95).clamp(0.35, 3.2);
     let h_ov = (h_tot * w).max(0.15);
@@ -293,7 +287,7 @@ fn push_zscore_pillar(
     }
 }
 
-/// 9. `c2-zscore-shelf` (C2 2.3.5): Ranked player z-score shelf smoothly re-sorting as weight animates.
+/// 9. `c2-zscore-shelf` (C2 2.3.5): Ranked player z-score shelf ordered at the live weight `w`.
 pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.8, 2.4, 0.7);
     let w = p.weight_override.unwrap_or_else(|| {
@@ -302,8 +296,8 @@ pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut Scen
             |m| 0.20 + 0.65 * m.clamp(0.0, 1.0),
         )
     });
-    let rank_lo = sort_player_ranks(rows, 0.20);
-    let rank_hi = sort_player_ranks(rows, 0.85);
+    let rank_base = sort_player_ranks(rows, 0.50);
+    let rank_cur = sort_player_ranks(rows, w);
 
     push_box_lit(
         batch,
@@ -313,10 +307,8 @@ pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut Scen
         1.0,
         0.45,
     );
-    // Monotonic weight-driven interpolation between w=0.20 and w=0.85 ranks (no sawtooth wrap jump).
-    let slide = ((w - 0.20) / 0.65).clamp(0.0, 1.0);
     for (idx, row) in rows.iter().enumerate() {
-        push_zscore_pillar(row, (rank_lo[idx], rank_hi[idx]), w, slide, batch);
+        push_zscore_pillar(row, (rank_base[idx], rank_cur[idx]), w, batch);
     }
     batch.point_size = 11.0;
 }
@@ -341,11 +333,28 @@ fn terrain_z_point(
     )
 }
 
-fn push_z_peak_pins(mat: &LeagueZMatrix, morph: f32, h_scale: f32, batch: &mut SceneBatch) {
+fn push_z_peak_pins(
+    mat: &LeagueZMatrix,
+    league_id: u16,
+    morph: f32,
+    h_scale: f32,
+    batch: &mut SceneBatch,
+) {
+    let sel_l = usize::from(league_id.saturating_sub(1)).min(10);
+    for s in 0..7usize {
+        let (a, _) = terrain_z_point(mat, sel_l, s, morph, h_scale);
+        let (b, _) = terrain_z_point(mat, sel_l, s + 1, morph, h_scale);
+        let lift = Vec3::new(0.0, 0.05, 0.0);
+        batch.push_line(
+            a.add(lift),
+            b.add(lift),
+            [AMBER[0], AMBER[1], AMBER[2], 1.0],
+        );
+    }
     for l in 0..11usize {
         for s in 0..8usize {
             let (pt, v) = terrain_z_point(mat, l, s, morph, h_scale);
-            if v > 0.65 {
+            if v > 0.65 || (l == sel_l && s == 0) {
                 let top = Vec3::new(pt.x, pt.y + 0.34, pt.z);
                 batch.push_line(pt, top, [AMBER[0], AMBER[1], AMBER[2], 0.85]);
                 batch.push_point(top, [AMBER[0], AMBER[1], AMBER[2], 1.0]);
@@ -384,7 +393,7 @@ pub fn build_league_z_terrain(mat: &LeagueZMatrix, p: &SceneParams, batch: &mut 
             push_terrain_quad(batch, p00, p10, p11, p01, col, 0.42);
         }
     }
-    push_z_peak_pins(mat, morph, h_scale, batch);
+    push_z_peak_pins(mat, p.league_id, morph, h_scale, batch);
     batch.point_size = 10.0;
 }
 
