@@ -121,7 +121,7 @@ finance_queue:
     dataset: "Synthetic pedagogical exact amortization schedule"
     license_spdx: "CC0-1.0"
     contract: "Ending balance B_N = 0 within 1e-6; total payments = principal + sum(interest_k)."
-    status: queued
+    status: shipped
   - id: F15
     slug: sequence-of-returns-risk
     pack: finance-pack-08

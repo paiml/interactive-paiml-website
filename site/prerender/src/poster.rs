@@ -1022,6 +1022,30 @@ fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
             t.blue,
             t.blue
         )),
+        "mortgage-amortization-refinance" => Some(format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"176\" y1=\"96\" x2=\"176\" y2=\"256\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\
+             <line x1=\"248\" y1=\"96\" x2=\"248\" y2=\"256\" stroke=\"{}\" stroke-width=\"1.4\" stroke-dasharray=\"4 3\"/>\
+             <path d=\"M 104 108 Q 340 124 536 250\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.8\"/>\
+             <path d=\"M 176 116 Q 360 154 536 250\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.2\"/>\
+             <rect x=\"124\" y=\"216\" width=\"16\" height=\"34\" fill=\"{}\"/>\
+             <rect x=\"216\" y=\"204\" width=\"16\" height=\"46\" fill=\"{}\"/>\
+             <rect x=\"320\" y=\"188\" width=\"16\" height=\"62\" fill=\"{}\"/>\
+             <rect x=\"424\" y=\"172\" width=\"16\" height=\"78\" fill=\"{}\"/>\
+             <circle cx=\"248\" cy=\"134\" r=\"5\" fill=\"{}\"/><circle cx=\"536\" cy=\"250\" r=\"5\" fill=\"{}\"/>",
+            t.bg_elev,
+            t.border_subtle,
+            t.text_muted,
+            t.blue,
+            t.accent,
+            t.green,
+            t.coral,
+            t.coral,
+            t.green,
+            t.green,
+            t.blue,
+            t.accent
+        )),
         _ => None,
     }
 }

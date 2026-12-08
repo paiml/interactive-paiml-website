@@ -7,6 +7,7 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimPreset {
     MarkowitzEfficientFrontier,
+    MortgageAmortizationRefinance,
 }
 
 impl SimPreset {
@@ -15,6 +16,9 @@ impl SimPreset {
             "markowitz_efficient_frontier" | "markowitz-efficient-frontier" => {
                 Some(Self::MarkowitzEfficientFrontier)
             }
+            "mortgage_amortization_refinance" | "mortgage-amortization-refinance" => {
+                Some(Self::MortgageAmortizationRefinance)
+            }
             _ => None,
         }
     }
@@ -22,6 +26,7 @@ impl SimPreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::MarkowitzEfficientFrontier => "MARKOWITZ EFFICIENT FRONTIER & CML (F13)",
+            Self::MortgageAmortizationRefinance => "MORTGAGE AMORTIZATION & REFINANCE (F14)",
         }
     }
 }
@@ -48,6 +53,16 @@ pub fn reject_unknown_keys(pairs: &[(String, String)], allowed: &[&str]) -> Resu
         }
     }
     Ok(())
+}
+
+/// Look up a required parsed `i32` field from parsed key-value pairs.
+pub fn req_i32(pairs: &[(String, String)], key: &str) -> Result<i32, String> {
+    pairs
+        .iter()
+        .rev()
+        .find(|(k, _)| k == key)
+        .and_then(|(_, v)| v.trim().parse::<i32>().ok())
+        .ok_or_else(|| format!("missing/invalid {key}"))
 }
 
 /// Look up a required parsed `f64` field from parsed key-value pairs.
@@ -344,10 +359,21 @@ mod tests {
             SimPreset::from_attr("markowitz-efficient-frontier"),
             Some(SimPreset::MarkowitzEfficientFrontier)
         );
+        assert_eq!(
+            SimPreset::from_attr("mortgage_amortization_refinance"),
+            Some(SimPreset::MortgageAmortizationRefinance)
+        );
+        assert_eq!(
+            SimPreset::from_attr("mortgage-amortization-refinance"),
+            Some(SimPreset::MortgageAmortizationRefinance)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert!(SimPreset::MarkowitzEfficientFrontier
             .hud_title()
             .contains("F13"));
+        assert!(SimPreset::MortgageAmortizationRefinance
+            .hud_title()
+            .contains("F14"));
 
         assert!(check_tol(true, "ok").is_ok());
         assert!(check_tol(false, "bad").is_err());
@@ -378,6 +404,11 @@ mod tests {
         assert!(parse_kv_pairs("k=").is_err());
         assert!(parse_kv_pairs("k=1\nk=2").is_err());
         assert!(req_f64(&[], "missing").is_err());
+        assert_eq!(
+            req_i32(&[("term_years".into(), "30".into())], "term_years").unwrap(),
+            30
+        );
+        assert!(req_i32(&[], "term_years").is_err());
 
         for s in [
             b"" as &[u8],

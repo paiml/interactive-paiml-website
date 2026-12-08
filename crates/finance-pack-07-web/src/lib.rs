@@ -1,8 +1,10 @@
-//! `finance-pack-07-web` — Cited Financial Simulation F13 (Markowitz Mean-Variance
-//! Efficient Frontier & Two-Fund Separation) in zero-JS Rust+WASM Canvas2D.
+//! `finance-pack-07-web` — Cited Financial Simulations F13 (Markowitz Mean-Variance
+//! Efficient Frontier & Two-Fund Separation) and F14 (Mortgage Amortization, Principal
+//! Schedule & Refinance Break-Even) in zero-JS Rust+WASM Canvas2D.
 
 pub mod common;
 pub mod markowitz;
+pub mod mortgage;
 pub mod sim;
 
 #[cfg(target_arch = "wasm32")]

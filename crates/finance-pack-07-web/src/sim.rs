@@ -1,9 +1,13 @@
 //! Unified controller for `finance-pack-07-web` managing F13 (Markowitz Mean-Variance
-//! Efficient Frontier & Two-Fund Separation) and apr-editor recovery.
+//! Efficient Frontier & Two-Fund Separation), F14 (Mortgage Amortization, Principal
+//! Schedule & Refinance Break-Even), and apr-editor recovery.
 
 use crate::common::{base64url_decode, base64url_encode, SimPreset};
 use crate::markowitz::{
     project_and_recover as fix_markowitz, MarkowitzParams, MarkowitzRegime, MarkowitzSim,
+};
+use crate::mortgage::{
+    project_and_recover as fix_mortgage, MortgageParams, MortgageRegime, MortgageSim,
 };
 
 pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
@@ -11,6 +15,7 @@ pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 #[derive(Clone, Debug)]
 pub enum SimKind {
     Markowitz(Box<MarkowitzSim>),
+    Mortgage(Box<MortgageSim>),
 }
 
 impl SimKind {
@@ -19,66 +24,79 @@ impl SimKind {
             SimPreset::MarkowitzEfficientFrontier => Self::Markowitz(Box::new(MarkowitzSim::new(
                 MarkowitzRegime::Classic6040NegCorr,
             ))),
+            SimPreset::MortgageAmortizationRefinance => {
+                Self::Mortgage(Box::new(MortgageSim::new(MortgageRegime::HighRate2024Refi)))
+            }
         }
     }
 
     pub fn reset(&mut self) {
         match self {
             Self::Markowitz(s) => s.reset(),
+            Self::Mortgage(s) => s.reset(),
         }
     }
 
     pub fn cycle_scenario(&mut self) {
         match self {
             Self::Markowitz(s) => s.cycle_scenario(),
+            Self::Mortgage(s) => s.cycle_scenario(),
         }
     }
 
     pub fn select_option(&mut self, idx: usize) {
         match self {
             Self::Markowitz(s) => s.select_regime(MarkowitzRegime::from_index(idx)),
+            Self::Mortgage(s) => s.select_regime(MortgageRegime::from_index(idx)),
         }
     }
 
     pub fn option_index(&self) -> usize {
         match self {
             Self::Markowitz(s) => s.regime.index(),
+            Self::Mortgage(s) => s.regime.index(),
         }
     }
 
     pub fn set_param(&mut self, key: &str, val: f64) {
         match self {
             Self::Markowitz(s) => apply_markowitz_param(s, key, val),
+            Self::Mortgage(s) => apply_mortgage_param(s, key, val),
         }
     }
 
     pub fn param_value(&self, key: &str) -> f64 {
         match self {
             Self::Markowitz(s) => read_markowitz_param(&s.params, key),
+            Self::Mortgage(s) => read_mortgage_param(&s.params, key),
         }
     }
 
     pub fn scenario_label(&self) -> &'static str {
         match self {
             Self::Markowitz(s) => s.regime.label(),
+            Self::Mortgage(s) => s.regime.label(),
         }
     }
 
     pub fn apply_spec_str(&mut self, raw: &str) -> Result<(), String> {
         match self {
             Self::Markowitz(s) => MarkowitzParams::from_spec(raw).map(|p| s.apply_params(p)),
+            Self::Mortgage(s) => MortgageParams::from_spec(raw).map(|p| s.apply_params(p)),
         }
     }
 
     pub fn bounds_valid(&self) -> bool {
         match self {
             Self::Markowitz(s) => s.params.bounds_valid(),
+            Self::Mortgage(s) => s.params.bounds_valid(),
         }
     }
 
     pub fn invariant_ok(&self) -> bool {
         match self {
             Self::Markowitz(s) => s.invariant_ok(),
+            Self::Mortgage(s) => s.invariant_ok(),
         }
     }
 
@@ -89,36 +107,46 @@ impl SimKind {
                 fix_markowitz(&mut p, s);
                 p.to_spec()
             }
+            Self::Mortgage(s) => {
+                let mut p = s.params;
+                fix_mortgage(&mut p, s);
+                p.to_spec()
+            }
         }
     }
 
     pub fn spec_text(&self) -> String {
         match self {
             Self::Markowitz(s) => s.params.to_spec(),
+            Self::Mortgage(s) => s.params.to_spec(),
         }
     }
 
     pub fn invariant_text(&self) -> String {
         match self {
             Self::Markowitz(s) => s.invariant_text(),
+            Self::Mortgage(s) => s.invariant_text(),
         }
     }
 
     pub fn metric_text(&self) -> String {
         match self {
             Self::Markowitz(s) => s.metric_text(),
+            Self::Mortgage(s) => s.metric_text(),
         }
     }
 
     pub fn steps(&self) -> u64 {
         match self {
             Self::Markowitz(s) => s.steps,
+            Self::Mortgage(s) => s.steps,
         }
     }
 
     pub fn step(&mut self, dt_sec: f64) {
         match self {
             Self::Markowitz(s) => s.step(dt_sec),
+            Self::Mortgage(s) => s.step(dt_sec),
         }
     }
 }
@@ -141,6 +169,27 @@ fn read_markowitz_param(p: &MarkowitzParams, key: &str) -> f64 {
         "corr_sb" => p.corr_sb,
         "eq_vol_pct" => p.eq_vol_pct,
         _ => p.target_ret_pct,
+    }
+}
+
+fn apply_mortgage_param(sim: &mut MortgageSim, key: &str, val: f64) {
+    let mut p = sim.params;
+    match key {
+        "principal_k" => p.principal_k = val,
+        "rate_pct" => p.rate_pct = val,
+        "term_years" => p.term_years = val.round() as i32,
+        "refi_rate_pct" => p.refi_rate_pct = val,
+        _ => return,
+    }
+    sim.apply_params(p);
+}
+
+fn read_mortgage_param(p: &MortgageParams, key: &str) -> f64 {
+    match key {
+        "principal_k" => p.principal_k,
+        "rate_pct" => p.rate_pct,
+        "term_years" => f64::from(p.term_years),
+        _ => p.refi_rate_pct,
     }
 }
 
@@ -383,5 +432,64 @@ mod tests {
         assert!(ctrl.should_update_readout(0.0));
         assert!(!ctrl.should_update_readout(10.0));
         assert!(!ctrl.should_update_readout(f64::NAN));
+    }
+
+    #[test]
+    fn f14_controller_live_edit_sliders_share_hash_and_repair_work() {
+        let mut ctrl =
+            FinancePack07Controller::new(SimPreset::MortgageAmortizationRefinance, false);
+        assert!(ctrl.is_playing());
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+        assert!(ctrl.sim.bounds_valid());
+        assert!(ctrl.sim.invariant_ok());
+        assert!(ctrl.scenario_label().contains("2024 30y"));
+
+        let spec = ctrl.spec_text();
+        let hash = FinancePack07Controller::encode_share_hash(&spec);
+        assert_eq!(
+            FinancePack07Controller::decode_share_hash(&hash).as_deref(),
+            Some(spec.as_str())
+        );
+
+        ctrl.apply_spec_str(
+            "principal_k=1500.0000\nrate_pct=14.0000\nterm_years=45\nrefi_rate_pct=12.0000",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        assert!(!ctrl.apply_shared_spec(
+            "principal_k=1500.0000\nrate_pct=14.0000\nterm_years=45\nrefi_rate_pct=12.0000"
+        ));
+
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("principal_k=1000.0000"));
+        assert!(fixed.contains("rate_pct=9.5000"));
+        assert!(fixed.contains("term_years=30"));
+        assert!(fixed.contains("refi_rate_pct=8.5000"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+        assert!(ctrl.apply_shared_spec(&fixed));
+
+        ctrl.set_param("principal_k", 600.0);
+        ctrl.set_param("rate_pct", 6.50);
+        ctrl.set_param("term_years", 15.0);
+        ctrl.set_param("refi_rate_pct", 5.00);
+        ctrl.set_param("unknown", 1.0);
+        assert!((ctrl.param_value("principal_k") - 600.0).abs() < 1e-9);
+        assert!((ctrl.param_value("rate_pct") - 6.50).abs() < 1e-9);
+        assert!((ctrl.param_value("term_years") - 15.0).abs() < 1e-9);
+        assert!((ctrl.param_value("refi_rate_pct") - 5.00).abs() < 1e-9);
+
+        ctrl.select_option(2);
+        assert_eq!(ctrl.option_index(), 2);
+        assert!(ctrl.scenario_label().contains("15y"));
+
+        for _ in 0..8 {
+            ctrl.advance_frame(0.05);
+        }
+        assert_eq!(ctrl.steps(), 8);
+        assert!(ctrl.metric_text().contains("M=$"));
+
+        ctrl.cycle_scenario();
+        assert!(ctrl.scenario_label().contains("Jumbo"));
+        ctrl.reset();
+        assert_eq!(ctrl.steps(), 0);
     }
 }
