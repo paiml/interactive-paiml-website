@@ -10,7 +10,7 @@
 use dds_sim_core::SplitMix64;
 
 use crate::analytics::{
-    FormTrailsData, NullGridData, RestSurfaceData, SplitSummary, TimelineDupData,
+    FormTrailsData, NullGridData, RestSurfaceData, SplitSummary, TimelineDupData, TimelineDupSlot,
 };
 use crate::geom3d::{
     push_bar_lit, push_bezier_arc, push_box_lit, push_ring, push_sphere_lit, push_studio_grid,
@@ -113,6 +113,41 @@ pub fn build_null_voids(grid: &NullGridData, params: &SceneParams, batch: &mut S
     batch.point_size = 11.5;
 }
 
+fn push_dup_slot_stack(x: f32, slot: &TimelineDupSlot, rise: f32, batch: &mut SceneBatch) {
+    let layers = usize::from(slot.stack_height);
+    for l in 0..layers {
+        let y = 0.22 + (l as f32) * 0.46 * rise;
+        let col = match l {
+            0 => BLUE,
+            1 => AMBER,
+            _ => CORAL,
+        };
+        push_box_lit(
+            batch,
+            Vec3::new(x, y, 0.0),
+            Vec3::new(0.105, 0.15, 0.42),
+            col,
+            1.0,
+            0.72,
+        );
+        if l > 0 {
+            batch.push_point(
+                Vec3::new(x, y + 0.20, 0.0),
+                [CORAL[0], CORAL[1], CORAL[2], 0.95],
+            );
+        }
+    }
+    if slot.is_dup {
+        let peak = 0.22 + (layers as f32) * 0.46 * rise + 0.25;
+        batch.push_line(
+            Vec3::new(x, 0.22, 0.55),
+            Vec3::new(x, peak, 0.55),
+            [CORAL[0], CORAL[1], CORAL[2], 0.85],
+        );
+        push_sphere_lit(batch, Vec3::new(x, peak, 0.0), 0.10, 8, 10, CORAL, 1.0);
+    }
+}
+
 /// 2. `c3-duplicate-stacks` (C3 1.2.3): Chronological date rail with duplicate stacks & recessed date gaps.
 pub fn build_duplicate_stacks(
     data: &TimelineDupData,
@@ -123,11 +158,9 @@ pub fn build_duplicate_stacks(
     let rise = params
         .bar_scale
         .unwrap_or_else(|| ease_out_cubic((params.time_sec / 2.6).clamp(0.25, 1.0)));
-
     let spacing = 0.28_f32;
     let x0 = -((data.slots.len() as f32 - 1.0) * 0.5) * spacing;
 
-    // Continuous chronological timeline rail.
     push_box_lit(
         batch,
         Vec3::new(0.0, 0.06, 0.0),
@@ -136,11 +169,9 @@ pub fn build_duplicate_stacks(
         1.0,
         0.42,
     );
-
     for slot in &data.slots {
         let x = x0 + f32::from(slot.slot) * spacing;
         if slot.is_gap {
-            // Empty track void bracketed by amber gap markers.
             push_box_lit(
                 batch,
                 Vec3::new(x, 0.12, 0.0),
@@ -155,40 +186,7 @@ pub fn build_duplicate_stacks(
                 [AMBER[0], AMBER[1], AMBER[2], 0.75],
             );
         } else {
-            let layers = usize::from(slot.stack_height);
-            for l in 0..layers {
-                let y = 0.22 + (l as f32) * 0.46 * rise;
-                let col = if l == 0 {
-                    BLUE
-                } else if l == 1 {
-                    AMBER
-                } else {
-                    CORAL
-                };
-                push_box_lit(
-                    batch,
-                    Vec3::new(x, y, 0.0),
-                    Vec3::new(0.105, 0.15, 0.42),
-                    col,
-                    1.0,
-                    0.72,
-                );
-                if l > 0 {
-                    batch.push_point(
-                        Vec3::new(x, y + 0.20, 0.0),
-                        [CORAL[0], CORAL[1], CORAL[2], 0.95],
-                    );
-                }
-            }
-            if slot.is_dup {
-                let peak = 0.22 + (layers as f32) * 0.46 * rise + 0.25;
-                batch.push_line(
-                    Vec3::new(x, 0.22, 0.55),
-                    Vec3::new(x, peak, 0.55),
-                    [CORAL[0], CORAL[1], CORAL[2], 0.85],
-                );
-                push_sphere_lit(batch, Vec3::new(x, peak, 0.0), 0.10, 8, 10, CORAL, 1.0);
-            }
+            push_dup_slot_stack(x, slot, rise, batch);
         }
     }
     batch.point_size = 11.0;
@@ -317,23 +315,61 @@ pub fn build_rest_surface(data: &RestSurfaceData, params: &SceneParams, batch: &
     batch.point_size = 10.5;
 }
 
+fn compute_leak_strength(params: &SceneParams) -> f32 {
+    if let Some(m) = params.merge {
+        return m;
+    }
+    if params.clean_mode {
+        return 0.0;
+    }
+    let phase = params.time_sec % 8.0;
+    if phase < 4.5 {
+        smoothstep(0.4, 2.0, phase).max(0.55)
+    } else {
+        1.0 - smoothstep(4.5, 6.2, phase)
+    }
+}
+
+fn spawn_leak_nodes(
+    leak_strength: f32,
+    rng: &mut SplitMix64,
+    batch: &mut SceneBatch,
+) -> (Vec<Vec3>, Vec<Vec3>) {
+    let mut train_nodes = Vec::with_capacity(24);
+    for i in 0..24usize {
+        let p = Vec3::new(
+            -0.65 - rng.next_f32() * 3.4,
+            0.35 + rng.next_f32() * 2.2,
+            (rng.next_f32() - 0.5) * 4.2,
+        );
+        let col = if i < 12 && leak_strength > 0.15 {
+            lerp_rgb(BLUE, CORAL, leak_strength)
+        } else {
+            lerp_rgb(BLUE, EMERALD, 1.0 - leak_strength)
+        };
+        push_sphere_lit(batch, p, 0.10, 6, 8, col, 1.0);
+        batch.push_point(p, [col[0], col[1], col[2], 0.95]);
+        train_nodes.push(p);
+    }
+    let mut test_nodes = Vec::with_capacity(14);
+    for _ in 0..14usize {
+        let p = Vec3::new(
+            0.65 + rng.next_f32() * 3.2,
+            0.45 + rng.next_f32() * 2.2,
+            (rng.next_f32() - 0.5) * 4.0,
+        );
+        push_sphere_lit(batch, p, 0.11, 6, 8, AMBER, 1.0);
+        batch.push_point(p, [AMBER[0], AMBER[1], AMBER[2], 0.98]);
+        test_nodes.push(p);
+    }
+    (train_nodes, test_nodes)
+}
+
 /// 5. `c3-leakage-beams` (C3 1.3.5): Future-to-past leakage beams piercing the temporal cutoff wall, then severed cleanly.
 pub fn build_leakage_beams(_split: &SplitSummary, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.8, 3.0, 0.7);
-    let leak_strength = params.merge.unwrap_or_else(|| {
-        if params.clean_mode {
-            0.0
-        } else {
-            let phase = params.time_sec % 8.0;
-            if phase < 4.5 {
-                smoothstep(0.4, 2.0, phase).max(0.55)
-            } else {
-                1.0 - smoothstep(4.5, 6.2, phase)
-            }
-        }
-    });
+    let leak_strength = compute_leak_strength(params);
 
-    // Towering translucent AMBER/EMERALD temporal cutoff shield at X = 0.
     let wall_col = lerp_rgb(AMBER, EMERALD, 1.0 - leak_strength);
     push_box_lit(
         batch,
@@ -344,41 +380,12 @@ pub fn build_leakage_beams(_split: &SplitSummary, params: &SceneParams, batch: &
         0.95,
     );
 
-    // Past training rows (X < 0) and Future test rows (X > 0).
     let mut rng = SplitMix64::new(0x04b8 ^ 0xC3_135);
-    let mut train_nodes = Vec::with_capacity(24);
-    let mut test_nodes = Vec::with_capacity(14);
+    let (train_nodes, test_nodes) = spawn_leak_nodes(leak_strength, &mut rng, batch);
 
-    for i in 0..24usize {
-        let x = -0.65 - rng.next_f32() * 3.4;
-        let y = 0.35 + rng.next_f32() * 2.2;
-        let z = (rng.next_f32() - 0.5) * 4.2;
-        let p = Vec3::new(x, y, z);
-        let col = if i < 12 && leak_strength > 0.15 {
-            lerp_rgb(BLUE, CORAL, leak_strength)
-        } else {
-            lerp_rgb(BLUE, EMERALD, 1.0 - leak_strength)
-        };
-        push_sphere_lit(batch, p, 0.10, 6, 8, col, 1.0);
-        batch.push_point(p, [col[0], col[1], col[2], 0.95]);
-        train_nodes.push(p);
-    }
-
-    for _ in 0..14usize {
-        let x = 0.65 + rng.next_f32() * 3.2;
-        let y = 0.45 + rng.next_f32() * 2.2;
-        let z = (rng.next_f32() - 0.5) * 4.0;
-        let p = Vec3::new(x, y, z);
-        push_sphere_lit(batch, p, 0.11, 6, 8, AMBER, 1.0);
-        batch.push_point(p, [AMBER[0], AMBER[1], AMBER[2], 0.98]);
-        test_nodes.push(p);
-    }
-
-    // Leakage beams firing BACKWARD from future test nodes across X=0 into past training nodes!
     if leak_strength > 0.03 {
-        for i in 0..12usize {
+        for (i, &dst) in train_nodes.iter().take(12).enumerate() {
             let src = test_nodes[i % test_nodes.len()];
-            let dst = train_nodes[i];
             let end = src.lerp(dst, leak_strength);
             let ctrl = Vec3::new(
                 f32::midpoint(src.x, end.x),

@@ -31,19 +31,20 @@ pub const DEFAULT_LOADER_FILENAME: &str = "dds_c3_web.js";
 pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 250.0;
 
 /// All 11 bespoke Course 3 WebGL2 simulation presets.
+#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DdsC3Preset {
-    NullVoids,
-    DuplicateStacks,
-    FormTrails,
-    RestSurface,
-    LeakageBeams,
-    RandomSplitConveyor,
-    TimeCutoffPlane,
-    RatingPlaneFit,
-    ResidualWall,
-    CalibrationSurface,
-    ModelCompareBars,
+    NullVoids = 0,
+    DuplicateStacks = 1,
+    FormTrails = 2,
+    RestSurface = 3,
+    LeakageBeams = 4,
+    RandomSplitConveyor = 5,
+    TimeCutoffPlane = 6,
+    RatingPlaneFit = 7,
+    ResidualWall = 8,
+    CalibrationSurface = 9,
+    ModelCompareBars = 10,
 }
 
 /// Ordered slice of all 11 Course 3 presets.
@@ -61,113 +62,124 @@ pub const ALL_PRESETS: [DdsC3Preset; 11] = [
     DdsC3Preset::ModelCompareBars,
 ];
 
+struct PresetMeta {
+    slug: &'static str,
+    aria_label: &'static str,
+    cam: [f32; 6],
+    orbit_rate: f32,
+}
+
+const PRESET_META: [PresetMeta; 11] = [
+    PresetMeta {
+        slug: "c3-null-voids",
+        aria_label: "3D player attribute rating grid with missing null values dropping out as glowing voids",
+        cam: [0.44, 0.60, 10.4, 0.0, 0.35, 0.0],
+        orbit_rate: 0.14,
+    },
+    PresetMeta {
+        slug: "c3-duplicate-stacks",
+        aria_label: "3D match date timeline where duplicate match keys stack vertically and gaps leave empty track",
+        cam: [0.32, 0.34, 9.6, 0.0, 0.85, 0.0],
+        orbit_rate: 0.08,
+    },
+    PresetMeta {
+        slug: "c3-form-trails",
+        aria_label: "3D rolling five-game team form trails highlighting early partial-window start bias",
+        cam: [0.46, 0.34, 9.6, 0.0, 1.15, 0.0],
+        orbit_rate: 0.10,
+    },
+    PresetMeta {
+        slug: "c3-rest-surface",
+        aria_label: "3D home-win rate surface by rest-day advantage across 11 European soccer leagues",
+        cam: [0.64, 0.44, 9.2, 0.0, 1.05, 0.0],
+        orbit_rate: 0.16,
+    },
+    PresetMeta {
+        slug: "c3-leakage-beams",
+        aria_label: "3D temporal cutoff wall showing future-to-past data leakage beams severed in clean mode",
+        cam: [0.34, 0.28, 9.4, 0.0, 1.35, 0.0],
+        orbit_rate: 0.10,
+    },
+    PresetMeta {
+        slug: "c3-random-split-conveyor",
+        aria_label: "3D random 80/20 split conveyor showing interleaved future test matches along the timeline",
+        cam: [0.36, 0.44, 9.4, 0.0, 0.65, 0.30],
+        orbit_rate: 0.10,
+    },
+    PresetMeta {
+        slug: "c3-time-cutoff-plane",
+        aria_label: "3D chronological train and test cloud cleanly separated by a time cutoff plane",
+        cam: [0.36, 0.30, 9.6, 0.0, 1.25, 0.0],
+        orbit_rate: 0.14,
+    },
+    PresetMeta {
+        slug: "c3-rating-plane-fit",
+        aria_label: "3D OLS linear regression plane fitting overall rating with vertical residual error sticks",
+        cam: [0.54, 0.38, 10.6, 0.0, 1.35, 0.0],
+        orbit_rate: 0.16,
+    },
+    PresetMeta {
+        slug: "c3-residual-wall",
+        aria_label: "3D OLS residual histogram wall extruded across 11 leagues showing tail asymmetry",
+        cam: [0.54, 0.42, 11.4, 0.0, 1.15, 0.0],
+        orbit_rate: 0.14,
+    },
+    PresetMeta {
+        slug: "c3-calibration-surface",
+        aria_label: "3D predicted probability versus observed frequency calibration columns along the diagonal",
+        cam: [-0.48, 0.44, 10.4, 0.0, 1.05, 0.0],
+        orbit_rate: 0.16,
+    },
+    PresetMeta {
+        slug: "c3-model-compare-bars",
+        aria_label: "3D per-season accuracy and log-loss bar pairs comparing baseline against logistic regression",
+        cam: [0.34, 0.36, 9.6, 0.0, 1.25, 0.0],
+        orbit_rate: 0.08,
+    },
+];
+
+fn slug_matches_attr(slug: &str, attr: &str) -> bool {
+    slug.len() == attr.len()
+        && slug
+            .bytes()
+            .zip(attr.bytes())
+            .all(|(s, a)| s == a || (s == b'-' && a == b'_'))
+}
+
 impl DdsC3Preset {
     /// Canonical kebab-case slug matching `C1-C5-WEBGL-SIM-PLAN.md` §2.3.
     #[must_use]
     pub const fn slug(self) -> &'static str {
-        match self {
-            Self::NullVoids => "c3-null-voids",
-            Self::DuplicateStacks => "c3-duplicate-stacks",
-            Self::FormTrails => "c3-form-trails",
-            Self::RestSurface => "c3-rest-surface",
-            Self::LeakageBeams => "c3-leakage-beams",
-            Self::RandomSplitConveyor => "c3-random-split-conveyor",
-            Self::TimeCutoffPlane => "c3-time-cutoff-plane",
-            Self::RatingPlaneFit => "c3-rating-plane-fit",
-            Self::ResidualWall => "c3-residual-wall",
-            Self::CalibrationSurface => "c3-calibration-surface",
-            Self::ModelCompareBars => "c3-model-compare-bars",
-        }
+        PRESET_META[self as usize].slug
     }
 
     /// Parse `data-sim-preset` (`kebab-case` or `snake_case`).
     #[must_use]
     pub fn from_attr(attr: &str) -> Option<Self> {
-        match attr.trim() {
-            "c3-null-voids" | "c3_null_voids" => Some(Self::NullVoids),
-            "c3-duplicate-stacks" | "c3_duplicate_stacks" => Some(Self::DuplicateStacks),
-            "c3-form-trails" | "c3_form_trails" => Some(Self::FormTrails),
-            "c3-rest-surface" | "c3_rest_surface" => Some(Self::RestSurface),
-            "c3-leakage-beams" | "c3_leakage_beams" => Some(Self::LeakageBeams),
-            "c3-random-split-conveyor" | "c3_random_split_conveyor" => {
-                Some(Self::RandomSplitConveyor)
-            }
-            "c3-time-cutoff-plane" | "c3_time_cutoff_plane" => Some(Self::TimeCutoffPlane),
-            "c3-rating-plane-fit" | "c3_rating_plane_fit" => Some(Self::RatingPlaneFit),
-            "c3-residual-wall" | "c3_residual_wall" => Some(Self::ResidualWall),
-            "c3-calibration-surface" | "c3_calibration_surface" => Some(Self::CalibrationSurface),
-            "c3-model-compare-bars" | "c3_model_compare_bars" => Some(Self::ModelCompareBars),
-            _ => None,
-        }
+        let trimmed = attr.trim();
+        ALL_PRESETS
+            .iter()
+            .copied()
+            .find(|p| slug_matches_attr(p.slug(), trimmed))
     }
 
     /// Accessible default `aria-label`.
     #[must_use]
     pub const fn aria_label(self) -> &'static str {
-        match self {
-            Self::NullVoids => {
-                "3D player attribute rating grid with missing null values dropping out as glowing voids"
-            }
-            Self::DuplicateStacks => {
-                "3D match date timeline where duplicate match keys stack vertically and gaps leave empty track"
-            }
-            Self::FormTrails => {
-                "3D rolling five-game team form trails highlighting early partial-window start bias"
-            }
-            Self::RestSurface => {
-                "3D home-win rate surface by rest-day advantage across 11 European soccer leagues"
-            }
-            Self::LeakageBeams => {
-                "3D temporal cutoff wall showing future-to-past data leakage beams severed in clean mode"
-            }
-            Self::RandomSplitConveyor => {
-                "3D random 80/20 split conveyor showing interleaved future test matches along the timeline"
-            }
-            Self::TimeCutoffPlane => {
-                "3D chronological train and test cloud cleanly separated by a time cutoff plane"
-            }
-            Self::RatingPlaneFit => {
-                "3D OLS linear regression plane fitting overall rating with vertical residual error sticks"
-            }
-            Self::ResidualWall => {
-                "3D OLS residual histogram wall extruded across 11 leagues showing tail asymmetry"
-            }
-            Self::CalibrationSurface => {
-                "3D predicted probability versus observed frequency calibration columns along the diagonal"
-            }
-            Self::ModelCompareBars => {
-                "3D per-season accuracy and log-loss bar pairs comparing baseline against logistic regression"
-            }
-        }
+        PRESET_META[self as usize].aria_label
     }
 
     /// Curated studio framing camera per preset.
     #[must_use]
     pub fn default_camera(self) -> Camera3D {
-        match self {
-            Self::NullVoids => Camera3D::new(0.44, 0.60, 10.4, Vec3::new(0.0, 0.35, 0.0)),
-            Self::DuplicateStacks => Camera3D::new(0.32, 0.34, 9.6, Vec3::new(0.0, 0.85, 0.0)),
-            Self::FormTrails => Camera3D::new(0.46, 0.34, 9.6, Vec3::new(0.0, 1.15, 0.0)),
-            Self::RestSurface => Camera3D::new(0.64, 0.44, 9.2, Vec3::new(0.0, 1.05, 0.0)),
-            Self::LeakageBeams => Camera3D::new(0.34, 0.28, 9.4, Vec3::new(0.0, 1.35, 0.0)),
-            Self::RandomSplitConveyor => Camera3D::new(0.36, 0.44, 9.4, Vec3::new(0.0, 0.65, 0.30)),
-            Self::TimeCutoffPlane => Camera3D::new(0.36, 0.30, 9.6, Vec3::new(0.0, 1.25, 0.0)),
-            Self::RatingPlaneFit => Camera3D::new(0.54, 0.38, 10.6, Vec3::new(0.0, 1.35, 0.0)),
-            Self::ResidualWall => Camera3D::new(0.54, 0.42, 11.4, Vec3::new(0.0, 1.15, 0.0)),
-            Self::CalibrationSurface => Camera3D::new(-0.48, 0.44, 10.4, Vec3::new(0.0, 1.05, 0.0)),
-            Self::ModelCompareBars => Camera3D::new(0.34, 0.36, 9.6, Vec3::new(0.0, 1.25, 0.0)),
-        }
+        let c = PRESET_META[self as usize].cam;
+        Camera3D::new(c[0], c[1], c[2], Vec3::new(c[3], c[4], c[5]))
     }
 
     /// Slow ambient orbit speed (radians/sec) during free playback.
     #[must_use]
     pub const fn auto_orbit_rate(self) -> f32 {
-        match self {
-            Self::RestSurface | Self::RatingPlaneFit | Self::CalibrationSurface => 0.16,
-            Self::NullVoids | Self::ResidualWall | Self::TimeCutoffPlane => 0.14,
-            Self::LeakageBeams | Self::FormTrails | Self::RandomSplitConveyor => 0.10,
-            Self::DuplicateStacks | Self::ModelCompareBars => 0.08,
-        }
+        PRESET_META[self as usize].orbit_rate
     }
 }
 
@@ -182,31 +194,44 @@ enum CachedData {
     Eval(Box<analytics::ModelEvalData>),
 }
 
+fn build_null_grid(db: &SoccerDb, _lid: u16) -> CachedData {
+    CachedData::NullGrid(analytics::compute_null_grid(db))
+}
+fn build_dups(db: &SoccerDb, _lid: u16) -> CachedData {
+    CachedData::Duplicates(analytics::compute_duplicate_timeline(db))
+}
+fn build_trails(db: &SoccerDb, lid: u16) -> CachedData {
+    CachedData::FormTrails(analytics::compute_form_trails(db, lid))
+}
+fn build_rest(db: &SoccerDb, _lid: u16) -> CachedData {
+    CachedData::RestSurface(Box::new(analytics::compute_rest_surface(db)))
+}
+fn build_split(db: &SoccerDb, _lid: u16) -> CachedData {
+    CachedData::Split(analytics::compute_split_summary(db, db.seed))
+}
+fn build_ols(db: &SoccerDb, _lid: u16) -> CachedData {
+    CachedData::Ols(Box::new(analytics::compute_rating_ols(db)))
+}
+fn build_eval(db: &SoccerDb, _lid: u16) -> CachedData {
+    CachedData::Eval(Box::new(analytics::compute_model_eval(db)))
+}
+
 impl CachedData {
     fn build(preset: DdsC3Preset, db: &SoccerDb, league_id: u16) -> Self {
-        match preset {
-            DdsC3Preset::NullVoids => Self::NullGrid(analytics::compute_null_grid(db)),
-            DdsC3Preset::DuplicateStacks => {
-                Self::Duplicates(analytics::compute_duplicate_timeline(db))
-            }
-            DdsC3Preset::FormTrails => {
-                Self::FormTrails(analytics::compute_form_trails(db, league_id))
-            }
-            DdsC3Preset::RestSurface => {
-                Self::RestSurface(Box::new(analytics::compute_rest_surface(db)))
-            }
-            DdsC3Preset::LeakageBeams
-            | DdsC3Preset::RandomSplitConveyor
-            | DdsC3Preset::TimeCutoffPlane => {
-                Self::Split(analytics::compute_split_summary(db, db.seed))
-            }
-            DdsC3Preset::RatingPlaneFit | DdsC3Preset::ResidualWall => {
-                Self::Ols(Box::new(analytics::compute_rating_ols(db)))
-            }
-            DdsC3Preset::CalibrationSurface | DdsC3Preset::ModelCompareBars => {
-                Self::Eval(Box::new(analytics::compute_model_eval(db)))
-            }
-        }
+        const BUILDERS: [fn(&SoccerDb, u16) -> CachedData; 11] = [
+            build_null_grid,
+            build_dups,
+            build_trails,
+            build_rest,
+            build_split,
+            build_split,
+            build_split,
+            build_ols,
+            build_ols,
+            build_eval,
+            build_eval,
+        ];
+        BUILDERS[preset as usize](db, league_id)
     }
 }
 
@@ -474,66 +499,140 @@ impl DdsC3Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    fn set_speed(&mut self, num: f32) {
+        self.speed = num.clamp(0.05, 8.0);
+    }
+
+    fn set_time(&mut self, num: f32) {
+        self.step_to(num.max(0.0));
+    }
+
+    fn set_bar_scale(&mut self, num: f32) {
+        self.params.bar_scale = Some(num.clamp(0.0, 2.0));
+    }
+
+    fn set_plane_sweep(&mut self, num: f32) {
+        self.params.plane_sweep = Some(num.clamp(0.0, 1.0));
+    }
+
+    fn set_explode(&mut self, num: f32) {
+        self.params.explode = Some(num.clamp(0.0, 1.0));
+    }
+
+    fn set_merge(&mut self, num: f32) {
+        self.params.merge = Some(num.clamp(0.0, 1.0));
+    }
+
+    fn set_height(&mut self, num: f32) {
+        self.params.height = Some(num.clamp(0.0, 2.0));
+    }
+
+    fn set_orbit_deg(&mut self, num: f32) {
+        self.camera.yaw = self.preset.default_camera().yaw + num.to_radians();
+    }
+
+    fn set_yaw(&mut self, num: f32) {
+        self.camera.orbit(num, 0.0);
+    }
+
+    fn set_pitch(&mut self, num: f32) {
+        self.camera.orbit(0.0, num);
+    }
+
+    fn set_zoom(&mut self, num: f32) {
+        if num > 0.0 {
+            self.camera.zoom(num.clamp(0.25, 4.0));
+        }
+    }
+
     fn apply_numeric_override(&mut self, key: &str, val: &str) {
+        type NumHandler = fn(&mut DdsC3Controller, f32);
+        const TABLE: &[(&str, NumHandler)] = &[
+            ("speed", DdsC3Controller::set_speed),
+            ("t", DdsC3Controller::set_time),
+            ("time", DdsC3Controller::set_time),
+            ("bar_scale", DdsC3Controller::set_bar_scale),
+            ("pairs", DdsC3Controller::set_bar_scale),
+            ("stack", DdsC3Controller::set_bar_scale),
+            ("plane_sweep", DdsC3Controller::set_plane_sweep),
+            ("trail", DdsC3Controller::set_plane_sweep),
+            ("plane", DdsC3Controller::set_plane_sweep),
+            ("explode", DdsC3Controller::set_explode),
+            ("holes", DdsC3Controller::set_explode),
+            ("sticks", DdsC3Controller::set_explode),
+            ("divert_test", DdsC3Controller::set_explode),
+            ("merge", DdsC3Controller::set_merge),
+            ("leak", DdsC3Controller::set_merge),
+            ("height", DdsC3Controller::set_height),
+            ("surface", DdsC3Controller::set_height),
+            ("wall", DdsC3Controller::set_height),
+            ("orbit_deg", DdsC3Controller::set_orbit_deg),
+            ("yaw", DdsC3Controller::set_yaw),
+            ("pitch", DdsC3Controller::set_pitch),
+            ("zoom", DdsC3Controller::set_zoom),
+        ];
         let Some(num) = parse_f32_simple(val) else {
             return;
         };
-        match key {
-            "speed" => self.speed = num.clamp(0.05, 8.0),
-            "t" | "time" => self.step_to(num.max(0.0)),
-            "bar_scale" | "pairs" | "stack" => self.params.bar_scale = Some(num.clamp(0.0, 2.0)),
-            "plane_sweep" | "trail" | "plane" => {
-                self.params.plane_sweep = Some(num.clamp(0.0, 1.0));
-            }
-            "explode" | "holes" | "sticks" | "divert_test" => {
-                self.params.explode = Some(num.clamp(0.0, 1.0));
-            }
-            "merge" | "leak" => self.params.merge = Some(num.clamp(0.0, 1.0)),
-            "height" | "surface" | "wall" => self.params.height = Some(num.clamp(0.0, 2.0)),
-            "orbit_deg" => self.camera.yaw = self.preset.default_camera().yaw + num.to_radians(),
-            "yaw" => self.camera.orbit(num, 0.0),
-            "pitch" => self.camera.orbit(0.0, num),
-            "zoom" if num > 0.0 => self.camera.zoom(num.clamp(0.25, 4.0)),
-            _ => {}
+        if let Some(&(_, handler)) = TABLE.iter().find(|&&(k, _)| k == key) {
+            handler(self, num);
+        }
+    }
+
+    fn set_preset_str(&mut self, val: &str) {
+        if let Some(p) = DdsC3Preset::from_attr(val) {
+            self.preset = p;
+            self.camera = p.default_camera();
+            self.cached = CachedData::build(p, &self.db, self.params.league_id);
+        }
+    }
+
+    fn set_scenario_str(&mut self, val: &str) {
+        let target = parse_u32_simple(val).unwrap_or(0) % 4;
+        self.scenario_idx = 0;
+        for _ in 0..target {
+            self.cycle_scenario();
+        }
+    }
+
+    fn set_seed_str(&mut self, val: &str) {
+        if let Some(s) = parse_u32_simple(val) {
+            self.db = SoccerDb::generate(u64::from(s));
+            self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+        }
+    }
+
+    fn set_league_str(&mut self, val: &str) {
+        self.params.league_id = self.db.resolve_league_id(val);
+        if self.preset == DdsC3Preset::FormTrails {
+            self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+        }
+    }
+
+    fn set_mode_str(&mut self, val: &str) {
+        self.params.clean_mode = val.eq_ignore_ascii_case("clean");
+    }
+
+    fn set_step_str(&mut self, val: &str) {
+        let n = parse_u32_simple(val).unwrap_or(0).min(600);
+        for _ in 0..n {
+            self.step_deterministic(1.0 / 60.0);
         }
     }
 
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
-        match key {
-            "preset" => {
-                if let Some(p) = DdsC3Preset::from_attr(val) {
-                    self.preset = p;
-                    self.camera = p.default_camera();
-                    self.cached = CachedData::build(p, &self.db, self.params.league_id);
-                }
-            }
-            "scenario" => {
-                let target = parse_u32_simple(val).unwrap_or(0) % 4;
-                self.scenario_idx = 0;
-                for _ in 0..target {
-                    self.cycle_scenario();
-                }
-            }
-            "league" => {
-                self.params.league_id = self.db.resolve_league_id(val);
-                if self.preset == DdsC3Preset::FormTrails {
-                    self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
-                }
-            }
-            "mode" | "beams" => self.params.clean_mode = val.eq_ignore_ascii_case("clean"),
-            "step" => {
-                let n = parse_u32_simple(val).unwrap_or(0).min(600);
-                for _ in 0..n {
-                    self.step_deterministic(1.0 / 60.0);
-                }
-            }
-            "seed" => {
-                if let Some(s) = parse_u32_simple(val) {
-                    self.db = SoccerDb::generate(u64::from(s));
-                    self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
-                }
-            }
-            _ => {}
+        type StrHandler = fn(&mut DdsC3Controller, &str);
+        const TABLE: &[(&str, StrHandler)] = &[
+            ("preset", DdsC3Controller::set_preset_str),
+            ("scenario", DdsC3Controller::set_scenario_str),
+            ("seed", DdsC3Controller::set_seed_str),
+            ("league", DdsC3Controller::set_league_str),
+            ("mode", DdsC3Controller::set_mode_str),
+            ("beams", DdsC3Controller::set_mode_str),
+            ("step", DdsC3Controller::set_step_str),
+        ];
+        if let Some(&(_, handler)) = TABLE.iter().find(|&&(k, _)| k == key) {
+            handler(self, val);
         }
     }
 
@@ -583,50 +682,62 @@ impl DdsC3Controller {
         }
     }
 
-    #[must_use]
-    pub fn invariant_readout(&self) -> String {
-        let mut s = String::with_capacity(48);
-        match &self.cached {
+    fn format_cached_a(cached: &CachedData, s: &mut String) {
+        match cached {
             CachedData::NullGrid(g) => {
                 s.push_str("Null voids=");
-                push_u32(&mut s, g.null_count);
+                push_u32(s, g.null_count);
                 s.push_str(" · grid=");
-                push_u32(&mut s, g.total_cells);
+                push_u32(s, g.total_cells);
             }
             CachedData::Duplicates(d) => {
                 s.push_str("Dup rows=");
-                push_u32(&mut s, d.dup_rows);
+                push_u32(s, d.dup_rows);
                 s.push_str(" · gaps=");
-                push_u32(&mut s, d.gap_slots);
+                push_u32(s, d.gap_slots);
             }
             CachedData::FormTrails(f) => {
-                push_u32(&mut s, f.trails.len() as u32);
+                push_u32(s, f.trails.len() as u32);
                 s.push_str(" teams · 5-game window");
             }
             CachedData::RestSurface(r) => {
                 s.push_str("11 leagues · base=");
-                push_fixed2(&mut s, r.baseline_rate * 100.0);
+                push_fixed2(s, r.baseline_rate * 100.0);
                 s.push('%');
             }
+            _ => {}
+        }
+    }
+
+    fn format_cached_b(cached: &CachedData, s: &mut String) {
+        match cached {
             CachedData::Split(sp) => {
                 s.push_str("Train=");
-                push_u32(&mut s, sp.train_rows);
+                push_u32(s, sp.train_rows);
                 s.push_str(" · Test=");
-                push_u32(&mut s, sp.test_rows);
+                push_u32(s, sp.test_rows);
             }
             CachedData::Ols(o) => {
                 s.push_str("OLS RMSE=");
-                push_fixed2(&mut s, o.rmse);
+                push_fixed2(s, o.rmse);
                 s.push_str(" · b1=");
-                push_fixed2(&mut s, o.b1);
+                push_fixed2(s, o.b1);
             }
             CachedData::Eval(e) => {
                 s.push_str("ECE=");
-                push_fixed2(&mut s, e.ece);
+                push_fixed2(s, e.ece);
                 s.push_str(" · logLoss=");
-                push_fixed2(&mut s, e.log_loss[7]);
+                push_fixed2(s, e.log_loss[7]);
             }
+            _ => {}
         }
+    }
+
+    #[must_use]
+    pub fn invariant_readout(&self) -> String {
+        let mut s = String::with_capacity(48);
+        Self::format_cached_a(&self.cached, &mut s);
+        Self::format_cached_b(&self.cached, &mut s);
         s
     }
 
@@ -643,48 +754,76 @@ impl DdsC3Controller {
         s
     }
 
+    fn dispatch_split(
+        preset: DdsC3Preset,
+        sp: &analytics::SplitSummary,
+        params: &SceneParams,
+        batch: &mut SceneBatch,
+    ) {
+        match preset {
+            DdsC3Preset::LeakageBeams => scenes_a::build_leakage_beams(sp, params, batch),
+            DdsC3Preset::RandomSplitConveyor => {
+                scenes_a::build_random_split_conveyor(params, batch);
+            }
+            _ => scenes_b::build_time_cutoff_plane(sp, params, batch),
+        }
+    }
+
+    fn dispatch_ols(
+        preset: DdsC3Preset,
+        ols: &analytics::RatingOlsData,
+        params: &SceneParams,
+        batch: &mut SceneBatch,
+    ) {
+        if preset == DdsC3Preset::RatingPlaneFit {
+            scenes_b::build_rating_plane_fit(ols, params, batch);
+        } else {
+            scenes_b::build_residual_wall(ols, params, batch);
+        }
+    }
+
+    fn dispatch_eval(
+        preset: DdsC3Preset,
+        eval: &analytics::ModelEvalData,
+        params: &SceneParams,
+        batch: &mut SceneBatch,
+    ) {
+        if preset == DdsC3Preset::CalibrationSurface {
+            scenes_b::build_calibration_surface(eval, params, batch);
+        } else {
+            scenes_b::build_model_compare_bars(eval, params, batch);
+        }
+    }
+
+    fn dispatch_scene_a(cached: &CachedData, params: &SceneParams, batch: &mut SceneBatch) {
+        match cached {
+            CachedData::NullGrid(g) => scenes_a::build_null_voids(g, params, batch),
+            CachedData::Duplicates(d) => scenes_a::build_duplicate_stacks(d, params, batch),
+            CachedData::FormTrails(f) => scenes_a::build_form_trails(f, params, batch),
+            CachedData::RestSurface(r) => scenes_a::build_rest_surface(r, params, batch),
+            _ => {}
+        }
+    }
+
+    fn dispatch_scene_b(
+        preset: DdsC3Preset,
+        cached: &CachedData,
+        params: &SceneParams,
+        batch: &mut SceneBatch,
+    ) {
+        match cached {
+            CachedData::Split(sp) => Self::dispatch_split(preset, sp, params, batch),
+            CachedData::Ols(o) => Self::dispatch_ols(preset, o, params, batch),
+            CachedData::Eval(e) => Self::dispatch_eval(preset, e, params, batch),
+            _ => {}
+        }
+    }
+
     /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
     pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
         self.batch.clear();
-        match &self.cached {
-            CachedData::NullGrid(g) => {
-                scenes_a::build_null_voids(g, &self.params, &mut self.batch);
-            }
-            CachedData::Duplicates(d) => {
-                scenes_a::build_duplicate_stacks(d, &self.params, &mut self.batch);
-            }
-            CachedData::FormTrails(f) => {
-                scenes_a::build_form_trails(f, &self.params, &mut self.batch);
-            }
-            CachedData::RestSurface(r) => {
-                scenes_a::build_rest_surface(r, &self.params, &mut self.batch);
-            }
-            CachedData::Split(sp) => match self.preset {
-                DdsC3Preset::LeakageBeams => {
-                    scenes_a::build_leakage_beams(sp, &self.params, &mut self.batch);
-                }
-                DdsC3Preset::RandomSplitConveyor => {
-                    scenes_a::build_random_split_conveyor(&self.params, &mut self.batch);
-                }
-                _ => {
-                    scenes_b::build_time_cutoff_plane(sp, &self.params, &mut self.batch);
-                }
-            },
-            CachedData::Ols(o) => {
-                if self.preset == DdsC3Preset::RatingPlaneFit {
-                    scenes_b::build_rating_plane_fit(o, &self.params, &mut self.batch);
-                } else {
-                    scenes_b::build_residual_wall(o, &self.params, &mut self.batch);
-                }
-            }
-            CachedData::Eval(e) => {
-                if self.preset == DdsC3Preset::CalibrationSurface {
-                    scenes_b::build_calibration_surface(e, &self.params, &mut self.batch);
-                } else {
-                    scenes_b::build_model_compare_bars(e, &self.params, &mut self.batch);
-                }
-            }
-        }
+        Self::dispatch_scene_a(&self.cached, &self.params, &mut self.batch);
+        Self::dispatch_scene_b(self.preset, &self.cached, &self.params, &mut self.batch);
         (&self.camera, &self.batch)
     }
 }
@@ -800,10 +939,12 @@ mod tests {
         ctrl.mark_frame_rendered();
         assert!(!ctrl.should_render_frame());
 
-        // Exercise both leaky (t=2.5) and clean (t=5.5 + mode=clean) phases on LeakageBeams.
+        // Exercise leaky (t=2.5), decay (t=5.5), clean (mode=clean), and explicit merge override on LeakageBeams.
         ctrl.step_to(5.5);
         let _ = ctrl.prepare_scene();
         ctrl.apply_params("mode=clean");
+        let _ = ctrl.prepare_scene();
+        ctrl.apply_params("merge=0.8");
         let _ = ctrl.prepare_scene();
 
         assert!(ctrl.should_update_readout(0.0));
@@ -825,7 +966,7 @@ mod tests {
         ctrl.apply_params(
             "preset=bad&seed=bad&preset=c3-form-trails&scenario=1&league=FRA&mode=leaky&speed=2.0\
              &t=2.0&bar_scale=0.8&plane_sweep=0.6&explode=0.7&merge=0.5&height=1.1\
-             &orbit_deg=30&yaw=+0.1&pitch=-0.05&zoom=1.1&step=3&seed=1209&bad=xyz&noop",
+             &orbit_deg=30&yaw=+0.1&pitch=-0.05&zoom=1.1&zoom=0&step=3&seed=1209&bad=xyz&noop",
         );
         assert_eq!(ctrl.preset(), DdsC3Preset::FormTrails);
         assert_eq!(ctrl.scenario_label(), "EUR · 11 Leagues");
