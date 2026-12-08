@@ -94,11 +94,13 @@ impl Vec3 {
     }
 
     #[must_use]
+    #[allow(clippy::should_implement_trait)]
     pub fn add(self, o: Self) -> Self {
         Self::new(self.x + o.x, self.y + o.y, self.z + o.z)
     }
 
     #[must_use]
+    #[allow(clippy::should_implement_trait)]
     pub fn sub(self, o: Self) -> Self {
         Self::new(self.x - o.x, self.y - o.y, self.z - o.z)
     }
@@ -309,6 +311,7 @@ impl SceneBatch {
         push_vert(&mut self.solid_tris, c, norm, rgba);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn push_solid_tri_smooth(
         &mut self,
         a: Vec3,
