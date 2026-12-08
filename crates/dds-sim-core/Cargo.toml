@@ -1,0 +1,28 @@
+[package]
+name = "dds-sim-core"
+version = "0.1.0"
+edition = "2021"
+license = "CC0-1.0"
+description = "Deterministic 100% synthetic CC0 European-Soccer 7-table generator and analytical query engine for Databricks Data Science WebGL2 simulations"
+
+[workspace]
+
+[dependencies]
+# Zero external dependencies for ultra-compact wasm32 bundles.
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cast_precision_loss = { level = "allow", priority = 1 }
+cast_possible_truncation = { level = "allow", priority = 1 }
+cast_possible_wrap = { level = "allow", priority = 1 }
+cast_sign_loss = { level = "allow", priority = 1 }
+module_name_repetitions = { level = "allow", priority = 1 }
+missing_errors_doc = { level = "allow", priority = 1 }
+missing_panics_doc = { level = "allow", priority = 1 }
+missing_const_for_fn = { level = "allow", priority = 1 }
+suboptimal_flops = { level = "allow", priority = 1 }

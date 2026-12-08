@@ -1,0 +1,641 @@
+//! Course 1 WebGL2 scene builders (Part A: Sims 1–6).
+//!
+//! 1. `c1-globe-leagues` (1.1.5)
+//! 2. `c1-two-engines` (1.2.3)
+//! 3. `c1-schema-graph` (1.3.2)
+//! 4. `c1-parquet-columns` (1.3.3)
+//! 5. `c1-where-filter-cloud` (2.1.3)
+//! 6. `c1-normalize-explode` (2.2.2)
+
+use std::f32::consts::{PI, TAU};
+
+use dds_sim_core::{SoccerDb, SplitMix64};
+
+use crate::geom3d::{
+    push_bar_lit, push_bezier_arc, push_box_lit, push_radial_pillar, push_ring, push_sphere_lit,
+    push_studio_grid, sphere_dir,
+};
+use crate::math3d::{
+    ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, BORDER, CORAL, ELEV,
+    EMERALD, SURFACE, TEXT_MUTED, TEXT_PRIMARY,
+};
+
+/// Shared runtime animation & parameter state passed into each C1 scene builder.
+#[derive(Clone, Debug)]
+pub struct SceneParams {
+    pub time_sec: f32,
+    pub league_id: u16,
+    pub season_idx: u8,
+    pub bar_scale: Option<f32>,
+    pub plane_sweep: Option<f32>,
+    pub explode: Option<f32>,
+    pub merge: Option<f32>,
+    pub height: Option<f32>,
+    pub dup_factor: u32,
+    pub dropped_teams: usize,
+    pub highlight_idx: usize,
+    pub query_all_cols: bool,
+}
+
+impl Default for SceneParams {
+    fn default() -> Self {
+        Self {
+            time_sec: 0.0,
+            league_id: 1,
+            season_idx: 4,
+            bar_scale: None,
+            plane_sweep: None,
+            explode: None,
+            merge: None,
+            height: None,
+            dup_factor: 3,
+            dropped_teams: 4,
+            highlight_idx: 0,
+            query_all_cols: false,
+        }
+    }
+}
+
+fn league_tier_color(match_count: u32) -> [f32; 3] {
+    if match_count >= 2900 {
+        AMBER
+    } else if match_count >= 2200 {
+        EMERALD
+    } else if match_count >= 1600 {
+        BLUE
+    } else {
+        CORAL
+    }
+}
+
+fn europe_sphere_point(lat_deg: f32, lon_deg: f32, radius: f32) -> Vec3 {
+    // Center Europe (~48N, 7E) toward +Z/+Y front hemisphere for immediate legibility.
+    let phi = (lat_deg - 24.0).to_radians();
+    let theta = (lon_deg - 7.0).to_radians() * 2.15;
+    sphere_dir(phi, theta).scale(radius)
+}
+
+fn push_globe_graticule(batch: &mut SceneBatch, radius: f32) {
+    let grid_col = [BORDER[0] * 1.4, BORDER[1] * 1.35, BORDER[2] * 1.25, 0.55];
+    for lat in [-60, -30, 0, 30, 60] {
+        let phi = (lat as f32).to_radians();
+        let segs = 48usize;
+        for i in 0..segs {
+            let t0 = TAU * (i as f32) / (segs as f32);
+            let t1 = TAU * ((i + 1) as f32) / (segs as f32);
+            batch.push_line(
+                sphere_dir(phi, t0).scale(radius),
+                sphere_dir(phi, t1).scale(radius),
+                grid_col,
+            );
+        }
+    }
+    for lon in 0..12 {
+        let theta = TAU * (lon as f32) / 12.0;
+        let segs = 32usize;
+        for i in 0..segs {
+            let p0 = -PI * 0.5 + PI * (i as f32) / (segs as f32);
+            let p1 = -PI * 0.5 + PI * ((i + 1) as f32) / (segs as f32);
+            batch.push_line(
+                sphere_dir(p0, theta).scale(radius),
+                sphere_dir(p1, theta).scale(radius),
+                grid_col,
+            );
+        }
+    }
+}
+
+/// 1. `c1-globe-leagues` (C1 1.1.5): Match count per league placed on a lit 3D European globe.
+pub fn build_globe_leagues(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    let radius = 1.80_f32;
+    let globe_rgb = lerp_rgb(SURFACE, BLUE, 0.16);
+    push_sphere_lit(
+        batch,
+        Vec3::new(0.0, 0.0, 0.0),
+        radius,
+        24,
+        36,
+        globe_rgb,
+        1.0,
+    );
+    push_sphere_lit(
+        batch,
+        Vec3::new(0.0, 0.0, 0.0),
+        radius * 1.045,
+        18,
+        28,
+        BLUE,
+        0.10,
+    );
+    push_globe_graticule(batch, radius * 1.006);
+
+    let counts = db.league_match_counts();
+    let max_m = counts.iter().map(|c| c.match_count).max().unwrap_or(1) as f32;
+    let grow = p
+        .bar_scale
+        .unwrap_or_else(|| ease_out_cubic(((p.time_sec - 0.3) / 3.2).clamp(0.15, 1.0)));
+
+    let mut anchors = Vec::with_capacity(counts.len());
+    for (idx, row) in counts.iter().enumerate() {
+        let base = europe_sphere_point(row.lat_deg, row.lon_deg, radius);
+        let axis = base.normalize_or(Vec3::new(0.0, 1.0, 0.0));
+        let frac = (row.match_count as f32) / max_m;
+        let h = (0.18 + 1.32 * frac) * grow.clamp(0.05, 1.5);
+        let col = league_tier_color(row.match_count);
+        push_radial_pillar(batch, base, axis, 0.075, h, 8, col);
+        let pulse = 0.11 + 0.03 * (p.time_sec * 2.4 + idx as f32 * 0.6).sin().abs();
+        push_ring(
+            batch,
+            base.add(axis.scale(0.02)),
+            axis,
+            pulse,
+            16,
+            [col[0], col[1], col[2], 0.80],
+        );
+        let tip = base.add(axis.scale(h + 0.06));
+        batch.push_point(tip, [col[0], col[1], col[2], 0.98]);
+        anchors.push(base);
+    }
+
+    // Inter-league curved European network arcs linking hubs.
+    for i in 0..anchors.len().saturating_sub(1) {
+        let a = anchors[i];
+        let b = anchors[i + 1];
+        let mid = a.add(b).scale(0.5).normalize_or(Vec3::new(0.0, 1.0, 0.0));
+        let ctrl = mid.scale(radius * 1.24);
+        push_bezier_arc(batch, a, b, ctrl, 12, [AMBER[0], AMBER[1], AMBER[2], 0.35]);
+    }
+
+    // Subtle orbital dust particles for broadcast depth.
+    let mut rng = SplitMix64::new(1208);
+    for _ in 0..70 {
+        let phi = (rng.next_f32() - 0.5) * PI;
+        let th = rng.next_f32() * TAU;
+        let r = 3.2 + rng.next_f32() * 2.2;
+        batch.push_point(
+            sphere_dir(phi, th).scale(r),
+            [TEXT_MUTED[0], TEXT_MUTED[1], TEXT_MUTED[2], 0.36],
+        );
+    }
+    batch.point_size = 11.0;
+}
+
+/// 2. `c1-two-engines` (C1 1.2.3): SQL (Amber) & Python (Blue) lanes converging cell-by-cell.
+pub fn build_two_engines(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.6, 3.6, 0.6);
+    let sql_rows = db.goals_per_season_sql(p.league_id);
+    let py_rows = db.goals_per_season_python(p.league_id);
+    let max_g = sql_rows
+        .iter()
+        .map(|r| r.total_goals)
+        .max()
+        .unwrap_or(1)
+        .max(1) as f32;
+
+    let lane_fill = smoothstep(0.0, 2.2, p.time_sec + 0.6);
+    let merge = p
+        .merge
+        .unwrap_or_else(|| smoothstep(2.4, 5.2, p.time_sec % 7.5));
+    let sep = (1.0 - merge) * 1.65;
+    let stamp_glow = f32::from(u8::from(sql_rows == py_rows)) * smoothstep(0.75, 1.0, merge);
+
+    for s in 0..8usize {
+        let z = -2.45 + (s as f32) * 0.70;
+        let row_reveal = ease_out_cubic(((lane_fill * 8.0) - s as f32).clamp(0.15, 1.0));
+        let metrics_sql = [
+            (sql_rows[s].home_goals as f32) / max_g * 2.4,
+            (sql_rows[s].away_goals as f32) / max_g * 2.4,
+            (sql_rows[s].total_goals as f32) / max_g * 2.2,
+        ];
+        let metrics_py = [
+            (py_rows[s].home_goals as f32) / max_g * 2.4,
+            (py_rows[s].away_goals as f32) / max_g * 2.4,
+            (py_rows[s].total_goals as f32) / max_g * 2.2,
+        ];
+
+        for c in 0..3usize {
+            let local_x = (c as f32 - 1.0) * 0.56;
+            let h_sql = (0.14 + metrics_sql[c]) * row_reveal;
+            let h_py = (0.14 + metrics_py[c]) * row_reveal;
+            let sql_col = lerp_rgb(AMBER, EMERALD, stamp_glow * 0.78);
+            let py_col = lerp_rgb(BLUE, EMERALD, stamp_glow * 0.78);
+
+            push_bar_lit(batch, local_x - sep, z, 0.36, 0.42, 0.0, h_sql, sql_col);
+            if sep > 0.06 {
+                push_bar_lit(batch, local_x + sep, z, 0.36, 0.42, 0.0, h_py, py_col);
+                // Connecting parity verification laser bridge between matching cells.
+                let y_mid = h_sql.min(h_py) + 0.06;
+                batch.push_line(
+                    Vec3::new(local_x - sep + 0.18, y_mid, z),
+                    Vec3::new(local_x + sep - 0.18, y_mid, z),
+                    [EMERALD[0], EMERALD[1], EMERALD[2], 0.35 + 0.55 * merge],
+                );
+            } else {
+                // Converged emerald verification cap.
+                batch.push_point(
+                    Vec3::new(local_x, h_sql + 0.12, z),
+                    [EMERALD[0], EMERALD[1], EMERALD[2], 0.95],
+                );
+            }
+        }
+    }
+
+    // Twin engine rail guides and moving compute pulses.
+    for side in [-1.0_f32, 1.0_f32] {
+        let rx = side * (sep + 0.92);
+        let col = if side < 0.0 { AMBER } else { BLUE };
+        batch.push_line(
+            Vec3::new(rx, 0.04, -3.0),
+            Vec3::new(rx, 0.04, 3.0),
+            [col[0], col[1], col[2], 0.75],
+        );
+        for k in 0..6 {
+            let phase = (p.time_sec * 0.55 + k as f32 / 6.0).fract();
+            let pz = -2.9 + phase * 5.8;
+            batch.push_point(Vec3::new(rx, 0.16, pz), [col[0], col[1], col[2], 0.95]);
+        }
+    }
+    batch.point_size = 10.5;
+}
+
+/// 3. `c1-schema-graph` (C1 1.3.2): Force-directed 7-table schema with `Match` as central hub.
+pub fn build_schema_graph(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -1.65, 4.4, 4.4, 0.8);
+    let summary = db.schema_summary();
+    let settle = ease_out_cubic(((p.time_sec + 0.5) / 3.0).clamp(0.25, 1.0));
+
+    // Deterministic seeded 3D force-relaxed coordinates anchored around Match hub at (0, 0.35, 0).
+    let mut rng = SplitMix64::new(1208);
+    let mut pos = [Vec3::default(); 7];
+    pos[0] = Vec3::new(0.0, 0.45, 0.0);
+    for i in 1..7usize {
+        let ang = TAU * ((i - 1) as f32) / 6.0 + (rng.next_f32() - 0.5) * 0.25;
+        let rad = (2.15 + (i % 2) as f32 * 0.55) * settle;
+        let y = -0.35 + ((i % 3) as f32 - 1.0) * 0.65 * settle;
+        pos[i] = Vec3::new(ang.cos() * rad, y + 0.35, ang.sin() * rad);
+    }
+
+    let palette = [AMBER, BLUE, EMERALD, BLUE, EMERALD, CORAL, CORAL];
+    for (idx, node) in summary.nodes.iter().enumerate() {
+        let log_r = ((node.row_count as f32).max(1.0).log10() / 4.4).clamp(0.22, 1.0);
+        let radius = (0.18 + 0.62 * log_r) * (0.4 + 0.6 * settle);
+        let col = if idx == p.highlight_idx || node.is_hub {
+            AMBER
+        } else {
+            palette[idx]
+        };
+        push_sphere_lit(batch, pos[idx], radius, 14, 20, col, 1.0);
+        // Subtle vertical drop-line to studio floor for instant 3D depth legibility.
+        batch.push_line(
+            Vec3::new(pos[idx].x, pos[idx].y - radius, pos[idx].z),
+            Vec3::new(pos[idx].x, -1.64, pos[idx].z),
+            [BORDER[0] * 1.4, BORDER[1] * 1.3, BORDER[2] * 1.2, 0.55],
+        );
+        push_ring(
+            batch,
+            Vec3::new(pos[idx].x, -1.62, pos[idx].z),
+            Vec3::new(0.0, 1.0, 0.0),
+            radius * 0.9,
+            18,
+            [col[0], col[1], col[2], 0.55],
+        );
+        if node.is_hub {
+            let halo_r = radius * (1.28 + 0.08 * (p.time_sec * 2.2).sin());
+            push_ring(
+                batch,
+                pos[idx],
+                Vec3::new(0.0, 1.0, 0.0),
+                halo_r,
+                32,
+                [AMBER[0], AMBER[1], AMBER[2], 0.85],
+            );
+            push_ring(
+                batch,
+                pos[idx],
+                Vec3::new(0.35, 0.85, 0.38),
+                halo_r * 1.15,
+                32,
+                [AMBER[0], AMBER[1], AMBER[2], 0.45],
+            );
+        }
+    }
+
+    // Foreign-key curved Bezier conduits + flowing key packets.
+    for (ei, edge) in summary.edges.iter().enumerate() {
+        let a = pos[edge.from_idx];
+        let b = pos[edge.to_idx];
+        let ctrl = a.lerp(b, 0.5).add(Vec3::new(0.0, 0.65, 0.0));
+        let touches_hub = edge.from_idx == 0 || edge.to_idx == 0;
+        let col = if touches_hub { AMBER } else { BLUE };
+        push_bezier_arc(batch, a, b, ctrl, 16, [col[0], col[1], col[2], 0.72]);
+        let t = (p.time_sec * 0.48 + ei as f32 * 0.17).fract();
+        let omt = 1.0 - t;
+        let pkt = a
+            .scale(omt * omt)
+            .add(ctrl.scale(2.0 * omt * t))
+            .add(b.scale(t * t));
+        batch.push_point(
+            pkt,
+            [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.98],
+        );
+    }
+    batch.point_size = 11.5;
+}
+
+/// 4. `c1-parquet-columns` (C1 1.3.3): Columnar Parquet byte slabs + selective 2-column read.
+pub fn build_parquet_columns(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 5.0, 3.6, 0.6);
+    let cols = db.match_parquet_column_bytes();
+    let max_b = cols.iter().map(|c| c.bytes).max().unwrap_or(1) as f32;
+    let slide = p
+        .explode
+        .unwrap_or_else(|| smoothstep(0.6, 3.6, p.time_sec + 1.0));
+    let query_hi = smoothstep(1.8, 4.2, p.time_sec + 1.5);
+
+    // Outer translucent Parquet file container frame.
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, 1.25, -0.35),
+        Vec3::new(4.15, 1.30, 0.95),
+        ELEV,
+        0.10,
+        0.35,
+    );
+
+    let mut cursor_x = -3.75_f32;
+    for (idx, col) in cols.iter().enumerate() {
+        let log_scale = ((col.bytes as f32).max(128.0).log10() / max_b.log10()).clamp(0.28, 1.0);
+        let slab_w = if idx == 9 { 1.35 } else { 0.46 };
+        let slab_h = 0.55 + 2.15 * log_scale;
+        let cx = cursor_x + slab_w * 0.5;
+        cursor_x += slab_w + 0.16;
+
+        let selected = p.query_all_cols || col.queried_default;
+        let pull_z = if selected {
+            slide * 1.45
+        } else {
+            slide * 0.25 - 0.25
+        };
+
+        let (rgb, alpha, edge_a) = if selected {
+            (lerp_rgb(BLUE, AMBER, query_hi), 1.0, 0.92)
+        } else {
+            (
+                lerp_rgb(BLUE, ELEV, query_hi * 0.72),
+                1.0 - query_hi * 0.62,
+                0.35,
+            )
+        };
+
+        push_box_lit(
+            batch,
+            Vec3::new(cx, slab_h * 0.5, pull_z),
+            Vec3::new(slab_w * 0.46, slab_h * 0.5, 0.68),
+            rgb,
+            alpha,
+            edge_a,
+        );
+
+        if selected && query_hi > 0.2 {
+            // Luminous laser projection beams streaming from queried columns to query bar.
+            let q_target = Vec3::new(0.0, 3.05, 1.65);
+            let top = Vec3::new(cx, slab_h, pull_z + 0.35);
+            push_bezier_arc(
+                batch,
+                top,
+                q_target,
+                top.lerp(q_target, 0.5).add(Vec3::new(0.0, 0.35, 0.25)),
+                14,
+                [AMBER[0], AMBER[1], AMBER[2], 0.85 * query_hi],
+            );
+            for k in 0..4 {
+                let u = (p.time_sec * 0.7 + k as f32 * 0.25).fract();
+                let pt = top.lerp(q_target, u);
+                batch.push_point(pt, [AMBER[0], AMBER[1], AMBER[2], 0.95]);
+            }
+        }
+    }
+
+    // Query projection collector bar in front.
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, 3.05, 1.65),
+        Vec3::new(1.55, 0.12, 0.22),
+        EMERALD,
+        1.0,
+        0.85,
+    );
+    batch.point_size = 11.0;
+}
+
+/// 5. `c1-where-filter-cloud` (C1 2.1.3): Volumetric Match cloud swept by WHERE predicate plane.
+pub fn build_where_filter_cloud(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -1.25, 4.6, 2.8, 0.6);
+    let stats = db.filter_matches_by_season(p.season_idx);
+    let sweep = p
+        .plane_sweep
+        .unwrap_or_else(|| smoothstep(0.6, 4.6, (p.time_sec + 1.2) % 6.8));
+    let plane_x = -4.1 + sweep * 8.2;
+
+    // Luminous sweeping translucent Amber-Gold predicate plane + frame.
+    let n = Vec3::new(1.0, 0.0, 0.0);
+    let pa = Vec3::new(plane_x, -1.2, -2.2);
+    let pb = Vec3::new(plane_x, 2.3, -2.2);
+    let pc = Vec3::new(plane_x, 2.3, 2.2);
+    let pd = Vec3::new(plane_x, -1.2, 2.2);
+    let glass = [AMBER[0], AMBER[1], AMBER[2], 0.18];
+    batch.push_glass_tri(pa, pb, pc, n, glass);
+    batch.push_glass_tri(pa, pc, pd, n, glass);
+    let rim = [AMBER[0], AMBER[1], AMBER[2], 0.95];
+    batch.push_line(pa, pb, rim);
+    batch.push_line(pb, pc, rim);
+    batch.push_line(pc, pd, rim);
+    batch.push_line(pd, pa, rim);
+
+    // Sample 2,000 representative matches evenly across all 24,592 rows.
+    let stride = (db.matches.len() / 2000).max(1);
+    let mut rng = SplitMix64::new(1208);
+    let target_s = stats.season_idx;
+    for m in db.matches.iter().step_by(stride) {
+        let sx = -3.5 + (f32::from(m.season_idx) + (rng.next_f32() - 0.5) * 0.72) * 0.96;
+        let base_y = -0.35 + rng.next_f32() * 2.15;
+        let sz = (rng.next_f32() - 0.5) * 3.4;
+        let passed_plane = plane_x > sx;
+        let survives = m.season_idx == target_s;
+
+        if !passed_plane {
+            let col = lerp_rgb(BLUE, TEXT_PRIMARY, 0.25);
+            batch.push_point(Vec3::new(sx, base_y, sz), [col[0], col[1], col[2], 0.78]);
+        } else if survives {
+            let col = lerp_rgb(EMERALD, AMBER, 0.35);
+            let lift = 0.22 * smoothstep(sx, sx + 0.8, plane_x);
+            batch.push_point(
+                Vec3::new(sx, base_y + lift, sz),
+                [col[0], col[1], col[2], 0.98],
+            );
+        } else {
+            let age = ((plane_x - sx) * 0.45).clamp(0.0, 1.4);
+            let drop_y = (base_y - age * age * 1.45).max(-1.20);
+            let fade = (0.55 - age * 0.36).clamp(0.08, 0.55);
+            batch.push_point(
+                Vec3::new(sx, drop_y, sz),
+                [CORAL[0], CORAL[1], CORAL[2], fade],
+            );
+        }
+    }
+
+    // Surviving stratum base pedestal highlight.
+    let surv_x = -3.5 + f32::from(target_s) * 0.96;
+    push_box_lit(
+        batch,
+        Vec3::new(surv_x, -1.16, 0.0),
+        Vec3::new(0.42, 0.07, 1.85),
+        EMERALD,
+        1.0,
+        0.9,
+    );
+    batch.point_size = 8.2;
+}
+
+/// 6. `c1-normalize-explode` (C1 2.2.2): Exploded `Player` -> `Player_Attributes` strata + key seams.
+pub fn build_normalize_explode(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -1.45, 4.4, 4.4, 0.7);
+    let split = db.player_attribute_split_stats();
+    let explode = p
+        .explode
+        .unwrap_or_else(|| smoothstep(0.4, 3.4, (p.time_sec + 1.0) % 6.4));
+    let seams_a = smoothstep(0.25, 0.85, explode);
+
+    let front_z = 1.65 * explode + 0.35 * (1.0 - explode);
+    let cols = 6usize;
+    let rows = 4usize;
+
+    // Front layer: Player entity table (Amber-Gold solid key tiles).
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, 0.45, front_z),
+        Vec3::new(2.55, 1.55, 0.07),
+        SURFACE,
+        0.85,
+        0.7,
+    );
+    for r in 0..rows {
+        for c in 0..cols {
+            let x = -1.95 + (c as f32) * 0.78;
+            let y = -0.60 + (r as f32) * 0.70;
+            push_box_lit(
+                batch,
+                Vec3::new(x, y, front_z + 0.08),
+                Vec3::new(0.28, 0.22, 0.07),
+                AMBER,
+                1.0,
+                0.85,
+            );
+        }
+    }
+
+    // Detached rear layers: 3 seasonal Player_Attributes snapshot tables along -Z.
+    let snaps = split.snapshots_per_player.clamp(1, 3) as usize;
+    for s in 0..snaps {
+        let z = front_z - (0.35 + 1.18 * explode) * ((s + 1) as f32);
+        let layer_rgb = if s == 0 {
+            BLUE
+        } else if s == 1 {
+            EMERALD
+        } else {
+            lerp_rgb(BLUE, AMBER, 0.35)
+        };
+        push_box_lit(
+            batch,
+            Vec3::new(0.0, 0.45, z),
+            Vec3::new(2.55, 1.55, 0.05),
+            layer_rgb,
+            0.22,
+            0.65,
+        );
+        for r in 0..rows {
+            for c in 0..cols {
+                let x = -1.95 + (c as f32) * 0.78;
+                let y = -0.60 + (r as f32) * 0.70;
+                push_box_lit(
+                    batch,
+                    Vec3::new(x, y, z + 0.04),
+                    Vec3::new(0.24, 0.18, 0.05),
+                    layer_rgb,
+                    0.95,
+                    0.55,
+                );
+                if s == snaps - 1 && seams_a > 0.05 {
+                    let a = Vec3::new(x, y, front_z);
+                    let b = Vec3::new(x, y, z);
+                    batch.push_line(a, b, [AMBER[0], AMBER[1], AMBER[2], 0.52 * seams_a]);
+                    let pulse = (p.time_sec * 0.65 + (r * cols + c) as f32 * 0.09).fract();
+                    batch.push_point(
+                        a.lerp(b, pulse),
+                        [
+                            TEXT_PRIMARY[0],
+                            TEXT_PRIMARY[1],
+                            TEXT_PRIMARY[2],
+                            0.92 * seams_a,
+                        ],
+                    );
+                }
+            }
+        }
+    }
+    batch.point_size = 9.5;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dds_sim_core::DEFAULT_SEED;
+
+    #[test]
+    fn scenes_a_all_render_rich_geometry() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let mut batch = SceneBatch::new();
+        let mut p = SceneParams {
+            time_sec: 3.5,
+            ..SceneParams::default()
+        };
+
+        build_globe_leagues(&db, &p, &mut batch);
+        assert!(batch.total_vertices() > 500);
+        batch.clear();
+
+        build_two_engines(&db, &p, &mut batch);
+        assert!(batch.total_vertices() > 300);
+        batch.clear();
+
+        p.merge = Some(1.0);
+        build_two_engines(&db, &p, &mut batch);
+        assert!(batch.total_vertices() > 200);
+        batch.clear();
+
+        build_schema_graph(&db, &p, &mut batch);
+        assert!(batch.total_vertices() > 400);
+        batch.clear();
+
+        build_parquet_columns(&db, &p, &mut batch);
+        assert!(batch.total_vertices() > 200);
+        batch.clear();
+
+        p.query_all_cols = true;
+        build_parquet_columns(&db, &p, &mut batch);
+        assert!(batch.total_vertices() > 200);
+        batch.clear();
+
+        build_where_filter_cloud(&db, &p, &mut batch);
+        assert!(batch.total_vertices() > 1500);
+        batch.clear();
+
+        p.plane_sweep = Some(0.45);
+        build_where_filter_cloud(&db, &p, &mut batch);
+        assert!(batch.total_vertices() > 1500);
+        batch.clear();
+
+        build_normalize_explode(&db, &p, &mut batch);
+        assert!(batch.total_vertices() > 400);
+    }
+}

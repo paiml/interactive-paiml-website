@@ -1,0 +1,106 @@
+//! Deterministic SplitMix64 PRNG and Knuth Poisson sampler for CC0 synthetic soccer generation.
+
+/// Fast, deterministic SplitMix64 generator (zero external dependencies).
+#[derive(Clone, Debug)]
+pub struct SplitMix64 {
+    state: u64,
+}
+
+impl SplitMix64 {
+    /// Construct a generator from any 64-bit seed (maps `0` to a fixed non-zero constant).
+    #[must_use]
+    pub fn new(seed: u64) -> Self {
+        Self {
+            state: if seed == 0 {
+                0x9E37_79B9_7F4A_7C15
+            } else {
+                seed
+            },
+        }
+    }
+
+    /// Next uniformly distributed `u64`.
+    pub fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Uniform `f64` in `[0.0, 1.0)`.
+    pub fn next_f64(&mut self) -> f64 {
+        let bits = self.next_u64() >> 11;
+        (bits as f64) * (1.0 / 9_007_199_254_740_992.0)
+    }
+
+    /// Uniform `f32` in `[0.0, 1.0)`.
+    pub fn next_f32(&mut self) -> f32 {
+        self.next_f64() as f32
+    }
+
+    /// Uniform integer in `[0, bound)` (returns `0` if `bound == 0`).
+    pub fn next_usize(&mut self, bound: usize) -> usize {
+        if bound == 0 {
+            return 0;
+        }
+        (self.next_u64() as usize) % bound
+    }
+
+    /// Knuth Poisson sample for mean `lambda` clamped to `[0.05, 8.0]`, capped at `9` goals.
+    pub fn next_poisson(&mut self, lambda: f64) -> u8 {
+        let clamped = lambda.clamp(0.05, 8.0);
+        let limit = (-clamped).exp();
+        let mut k: u8 = 0;
+        let mut prod = 1.0_f64;
+        while k < 9 {
+            let u = self.next_f64().max(1e-12);
+            prod *= u;
+            if prod <= limit {
+                break;
+            }
+            k += 1;
+        }
+        k
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deterministic_sequences_and_bounds() {
+        let mut a = SplitMix64::new(1208);
+        let mut b = SplitMix64::new(1208);
+        for _ in 0..32 {
+            assert_eq!(a.next_u64(), b.next_u64());
+        }
+
+        let mut zero_seed = SplitMix64::new(0);
+        let v = zero_seed.next_f32();
+        assert!((0.0..1.0).contains(&v));
+        assert_eq!(zero_seed.next_usize(0), 0);
+        assert!(zero_seed.next_usize(11) < 11);
+
+        let mut p_rng = SplitMix64::new(42);
+        let mut sum = 0u32;
+        for _ in 0..400 {
+            let g = p_rng.next_poisson(1.54);
+            assert!(g <= 9);
+            sum += u32::from(g);
+        }
+        let mean = f64::from(sum) / 400.0;
+        assert!((1.1..2.0).contains(&mean));
+
+        // High lambda exercises the k == 9 cap branch cleanly.
+        let mut hi = SplitMix64::new(7);
+        let mut saw_high = false;
+        for _ in 0..100 {
+            if hi.next_poisson(8.0) >= 6 {
+                saw_high = true;
+            }
+        }
+        assert!(saw_high);
+    }
+}
