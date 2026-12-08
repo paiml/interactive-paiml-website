@@ -16,6 +16,7 @@ use web_sys::{
 
 use crate::common::{fmt_fixed2, parse_css_color, parse_f64_decimal, Palette, SimPreset};
 use crate::markowitz::ALL_MARKOWITZ_REGIMES;
+use crate::mortgage::ALL_MORTGAGE_REGIMES;
 use crate::render::Canvas2dRenderer;
 use crate::sim::FinancePack07Controller;
 
@@ -23,6 +24,7 @@ type RafCb = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
 
 struct SliderBinding {
     key: &'static str,
+    is_int: bool,
     input: HtmlInputElement,
     value_el: Element,
 }
@@ -71,7 +73,12 @@ impl MountedSim {
 
     fn sync_sliders(&self) {
         for b in &self.sliders {
-            let s = fmt_fixed2(self.ctrl.param_value(b.key));
+            let v = self.ctrl.param_value(b.key);
+            let s = if b.is_int {
+                (v.round() as i64).to_string()
+            } else {
+                fmt_fixed2(v)
+            };
             b.input.set_value(&s);
             b.value_el.set_text_content(Some(&s));
         }
@@ -216,6 +223,11 @@ fn build_preset_select(
             "data-markowitz-regime",
             ALL_MARKOWITZ_REGIMES.iter().map(|r| r.label()).collect(),
         ),
+        SimPreset::MortgageAmortizationRefinance => (
+            "Mortgage Refinance Preset",
+            "data-mortgage-regime",
+            ALL_MORTGAGE_REGIMES.iter().map(|r| r.label()).collect(),
+        ),
     };
     let _ = sel_el.set_attribute("aria-label", aria);
     let _ = sel_el.set_attribute(attr, "");
@@ -227,30 +239,61 @@ fn build_preset_select(
 type SliderSpec = (
     &'static str,
     &'static str,
+    bool,
     (&'static str, &'static str, &'static str),
 );
 
 const F13_SLIDERS: [SliderSpec; 4] = [
-    ("rf_pct", "Risk-Free Rate (%)", ("0.00", "6.00", "0.25")),
+    (
+        "rf_pct",
+        "Risk-Free Rate (%)",
+        false,
+        ("0.00", "6.00", "0.25"),
+    ),
     (
         "corr_sb",
         "Stock-Bond Correlation",
+        false,
         ("-0.60", "0.85", "0.05"),
     ),
     (
         "eq_vol_pct",
         "Equity Volatility (%)",
+        false,
         ("8.00", "30.00", "1.00"),
     ),
     (
         "target_ret_pct",
         "Target Return (%)",
+        false,
         ("4.00", "12.00", "0.25"),
     ),
 ];
 
+const F14_SLIDERS: [SliderSpec; 4] = [
+    (
+        "principal_k",
+        "Loan Principal ($k)",
+        true,
+        ("100", "1000", "25"),
+    ),
+    (
+        "rate_pct",
+        "Original Rate (%)",
+        false,
+        ("0.00", "9.50", "0.25"),
+    ),
+    ("term_years", "Loan Term (yr)", true, ("10", "30", "5")),
+    (
+        "refi_rate_pct",
+        "Refinance Rate (%)",
+        false,
+        ("0.00", "8.50", "0.25"),
+    ),
+];
+
 fn build_one_slider(doc: &Document, grid: &Element, spec: SliderSpec) -> Option<SliderBinding> {
-    let (key, label, bounds) = spec;
+    let (key, label, is_int, bounds) = spec;
     let wrap = doc.create_element("div").ok()?;
     let _ = wrap.set_attribute("class", "studio-field");
     let lbl = doc.create_element("label").ok()?;
@@ -270,6 +313,7 @@ fn build_one_slider(doc: &Document, grid: &Element, spec: SliderSpec) -> Option<
     let input = inp_el.dyn_into::<HtmlInputElement>().ok()?;
     Some(SliderBinding {
         key,
+        is_int,
         input,
         value_el: val_span,
     })
@@ -284,6 +328,7 @@ fn build_preset_sliders(doc: &Document, scope: &Element, preset: SimPreset) -> V
     };
     let (attr, specs): (&str, &[SliderSpec]) = match preset {
         SimPreset::MarkowitzEfficientFrontier => ("data-markowitz-sliders", &F13_SLIDERS),
+        SimPreset::MortgageAmortizationRefinance => ("data-mortgage-sliders", &F14_SLIDERS),
     };
     let _ = grid.set_attribute("class", "studio-sliders");
     let _ = grid.set_attribute(attr, "");

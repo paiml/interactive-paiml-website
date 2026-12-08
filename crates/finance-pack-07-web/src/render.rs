@@ -1,5 +1,6 @@
 //! HiDPI Canvas2D renderer (`wasm32` only) for F13 (Markowitz Mean-Variance
-//! Efficient Frontier & Two-Fund Separation).
+//! Efficient Frontier & Two-Fund Separation) and F14 (Mortgage Amortization,
+//! Principal Schedule & Refinance Break-Even).
 
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
@@ -8,6 +9,7 @@ use crate::common::{bounded_canvas_dims, fmt_fixed2, Palette, ARENA_H, ARENA_W};
 use crate::markowitz::{
     dot3, quad_form3, solve_markowitz, FrontierSolution, MarkowitzParams, MarkowitzSim, ASSET_MU,
 };
+use crate::mortgage::{solve_mortgage, MortgageParams, MortgageSim, MortgageSolution};
 use crate::sim::{FinancePack07Controller, SimKind};
 
 const FRONTIER_STEPS: i32 = 56;
@@ -79,6 +81,11 @@ impl Canvas2dRenderer {
                 let (params, sol) = safe_solution(sim);
                 draw_frontier_panel(ctx, &self.pal, sim, &params, &sol);
                 draw_weights_panel(ctx, &self.pal, &sol);
+            }
+            SimKind::Mortgage(sim) => {
+                let (params, sol) = safe_mortgage_solution(sim);
+                draw_balance_panel(ctx, &self.pal, sim, &params, &sol);
+                draw_pi_panel(ctx, &self.pal, &sol);
             }
         }
         draw_hud(ctx, &self.pal, ctrl);
@@ -386,6 +393,193 @@ fn draw_weights_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sol: &Front
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(
         "Amber: Equities (10.5%) | Blue: Bonds (5.8%) | Green: Real Assets/Gold (7.5%)",
+        px + 10.0,
+        py + ph - 5.0,
+    );
+}
+
+fn safe_mortgage_solution(sim: &MortgageSim) -> (MortgageParams, MortgageSolution) {
+    let params = if sim.params.bounds_valid() {
+        sim.params
+    } else {
+        MortgageParams::default()
+    };
+    let sol = solve_mortgage(&params);
+    (params, sol)
+}
+
+fn stroke_balance_curve(
+    ctx: &CanvasRenderingContext2d,
+    balances: &[f64],
+    start_month: usize,
+    total_months: f64,
+    y_max: f64,
+    rect: (f64, f64, f64, f64),
+) {
+    let (gx, gy, gw, gh) = rect;
+    ctx.begin_path();
+    for (i, &bal) in balances.iter().enumerate() {
+        let px = map_lin((start_month + i) as f64, 0.0, total_months, gx, gw);
+        let py = map_y(bal, 0.0, y_max, gy, gh);
+        if i == 0 {
+            ctx.move_to(px, py);
+        } else {
+            ctx.line_to(px, py);
+        }
+    }
+    ctx.stroke();
+}
+
+fn draw_balance_panel(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &MortgageSim,
+    params: &MortgageParams,
+    sol: &MortgageSolution,
+) {
+    let (px, py, pw, ph) = (24.0, 48.0, 592.0, 168.0);
+    draw_panel(ctx, pal, px, py, pw, ph);
+    let rect = (px + 42.0, py + 24.0, pw - 56.0, ph - 44.0);
+    let total_m = params.total_months() as f64;
+    let y_max = params.principal().max(1.0);
+
+    draw_axis_line(
+        ctx,
+        &pal.border_subtle.css_rgb(),
+        rect.0,
+        rect.1 + rect.3,
+        rect.0 + rect.2,
+        rect.1 + rect.3,
+    );
+    draw_axis_line(
+        ctx,
+        &pal.border_subtle.css_rgb(),
+        rect.0,
+        rect.1,
+        rect.0,
+        rect.1 + rect.3,
+    );
+
+    let refi_x = map_lin(sol.refi_month as f64, 0.0, total_m, rect.0, rect.2);
+    draw_axis_line(
+        ctx,
+        &pal.text_muted.css_rgba(0.6),
+        refi_x,
+        rect.1,
+        refi_x,
+        rect.1 + rect.3,
+    );
+
+    ctx.set_stroke_style_str(&pal.accent.css_rgb());
+    ctx.set_line_width(2.4);
+    stroke_balance_curve(ctx, &sol.orig.balances, 0, total_m, y_max, rect);
+
+    ctx.set_stroke_style_str(&pal.green.css_rgb());
+    ctx.set_line_width(2.0);
+    stroke_balance_curve(
+        ctx,
+        &sol.refi.balances,
+        sol.refi_month,
+        total_m,
+        y_max,
+        rect,
+    );
+
+    if let Some(be_after) = sol.break_even_months {
+        let be_m = (sol.refi_month + be_after).min(params.total_months());
+        let be_x = map_lin(be_m as f64, 0.0, total_m, rect.0, rect.2);
+        let be_y = map_y(sol.refi.balances[be_after], 0.0, y_max, rect.1, rect.3);
+        draw_axis_line(
+            ctx,
+            &pal.blue.css_rgba(0.7),
+            be_x,
+            rect.1,
+            be_x,
+            rect.1 + rect.3,
+        );
+        ctx.set_fill_style_str(&pal.blue.css_rgb());
+        ctx.fill_rect(be_x - 3.5, be_y - 3.5, 7.0, 7.0);
+    }
+
+    let c_idx = (sim.cursor_month.round() as usize).min(params.total_months());
+    let cx = map_lin(c_idx as f64, 0.0, total_m, rect.0, rect.2);
+    let cy = map_y(sol.orig.balances[c_idx], 0.0, y_max, rect.1, rect.3);
+    ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+    ctx.fill_rect(cx - 2.5, cy - 2.5, 5.0, 5.0);
+
+    let be_lbl = match sol.break_even_months {
+        Some(m) => format!("BE={m}mo"),
+        None => "No break-even".into(),
+    };
+    ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+    let _ = ctx.fill_text(
+        &format!(
+            "REMAINING BALANCE ($0..${}k, {}yr) | {}% -> {}% Yr5 | {be_lbl}",
+            params.principal_k.round() as i64,
+            params.term_years,
+            fmt_fixed2(params.rate_pct),
+            fmt_fixed2(params.refi_rate_pct),
+        ),
+        px + 10.0,
+        py + 15.0,
+    );
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text(
+        "Amber: Original Balance | Green: Refi Balance (Yr 5) | Blue: Break-Even Marker",
+        px + 10.0,
+        py + ph - 7.0,
+    );
+}
+
+fn draw_pi_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sol: &MortgageSolution) {
+    let (px, py, pw, ph) = (24.0, 224.0, 592.0, 102.0);
+    draw_panel(ctx, pal, px, py, pw, ph);
+    let rect = (px + 42.0, py + 22.0, pw - 56.0, ph - 40.0);
+    let years = sol.orig.annual_principal.len().max(1);
+    let slot_w = rect.2 / (years as f64);
+    let bar_w = (slot_w * 0.72).max(2.0);
+    let y_max = (sol.orig.monthly_payment * 12.0).max(1.0);
+
+    draw_axis_line(
+        ctx,
+        &pal.border_subtle.css_rgb(),
+        rect.0,
+        rect.1 + rect.3,
+        rect.0 + rect.2,
+        rect.1 + rect.3,
+    );
+
+    for yr in 0..years {
+        let bx = rect.0 + (yr as f64) * slot_w + (slot_w - bar_w) * 0.5;
+        let prin_h = (sol.orig.annual_principal[yr] / y_max).clamp(0.0, 1.0) * rect.3;
+        let int_h = (sol.orig.annual_interest[yr] / y_max).clamp(0.0, 1.0) * rect.3;
+        let base_y = rect.1 + rect.3;
+        ctx.set_fill_style_str(&pal.green.css_rgb());
+        ctx.fill_rect(bx, base_y - prin_h, bar_w, prin_h.max(0.5));
+        ctx.set_fill_style_str(&pal.coral.css_rgb());
+        ctx.fill_rect(bx, base_y - prin_h - int_h, bar_w, int_h.max(0.5));
+    }
+
+    ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+    let _ = ctx.fill_text(
+        &format!(
+            "ANNUAL P&I | M=${}/mo -> ${}/mo | Save=${}/mo | Close=${}k | Net=${}k",
+            fmt_fixed2(sol.orig.monthly_payment),
+            fmt_fixed2(sol.refi.monthly_payment),
+            fmt_fixed2(sol.monthly_savings),
+            fmt_fixed2(sol.closing_cost / 1000.0),
+            fmt_fixed2(sol.lifetime_net_savings / 1000.0),
+        ),
+        px + 10.0,
+        py + 14.0,
+    );
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text(
+        "Green: Principal Paid | Coral: Interest Paid | Exact B_N = 0.00 (<= 1e-6)",
         px + 10.0,
         py + ph - 5.0,
     );
