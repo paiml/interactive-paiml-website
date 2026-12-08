@@ -3,31 +3,17 @@
 
 use dds_sim_core::{SoccerDb, SplitMix64};
 
-/// Null-audit matrix (`18 player cohorts × 8 attribute columns`) (`c3-null-voids`).
+/// Null-audit matrix (`18 × 8 = 144` sampled `Player_Attributes` stamina records) (`c3-null-voids`).
 #[derive(Clone, Debug)]
 pub struct NullGridData {
     pub rows: usize,
     pub cols: usize,
-    /// `true` indicates a missing/null cell; row-major `r * cols + c`.
+    /// `true` indicates a real `stamina.is_none()` missing value in `SoccerDb`; row-major `r * cols + c`.
     pub is_null: Vec<bool>,
     pub values: Vec<f32>,
     /// Exact count of `true` cells inside the `rows × cols` grid.
     pub null_count: u32,
     pub total_cells: u32,
-}
-
-fn is_cell_missing(r: usize, c: usize, stamina_missing: bool) -> bool {
-    const MASK: [u32; 8] = [
-        0,
-        0,
-        (1 << 9) | (1 << 10) | (1 << 11),
-        0,
-        0,
-        (1 << 1) | (1 << 3),
-        (1 << 0) | (1 << 2) | (1 << 6) | (1 << 14) | (1 << 15),
-        (1 << 1) | (1 << 3),
-    ];
-    ((MASK[c] >> r) & 1) != 0 || (c == 6 && stamina_missing)
 }
 
 #[must_use]
@@ -37,26 +23,16 @@ pub fn compute_null_grid(db: &SoccerDb) -> NullGridData {
     let mut is_null = Vec::with_capacity(rows * cols);
     let mut values = Vec::with_capacity(rows * cols);
     let mut null_count = 0u32;
+    let total_attrs = db.player_attributes.len().max(1);
 
     for r in 0..rows {
-        let base_idx = (r * 41) % db.player_attributes.len().max(1);
-        let row = &db.player_attributes[base_idx];
-        let feats = [
-            f32::from(row.overall_rating) / 100.0,
-            f32::from(row.potential) / 100.0,
-            f32::from(row.finishing) / 100.0,
-            f32::from(row.short_passing) / 100.0,
-            f32::from(row.dribbling) / 100.0,
-            f32::from(row.ball_control) / 100.0,
-            row.stamina.map_or(0.0, |v| f32::from(v) / 100.0),
-            f32::from(row.season_idx) / 7.0,
-        ];
-        let stam_none = row.stamina.is_none();
-        for (c, &val) in feats.iter().enumerate() {
-            let missing = is_cell_missing(r, c, stam_none);
+        for c in 0..cols {
+            let sample_idx = ((r * cols + c) * 54) % total_attrs;
+            let row = &db.player_attributes[sample_idx];
+            let missing = row.stamina.is_none();
             null_count += u32::from(missing);
             is_null.push(missing);
-            values.push(val);
+            values.push(row.stamina.map_or(0.0, |v| f32::from(v) / 100.0));
         }
     }
     NullGridData {
@@ -92,7 +68,7 @@ fn build_audit_batch(db: &SoccerDb) -> Vec<(u8, u32)> {
     for m in db
         .matches
         .iter()
-        .filter(|m| m.league_id == 1 && m.season_idx == 0 && m.stage <= 32)
+        .filter(|m| m.league_id == 1 && m.season_idx == 0 && (1..=32).contains(&m.stage))
     {
         let s = m.stage - 1;
         if matches!(s, 7 | 8 | 19 | 20 | 21) {
@@ -270,15 +246,17 @@ fn record_rest_match(
     };
     let mut delta = (0u32, 0u32);
     if let (Some(lh), Some(la)) = (last_day[h], last_day[a]) {
-        let h_rest = kickoff.saturating_sub(lh);
-        let a_rest = kickoff.saturating_sub(la);
-        if h_rest <= 21 && a_rest <= 21 {
-            let bin = (i32::from(h_rest) - i32::from(a_rest) + 3).clamp(0, 7) as usize;
-            let l = usize::from(m.league_id - 1);
-            tot[l][bin] += 1;
-            let won = u32::from(m.home_team_goal > m.away_team_goal);
-            hw[l][bin] += won;
-            delta = (won, 1);
+        if kickoff >= lh && kickoff >= la && (1..=11).contains(&m.league_id) {
+            let h_rest = kickoff - lh;
+            let a_rest = kickoff - la;
+            if h_rest <= 21 && a_rest <= 21 {
+                let bin = (i32::from(h_rest) - i32::from(a_rest) + 3).clamp(0, 7) as usize;
+                let l = usize::from(m.league_id - 1);
+                tot[l][bin] += 1;
+                let won = u32::from(m.home_team_goal > m.away_team_goal);
+                hw[l][bin] += won;
+                delta = (won, 1);
+            }
         }
     }
     last_day[h] = Some(kickoff);
@@ -431,9 +409,23 @@ fn fit_rating_beta(db: &SoccerDb) -> (f32, f32, f32) {
     (beta[0] as f32, beta[1] as f32, beta[2] as f32)
 }
 
+fn player_league_idx(db: &SoccerDb, team_ids: &[u32], player_api_id: u32) -> usize {
+    let team_id = db
+        .players
+        .binary_search_by_key(&player_api_id, |p| p.player_api_id)
+        .ok()
+        .map(|pi| db.players[pi].team_api_id);
+    team_id
+        .and_then(|tid| team_slot(team_ids, tid))
+        .map_or(0, |ti| {
+            usize::from(db.teams[ti].league_id.saturating_sub(1)).min(10)
+        })
+}
+
 #[must_use]
 pub fn compute_rating_ols(db: &SoccerDb) -> RatingOlsData {
     let (b0, b1, b2) = fit_rating_beta(db);
+    let team_ids = build_sorted_team_ids(db);
     let mut sq_err = 0.0_f64;
     let mut residual_wall = [[0u32; 15]; 11];
     let mut sample_pts = Vec::with_capacity(180);
@@ -448,8 +440,8 @@ pub fn compute_rating_ols(db: &SoccerDb) -> RatingOlsData {
         let pred = b0 + b1 * x1 + b2 * x2;
         let res = y - pred;
         sq_err += f64::from(res) * f64::from(res);
-        let league_idx = (((r.player_api_id / 100_000).saturating_sub(1)) as usize).min(10);
-        // 15 bins of width 2 rating points spanning [-14..=+14] (bin 7 centered at 0).
+        let league_idx = player_league_idx(db, &team_ids, r.player_api_id);
+        // 15 bins of width 2 rating points spanning [-14..=+14] (bin 7 centered at 0; tails clamp to edge bins).
         let bin = (f32::midpoint(res, 15.0).floor() as i32).clamp(0, 14) as usize;
         residual_wall[league_idx][bin] += 1;
         if idx % stride == 0 && sample_pts.len() < 180 {
@@ -672,7 +664,7 @@ mod tests {
         assert_eq!(ng.is_null.len(), ng.rows * ng.cols);
         let exact_nulls = ng.is_null.iter().filter(|&&b| b).count() as u32;
         assert_eq!(ng.null_count, exact_nulls);
-        assert!(ng.null_count >= 12 && ng.null_count < ng.total_cells);
+        assert!(ng.null_count > 0 && ng.null_count < ng.total_cells);
 
         let dup = compute_duplicate_timeline(&db);
         assert_eq!(dup.slots.len(), 32);
@@ -713,8 +705,11 @@ mod tests {
         let cal_sum: u32 = eval.cal_counts.iter().sum();
         assert_eq!(cal_sum, sp.test_rows);
 
-        // Cover graceful handling of missing team IDs and empty-slot audit batches.
+        // Cover graceful handling of out-of-order timestamps, missing team IDs, and empty batches.
         let mut partial = db;
+        partial.matches.reverse();
+        let rev_rest = compute_rest_surface(&partial);
+        assert!(rev_rest.baseline_rate <= 1.0);
         partial.teams.clear();
         let empty_rest = compute_rest_surface(&partial);
         assert_eq!(empty_rest.baseline_rate, 0.0);

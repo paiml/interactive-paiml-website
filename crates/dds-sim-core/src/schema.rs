@@ -152,7 +152,7 @@ pub const LEAGUE_SPECS: [LeagueSpec; 11] = [
 const CLUB_PREFIXES: [&str; 10] = [
     "North", "South", "Real", "United", "Metro", "Athletic", "Harbor", "Alpine", "Crown", "River",
 ];
-const CLUB_SUFFIXES: [&str; 10] = [
+const CLUB_SUFFIXES: [&str; 11] = [
     "FC",
     "City",
     "Rovers",
@@ -163,6 +163,7 @@ const CLUB_SUFFIXES: [&str; 10] = [
     "Union",
     "Dynamo",
     "Club",
+    "Town",
 ];
 
 /// Table 1: `Country` (`id`, `name`, plus geographic coords for globe visualization).
@@ -306,8 +307,8 @@ fn push_u32_ascii(out: &mut String, mut n: u32) {
 }
 
 fn make_short_name(code: &str, idx1: usize) -> String {
-    let mut s = String::with_capacity(4);
-    s.push_str(&code[..2]);
+    let mut s = String::with_capacity(5);
+    s.push_str(code);
     s.push(char::from(b'0' + ((idx1 / 10) % 10) as u8));
     s.push(char::from(b'0' + (idx1 % 10) as u8));
     s
@@ -537,6 +538,21 @@ mod tests {
         assert_eq!(a.countries.len(), 11);
         assert_eq!(a.leagues.len(), 11);
         assert_eq!(a.teams.len(), 186);
+        // Verify global uniqueness of both team_long_name and team_short_name across all 11 leagues.
+        let mut long_names = std::collections::BTreeSet::new();
+        let mut short_names = std::collections::BTreeSet::new();
+        for t in &a.teams {
+            assert!(
+                long_names.insert(t.team_long_name.as_str()),
+                "duplicate team_long_name: {}",
+                t.team_long_name
+            );
+            assert!(
+                short_names.insert(t.team_short_name.as_str()),
+                "duplicate team_short_name: {}",
+                t.team_short_name
+            );
+        }
         assert_eq!(a.team_attributes.len(), 186 * 4);
         assert_eq!(a.players.len(), 186 * 14);
         assert_eq!(a.player_attributes.len(), 186 * 14 * 3);

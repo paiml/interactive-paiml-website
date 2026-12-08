@@ -372,6 +372,9 @@ fn compute_leak_strength(params: &SceneParams) -> f32 {
     if params.clean_mode {
         return 0.0;
     }
+    if params.reduced_motion {
+        return 1.0;
+    }
     let phase = params.time_sec % 8.0;
     if phase < 4.5 {
         smoothstep(0.4, 2.0, phase).max(0.55)
@@ -477,6 +480,19 @@ pub fn build_leakage_beams(split: &SplitSummary, params: &SceneParams, batch: &m
     batch.point_size = 12.0;
 }
 
+fn shuffle_test_slots(seed: u64) -> [bool; 40] {
+    let mut rng = SplitMix64::new(seed ^ 0xC3_212);
+    let mut is_test_slot = [false; 40];
+    for slot in is_test_slot.iter_mut().take(8) {
+        *slot = true;
+    }
+    for i in (1..40usize).rev() {
+        let j = rng.next_usize(i + 1);
+        is_test_slot.swap(i, j);
+    }
+    is_test_slot
+}
+
 /// 6. `c3-random-split-conveyor` (C3 2.1.2): Random 80/20 split conveyor interleaving train & test across time.
 pub fn build_random_split_conveyor(
     split: &SplitSummary,
@@ -511,17 +527,15 @@ pub fn build_random_split_conveyor(
         0.75,
     );
 
-    let mut rng = SplitMix64::new(params.seed ^ 0xC3_212);
     let n = 40usize;
     let x0 = -4.1_f32;
     let dx = 8.2 / ((n - 1) as f32);
-    let cutoff_slot = (((split.train_rows as f32) / (split.total_rows.max(1) as f32)) * (n as f32))
-        .round() as usize;
+    let is_test_slot = shuffle_test_slots(params.seed);
+    let cutoff_season = usize::from(split.cutoff_season);
 
-    for i in 0..n {
+    for (i, &is_test) in is_test_slot.iter().enumerate() {
         let x = x0 + (i as f32) * dx;
-        // Exact 80/20 random split probability matching `compute_split_summary`.
-        let is_test = rng.next_f64() >= 0.80;
+        let block_season = (i * 8) / n;
         if is_test {
             let z = -0.55 + 1.90 * divert;
             let arc_y = 0.38 + (divert * (1.0 - divert) * 3.4).max(0.0);
@@ -547,9 +561,9 @@ pub fn build_random_split_conveyor(
                 [CORAL[0], CORAL[1], CORAL[2], 0.98],
             );
         } else {
-            // Training block staying on main belt (future-era blocks after cutoff are leaked into train!).
-            let is_late = i >= cutoff_slot;
-            let col = if is_late { AMBER } else { BLUE };
+            // Training block staying on main belt (future-season blocks >= cutoff_season leak future data into train).
+            let is_future = block_season >= cutoff_season;
+            let col = if is_future { AMBER } else { BLUE };
             push_box_lit(
                 batch,
                 Vec3::new(x, 0.36, -0.55),

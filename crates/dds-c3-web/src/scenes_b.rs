@@ -48,24 +48,24 @@ pub fn build_time_cutoff_plane(split: &SplitSummary, params: &SceneParams, batch
 
     let cutoff = usize::from(split.cutoff_season);
     let mut rng = SplitMix64::new(params.seed ^ 0xC3_213);
+    let train_step = (cut_x - 0.38 - (-4.10)) / (cutoff.max(1) as f32);
+    let test_step = (4.10 - (cut_x + 0.38)) / ((8usize.saturating_sub(cutoff)).max(1) as f32);
     for s in 0..8usize {
         let is_test = s >= cutoff;
-        // Strict non-overlapping spans: train seasons 0..6 stay <= cut_x - 0.18; test seasons 6..8 stay >= cut_x + 0.18.
-        let sx0 = if is_test {
-            cut_x + 0.25 + ((s - cutoff) as f32) * 1.10
+        // Natural non-overlapping era layout with zero boundary clamping pile-up.
+        let (sx0, span) = if is_test {
+            (
+                cut_x + 0.38 + ((s - cutoff) as f32) * test_step,
+                test_step * 0.72,
+            )
         } else {
-            -4.10 + (s as f32) * 0.88
+            (-4.10 + (s as f32) * train_step, train_step * 0.72)
         };
         let col = if is_test { AMBER } else { BLUE };
-        // Season pillar marker on the floor rail.
-        push_bar_lit(batch, sx0 + 0.36, -2.2, 0.45, 0.18, 0.0, 0.30, col);
+        push_bar_lit(batch, sx0 + span * 0.5, -2.2, 0.45, 0.18, 0.0, 0.30, col);
         for _ in 0..42 {
-            let x_raw = sx0 + rng.next_f32() * 0.76;
-            let x = if is_test {
-                (x_raw + 0.22 * slice).max(cut_x + 0.18)
-            } else {
-                (x_raw - 0.16 * slice).min(cut_x - 0.18)
-            };
+            let x =
+                sx0 + rng.next_f32() * span + if is_test { 0.12 * slice } else { -0.12 * slice };
             let y = 0.35 + rng.next_f32() * 2.35;
             let z = (rng.next_f32() - 0.5) * 3.8;
             batch.push_point(Vec3::new(x, y, z), [col[0], col[1], col[2], 0.88]);

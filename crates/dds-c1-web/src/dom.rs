@@ -14,7 +14,8 @@ use web_sys::{
 
 use crate::webgl::WebGl2Renderer;
 use crate::{
-    parse_embed_flags, parse_manual_step_query, parse_sim_query, DdsC1Controller, DdsC1Preset,
+    parse_embed_flags, parse_manual_step_query, parse_sim_query, select_bridge_canvas_index,
+    DdsC1Controller, DdsC1Preset,
 };
 
 type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
@@ -230,28 +231,29 @@ fn mount_all(window: &Window, document: &Document) {
         .flatten()
         .is_some_and(|mql| mql.matches());
 
-    let single_canvas = nodes.length() == 1;
-    let mut bridge_bound = false;
+    let mut canvases = Vec::with_capacity(nodes.length() as usize);
+    let mut primary_flags = Vec::with_capacity(nodes.length() as usize);
     for i in 0..nodes.length() {
-        let Some(canvas) = nodes
+        if let Some(canvas) = nodes
             .item(i)
             .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
-        else {
+        {
+            primary_flags.push(canvas.get_attribute("data-sim-primary").as_deref() == Some("1"));
+            canvases.push(canvas);
+        }
+    }
+    let target_idx = select_bridge_canvas_index(&primary_flags);
+    for (idx, canvas) in canvases.into_iter().enumerate() {
+        let is_target = target_idx == Some(idx);
+        let Some(preset) = resolve_canvas_preset(&canvas, is_target, query_preset) else {
             continue;
         };
-        let is_primary =
-            single_canvas || canvas.get_attribute("data-sim-primary").as_deref() == Some("1");
-        let Some(preset) = resolve_canvas_preset(&canvas, is_primary, query_preset) else {
-            continue;
-        };
-        let bind_bridge = !bridge_bound && (is_primary || i == 0);
-        bridge_bound |= bind_bridge;
         mount_canvas(
             window,
             &canvas,
             preset,
             reduced,
-            (embed, start_manual, alpha, bind_bridge),
+            (embed, start_manual, alpha, is_target),
         );
     }
 }
@@ -442,6 +444,7 @@ fn wire_reduced_motion(window: &Window, mount: &Rc<RefCell<DdsC1Mount>>) {
         if let Ok(mut inner) = m.try_borrow_mut() {
             inner.controller.set_reduced_motion(mql_cb.matches());
             inner.sync_toggle_button();
+            inner.render_current_frame();
         }
     });
     let _ = mql.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());

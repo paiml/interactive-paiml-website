@@ -120,7 +120,7 @@ const PRESET_META: [PresetMeta; 11] = [
     },
     PresetMeta {
         slug: "c3-residual-wall",
-        aria_label: "3D OLS residual histogram wall extruded across 11 leagues showing tail asymmetry",
+        aria_label: "3D OLS residual histogram wall spanning -14 to +14 rating points with clamped edge bins across 11 leagues",
         cam: [0.54, 0.42, 11.4, 0.0, 1.15, 0.0],
         orbit_rate: 0.14,
     },
@@ -418,10 +418,11 @@ impl DdsC3Controller {
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.params.reduced_motion = reduced;
         if reduced {
-            self.flags |= FLAG_REDUCED;
+            self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            self.flags |= FLAG_DIRTY;
         }
     }
 
@@ -566,18 +567,19 @@ impl DdsC3Controller {
     }
 
     fn set_yaw(&mut self, num: f32) {
-        self.camera.orbit(num, 0.0);
+        self.camera.yaw = self.preset.default_camera().yaw + num;
         self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_pitch(&mut self, num: f32) {
-        self.camera.orbit(0.0, num);
+        self.camera.pitch = (self.preset.default_camera().pitch + num).clamp(-1.35, 1.35);
         self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
-            self.camera.zoom(num.clamp(0.25, 4.0));
+            self.camera.distance =
+                (self.preset.default_camera().distance * num.clamp(0.25, 4.0)).clamp(2.2, 42.0);
             self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
@@ -707,6 +709,16 @@ impl DdsC3Controller {
         }
     }
 
+    fn seed_label(seed: u64) -> &'static str {
+        match seed {
+            1208 => "EUR · Seed 1208",
+            1209 => "EUR · Seed 1209",
+            1210 => "EUR · Seed 1210",
+            1211 => "EUR · Seed 1211",
+            _ => "EUR · Custom Seed",
+        }
+    }
+
     #[must_use]
     pub fn scenario_label(&self) -> &'static str {
         const LEAGUES: [&str; 11] = [
@@ -722,24 +734,13 @@ impl DdsC3Controller {
             "POL · Ekstra",
             "SUI · Alpine",
         ];
-        const SEEDS: [&str; 4] = [
-            "EUR · Seed 1208",
-            "EUR · Seed 1209",
-            "EUR · Seed 1210",
-            "EUR · Seed 1211",
-        ];
         match self.preset {
-            DdsC3Preset::LeakageBeams => {
-                if self.params.clean_mode {
-                    "Mode · Clean"
-                } else {
-                    "Mode · Leaky"
-                }
-            }
+            DdsC3Preset::LeakageBeams if self.params.clean_mode => "Mode · Clean",
+            DdsC3Preset::LeakageBeams => "Mode · Leaky",
             DdsC3Preset::FormTrails | DdsC3Preset::RestSurface => {
                 LEAGUES[usize::from(self.params.league_id.saturating_sub(1)).min(10)]
             }
-            _ => SEEDS[usize::from(self.scenario_idx % 4)],
+            _ => Self::seed_label(self.db.seed),
         }
     }
 
@@ -774,7 +775,7 @@ impl DdsC3Controller {
         match cached {
             CachedData::Split(sp) => {
                 if preset == DdsC3Preset::RandomSplitConveyor {
-                    s.push_str("80/20 · Leaked=");
+                    s.push_str("Rand 80/20 · Leaked=");
                     push_u32(s, sp.random_leaked_future);
                 } else {
                     s.push_str("Train=");
@@ -923,6 +924,16 @@ pub fn parse_manual_step_query(search: &str) -> bool {
         .any(|pair| matches!(pair.split_once('='), Some(("manual_step", "1" | "true"))))
 }
 
+/// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
+/// prefers the first canvas marked `data-sim-primary="1"`, falling back to canvas `0` only if none is marked.
+#[must_use]
+pub fn select_bridge_canvas_index(is_primary: &[bool]) -> Option<usize> {
+    if is_primary.is_empty() {
+        return None;
+    }
+    is_primary.iter().position(|&p| p).or(Some(0))
+}
+
 /// Extract optional `?sim=<slug>` override from query string.
 #[must_use]
 pub fn parse_sim_query(search: &str) -> Option<DdsC3Preset> {
@@ -1049,19 +1060,6 @@ mod tests {
         ctrl.cycle_scenario();
         assert_eq!(ctrl.scenario_label(), "Mode · Leaky");
 
-        // All-league preset cycles deterministic seeds cleanly & resets back to DEFAULT_SEED.
-        let mut null_ctrl = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
-        assert_eq!(null_ctrl.scenario_label(), "EUR · Seed 1208");
-        null_ctrl.cycle_scenario();
-        assert_eq!(null_ctrl.scenario_label(), "EUR · Seed 1209");
-        assert_eq!(null_ctrl.db.seed, 1209);
-        null_ctrl.apply_params("scenario=0");
-        assert_eq!(null_ctrl.db.seed, DEFAULT_SEED);
-        null_ctrl.apply_params("scenario=0");
-        null_ctrl.cycle_scenario();
-        null_ctrl.reset();
-        assert_eq!(null_ctrl.db.seed, DEFAULT_SEED);
-
         // Verify FormTrails reset rebuilds cached trails back to league 1.
         let mut ft_ctrl = DdsC3Controller::new(DdsC3Preset::FormTrails, false);
         let eng_lines = ft_ctrl.prepare_scene().1.lines.clone();
@@ -1089,7 +1087,14 @@ mod tests {
         assert!((ctrl.params.height.unwrap() - 1.1).abs() < 1e-5);
         assert!(!ctrl.params.clean_mode);
         assert_eq!(ctrl.db.seed, 1209);
+        ctrl.apply_params("yaw=+0.1&pitch=-0.05&zoom=1.1");
         let cam_yaw = ctrl.camera.yaw;
+        let cam_pitch = ctrl.camera.pitch;
+        let cam_dist = ctrl.camera.distance;
+        ctrl.apply_params("yaw=+0.1&pitch=-0.05&zoom=1.1");
+        assert!((ctrl.camera.yaw - cam_yaw).abs() < 1e-6);
+        assert!((ctrl.camera.pitch - cam_pitch).abs() < 1e-6);
+        assert!((ctrl.camera.distance - cam_dist).abs() < 1e-6);
         ctrl.apply_params("t=2.0");
         assert!((ctrl.camera.yaw - cam_yaw).abs() < 1e-6);
         ctrl.apply_params("scenario=0");
@@ -1106,9 +1111,51 @@ mod tests {
 
     #[test]
     fn parsers_split_cutoff_embed_and_boot_js() {
+        // All-league preset cycles deterministic seeds cleanly & reflects custom seeds accurately.
+        let mut null_ctrl = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        assert_eq!(null_ctrl.scenario_label(), "EUR · Seed 1208");
+        null_ctrl.cycle_scenario();
+        assert_eq!(null_ctrl.scenario_label(), "EUR · Seed 1209");
+        assert_eq!(null_ctrl.db.seed, 1209);
+        null_ctrl.cycle_scenario();
+        assert_eq!(null_ctrl.scenario_label(), "EUR · Seed 1210");
+        null_ctrl.cycle_scenario();
+        assert_eq!(null_ctrl.scenario_label(), "EUR · Seed 1211");
+        null_ctrl.apply_params("seed=42");
+        assert_eq!(null_ctrl.scenario_label(), "EUR · Custom Seed");
+        null_ctrl.apply_params("scenario=0");
+        assert_eq!(null_ctrl.db.seed, DEFAULT_SEED);
+        null_ctrl.apply_params("scenario=0");
+        null_ctrl.cycle_scenario();
+        null_ctrl.reset();
+        assert_eq!(null_ctrl.db.seed, DEFAULT_SEED);
+
+        // Verify LeakageBeams reduced-motion renders full beams, clean mode removes them, and phase decay works.
+        let mut lk = DdsC3Controller::new(DdsC3Preset::LeakageBeams, true);
+        let leaky_lines = lk.prepare_scene().1.lines.len();
+        lk.set_reduced_motion(false);
+        lk.step_to(5.5);
+        let _ = lk.prepare_scene();
+        lk.apply_params("mode=clean");
+        let clean_lines = lk.prepare_scene().1.lines.len();
+        assert!(leaky_lines > clean_lines);
+
+        // Verify TimeCutoffPlane keeps all points strictly separated from cut_x = 1.45.
+        let mut tc = DdsC3Controller::new(DdsC3Preset::TimeCutoffPlane, true);
+        let tc_pts = &tc.prepare_scene().1.points;
+        assert_ne!(tc_pts.as_slice(), []);
+        for i in (0..tc_pts.len()).step_by(math3d::VERTEX_FLOATS) {
+            assert!((tc_pts[i] - 1.45).abs() >= 0.15);
+        }
+
         // Verify RandomSplitConveyor readout reports leaked future count and calibration skips empty bins.
         let rsc = DdsC3Controller::new(DdsC3Preset::RandomSplitConveyor, true);
         assert!(rsc.invariant_readout().contains("Leaked="));
+
+        assert_eq!(select_bridge_canvas_index(&[]), None);
+        assert_eq!(select_bridge_canvas_index(&[false, false]), Some(0));
+        assert_eq!(select_bridge_canvas_index(&[false, true, false]), Some(1));
+        assert_eq!(select_bridge_canvas_index(&[true, true]), Some(0));
 
         let mut cal_eval = analytics::ModelEvalData {
             cal_pred_mean: [0.0; 10],

@@ -29,8 +29,10 @@ jobs:
         with:
           components: rustfmt, clippy, llvm-tools-preview
           targets: wasm32-unknown-unknown
-      - name: Install cargo-llvm-cov
+      - name: Install cargo-llvm-cov & wasm-bindgen-cli
         uses: taiki-e/install-action@e84908970a1382fc59610f774352e02d2a3bd167 # cargo-llvm-cov
+        with:
+          tool: cargo-llvm-cov,wasm-bindgen@0.2.118
       - name: Install Sovereign Gate Tools (bashrs, pv, probador, pmat) & Ensure Headless Chrome
         run: |
           set -euo pipefail
@@ -346,35 +348,52 @@ jobs:
       - name: DDS Sim Core Check, Clippy, Tests & Coverage (100% lines)
         working-directory: crates/dds-sim-core
         run: |
+          set -euo pipefail
           cargo fmt -- --check
-          cargo clippy --all-targets -- -D warnings
-          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test
-          cargo llvm-cov --show-missing-lines --fail-under-lines 100
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100
       - name: DDS C1 Web Check, Clippy, Tests, Coverage (100% lines) & WASM Size Gate
         working-directory: crates/dds-c1-web
         run: |
+          set -euo pipefail
           cargo fmt -- --check
-          cargo clippy --all-targets -- -D warnings
-          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test
-          cargo llvm-cov --show-missing-lines --fail-under-lines 100
-          cargo build --target wasm32-unknown-unknown --release
-          raw_gz=$(gzip -9 -c target/wasm32-unknown-unknown/release/dds_c1_web.wasm | wc -c)
-          echo "dds-c1-web pre-bindgen wasm gz: ${raw_gz} B (includes __wasm_bindgen_unstable metadata; post-bindgen <= 58368 B)"
-          test "${raw_gz}" -le 240000
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100
+          cargo build --locked --target wasm32-unknown-unknown --release
+          rm -rf /tmp/dds-c1-pkg
+          wasm-bindgen --target web --no-typescript --out-dir /tmp/dds-c1-pkg target/wasm32-unknown-unknown/release/dds_c1_web.wasm
+          wasm_gz=$(gzip -9 -c /tmp/dds-c1-pkg/dds_c1_web_bg.wasm | wc -c)
+          js_gz=$(gzip -9 -c /tmp/dds-c1-pkg/dds_c1_web.js | wc -c)
+          combined_gz=$((wasm_gz + js_gz))
+          echo "dds-c1-web post-bindgen wasm gz: ${wasm_gz} B (<= 58368 B), combined gz: ${combined_gz} B (<= 65000 B)"
+          rm -rf /tmp/dds-c1-pkg
+          test "${wasm_gz}" -gt 0
+          test "${wasm_gz}" -le 58368
+          test "${combined_gz}" -le 65000
       - name: DDS C3 Web Check, Clippy, Tests, Coverage (100% lines) & WASM Size Gate
         working-directory: crates/dds-c3-web
         run: |
+          set -euo pipefail
           cargo fmt -- --check
-          cargo clippy --all-targets -- -D warnings
-          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test
-          cargo llvm-cov --show-missing-lines --fail-under-lines 100
-          cargo build --target wasm32-unknown-unknown --release
-          raw_gz=$(gzip -9 -c target/wasm32-unknown-unknown/release/dds_c3_web.wasm | wc -c)
-          echo "dds-c3-web pre-bindgen wasm gz: ${raw_gz} B (includes __wasm_bindgen_unstable metadata; post-bindgen <= 58368 B)"
-          test "${raw_gz}" -le 240000
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100
+          cargo build --locked --target wasm32-unknown-unknown --release
+          rm -rf /tmp/dds-c3-pkg
+          wasm-bindgen --target web --no-typescript --out-dir /tmp/dds-c3-pkg target/wasm32-unknown-unknown/release/dds_c3_web.wasm
+          wasm_gz=$(gzip -9 -c /tmp/dds-c3-pkg/dds_c3_web_bg.wasm | wc -c)
+          js_gz=$(gzip -9 -c /tmp/dds-c3-pkg/dds_c3_web.js | wc -c)
+          combined_gz=$((wasm_gz + js_gz))
+          echo "dds-c3-web post-bindgen wasm gz: ${wasm_gz} B (<= 58368 B), combined gz: ${combined_gz} B (<= 65000 B)"
+          rm -rf /tmp/dds-c3-pkg
+          test "${wasm_gz}" -gt 0
+          test "${wasm_gz}" -le 58368
+          test "${combined_gz}" -le 65000
       - name: E2E Playbook & Headless Chrome Probar Gate
         run: |
           probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out
