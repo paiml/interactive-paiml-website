@@ -1,4 +1,4 @@
-//! Browser DOM, getComputedStyle palette, regime selector, Taylor Rule sliders, fullscreen, apr-editor & share URL host (`wasm32`).
+//! Browser DOM, getComputedStyle palette, regime selector, continuous parameter sliders, fullscreen, apr-editor & share URL host (`wasm32`).
 //! Strictly zero inline `style="..."` attributes (CSP `style-src 'self'`).
 
 use std::cell::RefCell;
@@ -14,6 +14,7 @@ use web_sys::{
 };
 
 use crate::common::{fmt_fixed2, parse_css_color, parse_f64_decimal, Palette, SimPreset};
+use crate::housing_hpi::ALL_HOUSING_REGIMES;
 use crate::render::Canvas2dRenderer;
 use crate::sim::FinancePack04Controller;
 use crate::taylor_rule::ALL_REGIMES;
@@ -22,6 +23,7 @@ type RafCb = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
 
 struct SliderBinding {
     key: &'static str,
+    is_int: bool,
     input: HtmlInputElement,
     value_el: Element,
 }
@@ -75,7 +77,12 @@ impl MountedSim {
 
     fn sync_sliders(&self) {
         for b in &self.sliders {
-            let s = fmt_fixed2(self.ctrl.param_value(b.key));
+            let v = self.ctrl.param_value(b.key);
+            let s = if b.is_int {
+                (v.round() as i32).to_string()
+            } else {
+                fmt_fixed2(v)
+            };
             b.input.set_value(&s);
             b.value_el.set_text_content(Some(&s));
         }
@@ -203,12 +210,27 @@ fn append_select_options(doc: &Document, sel_el: &Element, labels: &[&str]) {
     }
 }
 
-fn build_preset_select(doc: &Document, scope: &Element) -> Option<HtmlSelectElement> {
+fn build_preset_select(
+    doc: &Document,
+    scope: &Element,
+    preset: SimPreset,
+) -> Option<HtmlSelectElement> {
     let controls = q_sel(scope, ".sim-controls")?;
     let sel_el = doc.create_element("select").ok()?;
-    let labels: Vec<&str> = ALL_REGIMES.iter().map(|r| r.label()).collect();
-    let _ = sel_el.set_attribute("aria-label", "Historical Monetary Regime Preset");
-    let _ = sel_el.set_attribute("data-taylor-regime", "");
+    let (aria, attr, labels): (&str, &str, Vec<&str>) = match preset {
+        SimPreset::TaylorRuleFedFunds => (
+            "Historical Monetary Regime Preset",
+            "data-taylor-regime",
+            ALL_REGIMES.iter().map(|r| r.label()).collect(),
+        ),
+        SimPreset::HousingPriceIndexFhfa => (
+            "Historical Housing Regime Preset",
+            "data-hpi-regime",
+            ALL_HOUSING_REGIMES.iter().map(|r| r.label()).collect(),
+        ),
+    };
+    let _ = sel_el.set_attribute("aria-label", aria);
+    let _ = sel_el.set_attribute(attr, "");
     append_select_options(doc, &sel_el, &labels);
     let _ = controls.append_child(&sel_el);
     sel_el.dyn_into::<HtmlSelectElement>().ok()
@@ -226,7 +248,14 @@ fn append_value_options(doc: &Document, sel_el: &Element, items: &[(&str, &str)]
     }
 }
 
-fn build_zlb_select(doc: &Document, scope: &Element) -> Option<HtmlSelectElement> {
+fn build_zlb_select(
+    doc: &Document,
+    scope: &Element,
+    preset: SimPreset,
+) -> Option<HtmlSelectElement> {
+    if preset != SimPreset::TaylorRuleFedFunds {
+        return None;
+    }
     let controls = q_sel(scope, ".sim-controls")?;
     let sel_el = doc.create_element("select").ok()?;
     let _ = sel_el.set_attribute("aria-label", "Zero Lower Bound Floor");
@@ -243,13 +272,8 @@ fn build_zlb_select(doc: &Document, scope: &Element) -> Option<HtmlSelectElement
     sel_el.dyn_into::<HtmlSelectElement>().ok()
 }
 
-fn build_one_slider(
-    doc: &Document,
-    grid: &Element,
-    key: &'static str,
-    label: &str,
-    bounds: (&str, &str, &str),
-) -> Option<SliderBinding> {
+fn build_one_slider(doc: &Document, grid: &Element, spec: SliderSpec) -> Option<SliderBinding> {
+    let (key, label, is_int, bounds) = spec;
     let wrap = doc.create_element("div").ok()?;
     let _ = wrap.set_attribute("class", "studio-field");
     let lbl = doc.create_element("label").ok()?;
@@ -269,6 +293,7 @@ fn build_one_slider(
     let input = inp_el.dyn_into::<HtmlInputElement>().ok()?;
     Some(SliderBinding {
         key,
+        is_int,
         input,
         value_el: val_span,
     })
@@ -277,17 +302,55 @@ fn build_one_slider(
 type SliderSpec = (
     &'static str,
     &'static str,
+    bool,
     (&'static str, &'static str, &'static str),
 );
 
 const F07_SLIDERS: [SliderSpec; 4] = [
-    ("r_star", "Neutral r* (%)", ("-2.00", "8.00", "0.25")),
-    ("pi_star", "Target pi* (%)", ("0.00", "10.00", "0.25")),
-    ("w_pi", "Inflation Weight w_pi", ("0.00", "3.00", "0.10")),
-    ("w_y", "Output Gap Weight w_y", ("0.00", "3.00", "0.10")),
+    ("r_star", "Neutral r* (%)", false, ("-2.00", "8.00", "0.25")),
+    (
+        "pi_star",
+        "Target pi* (%)",
+        false,
+        ("0.00", "10.00", "0.25"),
+    ),
+    (
+        "w_pi",
+        "Inflation Weight w_pi",
+        false,
+        ("0.00", "3.00", "0.10"),
+    ),
+    (
+        "w_y",
+        "Output Gap Weight w_y",
+        false,
+        ("0.00", "3.00", "0.10"),
+    ),
 ];
 
-fn build_preset_sliders(doc: &Document, scope: &Element) -> Vec<SliderBinding> {
+const F08_SLIDERS: [SliderSpec; 4] = [
+    (
+        "down_pct",
+        "Down Payment (%)",
+        false,
+        ("0.00", "80.00", "1.00"),
+    ),
+    (
+        "rate_pct",
+        "Mortgage Rate (%)",
+        false,
+        ("0.50", "20.00", "0.10"),
+    ),
+    ("term_years", "Loan Term (yr)", true, ("5", "40", "1")),
+    (
+        "base_year",
+        "Real HPI Base Year",
+        true,
+        ("1975", "2024", "1"),
+    ),
+];
+
+fn build_preset_sliders(doc: &Document, scope: &Element, preset: SimPreset) -> Vec<SliderBinding> {
     let Some(controls) = q_sel(scope, ".sim-controls") else {
         return Vec::new();
     };
@@ -295,10 +358,14 @@ fn build_preset_sliders(doc: &Document, scope: &Element) -> Vec<SliderBinding> {
         return Vec::new();
     };
     let _ = grid.set_attribute("class", "studio-sliders");
-    let _ = grid.set_attribute("data-taylor-sliders", "");
+    let (attr, specs): (&str, &[SliderSpec]) = match preset {
+        SimPreset::TaylorRuleFedFunds => ("data-taylor-sliders", &F07_SLIDERS),
+        SimPreset::HousingPriceIndexFhfa => ("data-hpi-sliders", &F08_SLIDERS),
+    };
+    let _ = grid.set_attribute(attr, "");
     let mut out = Vec::new();
-    for &(key, lbl, bounds) in &F07_SLIDERS {
-        if let Some(b) = build_one_slider(doc, &grid, key, lbl, bounds) {
+    for &spec in specs {
+        if let Some(b) = build_one_slider(doc, &grid, spec) {
             out.push(b);
         }
     }
@@ -322,9 +389,9 @@ fn mount_one(
     };
     let spec_el = q_sel(&scope, "[data-apr-spec]").and_then(|e| e.dyn_into().ok());
     let share_el = q_sel(&scope, "[data-apr-share-url]").and_then(|e| e.dyn_into().ok());
-    let regime_sel = build_preset_select(doc, &scope);
-    let zlb_sel = build_zlb_select(doc, &scope);
-    let sliders = build_preset_sliders(doc, &scope);
+    let regime_sel = build_preset_select(doc, &scope, preset);
+    let zlb_sel = build_zlb_select(doc, &scope, preset);
+    let sliders = build_preset_sliders(doc, &scope, preset);
 
     let mut mounted = MountedSim {
         window: window.clone(),
@@ -356,7 +423,7 @@ fn mount_one(
 
     let state = Rc::new(RefCell::new(mounted));
     bind_buttons(&scope, &state);
-    bind_taylor_controls(&state);
+    bind_pack_controls(&state);
     bind_zlb_select(&state);
     bind_apr_editor(&scope, &state);
     wire_fullscreen(doc, &scope, &state);
@@ -365,7 +432,7 @@ fn mount_one(
     start_raf(state);
 }
 
-fn bind_taylor_controls(state: &Rc<RefCell<MountedSim>>) {
+fn bind_pack_controls(state: &Rc<RefCell<MountedSim>>) {
     let (sel_opt, slider_refs): (
         Option<HtmlSelectElement>,
         Vec<(&'static str, HtmlInputElement)>,

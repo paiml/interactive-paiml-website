@@ -1,7 +1,9 @@
-//! `finance-pack-04-web` — Cited Financial Simulation F07 (Taylor Rule vs Effective Federal Funds Rate, 1960-2024) in zero-JS Rust+WASM Canvas2D.
+//! `finance-pack-04-web` — Cited Financial Simulations F07 (Taylor Rule vs Effective Federal Funds Rate, 1960-2024)
+//! and F08 (US Real Home Prices & Price-to-Income, FHFA HPI 1975-2024) in zero-JS Rust+WASM Canvas2D.
 
 pub mod common;
 pub mod data;
+pub mod housing_hpi;
 pub mod sim;
 pub mod taylor_rule;
 

@@ -930,6 +930,14 @@ fn finance_rates_graphic(slug: &str, t: &Tokens) -> String {
              <circle cx=\"240\" cy=\"104\" r=\"5\" fill=\"{}\"/><circle cx=\"390\" cy=\"236\" r=\"5\" fill=\"{}\"/>",
             t.bg_elev, t.border_subtle, t.text_muted, t.accent, t.blue, t.green, t.coral
         ),
+        "housing-price-index-fhfa" => format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"104\" y1=\"210\" x2=\"536\" y2=\"210\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\
+             <path d=\"M 104 246 L 176 232 L 260 212 L 348 164 L 408 182 L 478 134 L 536 102\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.6\"/>\
+             <path d=\"M 104 236 L 176 234 L 260 224 L 348 188 L 408 214 L 478 176 L 536 164\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"348\" cy=\"164\" r=\"5\" fill=\"{}\"/><circle cx=\"536\" cy=\"102\" r=\"5\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.coral, t.accent, t.blue, t.green, t.coral
+        ),
         _ => format!(
             "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
              <line x1=\"104\" y1=\"124\" x2=\"536\" y2=\"232\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/>\

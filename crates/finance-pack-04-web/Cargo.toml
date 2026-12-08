@@ -3,7 +3,7 @@ name = "finance-pack-04-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Cited financial simulations pack 04 (F07 Taylor Rule vs Effective Federal Funds Rate 1960-2024) in zero-JS Rust+WASM Canvas2D"
+description = "Cited financial simulations pack 04 (F07 Taylor Rule + F08 US Real Home Prices & Price-to-Income FHFA HPI) in zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 

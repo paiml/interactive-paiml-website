@@ -67,7 +67,7 @@ finance_queue:
     dataset: "FHFA House Price Index + BLS CPI-U + Census Median Income (US-Gov-PD)"
     license_spdx: "US-Gov-PD"
     contract: "Real HPI = HPI_nom * CPI(t0)/CPI(t); mortgage affordability payment identity in f64."
-    status: queued
+    status: shipped
   - id: F09
     slug: bond-duration-convexity
     pack: finance-pack-05
