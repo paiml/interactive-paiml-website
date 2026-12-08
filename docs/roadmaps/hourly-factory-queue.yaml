@@ -282,7 +282,7 @@ terminal_queue:
     tool: apr
     route: /terminals/aprender-apr-inspect-infer/
     title: "apr inspect & deterministic .apr model inference CLI"
-    status: queued
+    status: shipped
   - id: T05
     slug: depyler-python-to-rust-lift
     tool: depyler
