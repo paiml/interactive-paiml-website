@@ -150,7 +150,8 @@ impl SoccerDb {
             .collect()
     }
 
-    /// C1 1.2.3 (SQL engine path): Group-aggregate goals per season for `league_id`.
+    /// C1 1.2.3 (single-pass grouped path): Bucket-aggregate goals per season for `league_id`
+    /// over in-memory synthetic CC0 rows (models SQL `GROUP BY season` without an external engine).
     #[must_use]
     pub fn goals_per_season_sql(&self, league_id: u16) -> [SeasonGoalRow; 8] {
         let mut mc = [0u32; 8];
@@ -174,7 +175,8 @@ impl SoccerDb {
         })
     }
 
-    /// C1 1.2.3 (Python `DataFrame` path): Independent filter-and-sum per season verifying exact parity.
+    /// C1 1.2.3 (per-season filter path): Independent filter-and-sum over in-memory synthetic CC0
+    /// rows (models Python `DataFrame` filtering without an external runtime).
     #[must_use]
     pub fn goals_per_season_python(&self, league_id: u16) -> [SeasonGoalRow; 8] {
         std::array::from_fn(|s| {
@@ -201,7 +203,8 @@ impl SoccerDb {
         })
     }
 
-    /// C1 1.2.3: Verify cell-by-cell equality between SQL and Python engines.
+    /// C1 1.2.3: Twin-algorithm parity check between single-pass bucket aggregation and per-season
+    /// filter-and-sum over the synthetic CC0 `SoccerDb` rows (not an external SQL engine).
     #[must_use]
     pub fn two_engines_parity(&self, league_id: u16) -> bool {
         self.goals_per_season_sql(league_id) == self.goals_per_season_python(league_id)
@@ -265,8 +268,8 @@ impl SoccerDb {
             },
             SchemaEdge {
                 from_idx: 0,
-                to_idx: 2,
-                fk_column: "lineup_player_id",
+                to_idx: 4,
+                fk_column: "away_team_api_id",
             },
             SchemaEdge {
                 from_idx: 5,
@@ -287,7 +290,8 @@ impl SoccerDb {
         SchemaSummary { nodes, edges }
     }
 
-    /// C1 1.3.3: Measured Parquet column byte sizes for `Match` (plain + dictionary/RLE estimates).
+    /// C1 1.3.3: Deterministic schema-derived Parquet column byte footprint estimates for
+    /// 10 real `MatchRow` fields (plain + dictionary/RLE sizing model, not an external file).
     #[must_use]
     pub fn match_parquet_column_bytes(&self) -> [ParquetColumnFootprint; 10] {
         let n = self.matches.len() as u32;
@@ -313,8 +317,8 @@ impl SoccerDb {
                 queried_default: true,
             },
             ParquetColumnFootprint {
-                name: "date",
-                bytes: n * 6,
+                name: "stage",
+                bytes: (n / 4) + 256,
                 queried_default: false,
             },
             ParquetColumnFootprint {
@@ -338,9 +342,9 @@ impl SoccerDb {
                 queried_default: true,
             },
             ParquetColumnFootprint {
-                name: "lineup_22_cols",
-                bytes: n * 44,
-                queried_default: false,
+                name: "away_team_goal",
+                bytes: (n / 2) + 128,
+                queried_default: true,
             },
         ]
     }
@@ -616,16 +620,18 @@ mod tests {
         assert_eq!(schema.nodes[0].row_count as usize, db.matches.len());
         assert_eq!(schema.edges.len(), 7);
 
-        // 1.3.3 Parquet column footprints
+        // 1.3.3 Parquet column footprints (real MatchRow fields only)
         let cols = db.match_parquet_column_bytes();
         assert_eq!(cols.len(), 10);
+        assert!(cols.iter().any(|c| c.name == "away_team_goal"));
+        assert!(cols.iter().any(|c| c.name == "stage"));
         let queried_bytes: u32 = cols
             .iter()
             .filter(|c| c.queried_default)
             .map(|c| c.bytes)
             .sum();
         let total_bytes: u32 = cols.iter().map(|c| c.bytes).sum();
-        assert!(queried_bytes < total_bytes / 10);
+        assert!(queried_bytes < total_bytes / 4);
 
         // 2.1.3 WHERE filter cloud
         let filt = db.filter_matches_by_season(7);
