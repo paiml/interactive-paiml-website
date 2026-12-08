@@ -2,10 +2,21 @@
 //! Every color is drawn exclusively from `Tokens`; zero active SVG content.
 
 use crate::content::{
-    CheatSheetEntry, FinanceEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry,
+    CheatSheetEntry, Content, FinanceEntry, GameEntry, MathEntry, ModelEntry, SimulationEntry,
     SolutionEntry, TerminalEntry, Tokens,
 };
 use crate::html::escape_text;
+use std::sync::{Arc, OnceLock};
+
+/// OpenGraph / Twitter summary_large_image width in pixels.
+pub const OG_PNG_WIDTH: u32 = 1200;
+/// OpenGraph / Twitter summary_large_image height in pixels.
+pub const OG_PNG_HEIGHT: u32 = 630;
+/// Maximum allowed OpenGraph PNG byte budget (300 KB).
+pub const MAX_OG_PNG_BYTES: usize = 307_200;
+
+const FONT_MONO_REGULAR: &[u8] = include_bytes!("../fonts/LiberationMono-Regular.ttf");
+const FONT_MONO_BOLD: &[u8] = include_bytes!("../fonts/LiberationMono-Bold.ttf");
 
 fn hash_seed(s: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
@@ -1250,6 +1261,106 @@ pub fn favicon(t: &Tokens) -> String {
     )
 }
 
+/// Generate the deterministic site-wide OpenGraph SVG card rasterized to `posters/site-og.png`.
+pub fn site_og_svg(c: &Content) -> String {
+    let t = &c.tokens;
+    let total = c.product_count();
+    let body = format!(
+        "<rect x=\"48\" y=\"76\" width=\"544\" height=\"196\" rx=\"6\" fill=\"{elev}\" stroke=\"{bdr}\" stroke-width=\"1.5\"/>\
+         <rect x=\"72\" y=\"100\" width=\"112\" height=\"58\" rx=\"4\" fill=\"{ground}\" stroke=\"{acc}\" stroke-width=\"1.5\"/>\
+         <text x=\"128\" y=\"128\" text-anchor=\"middle\" fill=\"{acc}\" font-family=\"monospace\" font-size=\"18\" font-weight=\"700\">{models}</text>\
+         <text x=\"128\" y=\"146\" text-anchor=\"middle\" fill=\"{mut}\" font-family=\"monospace\" font-size=\"10\">.APR MODELS</text>\
+         <rect x=\"200\" y=\"100\" width=\"112\" height=\"58\" rx=\"4\" fill=\"{ground}\" stroke=\"{grn}\" stroke-width=\"1.5\"/>\
+         <text x=\"256\" y=\"128\" text-anchor=\"middle\" fill=\"{grn}\" font-family=\"monospace\" font-size=\"18\" font-weight=\"700\">{sims}</text>\
+         <text x=\"256\" y=\"146\" text-anchor=\"middle\" fill=\"{mut}\" font-family=\"monospace\" font-size=\"10\">SIMULATIONS</text>\
+         <rect x=\"328\" y=\"100\" width=\"112\" height=\"58\" rx=\"4\" fill=\"{ground}\" stroke=\"{blu}\" stroke-width=\"1.5\"/>\
+         <text x=\"384\" y=\"128\" text-anchor=\"middle\" fill=\"{blu}\" font-family=\"monospace\" font-size=\"18\" font-weight=\"700\">{games}</text>\
+         <text x=\"384\" y=\"146\" text-anchor=\"middle\" fill=\"{mut}\" font-family=\"monospace\" font-size=\"10\">WASM GAMES</text>\
+         <rect x=\"456\" y=\"100\" width=\"112\" height=\"58\" rx=\"4\" fill=\"{ground}\" stroke=\"{cor}\" stroke-width=\"1.5\"/>\
+         <text x=\"512\" y=\"128\" text-anchor=\"middle\" fill=\"{cor}\" font-family=\"monospace\" font-size=\"18\" font-weight=\"700\">{total}</text>\
+         <text x=\"512\" y=\"146\" text-anchor=\"middle\" fill=\"{mut}\" font-family=\"monospace\" font-size=\"10\">ARTIFACTS</text>\
+         <line x1=\"72\" y1=\"182\" x2=\"568\" y2=\"182\" stroke=\"{bdr}\" stroke-width=\"1\"/>\
+         <text x=\"72\" y=\"210\" fill=\"{pri}\" font-family=\"monospace\" font-size=\"14\" font-weight=\"700\">Pure-Rust + WebAssembly // Zero Hand-Written JS</text>\
+         <text x=\"72\" y=\"236\" fill=\"{sec}\" font-family=\"monospace\" font-size=\"11\">Models | Sims | Solutions | Sheets | Math | Games | Maps | Finance | Notebooks | CLI</text>",
+        elev = t.bg_elev,
+        bdr = t.border_subtle,
+        ground = t.bg_ground,
+        acc = t.accent,
+        grn = t.green,
+        blu = t.blue,
+        cor = t.coral,
+        mut = t.text_muted,
+        pri = t.text_primary,
+        sec = t.text_secondary,
+        models = c.models.len(),
+        sims = c.simulations.len(),
+        games = c.games.len(),
+    );
+    let footer = format!("{total} reproducible Sovereign AI Stack artifacts | paiml.com");
+    wrap_poster(t, &c.site.hero_eyebrow, &c.site.title, &footer, &body)
+}
+
+fn og_fontdb() -> &'static Arc<resvg::usvg::fontdb::Database> {
+    static DB: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
+    DB.get_or_init(|| {
+        let mut db = resvg::usvg::fontdb::Database::new();
+        db.load_font_data(FONT_MONO_REGULAR.to_vec());
+        db.load_font_data(FONT_MONO_BOLD.to_vec());
+        db.set_monospace_family("Liberation Mono");
+        db.set_sans_serif_family("Liberation Mono");
+        db.set_serif_family("Liberation Mono");
+        Arc::new(db)
+    })
+}
+
+fn parse_hex_rgb(hex: &str) -> Result<(u8, u8, u8), String> {
+    let raw = hex.strip_prefix('#').unwrap_or(hex);
+    if raw.len() != 6 {
+        return Err(format!("invalid hex color '{hex}'"));
+    }
+    let parse_ch = |slice: &str| {
+        u8::from_str_radix(slice, 16).map_err(|e| format!("invalid hex '{hex}': {e}"))
+    };
+    Ok((
+        parse_ch(&raw[0..2])?,
+        parse_ch(&raw[2..4])?,
+        parse_ch(&raw[4..6])?,
+    ))
+}
+
+fn enforce_og_png_budget(bytes: Vec<u8>, max_bytes: usize) -> Result<Vec<u8>, String> {
+    if bytes.len() > max_bytes {
+        return Err(format!(
+            "OG PNG {} B exceeds {max_bytes} B budget",
+            bytes.len()
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Rasterize an SVG poster into a deterministic 1200x630 PNG (`<= 307,200 B`).
+pub fn rasterize_svg_to_og_png(svg: &str, bg_hex: &str) -> Result<Vec<u8>, String> {
+    let (r, g, b) = parse_hex_rgb(bg_hex)?;
+    let opts = resvg::usvg::Options {
+        font_family: "Liberation Mono".to_string(),
+        fontdb: Arc::clone(og_fontdb()),
+        ..resvg::usvg::Options::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(svg, &opts)
+        .map_err(|e| format!("SVG parse failed for OG PNG rasterization: {e}"))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(OG_PNG_WIDTH, OG_PNG_HEIGHT)
+        .expect("1200x630 pixmap dimensions are valid");
+    pixmap.fill(resvg::tiny_skia::Color::from_rgba8(r, g, b, 255));
+    let sz = tree.size();
+    let scale = (OG_PNG_WIDTH as f32 / sz.width()).min(OG_PNG_HEIGHT as f32 / sz.height());
+    let tx = (OG_PNG_WIDTH as f32 - sz.width() * scale) * 0.5;
+    let ty = (OG_PNG_HEIGHT as f32 - sz.height() * scale) * 0.5;
+    let xform = resvg::tiny_skia::Transform::from_scale(scale, scale).post_translate(tx, ty);
+    resvg::render(&tree, xform, &mut pixmap.as_mut());
+    let bytes = pixmap.encode_png().expect("valid pixmap encodes to PNG");
+    enforce_og_png_budget(bytes, MAX_OG_PNG_BYTES)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1296,5 +1407,27 @@ mod tests {
         let mp = maps_atlas_poster(&c.maps_atlas, t);
         assert!(mp.len() <= 4_000, "maps poster too large: {}", mp.len());
         assert_eq!(mp, maps_atlas_poster(&c.maps_atlas, t));
+
+        let site_svg = site_og_svg(&c);
+        assert!(site_svg.contains(&c.product_count().to_string()));
+        let png_a = rasterize_svg_to_og_png(&site_svg, &t.bg_ground).expect("site PNG rasterizes");
+        let png_b = rasterize_svg_to_og_png(&site_svg, &t.bg_ground).expect("deterministic");
+        assert_eq!(png_a, png_b);
+        assert!(png_a.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]));
+        assert_eq!(&png_a[12..16], b"IHDR");
+        assert_eq!(
+            u32::from_be_bytes(png_a[16..20].try_into().unwrap()),
+            OG_PNG_WIDTH
+        );
+        assert_eq!(
+            u32::from_be_bytes(png_a[20..24].try_into().unwrap()),
+            OG_PNG_HEIGHT
+        );
+        assert!(png_a.len() <= MAX_OG_PNG_BYTES);
+
+        assert!(parse_hex_rgb("#fff").is_err());
+        assert!(parse_hex_rgb("#zzzzzz").is_err());
+        assert!(rasterize_svg_to_og_png("<not-valid-svg", &t.bg_ground).is_err());
+        assert!(enforce_og_png_budget(vec![0; 16], 8).is_err());
     }
 }

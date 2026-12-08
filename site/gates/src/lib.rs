@@ -6,8 +6,8 @@ pub mod shacl;
 
 use checks::{
     check_api_catalog, check_api_surfaces, check_cheatsheet_detail, check_embed_capable,
-    check_marketing_feed, check_mobile_game_css, check_palette_colors, check_svg_poster, gz_len,
-    inspect_html_page, Finding, ScriptPolicy,
+    check_home_product_count, check_marketing_feed, check_mobile_game_css, check_palette_colors,
+    check_svg_poster, gz_len, inspect_html_page, Finding, ScriptPolicy,
 };
 use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
@@ -846,16 +846,7 @@ pub fn verify_with_nt(
     verify_terminals(&c, &mut acc, &wasm_gz)?;
 
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
-    let expected_feed = c.models.len()
-        + c.simulations.len()
-        + c.solutions.len()
-        + c.cheatsheets.len()
-        + c.math.len()
-        + c.games.len()
-        + c.terminals.len()
-        + c.finance.len()
-        + c.notebooks.len()
-        + 2;
+    let expected_feed = c.product_count();
     let (feed_items, feed_findings) = check_marketing_feed(&feed_raw, expected_feed);
     acc.findings.extend(feed_findings);
 
@@ -873,6 +864,10 @@ pub fn verify_with_nt(
     }
 
     let (sitemap_urls, robots_valid) = check_sitemap(built_dir, &c, &mut acc.findings)?;
+    let home_html = read_text(&built_dir.join("index.html"))?;
+    let sitemap_raw = read_text(&built_dir.join("sitemap.xml"))?;
+    acc.findings
+        .extend(check_home_product_count(&home_html, &sitemap_raw));
     let links = verify_links_lock(site_dir, &acc.ext_urls, &mut acc.findings)?;
     let det_findings = check_determinism(site_dir)?;
     let feed_deterministic =
@@ -985,6 +980,7 @@ mod tests {
         let bad = verify(&site, &out).expect("verify runs");
         assert!(bad.iter().any(|x| x.path == "robots.txt"));
         assert!(bad.iter().any(|x| x.rule == "sitemap"));
+        assert!(bad.iter().any(|x| x.rule == "home-count"));
         assert!(bad.iter().any(|x| x.path == "math2"));
         assert!(bad.iter().any(|x| x.path == "games2d"));
         assert!(bad.iter().any(|x| x.path == "games3d"));

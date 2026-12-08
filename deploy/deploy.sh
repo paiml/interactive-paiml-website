@@ -7,6 +7,14 @@ BUCKET="${S3_BUCKET:-interactive.paiml.com-production-mces4cme}"
 REGION="${AWS_REGION:-us-east-1}"
 DIST_ID="${CF_DIST_ID:-ELY820FVFXAFF}"
 LIVE_URL="${LIVE_URL:-https://interactive.paiml.com}"
+# CloudFront Response Headers Policy target for distribution ELY820FVFXAFF (SITE-AUDIT-001 A-04/A-06):
+# - Remove `X-Frame-Options: DENY` so `?embed=1` interactive pages render inside allowed iframes.
+# - Enforce CSP framing allowlist via response header:
+#   frame-ancestors 'self' https://*.coursera.org https://*.paiml.com https://noahgift.com
+# - Ensure Default Root Object (`index.html`) uses the managed CachingOptimized + Compress policy
+#   so `/` returns `x-cache: Hit from cloudfront` with `content-encoding: br` (A-06).
+CF_FRAME_ANCESTORS="frame-ancestors 'self' https://*.coursera.org https://*.paiml.com https://noahgift.com"
+POSTER_CATEGORIES="models simulations solutions cheatsheets math games terminals maps finance notebooks"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "${SCRIPT_DIR}")"
 PUBLIC_DIR="${ROOT_DIR}/site/public"
@@ -14,8 +22,12 @@ E2E_MANIFEST="${ROOT_DIR}/site/e2e/Cargo.toml"
 PLAYBOOK_FILE="${ROOT_DIR}/playbooks/site-e2e.yaml"
 DRY_RUN=0
 TMP_WORK=''
+TMP_WASM_STAGE=''
 
 cleanup() {
+    if [ -n "${TMP_WASM_STAGE}" ] && [ -e "${TMP_WASM_STAGE}" ]; then
+        rm -rf -- "${TMP_WASM_STAGE:?}"
+    fi
     if [ -n "${TMP_WORK}" ] && [ -e "${TMP_WORK}" ]; then
         rm -rf -- "${TMP_WORK:?}"
     fi
@@ -80,9 +92,71 @@ require_glob() {
     validate_safe_path "${dir}" || return 1
     local target_path="${dir}/$2"
     local found
-    found="$(find "${dir}" -maxdepth 2 -type f -size +0c -path "${target_path}" | wc -l | tr -d ' ')"
+    found="$(find "${dir}" -maxdepth 3 -type f -size +0c -path "${target_path}" | wc -l | tr -d ' ')"
     if [ "${found}" -lt 1 ]; then
         err "missing or empty required asset matching $2 in ${dir}"
+        return 1
+    fi
+}
+
+detect_wasm_encoding() {
+    if command -v brotli >/dev/null 2>&1; then
+        printf 'br\n'
+    elif command -v gzip >/dev/null 2>&1; then
+        printf 'gzip\n'
+    else
+        err "neither brotli nor gzip found on PATH for .wasm wire compression"
+        return 1
+    fi
+}
+
+stage_compressed_wasm() {
+    local src_dir="$1"
+    local stage_dir="$2"
+    local encoding="$3"
+    validate_safe_path "${src_dir}" || return 1
+    validate_safe_path "${stage_dir}" || return 1
+    if [ ! -s "${src_dir}/.active-bundles" ]; then
+        err "missing or empty .active-bundles in ${src_dir}"
+        return 1
+    fi
+    local staged=0
+    local pack=''
+    local prefix=''
+    local wasm=''
+    local base=''
+    local dst=''
+    while IFS= read -r pack || [ -n "${pack}" ]; do
+        if [ -z "${pack}" ]; then
+            continue
+        fi
+        validate_pack_name "${pack}" || return 1
+        prefix="${pack//-/_}"
+        mkdir -p "${stage_dir}/${pack}" # bashrs disable-line=SEC010
+        for wasm in "${src_dir}/${pack}/${prefix}_web_bg."*.wasm; do
+            if [ ! -s "${wasm}" ]; then
+                err "missing or empty active wasm bundle for pack '${pack}'"
+                return 1
+            fi
+            base="${wasm##*/}"
+            dst="${stage_dir}/${pack}/${base}"
+            if [ "${encoding}" = "br" ]; then
+                brotli -q 11 -c "${wasm}" > "${dst}" || return 1
+            elif [ "${encoding}" = "gzip" ]; then
+                gzip -9 -c "${wasm}" > "${dst}" || return 1
+            else
+                err "unsupported wasm encoding '${encoding}'"
+                return 1
+            fi
+            if [ ! -s "${dst}" ]; then
+                err "compressed wasm output empty: ${dst}"
+                return 1
+            fi
+            staged=$((staged+1))
+        done
+    done < "${src_dir}/.active-bundles"
+    if [ "${staged}" -lt 1 ]; then
+        err "anti-vacuity refusal: staged 0 compressed .wasm files from ${src_dir}"
         return 1
     fi
 }
@@ -94,11 +168,15 @@ validate_public_dir() {
         return 1
     fi
     local req
-    for req in index.html sitemap.xml marketing-feed.json api/v1/catalog.json api/v1/surfaces.json robots.txt site.css favicon.svg img/paiml-logo.svg .active-bundles; do
+    for req in index.html sitemap.xml marketing-feed.json api/v1/catalog.json api/v1/surfaces.json robots.txt site.css favicon.svg img/paiml-logo.svg posters/site-og.png .active-bundles; do
         if [ ! -s "${dir}/${req}" ]; then
             err "missing or empty required file: ${dir}/${req}"
             return 1
         fi
+    done
+    local pcat=''
+    for pcat in ${POSTER_CATEGORIES}; do
+        require_glob "${dir}" "posters/${pcat}/*.png" || return 1
     done
     local active_count=0
     local seen_packs=' '
@@ -351,15 +429,37 @@ deploy_site() {
 
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
+        --exclude "*" \
+        --include "posters/*.png" \
+        --include "posters/*/*.png" \
+        --exclude ".active-bundles" \
+        --content-type "image/png" \
+        --cache-control "public, max-age=86400"
+
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
         "${js_includes[@]}" \
         --content-type "text/javascript" \
         --cache-control "public, max-age=31536000, immutable"
 
-    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+    # Pre-compress active .wasm bundles so CloudFront never serves raw uncompressed WASM (A-05).
+    local wasm_encoding=''
+    wasm_encoding="$(detect_wasm_encoding)"
+    local wasm_stage=''
+    wasm_stage="$(mktemp -d)"
+    TMP_WASM_STAGE="${wasm_stage}"
+    stage_compressed_wasm "${dir}" "${wasm_stage}" "${wasm_encoding}"
+    run_cmd aws s3 sync "${wasm_stage}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
         "${wasm_includes[@]}" \
         --content-type "application/wasm" \
+        --content-encoding "${wasm_encoding}" \
         --cache-control "public, max-age=31536000, immutable"
+    rm -rf -- "${wasm_stage:?}"
+    TMP_WASM_STAGE=''
+    if [ "${DRY_RUN}" -eq 1 ]; then
+        printf '[dry-run] cloudfront-csp-policy: %s\n' "${CF_FRAME_ANCESTORS}"
+    fi
 
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
@@ -539,11 +639,26 @@ self_test() {
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing robots.txt accepted"
     fi
-    # 3. Missing .active-bundles refused
+    # 3. Missing posters/site-og.png and per-category PNGs refused
     printf 'User-agent: *\n' > "${work}/empty/robots.txt"
     printf 'body{}\n' > "${work}/empty/site.css"
     printf '<svg/>\n' > "${work}/empty/favicon.svg"
     printf '<svg/>\n' > "${work}/empty/img/paiml-logo.svg"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: missing posters/site-og.png accepted"
+    fi
+    mkdir -p "${work}/empty/posters"
+    printf '\211PNG\r\n\032\n' > "${work}/empty/posters/site-og.png"
+    printf '\n' > "${work}/empty/.active-bundles"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: missing per-category poster PNGs accepted"
+    fi
+    local pcat=''
+    for pcat in ${POSTER_CATEGORIES}; do
+        mkdir -p "${work}/empty/posters/${pcat}"
+        printf '\211PNG\r\n\032\n' > "${work}/empty/posters/${pcat}/sample.png"
+    done
+    rm -f "${work}/empty/.active-bundles"
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing .active-bundles accepted"
     fi
@@ -659,6 +774,44 @@ self_test() {
     if ! grep -qF "${pat_api}" "${dry_log}"; then
         die "self-test failed: api/v1/*.json sync missing from dry-run"
     fi
+    local pat_png='posters/*/*.png'
+    if ! grep -qF "${pat_png}" "${dry_log}" || ! grep -qF 'image/png' "${dry_log}"; then
+        die "self-test failed: PNG poster sync missing from dry-run"
+    fi
+    if ! grep -qF -- '--content-encoding' "${dry_log}"; then
+        die "self-test failed: pre-compressed .wasm --content-encoding missing from dry-run"
+    fi
+    if ! grep -qF "frame-ancestors 'self'" "${dry_log}"; then
+        die "self-test failed: CloudFront frame-ancestors policy note missing from dry-run"
+    fi
+    # 8b. Verify stage_compressed_wasm helper refuses bad inputs and emits valid compressed payloads
+    if ! must_fail stage_compressed_wasm "${work}/nope" "${work}/stage-bad" "gzip"; then
+        die "self-test failed: stage_compressed_wasm accepted missing src dir"
+    fi
+    if ! must_fail stage_compressed_wasm "${work}/empty" "${work}/stage-bad2" "invalid-enc"; then
+        die "self-test failed: stage_compressed_wasm accepted invalid encoding"
+    fi
+    local wasm_test_stage="${work}/wasm-stage-ok"
+    mkdir -p "${wasm_test_stage}"
+    local enc_ok=''
+    enc_ok="$(detect_wasm_encoding)"
+    stage_compressed_wasm "${work}/empty" "${wasm_test_stage}" "${enc_ok}"
+    local staged_file="${wasm_test_stage}/sim/sim_web_bg.0123456789abcdef.wasm"
+    if [ ! -s "${staged_file}" ]; then
+        die "self-test failed: staged compressed wasm missing"
+    fi
+    case "${enc_ok}" in
+        gzip)
+            if ! gzip -t "${staged_file}"; then
+                die "self-test failed: staged gzip wasm failed integrity check"
+            fi
+            ;;
+        br)
+            if ! brotli -t "${staged_file}"; then
+                die "self-test failed: staged brotli wasm failed integrity check"
+            fi
+            ;;
+    esac
     # 9. Failing inner gate steps stop a deploy before anything is published
     self_test_gate_failures "${work}" "${work}/empty"
     rm -rf -- "${work:?}"
