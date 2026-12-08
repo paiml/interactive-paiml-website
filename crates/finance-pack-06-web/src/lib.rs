@@ -1,8 +1,10 @@
-//! `finance-pack-06-web` — Cited Financial Simulation F11 (US Phillips Curve & NAIRU
-//! Expectations, 1960-2024) in zero-JS Rust+WASM Canvas2D.
+//! `finance-pack-06-web` — Cited Financial Simulations F11 (US Phillips Curve & NAIRU
+//! Expectations, 1960-2024) and F12 (Sovereign Debt-to-GDP Dynamics, 1966-2024) in
+//! zero-JS Rust+WASM Canvas2D.
 
 pub mod common;
 pub mod data;
+pub mod federal_debt;
 pub mod phillips_curve;
 pub mod sim;
 

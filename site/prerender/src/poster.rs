@@ -942,6 +942,15 @@ fn finance_macro_graphic(slug: &str, t: &Tokens) -> Option<String> {
             t.coral,
             t.coral
         )),
+        "federal-debt-to-gdp-dynamics" => Some(format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"364\" y1=\"96\" x2=\"364\" y2=\"256\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\
+             <path d=\"M 104 226 L 176 232 L 248 202 L 304 206 L 364 152\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.4\"/>\
+             <path d=\"M 364 152 L 448 128 L 536 102\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.6\"/>\
+             <line x1=\"364\" y1=\"152\" x2=\"536\" y2=\"152\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 3\"/>\
+             <circle cx=\"364\" cy=\"152\" r=\"5\" fill=\"{}\"/><circle cx=\"536\" cy=\"102\" r=\"5\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.text_muted, t.blue, t.coral, t.green, t.accent, t.coral
+        )),
         _ => None,
     }
 }

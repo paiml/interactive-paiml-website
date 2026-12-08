@@ -103,7 +103,7 @@ finance_queue:
     dataset: "FRED GFDEGDQ188S + US Treasury Fiscal Data (US-Gov-PD)"
     license_spdx: "US-Gov-PD"
     contract: "Delta(b_t) = ((r - g)/(1 + g))*b_{t-1} - pb_t; debt stabilization threshold pb* = ((r-g)/(1+g))*b."
-    status: queued
+    status: shipped
   - id: F13
     slug: markowitz-efficient-frontier
     pack: finance-pack-07

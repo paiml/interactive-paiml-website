@@ -123,3 +123,16 @@ coverage_years = "1960-2024"
 rows = 65
 sha256 = "63c1ea28a49d5f07c288e894f5b00f0de1e722f817edb239816990a1622923b4"
 methodology_note = "Annual average BLS Civilian Unemployment Rate (UNRATE), BLS CPI-U YoY inflation (CPIAUCSL), and Congressional Budget Office Noncyclical Rate of Unemployment (NROU / NAIRU) from 1960 to 2024 for expectations-augmented Phillips Curve and regime-split OLS estimation."
+
+[[datasets]]
+id = "fred-federal-debt-gdp-annual"
+sim_ids = ["F12"]
+file = "data/fred_federal_debt_gdp_annual.csv"
+title = "FRED Federal Debt Total Public Debt as Percent of GDP (GFDEGDQ188S) / OMB Historical Table 7.1, Primary Balance (% GDP), Effective Interest Rate r (%), and Nominal GDP Growth g (%), 1966-2024"
+source_url = "https://fred.stlouisfed.org/series/GFDEGDQ188S"
+license_spdx = "US-Gov-PD"
+vintage_date = "2025-03-01"
+coverage_years = "1966-2024"
+rows = 59
+sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
+methodology_note = "Annual US Federal Debt-to-GDP (GFDEGDQ188S / OMB Historical Table 7.1), federal primary balance as a percentage of GDP, effective nominal interest rate on federal debt r (%), and nominal GDP growth g (%) from 1966 to 2024 for sovereign debt-to-GDP recurrence and primary-balance stabilization analysis."
