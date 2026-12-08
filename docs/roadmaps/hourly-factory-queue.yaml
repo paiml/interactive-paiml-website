@@ -288,7 +288,7 @@ terminal_queue:
     tool: depyler
     route: /terminals/depyler-python-to-rust-lift/
     title: "depyler verified Python-to-Rust transpilation loop"
-    status: queued
+    status: shipped
   - id: T06
     slug: xpile-polyglot-verify-lift
     tool: xpile
