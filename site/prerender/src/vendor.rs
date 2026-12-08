@@ -53,6 +53,7 @@ pub fn active_packs(c: &Content, apr_hashes: &BTreeMap<String, String>) -> BTree
     if !c.maps_atlas.atlas_route.is_empty() {
         packs.insert("maps".into());
     }
+    packs.insert("mp4-export".into());
     packs
 }
 
@@ -316,6 +317,7 @@ mod tests {
         assert!(active.contains("gamestudio"));
         assert!(active.contains("termsim"));
         assert!(active.contains("maps"));
+        assert!(active.contains("mp4-export"));
 
         let mut c_min = c.clone();
         c_min

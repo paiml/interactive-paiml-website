@@ -3,7 +3,7 @@
 
 use crate::content::{Content, NotebookEntry};
 use crate::html::{el, El};
-use crate::page::{share_menu, shell_with_csp};
+use crate::page::{mp4_export_bar, share_menu, shell_with_csp, shell_with_csp_and_export};
 
 /// Strict CSP for `/notebooks/` pages: permits `blob:`/`data:` images for PNG/SVG exports
 /// while keeping `script-src 'self' 'wasm-unsafe-eval'`, `object-src 'none'`, `base-uri 'none'`.
@@ -772,6 +772,12 @@ fn plot_cell(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El {
         .class("nb-cell-output")
         .child(stage)
         .child(controls)
+        .child(mp4_export_bar(
+            &n.slug,
+            &n.title,
+            "canvas[data-notebook-preset]",
+            "[data-nb-assertion],[data-nb-telemetry]",
+        ))
         .child(kpis)
         .child(
             el("div").class("sim-readouts").child(
@@ -1010,6 +1016,7 @@ pub fn notebook_detail_page(
     c: &Content,
     n: &NotebookEntry,
     nb_boot: &str,
+    mp4_boot: &str,
     wasm_sha256: &str,
 ) -> El {
     let url = format!("{}notebooks/{}/", c.site.origin, n.slug);
@@ -1058,12 +1065,13 @@ pub fn notebook_detail_page(
                 ),
         );
 
-    shell_with_csp(
+    shell_with_csp_and_export(
         c,
         &url,
         &title,
         &n.summary,
         Some(nb_boot),
+        Some(mp4_boot),
         Some(NOTEBOOKS_CSP),
         main,
     )

@@ -4,7 +4,7 @@
 use wasm_bindgen::JsCast;
 use web_sys::{
     CanvasRenderingContext2d, Element, HtmlCanvasElement, WebGl2RenderingContext as Gl,
-    WebGlBuffer, WebGlProgram, WebGlShader, WebGlVertexArrayObject, Window,
+    WebGlBuffer, WebGlContextAttributes, WebGlProgram, WebGlShader, WebGlVertexArrayObject, Window,
 };
 
 use crate::fmt_util::{parse_u8_simple, push_u32};
@@ -39,7 +39,9 @@ pub struct WebGl2State {
 
 impl WebGl2State {
     fn from_canvas(canvas: &HtmlCanvasElement) -> Result<Option<Self>, ()> {
-        let Ok(Some(ctx)) = canvas.get_context("webgl2") else {
+        let attrs = WebGlContextAttributes::new();
+        attrs.set_preserve_drawing_buffer(true);
+        let Ok(Some(ctx)) = canvas.get_context_with_context_options("webgl2", &attrs) else {
             return Ok(None);
         };
         let Ok(gl) = ctx.dyn_into::<Gl>() else {

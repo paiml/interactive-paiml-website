@@ -16,11 +16,11 @@ metadata:
 
 equations:
   zero_handwritten_js:
-    formula: "scriptCount(p) <= 1 && forbiddenScriptCount(p) == 0 && inlineHandlerCount(p) == 0"
+    formula: "scriptCount(p) <= 2 && forbiddenScriptCount(p) == 0 && inlineHandlerCount(p) == 0"
     domain: "p in Page"
     invariants:
       - "Every StaticPage has scriptCount(p) == 0"
-      - "Every ScriptedPage has exactly 1 module script under allowed prefix"
+      - "Every ScriptedPage has 1 module script under allowed prefix, plus an optional 2nd lazy /mp4-export/mp4_export_boot.<16hex>.js module on canvas pages"
       - "No inline script body, inline on* handler, eval(), or document.write()"
   zero_proven_claims:
     formula: "provenLiteralCount(p) == 0"
