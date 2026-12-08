@@ -912,6 +912,31 @@ fn finance_core_graphic(slug: &str, t: &Tokens) -> Option<String> {
     }
 }
 
+fn finance_macro_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    match slug {
+        "phillips-curve-unemployment" => Some(format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"288\" y1=\"96\" x2=\"288\" y2=\"256\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\
+             <line x1=\"112\" y1=\"112\" x2=\"520\" y2=\"242\" stroke=\"{}\" stroke-width=\"2.4\"/>\
+             <line x1=\"112\" y1=\"164\" x2=\"520\" y2=\"206\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 3\"/>\
+             <line x1=\"112\" y1=\"124\" x2=\"520\" y2=\"228\" stroke=\"{}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"176\" cy=\"138\" r=\"5\" fill=\"{}\"/><circle cx=\"248\" cy=\"156\" r=\"5\" fill=\"{}\"/>\
+             <circle cx=\"352\" cy=\"192\" r=\"5\" fill=\"{}\"/><circle cx=\"448\" cy=\"214\" r=\"5\" fill=\"{}\"/>",
+            t.bg_elev,
+            t.border_subtle,
+            t.text_muted,
+            t.blue,
+            t.coral,
+            t.accent,
+            t.blue,
+            t.green,
+            t.coral,
+            t.coral
+        )),
+        _ => None,
+    }
+}
+
 fn finance_rates_graphic(slug: &str, t: &Tokens) -> String {
     match slug {
         "yield-curve-treasury-spreads" => format!(
@@ -960,8 +985,9 @@ fn finance_rates_graphic(slug: &str, t: &Tokens) -> String {
 
 /// Generate a deterministic SVG poster for a cited financial simulation (`<= 4,000 B`).
 pub fn finance_poster(f: &FinanceEntry, t: &Tokens) -> String {
-    let body =
-        finance_core_graphic(&f.slug, t).unwrap_or_else(|| finance_rates_graphic(&f.slug, t));
+    let body = finance_core_graphic(&f.slug, t)
+        .or_else(|| finance_macro_graphic(&f.slug, t))
+        .unwrap_or_else(|| finance_rates_graphic(&f.slug, t));
     let badge = format!("{} // CITED FINANCE ({})", f.finance_id, f.license_spdx);
     let footer = format!("vintage: {} | pack: {}", f.vintage_date, f.bundle);
     wrap_poster(t, &badge, &f.title, &footer, &body)

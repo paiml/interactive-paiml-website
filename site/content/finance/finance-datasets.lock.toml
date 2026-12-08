@@ -97,3 +97,16 @@ coverage_years = "1975-2024"
 rows = 50
 sha256 = "038301d1e8c6175de3737a22a1590a381f6ea00b2ab24ba785699457c6065d8d"
 methodology_note = "Annual US FHFA All-Transactions House Price Index (USSTHPI, 1980 Q1 = 100), BLS CPI-U annual average (1982-84 = 100), US Census Bureau nominal median household income (Table H-6), and FHFA MIRS / Federal Reserve H.15 30-year fixed mortgage rate benchmark from 1975 to 2024."
+
+[[datasets]]
+id = "fred-phillips-nairu-annual"
+sim_ids = ["F11"]
+file = "data/fred_phillips_nairu_annual.csv"
+title = "Federal Reserve / FRED Civilian Unemployment Rate (UNRATE), CPI-U YoY Inflation (CPIAUCSL), and CBO Noncyclical Rate of Unemployment (NROU / NAIRU), 1960-2024"
+source_url = "https://fred.stlouisfed.org/series/UNRATE"
+license_spdx = "US-Gov-PD"
+vintage_date = "2025-03-01"
+coverage_years = "1960-2024"
+rows = 65
+sha256 = "63c1ea28a49d5f07c288e894f5b00f0de1e722f817edb239816990a1622923b4"
+methodology_note = "Annual average BLS Civilian Unemployment Rate (UNRATE), BLS CPI-U YoY inflation (CPIAUCSL), and Congressional Budget Office Noncyclical Rate of Unemployment (NROU / NAIRU) from 1960 to 2024 for expectations-augmented Phillips Curve and regime-split OLS estimation."
