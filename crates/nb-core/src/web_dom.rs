@@ -1080,11 +1080,7 @@ fn handle_nav_key(m: &mut MountedNotebook, action: Shortcut) {
     focus_current_cell(m);
 }
 
-#[inline(never)]
-fn handle_keydown(m: &mut MountedNotebook, e: &KeyboardEvent) {
-    let Some(el) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
-        return;
-    };
+fn event_shortcut(e: &KeyboardEvent, el: &Element) -> Option<Shortcut> {
     let within = |sel: &str| el.closest(sel).ok().flatten().is_some();
     let target = KeyTarget {
         tag: &el.tag_name(),
@@ -1096,7 +1092,15 @@ fn handle_keydown(m: &mut MountedNotebook, e: &KeyboardEvent) {
         ctrl_meta: e.ctrl_key() || e.meta_key(),
         alt: e.alt_key(),
     };
-    let Some(action) = shortcut_for(&e.key(), mods, target) else {
+    shortcut_for(&e.key(), mods, target)
+}
+
+#[inline(never)]
+fn handle_keydown(m: &mut MountedNotebook, e: &KeyboardEvent) {
+    let Some(el) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
+        return;
+    };
+    let Some(action) = event_shortcut(e, &el) else {
         return;
     };
     // Without this, `Enter` on a cell would also type a newline into the textarea it focuses.

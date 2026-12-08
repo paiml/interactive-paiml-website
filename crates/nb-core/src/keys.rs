@@ -13,7 +13,7 @@ pub struct KeyTarget<'a> {
 }
 
 /// Modifier keys held during a `keydown`.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
     pub shift: bool,
     /// `Ctrl` or `Meta`.
@@ -45,32 +45,52 @@ pub fn shortcut_for(key: &str, mods: Modifiers, target: KeyTarget<'_>) -> Option
     if !target.in_stage || target.in_link {
         return None;
     }
-    if key == "Enter" && (mods.shift || mods.ctrl_meta || mods.alt) {
-        return Some(if mods.shift {
-            Shortcut::RunAndAdvance
-        } else if mods.alt {
-            Shortcut::RunAndInsert
-        } else {
-            Shortcut::Run
-        });
+    stage_key(key, mods, target.tag)
+}
+
+/// Keys claimed once the target is known to be a non-link inside the stage.
+fn stage_key(key: &str, mods: Modifiers, tag: &str) -> Option<Shortcut> {
+    match key {
+        "Escape" => Some(Shortcut::Escape),
+        "Enter" if mods != Modifiers::default() => Some(run_chord(mods)),
+        _ => command_key(key, mods, tag),
     }
-    if key == "Escape" {
-        return Some(Shortcut::Escape);
+}
+
+/// Which run action a modified `Enter` asks for.
+fn run_chord(mods: Modifiers) -> Shortcut {
+    if mods.shift {
+        Shortcut::RunAndAdvance
+    } else if mods.alt {
+        Shortcut::RunAndInsert
+    } else {
+        Shortcut::Run
     }
-    if mods.ctrl_meta
-        || mods.alt
-        || matches!(target.tag, "INPUT" | "TEXTAREA" | "SELECT" | "OPTION")
-    {
+}
+
+/// Single-key commands other than `Enter`.
+const COMMAND_KEYS: [(&str, Shortcut); 6] = [
+    ("j", Shortcut::FocusNext),
+    ("ArrowDown", Shortcut::FocusNext),
+    ("k", Shortcut::FocusPrev),
+    ("ArrowUp", Shortcut::FocusPrev),
+    ("a", Shortcut::InsertAbove),
+    ("b", Shortcut::InsertBelow),
+];
+
+/// Plain command keys. Browser chords pass through, text entry keeps every key, and controls
+/// that activate on `Enter` keep it.
+fn command_key(key: &str, mods: Modifiers, tag: &str) -> Option<Shortcut> {
+    let typing = matches!(tag, "INPUT" | "TEXTAREA" | "SELECT" | "OPTION");
+    if typing || mods.ctrl_meta || mods.alt {
         return None;
     }
-    match key {
-        "j" | "ArrowDown" => Some(Shortcut::FocusNext),
-        "k" | "ArrowUp" => Some(Shortcut::FocusPrev),
-        "a" => Some(Shortcut::InsertAbove),
-        "b" => Some(Shortcut::InsertBelow),
-        "Enter" if !matches!(target.tag, "BUTTON" | "SUMMARY") => Some(Shortcut::EditCell),
-        _ => None,
+    if key == "Enter" {
+        return (!matches!(tag, "BUTTON" | "SUMMARY")).then_some(Shortcut::EditCell);
     }
+    COMMAND_KEYS
+        .iter()
+        .find_map(|&(k, action)| (k == key).then_some(action))
 }
 
 #[cfg(test)]
