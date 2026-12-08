@@ -3,7 +3,7 @@ name = "finance-pack-06-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Cited financial simulations pack 06 (F11 US Phillips Curve & NAIRU Expectations 1960-2024) in zero-JS Rust+WASM Canvas2D"
+description = "Cited financial simulations pack 06 (F11 US Phillips Curve & NAIRU Expectations 1960-2024; F12 Sovereign Debt-to-GDP Dynamics 1966-2024) in zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 

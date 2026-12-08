@@ -7,6 +7,7 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimPreset {
     PhillipsCurveUnemployment,
+    FederalDebtToGdpDynamics,
 }
 
 impl SimPreset {
@@ -15,6 +16,9 @@ impl SimPreset {
             "phillips_curve_unemployment" | "phillips-curve-unemployment" => {
                 Some(Self::PhillipsCurveUnemployment)
             }
+            "federal_debt_to_gdp_dynamics" | "federal-debt-to-gdp-dynamics" => {
+                Some(Self::FederalDebtToGdpDynamics)
+            }
             _ => None,
         }
     }
@@ -22,6 +26,7 @@ impl SimPreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::PhillipsCurveUnemployment => "US PHILLIPS CURVE & NAIRU EXPECTATIONS (F11)",
+            Self::FederalDebtToGdpDynamics => "SOVEREIGN DEBT-TO-GDP DYNAMICS (F12)",
         }
     }
 }
@@ -409,10 +414,21 @@ mod tests {
             SimPreset::from_attr("phillips-curve-unemployment"),
             Some(SimPreset::PhillipsCurveUnemployment)
         );
+        assert_eq!(
+            SimPreset::from_attr("federal_debt_to_gdp_dynamics"),
+            Some(SimPreset::FederalDebtToGdpDynamics)
+        );
+        assert_eq!(
+            SimPreset::from_attr("federal-debt-to-gdp-dynamics"),
+            Some(SimPreset::FederalDebtToGdpDynamics)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert!(SimPreset::PhillipsCurveUnemployment
             .hud_title()
             .contains("F11"));
+        assert!(SimPreset::FederalDebtToGdpDynamics
+            .hud_title()
+            .contains("F12"));
 
         assert!(check_tol(true, "ok").is_ok());
         assert!(check_tol(false, "bad").is_err());

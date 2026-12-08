@@ -15,6 +15,7 @@ use web_sys::{
 };
 
 use crate::common::{fmt_fixed2, parse_css_color, parse_f64_decimal, Palette, SimPreset};
+use crate::federal_debt::ALL_DEBT_REGIMES;
 use crate::phillips_curve::ALL_REGIMES;
 use crate::render::Canvas2dRenderer;
 use crate::sim::FinancePack06Controller;
@@ -212,13 +213,24 @@ fn append_select_options(doc: &Document, sel_el: &Element, labels: &[&str]) {
 fn build_preset_select(
     doc: &Document,
     scope: &Element,
-    _preset: SimPreset,
+    preset: SimPreset,
 ) -> Option<HtmlSelectElement> {
     let controls = q_sel(scope, ".sim-controls")?;
     let sel_el = doc.create_element("select").ok()?;
-    let labels: Vec<&str> = ALL_REGIMES.iter().map(|r| r.label()).collect();
-    let _ = sel_el.set_attribute("aria-label", "Historical Phillips Curve Regime");
-    let _ = sel_el.set_attribute("data-phillips-regime", "");
+    let (aria, attr, labels): (&str, &str, Vec<&str>) = match preset {
+        SimPreset::PhillipsCurveUnemployment => (
+            "Historical Phillips Curve Regime",
+            "data-phillips-regime",
+            ALL_REGIMES.iter().map(|r| r.label()).collect(),
+        ),
+        SimPreset::FederalDebtToGdpDynamics => (
+            "Sovereign Debt-to-GDP Regime",
+            "data-debt-regime",
+            ALL_DEBT_REGIMES.iter().map(|r| r.label()).collect(),
+        ),
+    };
+    let _ = sel_el.set_attribute("aria-label", aria);
+    let _ = sel_el.set_attribute(attr, "");
     append_select_options(doc, &sel_el, &labels);
     let _ = controls.append_child(&sel_el);
     sel_el.dyn_into::<HtmlSelectElement>().ok()
@@ -258,6 +270,28 @@ const F11_SLIDERS: [SliderSpec; 4] = [
     ),
 ];
 
+const F12_SLIDERS: [SliderSpec; 4] = [
+    (
+        "r_pct",
+        "Effective Rate r (%)",
+        false,
+        ("0.00", "12.00", "0.25"),
+    ),
+    (
+        "g_pct",
+        "Nominal Growth g (%)",
+        false,
+        ("-2.00", "10.00", "0.25"),
+    ),
+    (
+        "pb_pct",
+        "Primary Balance pb (%)",
+        false,
+        ("-10.00", "6.00", "0.25"),
+    ),
+    ("horizon_yr", "Horizon (yr)", true, ("5", "30", "1")),
+];
+
 fn build_one_slider(doc: &Document, grid: &Element, spec: SliderSpec) -> Option<SliderBinding> {
     let (key, label, is_int, bounds) = spec;
     let wrap = doc.create_element("div").ok()?;
@@ -285,17 +319,21 @@ fn build_one_slider(doc: &Document, grid: &Element, spec: SliderSpec) -> Option<
     })
 }
 
-fn build_preset_sliders(doc: &Document, scope: &Element) -> Vec<SliderBinding> {
+fn build_preset_sliders(doc: &Document, scope: &Element, preset: SimPreset) -> Vec<SliderBinding> {
     let Some(controls) = q_sel(scope, ".sim-controls") else {
         return Vec::new();
     };
     let Ok(grid) = doc.create_element("div") else {
         return Vec::new();
     };
+    let (attr, specs): (&str, &[SliderSpec]) = match preset {
+        SimPreset::PhillipsCurveUnemployment => ("data-phillips-sliders", &F11_SLIDERS),
+        SimPreset::FederalDebtToGdpDynamics => ("data-debt-sliders", &F12_SLIDERS),
+    };
     let _ = grid.set_attribute("class", "studio-sliders");
-    let _ = grid.set_attribute("data-phillips-sliders", "");
+    let _ = grid.set_attribute(attr, "");
     let mut out = Vec::new();
-    for &spec in &F11_SLIDERS {
+    for &spec in specs {
         if let Some(b) = build_one_slider(doc, &grid, spec) {
             out.push(b);
         }
@@ -321,7 +359,7 @@ fn mount_one(
     let spec_el = q_sel(&scope, "[data-apr-spec]").and_then(|e| e.dyn_into().ok());
     let share_el = q_sel(&scope, "[data-apr-share-url]").and_then(|e| e.dyn_into().ok());
     let preset_sel = build_preset_select(doc, &scope, preset);
-    let sliders = build_preset_sliders(doc, &scope);
+    let sliders = build_preset_sliders(doc, &scope, preset);
 
     let mut mounted = MountedSim {
         window: window.clone(),

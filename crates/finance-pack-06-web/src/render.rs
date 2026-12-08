@@ -1,10 +1,16 @@
-//! HiDPI Canvas2D renderer (`wasm32` only) for F11 (US Phillips Curve & NAIRU Expectations, 1960-2024).
+//! HiDPI Canvas2D renderer (`wasm32` only) for F11 (US Phillips Curve & NAIRU Expectations,
+//! 1960-2024) and F12 (Sovereign Debt-to-GDP Dynamics, 1966-2024).
 
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use crate::common::{bounded_canvas_dims, fmt_fixed2, Palette, ARENA_H, ARENA_W};
-use crate::data::{phillips_row, PHILLIPS_END_YEAR, PHILLIPS_START_YEAR};
+use crate::data::{
+    debt_row, phillips_row, DEBT_END_YEAR, DEBT_START_YEAR, PHILLIPS_END_YEAR, PHILLIPS_START_YEAR,
+};
+use crate::federal_debt::{
+    project_debt_path, snowball_term, stabilizing_primary_balance, DebtParams, FederalDebtSim,
+};
 use crate::phillips_curve::{
     nairu_star, ols_fit_window, unemployment_gap, OlsFit, PhillipsCurveSim, PhillipsParams,
 };
@@ -81,6 +87,10 @@ impl Canvas2dRenderer {
             SimKind::PhillipsCurve(sim) => {
                 draw_scatter_panel(ctx, &self.pal, sim);
                 draw_timeseries_panel(ctx, &self.pal, sim);
+            }
+            SimKind::FederalDebt(sim) => {
+                draw_debt_trajectory_panel(ctx, &self.pal, sim);
+                draw_snowball_pb_panel(ctx, &self.pal, sim);
             }
         }
         draw_hud(ctx, &self.pal, ctrl);
@@ -335,6 +345,220 @@ fn draw_timeseries_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Ph
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(
         "Coral: UNRATE | Blue: NAIRU u* | Amber: CPI YoY% | Green: Cursor Year",
+        px + 10.0,
+        py + ph - 6.0,
+    );
+}
+
+fn safe_debt_params(sim: &FederalDebtSim) -> DebtParams {
+    if sim.params.bounds_valid() {
+        sim.params
+    } else {
+        DebtParams::default()
+    }
+}
+
+fn debt_y_bounds(path: &[f64], b0_pct: f64) -> (f64, f64) {
+    let mut hi = 140.0_f64.max(b0_pct + 20.0);
+    for &b in path {
+        if b.is_finite() {
+            hi = hi.max(b + 10.0);
+        }
+    }
+    (0.0, hi.min(350.0))
+}
+
+fn stroke_hist_debt(
+    ctx: &CanvasRenderingContext2d,
+    color: &str,
+    x_end: f64,
+    y_max: f64,
+    rect: (f64, f64, f64, f64),
+) {
+    let (gx, gy, gw, gh) = rect;
+    ctx.set_stroke_style_str(color);
+    ctx.set_line_width(2.0);
+    ctx.begin_path();
+    for yr in DEBT_START_YEAR..=DEBT_END_YEAR {
+        let row = debt_row(yr);
+        let sx = map_lin(f64::from(yr), f64::from(DEBT_START_YEAR), x_end, gx, gw);
+        let sy = map_y(row.debt_gdp_pct, 0.0, y_max, gy, gh);
+        if yr == DEBT_START_YEAR {
+            ctx.move_to(sx, sy);
+        } else {
+            ctx.line_to(sx, sy);
+        }
+    }
+    ctx.stroke();
+}
+
+fn stroke_proj_debt(
+    ctx: &CanvasRenderingContext2d,
+    color: &str,
+    path: &[f64],
+    x_end: f64,
+    y_max: f64,
+    rect: (f64, f64, f64, f64),
+) {
+    let (gx, gy, gw, gh) = rect;
+    ctx.set_stroke_style_str(color);
+    ctx.set_line_width(2.4);
+    ctx.begin_path();
+    for (i, &b) in path.iter().enumerate() {
+        let yr = f64::from(DEBT_END_YEAR + i as i32);
+        let sx = map_lin(yr, f64::from(DEBT_START_YEAR), x_end, gx, gw);
+        let sy = map_y(b, 0.0, y_max, gy, gh);
+        if i == 0 {
+            ctx.move_to(sx, sy);
+        } else {
+            ctx.line_to(sx, sy);
+        }
+    }
+    ctx.stroke();
+}
+
+fn draw_debt_trajectory_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &FederalDebtSim) {
+    let (px, py, pw, ph) = (24.0, 48.0, 592.0, 168.0);
+    draw_panel(ctx, pal, px, py, pw, ph);
+    let rect = (px + 42.0, py + 24.0, pw - 56.0, ph - 44.0);
+    let p = safe_debt_params(sim);
+    let path = project_debt_path(&p);
+    let x_end = f64::from(DEBT_END_YEAR + p.horizon_yr);
+    let (_, y_max) = debt_y_bounds(&path, p.b0_pct);
+
+    let x_2024 = map_lin(
+        f64::from(DEBT_END_YEAR),
+        f64::from(DEBT_START_YEAR),
+        x_end,
+        rect.0,
+        rect.2,
+    );
+    draw_line(
+        ctx,
+        &pal.border_subtle.css_rgb(),
+        1.2,
+        (x_2024, rect.1),
+        (x_2024, rect.1 + rect.3),
+    );
+    let y_stab = map_y(p.b0_pct, 0.0, y_max, rect.1, rect.3);
+    draw_line(
+        ctx,
+        &pal.green.css_rgb(),
+        1.8,
+        (x_2024, y_stab),
+        (rect.0 + rect.2, y_stab),
+    );
+
+    stroke_hist_debt(ctx, &pal.blue.css_rgb(), x_end, y_max, rect);
+    let proj_col = if path.last().copied().unwrap_or(p.b0_pct) > p.b0_pct + 0.5 {
+        pal.coral.css_rgb()
+    } else {
+        pal.accent.css_rgb()
+    };
+    stroke_proj_debt(ctx, &proj_col, &path, x_end, y_max, rect);
+
+    let idx = sim.cursor_step.min(path.len().saturating_sub(1));
+    let cx = map_lin(
+        f64::from(DEBT_END_YEAR + idx as i32),
+        f64::from(DEBT_START_YEAR),
+        x_end,
+        rect.0,
+        rect.2,
+    );
+    let cy = map_y(path[idx], 0.0, y_max, rect.1, rect.3);
+    ctx.set_fill_style_str(&pal.green.css_rgb());
+    ctx.fill_rect(cx - 4.0, cy - 4.0, 8.0, 8.0);
+
+    let pb_star = stabilizing_primary_balance(p.b0_pct, p.r_pct, p.g_pct);
+    ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+    let _ = ctx.fill_text(
+        &format!(
+            "DEBT-TO-GDP 1966-{} | b0={}% -> b_T={}% | pb*={}%",
+            DEBT_END_YEAR + p.horizon_yr,
+            fmt_fixed2(p.b0_pct),
+            fmt_fixed2(path.last().copied().unwrap_or(p.b0_pct)),
+            fmt_fixed2(pb_star),
+        ),
+        px + 10.0,
+        py + 15.0,
+    );
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text(
+        "Blue: FRED Historical 1966-2024 | Coral/Amber: Projected b_t | Green: Stabilizing pb* Flat",
+        px + 10.0,
+        py + ph - 7.0,
+    );
+}
+
+fn stroke_snowball_series(
+    ctx: &CanvasRenderingContext2d,
+    color: &str,
+    rect: (f64, f64, f64, f64),
+    is_snowball: bool,
+) {
+    let (gx, gy, gw, gh) = rect;
+    ctx.set_stroke_style_str(color);
+    ctx.set_line_width(1.8);
+    ctx.begin_path();
+    for yr in DEBT_START_YEAR..=DEBT_END_YEAR {
+        let row = debt_row(yr);
+        let val = if is_snowball {
+            snowball_term(row.debt_gdp_pct, row.eff_r_pct, row.nom_g_pct)
+        } else {
+            row.primary_bal_pct
+        };
+        let sx = map_lin(
+            f64::from(yr),
+            f64::from(DEBT_START_YEAR),
+            f64::from(DEBT_END_YEAR),
+            gx,
+            gw,
+        );
+        let sy = map_y(val, -15.0, 8.0, gy, gh);
+        if yr == DEBT_START_YEAR {
+            ctx.move_to(sx, sy);
+        } else {
+            ctx.line_to(sx, sy);
+        }
+    }
+    ctx.stroke();
+}
+
+fn draw_snowball_pb_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &FederalDebtSim) {
+    let (px, py, pw, ph) = (24.0, 224.0, 592.0, 102.0);
+    draw_panel(ctx, pal, px, py, pw, ph);
+    let rect = (px + 42.0, py + 22.0, pw - 56.0, ph - 38.0);
+    let p = safe_debt_params(sim);
+
+    let y0 = map_y(0.0, -15.0, 8.0, rect.1, rect.3);
+    draw_line(
+        ctx,
+        &pal.border_subtle.css_rgb(),
+        1.2,
+        (rect.0, y0),
+        (rect.0 + rect.2, y0),
+    );
+    stroke_snowball_series(ctx, &pal.coral.css_rgb(), rect, true);
+    stroke_snowball_series(ctx, &pal.blue.css_rgb(), rect, false);
+
+    let user_snow = snowball_term(p.b0_pct, p.r_pct, p.g_pct);
+    ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+    let _ = ctx.fill_text(
+        &format!(
+            "SNOWBALL ((r-g)/(1+g))*b vs PRIMARY BALANCE (% GDP) | User: snow={}% pb={}%",
+            fmt_fixed2(user_snow),
+            fmt_fixed2(p.pb_pct),
+        ),
+        px + 10.0,
+        py + 14.0,
+    );
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text(
+        "Coral: Historical (r-g) Snowball Term (% GDP) | Blue: Historical Primary Balance (% GDP)",
         px + 10.0,
         py + ph - 6.0,
     );

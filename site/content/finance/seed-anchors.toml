@@ -361,3 +361,36 @@ license = "US-Gov-PD"
 label = "Phillips, A. W. (1958), Economica; Friedman, M. (1968), American Economic Review; Phelps, E. S. (1967), Economica (Expectations-Augmented Phillips Curve & NAIRU)"
 url = ""
 license = "US-Gov-PD"
+
+[[finance]]
+slug = "federal-debt-to-gdp-dynamics"
+finance_id = "F12"
+preset = "federal_debt_to_gdp_dynamics"
+bundle = "finance-pack-06"
+seed = 1966
+featured = true
+title = "Sovereign Debt-to-GDP Dynamics (r - g) & Primary Balance"
+summary = "Pure-Rust f64 sovereign debt-to-GDP recurrence and primary-balance stabilization explorer grounded in FRED GFDEGDQ188S, OMB Historical Table 7.1, and BEA Nominal GDP growth (US-Gov-PD, 1966-2024). Inspect how the interest-growth differential (r - g) snowball term interacts with primary surpluses or deficits across five fiscal regimes from the 1982 Volcker shock and 1998-2000 surplus consolidation to the 2024 CBO baseline and exact debt-stabilizing balance pb*."
+equation_label = "Sovereign debt-to-GDP law of motion & stabilizing primary balance"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>b</mi><mi>t</mi></msub><mo>=</mo><mfrac><mrow><mn>1</mn><mo>+</mo><mi>r</mi></mrow><mrow><mn>1</mn><mo>+</mo><mi>g</mi></mrow></mfrac><msub><mi>b</mi><mrow><mi>t</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>&#x2212;</mo><msub><mi>pb</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msup><mi>pb</mi><mo>*</mo></msup><mo>=</mo><mfrac><mrow><mi>r</mi><mo>&#x2212;</mo><mi>g</mi></mrow><mrow><mn>1</mn><mo>+</mo><mi>g</mi></mrow></mfrac><msub><mi>b</mi><mn>0</mn></msub></math>"
+default_spec = """r_pct=3.4000
+g_pct=4.1000
+pb_pct=-3.1000
+horizon_yr=10
+b0_pct=122.0000"""
+contract = "Exact debt-to-GDP recurrence b_t = ((1+r)/(1+g))*b_{t-1} - pb with |(b_t - b_{t-1}) - (((r-g)/(1+g))*b_{t-1} - pb)| <= 1e-9 for t = 1..=horizon_yr and stabilization fixed-point |Delta(b_1)| <= 1e-9 when pb = pb* = ((r-g)/(1+g))*b0 in f64; r_pct in [0, 12], g_pct in [-2, 10], pb_pct in [-10, 6], horizon_yr in [5, 30], b0_pct in [10, 250], 1+g > 0.1."
+falsification = "Push r_pct, g_pct, pb_pct, horizon_yr, or b0_pct outside valid bounds or violate 1+g > 0.1 -> FALSIFIED -> Repair projects parameters back onto the valid fiscal domain."
+vintage_date = "2025-03-01"
+license_spdx = "US-Gov-PD"
+dataset_sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Federal Reserve Bank of St. Louis FRED (GFDEGDQ188S) & Office of Management and Budget (OMB) Historical Tables 1.2, 3.1, and 7.1: US Federal Debt-to-GDP, Primary Balance, and Net Interest, 1966-2024"
+url = ""
+license = "US-Gov-PD"
+
+[[finance.citations]]
+label = "Blanchard, O. (2019), Public Debt and Low Interest Rates, American Economic Review; Domar, E. D. (1944), The Burden of the Debt and the National Income, American Economic Review"
+url = ""
+license = "US-Gov-PD"
