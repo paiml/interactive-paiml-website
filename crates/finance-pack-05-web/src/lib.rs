@@ -1,9 +1,12 @@
-//! `finance-pack-05-web` — Cited Financial Simulation F09 (Bond Pricing, Macaulay/Modified
-//! Duration & Convexity) in zero-JS Rust+WASM Canvas2D.
+//! `finance-pack-05-web` — Cited Financial Simulations F09 (Bond Pricing, Macaulay/Modified
+//! Duration & Convexity) & F10 (US Real Wages vs Nonfarm Business Productivity, 1947-2024)
+//! in zero-JS Rust+WASM Canvas2D.
 
 pub mod bond_duration;
 pub mod common;
+pub mod data;
 pub mod sim;
+pub mod wage_productivity;
 
 #[cfg(target_arch = "wasm32")]
 mod dom;

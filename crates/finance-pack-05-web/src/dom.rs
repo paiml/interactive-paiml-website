@@ -18,6 +18,7 @@ use crate::bond_duration::ALL_BOND_PRESETS;
 use crate::common::{fmt_fixed2, parse_css_color, parse_f64_decimal, Palette, SimPreset};
 use crate::render::Canvas2dRenderer;
 use crate::sim::FinancePack05Controller;
+use crate::wage_productivity::ALL_WAGE_REGIMES;
 
 type RafCb = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
 
@@ -212,13 +213,24 @@ fn append_select_options(doc: &Document, sel_el: &Element, labels: &[&str]) {
 fn build_preset_select(
     doc: &Document,
     scope: &Element,
-    _preset: SimPreset,
+    preset: SimPreset,
 ) -> Option<HtmlSelectElement> {
     let controls = q_sel(scope, ".sim-controls")?;
     let sel_el = doc.create_element("select").ok()?;
-    let labels: Vec<&str> = ALL_BOND_PRESETS.iter().map(|p| p.label()).collect();
-    let _ = sel_el.set_attribute("aria-label", "FRED DGS10 Benchmark Bond Preset");
-    let _ = sel_el.set_attribute("data-bond-preset", "");
+    let (aria, attr, labels): (&str, &str, Vec<&str>) = match preset {
+        SimPreset::BondDurationConvexity => (
+            "FRED DGS10 Benchmark Bond Preset",
+            "data-bond-preset",
+            ALL_BOND_PRESETS.iter().map(|p| p.label()).collect(),
+        ),
+        SimPreset::RealWageProductivityGap => (
+            "Historical Wage-Productivity Regime Preset",
+            "data-wage-regime",
+            ALL_WAGE_REGIMES.iter().map(|r| r.label()).collect(),
+        ),
+    };
+    let _ = sel_el.set_attribute("aria-label", aria);
+    let _ = sel_el.set_attribute(attr, "");
     append_select_options(doc, &sel_el, &labels);
     let _ = controls.append_child(&sel_el);
     sel_el.dyn_into::<HtmlSelectElement>().ok()
@@ -253,6 +265,23 @@ const F09_SLIDERS: [SliderSpec; 4] = [
     ),
 ];
 
+const F10_SLIDERS: [SliderSpec; 4] = [
+    ("base_year", "Base Year", true, ("1947", "2024", "1")),
+    ("focus_year", "Focus Year", true, ("1947", "2024", "1")),
+    (
+        "pce_weight_pct",
+        "PCE Deflator Weight (%)",
+        false,
+        ("0.00", "100.00", "5.00"),
+    ),
+    (
+        "benefit_share_pct",
+        "Non-Wage Benefits (%)",
+        false,
+        ("0.00", "40.00", "1.00"),
+    ),
+];
+
 fn build_one_slider(doc: &Document, grid: &Element, spec: SliderSpec) -> Option<SliderBinding> {
     let (key, label, is_int, bounds) = spec;
     let wrap = doc.create_element("div").ok()?;
@@ -280,17 +309,21 @@ fn build_one_slider(doc: &Document, grid: &Element, spec: SliderSpec) -> Option<
     })
 }
 
-fn build_preset_sliders(doc: &Document, scope: &Element) -> Vec<SliderBinding> {
+fn build_preset_sliders(doc: &Document, scope: &Element, preset: SimPreset) -> Vec<SliderBinding> {
     let Some(controls) = q_sel(scope, ".sim-controls") else {
         return Vec::new();
     };
     let Ok(grid) = doc.create_element("div") else {
         return Vec::new();
     };
+    let (attr, specs): (&str, &[SliderSpec]) = match preset {
+        SimPreset::BondDurationConvexity => ("data-bond-sliders", &F09_SLIDERS),
+        SimPreset::RealWageProductivityGap => ("data-wage-sliders", &F10_SLIDERS),
+    };
     let _ = grid.set_attribute("class", "studio-sliders");
-    let _ = grid.set_attribute("data-bond-sliders", "");
+    let _ = grid.set_attribute(attr, "");
     let mut out = Vec::new();
-    for &spec in &F09_SLIDERS {
+    for &spec in specs {
         if let Some(b) = build_one_slider(doc, &grid, spec) {
             out.push(b);
         }
@@ -316,7 +349,7 @@ fn mount_one(
     let spec_el = q_sel(&scope, "[data-apr-spec]").and_then(|e| e.dyn_into().ok());
     let share_el = q_sel(&scope, "[data-apr-share-url]").and_then(|e| e.dyn_into().ok());
     let preset_sel = build_preset_select(doc, &scope, preset);
-    let sliders = build_preset_sliders(doc, &scope);
+    let sliders = build_preset_sliders(doc, &scope, preset);
 
     let mut mounted = MountedSim {
         window: window.clone(),
