@@ -58,6 +58,14 @@ pub fn build_receipt_fork_tree(_db: &SoccerDb, p: &SceneParams, batch: &mut Scen
     }
 }
 
+fn push_andon_beacon(batch: &mut SceneBatch, z: f32, time_sec: f32) {
+    push_bar_lit(batch, 0.55, z, 0.10, 0.10, 0.0, 2.35, CORAL);
+    let lamp = Vec3::new(0.55, 2.50, z);
+    push_sphere_lit(batch, lamp, 0.22, 10, 14, CORAL, 1.0);
+    let r = 0.35 + 0.16 * (time_sec * 3.8).sin().abs();
+    push_ring(batch, lamp, Vec3::new(0.0, 1.0, 0.0), r, 24, [CORAL[0], CORAL[1], CORAL[2], 0.95]);
+}
+
 /// S08 (`c6-andon-parallel-lines`): Three parallel conveyor lines; line 2 stops red while lines 1 & 3 keep producing.
 pub fn build_andon_parallel_lines(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 3.0, 0.7);
@@ -65,29 +73,16 @@ pub fn build_andon_parallel_lines(_db: &SoccerDb, p: &SceneParams, batch: &mut S
     for (li, &z) in zs.iter().enumerate() {
         let fault = li == 1;
         let belt_col = if fault { CORAL } else { EMERALD };
-        // Conveyor deck
         push_box_lit(batch, Vec3::new(-0.3, 0.14, z), Vec3::new(3.5, 0.09, 0.44), belt_col, 0.35, 0.70);
-        // Packets on belt
         for k in 0..8 {
-            let phase = if fault {
-                (k as f32) / 8.0 * 0.55 // halted before fault gate
-            } else {
-                ((p.time_sec * 0.42 + k as f32 / 8.0) % 1.0 + 1.0) % 1.0
-            };
+            let phase = if fault { (k as f32) / 8.0 * 0.55 } else { ((p.time_sec * 0.42 + k as f32 / 8.0) % 1.0 + 1.0) % 1.0 };
             let px = -3.5 + phase * 6.4;
-            push_box_lit(batch, Vec3::new(px, 0.38, z), Vec3::new(0.22, 0.16, 0.24), if fault && k == 7 { CORAL } else { belt_col }, 1.0, 0.6);
+            push_box_lit(batch, Vec3::new(px, 0.38, z), Vec3::new(0.22, 0.16, 0.24), belt_col, 1.0, 0.6);
         }
-        // Output throughput counter tower at +X end
         let th_h = if fault { 0.85 } else { 1.45 + 0.85 * ((p.time_sec * 0.18).min(1.0)) };
         push_bar_lit(batch, 3.65, z, 0.55, 0.55, 0.0, th_h, belt_col);
-
         if fault {
-            // Crimson Andon cord pole + pulsing alarm beacon
-            push_bar_lit(batch, 0.55, z, 0.10, 0.10, 0.0, 2.35, CORAL);
-            let lamp = Vec3::new(0.55, 2.50, z);
-            push_sphere_lit(batch, lamp, 0.22, 10, 14, CORAL, 1.0);
-            let r = 0.35 + 0.16 * (p.time_sec * 3.8).sin().abs();
-            push_ring(batch, lamp, Vec3::new(0.0, 1.0, 0.0), r, 24, [CORAL[0], CORAL[1], CORAL[2], 0.95]);
+            push_andon_beacon(batch, z, p.time_sec);
         }
     }
 }
@@ -199,12 +194,7 @@ pub fn build_baseline_beat_region(db: &SoccerDb, p: &SceneParams, batch: &mut Sc
     push_ring(batch, best_p.add(Vec3::new(0.0, 0.16, 0.0)), Vec3::new(0.0, 1.0, 0.0), 0.30, 20, [AMBER[0], AMBER[1], AMBER[2], 0.92]);
 }
 
-/// S12 (`c6-drift-rollback-stairs`): Rising PSI ribbon over version stairs `v1..v6` with rollback arc `v4 -> v3`.
-pub fn build_drift_rollback_stairs(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
-    push_studio_grid(batch, -0.02, 4.4, 2.4, 0.7);
-    let (psi, brier) = season_psi_and_versions(db);
-
-    // Rising PSI ribbon along back z = -0.95
+fn push_psi_ribbon(batch: &mut SceneBatch, psi: &[f32; 8]) {
     let mut prev = Vec3::new(-3.5, 0.30, -0.95);
     for (s, &val) in psi.iter().enumerate() {
         let x = -3.5 + (s as f32 / 7.0) * 7.0;
@@ -212,21 +202,19 @@ pub fn build_drift_rollback_stairs(db: &SoccerDb, p: &SceneParams, batch: &mut S
         let cur = Vec3::new(x, y, -0.95);
         let col = if val > 0.20 { CORAL } else if val > 0.10 { AMBER } else { BLUE };
         if s > 0 {
-            push_terrain_quad(
-                batch,
-                Vec3::new(prev.x, 0.05, -0.95),
-                Vec3::new(cur.x, 0.05, -0.95),
-                cur,
-                prev,
-                col,
-                0.45,
-            );
+            push_terrain_quad(batch, Vec3::new(prev.x, 0.05, -0.95), Vec3::new(cur.x, 0.05, -0.95), cur, prev, col, 0.45);
         }
         push_sphere_lit(batch, cur, 0.09, 6, 8, col, 1.0);
         prev = cur;
     }
+}
 
-    // Version stairs v1..v6 along front z = +0.55
+/// S12 (`c6-drift-rollback-stairs`): Rising PSI ribbon over version stairs `v1..v6` with rollback arc `v4 -> v3`.
+pub fn build_drift_rollback_stairs(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.4, 2.4, 0.7);
+    let (psi, brier) = season_psi_and_versions(db);
+    push_psi_ribbon(batch, &psi);
+
     let mut tops = [Vec3::new(0.0, 0.0, 0.0); 6];
     for i in 0..6 {
         let x = -3.0 + (i as f32) * 1.20;
@@ -236,13 +224,12 @@ pub fn build_drift_rollback_stairs(db: &SoccerDb, p: &SceneParams, batch: &mut S
         push_bar_lit(batch, x, 0.55, 0.78, 0.78, 0.0, h, col);
         tops[i] = Vec3::new(x, h + 0.16, 0.55);
         if bad || i == 2 {
-            push_sphere_lit(batch, tops[i], 0.15, 10, 12, if bad { CORAL } else { EMERALD }, 1.0);
+            push_sphere_lit(batch, tops[i], 0.15, 10, 12, col, 1.0);
             let r = 0.30 + 0.08 * (p.time_sec * 3.0).sin().abs();
             push_ring(batch, tops[i], Vec3::new(0.0, 1.0, 0.0), r, 20, [col[0], col[1], col[2], 0.92]);
         }
     }
 
-    // Golden rollback arc from v4 (index 3, red) back to v3 (index 2, last green!)
     let ctrl = tops[3].add(tops[2]).scale(0.5).add(Vec3::new(0.0, 0.95, 0.0));
     push_bezier_arc(batch, tops[3], tops[2], ctrl, 22, [AMBER[0], AMBER[1], AMBER[2], 0.98]);
     let t = ((p.time_sec * 0.6) % 1.0 + 1.0) % 1.0;

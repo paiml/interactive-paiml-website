@@ -50,6 +50,15 @@ impl Default for SceneParams {
     }
 }
 
+fn proposal_shell_ring(idx: usize, frac: f32, prob: f32, verdict: ShellVerdict) -> (f32, f32, [f32; 3], f32) {
+    match verdict {
+        ShellVerdict::DroppedTool => (2.95, 0.25 + (idx % 5) as f32 * 0.14, CORAL, 0.065),
+        ShellVerdict::DroppedContext => (2.15, 0.35 + (idx % 6) as f32 * 0.16, AMBER, 0.065),
+        ShellVerdict::DroppedGate => (1.35, 0.55 + (idx % 7) as f32 * 0.18, lerp_rgb(AMBER, CORAL, 0.5), 0.065),
+        ShellVerdict::Survived => (0.62 + (idx % 3) as f32 * 0.10, 0.45 + frac * 2.1, lerp_rgb(BLUE, EMERALD, prob), 0.085),
+    }
+}
+
 /// S01 (`c6-proposal-shells`): Helix of proposals entering 3 concentric harness filter shells.
 pub fn build_proposal_shells(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.8, 0.65);
@@ -57,31 +66,22 @@ pub fn build_proposal_shells(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBa
     let radii = [2.65_f32, 1.85, 1.10];
     let shell_cols = [BLUE, AMBER, CORAL];
 
-    // Three concentric translucent vertical shell rings
     for i in 0..3 {
-        let r = radii[i];
-        let c = shell_cols[i];
+        let (r, c) = (radii[i], shell_cols[i]);
         for h_i in 0..4 {
             let y = 0.35 + (h_i as f32) * 0.65;
             push_ring(batch, Vec3::new(0.0, y, 0.0), Vec3::new(0.0, 1.0, 0.0), r, 36, [c[0], c[1], c[2], 0.78]);
         }
         push_sphere_lit(batch, Vec3::new(0.0, 1.30, 0.0), r * 0.44, 10, 14, c, 0.08);
     }
-    // Emerald verified core
     push_sphere_lit(batch, Vec3::new(0.0, 1.30, 0.0), 0.32, 12, 16, EMERALD, 1.0);
 
     let spin = p.time_sec * 0.35;
     for (idx, it) in items.iter().take(120).enumerate() {
         let frac = (idx as f32) / 120.0;
         let ang = frac * TAU * 4.5 + spin;
-        let (r, y, col) = match it.verdict {
-            ShellVerdict::DroppedTool => (2.95, 0.25 + (idx % 5) as f32 * 0.14, CORAL),
-            ShellVerdict::DroppedContext => (2.15, 0.35 + (idx % 6) as f32 * 0.16, AMBER),
-            ShellVerdict::DroppedGate => (1.35, 0.55 + (idx % 7) as f32 * 0.18, lerp_rgb(AMBER, CORAL, 0.5)),
-            ShellVerdict::Survived => (0.62 + (idx % 3) as f32 * 0.10, 0.45 + frac * 2.1, lerp_rgb(BLUE, EMERALD, it.prob_home)),
-        };
-        let pos = Vec3::new(ang.cos() * r, y, ang.sin() * r);
-        push_sphere_lit(batch, pos, if it.verdict == ShellVerdict::Survived { 0.085 } else { 0.065 }, 6, 8, col, 1.0);
+        let (r, y, col, rad) = proposal_shell_ring(idx, frac, it.prob_home, it.verdict);
+        push_sphere_lit(batch, Vec3::new(ang.cos() * r, y, ang.sin() * r), rad, 6, 8, col, 1.0);
     }
 }
 

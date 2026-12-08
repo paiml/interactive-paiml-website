@@ -18,36 +18,34 @@ pub struct ProposalItem {
     pub verdict: ShellVerdict,
 }
 
+fn classify_proposal(bad_tool: bool, future_leak: bool, p: f32, margin: f32, swap: bool) -> ShellVerdict {
+    if swap && future_leak {
+        return ShellVerdict::DroppedContext;
+    }
+    if bad_tool {
+        return ShellVerdict::DroppedTool;
+    }
+    if future_leak {
+        return ShellVerdict::DroppedContext;
+    }
+    if (p - 0.5).abs() < margin {
+        ShellVerdict::DroppedGate
+    } else {
+        ShellVerdict::Survived
+    }
+}
+
 /// Generate ~180 deterministic soccer Elo proposals filtered through 3 shells (`seed 6001`).
 #[must_use]
 pub fn simulate_proposal_stream(db: &SoccerDb, swap_shells: bool, gate_margin: f32) -> Vec<ProposalItem> {
     let mut rng = SplitMix64::new(0x1771 ^ db.seed);
     let mut out = Vec::with_capacity(180);
     for m in db.matches.iter().filter(|m| m.league_id == 1 && m.season_idx == 7).take(180) {
-        let u_act = rng.next_f64() as f32;
-        let is_bad_tool = u_act > 0.78;
+        let is_bad_tool = (rng.next_f64() as f32) > 0.78;
         let is_future_leak = rng.next_f64() > 0.80;
         let gdiff = f32::from(m.home_team_goal) - f32::from(m.away_team_goal);
         let p = (0.50 + gdiff * 0.08 + (rng.next_f64() as f32 - 0.5) * 0.24).clamp(0.12, 0.88);
-        let verdict = if swap_shells {
-            if is_future_leak {
-                ShellVerdict::DroppedContext
-            } else if is_bad_tool {
-                ShellVerdict::DroppedTool
-            } else if (p - 0.5).abs() < gate_margin {
-                ShellVerdict::DroppedGate
-            } else {
-                ShellVerdict::Survived
-            }
-        } else if is_bad_tool {
-            ShellVerdict::DroppedTool
-        } else if is_future_leak {
-            ShellVerdict::DroppedContext
-        } else if (p - 0.5).abs() < gate_margin {
-            ShellVerdict::DroppedGate
-        } else {
-            ShellVerdict::Survived
-        };
+        let verdict = classify_proposal(is_bad_tool, is_future_leak, p, gate_margin, swap_shells);
         out.push(ProposalItem { prob_home: p, verdict });
     }
     out

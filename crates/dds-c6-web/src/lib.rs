@@ -66,96 +66,178 @@ pub const ALL_PRESETS: [DdsC6Preset; 12] = [
     DdsC6Preset::DriftRollbackStairs,
 ];
 
+struct PresetSpec {
+    preset: DdsC6Preset,
+    slug: &'static str,
+    snake: &'static str,
+    aria: &'static str,
+    readout: &'static str,
+    cam: [f32; 6],
+    orbit: f32,
+    build: fn(&SoccerDb, &SceneParams, &mut SceneBatch),
+}
+
+const PRESET_SPECS: [PresetSpec; 12] = [
+    PresetSpec {
+        preset: DdsC6Preset::ProposalShells,
+        slug: "c6-proposal-shells",
+        snake: "c6_proposal_shells",
+        aria: "3D concentric harness filter shells around a soccer proposal stream",
+        readout: "",
+        cam: [0.45, 0.42, 8.6, 0.0, 1.25, 0.0],
+        orbit: 0.14,
+        build: scenes_a::build_proposal_shells,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::PermissionLattice,
+        slug: "c6-permission-lattice",
+        snake: "c6_permission_lattice",
+        aria: "3D 5x4 permission lattice highlighting allow, ask, deny, and policy gap cells",
+        readout: "5x4 lattice · 3 gaps · deny>ask>allow",
+        cam: [0.50, 0.56, 8.6, 0.0, 0.95, 0.0],
+        orbit: 0.11,
+        build: scenes_a::build_permission_lattice,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::ContextKnee,
+        slug: "c6-context-knee",
+        snake: "c6_context_knee",
+        aria: "3D bootstrap standard error surface across rows read and leagues showing the context knee",
+        readout: "11 leagues · knee @ SE=0.08",
+        cam: [0.62, 0.46, 8.8, 0.0, 1.05, 0.0],
+        orbit: 0.14,
+        build: scenes_a::build_context_knee,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::StageHoldDag,
+        slug: "c6-stage-hold-dag",
+        snake: "c6_stage_hold_dag",
+        aria: "3D pipeline DAG showing failed stage red, held dependents amber, and independent branch green",
+        readout: "1 failed · 2 held · 1 green",
+        cam: [0.28, 0.42, 9.2, 0.0, 1.05, 0.0],
+        orbit: 0.07,
+        build: scenes_a::build_stage_hold_dag,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::GateDetectionSurface,
+        slug: "c6-gate-detection-surface",
+        snake: "c6_gate_detection_surface",
+        aria: "3D defect detection probability surface contrasting full scan with 5 percent sample",
+        readout: "Full scan 1.00 vs 5% sample blindspot",
+        cam: [-2.45, 0.44, 8.6, 0.0, 1.15, 0.0],
+        orbit: 0.14,
+        build: scenes_a::build_gate_detection_surface,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::ScoreVsComply,
+        slug: "c6-score-vs-comply",
+        snake: "c6_score_vs_comply",
+        aria: "3D league quality score bars with amber warn band and red comply blocking plane",
+        readout: "",
+        cam: [0.22, 0.28, 9.0, 0.0, 1.20, 0.0],
+        orbit: 0.07,
+        build: scenes_a::build_score_vs_comply,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::ReceiptForkTree,
+        slug: "c6-receipt-fork-tree",
+        snake: "c6_receipt_fork_tree",
+        aria: "3D hashed receipt cube tree forking on a single edited input row",
+        readout: "1 edited row -> 2 immutable receipts",
+        cam: [0.32, 0.58, 8.8, 0.2, 1.10, 0.0],
+        orbit: 0.07,
+        build: scenes_b::build_receipt_fork_tree,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::AndonParallelLines,
+        slug: "c6-andon-parallel-lines",
+        snake: "c6_andon_parallel_lines",
+        aria: "3D three parallel conveyor lines with line 2 halted by andon while lines 1 and 3 continue",
+        readout: "Line 2 stopped · Lines 1 & 3 running",
+        cam: [0.32, 0.42, 9.2, 0.0, 0.95, 0.0],
+        orbit: 0.07,
+        build: scenes_b::build_andon_parallel_lines,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::NestedEvalLoops,
+        slug: "c6-nested-eval-loops",
+        snake: "c6_nested_eval_loops",
+        aria: "3D six concentric evaluation loop rings where each outer ring verifies the inner ring",
+        readout: "6 rings L0..L4 · outside verifiers",
+        cam: [0.42, 0.62, 8.8, 0.0, 0.95, 0.0],
+        orbit: 0.11,
+        build: scenes_b::build_nested_eval_loops,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::LeakageGapCloud,
+        slug: "c6-leakage-gap-cloud",
+        snake: "c6_leakage_gap_cloud",
+        aria: "3D scatter showing leaky split accuracy floating systematically above the clean diagonal",
+        readout: "120 splits · systematic leaky offset",
+        cam: [-0.48, 0.42, 8.4, 0.0, 1.20, 0.0],
+        orbit: 0.11,
+        build: scenes_b::build_leakage_gap_cloud,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::BaselineBeatRegion,
+        slug: "c6-baseline-beat-region",
+        snake: "c6_baseline_beat_region",
+        aria: "3D held-out accuracy surface over complexity and data fraction sliced by baseline plane",
+        readout: "8x8 grid · red cells lose to baseline",
+        cam: [0.60, 0.48, 8.8, 0.0, 1.10, 0.0],
+        orbit: 0.14,
+        build: scenes_b::build_baseline_beat_region,
+    },
+    PresetSpec {
+        preset: DdsC6Preset::DriftRollbackStairs,
+        slug: "c6-drift-rollback-stairs",
+        snake: "c6_drift_rollback_stairs",
+        aria: "3D PSI drift ribbon above model version stairs with rollback arc from v4 to v3",
+        readout: "v4 red -> rollback to v3 green",
+        cam: [0.26, 0.34, 9.0, 0.0, 1.15, 0.0],
+        orbit: 0.07,
+        build: scenes_b::build_drift_rollback_stairs,
+    },
+];
+
 impl DdsC6Preset {
+    fn spec(self) -> &'static PresetSpec {
+        &PRESET_SPECS[self as usize]
+    }
+
     /// Canonical kebab-case slug matching `C6-42-OUTLINE-AND-SIMS.md` §2.
     #[must_use]
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Self::ProposalShells => "c6-proposal-shells",
-            Self::PermissionLattice => "c6-permission-lattice",
-            Self::ContextKnee => "c6-context-knee",
-            Self::StageHoldDag => "c6-stage-hold-dag",
-            Self::GateDetectionSurface => "c6-gate-detection-surface",
-            Self::ScoreVsComply => "c6-score-vs-comply",
-            Self::ReceiptForkTree => "c6-receipt-fork-tree",
-            Self::AndonParallelLines => "c6-andon-parallel-lines",
-            Self::NestedEvalLoops => "c6-nested-eval-loops",
-            Self::LeakageGapCloud => "c6-leakage-gap-cloud",
-            Self::BaselineBeatRegion => "c6-baseline-beat-region",
-            Self::DriftRollbackStairs => "c6-drift-rollback-stairs",
-        }
+    pub fn slug(self) -> &'static str {
+        self.spec().slug
     }
 
     /// Parse `data-sim-preset` (`kebab-case` or `snake_case`).
     #[must_use]
     pub fn from_attr(attr: &str) -> Option<Self> {
-        match attr.trim() {
-            "c6-proposal-shells" | "c6_proposal_shells" => Some(Self::ProposalShells),
-            "c6-permission-lattice" | "c6_permission_lattice" => Some(Self::PermissionLattice),
-            "c6-context-knee" | "c6_context_knee" => Some(Self::ContextKnee),
-            "c6-stage-hold-dag" | "c6_stage_hold_dag" => Some(Self::StageHoldDag),
-            "c6-gate-detection-surface" | "c6_gate_detection_surface" => {
-                Some(Self::GateDetectionSurface)
-            }
-            "c6-score-vs-comply" | "c6_score_vs_comply" => Some(Self::ScoreVsComply),
-            "c6-receipt-fork-tree" | "c6_receipt_fork_tree" => Some(Self::ReceiptForkTree),
-            "c6-andon-parallel-lines" | "c6_andon_parallel_lines" => Some(Self::AndonParallelLines),
-            "c6-nested-eval-loops" | "c6_nested_eval_loops" => Some(Self::NestedEvalLoops),
-            "c6-leakage-gap-cloud" | "c6_leakage_gap_cloud" => Some(Self::LeakageGapCloud),
-            "c6-baseline-beat-region" | "c6_baseline_beat_region" => Some(Self::BaselineBeatRegion),
-            "c6-drift-rollback-stairs" | "c6_drift_rollback_stairs" => {
-                Some(Self::DriftRollbackStairs)
-            }
-            _ => None,
-        }
+        let trimmed = attr.trim();
+        PRESET_SPECS
+            .iter()
+            .find(|s| s.slug == trimmed || s.snake == trimmed)
+            .map(|s| s.preset)
     }
 
     /// Accessible default `aria-label`.
     #[must_use]
-    pub const fn aria_label(self) -> &'static str {
-        match self {
-            Self::ProposalShells => "3D concentric harness filter shells around a soccer proposal stream",
-            Self::PermissionLattice => "3D 5x4 permission lattice highlighting allow, ask, deny, and policy gap cells",
-            Self::ContextKnee => "3D bootstrap standard error surface across rows read and leagues showing the context knee",
-            Self::StageHoldDag => "3D pipeline DAG showing failed stage red, held dependents amber, and independent branch green",
-            Self::GateDetectionSurface => "3D defect detection probability surface contrasting full scan with 5 percent sample",
-            Self::ScoreVsComply => "3D league quality score bars with amber warn band and red comply blocking plane",
-            Self::ReceiptForkTree => "3D hashed receipt cube tree forking on a single edited input row",
-            Self::AndonParallelLines => "3D three parallel conveyor lines with line 2 halted by andon while lines 1 and 3 continue",
-            Self::NestedEvalLoops => "3D six concentric evaluation loop rings where each outer ring verifies the inner ring",
-            Self::LeakageGapCloud => "3D scatter showing leaky split accuracy floating systematically above the clean diagonal",
-            Self::BaselineBeatRegion => "3D held-out accuracy surface over complexity and data fraction sliced by baseline plane",
-            Self::DriftRollbackStairs => "3D PSI drift ribbon above model version stairs with rollback arc from v4 to v3",
-        }
+    pub fn aria_label(self) -> &'static str {
+        self.spec().aria
     }
 
     /// Curated studio framing camera per preset.
     #[must_use]
     pub fn default_camera(self) -> Camera3D {
-        match self {
-            Self::ProposalShells => Camera3D::new(0.45, 0.42, 8.6, Vec3::new(0.0, 1.25, 0.0)),
-            Self::PermissionLattice => Camera3D::new(0.50, 0.56, 8.6, Vec3::new(0.0, 0.95, 0.0)),
-            Self::ContextKnee => Camera3D::new(0.62, 0.46, 8.8, Vec3::new(0.0, 1.05, 0.0)),
-            Self::StageHoldDag => Camera3D::new(0.28, 0.42, 9.2, Vec3::new(0.0, 1.05, 0.0)),
-            Self::GateDetectionSurface => Camera3D::new(-2.45, 0.44, 8.6, Vec3::new(0.0, 1.15, 0.0)),
-            Self::ScoreVsComply => Camera3D::new(0.22, 0.28, 9.0, Vec3::new(0.0, 1.20, 0.0)),
-            Self::ReceiptForkTree => Camera3D::new(0.32, 0.58, 8.8, Vec3::new(0.2, 1.10, 0.0)),
-            Self::AndonParallelLines => Camera3D::new(0.32, 0.42, 9.2, Vec3::new(0.0, 0.95, 0.0)),
-            Self::NestedEvalLoops => Camera3D::new(0.42, 0.62, 8.8, Vec3::new(0.0, 0.95, 0.0)),
-            Self::LeakageGapCloud => Camera3D::new(-0.48, 0.42, 8.4, Vec3::new(0.0, 1.20, 0.0)),
-            Self::BaselineBeatRegion => Camera3D::new(0.60, 0.48, 8.8, Vec3::new(0.0, 1.10, 0.0)),
-            Self::DriftRollbackStairs => Camera3D::new(0.26, 0.34, 9.0, Vec3::new(0.0, 1.15, 0.0)),
-        }
+        let c = self.spec().cam;
+        Camera3D::new(c[0], c[1], c[2], Vec3::new(c[3], c[4], c[5]))
     }
 
     /// Slow ambient orbit speed (radians/sec) during free playback.
     #[must_use]
-    pub const fn auto_orbit_rate(self) -> f32 {
-        match self {
-            Self::ProposalShells | Self::ContextKnee | Self::GateDetectionSurface | Self::BaselineBeatRegion => 0.14,
-            Self::PermissionLattice | Self::NestedEvalLoops | Self::LeakageGapCloud => 0.11,
-            Self::StageHoldDag | Self::ScoreVsComply | Self::ReceiptForkTree | Self::AndonParallelLines | Self::DriftRollbackStairs => 0.07,
-        }
+    pub fn auto_orbit_rate(self) -> f32 {
+        self.spec().orbit
     }
 }
 
@@ -406,58 +488,108 @@ impl DdsC6Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    fn set_speed(&mut self, n: f32) {
+        self.speed = n.clamp(0.05, 8.0);
+    }
+    fn set_time(&mut self, n: f32) {
+        self.step_to(n.max(0.0));
+    }
+    fn set_orbit_deg(&mut self, n: f32) {
+        self.camera.yaw = self.preset.default_camera().yaw + n.to_radians();
+    }
+    fn set_yaw(&mut self, n: f32) {
+        self.camera.orbit(n, 0.0);
+    }
+    fn set_pitch(&mut self, n: f32) {
+        self.camera.orbit(0.0, n);
+    }
+    fn set_zoom(&mut self, n: f32) {
+        if n > 0.0 {
+            self.camera.zoom(n.clamp(0.25, 4.0));
+        }
+    }
+    fn set_gate_margin(&mut self, n: f32) {
+        self.params.gate_margin = n.clamp(0.01, 0.25);
+    }
+    fn set_progress(&mut self, n: f32) {
+        self.params.progress = Some(n.clamp(0.0, 1.0));
+    }
+    fn set_height(&mut self, n: f32) {
+        self.params.height = Some(n.clamp(0.0, 1.5));
+    }
+
+    fn set_preset_str(&mut self, val: &str) {
+        if let Some(p) = DdsC6Preset::from_attr(val) {
+            self.preset = p;
+            self.camera = p.default_camera();
+        }
+    }
+    fn set_scenario_str(&mut self, val: &str) {
+        let target = parse_u32_simple(val).unwrap_or(0) % 4;
+        self.scenario_idx = 0;
+        for _ in 0..target {
+            self.cycle_scenario();
+        }
+    }
+    fn set_step_str(&mut self, val: &str) {
+        let n = parse_u32_simple(val).unwrap_or(0).min(600);
+        for _ in 0..n {
+            self.step_deterministic(1.0 / 60.0);
+        }
+    }
+    fn set_swap_shells_str(&mut self, val: &str) {
+        self.params.swap_shells = val == "1" || val == "true";
+    }
+    fn set_flip_allow_str(&mut self, val: &str) {
+        self.params.flip_allow = val == "1" || val == "true";
+    }
+    fn set_fail_day_str(&mut self, val: &str) {
+        if let Some(d) = parse_u32_simple(val) {
+            self.params.fail_day = (d as u8).min(7);
+        }
+    }
+    fn set_seed_str(&mut self, val: &str) {
+        if let Some(s) = parse_u32_simple(val) {
+            self.db = SoccerDb::generate(u64::from(s));
+        }
+    }
+
     fn apply_numeric_override(&mut self, key: &str, val: &str) {
+        type NumSetter = fn(&mut DdsC6Controller, f32);
+        const TABLE: &[(&str, NumSetter)] = &[
+            ("speed", DdsC6Controller::set_speed),
+            ("t", DdsC6Controller::set_time),
+            ("time", DdsC6Controller::set_time),
+            ("orbit_deg", DdsC6Controller::set_orbit_deg),
+            ("yaw", DdsC6Controller::set_yaw),
+            ("pitch", DdsC6Controller::set_pitch),
+            ("zoom", DdsC6Controller::set_zoom),
+            ("gate_margin", DdsC6Controller::set_gate_margin),
+            ("progress", DdsC6Controller::set_progress),
+            ("phase", DdsC6Controller::set_progress),
+            ("height", DdsC6Controller::set_height),
+        ];
         let Some(num) = parse_f32_simple(val) else {
             return;
         };
-        match key {
-            "speed" => self.speed = num.clamp(0.05, 8.0),
-            "t" | "time" => self.step_to(num.max(0.0)),
-            "gate_margin" => self.params.gate_margin = num.clamp(0.01, 0.25),
-            "progress" | "phase" => self.params.progress = Some(num.clamp(0.0, 1.0)),
-            "height" => self.params.height = Some(num.clamp(0.0, 1.5)),
-            "orbit_deg" => self.camera.yaw = self.preset.default_camera().yaw + num.to_radians(),
-            "yaw" => self.camera.orbit(num, 0.0),
-            "pitch" => self.camera.orbit(0.0, num),
-            "zoom" if num > 0.0 => self.camera.zoom(num.clamp(0.25, 4.0)),
-            _ => {}
+        if let Some((_, f)) = TABLE.iter().find(|(k, _)| *k == key) {
+            f(self, num);
         }
     }
 
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
-        match key {
-            "preset" => {
-                if let Some(p) = DdsC6Preset::from_attr(val) {
-                    self.preset = p;
-                    self.camera = p.default_camera();
-                }
-            }
-            "scenario" => {
-                let target = parse_u32_simple(val).unwrap_or(0) % 4;
-                self.scenario_idx = 0;
-                for _ in 0..target {
-                    self.cycle_scenario();
-                }
-            }
-            "swap_shells" => self.params.swap_shells = val == "1" || val == "true",
-            "flip_allow" => self.params.flip_allow = val == "1" || val == "true",
-            "fail_day" => {
-                if let Some(d) = parse_u32_simple(val) {
-                    self.params.fail_day = (d as u8).min(7);
-                }
-            }
-            "step" => {
-                let n = parse_u32_simple(val).unwrap_or(0).min(600);
-                for _ in 0..n {
-                    self.step_deterministic(1.0 / 60.0);
-                }
-            }
-            "seed" => {
-                if let Some(s) = parse_u32_simple(val) {
-                    self.db = SoccerDb::generate(u64::from(s));
-                }
-            }
-            _ => {}
+        type StrSetter = fn(&mut DdsC6Controller, &str);
+        const TABLE: &[(&str, StrSetter)] = &[
+            ("preset", DdsC6Controller::set_preset_str),
+            ("scenario", DdsC6Controller::set_scenario_str),
+            ("step", DdsC6Controller::set_step_str),
+            ("swap_shells", DdsC6Controller::set_swap_shells_str),
+            ("flip_allow", DdsC6Controller::set_flip_allow_str),
+            ("fail_day", DdsC6Controller::set_fail_day_str),
+            ("seed", DdsC6Controller::set_seed_str),
+        ];
+        if let Some((_, f)) = TABLE.iter().find(|(k, _)| *k == key) {
+            f(self, val);
         }
     }
 
@@ -518,18 +650,6 @@ impl DdsC6Controller {
                 push_u32(&mut s, items.len() as u32);
                 s.push_str(" survived");
             }
-            DdsC6Preset::PermissionLattice => {
-                s.push_str("5x4 lattice · 3 gaps · deny>ask>allow");
-            }
-            DdsC6Preset::ContextKnee => {
-                s.push_str("11 leagues · knee @ SE=0.08");
-            }
-            DdsC6Preset::StageHoldDag => {
-                s.push_str("1 failed · 2 held · 1 green");
-            }
-            DdsC6Preset::GateDetectionSurface => {
-                s.push_str("Full scan 1.00 vs 5% sample blindspot");
-            }
             DdsC6Preset::ScoreVsComply => {
                 let sc = league_quality_scores(&self.db, self.params.fail_day);
                 let blocked = sc.iter().filter(|&&v| v < 95.0).count() as u32;
@@ -538,24 +658,7 @@ impl DdsC6Controller {
                 s.push_str(" · blocked=");
                 push_u32(&mut s, blocked);
             }
-            DdsC6Preset::ReceiptForkTree => {
-                s.push_str("1 edited row -> 2 immutable receipts");
-            }
-            DdsC6Preset::AndonParallelLines => {
-                s.push_str("Line 2 stopped · Lines 1 & 3 running");
-            }
-            DdsC6Preset::NestedEvalLoops => {
-                s.push_str("6 rings L0..L4 · outside verifiers");
-            }
-            DdsC6Preset::LeakageGapCloud => {
-                s.push_str("120 splits · systematic leaky offset");
-            }
-            DdsC6Preset::BaselineBeatRegion => {
-                s.push_str("8x8 grid · red cells lose to baseline");
-            }
-            DdsC6Preset::DriftRollbackStairs => {
-                s.push_str("v4 red -> rollback to v3 green");
-            }
+            _ => s.push_str(self.preset.spec().readout),
         }
         s
     }
@@ -576,44 +679,7 @@ impl DdsC6Controller {
     /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
     pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
         self.batch.clear();
-        match self.preset {
-            DdsC6Preset::ProposalShells => {
-                scenes_a::build_proposal_shells(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::PermissionLattice => {
-                scenes_a::build_permission_lattice(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::ContextKnee => {
-                scenes_a::build_context_knee(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::StageHoldDag => {
-                scenes_a::build_stage_hold_dag(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::GateDetectionSurface => {
-                scenes_a::build_gate_detection_surface(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::ScoreVsComply => {
-                scenes_a::build_score_vs_comply(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::ReceiptForkTree => {
-                scenes_b::build_receipt_fork_tree(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::AndonParallelLines => {
-                scenes_b::build_andon_parallel_lines(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::NestedEvalLoops => {
-                scenes_b::build_nested_eval_loops(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::LeakageGapCloud => {
-                scenes_b::build_leakage_gap_cloud(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::BaselineBeatRegion => {
-                scenes_b::build_baseline_beat_region(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC6Preset::DriftRollbackStairs => {
-                scenes_b::build_drift_rollback_stairs(&self.db, &self.params, &mut self.batch);
-            }
-        }
+        (self.preset.spec().build)(&self.db, &self.params, &mut self.batch);
         (&self.camera, &self.batch)
     }
 }
@@ -734,7 +800,7 @@ mod tests {
         assert!(!ctrl.should_update_readout(100.0));
         assert!(ctrl.should_update_readout(300.0));
 
-        ctrl.apply_params("preset=nope&fail_day=bad&seed=bad");
+        ctrl.apply_params("preset=nope&fail_day=bad&seed=bad&zoom=0");
         ctrl.apply_params("preset=c6-drift-rollback-stairs&gate_margin=0.06&progress=0.5&height=1.0&orbit_deg=15&yaw=0.1&pitch=0.05&zoom=1.1&speed=1.5&t=1.2&swap_shells=1&flip_allow=true&fail_day=5&scenario=2&step=3&seed=1208&bad&x=+1.5&y=-2.5&z=abc&u=&v=1x&zero=0&badf=.");
         assert_eq!(ctrl.preset(), DdsC6Preset::DriftRollbackStairs);
         for _ in 0..4 {
