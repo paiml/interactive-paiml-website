@@ -261,19 +261,17 @@ mod tests {
         assert_eq!(mp4.extension, "mp4");
         assert_eq!(mp4.blob_mime, "video/mp4");
         assert_eq!(mp4.codec_mime, "video/mp4;codecs=avc1");
-        assert_eq!(mp4, mp4.clone());
+        let mp4_copy = mp4;
+        assert_eq!(mp4, mp4_copy);
         assert!(!format!("{mp4:?}").is_empty());
-        assert_eq!(CaptureDuration::Manual, CaptureDuration::Manual.clone());
+        assert_eq!(CaptureDuration::Manual, CaptureDuration::Manual);
         assert_ne!(CaptureDuration::Manual, CaptureDuration::FixedSecs(5));
         assert_ne!(
             CaptureDuration::FixedSecs(5),
             CaptureDuration::FixedSecs(10)
         );
         assert!(!format!("{:?}", CaptureDuration::Manual).is_empty());
-        assert_eq!(
-            CaptureDuration::FixedSecs(5),
-            CaptureDuration::FixedSecs(5).clone()
-        );
+        assert_eq!(CaptureDuration::FixedSecs(5), CaptureDuration::FixedSecs(5));
         assert!(!format!("{:?}", CaptureDuration::FixedSecs(5)).is_empty());
         assert!(cap_reached(CaptureDuration::Manual, 3600, 0));
 

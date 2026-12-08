@@ -275,6 +275,7 @@ mod tests {
             &["  rank=47  ".into(), "   ".into(), "OK: residual=0".into()],
         );
         assert_eq!(line, "AlphaTensor 4x4  |  rank=47  |  OK: residual=0");
+        assert_eq!(format_hud_line("", &["item".into()]), "item");
         assert_eq!(format_hud_line("", &[]), "");
     }
 

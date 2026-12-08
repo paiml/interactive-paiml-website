@@ -294,14 +294,19 @@ impl Math2Controller {
                 self.speed = s.clamp(0.05, 8.0);
             }
         } else if key == "preset" || key == "scenario" {
-            self.cycle_n(parse_u32_simple(val).unwrap_or(1).min(8));
+            self.set_scenario_index(parse_u32_simple(val).unwrap_or(0).min(8));
         } else if key == "step" {
             self.step_n(parse_u32_simple(val).unwrap_or(0).min(600));
         }
     }
 
-    fn cycle_n(&mut self, count: u32) {
-        for _ in 0..count {
+    fn set_scenario_index(&mut self, idx: u32) {
+        self.sim = match self.sim {
+            SimKind::E8(_) => SimKind::E8(E8Sim::new()),
+            SimKind::Alpha(_) => SimKind::Alpha(AlphaTensorSim::new()),
+            SimKind::Diff(_) => SimKind::Diff(DiffusionSim::new()),
+        };
+        for _ in 0..idx {
             self.cycle_scenario();
         }
     }
@@ -546,14 +551,35 @@ mod tests {
         assert_eq!(parse_embed_flags("?foo=bar&noval"), (false, false, false));
 
         let mut ctrl = Math2Controller::new(Math2Preset::Alphatensor4x4, true);
+        let initial_label = ctrl.scenario_label();
         assert!(!ctrl.is_playing());
         ctrl.step_deterministic(-1.0);
         assert_eq!(ctrl.steps(), 0);
         ctrl.step_deterministic(1.0 / 30.0);
         assert_eq!(ctrl.steps(), 1);
 
+        // Idempotent preset selection: calling preset=1 twice lands on the same scenario,
+        // and preset=0 restores scenario 0.
+        ctrl.apply_params("preset=1");
+        let label_one = ctrl.scenario_label();
+        ctrl.apply_params("preset=1");
+        assert_eq!(ctrl.scenario_label(), label_one);
+        ctrl.apply_params("preset=0");
+        assert_eq!(ctrl.scenario_label(), initial_label);
+
         ctrl.apply_params("speed=+2.0&preset=1&step=2&yaw=-0.1&pitch=0.05&zoom=1.1&ignored=1&bare");
         ctrl.apply_params("speed=&step=&speed=bad&step=bad&yaw=bad&pitch=bad&zoom=bad&zoom=-1");
-        assert_eq!(ctrl.steps(), 3);
+        assert_eq!(ctrl.steps(), 2);
+
+        for preset in [Math2Preset::E8SpherePacking, Math2Preset::DiffusionSdeOt] {
+            let mut c = Math2Controller::new(preset, true);
+            let s0 = c.scenario_label();
+            c.apply_params("scenario=1");
+            let s1 = c.scenario_label();
+            c.apply_params("scenario=1");
+            assert_eq!(c.scenario_label(), s1);
+            c.apply_params("scenario=0");
+            assert_eq!(c.scenario_label(), s0);
+        }
     }
 }

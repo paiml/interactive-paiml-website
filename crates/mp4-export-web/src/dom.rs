@@ -37,9 +37,13 @@ pub fn mp4_export_trigger(trigger: &Element) {
     let Ok(Some(bar)) = trigger.closest("[data-mp4-export-bar]") else {
         return;
     };
-    if bar.get_attribute("data-mp4-state").as_deref() == Some("running") {
-        let _ = bar.set_attribute("data-mp4-state", "stopping");
-        return;
+    match bar.get_attribute("data-mp4-state").as_deref() {
+        Some("running") => {
+            let _ = bar.set_attribute("data-mp4-state", "stopping");
+            return;
+        }
+        Some("stopping") => return,
+        _ => {}
     }
     let _ = bar.set_attribute("data-mp4-state", "running");
     if let Err(err) = start_export(trigger, &bar) {
@@ -545,7 +549,7 @@ fn draw_watermark_pill(
             let _ = Reflect::set(ctx, &JsValue::from_str("fillStyle"), &grad);
         }
     }
-    ctx.fill_with_path_2d(emblem);
+    ctx.fill_with_path_2d_and_winding(emblem, web_sys::CanvasWindingRule::Evenodd);
     ctx.restore();
 
     ctx.set_font("700 18px \"JetBrains Mono\", ui-monospace, monospace");

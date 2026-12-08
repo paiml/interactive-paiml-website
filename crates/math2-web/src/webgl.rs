@@ -31,9 +31,6 @@ impl WebGl2Renderer {
         let attrs = WebGlContextAttributes::new();
         attrs.set_preserve_drawing_buffer(true);
         attrs.set_alpha(true);
-        if alpha_mode {
-            attrs.set_premultiplied_alpha(false);
-        }
         let ctx = canvas
             .get_context_with_context_options("webgl2", &attrs)
             .map_err(|_| "getContext('webgl2') failed".to_string())?

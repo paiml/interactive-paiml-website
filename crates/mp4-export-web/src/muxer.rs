@@ -195,9 +195,7 @@ fn begin_full_box(out: &mut Vec<u8>, fourcc: [u8; 4], version: u8, flags: u32) -
 
 fn end_box(out: &mut [u8], start: usize) {
     let len = (out.len().saturating_sub(start)) as u32;
-    if let Some(slot) = out.get_mut(start..start + 4) {
-        slot.copy_from_slice(&len.to_be_bytes());
-    }
+    out[start..start + 4].copy_from_slice(&len.to_be_bytes());
 }
 
 fn push_identity_matrix(buf: &mut Vec<u8>) {
