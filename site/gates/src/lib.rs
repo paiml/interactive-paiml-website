@@ -7,7 +7,7 @@ pub mod shacl;
 use checks::{
     check_api_catalog, check_api_surfaces, check_cheatsheet_detail, check_embed_capable,
     check_home_product_count, check_marketing_feed, check_mobile_game_css, check_palette_colors,
-    check_svg_poster, gz_len, inspect_html_page, Finding, ScriptPolicy,
+    check_sim_index, check_svg_poster, gz_len, inspect_html_page, Finding, ScriptPolicy,
 };
 use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
@@ -855,6 +855,13 @@ pub fn verify_with_nt(
         .extend(check_api_catalog(&api_catalog_raw, expected_feed));
     let api_surfaces_raw = read_text(&built_dir.join("api/v1/surfaces.json"))?;
     acc.findings.extend(check_api_surfaces(&api_surfaces_raw));
+    let sim_index_raw = read_text(&built_dir.join("api/v1/sim-index.json"))?;
+    let expected_sim_ids: BTreeSet<String> = c.simulations.iter().map(|s| s.slug.clone()).collect();
+    acc.findings.extend(check_sim_index(
+        &sim_index_raw,
+        &expected_sim_ids,
+        built_dir,
+    ));
     for (name, raw) in [
         ("marketing-feed.json", &feed_raw),
         ("api/v1/catalog.json", &api_catalog_raw),

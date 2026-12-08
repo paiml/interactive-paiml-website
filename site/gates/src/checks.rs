@@ -1756,6 +1756,109 @@ pub fn check_api_surfaces(raw: &str) -> Vec<Finding> {
     out
 }
 
+fn check_sim_index_asset_sha(
+    built_dir: &Path,
+    web_path: &str,
+    expected_sha: &str,
+    sim_id: &str,
+    field: &str,
+    out: &mut Vec<Finding>,
+) {
+    let disk_path = built_dir.join(web_path.trim_start_matches('/'));
+    let Ok(bytes) = fs::read(&disk_path) else {
+        out.push(Finding::new(
+            "sim-index",
+            "api/v1/sim-index.json",
+            format!("{sim_id}: {field} '{web_path}' missing on disk"),
+        ));
+        return;
+    };
+    let actual = site_prerender::sim_index::sha256_hex_bytes(&bytes);
+    if actual != expected_sha {
+        out.push(Finding::new(
+            "sim-index",
+            "api/v1/sim-index.json",
+            format!("{sim_id}: {field} sha256 mismatch (got {actual})"),
+        ));
+    }
+}
+
+/// Validate `api/v1/sim-index.json` strictly (`deny_unknown_fields`), schema `1.0.0`,
+/// simulation-page coverage, required fields, behavioral fingerprints, and on-disk asset digests.
+pub fn check_sim_index(
+    raw: &str,
+    expected_sim_ids: &BTreeSet<String>,
+    built_dir: &Path,
+) -> Vec<Finding> {
+    let path = "api/v1/sim-index.json";
+    let mut out = Vec::new();
+    check_public_links(raw, path, &mut out);
+    if contains_proven_word(raw) {
+        out.push(Finding::new(
+            "proof-first",
+            path,
+            "sim-index JSON contains forbidden word 'proven'",
+        ));
+    }
+    let index = match serde_json::from_str::<site_prerender::sim_index::SimIndexV1>(raw) {
+        Ok(idx) => idx,
+        Err(err) => {
+            out.push(Finding::new(
+                "sim-index",
+                path,
+                format!("invalid sim-index-v1 JSON: {err}"),
+            ));
+            return out;
+        }
+    };
+    if let Err(err) = site_prerender::sim_index::validate_sim_index(&index, expected_sim_ids, None)
+    {
+        out.push(Finding::new("sim-index", path, err));
+    }
+    for sim in &index.simulations {
+        let html_path = built_dir.join(format!("simulations/{}/index.html", sim.id));
+        if !html_path.is_file() {
+            out.push(Finding::new(
+                "sim-index",
+                path,
+                format!(
+                    "{}: built page simulations/{}/index.html missing",
+                    sim.id, sim.id
+                ),
+            ));
+        }
+        for (field, rel) in [
+            ("boot_js", sim.boot_js.as_str()),
+            ("web_js", sim.web_js.as_str()),
+        ] {
+            if !built_dir.join(rel.trim_start_matches('/')).is_file() {
+                out.push(Finding::new(
+                    "sim-index",
+                    path,
+                    format!("{}: {field} '{rel}' missing on disk", sim.id),
+                ));
+            }
+        }
+        check_sim_index_asset_sha(
+            built_dir,
+            &sim.poster_image,
+            &sim.poster_sha256,
+            &sim.id,
+            "poster_image",
+            &mut out,
+        );
+        check_sim_index_asset_sha(
+            built_dir,
+            &sim.wasm_file,
+            &sim.wasm_sha256,
+            &sim.id,
+            "wasm_file",
+            &mut out,
+        );
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2545,6 +2648,116 @@ mod tests {
         let f_vacuous = check_home_product_count(home_ok, "<urlset></urlset>");
         assert_eq!(f_vacuous.len(), 1);
         assert!(f_vacuous[0].message.contains("0 product URLs"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn enforces_sim_index_v1_strict_schema_and_asset_integrity() {
+        use site_prerender::sim_index::{
+            compute_scenario_hash, compute_sim_fingerprint, sha256_hex_bytes, SimBeat,
+            SimIndexEntry, SimIndexV1, SimScenario,
+        };
+
+        let dir = std::env::temp_dir().join(format!("ipaiml-simidx-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("simulations/orb-demo")).unwrap();
+        fs::create_dir_all(dir.join("posters/simulations")).unwrap();
+        fs::create_dir_all(dir.join("sim")).unwrap();
+        fs::write(dir.join("simulations/orb-demo/index.html"), "<html></html>").unwrap();
+        let poster_bytes = b"<svg></svg>";
+        let wasm_bytes = b"wasm-bin";
+        fs::write(dir.join("posters/simulations/orb-demo.svg"), poster_bytes).unwrap();
+        fs::write(dir.join("sim/sim_boot.0123456789abcdef.js"), b"export {}").unwrap();
+        fs::write(dir.join("sim/sim_web.0123456789abcdef.js"), b"export {}").unwrap();
+        fs::write(dir.join("sim/sim_web_bg.0123456789abcdef.wasm"), wasm_bytes).unwrap();
+
+        let beats = vec![SimBeat {
+            at_s: 0.0,
+            label: "Init".into(),
+            narration: "Orbit begins".into(),
+        }];
+        let sc = SimScenario {
+            id: "baseline".into(),
+            title: "Baseline".into(),
+            scenario_hash: compute_scenario_hash("baseline", "Baseline", 10.0, false, &beats),
+            behavior_state_hash: "a".repeat(64),
+            behavior_frame_hash: "b".repeat(64),
+            duration_s: 10.0,
+            silent: false,
+            beats,
+        };
+        let scenarios = vec![sc];
+        let fp = compute_sim_fingerprint(&scenarios);
+        let valid = SimIndexV1 {
+            schema_version: "1.0.0".into(),
+            generated_at: "2026-12-08T00:00:00Z".into(),
+            site_commit: "1".repeat(40),
+            simulations: vec![SimIndexEntry {
+                id: "orb-demo".into(),
+                title: "Orbital Demo".into(),
+                category: "orbital".into(),
+                mechanism: "Symplectic integrator".into(),
+                concept_tags: vec!["orbital".into(), "kepler".into(), "symplectic".into()],
+                failure_modes: vec!["Energy drift".into()],
+                course_topics: vec!["Astrodynamics".into()],
+                contract: "Energy drift < 1e-9".into(),
+                crate_name: "sim-web".into(),
+                repo_commit: "2".repeat(40),
+                fingerprint: fp,
+                track_d_score: 90,
+                page_url: "https://interactive.paiml.com/simulations/orb-demo/".into(),
+                poster_image: "/posters/simulations/orb-demo.svg".into(),
+                poster_sha256: sha256_hex_bytes(poster_bytes),
+                pack: "sim".into(),
+                boot_js: "/sim/sim_boot.0123456789abcdef.js".into(),
+                web_js: "/sim/sim_web.0123456789abcdef.js".into(),
+                wasm_file: "/sim/sim_web_bg.0123456789abcdef.wasm".into(),
+                wasm_sha256: sha256_hex_bytes(wasm_bytes),
+                scenarios,
+            }],
+            retired: Vec::new(),
+        };
+        let expected: BTreeSet<String> = ["orb-demo".to_string()].into_iter().collect();
+        let valid_raw = serde_json::to_string(&valid).unwrap();
+        assert!(check_sim_index(&valid_raw, &expected, &dir).is_empty());
+
+        // Unknown field rejected by deny_unknown_fields + forbidden word + bad link
+        let unknown_raw =
+            r#"{"schema_version":"1.0.0","extra":1,"note":"proven https://example.com/"}"#;
+        let f_unk = check_sim_index(unknown_raw, &expected, &dir);
+        assert!(f_unk.iter().any(|x| x.rule == "public-links"));
+        assert!(f_unk.iter().any(|x| x.rule == "proof-first"));
+        assert!(f_unk
+            .iter()
+            .any(|x| x.rule == "sim-index" && x.message.contains("invalid sim-index-v1")));
+
+        // Wrong schema_version & missing expected sim & tampered/missing on-disk assets
+        let mut bad = valid;
+        bad.schema_version = "0.9.0".into();
+        let mut extra_exp = expected.clone();
+        extra_exp.insert("missing-sim".into());
+        fs::remove_file(dir.join("simulations/orb-demo/index.html")).unwrap();
+        fs::remove_file(dir.join("sim/sim_boot.0123456789abcdef.js")).unwrap();
+        fs::remove_file(dir.join("posters/simulations/orb-demo.svg")).unwrap();
+        fs::write(
+            dir.join("sim/sim_web_bg.0123456789abcdef.wasm"),
+            b"tampered",
+        )
+        .unwrap();
+        let bad_raw = serde_json::to_string(&bad).unwrap();
+        let f_bad = check_sim_index(&bad_raw, &extra_exp, &dir);
+        assert!(f_bad.iter().any(|x| x.message.contains("schema_version")));
+        assert!(f_bad.iter().any(|x| x
+            .message
+            .contains("built page simulations/orb-demo/index.html missing")));
+        assert!(f_bad.iter().any(|x| x.message.contains("boot_js")));
+        assert!(f_bad
+            .iter()
+            .any(|x| x.message.contains("poster_image") && x.message.contains("missing on disk")));
+        assert!(f_bad
+            .iter()
+            .any(|x| x.message.contains("wasm_file") && x.message.contains("sha256 mismatch")));
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -7,6 +7,7 @@ pub mod models_page;
 pub mod notebooks_page;
 pub mod page;
 pub mod poster;
+pub mod sim_index;
 pub mod style;
 pub mod termtape;
 pub mod vendor;
@@ -263,9 +264,20 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut boots_map: BTreeMap<String, String> = BTreeMap::new();
     let mut wasm_shas: BTreeMap<String, String> = BTreeMap::new();
+    let mut pack_meta: BTreeMap<String, sim_index::PackAssetMeta> = BTreeMap::new();
     for pack in &active {
         let bundle = vendor::load_pack(site_dir, pack)?;
         files.extend(bundle.files);
+        pack_meta.insert(
+            pack.clone(),
+            sim_index::PackAssetMeta {
+                boot: bundle.boot.clone(),
+                web: bundle.web,
+                wasm_file: bundle.wasm_file,
+                wasm_sha256: bundle.wasm_sha256.clone(),
+                repo_commit: bundle.repo_commit,
+            },
+        );
         boots_map.insert(pack.clone(), bundle.boot);
         wasm_shas.insert(pack.clone(), bundle.wasm_sha256);
     }
@@ -310,6 +322,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         html::render_doc(&page::not_found_page(&c)).into_bytes(),
     );
     emit_models_and_sims(&c, &boots, &apr_assets.hashes, &game_apr_assets, &mut files)?;
+    files.insert(
+        "api/v1/sim-index.json".into(),
+        sim_index::render_sim_index(&c, &pack_meta, &files)?.into_bytes(),
+    );
     emit_solutions_sheets_math(&c, &boots, &mut files)?;
 
     files.insert(
@@ -526,6 +542,7 @@ mod tests {
         assert!(out_a.join("marketing-feed.json").exists());
         assert!(out_a.join("api/v1/catalog.json").exists());
         assert!(out_a.join("api/v1/surfaces.json").exists());
+        assert!(out_a.join("api/v1/sim-index.json").exists());
         assert_eq!(
             fs::read(out_a.join("api/v1/catalog.json")).unwrap(),
             fs::read(out_b.join("api/v1/catalog.json")).unwrap()
@@ -533,6 +550,10 @@ mod tests {
         assert_eq!(
             fs::read(out_a.join("api/v1/surfaces.json")).unwrap(),
             fs::read(out_b.join("api/v1/surfaces.json")).unwrap()
+        );
+        assert_eq!(
+            fs::read(out_a.join("api/v1/sim-index.json")).unwrap(),
+            fs::read(out_b.join("api/v1/sim-index.json")).unwrap()
         );
         assert!(out_a.join("cheatsheets/claude-code/index.html").exists());
         let qdir = std::env::temp_dir().join(format!("ipaiml-queue-{}", std::process::id()));
