@@ -908,6 +908,15 @@ pub fn finance_poster(f: &FinanceEntry, t: &Tokens) -> String {
              <circle cx=\"176\" cy=\"166\" r=\"5\" fill=\"{}\"/><circle cx=\"324\" cy=\"194\" r=\"5\" fill=\"{}\"/>",
             t.bg_elev, t.border_subtle, t.coral, t.blue, t.text_muted, t.green, t.green
         ),
+        "compound-interest-rule-of-72" => format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <path d=\"M 104 246 Q 280 232 536 102\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.8\"/>\
+             <path d=\"M 104 246 Q 286 236 536 116\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/>\
+             <path d=\"M 104 246 Q 294 240 536 136\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.8\" stroke-dasharray=\"5 3\"/>\
+             <line x1=\"104\" y1=\"246\" x2=\"536\" y2=\"246\" stroke=\"{}\" stroke-width=\"1.2\"/>\
+             <circle cx=\"356\" cy=\"178\" r=\"5\" fill=\"{}\"/><circle cx=\"536\" cy=\"102\" r=\"5\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.accent, t.green, t.blue, t.text_muted, t.coral, t.accent
+        ),
         _ => format!(
             "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
              <line x1=\"104\" y1=\"124\" x2=\"536\" y2=\"232\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/>\

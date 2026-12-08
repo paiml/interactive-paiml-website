@@ -1,6 +1,7 @@
-//! `finance-pack-03-web` — Cited Financial Simulation F05 (US Treasury Yield Curve & 10Y-2Y Recession Spreads) in zero-JS Rust+WASM Canvas2D.
+//! `finance-pack-03-web` — Cited Financial Simulations F05 (US Treasury Yield Curve & 10Y-2Y Spreads) & F06 (Compound Interest, Continuous Limit & Rule of 72) in zero-JS Rust+WASM Canvas2D.
 
 pub mod common;
+pub mod compound_interest;
 pub mod data;
 pub mod sim;
 pub mod yield_curve;

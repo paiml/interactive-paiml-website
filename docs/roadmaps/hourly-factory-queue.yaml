@@ -49,7 +49,7 @@ finance_queue:
     dataset: "Synthetic pedagogical exact mathematical model"
     license_spdx: "CC0-1.0"
     contract: "(1 + r/m)^(m*t) monotonically approaches e^(r*t) as m -> inf; exact doubling time ln(2)/ln(1+r)."
-    status: queued
+    status: shipped
   - id: F07
     slug: taylor-rule-fed-funds
     pack: finance-pack-04
