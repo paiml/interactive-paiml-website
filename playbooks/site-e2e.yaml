@@ -36,8 +36,8 @@ machine:
       id: "simulation_stage"
       description: "Live WASM simulation stage (/simulations/earth-sun-kepler/) painting non-blank canvas and advancing steps"
       invariants:
-        - description: "Single vendored WASM boot module"
-          condition: "script_count == 1"
+        - description: "Vendored WASM boot module + lazy mp4-export support module"
+          condition: "script_count >= 1 && script_count <= 2"
           severity: critical
         - description: "WASM steps advance and canvas is non-blank"
           condition: "sim_days > 0 && canvas_non_blank == true"
@@ -96,7 +96,7 @@ machine:
       description: "Live .apr v2 WASM inference runtime stage (/models/ols-regression/) with non-blank canvas"
       invariants:
         - description: ".apr binary verified and non-blank canvas rendered"
-          condition: "script_count == 1 && apr_status_ready == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && apr_status_ready == true && canvas_non_blank == true"
           severity: error
 
     games_index:
@@ -112,7 +112,7 @@ machine:
       description: "Live Pong WASM arcade canvas (/games/pong/) running attract mode with non-blank pixels"
       invariants:
         - description: "Pong attract mode steps > 0 with poster dismissed and non-blank canvas"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_frogger_stage:
@@ -120,7 +120,7 @@ machine:
       description: "Live Frogger Crossing WASM stage (/games/frogger-2d/) with >=48px touch D-pad, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "Frogger Crossing runs live canvas, >=48px touch D-pad, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_pac_maze_stage:
@@ -128,7 +128,7 @@ machine:
       description: "Live Pac-Maze Ghost AI WASM stage (/games/pac-maze-2d/) with APR1 PolicyMlp SHA-256 verification, >=48px touch D-pad, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "Pac-Maze Ghost AI verifies 412B APR1 blob, runs live canvas, >=48px touch D-pad, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_missile_command_stage:
@@ -136,7 +136,7 @@ machine:
       description: "Live Missile Command WASM stage (/games/missile-command-2d/) with ballistic intercept geometry, >=48px touch D-pad + FIRE, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "Missile Command runs live canvas, >=48px touch D-pad + FIRE, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_centipede_stage:
@@ -144,7 +144,7 @@ machine:
       description: "Live Centipede Arcade WASM stage (/games/centipede-2d/) with segment chain adjacency topology, mushroom grid bounds, >=48px touch D-pad + FIRE, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "Centipede Arcade runs live canvas, >=48px touch D-pad + FIRE, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_flappy_physics_stage:
@@ -152,7 +152,7 @@ machine:
       description: "Live Flappy Physics WASM stage (/games/flappy-physics-2d/) with parabolic jump impulse, solvable pipe gap height invariant, >=48px touch FLAP + D-pad, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "Flappy Physics runs live canvas, >=48px touch FLAP, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_galaga_stage:
@@ -160,7 +160,7 @@ machine:
       description: "Live Galaga Formation WASM stage (/games/galaga-2d/) with cubic Bezier dive-path bounds, active projectile conservation, >=48px touch D-pad + FIRE, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "Galaga Formation runs live canvas, >=48px touch D-pad + FIRE, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_2048_stage:
@@ -168,7 +168,7 @@ machine:
       description: "Live 2048 Merge Grid WASM stage (/games/grid-2048/) enforcing sum(tiles) == sum(spawned_tiles), monotone merges, >=48px touch D-pad + STEP, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "2048 Merge Grid runs live canvas, >=48px touch D-pad, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_minesweeper_stage:
@@ -176,7 +176,7 @@ machine:
       description: "Live Minesweeper Logic WASM stage (/games/minesweeper-2d/) enforcing mine-count conservation, clue consistency, zero-guess solver, >=48px touch D-pad + REVEAL + FLAG, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "Minesweeper Logic runs live canvas, >=48px touch D-pad + REVEAL/FLAG, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_tower_defense_stage:
@@ -184,7 +184,7 @@ machine:
       description: "Live Tower Defense Pathing WASM stage (/games/tower-defense-2d/) enforcing BFS spawn-to-exit connectivity and DPS/gold budget conservation, >=48px touch D-pad + PLACE + UPGRADE, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "Tower Defense Pathing runs live canvas, >=48px touch D-pad + PLACE/UPGRADE, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_pinball_stage:
@@ -192,7 +192,7 @@ machine:
       description: "Live Pinball Bumper Physics WASM stage (/games/pinball-2d/) enforcing passive restitution e <= 1.0 and swept-circle bumper/flipper collision, >=48px touch L-FLIP/R-FLIP/PLUNGE, fullscreen, and apr-editor manifold recovery"
       invariants:
         - description: "Pinball Bumper Physics runs live canvas, >=48px touch flippers/plunger, fullscreen, and OK:/FALSIFIED: contract"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_coupled_oscillators_stage:
@@ -200,7 +200,7 @@ machine:
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
       invariants:
         - description: "Coupled Oscillators conserves modal energy and supports apr-editor falsification/recovery"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_game_of_life_stage:
@@ -208,7 +208,7 @@ machine:
       description: "Live Conway's Game of Life WASM stage (/simulations/game-of-life-2d/) with Gosper Glider Gun, B3/S23 rule bounds, and apr-editor manifold recovery"
       invariants:
         - description: "Game of Life evolves deterministically and supports apr-editor B/S falsification/recovery"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_mdp_value_iter_stage:
@@ -216,7 +216,7 @@ machine:
       description: "Live MDP Value Iteration WASM stage (/simulations/mdp-value-iteration/) verifying Banach contraction gamma < 1 with apr-editor manifold recovery"
       invariants:
         - description: "MDP Value Iteration satisfies Banach contraction and supports gamma >= 1 falsification/recovery"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_cartpole_stage:
@@ -224,7 +224,7 @@ machine:
       description: "Live Cart-Pole PID + APR1 PolicyMlp WASM stage (/simulations/pid-inverted-pendulum/) verifying Lyapunov safe basin and 412 B APR1 SHA-256 with apr-editor manifold recovery"
       invariants:
         - description: "Cart-Pole verifies 412B APR1 PolicyMlp blob, satisfies Lyapunov basin, and supports gain/weight falsification and safe-basin recovery"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_wave_2d_stage:
@@ -232,7 +232,7 @@ machine:
       description: "Live 2D Wave Ripple Tank WASM stage (/simulations/wave-equation-2d/) verifying 2D CFL c*dt/dx <= 0.7071 and wave energy bound with apr-editor manifold recovery"
       invariants:
         - description: "2D Wave Ripple Tank satisfies 2D CFL <= 0.7071 and supports c/dt falsification and wave-field manifold recovery"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_reaction_diffusion_stage:
@@ -240,7 +240,7 @@ machine:
       description: "Live Gray-Scott Reaction-Diffusion WASM stage (/simulations/reaction-diffusion-gs/) verifying u,v in [0,1] and (F,k) diffusion stability with apr-editor manifold recovery"
       invariants:
         - description: "Gray-Scott satisfies u,v in [0,1] and supports (F,k)/diffusion falsification and manifold recovery"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_brachistochrone_stage:
@@ -248,7 +248,7 @@ machine:
       description: "Live Brachistochrone Race WASM stage (/simulations/brachistochrone-lab/) verifying cycloid T_cyc < T_para < T_line optimality and E == E0 energy conservation with apr-editor manifold recovery"
       invariants:
         - description: "Brachistochrone Race satisfies T_cyc < T_para < T_line and supports friction/curvature falsification and cycloid manifold recovery"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_mandelbrot_stage:
@@ -256,7 +256,7 @@ machine:
       description: "Live Mandelbrot & Julia Explorer WASM stage (/simulations/mandelbrot-zoom/) verifying |z| > 2 escape-radius soundness and smooth iteration coloring with apr-editor manifold recovery"
       invariants:
         - description: "Mandelbrot & Julia Explorer satisfies escape_radius >= 2.0 and supports sub-2 falsification and manifold projection"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_astar_dijkstra_stage:
@@ -264,7 +264,7 @@ machine:
       description: "Live A* vs Dijkstra Maze Lab WASM stage (/simulations/astar-dijkstra-lab/) verifying heuristic admissibility h(n) <= h*(n) and optimal path cost with apr-editor manifold recovery"
       invariants:
         - description: "A* vs Dijkstra Maze Lab satisfies h(n) <= h*(n) optimality and supports w > 1.0 falsification and admissible projection"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     sim_spatial_seir_stage:
@@ -272,7 +272,7 @@ machine:
       description: "Live Spatial SEIR Grid WASM stage (/simulations/epidemic-seir-spatial/) verifying 2D per-cell simplex S+E+I+R == N and conservative non-negative diffusion with apr-editor manifold recovery"
       invariants:
         - description: "Spatial SEIR Grid conserves S+E+I+R == N and supports negative rate / non-conservative diffusion falsification and simplex re-normalization"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_3d_stage:
@@ -280,7 +280,7 @@ machine:
       description: "Live Battlezone 3D WebGL2 wireframe tank stage (/games/battlezone-3d/)"
       invariants:
         - description: "Battlezone 3D mounts WebGL2 canvas, hides poster, and steps attract mode"
-          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
     game_studio_stage:
@@ -289,7 +289,7 @@ machine:
       final_state: true
       invariants:
         - description: "Game Studio mounts, dismisses poster, and renders non-blank WebGL2 viewport"
-          condition: "script_count == 1 && studio_mounted == true && poster_hidden == true && canvas_non_blank == true"
+          condition: "script_count >= 1 && script_count <= 2 && studio_mounted == true && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
   transitions:

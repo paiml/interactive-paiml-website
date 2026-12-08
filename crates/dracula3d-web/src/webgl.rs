@@ -4,7 +4,7 @@
 use wasm_bindgen::JsCast;
 use web_sys::{
     CanvasRenderingContext2d, HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer,
-    WebGlProgram, WebGlShader, WebGlVertexArrayObject,
+    WebGlContextAttributes, WebGlProgram, WebGlShader, WebGlVertexArrayObject,
 };
 
 use crate::math3d::{bounded_canvas_dims, rgba_css, Palette, VERTEX_FLOATS};
@@ -70,7 +70,11 @@ pub struct WebGl2Renderer {
 impl WebGl2Renderer {
     #[must_use]
     pub fn new(canvas: &HtmlCanvasElement) -> Option<Self> {
-        let ctx = canvas.get_context("webgl2").ok()??;
+        let attrs = WebGlContextAttributes::new();
+        attrs.set_preserve_drawing_buffer(true);
+        let ctx = canvas
+            .get_context_with_context_options("webgl2", &attrs)
+            .ok()??;
         let gl = ctx.dyn_into::<Gl>().ok()?;
         if gl.is_context_lost() {
             return None;

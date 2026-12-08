@@ -32,6 +32,7 @@ NB_CORE_MANIFEST := crates/nb-core/Cargo.toml
 NB01_MANIFEST := crates/nb-pack-01-web/Cargo.toml
 NB02_MANIFEST := crates/nb-pack-02-web/Cargo.toml
 NB03_MANIFEST := crates/nb-pack-03-web/Cargo.toml
+MP4_MANIFEST := crates/mp4-export-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 SITE_NT ?= /tmp/interactive-paiml-site.nt
 export PROPTEST_CASES ?= 64
@@ -94,6 +95,7 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(NB01_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB02_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB03_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(MP4_MANIFEST) --show-missing-lines --fail-under-lines 100
 
 comply:
 	pmat comply check
@@ -212,6 +214,10 @@ test: build gate
 	cargo clippy --locked --manifest-path $(NB03_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(NB03_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(NB03_MANIFEST)
+	cargo fmt --manifest-path $(MP4_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(MP4_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(MP4_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(MP4_MANIFEST)
 
 sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 

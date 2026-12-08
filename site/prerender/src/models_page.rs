@@ -2,7 +2,7 @@
 
 use crate::content::{Content, ModelEntry, MODEL_FAMILIES};
 use crate::html::{el, El};
-use crate::page::{share_menu, shell};
+use crate::page::{mp4_export_bar, share_menu, shell, shell_with_export};
 use std::collections::BTreeMap;
 
 struct FamilyProfile {
@@ -645,6 +645,12 @@ fn apr_inference_stage(m: &ModelEntry, sha256: &str, profile: &FamilyProfile) ->
                         .text("Reset Query"),
                 ),
         )
+        .child(mp4_export_bar(
+            &m.slug,
+            &m.title,
+            "canvas[data-apr-model]",
+            "[data-apr-status],[data-apr-metric],[data-sim-invariant]",
+        ))
         .child(apr_contract_editor(&b))
 }
 
@@ -908,6 +914,7 @@ pub fn model_detail_page(
     apr_sha: &str,
     apr_sizes: &BTreeMap<String, usize>,
     apr_rt_boot: &str,
+    mp4_boot: &str,
 ) -> El {
     let url = format!("{}models/{}/", c.site.origin, m.slug);
     let title = format!("{} ({}) — {}", m.title, m.model_id, c.site.site_name);
@@ -1000,7 +1007,15 @@ pub fn model_detail_page(
                 ),
             ),
     );
-    shell(c, &url, &title, &m.summary, Some(apr_rt_boot), main)
+    shell_with_export(
+        c,
+        &url,
+        &title,
+        &m.summary,
+        Some(apr_rt_boot),
+        Some(mp4_boot),
+        main,
+    )
 }
 
 #[cfg(test)]
@@ -1031,7 +1046,14 @@ mod tests {
 
         let sha = "a".repeat(64);
         for m in &c.models {
-            let html = render_doc(&model_detail_page(&c, m, &sha, &sizes, "apr_rt/boot.js"));
+            let html = render_doc(&model_detail_page(
+                &c,
+                m,
+                &sha,
+                &sizes,
+                "apr_rt/boot.js",
+                "mp4-export/mp4_export_boot.0123456789abcdef.js",
+            ));
             assert!(html.contains("decision-card"));
             assert!(html.contains("estimator-diagram"));
             assert!(html.contains("data-apr-inspector"));
@@ -1068,6 +1090,7 @@ mod tests {
             &sha,
             &BTreeMap::new(),
             "apr_rt/boot.js",
+            "mp4-export/mp4_export_boot.0123456789abcdef.js",
         ));
         assert!(empty_sz.contains("--"));
     }
