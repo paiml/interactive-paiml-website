@@ -899,6 +899,12 @@ fn finance_core_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <circle cx=\"536\" cy=\"104\" r=\"6\" fill=\"{}\"/>",
             t.bg_elev, t.border_subtle, t.green, t.accent, t.green
         )),
+        _ => None,
+    }
+}
+
+fn finance_macro_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    match slug {
         "bond-duration-convexity" => Some(format!(
             "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
              <line x1=\"320\" y1=\"96\" x2=\"320\" y2=\"256\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\
@@ -908,12 +914,15 @@ fn finance_core_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <circle cx=\"320\" cy=\"187\" r=\"5\" fill=\"{}\"/><circle cx=\"440\" cy=\"218\" r=\"5\" fill=\"{}\"/>",
             t.bg_elev, t.border_subtle, t.text_muted, t.coral, t.accent, t.blue, t.green, t.accent
         )),
-        _ => None,
-    }
-}
-
-fn finance_macro_graphic(slug: &str, t: &Tokens) -> Option<String> {
-    match slug {
+        "real-wage-productivity-gap" => Some(format!(
+            "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
+             <line x1=\"256\" y1=\"96\" x2=\"256\" y2=\"256\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\
+             <path d=\"M 104 244 L 256 196 L 390 146 L 536 98\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.8\"/>\
+             <path d=\"M 104 244 L 256 196 L 390 164 L 536 134\" fill=\"none\" stroke=\"{}\" stroke-width=\"2.2\"/>\
+             <path d=\"M 104 244 L 256 196 L 390 184 L 536 168\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\" stroke-dasharray=\"5 3\"/>\
+             <circle cx=\"256\" cy=\"196\" r=\"5\" fill=\"{}\"/><circle cx=\"536\" cy=\"98\" r=\"5\" fill=\"{}\"/>",
+            t.bg_elev, t.border_subtle, t.text_muted, t.accent, t.green, t.blue, t.coral, t.accent
+        )),
         "phillips-curve-unemployment" => Some(format!(
             "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>\
              <line x1=\"288\" y1=\"96\" x2=\"288\" y2=\"256\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\

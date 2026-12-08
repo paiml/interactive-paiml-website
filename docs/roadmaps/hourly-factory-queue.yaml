@@ -85,7 +85,7 @@ finance_queue:
     dataset: "BLS OPHNFB + BLS CPI-U / PCE deflator (US-Gov-PD)"
     license_spdx: "US-Gov-PD"
     contract: "Index normalization I(t0)=100; CPI-U vs PCE deflator wedge conservation in f64."
-    status: queued
+    status: shipped
   - id: F11
     slug: phillips-curve-unemployment
     pack: finance-pack-06
@@ -294,7 +294,7 @@ terminal_queue:
     tool: xpile
     route: /terminals/xpile-polyglot-verify-lift/
     title: "xpile multi-language verified lift to Rust"
-    status: queued
+    status: shipped
   - id: T07
     slug: forjar-plan-converge-diff
     tool: forjar

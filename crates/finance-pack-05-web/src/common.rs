@@ -7,6 +7,7 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimPreset {
     BondDurationConvexity,
+    RealWageProductivityGap,
 }
 
 impl SimPreset {
@@ -15,6 +16,9 @@ impl SimPreset {
             "bond_duration_convexity" | "bond-duration-convexity" => {
                 Some(Self::BondDurationConvexity)
             }
+            "real_wage_productivity_gap" | "real-wage-productivity-gap" => {
+                Some(Self::RealWageProductivityGap)
+            }
             _ => None,
         }
     }
@@ -22,6 +26,7 @@ impl SimPreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::BondDurationConvexity => "BOND PRICING, DURATION & CONVEXITY (F09)",
+            Self::RealWageProductivityGap => "US REAL WAGES VS PRODUCTIVITY 1947-2024 (F10)",
         }
     }
 }
@@ -378,8 +383,19 @@ mod tests {
             SimPreset::from_attr("bond-duration-convexity"),
             Some(SimPreset::BondDurationConvexity)
         );
+        assert_eq!(
+            SimPreset::from_attr("real_wage_productivity_gap"),
+            Some(SimPreset::RealWageProductivityGap)
+        );
+        assert_eq!(
+            SimPreset::from_attr("real-wage-productivity-gap"),
+            Some(SimPreset::RealWageProductivityGap)
+        );
         assert_eq!(SimPreset::from_attr("other"), None);
         assert!(SimPreset::BondDurationConvexity.hud_title().contains("F09"));
+        assert!(SimPreset::RealWageProductivityGap
+            .hud_title()
+            .contains("F10"));
 
         assert!(check_tol(true, "ok").is_ok());
         assert!(check_tol(false, "bad").is_err());
