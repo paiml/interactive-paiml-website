@@ -318,7 +318,7 @@ terminal_queue:
     tool: pmat
     route: /terminals/pmat-satd-dead-code-scan/
     title: "pmat SATD & dead-code zero-tolerance audit"
-    status: queued
+    status: shipped
   - id: T11
     slug: pv-extract-rdf-diff
     tool: pv
