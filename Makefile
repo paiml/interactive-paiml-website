@@ -32,6 +32,9 @@ NB_CORE_MANIFEST := crates/nb-core/Cargo.toml
 NB01_MANIFEST := crates/nb-pack-01-web/Cargo.toml
 NB02_MANIFEST := crates/nb-pack-02-web/Cargo.toml
 NB03_MANIFEST := crates/nb-pack-03-web/Cargo.toml
+NB04_MANIFEST := crates/nb-pack-04-web/Cargo.toml
+NB05_MANIFEST := crates/nb-pack-05-web/Cargo.toml
+NB06_MANIFEST := crates/nb-pack-06-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 SITE_NT ?= /tmp/interactive-paiml-site.nt
 export PROPTEST_CASES ?= 64
@@ -94,6 +97,9 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(NB01_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB02_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB03_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB04_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB05_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB06_MANIFEST) --show-missing-lines --fail-under-lines 100
 
 comply:
 	pmat comply check
@@ -212,6 +218,18 @@ test: build gate
 	cargo clippy --locked --manifest-path $(NB03_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(NB03_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(NB03_MANIFEST)
+	cargo fmt --manifest-path $(NB04_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB04_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB04_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB04_MANIFEST)
+	cargo fmt --manifest-path $(NB05_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB05_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB05_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB05_MANIFEST)
+	cargo fmt --manifest-path $(NB06_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB06_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB06_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB06_MANIFEST)
 
 sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 

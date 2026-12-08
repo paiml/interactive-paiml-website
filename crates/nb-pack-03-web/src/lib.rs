@@ -1,11 +1,6 @@
-//! `nb-pack-03-web` — Sovereign Rust/WASM Bioinformatics Notebooks Pack 03 (`N05` RNA-seq Volcano, `N06` Bio Align).
+//! `nb-pack-03-web` — Sovereign Rust/WASM Bioinformatics Notebooks Pack 03 (`N05` RNA-seq, `N06` HBB Align).
 
-pub mod controller;
-
-#[cfg(target_arch = "wasm32")]
-mod dom;
-#[cfg(target_arch = "wasm32")]
-mod render;
+pub use nb_core::colab::{InteractionMode, NotebookController};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::closure::Closure;
@@ -47,26 +42,36 @@ pub fn start() {
         return;
     };
     if doc.ready_state() == "loading" {
-        let cb = Closure::once(dom::mount_all);
+        let cb = Closure::once(|| nb_core::web_dom::mount_all(env!("NB_PACK_GIT_SHA")));
         let _ =
             doc.add_event_listener_with_callback("DOMContentLoaded", cb.as_ref().unchecked_ref());
         cb.forget();
     } else {
-        dom::mount_all();
+        nb_core::web_dom::mount_all(env!("NB_PACK_GIT_SHA"));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nb_core::NotebookId;
 
     #[test]
-    fn boot_js_emits_two_line_module() {
+    fn boot_js_and_pack03_controller_work() {
         assert_eq!(
             boot_js(DEFAULT_LOADER_FILENAME).unwrap(),
             "import init from \"./nb_pack_03_web.js\";\ninit();\n"
         );
         assert!(boot_js("../bad.js").is_err());
         assert!(boot_js("bad.wasm").is_err());
+        let c = NotebookController::new(
+            NotebookId::N05RnaseqVolcano,
+            640.0,
+            360.0,
+            "s".into(),
+            "w".into(),
+            env!("NB_PACK_GIT_SHA").into(),
+        );
+        assert!(c.frame.assertion_ok);
     }
 }

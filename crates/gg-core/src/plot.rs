@@ -148,7 +148,13 @@ pub fn compile_plot(spec: &PlotSpec) -> PlotIr {
     ir.push(PlotCmd::Text {
         x: spec.width * 0.5,
         y: spec.height - 8.0,
-        text: format!("{} | {}", spec.x_label, spec.y_label),
+        text: {
+            let mut t = String::with_capacity(spec.x_label.len() + spec.y_label.len() + 3);
+            t.push_str(&spec.x_label);
+            t.push_str(" | ");
+            t.push_str(&spec.y_label);
+            t
+        },
         color: TEXT_MUTED,
         size: 10.0,
         align: TextAlign::Center,

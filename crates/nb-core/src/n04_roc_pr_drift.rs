@@ -5,7 +5,9 @@
 
 use crate::crypto::{derive_cell_seed, sha256_hex, ChaCha8Rng};
 use crate::dag::{DagGraph, DagStages, NodeKind, SelectionMask};
-use crate::fmt::{fmt_fixed2, fmt_fixed4, parse_f64_decimal, parse_i32_decimal, parse_kv_pairs};
+use crate::fmt::{
+    cos_compact, fmt_fixed2, fmt_fixed4, parse_f64_decimal, parse_i32_decimal, parse_kv_pairs,
+};
 use gg_core::{
     clamp_f64, compile_plot, sort_f64_asc, AxisScale, Domain, FacetWrap, Layer, PanelSpec, PlotIr,
     PlotSpec, ACCENT, BLUE, CORAL, GREEN, TEXT_MUTED,
@@ -113,7 +115,7 @@ fn sigmoid(z: f64) -> f64 {
 fn next_normal(rng: &mut ChaCha8Rng) -> f64 {
     let u1 = clamp_f64(rng.next_f64(), 1e-12, 1.0 - 1e-12);
     let u2 = rng.next_f64();
-    (-2.0 * u1.ln()).sqrt() * (core::f64::consts::TAU * u2).cos()
+    (-2.0 * u1.ln()).sqrt() * cos_compact(core::f64::consts::TAU * u2)
 }
 
 fn generate_cohorts(params: N04Params) -> (Vec<f64>, Vec<f64>, Vec<u8>) {

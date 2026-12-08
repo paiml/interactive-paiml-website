@@ -11,36 +11,11 @@ description = "Sovereign Rust/WASM interactive notebooks Pack 01 (N01 Anscombe &
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-gg-core = { path = "../gg-core" }
-nb-core = { path = "../nb-core", default-features = false, features = ["pack01"] }
+nb-core = { path = "../nb-core", default-features = false, features = ["pack01", "web"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.118"
-js-sys = "0.3.95"
-web-sys = { version = "0.3.95", features = [
-    "AddEventListenerOptions",
-    "Blob",
-    "BlobPropertyBag",
-    "CanvasRenderingContext2d",
-    "Document",
-    "DomRect",
-    "Element",
-    "Event",
-    "EventTarget",
-    "History",
-    "HtmlAnchorElement",
-    "HtmlCanvasElement",
-    "HtmlElement",
-    "HtmlInputElement",
-    "HtmlTextAreaElement",
-    "Location",
-    "Node",
-    "NodeList",
-    "PointerEvent",
-    "Url",
-    "WheelEvent",
-    "Window",
-] }
+web-sys = { version = "0.3.95", features = ["Document", "Window"] }
 
 [[example]]
 name = "nb_pack_01_boot"

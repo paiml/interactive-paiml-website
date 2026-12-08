@@ -3,9 +3,12 @@
 //! standardized features, unpenalized intercept, partial-pivoted Gauss-Jordan Ridge,
 //! and soft-thresholding coordinate descent Lasso with convergence assertion.
 
-use crate::crypto::{derive_cell_seed, sha256_hex, ChaCha8Rng};
+use crate::crypto::{derive_cell_seed, ChaCha8Rng};
 use crate::dag::{DagGraph, DagStages, NodeKind, SelectionMask};
-use crate::fmt::{fmt_fixed2, fmt_fixed4, parse_f64_decimal, parse_i32_decimal, parse_kv_pairs};
+use crate::fmt::{
+    cos_compact, fmt_fixed2, fmt_fixed4, parse_f64_decimal, parse_i32_decimal, parse_kv_pairs,
+    sin_compact,
+};
 use gg_core::{
     clamp_f64, compile_plot, AxisScale, Domain, FacetWrap, Layer, PanelSpec, PlotIr, PlotSpec,
     ACCENT, BLUE, CORAL, GREEN,
@@ -35,13 +38,16 @@ impl Default for N03Params {
 impl N03Params {
     /// Canonical `key=val` serialization.
     pub fn to_spec_string(self) -> String {
-        format!(
-            "degree={}\nlambda={}\nnoise_std={}\nmodel={}",
-            self.degree,
-            fmt_fixed4(self.lambda),
-            fmt_fixed2(self.noise_std),
-            self.model,
-        )
+        let mut s = String::with_capacity(64);
+        s.push_str("degree=");
+        crate::colab::push_i32(&mut s, self.degree);
+        s.push_str("\nlambda=");
+        s.push_str(&fmt_fixed4(self.lambda));
+        s.push_str("\nnoise_std=");
+        s.push_str(&fmt_fixed2(self.noise_std));
+        s.push_str("\nmodel=");
+        crate::colab::push_i32(&mut s, self.model);
+        s
     }
 
     fn apply_kv(&mut self, k: &str, v: &str) -> Result<(), String> {
@@ -50,7 +56,12 @@ impl N03Params {
             "lambda" => self.lambda = parse_f64_decimal(v).ok_or("invalid lambda")?,
             "noise_std" => self.noise_std = parse_f64_decimal(v).ok_or("invalid noise_std")?,
             "model" => self.model = parse_i32_decimal(v).ok_or("invalid model")?.clamp(0, 1),
-            _ => return Err(format!("unknown N03 param '{k}'")),
+            _ => {
+                let mut e = String::from("unknown N03 param '");
+                e.push_str(k);
+                e.push('\'');
+                return Err(e);
+            }
         }
         Ok(())
     }
@@ -123,13 +134,13 @@ pub fn build_dag() -> DagGraph {
 }
 
 fn true_fn(x: f64) -> f64 {
-    (core::f64::consts::PI * x).sin() + 0.30 * x * x
+    sin_compact(core::f64::consts::PI * x) + 0.30 * x * x
 }
 
 fn next_normal(rng: &mut ChaCha8Rng) -> f64 {
     let u1 = clamp_f64(rng.next_f64(), 1e-12, 1.0 - 1e-12);
     let u2 = rng.next_f64();
-    (-2.0 * u1.ln()).sqrt() * (core::f64::consts::TAU * u2).cos()
+    (-2.0 * u1.ln()).sqrt() * cos_compact(core::f64::consts::TAU * u2)
 }
 
 /// Disclosed deterministic synthetic train/val split generated once before degree sweep.
@@ -376,12 +387,9 @@ fn sweep_degrees(
         va_curve.push(vm);
         if matches!(d, 1 | 3 | 8 | 12) || d == deg {
             let l1: f64 = f.weights.iter().map(|w| w.abs()).sum();
-            rows.push(vec![
-                format!("deg={d}"),
-                fmt_fixed4(tm),
-                fmt_fixed4(vm),
-                fmt_fixed4(l1),
-            ]);
+            let mut ds = String::from("deg=");
+            crate::colab::push_u32(&mut ds, d as u32);
+            rows.push(vec![ds, fmt_fixed4(tm), fmt_fixed4(vm), fmt_fixed4(l1)]);
         }
     }
     (degs, tr_curve, va_curve, rows)
@@ -409,21 +417,28 @@ fn n03_assertion(
         && train_mse.is_finite()
         && val_mse.is_finite();
     let mode_name = if params.model == 0 { "Ridge" } else { "Lasso" };
-    let msg = if ok {
-        format!(
-            "OK: {mode_name} deg={deg} converged (dw={}), unpenalized b0={}, val_mse={}",
-            fmt_fixed4(fit.max_delta),
-            fmt_fixed4(fit.intercept),
-            fmt_fixed4(val_mse),
-        )
+    let mut msg = String::with_capacity(96);
+    if ok {
+        msg.push_str("OK: ");
+        msg.push_str(mode_name);
+        msg.push_str(" deg=");
+        crate::colab::push_u32(&mut msg, deg as u32);
+        msg.push_str(" converged (dw=");
+        msg.push_str(&fmt_fixed4(fit.max_delta));
+        msg.push_str("), unpenalized b0=");
+        msg.push_str(&fmt_fixed4(fit.intercept));
+        msg.push_str(", val_mse=");
+        msg.push_str(&fmt_fixed4(val_mse));
     } else {
-        format!(
-            "FALSIFIED: domain_ok={domain_ok} converged={} deg={} lambda={}",
-            fit.converged,
-            params.degree,
-            fmt_fixed4(params.lambda),
-        )
-    };
+        msg.push_str("FALSIFIED: domain_ok=");
+        msg.push_str(if domain_ok { "true" } else { "false" });
+        msg.push_str(" converged=");
+        msg.push_str(if fit.converged { "true" } else { "false" });
+        msg.push_str(" deg=");
+        crate::colab::push_i32(&mut msg, params.degree);
+        msg.push_str(" lambda=");
+        msg.push_str(&fmt_fixed4(params.lambda));
+    }
     (ok, msg)
 }
 
@@ -514,7 +529,6 @@ pub fn evaluate(
     width: f64,
     height: f64,
 ) -> N03Evaluation {
-    let _param_hash = sha256_hex(params.to_spec_string().as_bytes());
     let deg = params.degree.clamp(1, 12) as usize;
     let lam = params.lambda.max(0.0);
     let mut r = N03Runner {
@@ -551,14 +565,21 @@ pub fn evaluate(
     build_dag().run(&mut r);
 
     let mode_name = if params.model == 0 { "Ridge" } else { "Lasso" };
-    let telemetry = format!(
-        "N03 | {mode_name} deg={deg} lam={} | train={} val={} | digest={} | {}",
-        fmt_fixed4(lam),
-        fmt_fixed4(r.train_mse),
-        fmt_fixed4(r.val_mse),
-        r.plot.digest_hex(),
-        r.assertion_msg,
-    );
+    let mut telemetry = String::with_capacity(140);
+    telemetry.push_str("N03 | ");
+    telemetry.push_str(mode_name);
+    telemetry.push_str(" deg=");
+    crate::colab::push_u32(&mut telemetry, deg as u32);
+    telemetry.push_str(" lam=");
+    telemetry.push_str(&fmt_fixed4(lam));
+    telemetry.push_str(" | train=");
+    telemetry.push_str(&fmt_fixed4(r.train_mse));
+    telemetry.push_str(" val=");
+    telemetry.push_str(&fmt_fixed4(r.val_mse));
+    telemetry.push_str(" | digest=");
+    telemetry.push_str(&r.plot.digest_hex());
+    telemetry.push_str(" | ");
+    telemetry.push_str(&r.assertion_msg);
 
     N03Evaluation {
         plot: r.plot,

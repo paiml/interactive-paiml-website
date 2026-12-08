@@ -33,14 +33,15 @@ name = "nb-core"
 version = "0.1.0"
 dependencies = [
  "gg-core",
+ "js-sys",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
 name = "nb-pack-02-web"
 version = "0.1.0"
 dependencies = [
- "gg-core",
- "js-sys",
  "nb-core",
  "wasm-bindgen",
  "web-sys",
