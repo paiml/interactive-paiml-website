@@ -659,9 +659,10 @@ fn stop_raf_slot(mount: &Rc<RefCell<DdsC1Mount>>, slot: &RafSlot, epoch: u32) {
 }
 
 fn raf_step(mount: &Rc<RefCell<DdsC1Mount>>, slot: &RafSlot, epoch: u32) {
-    let keep_going = mount
-        .try_borrow_mut()
-        .map_or(true, |mut m| m.raf_gen == epoch && m.tick());
+    let keep_going = match mount.try_borrow_mut() {
+        Ok(mut m) => m.raf_gen == epoch && m.tick(),
+        Err(_) => true,
+    };
     if keep_going {
         schedule_raf(mount, slot);
     } else {

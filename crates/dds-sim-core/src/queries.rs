@@ -49,7 +49,7 @@ pub struct SchemaSummary {
     pub edges: [SchemaEdge; 7],
 }
 
-/// Measured column byte size for Parquet columnar storage (`c1-parquet-columns`).
+/// Estimated column byte size for Parquet columnar storage (`c1-parquet-columns`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParquetColumnFootprint {
     pub name: &'static str,
