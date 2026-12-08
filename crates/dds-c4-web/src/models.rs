@@ -253,6 +253,65 @@ pub fn pipeline_stage_volumes(db: &SoccerDb, league_id: u16) -> [u32; 5] {
     [total_matches, league_matches, league_teams, players, 10]
 }
 
+/// Precomputed `(w_quality, min_appearances)` winner plateau grid (`c4-weight-sweep-surface`).
+#[must_use]
+pub fn compute_weight_sweep_grid(db: &SoccerDb, league_id: u16) -> ([[usize; 6]; 7], [[f32; 6]; 7]) {
+    const WEIGHTS: [f32; 7] = [0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90];
+    const MINS: [u8; 6] = [10, 14, 18, 22, 26, 30];
+    let mut winners: Vec<u32> = Vec::new();
+    let mut cell_win = [[0usize; 6]; 7];
+    let mut cell_score = [[0.0_f32; 6]; 7];
+    for (wi, &w) in WEIGHTS.iter().enumerate() {
+        for (mi, &ma) in MINS.iter().enumerate() {
+            let vals = compute_player_values(db, league_id, w, ma);
+            let (pid, sc) = vals.first().map_or((0, 0.0), |v| (v.player_api_id, v.score));
+            let cidx = winners.iter().position(|&id| id == pid).unwrap_or_else(|| {
+                winners.push(pid);
+                winners.len() - 1
+            });
+            cell_win[wi][mi] = cidx;
+            cell_score[wi][mi] = sc;
+        }
+    }
+    (cell_win, cell_score)
+}
+
+/// Non-time parameter key controlling `C4QueryCache` invalidation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct C4CacheKey {
+    pub preset_idx: u8,
+    pub seed: u64,
+    pub league_id: u16,
+    pub season_idx: u8,
+    pub k_bits: u32,
+    pub ha_bits: u32,
+    pub wq_bits: u32,
+    pub min_appearances: u8,
+}
+
+/// Per-parameter cached `SoccerDb` query outputs so 60 fps animation frames never rescan tables.
+#[derive(Clone, Debug, Default)]
+pub struct C4QueryCache {
+    pub key: Option<C4CacheKey>,
+    pub rebuilds: u32,
+    pub elo: (Vec<TeamSeasonState>, f32),
+    pub k_surface: ([[f32; 7]; 7], usize, usize, f32),
+    pub players: Vec<PlayerValue>,
+    pub weight_sweep: ([[usize; 6]; 7], [[f32; 6]; 7]),
+    pub pipeline: [u32; 5],
+    pub sample_goals: (u8, u8),
+}
+
+#[must_use]
+pub fn sample_decisive_match_goals(db: &SoccerDb, league_id: u16, season_idx: u8) -> (u8, u8) {
+    let m = db
+        .matches
+        .iter()
+        .find(|m| m.league_id == league_id && m.season_idx == season_idx && m.home_team_goal != m.away_team_goal)
+        .unwrap_or(&db.matches[0]);
+    (m.home_team_goal, m.away_team_goal)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

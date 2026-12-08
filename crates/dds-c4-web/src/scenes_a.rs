@@ -7,8 +7,6 @@
 //! 5. `c4-elo-vs-points-3d` (1.3.5)
 //! 6. `c4-score-weight-plane` (2.1.4)
 
-use dds_sim_core::SoccerDb;
-
 use crate::geom3d::{
     push_bar_lit, push_bezier_arc, push_box_lit, push_radial_pillar, push_ring, push_sphere_lit,
     push_studio_grid, push_terrain_quad,
@@ -18,9 +16,8 @@ use crate::math3d::{
     TEXT_PRIMARY,
 };
 use crate::models::{
-    actual_home_score, compute_k_ha_surface, compute_player_values, elo_expected,
-    replay_season_elo, sort_small_by, ELO_BASE, ELO_HOME_ADV_DEFAULT, ELO_K_DEFAULT, HA_GRID,
-    K_GRID,
+    actual_home_score, elo_expected, sort_small_by, C4QueryCache, ELO_BASE, ELO_HOME_ADV_DEFAULT,
+    ELO_K_DEFAULT, HA_GRID, K_GRID,
 };
 
 /// Shared runtime animation & parameter state passed into each C4 scene builder.
@@ -54,9 +51,9 @@ impl Default for SceneParams {
 }
 
 /// 1. `c4-elo-trajectory` (C4 1.1.2): Step-by-step Elo trajectory for two top clubs.
-pub fn build_elo_trajectory(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_elo_trajectory(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.2, 0.7);
-    let (mut states, _) = replay_season_elo(db, p.league_id, p.season_idx, p.k_factor, p.home_adv);
+    let mut states = cache.elo.0.clone();
     sort_small_by(&mut states, |a, b| b.elo.total_cmp(&a.elo));
     let n_show = states.len().min(2);
     let prog = p
@@ -109,18 +106,14 @@ pub fn build_elo_trajectory(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBat
 }
 
 /// 2. `c4-elo-update-vector` (C4 1.1.4): Single-match zero-sum Elo impulse arrows.
-pub fn build_elo_update_vector(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_elo_update_vector(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 2.4, 0.6);
-    let m = db
-        .matches
-        .iter()
-        .find(|m| m.league_id == p.league_id && m.season_idx == p.season_idx && m.home_team_goal != m.away_team_goal)
-        .unwrap_or(&db.matches[0]);
+    let (hg, ag) = cache.sample_goals;
 
     let home_r = 1545.0_f32;
     let away_r = 1480.0_f32;
     let exp = elo_expected(home_r, away_r, p.home_adv);
-    let act = actual_home_score(m.home_team_goal, m.away_team_goal);
+    let act = actual_home_score(hg, ag);
     let delta = p.k_factor * (act - exp);
     let anim = p
         .progress
@@ -191,9 +184,9 @@ fn replay_tier_color(rank: usize) -> [f32; 3] {
 }
 
 /// 3. `c4-season-replay-rating-space` (C4 1.2.4): 20 teams moving in `(Elo, points, played)` space.
-pub fn build_season_replay_rating_space(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_season_replay_rating_space(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
-    let (mut states, _) = replay_season_elo(db, p.league_id, p.season_idx, p.k_factor, p.home_adv);
+    let mut states = cache.elo.0.clone();
     sort_small_by(&mut states, |a, b| b.points.cmp(&a.points));
     let prog = p
         .progress
@@ -226,9 +219,9 @@ pub fn build_season_replay_rating_space(db: &SoccerDb, p: &SceneParams, batch: &
 }
 
 /// 4. `c4-k-error-surface` (C4 1.3.4): 7×7 `(K, home_adv)` MSE surface with pulsing minimum.
-pub fn build_k_error_surface(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_k_error_surface(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
-    let (grid, best_k, best_h, min_err) = compute_k_ha_surface(db, p.league_id, p.season_idx);
+    let (grid, best_k, best_h, min_err) = cache.k_surface;
     let max_err = grid
         .iter()
         .flatten()
@@ -271,9 +264,9 @@ pub fn build_k_error_surface(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBa
 }
 
 /// 5. `c4-elo-vs-points-3d` (C4 1.3.5): Points rank vs Elo rank with Spearman agreement plane.
-pub fn build_elo_vs_points_3d(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_elo_vs_points_3d(cache: &C4QueryCache, _p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.4, 3.4, 0.6);
-    let (states, _) = replay_season_elo(db, p.league_id, p.season_idx, p.k_factor, p.home_adv);
+    let states = &cache.elo.0;
     let n = states.len().max(2);
 
     let mut by_pts: Vec<usize> = (0..n).collect();
@@ -325,13 +318,13 @@ pub fn build_elo_vs_points_3d(db: &SoccerDb, p: &SceneParams, batch: &mut SceneB
 }
 
 /// 6. `c4-score-weight-plane` (C4 2.1.4): Tilting `w_quality * q_z + w_impact * i_z` score plane.
-pub fn build_score_weight_plane(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_score_weight_plane(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
     let w_q = p
         .w_quality
         .unwrap_or_else(|| 0.50 + 0.20 * smoothstep(0.0, 5.0, p.time_sec + 1.5));
     let w_i = 1.0 - w_q;
-    let vals = compute_player_values(db, p.league_id, w_q, p.min_appearances);
+    let vals = &cache.players;
 
     // Draw tilting translucent score plane over (quality_z, impact_z) in [-2.2, 2.2]
     let plane_pt = |qx: f32, iz: f32| -> Vec3 {
@@ -353,7 +346,8 @@ pub fn build_score_weight_plane(db: &SoccerDb, p: &SceneParams, batch: &mut Scen
     for (idx, v) in vals.iter().take(48).enumerate() {
         let qx = v.quality_z.clamp(-2.2, 2.2);
         let iz = v.impact_z.clamp(-2.2, 2.2);
-        let y = (1.35 + v.score * 0.48).clamp(0.15, 2.85);
+        let sc = w_q * v.quality_z + w_i * v.impact_z;
+        let y = (1.35 + sc * 0.48).clamp(0.15, 2.85);
         let pos = Vec3::new(qx * 1.15, y, iz * 1.15);
         let col = if idx < 5 {
             AMBER

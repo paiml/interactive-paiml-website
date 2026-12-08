@@ -6,8 +6,6 @@
 //! 10. `c4-gap-vectors` (2.3.4)
 //! 11. `c4-pipeline-flow` (3.1.2)
 
-use dds_sim_core::SoccerDb;
-
 use crate::geom3d::{
     push_bar_lit, push_bezier_arc, push_box_lit, push_ring, push_sphere_lit, push_studio_grid,
 };
@@ -15,7 +13,7 @@ use crate::math3d::{
     ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, BORDER, CORAL, EMERALD,
     TEXT_PRIMARY,
 };
-use crate::models::{compute_player_values, pipeline_stage_volumes, sort_small_by};
+use crate::models::{sort_small_by, C4QueryCache};
 use crate::scenes_a::SceneParams;
 
 fn rank_season_scores(base: &[crate::models::PlayerValue], season: usize) -> Vec<(u32, f32)> {
@@ -33,9 +31,9 @@ fn rank_season_scores(base: &[crate::models::PlayerValue], season: usize) -> Vec
 }
 
 /// 7. `c4-mvp-season-lollipops` (C4 2.2.4): Top-10 MVP lollipops across 8 seasons.
-pub fn build_mvp_season_lollipops(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_mvp_season_lollipops(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.8, 0.7);
-    let base = compute_player_values(db, p.league_id, 0.7, p.min_appearances);
+    let base = &cache.players;
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.5).clamp(0.2, 1.0)));
@@ -43,7 +41,7 @@ pub fn build_mvp_season_lollipops(db: &SoccerDb, p: &SceneParams, batch: &mut Sc
     let mut winner_tips: Vec<Vec3> = Vec::with_capacity(8);
     for season in 0..8usize {
         let x = -3.15 + (season as f32) * 0.90;
-        let ranked = rank_season_scores(&base, season);
+        let ranked = rank_season_scores(base, season);
 
         for (rk, &(_pid, sc)) in ranked.iter().take(6).enumerate() {
             let z = -1.6 + (rk as f32) * 0.64;
@@ -76,31 +74,13 @@ fn push_sweep_seams(batch: &mut SceneBatch, cell_win: &[[usize; 6]; 7], wi: usiz
 }
 
 /// 8. `c4-weight-sweep-surface` (C4 2.2.5): Winner identity plateau grid over `(w_quality, min_apps)`.
-pub fn build_weight_sweep_surface(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_weight_sweep_surface(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
-    let weights = [0.30_f32, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90];
-    let mins = [10u8, 14, 18, 22, 26, 30];
     let palette = [AMBER, EMERALD, BLUE, CORAL];
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.2).clamp(0.25, 1.0)));
-
-    let mut winners: Vec<u32> = Vec::new();
-    let mut cell_win = [[0usize; 6]; 7];
-    let mut cell_score = [[0.0_f32; 6]; 7];
-
-    for (wi, &w) in weights.iter().enumerate() {
-        for (mi, &ma) in mins.iter().enumerate() {
-            let vals = compute_player_values(db, p.league_id, w, ma);
-            let (pid, sc) = vals.first().map_or((0, 0.0), |v| (v.player_api_id, v.score));
-            let cidx = winners.iter().position(|&id| id == pid).unwrap_or_else(|| {
-                winners.push(pid);
-                winners.len() - 1
-            });
-            cell_win[wi][mi] = cidx;
-            cell_score[wi][mi] = sc;
-        }
-    }
+    let (cell_win, cell_score) = &cache.weight_sweep;
 
     for wi in 0..7 {
         for mi in 0..6 {
@@ -108,15 +88,15 @@ pub fn build_weight_sweep_surface(db: &SoccerDb, p: &SceneParams, batch: &mut Sc
             let z = -2.0 + (mi as f32) * 0.80;
             let h = ((0.55 + (cell_score[wi][mi] + 0.8) * 0.65) * grow).clamp(0.25, 2.6);
             push_bar_lit(batch, x, z, 0.68, 0.68, 0.0, h, palette[cell_win[wi][mi] % palette.len()]);
-            push_sweep_seams(batch, &cell_win, wi, mi, x, z, h);
+            push_sweep_seams(batch, cell_win, wi, mi, x, z, h);
         }
     }
 }
 
 /// 9. `c4-score-vs-rating-rank` (C4 2.3.2): Rating rank vs score rank with two threshold planes.
-pub fn build_score_vs_rating_rank(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_score_vs_rating_rank(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
-    let vals = compute_player_values(db, p.league_id, 0.7, p.min_appearances);
+    let vals = &cache.players;
     let n = vals.len().clamp(1, 56);
     let max_r = n as f32;
     let plane_alpha = 0.22 * smoothstep(0.0, 2.8, p.time_sec + 1.0);
@@ -154,9 +134,9 @@ pub fn build_score_vs_rating_rank(db: &SoccerDb, p: &SceneParams, batch: &mut Sc
 }
 
 /// 10. `c4-gap-vectors` (C4 2.3.4): Vertical rank-gap vectors highlighting undervalued shortlist.
-pub fn build_gap_vectors(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_gap_vectors(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 1.0, 4.2, 1.8, 0.7);
-    let mut vals = compute_player_values(db, p.league_id, 0.7, p.min_appearances);
+    let mut vals = cache.players.clone();
     sort_small_by(&mut vals, |a, b| {
         let ga = i32::from(a.rating_rank) - i32::from(a.score_rank);
         let gb = i32::from(b.rating_rank) - i32::from(b.score_rank);
@@ -195,9 +175,9 @@ pub fn build_gap_vectors(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch)
 }
 
 /// 11. `c4-pipeline-flow` (C4 3.1.2): Five-stage narrowing conduit (`connect -> load -> elo -> mvp -> report`).
-pub fn build_pipeline_flow(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_pipeline_flow(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.6, 2.2, 0.7);
-    let vols = pipeline_stage_volumes(db, p.league_id);
+    let vols = cache.pipeline;
     let max_log = (vols[0].max(2) as f32).ln();
     let xs = [-3.6_f32, -1.8, 0.0, 1.8, 3.6];
     let stage_cols = [BLUE, lerp_rgb(BLUE, EMERALD, 0.45), EMERALD, AMBER, CORAL];

@@ -19,7 +19,8 @@ pub use math3d::{
     bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
 };
 pub use models::{
-    compute_k_ha_surface, compute_player_values, pipeline_stage_volumes, replay_season_elo,
+    compute_k_ha_surface, compute_player_values, compute_weight_sweep_grid, pipeline_stage_volumes,
+    replay_season_elo, sample_decisive_match_goals, C4CacheKey, C4QueryCache,
     ELO_HOME_ADV_DEFAULT, ELO_K_DEFAULT, HA_GRID, K_GRID,
 };
 pub use scenes_a::SceneParams;
@@ -61,6 +62,26 @@ pub const ALL_PRESETS: [DdsC4Preset; 11] = [
     DdsC4Preset::PipelineFlow,
 ];
 
+fn query_elo(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
+    c.elo = replay_season_elo(db, p.league_id, p.season_idx, p.k_factor, p.home_adv);
+}
+fn query_sample_match(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
+    c.sample_goals = sample_decisive_match_goals(db, p.league_id, p.season_idx);
+}
+fn query_k_surface(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
+    c.k_surface = compute_k_ha_surface(db, p.league_id, p.season_idx);
+}
+fn query_players(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
+    c.players = compute_player_values(db, p.league_id, p.w_quality.unwrap_or(0.7), p.min_appearances);
+}
+fn query_weight_sweep(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
+    c.weight_sweep = compute_weight_sweep_grid(db, p.league_id);
+    c.players = compute_player_values(db, p.league_id, p.w_quality.unwrap_or(0.7), p.min_appearances);
+}
+fn query_pipeline(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
+    c.pipeline = pipeline_stage_volumes(db, p.league_id);
+}
+
 struct PresetSpec {
     preset: DdsC4Preset,
     slug: &'static str,
@@ -68,7 +89,8 @@ struct PresetSpec {
     aria: &'static str,
     cam: [f32; 6],
     orbit: f32,
-    build: fn(&SoccerDb, &SceneParams, &mut SceneBatch),
+    query: fn(&SoccerDb, &SceneParams, &mut C4QueryCache),
+    build: fn(&C4QueryCache, &SceneParams, &mut SceneBatch),
 }
 
 const PRESET_SPECS: [PresetSpec; 11] = [
@@ -79,6 +101,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D Elo rating trajectories stepping match by match for two clubs",
         cam: [0.28, 0.30, 8.2, 0.0, 1.25, 0.0],
         orbit: 0.08,
+        query: query_elo,
         build: scenes_a::build_elo_trajectory,
     },
     PresetSpec {
@@ -88,6 +111,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D zero-sum Elo update vectors with equal and opposite deltas",
         cam: [0.24, 0.28, 6.8, 0.0, 1.15, 0.0],
         orbit: 0.06,
+        query: query_sample_match,
         build: scenes_a::build_elo_update_vector,
     },
     PresetSpec {
@@ -97,6 +121,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D season replay of teams moving through rating, points, and matches played",
         cam: [0.58, 0.36, 8.6, 0.0, 1.15, 0.0],
         orbit: 0.12,
+        query: query_elo,
         build: scenes_a::build_season_replay_rating_space,
     },
     PresetSpec {
@@ -106,6 +131,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D K-factor and home advantage error basin with pulsing minimum",
         cam: [0.62, 0.48, 8.4, 0.0, 1.05, 0.0],
         orbit: 0.16,
+        query: query_k_surface,
         build: scenes_a::build_k_error_surface,
     },
     PresetSpec {
@@ -115,6 +141,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D scatter comparing points rank against Elo rank around a Spearman plane",
         cam: [-0.48, 0.44, 7.8, 0.0, 1.15, 0.0],
         orbit: 0.12,
+        query: query_elo,
         build: scenes_a::build_elo_vs_points_3d,
     },
     PresetSpec {
@@ -124,6 +151,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D tilting composite score plane across player quality and impact z-scores",
         cam: [-0.55, 0.46, 8.2, 0.0, 1.15, 0.0],
         orbit: 0.16,
+        query: query_players,
         build: scenes_a::build_score_weight_plane,
     },
     PresetSpec {
@@ -133,6 +161,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D MVP season lollipops tracking top player scores across eight seasons",
         cam: [0.32, 0.34, 8.8, 0.0, 1.20, 0.0],
         orbit: 0.08,
+        query: query_players,
         build: scenes_b::build_mvp_season_lollipops,
     },
     PresetSpec {
@@ -142,6 +171,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D sensitivity plateau showing MVP winner identity flips across weight and appearances",
         cam: [0.58, 0.52, 9.8, 0.0, 1.15, 0.0],
         orbit: 0.16,
+        query: query_weight_sweep,
         build: scenes_b::build_weight_sweep_surface,
     },
     PresetSpec {
@@ -151,6 +181,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D rating rank versus score rank space sliced by undervalued threshold planes",
         cam: [0.46, 0.52, 8.6, 0.0, 1.10, 0.0],
         orbit: 0.12,
+        query: query_players,
         build: scenes_b::build_score_vs_rating_rank,
     },
     PresetSpec {
@@ -160,6 +191,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D vertical rank gap vectors highlighting the undervalued player shortlist",
         cam: [0.24, 0.24, 8.6, 0.0, 1.15, 0.0],
         orbit: 0.06,
+        query: query_players,
         build: scenes_b::build_gap_vectors,
     },
     PresetSpec {
@@ -169,6 +201,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         aria: "3D five-stage analytics pipeline showing row volume narrowing from connect to report",
         cam: [0.26, 0.34, 9.2, 0.0, 1.05, 0.0],
         orbit: 0.08,
+        query: query_pipeline,
         build: scenes_b::build_pipeline_flow,
     },
 ];
@@ -226,6 +259,7 @@ pub struct DdsC4Controller {
     db: SoccerDb,
     camera: Camera3D,
     params: SceneParams,
+    cache: C4QueryCache,
     batch: SceneBatch,
     flags: u8,
     speed: f32,
@@ -321,18 +355,50 @@ impl DdsC4Controller {
         } else {
             flags |= FLAG_PLAYING;
         }
-        Self {
+        let mut ctrl = Self {
             preset,
             db: SoccerDb::generate(DEFAULT_SEED),
             camera: preset.default_camera(),
             params: SceneParams::default(),
+            cache: C4QueryCache::default(),
             batch: SceneBatch::new(),
             flags,
             speed: 1.0,
             steps: 0,
             scenario_idx: 0,
             last_readout_ms: -DEFAULT_READOUT_INTERVAL_MS,
+        };
+        ctrl.sync_cache();
+        ctrl
+    }
+
+    fn cache_key(&self) -> C4CacheKey {
+        C4CacheKey {
+            preset_idx: self.preset as u8,
+            seed: self.db.seed,
+            league_id: self.params.league_id,
+            season_idx: self.params.season_idx,
+            k_bits: self.params.k_factor.to_bits(),
+            ha_bits: self.params.home_adv.to_bits(),
+            wq_bits: self.params.w_quality.unwrap_or(0.7).to_bits(),
+            min_appearances: self.params.min_appearances,
         }
+    }
+
+    fn sync_cache(&mut self) {
+        let key = self.cache_key();
+        if self.cache.key == Some(key) {
+            return;
+        }
+        (self.preset.spec().query)(&self.db, &self.params, &mut self.cache);
+        self.cache.key = Some(key);
+        self.cache.rebuilds = self.cache.rebuilds.saturating_add(1);
+    }
+
+    /// Number of times `SoccerDb` query outputs were recomputed (0 on pure animation frames).
+    #[must_use]
+    pub const fn cache_rebuilds(&self) -> u32 {
+        self.cache.rebuilds
     }
 
     #[must_use]
@@ -401,7 +467,15 @@ impl DdsC4Controller {
         self.params = SceneParams::default();
         self.steps = 0;
         self.scenario_idx = 0;
+        self.sync_cache();
         self.flags |= FLAG_DIRTY;
+    }
+
+    fn reset_scenario_params(&mut self) {
+        let def = SceneParams::default();
+        self.params.league_id = def.league_id;
+        self.params.k_factor = def.k_factor;
+        self.params.season_idx = def.season_idx;
     }
 
     /// Cycle interactive learner scenario across leagues and Elo K-factors.
@@ -412,6 +486,7 @@ impl DdsC4Controller {
         self.params.league_id = leagues[usize::from(self.scenario_idx)];
         self.params.k_factor = ks[usize::from(self.scenario_idx)];
         self.params.season_idx = (7 - self.scenario_idx * 2).min(7);
+        self.sync_cache();
         self.flags |= FLAG_DIRTY;
     }
 
@@ -441,14 +516,15 @@ impl DdsC4Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
+    /// Preserves prior camera `yaw`/`pitch`/`zoom`/`orbit_deg` overrides by applying delta orbit.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
-        self.camera = self.preset.default_camera();
+        let dt = t_sec - self.params.time_sec;
         self.params.time_sec = t_sec;
         self.camera
-            .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
+            .orbit(dt * self.preset.auto_orbit_rate(), 0.0);
         self.steps = (t_sec * 60.0).round() as u64;
         self.flags |= FLAG_DIRTY;
     }
@@ -508,6 +584,7 @@ impl DdsC4Controller {
     fn set_scenario_str(&mut self, val: &str) {
         let target = parse_u32_simple(val).unwrap_or(0) % 4;
         self.scenario_idx = 0;
+        self.reset_scenario_params();
         for _ in 0..target {
             self.cycle_scenario();
         }
@@ -523,12 +600,12 @@ impl DdsC4Controller {
     }
     fn set_season_str(&mut self, val: &str) {
         if let Some(idx) = parse_u32_simple(val) {
-            self.params.season_idx = (idx as u8).min(7);
+            self.params.season_idx = idx.min(7) as u8;
         }
     }
     fn set_min_app_str(&mut self, val: &str) {
         if let Some(m) = parse_u32_simple(val) {
-            self.params.min_appearances = (m as u8).clamp(5, 34);
+            self.params.min_appearances = m.clamp(5, 34) as u8;
         }
     }
     fn set_seed_str(&mut self, val: &str) {
@@ -590,6 +667,7 @@ impl DdsC4Controller {
             self.apply_discrete_override(key, val);
             self.apply_numeric_override(key, val);
         }
+        self.sync_cache();
         self.flags |= FLAG_DIRTY;
     }
 
@@ -638,21 +716,13 @@ impl DdsC4Controller {
                 s.push_str(" · sum(delta)=0");
             }
             DdsC4Preset::SeasonReplayRatingSpace | DdsC4Preset::EloVsPoints3d => {
-                let (st, _) = replay_season_elo(
-                    &self.db,
-                    self.params.league_id,
-                    self.params.season_idx,
-                    self.params.k_factor,
-                    self.params.home_adv,
-                );
                 s.push_str(SEASONS[usize::from(self.params.season_idx.min(7))]);
                 s.push_str(" · ");
-                push_u32(&mut s, st.len() as u32);
+                push_u32(&mut s, self.cache.elo.0.len() as u32);
                 s.push_str(" teams");
             }
             DdsC4Preset::KErrorSurface => {
-                let (_, bk, bh, _) =
-                    compute_k_ha_surface(&self.db, self.params.league_id, self.params.season_idx);
+                let (_, bk, bh, _) = self.cache.k_surface;
                 s.push_str("Best K=");
                 push_u32(&mut s, K_GRID[bk] as u32);
                 s.push_str(" · HA=");
@@ -663,18 +733,12 @@ impl DdsC4Controller {
             | DdsC4Preset::WeightSweepSurface
             | DdsC4Preset::ScoreVsRatingRank
             | DdsC4Preset::GapVectors => {
-                let vals = compute_player_values(
-                    &self.db,
-                    self.params.league_id,
-                    self.params.w_quality.unwrap_or(0.7),
-                    self.params.min_appearances,
-                );
-                push_u32(&mut s, vals.len() as u32);
+                push_u32(&mut s, self.cache.players.len() as u32);
                 s.push_str(" players · min_app=");
                 push_u32(&mut s, u32::from(self.params.min_appearances));
             }
             DdsC4Preset::PipelineFlow => {
-                let v = pipeline_stage_volumes(&self.db, self.params.league_id);
+                let v = self.cache.pipeline;
                 push_u32(&mut s, v[0]);
                 s.push_str(" -> ");
                 push_u32(&mut s, v[1]);
@@ -700,8 +764,9 @@ impl DdsC4Controller {
 
     /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
     pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
+        self.sync_cache();
         self.batch.clear();
-        (self.preset.spec().build)(&self.db, &self.params, &mut self.batch);
+        (self.preset.spec().build)(&self.cache, &self.params, &mut self.batch);
         (&self.camera, &self.batch)
     }
 }
@@ -776,12 +841,20 @@ mod tests {
             assert!(ctrl.is_playing());
             assert!(!ctrl.is_reduced_motion());
             ctrl.step_to(2.8);
+            let rebuilds_before = ctrl.cache_rebuilds();
             let (_cam, batch) = ctrl.prepare_scene();
             assert!(
                 batch.total_vertices() > 150,
                 "{slug} emitted too few vertices: {}",
                 batch.total_vertices()
             );
+            assert!(batch.solid_tris.iter().all(|v| v.is_finite()));
+            assert!(batch.glass_tris.iter().all(|v| v.is_finite()));
+            assert!(batch.lines.iter().all(|v| v.is_finite()));
+            assert!(batch.points.iter().all(|v| v.is_finite()));
+            ctrl.step_deterministic(1.0 / 60.0);
+            let _ = ctrl.prepare_scene();
+            assert_eq!(ctrl.cache_rebuilds(), rebuilds_before);
             assert!(!ctrl.invariant_readout().is_empty());
             assert!(ctrl.metric_readout().contains("seed=1208"));
         }
@@ -822,10 +895,32 @@ mod tests {
         assert!(!ctrl.should_update_readout(100.0));
         assert!(ctrl.should_update_readout(300.0));
 
-        // Params & scenarios
+        // Params, u8 overflow clamps, scenario=0 determinism, and step_to camera preservation
         ctrl.apply_params("preset=nope&season=bad&min_appearances=bad&seed=bad&zoom=0");
         ctrl.apply_params("preset=c4-elo-update-vector&k=25&home_adv=90&w_quality=0.65&progress=0.5&height=1.0&orbit_deg=15&yaw=0.1&pitch=0.05&zoom=1.1&speed=1.5&t=1.2&league=ESP&season=3&min_appearances=14&scenario=2&step=3&seed=1208&bad&x=+1.5&y=-2.5&z=abc&u=&v=1x&zero=0&badf=.");
         assert_eq!(ctrl.preset(), DdsC4Preset::EloUpdateVector);
+        assert!((ctrl.params.home_adv - 90.0).abs() < 1e-4);
+        assert!((ctrl.params.w_quality.unwrap() - 0.65).abs() < 1e-4);
+        assert_eq!(ctrl.params.progress, Some(0.5));
+        assert_eq!(ctrl.params.height, Some(1.0));
+        assert_eq!(ctrl.params.min_appearances, 14);
+        // u32 -> u8 clamp safety (256 must clamp to 7, not wrap to 0)
+        ctrl.apply_params("season=256&min_appearances=300");
+        assert_eq!(ctrl.params.season_idx, 7);
+        assert_eq!(ctrl.params.min_appearances, 34);
+        // scenario=0 restores scenario defaults deterministically
+        ctrl.apply_params("scenario=0");
+        assert_eq!(ctrl.params.league_id, 1);
+        assert!((ctrl.params.k_factor - ELO_K_DEFAULT).abs() < 1e-4);
+        assert_eq!(ctrl.params.season_idx, 5);
+        // step_to preserves prior pitch/zoom/orbit overrides
+        ctrl.reset();
+        ctrl.apply_params("orbit_deg=20&pitch=0.12&zoom=1.25");
+        let pitch_before = ctrl.camera.pitch;
+        let dist_before = ctrl.camera.distance;
+        ctrl.step_to(2.0);
+        assert!((ctrl.camera.pitch - pitch_before).abs() < 1e-5);
+        assert!((ctrl.camera.distance - dist_before).abs() < 1e-5);
         for _ in 0..4 {
             ctrl.cycle_scenario();
             assert!(!ctrl.scenario_label().is_empty());
