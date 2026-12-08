@@ -1,0 +1,770 @@
+//! `dds-c4-web` — 11 bespoke WebGL2 WASM simulations for Databricks Data Science Course 4
+//! (Sports Analytics with Python: Elo ratings, K-factor tuning, MVP scoring, undervalued shortlist, pipeline flow).
+
+pub mod geom3d;
+pub mod math3d;
+pub mod models;
+pub mod scenes_a;
+pub mod scenes_b;
+pub mod shaders;
+
+#[cfg(target_arch = "wasm32")]
+mod dom;
+#[cfg(target_arch = "wasm32")]
+mod webgl;
+
+use dds_sim_core::{SoccerDb, DEFAULT_SEED, SEASONS};
+
+pub use math3d::{
+    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
+};
+pub use models::{
+    compute_k_ha_surface, compute_player_values, pipeline_stage_volumes, replay_season_elo,
+    ELO_HOME_ADV_DEFAULT, ELO_K_DEFAULT, HA_GRID, K_GRID,
+};
+pub use scenes_a::SceneParams;
+
+/// Default `wasm-bindgen --target web` loader filename.
+pub const DEFAULT_LOADER_FILENAME: &str = "dds_c4_web.js";
+
+/// Default DOM readout throttle interval (`4 Hz` = `250 ms`).
+pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 250.0;
+
+/// All 11 bespoke Course 4 WebGL2 simulation presets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DdsC4Preset {
+    EloTrajectory,
+    EloUpdateVector,
+    SeasonReplayRatingSpace,
+    KErrorSurface,
+    EloVsPoints3d,
+    ScoreWeightPlane,
+    MvpSeasonLollipops,
+    WeightSweepSurface,
+    ScoreVsRatingRank,
+    GapVectors,
+    PipelineFlow,
+}
+
+/// Ordered slice of all 11 Course 4 presets.
+pub const ALL_PRESETS: [DdsC4Preset; 11] = [
+    DdsC4Preset::EloTrajectory,
+    DdsC4Preset::EloUpdateVector,
+    DdsC4Preset::SeasonReplayRatingSpace,
+    DdsC4Preset::KErrorSurface,
+    DdsC4Preset::EloVsPoints3d,
+    DdsC4Preset::ScoreWeightPlane,
+    DdsC4Preset::MvpSeasonLollipops,
+    DdsC4Preset::WeightSweepSurface,
+    DdsC4Preset::ScoreVsRatingRank,
+    DdsC4Preset::GapVectors,
+    DdsC4Preset::PipelineFlow,
+];
+
+impl DdsC4Preset {
+    /// Canonical kebab-case slug matching `C1-C5-WEBGL-SIM-PLAN.md` §2.4.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::EloTrajectory => "c4-elo-trajectory",
+            Self::EloUpdateVector => "c4-elo-update-vector",
+            Self::SeasonReplayRatingSpace => "c4-season-replay-rating-space",
+            Self::KErrorSurface => "c4-k-error-surface",
+            Self::EloVsPoints3d => "c4-elo-vs-points-3d",
+            Self::ScoreWeightPlane => "c4-score-weight-plane",
+            Self::MvpSeasonLollipops => "c4-mvp-season-lollipops",
+            Self::WeightSweepSurface => "c4-weight-sweep-surface",
+            Self::ScoreVsRatingRank => "c4-score-vs-rating-rank",
+            Self::GapVectors => "c4-gap-vectors",
+            Self::PipelineFlow => "c4-pipeline-flow",
+        }
+    }
+
+    /// Parse `data-sim-preset` (`kebab-case` or `snake_case`).
+    #[must_use]
+    pub fn from_attr(attr: &str) -> Option<Self> {
+        match attr.trim() {
+            "c4-elo-trajectory" | "c4_elo_trajectory" => Some(Self::EloTrajectory),
+            "c4-elo-update-vector" | "c4_elo_update_vector" => Some(Self::EloUpdateVector),
+            "c4-season-replay-rating-space" | "c4_season_replay_rating_space" => {
+                Some(Self::SeasonReplayRatingSpace)
+            }
+            "c4-k-error-surface" | "c4_k_error_surface" => Some(Self::KErrorSurface),
+            "c4-elo-vs-points-3d" | "c4_elo_vs_points_3d" => Some(Self::EloVsPoints3d),
+            "c4-score-weight-plane" | "c4_score_weight_plane" => Some(Self::ScoreWeightPlane),
+            "c4-mvp-season-lollipops" | "c4_mvp_season_lollipops" => Some(Self::MvpSeasonLollipops),
+            "c4-weight-sweep-surface" | "c4_weight_sweep_surface" => Some(Self::WeightSweepSurface),
+            "c4-score-vs-rating-rank" | "c4_score_vs_rating_rank" => Some(Self::ScoreVsRatingRank),
+            "c4-gap-vectors" | "c4_gap_vectors" => Some(Self::GapVectors),
+            "c4-pipeline-flow" | "c4_pipeline_flow" => Some(Self::PipelineFlow),
+            _ => None,
+        }
+    }
+
+    /// Accessible default `aria-label`.
+    #[must_use]
+    pub const fn aria_label(self) -> &'static str {
+        match self {
+            Self::EloTrajectory => "3D Elo rating trajectories stepping match by match for two clubs",
+            Self::EloUpdateVector => "3D zero-sum Elo update vectors with equal and opposite deltas",
+            Self::SeasonReplayRatingSpace => "3D season replay of teams moving through rating, points, and matches played",
+            Self::KErrorSurface => "3D K-factor and home advantage error basin with pulsing minimum",
+            Self::EloVsPoints3d => "3D scatter comparing points rank against Elo rank around a Spearman plane",
+            Self::ScoreWeightPlane => "3D tilting composite score plane across player quality and impact z-scores",
+            Self::MvpSeasonLollipops => "3D MVP season lollipops tracking top player scores across eight seasons",
+            Self::WeightSweepSurface => "3D sensitivity plateau showing MVP winner identity flips across weight and appearances",
+            Self::ScoreVsRatingRank => "3D rating rank versus score rank space sliced by undervalued threshold planes",
+            Self::GapVectors => "3D vertical rank gap vectors highlighting the undervalued player shortlist",
+            Self::PipelineFlow => "3D five-stage analytics pipeline showing row volume narrowing from connect to report",
+        }
+    }
+
+    /// Curated studio framing camera per preset.
+    #[must_use]
+    pub fn default_camera(self) -> Camera3D {
+        match self {
+            Self::EloTrajectory => Camera3D::new(0.28, 0.30, 8.2, Vec3::new(0.0, 1.25, 0.0)),
+            Self::EloUpdateVector => Camera3D::new(0.24, 0.28, 6.8, Vec3::new(0.0, 1.15, 0.0)),
+            Self::SeasonReplayRatingSpace => Camera3D::new(0.58, 0.36, 8.6, Vec3::new(0.0, 1.15, 0.0)),
+            Self::KErrorSurface => Camera3D::new(0.62, 0.48, 8.4, Vec3::new(0.0, 1.05, 0.0)),
+            Self::EloVsPoints3d => Camera3D::new(-0.48, 0.44, 7.8, Vec3::new(0.0, 1.15, 0.0)),
+            Self::ScoreWeightPlane => Camera3D::new(-0.55, 0.46, 8.2, Vec3::new(0.0, 1.15, 0.0)),
+            Self::MvpSeasonLollipops => Camera3D::new(0.32, 0.34, 8.8, Vec3::new(0.0, 1.20, 0.0)),
+            Self::WeightSweepSurface => Camera3D::new(0.58, 0.52, 9.8, Vec3::new(0.0, 1.15, 0.0)),
+            Self::ScoreVsRatingRank => Camera3D::new(0.46, 0.52, 8.6, Vec3::new(0.0, 1.10, 0.0)),
+            Self::GapVectors => Camera3D::new(0.24, 0.24, 8.6, Vec3::new(0.0, 1.15, 0.0)),
+            Self::PipelineFlow => Camera3D::new(0.26, 0.34, 9.2, Vec3::new(0.0, 1.05, 0.0)),
+        }
+    }
+
+    /// Slow ambient orbit speed (radians/sec) during free playback.
+    #[must_use]
+    pub const fn auto_orbit_rate(self) -> f32 {
+        match self {
+            Self::KErrorSurface | Self::WeightSweepSurface | Self::ScoreWeightPlane => 0.16,
+            Self::SeasonReplayRatingSpace | Self::EloVsPoints3d | Self::ScoreVsRatingRank => 0.12,
+            Self::EloTrajectory | Self::MvpSeasonLollipops | Self::PipelineFlow => 0.08,
+            Self::EloUpdateVector | Self::GapVectors => 0.06,
+        }
+    }
+}
+
+const FLAG_PLAYING: u8 = 1 << 0;
+const FLAG_REDUCED: u8 = 1 << 1;
+const FLAG_DRAGGING: u8 = 1 << 2;
+const FLAG_DIRTY: u8 = 1 << 3;
+const FLAG_FIRST_FRAME: u8 = 1 << 4;
+
+/// Unified pure-Rust controller for all 11 Course 4 WebGL2 simulations.
+pub struct DdsC4Controller {
+    preset: DdsC4Preset,
+    db: SoccerDb,
+    camera: Camera3D,
+    params: SceneParams,
+    batch: SceneBatch,
+    flags: u8,
+    speed: f32,
+    steps: u64,
+    scenario_idx: u8,
+    last_readout_ms: f64,
+}
+
+fn parse_u32_simple(s: &str) -> Option<u32> {
+    if s.is_empty() {
+        return None;
+    }
+    let mut acc = 0u32;
+    for b in s.bytes() {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        acc = acc.saturating_mul(10).saturating_add(u32::from(b - b'0'));
+    }
+    Some(acc)
+}
+
+fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
+    let mut val = 0.0_f32;
+    let mut frac = 0.0_f32;
+    let mut seen = false;
+    for &b in rest {
+        if b == b'.' && frac == 0.0 {
+            frac = 0.1;
+            continue;
+        }
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        seen = true;
+        let d = f32::from(b - b'0');
+        val = if frac == 0.0 {
+            val * 10.0 + d
+        } else {
+            val + d * frac
+        };
+        if frac != 0.0 {
+            frac *= 0.1;
+        }
+    }
+    seen.then_some(val)
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = match s.as_bytes().split_first()? {
+        (b'-', r) => (true, r),
+        (b'+', r) => (false, r),
+        _ => (false, s.as_bytes()),
+    };
+    let val = parse_unsigned_f32(rest)?;
+    Some(if neg { -val } else { val })
+}
+
+fn push_u64(dst: &mut String, mut n: u64) {
+    if n == 0 {
+        dst.push('0');
+        return;
+    }
+    let mut buf = [0u8; 20];
+    let mut len = 0usize;
+    while n > 0 {
+        buf[len] = b'0' + (n % 10) as u8;
+        n /= 10;
+        len += 1;
+    }
+    while len > 0 {
+        len -= 1;
+        dst.push(char::from(buf[len]));
+    }
+}
+
+fn push_u32(dst: &mut String, n: u32) {
+    push_u64(dst, u64::from(n));
+}
+
+fn push_two_digits(dst: &mut String, n: u64) {
+    dst.push(char::from(b'0' + ((n / 10) % 10) as u8));
+    dst.push(char::from(b'0' + (n % 10) as u8));
+}
+
+impl DdsC4Controller {
+    /// Construct a controller for `preset`, honoring `prefers-reduced-motion`.
+    #[must_use]
+    pub fn new(preset: DdsC4Preset, reduced_motion: bool) -> Self {
+        let mut flags = FLAG_DIRTY;
+        if reduced_motion {
+            flags |= FLAG_REDUCED;
+        } else {
+            flags |= FLAG_PLAYING;
+        }
+        Self {
+            preset,
+            db: SoccerDb::generate(DEFAULT_SEED),
+            camera: preset.default_camera(),
+            params: SceneParams::default(),
+            batch: SceneBatch::new(),
+            flags,
+            speed: 1.0,
+            steps: 0,
+            scenario_idx: 0,
+            last_readout_ms: -DEFAULT_READOUT_INTERVAL_MS,
+        }
+    }
+
+    #[must_use]
+    pub const fn preset(&self) -> DdsC4Preset {
+        self.preset
+    }
+
+    #[must_use]
+    pub const fn is_playing(&self) -> bool {
+        (self.flags & FLAG_PLAYING) != 0
+    }
+
+    #[must_use]
+    pub const fn is_reduced_motion(&self) -> bool {
+        (self.flags & FLAG_REDUCED) != 0
+    }
+
+    #[must_use]
+    pub const fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    #[must_use]
+    pub fn steps_text(&self) -> String {
+        let mut s = String::with_capacity(12);
+        push_u64(&mut s, self.steps);
+        s
+    }
+
+    pub fn play(&mut self) {
+        self.flags |= FLAG_PLAYING;
+    }
+
+    pub fn pause(&mut self) {
+        self.flags &= !FLAG_PLAYING;
+    }
+
+    pub fn toggle_play(&mut self) {
+        self.flags ^= FLAG_PLAYING;
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        if reduced {
+            self.flags |= FLAG_REDUCED;
+            self.flags &= !FLAG_PLAYING;
+        } else {
+            self.flags &= !FLAG_REDUCED;
+        }
+    }
+
+    pub fn set_dragging(&mut self, dragging: bool) {
+        if dragging {
+            self.flags |= FLAG_DRAGGING;
+        } else {
+            self.flags &= !FLAG_DRAGGING;
+        }
+    }
+
+    pub fn mark_dirty(&mut self) {
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn reset(&mut self) {
+        self.camera = self.preset.default_camera();
+        self.params = SceneParams::default();
+        self.steps = 0;
+        self.scenario_idx = 0;
+        self.flags |= FLAG_DIRTY;
+    }
+
+    /// Cycle interactive learner scenario across leagues and Elo K-factors.
+    pub fn cycle_scenario(&mut self) {
+        self.scenario_idx = (self.scenario_idx + 1) % 4;
+        let leagues = [1u16, 2, 5, 3];
+        let ks = [20.0_f32, 30.0, 10.0, 40.0];
+        self.params.league_id = leagues[usize::from(self.scenario_idx)];
+        self.params.k_factor = ks[usize::from(self.scenario_idx)];
+        self.params.season_idx = (7 - self.scenario_idx * 2).min(7);
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
+        self.camera.orbit(d_yaw, d_pitch);
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn zoom_camera(&mut self, factor: f32) {
+        self.camera.zoom(factor);
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn advance_frame(&mut self, dt_sec: f32) {
+        if !self.is_playing() || !dt_sec.is_finite() || dt_sec <= 0.0 {
+            return;
+        }
+        self.step_inner(dt_sec * self.speed);
+    }
+
+    /// Deterministic frame advance (`SIM-BRIDGE-001` `step(dt_sec)`).
+    pub fn step_deterministic(&mut self, dt_sec: f32) {
+        if !dt_sec.is_finite() || dt_sec <= 0.0 {
+            return;
+        }
+        self.step_inner(dt_sec * self.speed);
+    }
+
+    /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
+    pub fn step_to(&mut self, t_sec: f32) {
+        if !t_sec.is_finite() || t_sec < 0.0 {
+            return;
+        }
+        self.camera = self.preset.default_camera();
+        self.params.time_sec = t_sec;
+        self.camera
+            .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
+        self.steps = (t_sec * 60.0).round() as u64;
+        self.flags |= FLAG_DIRTY;
+    }
+
+    fn step_inner(&mut self, dt_sec: f32) {
+        self.params.time_sec += dt_sec;
+        self.steps = self.steps.saturating_add(1);
+        if (self.flags & FLAG_DRAGGING) == 0 {
+            self.camera
+                .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
+        }
+        self.flags |= FLAG_DIRTY;
+    }
+
+    fn apply_numeric_override(&mut self, key: &str, val: &str) {
+        let Some(num) = parse_f32_simple(val) else {
+            return;
+        };
+        match key {
+            "speed" => self.speed = num.clamp(0.05, 8.0),
+            "t" | "time" => self.step_to(num.max(0.0)),
+            "k" | "k_factor" => self.params.k_factor = num.clamp(5.0, 80.0),
+            "home_adv" => self.params.home_adv = num.clamp(0.0, 250.0),
+            "w_quality" => self.params.w_quality = Some(num.clamp(0.1, 0.95)),
+            "progress" | "phase" => self.params.progress = Some(num.clamp(0.0, 1.0)),
+            "height" => self.params.height = Some(num.clamp(0.0, 1.5)),
+            "orbit_deg" => self.camera.yaw = self.preset.default_camera().yaw + num.to_radians(),
+            "yaw" => self.camera.orbit(num, 0.0),
+            "pitch" => self.camera.orbit(0.0, num),
+            "zoom" if num > 0.0 => self.camera.zoom(num.clamp(0.25, 4.0)),
+            _ => {}
+        }
+    }
+
+    fn apply_discrete_override(&mut self, key: &str, val: &str) {
+        match key {
+            "preset" => {
+                if let Some(p) = DdsC4Preset::from_attr(val) {
+                    self.preset = p;
+                    self.camera = p.default_camera();
+                }
+            }
+            "scenario" => {
+                let target = parse_u32_simple(val).unwrap_or(0) % 4;
+                self.scenario_idx = 0;
+                for _ in 0..target {
+                    self.cycle_scenario();
+                }
+            }
+            "league" => self.params.league_id = self.db.resolve_league_id(val),
+            "season" | "season_idx" => {
+                if let Some(idx) = parse_u32_simple(val) {
+                    self.params.season_idx = (idx as u8).min(7);
+                }
+            }
+            "min_appearances" => {
+                if let Some(m) = parse_u32_simple(val) {
+                    self.params.min_appearances = (m as u8).clamp(5, 34);
+                }
+            }
+            "step" => {
+                let n = parse_u32_simple(val).unwrap_or(0).min(600);
+                for _ in 0..n {
+                    self.step_deterministic(1.0 / 60.0);
+                }
+            }
+            "seed" => {
+                if let Some(s) = parse_u32_simple(val) {
+                    self.db = SoccerDb::generate(u64::from(s));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
+    pub fn apply_params(&mut self, spec: &str) {
+        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
+            let Some((k, v)) = pair.trim().split_once('=') else {
+                continue;
+            };
+            let (key, val) = (k.trim(), v.trim());
+            self.apply_discrete_override(key, val);
+            self.apply_numeric_override(key, val);
+        }
+        self.flags |= FLAG_DIRTY;
+    }
+
+    #[must_use]
+    pub const fn should_render_frame(&self) -> bool {
+        (self.flags & FLAG_DIRTY) != 0 || (self.flags & FLAG_FIRST_FRAME) == 0
+    }
+
+    pub fn mark_frame_rendered(&mut self) {
+        self.flags &= !FLAG_DIRTY;
+        self.flags |= FLAG_FIRST_FRAME;
+    }
+
+    pub fn should_update_readout(&mut self, now_ms: f64) -> bool {
+        if !now_ms.is_finite() {
+            return false;
+        }
+        if now_ms - self.last_readout_ms >= DEFAULT_READOUT_INTERVAL_MS {
+            self.last_readout_ms = now_ms;
+            true
+        } else {
+            false
+        }
+    }
+
+    #[must_use]
+    pub fn scenario_label(&self) -> &'static str {
+        match self.params.league_id {
+            1 => "ENG · K=20",
+            2 => "ESP · K=30",
+            5 => "GER · K=10",
+            3 => "ITA · K=40",
+            _ => "EUR · Elo",
+        }
+    }
+
+    #[must_use]
+    pub fn invariant_readout(&self) -> String {
+        let mut s = String::with_capacity(48);
+        match self.preset {
+            DdsC4Preset::EloTrajectory | DdsC4Preset::EloUpdateVector => {
+                s.push_str("K=");
+                push_u32(&mut s, self.params.k_factor as u32);
+                s.push_str(" · HA=");
+                push_u32(&mut s, self.params.home_adv as u32);
+                s.push_str(" · sum(delta)=0");
+            }
+            DdsC4Preset::SeasonReplayRatingSpace | DdsC4Preset::EloVsPoints3d => {
+                let (st, _) = replay_season_elo(
+                    &self.db,
+                    self.params.league_id,
+                    self.params.season_idx,
+                    self.params.k_factor,
+                    self.params.home_adv,
+                );
+                s.push_str(SEASONS[usize::from(self.params.season_idx.min(7))]);
+                s.push_str(" · ");
+                push_u32(&mut s, st.len() as u32);
+                s.push_str(" teams");
+            }
+            DdsC4Preset::KErrorSurface => {
+                let (_, bk, bh, _) =
+                    compute_k_ha_surface(&self.db, self.params.league_id, self.params.season_idx);
+                s.push_str("Best K=");
+                push_u32(&mut s, K_GRID[bk] as u32);
+                s.push_str(" · HA=");
+                push_u32(&mut s, HA_GRID[bh] as u32);
+            }
+            DdsC4Preset::ScoreWeightPlane
+            | DdsC4Preset::MvpSeasonLollipops
+            | DdsC4Preset::WeightSweepSurface
+            | DdsC4Preset::ScoreVsRatingRank
+            | DdsC4Preset::GapVectors => {
+                let vals = compute_player_values(
+                    &self.db,
+                    self.params.league_id,
+                    self.params.w_quality.unwrap_or(0.7),
+                    self.params.min_appearances,
+                );
+                push_u32(&mut s, vals.len() as u32);
+                s.push_str(" players · min_app=");
+                push_u32(&mut s, u32::from(self.params.min_appearances));
+            }
+            DdsC4Preset::PipelineFlow => {
+                let v = pipeline_stage_volumes(&self.db, self.params.league_id);
+                push_u32(&mut s, v[0]);
+                s.push_str(" -> ");
+                push_u32(&mut s, v[1]);
+                s.push_str(" -> ");
+                push_u32(&mut s, v[4]);
+            }
+        }
+        s
+    }
+
+    #[must_use]
+    pub fn metric_readout(&self) -> String {
+        let cs = (self.params.time_sec.max(0.0) * 100.0).round() as u64;
+        let mut s = String::with_capacity(28);
+        s.push_str("t=");
+        push_u64(&mut s, cs / 100);
+        s.push('.');
+        push_two_digits(&mut s, cs % 100);
+        s.push_str("s · seed=");
+        push_u64(&mut s, self.db.seed);
+        s
+    }
+
+    /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
+    pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
+        self.batch.clear();
+        match self.preset {
+            DdsC4Preset::EloTrajectory => {
+                scenes_a::build_elo_trajectory(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::EloUpdateVector => {
+                scenes_a::build_elo_update_vector(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::SeasonReplayRatingSpace => {
+                scenes_a::build_season_replay_rating_space(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::KErrorSurface => {
+                scenes_a::build_k_error_surface(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::EloVsPoints3d => {
+                scenes_a::build_elo_vs_points_3d(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::ScoreWeightPlane => {
+                scenes_a::build_score_weight_plane(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::MvpSeasonLollipops => {
+                scenes_b::build_mvp_season_lollipops(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::WeightSweepSurface => {
+                scenes_b::build_weight_sweep_surface(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::ScoreVsRatingRank => {
+                scenes_b::build_score_vs_rating_rank(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::GapVectors => {
+                scenes_b::build_gap_vectors(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC4Preset::PipelineFlow => {
+                scenes_b::build_pipeline_flow(&self.db, &self.params, &mut self.batch);
+            }
+        }
+        (&self.camera, &self.batch)
+    }
+}
+
+/// Parse URL query string (`?embed=1&chrome=0&alpha=1`) into `(embed, chrome_zero, alpha)`.
+#[must_use]
+pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
+    let mut embed = false;
+    let mut chrome_zero = false;
+    let mut alpha = false;
+    for pair in search.trim_start_matches('?').split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        match (k, v) {
+            ("embed", "1" | "true") => embed = true,
+            ("chrome", "0" | "false") => chrome_zero = true,
+            ("alpha", "1" | "true") => alpha = true,
+            _ => {}
+        }
+    }
+    (embed, chrome_zero, alpha)
+}
+
+/// Extract optional `?sim=<slug>` override from query string.
+#[must_use]
+pub fn parse_sim_query(search: &str) -> Option<DdsC4Preset> {
+    for pair in search.trim_start_matches('?').split('&') {
+        if let Some(("sim", val)) = pair.split_once('=') {
+            return DdsC4Preset::from_attr(val);
+        }
+    }
+    None
+}
+
+/// Generate the 2-line ES module boot script (`dds_c4_boot.js`, zero hand-written JS).
+pub fn boot_js(loader_filename: &str) -> Result<String, String> {
+    let stem = loader_filename
+        .strip_suffix(".js")
+        .or_else(|| loader_filename.strip_suffix(".mjs"))
+        .ok_or_else(|| String::from("invalid loader filename: must end with .js or .mjs"))?;
+    if stem.is_empty()
+        || !stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    {
+        return Err(String::from("invalid loader filename"));
+    }
+    let mut out = String::with_capacity(loader_filename.len() + 36);
+    out.push_str("import init from \"./");
+    out.push_str(loader_filename);
+    out.push_str("\";\nvoid init();\n");
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_11_c4_presets_parse_render_and_report_invariants() {
+        assert_eq!(ALL_PRESETS.len(), 11);
+        for preset in ALL_PRESETS {
+            let slug = preset.slug();
+            assert_eq!(DdsC4Preset::from_attr(slug), Some(preset));
+            let snake = slug.replace('-', "_");
+            assert_eq!(DdsC4Preset::from_attr(&snake), Some(preset));
+            assert!(!preset.aria_label().is_empty());
+
+            let mut ctrl = DdsC4Controller::new(preset, false);
+            assert_eq!(ctrl.preset(), preset);
+            assert!(ctrl.is_playing());
+            assert!(!ctrl.is_reduced_motion());
+            ctrl.step_to(2.8);
+            let (_cam, batch) = ctrl.prepare_scene();
+            assert!(
+                batch.total_vertices() > 150,
+                "{slug} emitted too few vertices: {}",
+                batch.total_vertices()
+            );
+            assert!(!ctrl.invariant_readout().is_empty());
+            assert!(ctrl.metric_readout().contains("seed=1208"));
+        }
+        assert_eq!(DdsC4Preset::from_attr("unknown"), None);
+    }
+
+    #[test]
+    fn c4_controller_lifecycle_params_embed_and_boot_js() {
+        let mut ctrl = DdsC4Controller::new(DdsC4Preset::EloTrajectory, true);
+        assert!(ctrl.is_reduced_motion());
+        assert!(!ctrl.is_playing());
+        ctrl.advance_frame(0.1);
+        assert_eq!(ctrl.steps(), 0);
+        ctrl.set_reduced_motion(false);
+        ctrl.set_reduced_motion(true);
+        ctrl.play();
+        assert!(ctrl.is_playing());
+        ctrl.advance_frame(1.0 / 60.0);
+        assert_eq!(ctrl.steps(), 1);
+        assert_eq!(ctrl.steps_text(), "1");
+        ctrl.pause();
+        assert!(!ctrl.is_playing());
+        ctrl.toggle_play();
+        assert!(ctrl.is_playing());
+        ctrl.set_dragging(true);
+        ctrl.orbit_camera(0.1, 0.1);
+        ctrl.zoom_camera(1.05);
+        ctrl.step_deterministic(0.05);
+        ctrl.step_deterministic(-1.0);
+        ctrl.step_to(-1.0);
+        ctrl.set_dragging(false);
+        ctrl.mark_dirty();
+        assert!(ctrl.should_render_frame());
+        ctrl.mark_frame_rendered();
+        assert!(!ctrl.should_render_frame());
+        assert!(!ctrl.should_update_readout(f64::NAN));
+        assert!(ctrl.should_update_readout(0.0));
+        assert!(!ctrl.should_update_readout(100.0));
+        assert!(ctrl.should_update_readout(300.0));
+
+        // Params & scenarios
+        ctrl.apply_params("preset=nope&season=bad&min_appearances=bad&seed=bad");
+        ctrl.apply_params("preset=c4-elo-update-vector&k=25&home_adv=90&w_quality=0.65&progress=0.5&height=1.0&orbit_deg=15&yaw=0.1&pitch=0.05&zoom=1.1&speed=1.5&t=1.2&league=ESP&season=3&min_appearances=14&scenario=2&step=3&seed=1208&bad&x=+1.5&y=-2.5&z=abc&u=&v=1x&zero=0&badf=.");
+        assert_eq!(ctrl.preset(), DdsC4Preset::EloUpdateVector);
+        for _ in 0..4 {
+            ctrl.cycle_scenario();
+            assert!(!ctrl.scenario_label().is_empty());
+        }
+        ctrl.apply_params("league=FRA");
+        assert_eq!(ctrl.scenario_label(), "EUR · Elo");
+        ctrl.reset();
+        assert_eq!(ctrl.steps_text(), "0");
+
+        // Cover default parse helpers & edge branches
+        assert_eq!(parse_u32_simple(""), None);
+        assert_eq!(parse_u32_simple("12a"), None);
+        assert_eq!(parse_f32_simple(""), None);
+        assert_eq!(parse_f32_simple("+1.25"), Some(1.25));
+        assert_eq!(parse_f32_simple("-0.5"), Some(-0.5));
+        assert_eq!(parse_f32_simple("1.2.3"), None);
+
+        // Embed & sim query & boot_js
+        assert_eq!(parse_embed_flags("?embed=1&chrome=0&alpha=1&x&foo=bar"), (true, true, true));
+        assert_eq!(parse_embed_flags(""), (false, false, false));
+        assert_eq!(parse_sim_query("?sim=c4-gap-vectors"), Some(DdsC4Preset::GapVectors));
+        assert_eq!(parse_sim_query("?x=1"), None);
+        assert!(boot_js("dds_c4_web.js").unwrap().contains("dds_c4_web.js"));
+        assert!(boot_js("dds_c4_web.mjs").is_ok());
+        assert!(boot_js("bad.txt").is_err());
+        assert!(boot_js(".js").is_err());
+        assert!(boot_js("../evil.js").is_err());
+    }
+}

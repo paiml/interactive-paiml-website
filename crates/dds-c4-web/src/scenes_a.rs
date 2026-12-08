@@ -1,0 +1,365 @@
+//! Course 4 WebGL2 scene builders (Part A: Sims 1–6).
+//!
+//! 1. `c4-elo-trajectory` (1.1.2)
+//! 2. `c4-elo-update-vector` (1.1.4)
+//! 3. `c4-season-replay-rating-space` (1.2.4)
+//! 4. `c4-k-error-surface` (1.3.4)
+//! 5. `c4-elo-vs-points-3d` (1.3.5)
+//! 6. `c4-score-weight-plane` (2.1.4)
+
+use dds_sim_core::SoccerDb;
+
+use crate::geom3d::{
+    push_bar_lit, push_bezier_arc, push_box_lit, push_radial_pillar, push_ring, push_sphere_lit,
+    push_studio_grid, push_terrain_quad,
+};
+use crate::math3d::{
+    ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, BORDER, CORAL, EMERALD,
+    TEXT_PRIMARY,
+};
+use crate::models::{
+    actual_home_score, compute_k_ha_surface, compute_player_values, elo_expected,
+    replay_season_elo, sort_small_by, ELO_BASE, ELO_HOME_ADV_DEFAULT, ELO_K_DEFAULT, HA_GRID,
+    K_GRID,
+};
+
+/// Shared runtime animation & parameter state passed into each C4 scene builder.
+#[derive(Clone, Debug)]
+pub struct SceneParams {
+    pub time_sec: f32,
+    pub league_id: u16,
+    pub season_idx: u8,
+    pub k_factor: f32,
+    pub home_adv: f32,
+    pub w_quality: Option<f32>,
+    pub min_appearances: u8,
+    pub progress: Option<f32>,
+    pub height: Option<f32>,
+}
+
+impl Default for SceneParams {
+    fn default() -> Self {
+        Self {
+            time_sec: 0.0,
+            league_id: 1,
+            season_idx: 5,
+            k_factor: ELO_K_DEFAULT,
+            home_adv: ELO_HOME_ADV_DEFAULT,
+            w_quality: None,
+            min_appearances: 12,
+            progress: None,
+            height: None,
+        }
+    }
+}
+
+/// 1. `c4-elo-trajectory` (C4 1.1.2): Step-by-step Elo trajectory for two top clubs.
+pub fn build_elo_trajectory(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.2, 2.2, 0.7);
+    let (mut states, _) = replay_season_elo(db, p.league_id, p.season_idx, p.k_factor, p.home_adv);
+    sort_small_by(&mut states, |a, b| b.elo.total_cmp(&a.elo));
+    let n_show = states.len().min(2);
+    let prog = p
+        .progress
+        .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.6) / 6.0).clamp(0.15, 1.0)));
+
+    // 1500 baseline glass plane
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, 1.25, 0.0),
+        Vec3::new(3.8, 0.012, 1.6),
+        BLUE,
+        0.10,
+        0.35,
+    );
+
+    let colors = [AMBER, BLUE];
+    let z_offsets = [-0.65_f32, 0.65_f32];
+    for idx in 0..n_show {
+        let hist = &states[idx].history;
+        let max_steps = hist.len().max(2);
+        let vis = (((max_steps - 1) as f32 * prog).round() as usize)
+            .clamp(1, max_steps - 1);
+        let col = colors[idx];
+        let z = z_offsets[idx];
+        let mut prev = Vec3::new(-3.4, 1.25, z);
+        for s in 0..=vis {
+            let frac = (s as f32) / ((max_steps - 1) as f32);
+            let x = -3.4 + frac * 6.8;
+            let y = (1.25 + (hist[s].0 - ELO_BASE) * 0.011).clamp(0.15, 2.9);
+            let cur = Vec3::new(x, y, z);
+            if s > 0 {
+                // Step horizontal + vertical segment
+                let corner = Vec3::new(cur.x, prev.y, z);
+                batch.push_line(prev, corner, [col[0], col[1], col[2], 0.92]);
+                batch.push_line(corner, cur, [col[0], col[1], col[2], 0.92]);
+                let dy = (cur.y - prev.y).abs();
+                let bar_c = if cur.y >= prev.y { EMERALD } else { CORAL };
+                if s % 2 == 0 {
+                    push_bar_lit(batch, x, z, 0.11, 0.18, 0.0, y, lerp_rgb(col, bar_c, dy.min(0.45)));
+                }
+            }
+            if s == vis {
+                push_sphere_lit(batch, cur, 0.14, 10, 14, col, 1.0);
+                push_ring(batch, cur, Vec3::new(0.0, 1.0, 0.0), 0.24, 18, [col[0], col[1], col[2], 0.85]);
+            }
+            prev = cur;
+        }
+    }
+}
+
+/// 2. `c4-elo-update-vector` (C4 1.1.4): Single-match zero-sum Elo impulse arrows.
+pub fn build_elo_update_vector(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.6, 2.4, 0.6);
+    let m = db
+        .matches
+        .iter()
+        .find(|m| m.league_id == p.league_id && m.season_idx == p.season_idx && m.home_team_goal != m.away_team_goal)
+        .unwrap_or(&db.matches[0]);
+
+    let home_r = 1545.0_f32;
+    let away_r = 1480.0_f32;
+    let exp = elo_expected(home_r, away_r, p.home_adv);
+    let act = actual_home_score(m.home_team_goal, m.away_team_goal);
+    let delta = p.k_factor * (act - exp);
+    let anim = p
+        .progress
+        .unwrap_or_else(|| smoothstep(0.0, 4.0, p.time_sec + 1.2));
+
+    let h_base = 1.45_f32;
+    let a_base = 1.18_f32;
+    let dh = (delta * 0.045) * anim;
+
+    // Two club rating monoliths
+    push_bar_lit(batch, -1.55, 0.0, 0.85, 0.85, 0.0, h_base, BLUE);
+    push_bar_lit(batch, 1.55, 0.0, 0.85, 0.85, 0.0, a_base, AMBER);
+
+    // Applied delta slabs (equal magnitude, opposite sign)
+    let h_col = if dh >= 0.0 { EMERALD } else { CORAL };
+    let a_col = if dh >= 0.0 { CORAL } else { EMERALD };
+    let h_tip = (h_base + dh).clamp(0.25, 2.9);
+    let a_tip = (a_base - dh).clamp(0.25, 2.9);
+    push_bar_lit(batch, -1.55, 0.0, 0.64, 0.64, h_base.min(h_tip), h_base.max(h_tip) + 0.05, h_col);
+    push_bar_lit(batch, 1.55, 0.0, 0.64, 0.64, a_base.min(a_tip), a_base.max(a_tip) + 0.05, a_col);
+
+    // Opposed vector shafts + arrowheads
+    let dir_h = if dh >= 0.0 { 1.0 } else { -1.0 };
+    push_radial_pillar(
+        batch,
+        Vec3::new(-1.55, h_base, 0.65),
+        Vec3::new(0.0, dir_h, 0.0),
+        0.09,
+        dh.abs().max(0.25),
+        8,
+        h_col,
+    );
+    push_radial_pillar(
+        batch,
+        Vec3::new(1.55, a_base, 0.65),
+        Vec3::new(0.0, -dir_h, 0.0),
+        0.09,
+        dh.abs().max(0.25),
+        8,
+        a_col,
+    );
+
+    // Central zero-sum conservation balance beam & verification ring
+    push_box_lit(batch, Vec3::new(0.0, 0.25, 0.0), Vec3::new(1.55, 0.05, 0.14), BORDER, 1.0, 0.5);
+    push_sphere_lit(batch, Vec3::new(0.0, 0.55, 0.0), 0.22, 12, 16, EMERALD, 1.0);
+    let ring_r = 0.42 + 0.08 * (p.time_sec * 2.5).sin().abs();
+    push_ring(batch, Vec3::new(0.0, 0.55, 0.0), Vec3::new(0.0, 1.0, 0.0), ring_r, 24, [EMERALD[0], EMERALD[1], EMERALD[2], 0.9]);
+    push_bezier_arc(
+        batch,
+        Vec3::new(-1.55, h_tip, 0.0),
+        Vec3::new(1.55, a_tip, 0.0),
+        Vec3::new(0.0, 2.65, 0.0),
+        20,
+        [AMBER[0], AMBER[1], AMBER[2], 0.85],
+    );
+}
+
+/// 3. `c4-season-replay-rating-space` (C4 1.2.4): 20 teams moving in `(Elo, points, played)` space.
+pub fn build_season_replay_rating_space(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
+    let (mut states, _) = replay_season_elo(db, p.league_id, p.season_idx, p.k_factor, p.home_adv);
+    sort_small_by(&mut states, |a, b| b.points.cmp(&a.points));
+    let prog = p
+        .progress
+        .unwrap_or_else(|| smoothstep(0.0, 8.0, (p.time_sec + 2.4) % 9.5));
+
+    for (ti, st) in states.iter().enumerate() {
+        let len = st.history.len().max(2);
+        let vis = (((len - 1) as f32 * prog).round() as usize).clamp(1, len - 1);
+        let rank_t = (ti as f32) / (states.len().max(2) - 1) as f32;
+        let col = if ti < 4 {
+            AMBER
+        } else if ti < 10 {
+            EMERALD
+        } else if ti < 16 {
+            BLUE
+        } else {
+            CORAL
+        };
+
+        let mut prev = Vec3::new(0.0, 0.05, -2.8);
+        for s in 0..=vis {
+            let (elo, pts, played) = st.history[s];
+            let x = ((elo - ELO_BASE) * 0.017).clamp(-3.1, 3.1);
+            let y = (f32::from(pts) / 90.0 * 2.75).clamp(0.08, 2.85);
+            let z = -2.8 + (f32::from(played) / 38.0) * 5.6;
+            let cur = Vec3::new(x, y, z);
+            if s > 0 && ti < 12 {
+                batch.push_line(prev, cur, [col[0], col[1], col[2], 0.52]);
+            }
+            if s == vis {
+                let rad = 0.09 + 0.06 * (1.0 - rank_t);
+                push_sphere_lit(batch, cur, rad, 8, 12, col, 1.0);
+                batch.push_line(cur, Vec3::new(cur.x, 0.0, cur.z), [col[0], col[1], col[2], 0.28]);
+            }
+            prev = cur;
+        }
+    }
+}
+
+/// 4. `c4-k-error-surface` (C4 1.3.4): 7×7 `(K, home_adv)` MSE surface with pulsing minimum.
+pub fn build_k_error_surface(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
+    let (grid, best_k, best_h, min_err) = compute_k_ha_surface(db, p.league_id, p.season_idx);
+    let max_err = grid
+        .iter()
+        .flatten()
+        .copied()
+        .fold(min_err + 1e-4, f32::max);
+    let lift = p
+        .height
+        .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.2).clamp(0.25, 1.0)));
+
+    let pt = |ki: usize, hi: usize| -> Vec3 {
+        let x = -2.6 + (ki as f32 / (K_GRID.len() - 1) as f32) * 5.2;
+        let z = -2.6 + (hi as f32 / (HA_GRID.len() - 1) as f32) * 5.2;
+        let norm = ((grid[ki][hi] - min_err) / (max_err - min_err).max(1e-5)).clamp(0.0, 1.0);
+        let y = (0.35 + norm * 2.25) * lift;
+        Vec3::new(x, y, z)
+    };
+
+    for ki in 0..(K_GRID.len() - 1) {
+        for hi in 0..(HA_GRID.len() - 1) {
+            let p00 = pt(ki, hi);
+            let p10 = pt(ki + 1, hi);
+            let p11 = pt(ki + 1, hi + 1);
+            let p01 = pt(ki, hi + 1);
+            let avg_n = ((p00.y + p10.y + p11.y + p01.y) * 0.25 - 0.35).clamp(0.0, 2.25) / 2.25;
+            let rgb = if avg_n < 0.35 {
+                lerp_rgb(EMERALD, BLUE, avg_n / 0.35)
+            } else {
+                lerp_rgb(BLUE, CORAL, (avg_n - 0.35) / 0.65)
+            };
+            push_terrain_quad(batch, p00, p10, p11, p01, rgb, 0.42);
+        }
+    }
+
+    // Pulsing amber beacon at surface minimum
+    let min_pos = pt(best_k, best_h);
+    push_sphere_lit(batch, min_pos.add(Vec3::new(0.0, 0.14, 0.0)), 0.16, 10, 14, AMBER, 1.0);
+    push_bar_lit(batch, min_pos.x, min_pos.z, 0.09, 0.09, 0.0, min_pos.y + 0.85, AMBER);
+    let r = 0.28 + 0.14 * (p.time_sec * 3.0).sin().abs();
+    push_ring(batch, min_pos.add(Vec3::new(0.0, 0.14, 0.0)), Vec3::new(0.0, 1.0, 0.0), r, 24, [AMBER[0], AMBER[1], AMBER[2], 0.92]);
+}
+
+/// 5. `c4-elo-vs-points-3d` (C4 1.3.5): Points rank vs Elo rank with Spearman agreement plane.
+pub fn build_elo_vs_points_3d(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.4, 3.4, 0.6);
+    let (states, _) = replay_season_elo(db, p.league_id, p.season_idx, p.k_factor, p.home_adv);
+    let n = states.len().max(2);
+
+    let mut by_pts: Vec<usize> = (0..n).collect();
+    sort_small_by(&mut by_pts, |&a, &b| states[b].points.cmp(&states[a].points));
+    let mut by_elo: Vec<usize> = (0..n).collect();
+    sort_small_by(&mut by_elo, |&a, &b| states[b].elo.total_cmp(&states[a].elo));
+
+    let mut pts_rank = vec![0usize; n];
+    let mut elo_rank = vec![0usize; n];
+    for (r, &i) in by_pts.iter().enumerate() {
+        pts_rank[i] = r;
+    }
+    for (r, &i) in by_elo.iter().enumerate() {
+        elo_rank[i] = r;
+    }
+
+    // Translucent diagonal agreement plane (points_rank == elo_rank)
+    let p_a = Vec3::new(-2.6, 0.1, -2.6);
+    let p_b = Vec3::new(2.6, 2.5, -2.6);
+    let p_c = Vec3::new(2.6, 2.5, 2.6);
+    let p_d = Vec3::new(-2.6, 0.1, 2.6);
+    let norm = Vec3::new(-0.42, 0.91, 0.0);
+    batch.push_glass_tri(p_a, p_b, p_c, norm, [EMERALD[0], EMERALD[1], EMERALD[2], 0.18]);
+    batch.push_glass_tri(p_a, p_c, p_d, norm, [EMERALD[0], EMERALD[1], EMERALD[2], 0.18]);
+    batch.push_line(p_a, p_b, [EMERALD[0], EMERALD[1], EMERALD[2], 0.75]);
+    batch.push_line(p_d, p_c, [EMERALD[0], EMERALD[1], EMERALD[2], 0.75]);
+
+    let denom = (n - 1) as f32;
+    for i in 0..n {
+        let fx = 1.0 - (pts_rank[i] as f32) / denom;
+        let fy = 1.0 - (elo_rank[i] as f32) / denom;
+        let x = -2.6 + fx * 5.2;
+        let y = 0.1 + fy * 2.4;
+        let z = (f32::from(states[i].goal_diff) * 0.045).clamp(-2.3, 2.3);
+        let plane_y = 0.1 + fx * 2.4;
+        let gap = (y - plane_y).abs();
+        let col = if gap > 0.35 {
+            CORAL
+        } else if gap > 0.18 {
+            AMBER
+        } else {
+            BLUE
+        };
+        let pt = Vec3::new(x, y, z);
+        push_sphere_lit(batch, pt, 0.13, 10, 12, col, 1.0);
+        batch.push_line(pt, Vec3::new(x, plane_y, z), [col[0], col[1], col[2], 0.85]);
+        batch.push_point(Vec3::new(x, plane_y, z), [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.8]);
+    }
+}
+
+/// 6. `c4-score-weight-plane` (C4 2.1.4): Tilting `w_quality * q_z + w_impact * i_z` score plane.
+pub fn build_score_weight_plane(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
+    let w_q = p
+        .w_quality
+        .unwrap_or_else(|| 0.50 + 0.20 * smoothstep(0.0, 5.0, p.time_sec + 1.5));
+    let w_i = 1.0 - w_q;
+    let vals = compute_player_values(db, p.league_id, w_q, p.min_appearances);
+
+    // Draw tilting translucent score plane over (quality_z, impact_z) in [-2.2, 2.2]
+    let plane_pt = |qx: f32, iz: f32| -> Vec3 {
+        let s = w_q * qx + w_i * iz;
+        Vec3::new(qx * 1.15, (1.35 + s * 0.48).clamp(0.15, 2.85), iz * 1.15)
+    };
+    let c00 = plane_pt(-2.2, -2.2);
+    let c10 = plane_pt(2.2, -2.2);
+    let c11 = plane_pt(2.2, 2.2);
+    let c01 = plane_pt(-2.2, 2.2);
+    let n = Vec3::new(-w_q * 0.42, 1.0, -w_i * 0.42).normalize_or(Vec3::new(0.0, 1.0, 0.0));
+    batch.push_glass_tri(c00, c10, c11, n, [AMBER[0], AMBER[1], AMBER[2], 0.22]);
+    batch.push_glass_tri(c00, c11, c01, n, [AMBER[0], AMBER[1], AMBER[2], 0.22]);
+    batch.push_line(c00, c10, [AMBER[0], AMBER[1], AMBER[2], 0.8]);
+    batch.push_line(c10, c11, [AMBER[0], AMBER[1], AMBER[2], 0.8]);
+    batch.push_line(c11, c01, [AMBER[0], AMBER[1], AMBER[2], 0.8]);
+    batch.push_line(c01, c00, [AMBER[0], AMBER[1], AMBER[2], 0.8]);
+
+    for (idx, v) in vals.iter().take(48).enumerate() {
+        let qx = v.quality_z.clamp(-2.2, 2.2);
+        let iz = v.impact_z.clamp(-2.2, 2.2);
+        let y = (1.35 + v.score * 0.48).clamp(0.15, 2.85);
+        let pos = Vec3::new(qx * 1.15, y, iz * 1.15);
+        let col = if idx < 5 {
+            AMBER
+        } else if idx < 15 {
+            EMERALD
+        } else {
+            BLUE
+        };
+        let rad = if idx < 5 { 0.13 } else { 0.08 };
+        push_sphere_lit(batch, pos, rad, 8, 10, col, 1.0);
+        batch.push_line(pos, Vec3::new(pos.x, 0.0, pos.z), [col[0], col[1], col[2], 0.35]);
+    }
+}
