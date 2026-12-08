@@ -38,6 +38,7 @@ struct MountedSim {
     scenario_btn: Option<Element>,
     fullscreen_btn: Option<Element>,
     regime_sel: Option<HtmlSelectElement>,
+    zlb_sel: Option<HtmlSelectElement>,
     sliders: Vec<SliderBinding>,
     steps_el: Option<Element>,
     inv_el: Option<Element>,
@@ -60,6 +61,10 @@ impl MountedSim {
         if let Some(sel) = &self.regime_sel {
             sel.set_value(&self.ctrl.option_index().to_string());
         }
+        if let Some(sel) = &self.zlb_sel {
+            let zlb = self.ctrl.param_value("zlb_floor").round() as i32;
+            sel.set_value(&zlb.to_string());
+        }
         self.sync_sliders();
         if let Some(btn) = &self.toggle_btn {
             let playing = self.ctrl.is_playing();
@@ -70,12 +75,7 @@ impl MountedSim {
 
     fn sync_sliders(&self) {
         for b in &self.sliders {
-            let v = self.ctrl.param_value(b.key);
-            let s = if b.key == "zlb_floor" {
-                (v.round() as i32).to_string()
-            } else {
-                fmt_fixed2(v)
-            };
+            let s = fmt_fixed2(self.ctrl.param_value(b.key));
             b.input.set_value(&s);
             b.value_el.set_text_content(Some(&s));
         }
@@ -214,6 +214,35 @@ fn build_preset_select(doc: &Document, scope: &Element) -> Option<HtmlSelectElem
     sel_el.dyn_into::<HtmlSelectElement>().ok()
 }
 
+fn append_value_options(doc: &Document, sel_el: &Element, items: &[(&str, &str)]) {
+    for &(val, lbl) in items {
+        if let Ok(opt_el) = doc.create_element("option") {
+            if let Ok(opt) = opt_el.dyn_into::<HtmlOptionElement>() {
+                opt.set_value(val);
+                opt.set_text(lbl);
+                let _ = sel_el.append_child(&opt);
+            }
+        }
+    }
+}
+
+fn build_zlb_select(doc: &Document, scope: &Element) -> Option<HtmlSelectElement> {
+    let controls = q_sel(scope, ".sim-controls")?;
+    let sel_el = doc.create_element("select").ok()?;
+    let _ = sel_el.set_attribute("aria-label", "Zero Lower Bound Floor");
+    let _ = sel_el.set_attribute("data-taylor-zlb", "");
+    append_value_options(
+        doc,
+        &sel_el,
+        &[
+            ("1", "ZLB Floor (0% min)"),
+            ("0", "Unconstrained Shadow Rate"),
+        ],
+    );
+    let _ = controls.append_child(&sel_el);
+    sel_el.dyn_into::<HtmlSelectElement>().ok()
+}
+
 fn build_one_slider(
     doc: &Document,
     grid: &Element,
@@ -251,12 +280,11 @@ type SliderSpec = (
     (&'static str, &'static str, &'static str),
 );
 
-const F07_SLIDERS: [SliderSpec; 5] = [
+const F07_SLIDERS: [SliderSpec; 4] = [
     ("r_star", "Neutral r* (%)", ("-2.00", "8.00", "0.25")),
     ("pi_star", "Target pi* (%)", ("0.00", "10.00", "0.25")),
     ("w_pi", "Inflation Weight w_pi", ("0.00", "3.00", "0.10")),
     ("w_y", "Output Gap Weight w_y", ("0.00", "3.00", "0.10")),
-    ("zlb_floor", "ZLB Floor (0=off, 1=on)", ("0", "1", "1")),
 ];
 
 fn build_preset_sliders(doc: &Document, scope: &Element) -> Vec<SliderBinding> {
@@ -295,6 +323,7 @@ fn mount_one(
     let spec_el = q_sel(&scope, "[data-apr-spec]").and_then(|e| e.dyn_into().ok());
     let share_el = q_sel(&scope, "[data-apr-share-url]").and_then(|e| e.dyn_into().ok());
     let regime_sel = build_preset_select(doc, &scope);
+    let zlb_sel = build_zlb_select(doc, &scope);
     let sliders = build_preset_sliders(doc, &scope);
 
     let mut mounted = MountedSim {
@@ -309,6 +338,7 @@ fn mount_one(
         scenario_btn: q_sel(&scope, "[data-sim-scenario]"),
         fullscreen_btn: q_sel(&scope, "[data-sim-fullscreen]"),
         regime_sel,
+        zlb_sel,
         sliders,
         steps_el: q_sel(&scope, "[data-sim-steps]"),
         inv_el: q_sel(&scope, "[data-sim-invariant]"),
@@ -327,6 +357,7 @@ fn mount_one(
     let state = Rc::new(RefCell::new(mounted));
     bind_buttons(&scope, &state);
     bind_taylor_controls(&state);
+    bind_zlb_select(&state);
     bind_apr_editor(&scope, &state);
     wire_fullscreen(doc, &scope, &state);
     wire_resize(window, &state);
@@ -376,6 +407,28 @@ fn bind_taylor_controls(state: &Rc<RefCell<MountedSim>>) {
         let _ = inp.add_event_listener_with_callback("input", on_inp.as_ref().unchecked_ref());
         on_inp.forget();
     }
+}
+
+fn bind_zlb_select(state: &Rc<RefCell<MountedSim>>) {
+    let sel_opt = state.borrow().zlb_sel.clone();
+    let Some(sel) = sel_opt else {
+        return;
+    };
+    let st = Rc::clone(state);
+    let sel_c = sel.clone();
+    let on_change = Closure::<dyn FnMut(Event)>::new(move |_| {
+        let Some(val) = parse_f64_decimal(&sel_c.value()) else {
+            return;
+        };
+        if let Ok(mut m) = st.try_borrow_mut() {
+            m.ctrl.set_param("zlb_floor", val);
+            sync_spec_after_ctrl_op(&mut m);
+            m.render();
+            m.sync_ui(true, 0.0);
+        }
+    });
+    let _ = sel.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref());
+    on_change.forget();
 }
 
 fn init_spec_from_url_or_dom(m: &mut MountedSim) -> String {
