@@ -150,6 +150,12 @@ impl Vec3 {
     }
 }
 
+/// Minimum orbital camera distance (world units), shared by `Camera3D` and `setParams`.
+pub const CAMERA_MIN_DISTANCE: f32 = 1.6;
+
+/// Maximum orbital camera distance (world units), shared by `Camera3D` and `setParams`.
+pub const CAMERA_MAX_DISTANCE: f32 = 28.0;
+
 /// Interactive 3D orbital camera with guarded yaw, pitch, and distance.
 #[derive(Clone, Debug)]
 pub struct Camera3D {
@@ -166,7 +172,7 @@ impl Camera3D {
         Self {
             yaw,
             pitch: pitch.clamp(-1.35, 1.35),
-            distance: distance.clamp(1.6, 28.0),
+            distance: distance.clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE),
             target,
             fov_deg: 42.0,
         }
@@ -185,7 +191,8 @@ impl Camera3D {
     /// Zoom camera multiplicatively.
     pub fn zoom(&mut self, factor: f32) {
         if factor.is_finite() && factor > 0.0 {
-            self.distance = (self.distance * factor).clamp(1.6, 28.0);
+            self.distance =
+                (self.distance * factor).clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
         }
     }
 
