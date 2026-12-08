@@ -394,3 +394,35 @@ license = "US-Gov-PD"
 label = "Blanchard, O. (2019), Public Debt and Low Interest Rates, American Economic Review; Domar, E. D. (1944), The Burden of the Debt and the National Income, American Economic Review"
 url = ""
 license = "US-Gov-PD"
+
+[[finance]]
+slug = "markowitz-efficient-frontier"
+finance_id = "F13"
+preset = "markowitz_efficient_frontier"
+bundle = "finance-pack-07"
+seed = 1952
+featured = true
+title = "Markowitz Mean-Variance Efficient Frontier & Two-Fund Separation"
+summary = "Pure-Rust f64 analytical 3-asset (Equities, Bonds, Real Assets / Gold) Markowitz mean-variance optimizer with explicit 3x3 covariance inversion, Sylvester SPD checks, Global Minimum Variance (GMV) and Max-Sharpe tangency portfolios, and the Capital Market Line (CML). Explore how stock-bond correlation, equity volatility, and the risk-free rate reshape the efficient frontier and optimal weights across five pedagogical covariance regimes."
+equation_label = "Analytical Markowitz frontier hyperbola, GMV, Max-Sharpe tangency & CML"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>w</mi><mtext>gmv</mtext></msub><mo>=</mo><mfrac><mrow><msup><mi>&#x03A3;</mi><mrow><mo>&#x2212;</mo><mn>1</mn></mrow></msup><mn mathvariant=\"bold\">1</mn></mrow><mi>C</mi></mfrac><mo>,</mo><mspace width=\"1em\"/><msub><mi>w</mi><mtext>tan</mtext></msub><mo>=</mo><mfrac><mrow><msup><mi>&#x03A3;</mi><mrow><mo>&#x2212;</mo><mn>1</mn></mrow></msup><mo>(</mo><mi>&#x03BC;</mi><mo>&#x2212;</mo><msub><mi>r</mi><mi>f</mi></msub><mn mathvariant=\"bold\">1</mn><mo>)</mo></mrow><mrow><msup><mn mathvariant=\"bold\">1</mn><mi>T</mi></msup><msup><mi>&#x03A3;</mi><mrow><mo>&#x2212;</mo><mn>1</mn></mrow></msup><mo>(</mo><mi>&#x03BC;</mi><mo>&#x2212;</mo><msub><mi>r</mi><mi>f</mi></msub><mn mathvariant=\"bold\">1</mn><mo>)</mo></mrow></mfrac><mo>,</mo><mspace width=\"1em\"/><mi>E</mi><mo>[</mo><mi>R</mi><mo>]</mo><mo>=</mo><msub><mi>r</mi><mi>f</mi></msub><mo>+</mo><msub><mi>S</mi><mtext>tan</mtext></msub><mi>&#x03C3;</mi></math>"
+default_spec = """rf_pct=3.0000
+corr_sb=-0.2500
+eq_vol_pct=16.0000
+target_ret_pct=8.0000"""
+contract = "Covariance Sigma strictly SPD (Sylvester s11 > 0, det2 > 0, det3 > 1e-9); max |Sigma*Sigma^-1 - I| <= 1e-9; sum(w_gmv) = sum(w_tan) = 1.0; GMV |Sigma*w_gmv - (1/C)*1| <= 1e-9; Tangency KKT |(Sigma*w_tan)_i/(mu_i - rf) - const| <= 1e-9 and Sharpe(w_tan) >= Sharpe(w_test) across frontier sweep with rf < mu_gmv in f64."
+falsification = "Push rf_pct, corr_sb, eq_vol_pct, or target_ret_pct outside valid bounds or set rf >= mu_gmv -> FALSIFIED -> Repair projects parameters back onto the valid SPD Markowitz domain."
+vintage_date = "2026-12-08"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "8f18bb41ab243ae4e028a1c774dc65925a7606dd1e2fecd8a11a3e9e0ac29a81"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Synthetic pedagogical 3-asset SPD covariance model (CC0-1.0): Equities, Bonds, and Real Assets / Gold exact closed-form Markowitz optimization in IEEE 754 f64"
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Markowitz, H. (1952), Portfolio Selection, Journal of Finance 7(1), 77-91; Tobin, J. (1958), Liquidity Preference as Behavior Towards Risk, Review of Economic Studies; Merton, R. C. (1972), An Analytic Derivation of the Efficient Portfolio Frontier, JFQA"
+url = ""
+license = "CC0-1.0"
