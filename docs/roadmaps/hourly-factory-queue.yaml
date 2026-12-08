@@ -276,7 +276,7 @@ terminal_queue:
     tool: pv
     route: /terminals/pv-validate-sigma-shacl/
     title: "pv validate, sigma lint & SHACL shape-validate loop"
-    status: queued
+    status: shipped
   - id: T04
     slug: aprender-apr-inspect-infer
     tool: apr
