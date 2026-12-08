@@ -110,3 +110,16 @@ coverage_years = "1947-2024"
 rows = 78
 sha256 = "a14129ca2f0e23f8f977e0ddc41e056fa593183271e54771121f07064e8e010e"
 methodology_note = "Annual US BLS Nonfarm Business Output Per Hour (OPHNFB) and Hourly Compensation (COMPNFB) alongside BLS CPI-U annual average (1982-84 = 100) and BEA PCE chain-type price index (PCEPI) from 1947 to 2024 for exact base-year index normalization and CPI-U vs PCE deflator wedge decomposition."
+
+[[datasets]]
+id = "fred-phillips-nairu-annual"
+sim_ids = ["F11"]
+file = "data/fred_phillips_nairu_annual.csv"
+title = "Federal Reserve / FRED Civilian Unemployment Rate (UNRATE), CPI-U YoY Inflation (CPIAUCSL), and CBO Noncyclical Rate of Unemployment (NROU / NAIRU), 1960-2024"
+source_url = "https://fred.stlouisfed.org/series/UNRATE"
+license_spdx = "US-Gov-PD"
+vintage_date = "2025-03-01"
+coverage_years = "1960-2024"
+rows = 65
+sha256 = "63c1ea28a49d5f07c288e894f5b00f0de1e722f817edb239816990a1622923b4"
+methodology_note = "Annual average BLS Civilian Unemployment Rate (UNRATE), BLS CPI-U YoY inflation (CPIAUCSL), and Congressional Budget Office Noncyclical Rate of Unemployment (NROU / NAIRU) from 1960 to 2024 for expectations-augmented Phillips Curve and regime-split OLS estimation."

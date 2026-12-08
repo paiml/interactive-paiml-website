@@ -94,7 +94,7 @@ finance_queue:
     dataset: "FRED UNRATE, CPIAUCSL, NROU (US-Gov-PD)"
     license_spdx: "US-Gov-PD"
     contract: "pi_t = pi_e - beta*(u_t - u*); regime-split OLS residual orthogonality in f64."
-    status: queued
+    status: shipped
   - id: F12
     slug: federal-debt-to-gdp-dynamics
     pack: finance-pack-06
