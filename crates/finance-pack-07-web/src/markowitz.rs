@@ -648,6 +648,16 @@ mod tests {
         sim.reset();
         assert_eq!(sim.regime, MarkowitzRegime::HighRateRegime);
 
+        let bad_nan_target = MarkowitzParams {
+            rf_pct: f64::NAN,
+            corr_sb: 0.99,
+            eq_vol_pct: 50.0,
+            target_ret_pct: f64::NAN,
+        };
+        sim.apply_params(bad_nan_target);
+        assert!(!sim.invariant_ok());
+        assert!(sim.cursor_ret_pct.is_finite());
+
         let bad = MarkowitzParams {
             rf_pct: f64::NAN,
             corr_sb: 0.99,
