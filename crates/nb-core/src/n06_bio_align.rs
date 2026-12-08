@@ -4,7 +4,7 @@
 //! affine-gap (`open = 10, extend = 1`, `Diag > Up > Left`) Smith-Waterman alignment
 //! with `<= 128 aa` RGBA heatmap buffer for single `ImageData::put_image_data`.
 
-use crate::crypto::sha256_hex;
+use crate::colab::{push_i32, push_u32};
 use crate::dag::{DagGraph, DagStages, NodeKind, SelectionMask};
 use crate::fmt::{fmt_fixed2, parse_i32_decimal, parse_kv_pairs};
 use gg_core::{
@@ -86,10 +86,18 @@ impl Default for N06Params {
 impl N06Params {
     /// Canonical `key=val` serialization.
     pub fn to_spec_string(self) -> String {
-        format!(
-            "view={}\nkd_window={}\nkmer_k={}\ngap_open={}\ngap_extend={}",
-            self.view, self.kd_window, self.kmer_k, self.gap_open, self.gap_extend,
-        )
+        let mut s = String::with_capacity(64);
+        s.push_str("view=");
+        push_i32(&mut s, self.view);
+        s.push_str("\nkd_window=");
+        push_i32(&mut s, self.kd_window);
+        s.push_str("\nkmer_k=");
+        push_i32(&mut s, self.kmer_k);
+        s.push_str("\ngap_open=");
+        push_i32(&mut s, self.gap_open);
+        s.push_str("\ngap_extend=");
+        push_i32(&mut s, self.gap_extend);
+        s
     }
 
     fn apply_gap_kv(&mut self, k: &str, v: &str) -> Result<bool, String> {
@@ -109,7 +117,12 @@ impl N06Params {
             "view" => self.view = parse_i32_decimal(v).ok_or("invalid view")?.clamp(0, 1),
             "kd_window" => self.kd_window = parse_i32_decimal(v).ok_or("invalid kd_window")?,
             "kmer_k" => self.kmer_k = parse_i32_decimal(v).ok_or("invalid kmer_k")?,
-            _ => return Err(format!("unknown N06 param '{k}'")),
+            _ => {
+                let mut e = String::from("unknown N06 param '");
+                e.push_str(k);
+                e.push('\'');
+                return Err(e);
+            }
         }
         Ok(())
     }
@@ -450,20 +463,27 @@ fn n06_assertion(params: N06Params, kd_len: usize, gc: f64, sw: &SwAlignment) ->
     let domain_ok =
         odd_win && (2..=6).contains(&params.kmer_k) && params.gap_open > 0 && params.gap_extend > 0;
     let ok = domain_ok && kd_len > 0 && sw.score > 0 && gc > 40.0;
-    let msg = if ok {
-        format!(
-            "OK: NM_000518.5 GC={}% | P68871 KD(w={}) | Gotoh SW={} ({}% id)",
-            fmt_fixed2(gc),
-            params.kd_window,
-            sw.score,
-            sw.identity_pct,
-        )
+    let mut msg = String::with_capacity(80);
+    if ok {
+        msg.push_str("OK: NM_000518.5 GC=");
+        msg.push_str(&fmt_fixed2(gc));
+        msg.push_str("% | P68871 KD(w=");
+        push_i32(&mut msg, params.kd_window);
+        msg.push_str(") | Gotoh SW=");
+        push_i32(&mut msg, sw.score);
+        msg.push_str(" (");
+        push_i32(&mut msg, sw.identity_pct);
+        msg.push_str("% id)");
     } else {
-        format!(
-            "FALSIFIED: odd_win={odd_win} kd_window={} gap_open={} gap_extend={}",
-            params.kd_window, params.gap_open, params.gap_extend,
-        )
-    };
+        msg.push_str("FALSIFIED: odd_win=");
+        msg.push_str(if odd_win { "true" } else { "false" });
+        msg.push_str(" kd_window=");
+        push_i32(&mut msg, params.kd_window);
+        msg.push_str(" gap_open=");
+        push_i32(&mut msg, params.gap_open);
+        msg.push_str(" gap_extend=");
+        push_i32(&mut msg, params.gap_extend);
+    }
     (ok, msg)
 }
 
@@ -524,12 +544,13 @@ impl DagStages for N06Runner {
             .iter()
             .take(6)
             .map(|(k, c)| {
-                vec![
-                    k.clone(),
-                    format!("{c}"),
-                    format!("{}%", fmt_fixed2(self.gc)),
-                    format!("SW={}", self.sw.score),
-                ]
+                let mut cs = String::new();
+                push_u32(&mut cs, *c as u32);
+                let mut gcs = fmt_fixed2(self.gc);
+                gcs.push('%');
+                let mut sws = String::from("SW=");
+                push_i32(&mut sws, self.sw.score);
+                vec![k.clone(), cs, gcs, sws]
             })
             .collect();
     }
@@ -547,7 +568,6 @@ pub fn evaluate(
     width: f64,
     height: f64,
 ) -> N06Evaluation {
-    let _param_hash = sha256_hex(params.to_spec_string().as_bytes());
     let mut r = N06Runner {
         params,
         width,
@@ -573,14 +593,17 @@ pub fn evaluate(
     };
     build_dag().run(&mut r);
 
-    let telemetry = format!(
-        "N06 | view={} GC={}% SW={} | digest={} | {}",
-        params.view,
-        fmt_fixed2(r.gc),
-        r.sw.score,
-        r.plot.digest_hex(),
-        r.assertion_msg,
-    );
+    let mut telemetry = String::with_capacity(96);
+    telemetry.push_str("N06 | view=");
+    push_i32(&mut telemetry, params.view);
+    telemetry.push_str(" GC=");
+    telemetry.push_str(&fmt_fixed2(r.gc));
+    telemetry.push_str("% SW=");
+    push_i32(&mut telemetry, r.sw.score);
+    telemetry.push_str(" | digest=");
+    telemetry.push_str(&r.plot.digest_hex());
+    telemetry.push_str(" | ");
+    telemetry.push_str(&r.assertion_msg);
 
     N06Evaluation {
         plot: r.plot,
@@ -633,6 +656,11 @@ fn build_n06_plot(
         let ys: Vec<f64> = (1..=diag_len)
             .map(|i| sw.matrix[i * sw.cols + i] as f64)
             .collect();
+        let mut panel_title = String::from("Best Local Score = ");
+        push_i32(&mut panel_title, sw.score);
+        panel_title.push_str(" (");
+        push_i32(&mut panel_title, sw.identity_pct);
+        panel_title.push_str("% identity)");
         compile_plot(&PlotSpec {
             title: "BLOSUM62 Gotoh Affine-Gap Smith-Waterman (open=10, extend=1)".into(),
             x_label: "Aligned Position (ImageData Heatmap Active)".into(),
@@ -645,10 +673,7 @@ fn build_n06_plot(
                 gap_y: 8.0,
             },
             panels: vec![PanelSpec {
-                title: format!(
-                    "Best Local Score = {} ({}% identity)",
-                    sw.score, sw.identity_pct
-                ),
+                title: panel_title,
                 x_domain: Domain::from_values(&xs, 0.02),
                 y_domain: Domain::from_values(&ys, 0.1),
                 x_scale: AxisScale::Linear,

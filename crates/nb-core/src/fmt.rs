@@ -22,8 +22,39 @@ fn fmt_scaled(v: f64, scale: u64, width: usize) -> String {
     }
     let scaled = (v * (scale as f64)).round() as i64;
     let abs = scaled.unsigned_abs();
-    let sign = if scaled < 0 { "-" } else { "" };
-    format!("{sign}{}.{:0width$}", abs / scale, abs % scale)
+    let mut out = String::with_capacity(16);
+    if scaled < 0 {
+        out.push('-');
+    }
+    push_u64(&mut out, abs / scale);
+    out.push('.');
+    let mut frac = abs % scale;
+    let mut digits = [b'0'; 8];
+    for d in digits[..width].iter_mut().rev() {
+        *d = b'0' + (frac % 10) as u8;
+        frac /= 10;
+    }
+    for &b in &digits[..width] {
+        out.push(b as char);
+    }
+    out
+}
+
+fn push_u64(out: &mut String, mut n: u64) {
+    if n == 0 {
+        out.push('0');
+        return;
+    }
+    let mut buf = [0u8; 20];
+    let mut len = 0;
+    while n > 0 {
+        buf[len] = b'0' + (n % 10) as u8;
+        n /= 10;
+        len += 1;
+    }
+    for &b in buf[..len].iter().rev() {
+        out.push(b as char);
+    }
 }
 
 fn strip_sign(raw: &str) -> Option<(bool, &str)> {
@@ -95,12 +126,12 @@ pub fn parse_kv_pairs(spec: &str) -> Result<Vec<(String, String)>, String> {
             continue;
         }
         let Some((k, v)) = line.split_once('=') else {
-            return Err(format!("expected key=val, got '{line}'"));
+            return Err("expected key=val".into());
         };
         let key = k.trim();
         let val = v.trim();
         if key.is_empty() || val.is_empty() {
-            return Err(format!("empty key or val in '{line}'"));
+            return Err("empty key or val".into());
         }
         out.push((key.to_string(), val.to_string()));
     }
@@ -122,7 +153,11 @@ pub fn json_escape(s: &str) -> String {
         if let Some(&(_, esc)) = JSON_ESCAPES.iter().find(|&&(k, _)| k == ch) {
             out.push_str(esc);
         } else if (ch as u32) < 0x20 {
-            out.push_str(&format!("\\u{:04x}", ch as u32));
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            let c = ch as u32;
+            out.push_str("\\u00");
+            out.push(HEX[((c >> 4) & 0xf) as usize] as char);
+            out.push(HEX[(c & 0xf) as usize] as char);
         } else {
             out.push(ch);
         }
@@ -179,6 +214,33 @@ pub fn base64url_decode(s: &str) -> Option<Vec<u8>> {
         i += 4;
     }
     Some(out)
+}
+
+/// Compact `cos(x)` on `[-TAU, TAU]` accurate to `< 1e-13` without `libm::rem_pio2` WASM bloat.
+pub fn cos_compact(x: f64) -> f64 {
+    let mut a = x.abs();
+    if a > core::f64::consts::PI {
+        a = core::f64::consts::TAU - a;
+    }
+    let neg = a > core::f64::consts::FRAC_PI_2;
+    let t = if neg { core::f64::consts::PI - a } else { a };
+    let t2 = t * t;
+    let c = 1.0
+        + t2 * (-0.5
+            + t2 * (1.0 / 24.0
+                + t2 * (-1.0 / 720.0
+                    + t2 * (1.0 / 40_320.0
+                        + t2 * (-1.0 / 3_628_800.0 + t2 * (1.0 / 479_001_600.0))))));
+    if neg {
+        -c
+    } else {
+        c
+    }
+}
+
+/// Compact `sin(x)` on `[-PI, PI]` accurate to `< 1e-13` without `libm::rem_pio2` WASM bloat.
+pub fn sin_compact(x: f64) -> f64 {
+    cos_compact(core::f64::consts::FRAC_PI_2 - x)
 }
 
 #[cfg(test)]

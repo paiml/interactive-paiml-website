@@ -2,22 +2,30 @@
 //! reactive DAG, order-independent ChaCha8 per-cell PRNG, canonical `.apr-nb.json` & `.ipynb`,
 //! and feature-gated kernels for Packs 01 (`N01-N02`), 02 (`N03-N04`), and 03 (`N05-N06`).
 
+pub mod colab;
 pub mod crypto;
 pub mod dag;
 pub mod export;
 pub mod fmt;
+pub mod keys;
+pub mod markdown;
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub mod web_dom;
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub mod web_render;
 
 #[cfg(feature = "pack01")]
 pub mod n01_anscombe;
-#[cfg(feature = "pack01")]
+#[cfg(feature = "pack05")]
 pub mod n02_cpi_stl;
 #[cfg(feature = "pack02")]
 pub mod n03_bias_variance;
-#[cfg(feature = "pack02")]
+#[cfg(feature = "pack04")]
 pub mod n04_roc_pr_drift;
 #[cfg(feature = "pack03")]
 pub mod n05_rnaseq_volcano;
-#[cfg(feature = "pack03")]
+#[cfg(feature = "pack06")]
 pub mod n06_bio_align;
 
 use gg_core::PlotIr;
@@ -27,15 +35,15 @@ use gg_core::PlotIr;
 pub enum NotebookId {
     #[cfg(feature = "pack01")]
     N01Anscombe,
-    #[cfg(feature = "pack01")]
+    #[cfg(feature = "pack05")]
     N02CpiStl,
     #[cfg(feature = "pack02")]
     N03BiasVariance,
-    #[cfg(feature = "pack02")]
+    #[cfg(feature = "pack04")]
     N04RocPrDrift,
     #[cfg(feature = "pack03")]
     N05RnaseqVolcano,
-    #[cfg(feature = "pack03")]
+    #[cfg(feature = "pack06")]
     N06BioAlign,
 }
 
@@ -66,7 +74,7 @@ const REGISTRY: &[NotebookMeta] = &[
         default_spec: "view=0\noutlier_y3=12.74\ndept_a_weight=1.00",
         eval: eval_n01,
     },
-    #[cfg(feature = "pack01")]
+    #[cfg(feature = "pack05")]
     NotebookMeta {
         id: NotebookId::N02CpiStl,
         code: "N02",
@@ -90,7 +98,7 @@ const REGISTRY: &[NotebookMeta] = &[
         default_spec: "degree=5\nlambda=0.0500\nnoise_std=0.25\nmodel=0",
         eval: eval_n03,
     },
-    #[cfg(feature = "pack02")]
+    #[cfg(feature = "pack04")]
     NotebookMeta {
         id: NotebookId::N04RocPrDrift,
         code: "N04",
@@ -114,7 +122,7 @@ const REGISTRY: &[NotebookMeta] = &[
         default_spec: "lfc_thresh=1.00\nfdr_alpha=0.0500\nmin_base_mean=10.00",
         eval: eval_n05,
     },
-    #[cfg(feature = "pack03")]
+    #[cfg(feature = "pack06")]
     NotebookMeta {
         id: NotebookId::N06BioAlign,
         code: "N06",
@@ -200,7 +208,7 @@ fn eval_n01(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<Note
     })
 }
 
-#[cfg(feature = "pack01")]
+#[cfg(feature = "pack05")]
 fn eval_n02(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<NotebookFrame, String> {
     let params = n02_cpi_stl::N02Params::parse(spec)?;
     let ev = n02_cpi_stl::evaluate(params, sel, w, h);
@@ -232,7 +240,7 @@ fn eval_n03(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<Note
     })
 }
 
-#[cfg(feature = "pack02")]
+#[cfg(feature = "pack04")]
 fn eval_n04(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<NotebookFrame, String> {
     let params = n04_roc_pr_drift::N04Params::parse(spec)?;
     let ev = n04_roc_pr_drift::evaluate(params, sel, w, h);
@@ -264,7 +272,7 @@ fn eval_n05(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<Note
     })
 }
 
-#[cfg(feature = "pack03")]
+#[cfg(feature = "pack06")]
 fn eval_n06(spec: &str, sel: &dag::SelectionMask, w: f64, h: f64) -> Result<NotebookFrame, String> {
     let params = n06_bio_align::N06Params::parse(spec)?;
     let ev = n06_bio_align::evaluate(params, sel, w, h);
