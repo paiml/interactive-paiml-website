@@ -471,12 +471,14 @@ fn colab_sidebar(n: &NotebookEntry) -> El {
             }));
 
     let mut vars = el("dl").class("nb-vars-dl").attr("data-nb-vars-list", "");
-    for line in n.default_spec.lines() {
-        if let Some((k, v)) = line.split_once('=') {
-            vars = vars
-                .child(el("dt").text(k.trim()))
-                .child(el("dd").text(v.trim()));
-        }
+    for (k, v) in n
+        .default_spec
+        .lines()
+        .filter_map(|line| line.split_once('='))
+    {
+        vars = vars
+            .child(el("dt").text(k.trim()))
+            .child(el("dd").text(v.trim()));
     }
 
     el("aside")
@@ -564,15 +566,17 @@ fn syntax_highlighted_spec(n: &NotebookEntry) -> El {
             .class("tok-cmt")
             .text(format!("// {} ({}) @param spec\n", n.notebook_id, n.preset)),
     );
-    for line in n.default_spec.lines() {
-        if let Some((k, v)) = line.split_once('=') {
-            pre = pre
-                .child(el("span").class("tok-kw").text("let "))
-                .child(el("span").class("tok-ident").text(k.trim()))
-                .child(el("span").class("tok-op").text(" = "))
-                .child(el("span").class("tok-num").text(v.trim()))
-                .child(el("span").class("tok-op").text(";\n"));
-        }
+    for (k, v) in n
+        .default_spec
+        .lines()
+        .filter_map(|line| line.split_once('='))
+    {
+        pre = pre
+            .child(el("span").class("tok-kw").text("let "))
+            .child(el("span").class("tok-ident").text(k.trim()))
+            .child(el("span").class("tok-op").text(" = "))
+            .child(el("span").class("tok-num").text(v.trim()))
+            .child(el("span").class("tok-op").text(";\n"));
     }
     pre
 }
