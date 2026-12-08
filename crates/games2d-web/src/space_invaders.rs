@@ -1,4 +1,7 @@
 //! Space Invaders (`game-invaders-v1`): wave conservation, [margin, W-margin] lattice, step-down iff wall contact.
+//!
+//! Ground rule (differs from the arcade original): an invader that reaches [`GROUND_Y`] is removed.
+//! It costs no life and never ends the game; only a bomb hit costs a life.
 
 use crate::common::{
     spawn_sparks, step_sparks, GameStatus, InputState, Key, Rng, Spark, Trail, ARENA_H, ARENA_W,
@@ -12,6 +15,8 @@ pub const ALIEN_W: f64 = 24.0;
 pub const ALIEN_H: f64 = 16.0;
 const STEP_DOWN: f64 = 12.0;
 const PLAYER_Y: f64 = ARENA_H - 30.0;
+/// The ground line, just under the cannon base. No invader is ever positioned below it.
+pub const GROUND_Y: f64 = PLAYER_Y + 8.0;
 const PLAYER_HALF_W: f64 = 14.0;
 const PLAYER_SPEED: f64 = 260.0;
 
@@ -36,6 +41,7 @@ pub struct SpaceInvadersGame {
     pub aliens: Vec<Alien>,
     pub dir: f64,
     pub destroyed: usize,
+    pub landed: usize,
     pub wall_contacts: u64,
     pub step_downs: u64,
     pub player_x: f64,
@@ -63,6 +69,7 @@ impl SpaceInvadersGame {
             aliens: Vec::with_capacity(WAVE_FORMATION),
             dir: 1.0,
             destroyed: 0,
+            landed: 0,
             wall_contacts: 0,
             step_downs: 0,
             player_x: ARENA_W * 0.5,
@@ -96,6 +103,7 @@ impl SpaceInvadersGame {
     fn spawn_wave(&mut self) {
         self.aliens.clear();
         self.destroyed = 0;
+        self.landed = 0;
         self.dir = 1.0;
         self.shots.clear();
         let start_x = 120.0;
@@ -116,22 +124,20 @@ impl SpaceInvadersGame {
         self.aliens.iter().filter(|a| a.alive).count()
     }
 
-    fn alive_bounds(&self) -> Option<(f64, f64, f64)> {
+    fn alive_bounds(&self) -> Option<(f64, f64)> {
         let mut min_x = f64::INFINITY;
         let mut max_x = f64::NEG_INFINITY;
-        let mut max_y = f64::NEG_INFINITY;
         for a in &self.aliens {
             if a.alive {
                 min_x = min_x.min(a.x - ALIEN_W * 0.5);
                 max_x = max_x.max(a.x + ALIEN_W * 0.5);
-                max_y = max_y.max(a.y + ALIEN_H * 0.5);
             }
         }
-        (min_x.is_finite()).then_some((min_x, max_x, max_y))
+        (min_x.is_finite()).then_some((min_x, max_x))
     }
 
     fn march_aliens(&mut self, dt: f64) {
-        let Some((min_x, max_x, _)) = self.alive_bounds() else {
+        let Some((min_x, max_x)) = self.alive_bounds() else {
             return;
         };
         let alive = self.alive_count();
@@ -151,10 +157,16 @@ impl SpaceInvadersGame {
             self.wall_contacts += 1;
             self.step_downs += 1;
         }
+        let lowest_center = GROUND_Y - ALIEN_H * 0.5;
         for a in &mut self.aliens {
             if a.alive {
                 a.x += dx;
                 a.y += dy;
+                if a.y >= lowest_center {
+                    a.y = lowest_center;
+                    a.alive = false;
+                    self.landed += 1;
+                }
             }
         }
     }
@@ -250,12 +262,6 @@ impl SpaceInvadersGame {
         self.resolve_shots();
         self.march_aliens(dt);
 
-        if let Some((_, _, max_y)) = self.alive_bounds() {
-            if max_y >= PLAYER_Y - 10.0 {
-                self.status = GameStatus::GameOver;
-                return;
-            }
-        }
         if self.alive_count() == 0 {
             self.wave += 1;
             self.spawn_wave();
@@ -321,10 +327,15 @@ impl SpaceInvadersGame {
     }
 
     pub fn invariant_ok(&self) -> bool {
-        let bounds_ok = self.alive_bounds().is_none_or(|(min_x, max_x, _)| {
+        let bounds_ok = self.alive_bounds().is_none_or(|(min_x, max_x)| {
             min_x >= MARGIN - 1e-6 && max_x <= ARENA_W - MARGIN + 1e-6
         });
-        self.alive_count() + self.destroyed == WAVE_FORMATION
+        let above_ground = self
+            .aliens
+            .iter()
+            .all(|a| a.y + ALIEN_H * 0.5 <= GROUND_Y + 1e-6);
+        self.alive_count() + self.destroyed + self.landed == WAVE_FORMATION
+            && above_ground
             && self.step_downs == self.wall_contacts
             && bounds_ok
             && self.last_hit_inc
@@ -333,8 +344,8 @@ impl SpaceInvadersGame {
     pub fn invariant_text(&self) -> String {
         let tag = if self.invariant_ok() { "OK" } else { "FAIL" };
         format!(
-            "game-invaders-v1 {tag} | alive+dst={}/{} | step=wall({})",
-            self.alive_count() + self.destroyed,
+            "game-invaders-v1 {tag} | alive+dst+gnd={}/{} | step=wall({})",
+            self.alive_count() + self.destroyed + self.landed,
             WAVE_FORMATION,
             self.step_downs
         )
@@ -352,6 +363,70 @@ impl SpaceInvadersGame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TICK: f64 = 1.0 / 60.0;
+
+    fn assert_none_below_ground(g: &SpaceInvadersGame) {
+        for a in &g.aliens {
+            let bottom = a.y + ALIEN_H * 0.5;
+            assert!(
+                bottom <= GROUND_Y + 1e-9,
+                "step {}: invader bottom {bottom} is below ground {GROUND_Y}",
+                g.steps
+            );
+        }
+    }
+
+    #[test]
+    fn no_invader_is_ever_below_the_ground_on_any_tick() {
+        // One step-down from just above the ground would overshoot it.
+        let mut g = SpaceInvadersGame::new(8005);
+        g.alien_fire_cd = 1e9;
+        g.aliens[0].x = ARENA_W - MARGIN - ALIEN_W * 0.5;
+        g.aliens[0].y = GROUND_Y - ALIEN_H * 0.5 - 4.0;
+        g.step(TICK, false, InputState::default());
+        assert_none_below_ground(&g);
+
+        // A whole unopposed descent, through several waves.
+        let mut g = SpaceInvadersGame::new(8005);
+        g.lives = u32::MAX;
+        for _ in 0..30_000 {
+            g.step(TICK, false, InputState::default());
+            assert_none_below_ground(&g);
+        }
+    }
+
+    #[test]
+    fn invader_reaching_the_ground_is_removed_with_no_penalty() {
+        let mut g = SpaceInvadersGame::new(8005);
+        g.alien_fire_cd = 1e9;
+        g.streak = 2;
+        g.aliens[0].x = ARENA_W - MARGIN - ALIEN_W * 0.5;
+        g.aliens[0].y = GROUND_Y - ALIEN_H * 0.5 - 4.0;
+        g.step(TICK, false, InputState::default());
+        assert!(!g.aliens[0].alive, "landed invader must disappear");
+        assert_eq!(g.alive_count(), WAVE_FORMATION - 1);
+        assert_eq!(g.status, GameStatus::Playing);
+        assert_eq!((g.lives, g.score, g.streak, g.wave), (3, 0, 2, 1));
+        assert!(g.invariant_ok(), "{}", g.invariant_text());
+    }
+
+    #[test]
+    fn wave_that_lands_entirely_moves_to_the_next_wave_not_game_over() {
+        let mut g = SpaceInvadersGame::new(8005);
+        for _ in 0..30_000 {
+            g.alien_fire_cd = 1e9;
+            g.step(TICK, false, InputState::default());
+            assert_eq!(g.status, GameStatus::Playing, "step {}", g.steps);
+            assert_eq!(g.lives, 3);
+            assert!(g.invariant_ok(), "{}", g.invariant_text());
+            if g.wave > 1 {
+                break;
+            }
+        }
+        assert_eq!(g.wave, 2);
+        assert_eq!(g.alive_count(), WAVE_FORMATION);
+    }
 
     #[test]
     fn wave_conservation_wall_step_down_and_score_monotone_hold() {
@@ -372,16 +447,6 @@ mod tests {
         inp.set_key(Key::Action, true);
         g.step(0.02, false, inp);
         assert!(g.metric_text(false).contains("HUMAN"));
-
-        // Alien breach triggers GameOver, extra step is no-op
-        for a in &mut g.aliens {
-            a.y = PLAYER_Y;
-        }
-        g.step(0.02, false, InputState::default());
-        assert_eq!(g.status, GameStatus::GameOver);
-        let s = g.steps;
-        g.step(0.02, false, InputState::default());
-        assert_eq!(g.steps, s);
 
         // Player bomb hits reduce lives safely (3 -> 2, and double hit at 1 -> 0 never underflows)
         g.reset(8005);
@@ -411,6 +476,10 @@ mod tests {
         g.resolve_shots();
         assert_eq!(g.lives, 0);
         assert_eq!(g.status, GameStatus::GameOver);
+        // After GameOver an extra step is a no-op
+        let s = g.steps;
+        g.step(0.02, false, InputState::default());
+        assert_eq!(g.steps, s);
 
         g.reset(8005);
         for a in &mut g.aliens {
