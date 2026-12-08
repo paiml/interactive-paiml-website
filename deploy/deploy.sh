@@ -77,7 +77,7 @@ validate_pack_name() {
 
 require_glob() {
     local dir="$1"
-    validate_safe_path "${dir}"
+    validate_safe_path "${dir}" || return 1
     local target_path="${dir}/$2"
     local found
     found="$(find "${dir}" -maxdepth 2 -type f -size +0c -path "${target_path}" | wc -l | tr -d ' ')"
@@ -139,13 +139,33 @@ validate_public_dir() {
     fi
 }
 
+# Usage: run_e2e_tests MANIFEST PUBLIC_DIR BASE_URL [cargo test args...]
+# Runs from the crate directory because some build environments refuse `cargo test --manifest-path`.
+# An empty BASE_URL audits PUBLIC_DIR locally, whatever the caller's environment says.
+run_e2e_tests() {
+    local crate_dir
+    crate_dir="$(dirname "$1")"
+    local public_dir="$2"
+    local base_url="$3"
+    shift 3
+    validate_safe_path "${crate_dir}" || return 1
+    (
+        cd "${crate_dir}" || exit 1 # bashrs disable-line=SEC010
+        export LAYOUT_AUDIT_PUBLIC_DIR="${public_dir}"
+        export LAYOUT_AUDIT_BASE_URL="${base_url}"
+        run_cmd cargo test --locked "$@"
+    )
+}
+
+# Gate functions return explicitly on every failed step: errexit is off inside a
+# function whenever its caller uses `if`, `||` or `&&`.
 run_pre_deploy_layout_gate() {
     local dir="$1"
     local manifest="${2:-${E2E_MANIFEST}}"
     local playbook="${3:-${PLAYBOOK_FILE}}"
-    validate_safe_path "${dir}"
-    validate_safe_path "${manifest}"
-    validate_safe_path "${playbook}"
+    validate_safe_path "${dir}" || return 1
+    validate_safe_path "${manifest}" || return 1
+    validate_safe_path "${playbook}" || return 1
     if [ ! -d "${dir}" ]; then
         err "pre-deploy gate refused: missing public dir ${dir}"
         return 1
@@ -174,8 +194,8 @@ run_pre_deploy_layout_gate() {
             return 1
         fi
     fi
-    run_cmd probador playbook "${playbook}" --fail-fast --mutate -o "${ROOT_DIR}/target/probar/playbooks"
-    run_cmd env LAYOUT_AUDIT_PUBLIC_DIR="${dir}" cargo test --locked --manifest-path "${manifest}"
+    run_cmd probador playbook "${playbook}" --fail-fast --mutate -o "${ROOT_DIR}/target/probar/playbooks" || return 1
+    run_e2e_tests "${manifest}" "${dir}" '' || return 1
 }
 
 validate_styled_404_response() {
@@ -230,8 +250,8 @@ run_post_deploy_layout_gate() {
     local dir="$1"
     local url="${2:-${LIVE_URL}}"
     local manifest="${3:-${E2E_MANIFEST}}"
-    validate_safe_path "${dir}"
-    validate_safe_path "${manifest}"
+    validate_safe_path "${dir}" || return 1
+    validate_safe_path "${manifest}" || return 1
     case "${url}" in
         https://*|http://*) ;;
         *)
@@ -253,19 +273,19 @@ run_post_deploy_layout_gate() {
             return 1
         fi
     fi
-    run_cmd curl -fsSI "${url}/"
+    run_cmd curl -fsSI "${url}/" || return 1
     probe_styled_404 "${url}" || return 1
-    run_cmd env LAYOUT_AUDIT_PUBLIC_DIR="${dir}" LAYOUT_AUDIT_BASE_URL="${url}" \
-        cargo test --locked --manifest-path "${manifest}" --test layout_audit
+    run_e2e_tests "${manifest}" "${dir}" "${url}" --test layout_audit || return 1
 }
 
 deploy_site() {
     local dir="$1"
     validate_safe_path "${dir}"
     validate_safe_path "${BUCKET}"
-    validate_public_dir "${dir}" || exit 1
+    # Both gates are plain calls so errexit stays on inside them; never append `|| ...`.
+    validate_public_dir "${dir}"
     # 0. Mandatory pre-deploy probar + 100%-route LayoutAudit gate (no bypass flag)
-    run_pre_deploy_layout_gate "${dir}" || exit 1
+    run_pre_deploy_layout_gate "${dir}"
     if [ "${DRY_RUN}" -eq 0 ] && ! command -v aws >/dev/null 2>&1; then
         die "aws CLI not found on PATH"
     fi
@@ -374,6 +394,118 @@ write_fixture_bundle() {
     printf 'export default 0;\n' > "${dir}/${pack}/${prefix}_boot.0123456789abcdef.js"
     printf 'export default 0;\n' > "${dir}/${pack}/${prefix}_web.0123456789abcdef.js"
     printf 'wasm' > "${dir}/${pack}/${prefix}_web_bg.0123456789abcdef.wasm"
+}
+
+# Test doubles for the external tools. Each call is logged as "<tool> <cwd> <args>"
+# (cargo also logs its audit variables); the tool named by STUB_FAIL exits 1.
+# The curl double fails only the HEAD smoke call.
+write_tool_stubs() {
+    local bin="$1"
+    validate_safe_path "${bin}" || return 1
+    mkdir -p "${bin}" # bashrs disable-line=SEC010
+    cat > "${bin}/stub" <<'STUB'
+#!/usr/bin/env bash
+tool="${0##*/}"
+printf '%s %s %s\n' "${tool}" "${PWD}" "$*" >> "${STUB_CALLS:?}"
+if [ "${tool}" = "cargo" ]; then
+    printf 'audit %s [%s]\n' "${LAYOUT_AUDIT_PUBLIC_DIR:-}" "${LAYOUT_AUDIT_BASE_URL:-}" >> "${STUB_CALLS:?}"
+fi
+if [ "${tool}" = "curl" ] && [ "${1:-}" != "-fsSI" ]; then
+    printf '404|text/html'
+    exit 0
+fi
+[ "${tool}" != "${STUB_FAIL:-}" ]
+STUB
+    chmod 0755 "${bin}/stub"
+    local tool
+    for tool in aws cargo curl probador; do
+        cp "${bin}/stub" "${bin}/${tool}"
+    done
+}
+
+# Runs a command with the test doubles first on PATH and placeholder deploy targets.
+# Refuses to run it unless every external tool resolves to its double.
+with_stubbed_tools() {
+    local bin="$1"
+    local fail_tool="$2"
+    local calls="$3"
+    shift 3
+    (
+        set -e
+        : > "${calls}"
+        PATH="${bin}:${PATH}"
+        expected="$(printf '%s\n' "${bin}/aws" "${bin}/cargo" "${bin}/curl" "${bin}/probador")"
+        if [ "$(command -v aws cargo curl probador)" != "${expected}" ]; then
+            die "self-test failed: external tools are not all stubbed"
+        fi
+        export STUB_FAIL="${fail_tool}"
+        export STUB_CALLS="${calls}"
+        BUCKET='self-test.invalid'
+        DIST_ID='SELFTEST'
+        LIVE_URL='https://self-test.invalid'
+        "$@"
+    )
+}
+
+# A real (not dry-run) deploy whose gate step fails must exit non-zero and publish nothing.
+self_test_gate_failures() {
+    local work="$1"
+    local public="$2"
+    local stubs="${work}/bin"
+    local calls="${work}/calls.log"
+    local log="${work}/stub.log"
+    local tool=''
+    local rc=0
+    write_tool_stubs "${stubs}"
+    # No `if`, `||` or `&&` around the deploy runs: each switches errexit off inside the code under test.
+    for tool in probador cargo; do
+        set +e
+        with_stubbed_tools "${stubs}" "${tool}" "${calls}" deploy_site "${public}" > "${log}" 2>&1
+        rc=$?
+        set -e
+        if [ "${rc}" -eq 0 ]; then
+            die "self-test failed: deploy exited 0 with a failing ${tool} gate step"
+        fi
+        if ! grep -q "^${tool} " "${calls}"; then
+            die "self-test failed: the ${tool} gate step never ran"
+        fi
+        if grep -q '^aws ' "${calls}"; then
+            die "self-test failed: published despite a failing ${tool} gate step"
+        fi
+    done
+    # Positive control: with every step passing, the same deploy publishes and tests from the crate directory.
+    set +e
+    with_stubbed_tools "${stubs}" none "${calls}" deploy_site "${public}" > "${log}" 2>&1
+    rc=$?
+    set -e
+    if [ "${rc}" -ne 0 ] || ! grep -q '^aws ' "${calls}"; then
+        die "self-test failed: stubbed deploy with passing gates did not publish"
+    fi
+    local crate_dir
+    crate_dir="$(dirname "${E2E_MANIFEST}")"
+    if ! grep -qFx "cargo ${crate_dir} test --locked" "${calls}" ||
+        ! grep -qFx "cargo ${crate_dir} test --locked --test layout_audit" "${calls}"; then
+        die "self-test failed: E2E tests were not run from the crate directory"
+    fi
+    if ! grep -qFx "audit ${public} []" "${calls}" ||
+        ! grep -qFx "audit ${public} [https://self-test.invalid]" "${calls}"; then
+        die "self-test failed: E2E tests did not receive the audit directory and URL"
+    fi
+    # The gate functions also fail closed when a caller's `if` or `||` switches errexit off.
+    for tool in probador cargo; do
+        if ! must_fail with_stubbed_tools "${stubs}" "${tool}" "${calls}" run_pre_deploy_layout_gate "${public}"; then
+            die "self-test failed: pre-deploy gate ignored a failing ${tool}"
+        fi
+    done
+    if ! must_fail with_stubbed_tools "${stubs}" curl "${calls}" run_post_deploy_layout_gate "${public}"; then
+        die "self-test failed: post-deploy gate ignored a failing curl"
+    fi
+    if ! must_fail with_stubbed_tools "${stubs}" none "${calls}" run_pre_deploy_layout_gate "${public}/../empty"; then
+        die "self-test failed: pre-deploy gate accepted a traversal path"
+    fi
+    if ! must_fail require_glob "${public}/../empty" "apr/*.apr"; then
+        die "self-test failed: asset check accepted a traversal path"
+    fi
 }
 
 self_test() {
@@ -508,6 +640,8 @@ self_test() {
     if ! grep -qF 'does-not-exist-deploy-probe' "${dry_log}"; then
         die "self-test failed: post-deploy styled-404 probe missing from dry-run"
     fi
+    # 9. Failing inner gate steps stop a deploy before anything is published
+    self_test_gate_failures "${work}" "${work}/empty"
     rm -rf -- "${work:?}"
     TMP_WORK=''
     printf 'deploy: self-test PASS\n'
