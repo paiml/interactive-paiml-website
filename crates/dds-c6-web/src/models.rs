@@ -221,6 +221,49 @@ pub fn season_psi_and_versions(db: &SoccerDb) -> ([f32; 8], [f32; 6]) {
     (psi, brier)
 }
 
+/// Non-time parameter key controlling `C6QueryCache` invalidation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct C6CacheKey {
+    pub preset_idx: u8,
+    pub seed: u64,
+    pub swap_shells: bool,
+    pub flip_allow: bool,
+    pub fail_day: u8,
+    pub gate_margin_bits: u32,
+}
+
+/// Per-parameter cached `SoccerDb` query outputs so 60 fps animation frames never rescan tables.
+#[derive(Clone, Debug)]
+pub struct C6QueryCache {
+    pub key: Option<C6CacheKey>,
+    pub rebuilds: u32,
+    pub proposals: Vec<ProposalItem>,
+    pub perm_grid: [[(PermDecision, u16); 4]; 5],
+    pub se_grid: [[f32; 10]; 11],
+    pub det_grid: [[f32; 6]; 7],
+    pub league_scores: [f32; 11],
+    pub leakage_pts: Vec<(f32, f32, bool)>,
+    pub baseline_grid: ([[f32; 8]; 8], f32),
+    pub drift: ([f32; 8], [f32; 6]),
+}
+
+impl Default for C6QueryCache {
+    fn default() -> Self {
+        Self {
+            key: None,
+            rebuilds: 0,
+            proposals: Vec::new(),
+            perm_grid: [[(PermDecision::Deny, 0); 4]; 5],
+            se_grid: [[0.0; 10]; 11],
+            det_grid: [[0.0; 6]; 7],
+            league_scores: [99.0; 11],
+            leakage_pts: Vec::new(),
+            baseline_grid: ([[0.5; 8]; 8], 0.45),
+            drift: ([0.0; 8], [0.21; 6]),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

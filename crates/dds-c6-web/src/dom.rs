@@ -211,6 +211,7 @@ fn mount_all(window: &Window, document: &Document) {
         .flatten()
         .is_some_and(|mql| mql.matches());
 
+    let allow_query_override = nodes.length() == 1;
     for i in 0..nodes.length() {
         let Some(canvas) = nodes
             .item(i)
@@ -218,10 +219,13 @@ fn mount_all(window: &Window, document: &Document) {
         else {
             continue;
         };
-        let Some(preset) = query_preset.or_else(|| {
-            canvas
-                .get_attribute("data-sim-preset")
-                .and_then(|s| DdsC6Preset::from_attr(&s))
+        let attr_preset = canvas
+            .get_attribute("data-sim-preset")
+            .and_then(|s| DdsC6Preset::from_attr(&s));
+        let Some(preset) = (if allow_query_override {
+            query_preset.or(attr_preset)
+        } else {
+            attr_preset
         }) else {
             continue;
         };
@@ -268,7 +272,7 @@ fn mount_canvas(
         needs_poster_hide: true,
         raf_gen: 0,
         alpha_mode,
-        manual_step: embed,
+        manual_step: false,
         pending_size: None,
     }));
 
@@ -289,6 +293,7 @@ fn mount_canvas(
         if let Ok(mut inner) = mount.try_borrow_mut() {
             inner.init_renderer();
         }
+        start_raf_loop(&mount);
     } else {
         observe_intersection(canvas, &mount);
     }
@@ -601,13 +606,17 @@ fn schedule_raf(mount: &Rc<RefCell<DdsC6Mount>>, slot: &RafSlot) {
 }
 
 fn stop_raf_slot(mount: &Rc<RefCell<DdsC6Mount>>, slot: &RafSlot, epoch: u32) {
-    if let Ok(mut m) = mount.try_borrow_mut() {
+    let win = mount.try_borrow_mut().ok().map(|mut m| {
         if m.raf_gen == epoch {
             m.raf_running = false;
         }
-    }
-    if let Ok(mut s) = slot.try_borrow_mut() {
-        *s = None;
+        m.window.clone()
+    });
+    let stale = slot.try_borrow_mut().ok().and_then(|mut s| s.take());
+    if let (Some(w), Some(cb)) = (win, stale) {
+        let defer = Closure::once(move || drop(cb));
+        let _ = w.set_timeout_with_callback(defer.as_ref().unchecked_ref());
+        defer.forget();
     }
 }
 

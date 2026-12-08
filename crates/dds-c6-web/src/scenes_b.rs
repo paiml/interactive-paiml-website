@@ -7,8 +7,6 @@
 //! 11. `c6-baseline-beat-region` (S11 · 3.2.2)
 //! 12. `c6-drift-rollback-stairs` (S12 · 3.2.4)
 
-use dds_sim_core::SoccerDb;
-
 use crate::geom3d::{
     push_bar_lit, push_bezier_arc, push_box_lit, push_ring, push_sphere_lit, push_studio_grid,
     push_terrain_quad,
@@ -16,11 +14,11 @@ use crate::geom3d::{
 use crate::math3d::{
     ease_out_cubic, lerp_rgb, SceneBatch, Vec3, AMBER, BLUE, CORAL, EMERALD, TEXT_PRIMARY,
 };
-use crate::models::{baseline_beat_surface, leakage_split_clouds, season_psi_and_versions};
+use crate::models::C6QueryCache;
 use crate::scenes_a::SceneParams;
 
 /// S07 (`c6-receipt-fork-tree`): Hashed receipt cube tree forking cleanly on a single edited row.
-pub fn build_receipt_fork_tree(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_receipt_fork_tree(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.8, 0.7);
     let grow = p
         .progress
@@ -67,7 +65,7 @@ fn push_andon_beacon(batch: &mut SceneBatch, z: f32, time_sec: f32) {
 }
 
 /// S08 (`c6-andon-parallel-lines`): Three parallel conveyor lines; line 2 stops red while lines 1 & 3 keep producing.
-pub fn build_andon_parallel_lines(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_andon_parallel_lines(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 3.0, 0.7);
     let zs = [-1.45_f32, 0.0, 1.45];
     for (li, &z) in zs.iter().enumerate() {
@@ -88,7 +86,7 @@ pub fn build_andon_parallel_lines(_db: &SoccerDb, p: &SceneParams, batch: &mut S
 }
 
 /// S09 (`c6-nested-eval-loops`): Six concentric loops (`L0, L1, L2, L3a, L3b, L4`), each watched from outside.
-pub fn build_nested_eval_loops(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_nested_eval_loops(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.0, 4.0, 0.7);
     let radii = [0.55_f32, 1.05, 1.55, 2.05, 2.55, 3.10];
     let speeds = [2.4_f32, 1.55, 1.05, 0.72, 0.48, 0.28];
@@ -115,9 +113,9 @@ pub fn build_nested_eval_loops(_db: &SoccerDb, p: &SceneParams, batch: &mut Scen
 }
 
 /// S10 (`c6-leakage-gap-cloud`): 120 seeded splits showing leaky cloud floating systematically above clean diagonal.
-pub fn build_leakage_gap_cloud(db: &SoccerDb, _p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_leakage_gap_cloud(cache: &C6QueryCache, _p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.6, 0.65);
-    let pts = leakage_split_clouds(db.seed);
+    let pts = &cache.leakage_pts;
 
     // Translucent diagonal plane (test_acc == train_acc)
     let d0 = Vec3::new(-2.8, 0.35, -2.6);
@@ -151,9 +149,9 @@ pub fn build_leakage_gap_cloud(db: &SoccerDb, _p: &SceneParams, batch: &mut Scen
 }
 
 /// S11 (`c6-baseline-beat-region`): Accuracy surface over `(complexity k, train_frac)` sliced by always-home-win plane.
-pub fn build_baseline_beat_region(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_baseline_beat_region(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.8, 0.65);
-    let (grid, base) = baseline_beat_surface(db);
+    let (grid, base) = cache.baseline_grid;
     let lift = p
         .height
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
@@ -210,9 +208,9 @@ fn push_psi_ribbon(batch: &mut SceneBatch, psi: &[f32; 8]) {
 }
 
 /// S12 (`c6-drift-rollback-stairs`): Rising PSI ribbon over version stairs `v1..v6` with rollback arc `v4 -> v3`.
-pub fn build_drift_rollback_stairs(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_drift_rollback_stairs(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 2.4, 0.7);
-    let (psi, brier) = season_psi_and_versions(db);
+    let (psi, brier) = cache.drift;
     push_psi_ribbon(batch, &psi);
 
     let mut tops = [Vec3::new(0.0, 0.0, 0.0); 6];

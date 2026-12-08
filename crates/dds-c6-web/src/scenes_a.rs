@@ -9,8 +9,6 @@
 
 use std::f32::consts::TAU;
 
-use dds_sim_core::SoccerDb;
-
 use crate::geom3d::{
     push_bar_lit, push_bezier_arc, push_box_lit, push_ring, push_sphere_lit, push_studio_grid,
     push_terrain_quad,
@@ -19,10 +17,7 @@ use crate::math3d::{
     ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, CORAL, EMERALD,
     TEXT_PRIMARY,
 };
-use crate::models::{
-    context_se_surface, gate_detection_surface, league_quality_scores, permission_lattice_grid,
-    simulate_proposal_stream, PermDecision, ShellVerdict, N_GRID, R_LOG_GRID, SCAN_GRID,
-};
+use crate::models::{C6QueryCache, PermDecision, ShellVerdict, N_GRID, R_LOG_GRID, SCAN_GRID};
 
 /// Shared runtime animation & parameter state passed into each C6 scene builder.
 #[derive(Clone, Debug)]
@@ -60,9 +55,9 @@ fn proposal_shell_ring(idx: usize, frac: f32, prob: f32, verdict: ShellVerdict) 
 }
 
 /// S01 (`c6-proposal-shells`): Helix of proposals entering 3 concentric harness filter shells.
-pub fn build_proposal_shells(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_proposal_shells(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.8, 0.65);
-    let items = simulate_proposal_stream(db, p.swap_shells, p.gate_margin);
+    let items = &cache.proposals;
     let radii = [2.65_f32, 1.85, 1.10];
     let shell_cols = [BLUE, AMBER, CORAL];
 
@@ -86,9 +81,9 @@ pub fn build_proposal_shells(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBa
 }
 
 /// S02 (`c6-permission-lattice`): 5×4 actions×targets lattice with empty policy-gap frames.
-pub fn build_permission_lattice(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_permission_lattice(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.2, 0.65);
-    let grid = permission_lattice_grid(db.seed, p.flip_allow);
+    let grid = cache.perm_grid;
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.2, 1.0)));
@@ -116,9 +111,9 @@ pub fn build_permission_lattice(db: &SoccerDb, p: &SceneParams, batch: &mut Scen
 }
 
 /// S03 (`c6-context-knee`): Bootstrap SE surface across `rows_read × 11 leagues` sliced by 0.05 target plane.
-pub fn build_context_knee(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_context_knee(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.4, 0.65);
-    let grid = context_se_surface(db);
+    let grid = cache.se_grid;
     let lift = p
         .height
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
@@ -158,7 +153,7 @@ pub fn build_context_knee(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch
 }
 
 /// S04 (`c6-stage-hold-dag`): 3-layer 4-node DAG where `team_form` fails (red), dependents hold (amber), `league` keeps moving (emerald).
-pub fn build_stage_hold_dag(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_stage_hold_dag(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 2.8, 0.7);
     let nodes = [
         (Vec3::new(-3.2, 0.0, -1.0), 1.65_f32, EMERALD), // 0: match
@@ -200,10 +195,9 @@ pub fn build_stage_hold_dag(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBa
 }
 
 /// S05 (`c6-gate-detection-surface`): Detection probability over `(log10(r), scan_frac)` vs 0.99 target plane.
-pub fn build_gate_detection_surface(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_gate_detection_surface(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.6, 0.65);
-    let n_rows = (db.matches.len() / 8) as f32;
-    let det = gate_detection_surface(n_rows);
+    let det = cache.det_grid;
     let lift = p
         .height
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
@@ -242,9 +236,9 @@ pub fn build_gate_detection_surface(db: &SoccerDb, p: &SceneParams, batch: &mut 
 }
 
 /// S06 (`c6-score-vs-comply`): 11 league quality bars, amber warn band (95..98), and coral comply block plane (95).
-pub fn build_score_vs_comply(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_score_vs_comply(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 2.2, 0.7);
-    let scores = league_quality_scores(db, p.fail_day);
+    let scores = cache.league_scores;
     let anim = p
         .progress
         .unwrap_or_else(|| smoothstep(0.0, 3.2, p.time_sec + 1.4));
