@@ -306,7 +306,7 @@ terminal_queue:
     tool: probador
     route: /terminals/probador-playbook-mutate/
     title: "probador playbook execution & canary mutation gate"
-    status: queued
+    status: shipped
   - id: T09
     slug: bashrs-makefile-lint-loop
     tool: bashrs
