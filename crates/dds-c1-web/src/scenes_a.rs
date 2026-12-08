@@ -9,7 +9,11 @@
 
 use std::f32::consts::{PI, TAU};
 
-use dds_sim_core::{SoccerDb, SplitMix64};
+use dds_sim_core::queries::{
+    FilterCloudStats, LeagueMatchCount, ParquetColumnFootprint, PlayerSplitStats, SchemaSummary,
+    SeasonGoalRow,
+};
+use dds_sim_core::SplitMix64;
 
 use crate::geom3d::{
     push_bar_lit, push_bezier_arc, push_box_lit, push_radial_pillar, push_ring, push_sphere_lit,
@@ -68,8 +72,9 @@ fn league_tier_color(match_count: u32) -> [f32; 3] {
     }
 }
 
+/// Stylized European spherical projection centered near `(48°N, 7°E)` with `2.15×` longitudinal
+/// expansion for 3D visual legibility (not an equal-area or cartographic globe projection).
 fn europe_sphere_point(lat_deg: f32, lon_deg: f32, radius: f32) -> Vec3 {
-    // Center Europe (~48N, 7E) toward +Z/+Y front hemisphere for immediate legibility.
     let phi = (lat_deg - 24.0).to_radians();
     let theta = (lon_deg - 7.0).to_radians() * 2.15;
     sphere_dir(phi, theta).scale(radius)
@@ -105,8 +110,44 @@ fn push_globe_graticule(batch: &mut SceneBatch, radius: f32) {
     }
 }
 
-/// 1. `c1-globe-leagues` (C1 1.1.5): Match count per league placed on a lit 3D European globe.
-pub fn build_globe_leagues(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+fn push_globe_pillar(
+    row: &LeagueMatchCount,
+    idx: usize,
+    scale_params: [f32; 3],
+    p: &SceneParams,
+    batch: &mut SceneBatch,
+) -> Vec3 {
+    let [radius, max_m, grow] = scale_params;
+    let base = europe_sphere_point(row.lat_deg, row.lon_deg, radius);
+    let axis = base.normalize_or(Vec3::new(0.0, 1.0, 0.0));
+    let frac = (row.match_count as f32) / max_m;
+    let is_focus = row.league_id == p.league_id;
+    let h = (0.18 + 1.32 * frac) * grow.clamp(0.05, 1.5) * if is_focus { 1.12 } else { 1.0 };
+    let col = if is_focus {
+        AMBER
+    } else {
+        league_tier_color(row.match_count)
+    };
+    push_radial_pillar(batch, base, axis, 0.075, h, 8, col);
+    let pulse = (if is_focus { 0.16 } else { 0.11 })
+        + 0.03 * (p.time_sec * 2.4 + idx as f32 * 0.6).sin().abs();
+    push_ring(
+        batch,
+        base.add(axis.scale(0.02)),
+        axis,
+        pulse,
+        16,
+        [col[0], col[1], col[2], if is_focus { 0.98 } else { 0.80 }],
+    );
+    batch.push_point(
+        base.add(axis.scale(h + 0.06)),
+        [col[0], col[1], col[2], 0.98],
+    );
+    base
+}
+
+/// 1. `c1-globe-leagues` (C1 1.1.5): Match count per league placed on a stylized 3D European globe.
+pub fn build_globe_leagues(counts: &[LeagueMatchCount], p: &SceneParams, batch: &mut SceneBatch) {
     let radius = 1.80_f32;
     let globe_rgb = lerp_rgb(SURFACE, BLUE, 0.16);
     push_sphere_lit(
@@ -129,7 +170,6 @@ pub fn build_globe_leagues(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatc
     );
     push_globe_graticule(batch, radius * 1.006);
 
-    let counts = db.league_match_counts();
     let max_m = counts.iter().map(|c| c.match_count).max().unwrap_or(1) as f32;
     let grow = p
         .bar_scale
@@ -137,24 +177,7 @@ pub fn build_globe_leagues(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatc
 
     let mut anchors = Vec::with_capacity(counts.len());
     for (idx, row) in counts.iter().enumerate() {
-        let base = europe_sphere_point(row.lat_deg, row.lon_deg, radius);
-        let axis = base.normalize_or(Vec3::new(0.0, 1.0, 0.0));
-        let frac = (row.match_count as f32) / max_m;
-        let h = (0.18 + 1.32 * frac) * grow.clamp(0.05, 1.5);
-        let col = league_tier_color(row.match_count);
-        push_radial_pillar(batch, base, axis, 0.075, h, 8, col);
-        let pulse = 0.11 + 0.03 * (p.time_sec * 2.4 + idx as f32 * 0.6).sin().abs();
-        push_ring(
-            batch,
-            base.add(axis.scale(0.02)),
-            axis,
-            pulse,
-            16,
-            [col[0], col[1], col[2], 0.80],
-        );
-        let tip = base.add(axis.scale(h + 0.06));
-        batch.push_point(tip, [col[0], col[1], col[2], 0.98]);
-        anchors.push(base);
+        anchors.push(push_globe_pillar(row, idx, [radius, max_m, grow], p, batch));
     }
 
     // Inter-league curved European network arcs linking hubs.
@@ -227,11 +250,14 @@ fn push_engine_cell_pair(
     }
 }
 
-/// 2. `c1-two-engines` (C1 1.2.3): SQL (Amber) & Python (Blue) lanes converging cell-by-cell.
-pub fn build_two_engines(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+/// 2. `c1-two-engines` (C1 1.2.3): Twin-algorithm parity lanes converging cell-by-cell.
+pub fn build_two_engines(
+    sql_rows: &[SeasonGoalRow; 8],
+    py_rows: &[SeasonGoalRow; 8],
+    p: &SceneParams,
+    batch: &mut SceneBatch,
+) {
     push_studio_grid(batch, -0.02, 4.6, 3.6, 0.6);
-    let sql_rows = db.goals_per_season_sql(p.league_id);
-    let py_rows = db.goals_per_season_python(p.league_id);
     let max_g = sql_rows
         .iter()
         .map(|r| r.total_goals)
@@ -321,9 +347,8 @@ fn push_schema_node(
 }
 
 /// 3. `c1-schema-graph` (C1 1.3.2): Force-directed 7-table schema with `Match` as central hub.
-pub fn build_schema_graph(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_schema_graph(summary: &SchemaSummary, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -1.65, 4.4, 4.4, 0.8);
-    let summary = db.schema_summary();
     let settle = ease_out_cubic(((p.time_sec + 0.5) / 3.0).clamp(0.25, 1.0));
 
     let mut rng = SplitMix64::new(1208);
@@ -429,10 +454,13 @@ fn push_parquet_slab(
     }
 }
 
-/// 4. `c1-parquet-columns` (C1 1.3.3): Columnar Parquet byte slabs + selective 2-column read.
-pub fn build_parquet_columns(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+/// 4. `c1-parquet-columns` (C1 1.3.3): Columnar Parquet byte slabs + selective column read.
+pub fn build_parquet_columns(
+    cols: &[ParquetColumnFootprint; 10],
+    p: &SceneParams,
+    batch: &mut SceneBatch,
+) {
     push_studio_grid(batch, -0.02, 5.0, 3.6, 0.6);
-    let cols = db.match_parquet_column_bytes();
     let max_b = cols.iter().map(|c| c.bytes).max().unwrap_or(1) as f32;
     let slide = p
         .explode
@@ -448,10 +476,10 @@ pub fn build_parquet_columns(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBa
         0.35,
     );
 
-    let mut cursor_x = -3.75_f32;
-    for (idx, col) in cols.iter().enumerate() {
+    let mut cursor_x = -3.72_f32;
+    for col in cols {
         let log_scale = ((col.bytes as f32).max(128.0).log10() / max_b.log10()).clamp(0.28, 1.0);
-        let slab_w = if idx == 9 { 1.35 } else { 0.46 };
+        let slab_w = 0.60_f32;
         let slab_h = 0.55 + 2.15 * log_scale;
         let cx = cursor_x + slab_w * 0.5;
         cursor_x += slab_w + 0.16;
@@ -478,9 +506,13 @@ pub fn build_parquet_columns(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBa
 }
 
 /// 5. `c1-where-filter-cloud` (C1 2.1.3): Volumetric Match cloud swept by WHERE predicate plane.
-pub fn build_where_filter_cloud(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_where_filter_cloud(
+    stats: &FilterCloudStats,
+    sampled_seasons: &[u8],
+    p: &SceneParams,
+    batch: &mut SceneBatch,
+) {
     push_studio_grid(batch, -1.25, 4.6, 2.8, 0.6);
-    let stats = db.filter_matches_by_season(p.season_idx);
     let sweep = p
         .plane_sweep
         .unwrap_or_else(|| smoothstep(0.6, 4.6, (p.time_sec + 1.2) % 6.8));
@@ -501,16 +533,14 @@ pub fn build_where_filter_cloud(db: &SoccerDb, p: &SceneParams, batch: &mut Scen
     batch.push_line(pc, pd, rim);
     batch.push_line(pd, pa, rim);
 
-    // Sample 2,000 representative matches evenly across all 24,592 rows.
-    let stride = (db.matches.len() / 2000).max(1);
     let mut rng = SplitMix64::new(1208);
     let target_s = stats.season_idx;
-    for m in db.matches.iter().step_by(stride) {
-        let sx = -3.5 + (f32::from(m.season_idx) + (rng.next_f32() - 0.5) * 0.72) * 0.96;
+    for &season_idx in sampled_seasons {
+        let sx = -3.5 + (f32::from(season_idx) + (rng.next_f32() - 0.5) * 0.72) * 0.96;
         let base_y = -0.35 + rng.next_f32() * 2.15;
         let sz = (rng.next_f32() - 0.5) * 3.4;
         let passed_plane = plane_x > sx;
-        let survives = m.season_idx == target_s;
+        let survives = season_idx == target_s;
 
         if !passed_plane {
             let col = lerp_rgb(BLUE, TEXT_PRIMARY, 0.25);
@@ -599,9 +629,8 @@ fn push_explode_layer(
 }
 
 /// 6. `c1-normalize-explode` (C1 2.2.2): Exploded `Player` -> `Player_Attributes` strata + key seams.
-pub fn build_normalize_explode(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_normalize_explode(split: &PlayerSplitStats, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -1.45, 4.4, 4.4, 0.7);
-    let split = db.player_attribute_split_stats();
     let explode = p
         .explode
         .unwrap_or_else(|| smoothstep(0.4, 3.4, (p.time_sec + 1.0) % 6.4));
@@ -633,8 +662,14 @@ pub fn build_normalize_explode(db: &SoccerDb, p: &SceneParams, batch: &mut Scene
 
     let snaps = split.snapshots_per_player.clamp(1, 3) as usize;
     let colors = [BLUE, EMERALD, lerp_rgb(BLUE, AMBER, 0.35)];
-    for (s, &layer_rgb) in colors.iter().take(snaps).enumerate() {
+    let focus_s = p.highlight_idx % snaps;
+    for (s, &base_rgb) in colors.iter().take(snaps).enumerate() {
         let z = front_z - (0.35 + 1.18 * explode) * ((s + 1) as f32);
+        let layer_rgb = if s == focus_s && p.highlight_idx > 0 {
+            AMBER
+        } else {
+            base_rgb
+        };
         push_explode_layer(
             front_z,
             z,
@@ -651,7 +686,7 @@ pub fn build_normalize_explode(db: &SoccerDb, p: &SceneParams, batch: &mut Scene
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dds_sim_core::DEFAULT_SEED;
+    use dds_sim_core::{SoccerDb, DEFAULT_SEED};
 
     #[test]
     fn scenes_a_all_render_rich_geometry() {
@@ -662,42 +697,61 @@ mod tests {
             ..SceneParams::default()
         };
 
-        build_globe_leagues(&db, &p, &mut batch);
+        let counts = db.league_match_counts();
+        build_globe_leagues(&counts, &p, &mut batch);
         assert!(batch.total_vertices() > 500);
         batch.clear();
 
-        build_two_engines(&db, &p, &mut batch);
+        let sql = db.goals_per_season_sql(p.league_id);
+        let py = db.goals_per_season_python(p.league_id);
+        build_two_engines(&sql, &py, &p, &mut batch);
         assert!(batch.total_vertices() > 300);
         batch.clear();
 
         p.merge = Some(1.0);
-        build_two_engines(&db, &p, &mut batch);
+        build_two_engines(&sql, &py, &p, &mut batch);
         assert!(batch.total_vertices() > 200);
         batch.clear();
 
-        build_schema_graph(&db, &p, &mut batch);
+        let schema = db.schema_summary();
+        build_schema_graph(&schema, &p, &mut batch);
         assert!(batch.total_vertices() > 400);
         batch.clear();
 
-        build_parquet_columns(&db, &p, &mut batch);
+        let cols = db.match_parquet_column_bytes();
+        build_parquet_columns(&cols, &p, &mut batch);
         assert!(batch.total_vertices() > 200);
         batch.clear();
 
         p.query_all_cols = true;
-        build_parquet_columns(&db, &p, &mut batch);
+        build_parquet_columns(&cols, &p, &mut batch);
         assert!(batch.total_vertices() > 200);
         batch.clear();
 
-        build_where_filter_cloud(&db, &p, &mut batch);
+        let filt = db.filter_matches_by_season(p.season_idx);
+        let stride = (db.matches.len() / 2000).max(1);
+        let sampled: Vec<u8> = db
+            .matches
+            .iter()
+            .step_by(stride)
+            .map(|m| m.season_idx)
+            .collect();
+        build_where_filter_cloud(&filt, &sampled, &p, &mut batch);
         assert!(batch.total_vertices() > 1500);
         batch.clear();
 
         p.plane_sweep = Some(0.45);
-        build_where_filter_cloud(&db, &p, &mut batch);
+        build_where_filter_cloud(&filt, &sampled, &p, &mut batch);
         assert!(batch.total_vertices() > 1500);
         batch.clear();
 
-        build_normalize_explode(&db, &p, &mut batch);
+        let split = db.player_attribute_split_stats();
+        build_normalize_explode(&split, &p, &mut batch);
+        assert!(batch.total_vertices() > 400);
+        batch.clear();
+
+        p.highlight_idx = 1;
+        build_normalize_explode(&split, &p, &mut batch);
         assert!(batch.total_vertices() > 400);
     }
 }

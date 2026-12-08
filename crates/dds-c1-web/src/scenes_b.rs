@@ -6,7 +6,10 @@
 //! 10. `c1-season-team-terrain` (2.3.4)
 //! 11. `c1-points-race` (3.1.4)
 
-use dds_sim_core::{SoccerDb, SplitMix64};
+use dds_sim_core::queries::{
+    FanoutStats, JoinOutcome, TeamGoalTotal, TeamPoints, TeamSeasonMatrix,
+};
+use dds_sim_core::SplitMix64;
 
 use crate::geom3d::{
     push_bar_lit, push_bezier_arc, push_box_lit, push_ring, push_sphere_lit, push_studio_grid,
@@ -19,11 +22,15 @@ use crate::math3d::{
 use crate::scenes_a::SceneParams;
 
 /// 7. `c1-join-particles` (C1 2.2.3): Inner join `Match.home_team_api_id` = `Team.team_api_id`.
-pub fn build_join_particles(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_join_particles(
+    outcome: &JoinOutcome,
+    league_team_count: usize,
+    p: &SceneParams,
+    batch: &mut SceneBatch,
+) {
     push_studio_grid(batch, -0.02, 4.6, 3.6, 0.6);
-    let outcome = db.inner_join_matches_teams(p.league_id, p.dropped_teams);
-    let kept_n = outcome.right_rows as usize;
-    let total_teams = (kept_n + p.dropped_teams).max(1);
+    let total_teams = league_team_count.max(1);
+    let kept_n = (outcome.right_rows as usize).min(total_teams);
 
     let phase = ((p.time_sec + 1.4) % 7.0) / 7.0;
     let attract = smoothstep(0.08, 0.56, phase);
@@ -95,10 +102,9 @@ pub fn build_join_particles(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBat
 }
 
 /// 8. `c1-fanout-check` (C1 2.2.5): Stacked plate explosion on duplicate join keys + pre/post towers.
-pub fn build_fanout_check(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_fanout_check(stats: &FanoutStats, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.8, 3.4, 0.6);
-    let dup_keys = 4usize;
-    let stats = db.fanout_simulation(p.league_id, dup_keys, p.dup_factor);
+    let dup_keys = stats.dup_keys as usize;
     let fan_t = p
         .explode
         .unwrap_or_else(|| smoothstep(0.6, 3.6, (p.time_sec + 1.1) % 6.6));
@@ -161,9 +167,8 @@ pub fn build_fanout_check(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch
 }
 
 /// 9. `c1-group-bars` (C1 2.3.2): Goal particles streaming into team bins & rising two-tone bars.
-pub fn build_group_bars(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_group_bars(totals: &[TeamGoalTotal], p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.8, 3.2, 0.6);
-    let totals = db.team_goal_totals(p.league_id, p.season_idx);
     let n = totals.len().clamp(1, 20);
     let max_g = totals
         .iter()
@@ -215,9 +220,8 @@ fn terrain_hypsometric_color(h_norm: f32) -> [f32; 3] {
 }
 
 /// 10. `c1-season-team-terrain` (C1 2.3.4): Sculpted 3D Team × Season goals heightfield terrain.
-pub fn build_season_team_terrain(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_season_team_terrain(mat: &TeamSeasonMatrix, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.04, 4.8, 3.6, 0.6);
-    let mat = db.team_season_goal_matrix(p.league_id);
     let n_teams = mat.team_names.len().max(2);
     let n_seasons = 8usize;
     let lift = p
@@ -284,23 +288,32 @@ fn race_rank_color(rank_f: f32) -> [f32; 3] {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Active season indices `(s0, s1, frac)` shared by `build_points_race` and `fmt_race`.
+#[must_use]
+pub fn active_race_state(season_idx: u8, time_sec: f32) -> (usize, usize, f32) {
+    let raw_s = (f32::from(season_idx.min(7)) + time_sec.max(0.0) / 1.45) % 8.0;
+    let s0 = (raw_s.floor() as usize) % 8;
+    let s1 = (s0 + 1) % 8;
+    let frac = smoothstep(0.15, 0.85, raw_s.fract());
+    (s0, s1, frac)
+}
+
 fn push_race_bar(
-    rank0: usize,
-    rank1: usize,
-    pts0: u16,
-    pts1: u16,
+    ranks: (f32, f32),
+    pts: (u16, u16),
     frac: f32,
     max_pts: f32,
-    top_n: usize,
+    alpha: f32,
     batch: &mut SceneBatch,
 ) {
-    let rank_f = (rank0 as f32) + ((rank1 as f32) - (rank0 as f32)) * frac;
+    let (r0, r1) = ranks;
+    let (pts0, pts1) = pts;
+    let rank_f = r0 + (r1 - r0) * frac;
     let pts_f = f32::from(pts0) + (f32::from(pts1) - f32::from(pts0)) * frac;
     let len_x = (pts_f / max_pts) * 5.6;
     let z = -2.85 + rank_f * 0.52;
-    let bar_h = 0.22 + (1.0 - rank_f / (top_n as f32)) * 0.28;
-    let hop_y = if rank1 < rank0 {
+    let bar_h = 0.22 + (1.0 - (rank_f / 12.0).min(1.0)) * 0.28;
+    let hop_y = if r1 < r0 {
         (frac * std::f32::consts::PI).sin() * 0.34
     } else {
         0.0
@@ -311,27 +324,46 @@ fn push_race_bar(
         Vec3::new(-2.8 + len_x * 0.5, hop_y + bar_h * 0.5, z),
         Vec3::new(len_x * 0.5, bar_h * 0.5, 0.14),
         col,
-        1.0,
-        0.78,
+        alpha,
+        0.78 * alpha,
     );
     batch.push_point(
         Vec3::new(-2.8 + len_x + 0.14, hop_y + bar_h * 0.55, z),
-        [col[0], col[1], col[2], 0.98],
+        [col[0], col[1], col[2], 0.98 * alpha],
     );
-    if rank0 != rank1 {
-        let z0 = -2.85 + (rank0 as f32) * 0.52;
-        let z1 = -2.85 + (rank1 as f32) * 0.52;
-        let a = Vec3::new(-2.8 + len_x, bar_h + 0.06, z0);
-        let b = Vec3::new(-2.8 + len_x, bar_h + 0.06, z1);
+    if (r0 - r1).abs() > 0.01 && alpha > 0.25 {
+        let a = Vec3::new(-2.8 + len_x, bar_h + 0.06, -2.85 + r0 * 0.52);
+        let b = Vec3::new(-2.8 + len_x, bar_h + 0.06, -2.85 + r1 * 0.52);
         push_bezier_arc(
             batch,
             a,
             b,
             a.lerp(b, 0.5).add(Vec3::new(0.0, 0.52, 0.0)),
             10,
-            [col[0], col[1], col[2], 0.68],
+            [col[0], col[1], col[2], 0.68 * alpha],
         );
     }
+}
+
+fn race_slot_and_alpha(rank0: usize, rank1: usize, top_n: usize, frac: f32) -> (f32, f32, f32) {
+    let exit_slot = top_n as f32;
+    let r0 = if rank0 < top_n {
+        rank0 as f32
+    } else {
+        exit_slot
+    };
+    let r1 = if rank1 < top_n {
+        rank1 as f32
+    } else {
+        exit_slot
+    };
+    let alpha = match (rank0 < top_n, rank1 < top_n) {
+        (true, true) => 1.0,
+        (true, false) => (1.0 - frac).max(0.05),
+        (false, true) => frac.max(0.05),
+        (false, false) => 0.0,
+    };
+    (r0, r1, alpha)
 }
 
 fn push_season_rail(s0: usize, s1: usize, batch: &mut SceneBatch) {
@@ -351,13 +383,9 @@ fn push_season_rail(s0: usize, s1: usize, batch: &mut SceneBatch) {
 }
 
 /// 11. `c1-points-race` (C1 3.1.4): Animated 3D points bar race across 8 European seasons.
-pub fn build_points_race(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+pub fn build_points_race(tables: &[Vec<TeamPoints>; 8], p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.8, 3.6, 0.6);
-    let tables = db.season_points_race(p.league_id);
-    let raw_s = (p.time_sec / 1.45) % 7.0;
-    let s0 = (raw_s.floor() as usize).min(6);
-    let s1 = (s0 + 1).min(7);
-    let frac = smoothstep(0.15, 0.85, raw_s.fract());
+    let (s0, s1, frac) = active_race_state(p.season_idx, p.time_sec);
     let t0 = &tables[s0];
     let t1 = &tables[s1];
     let max_pts = f32::from(
@@ -370,15 +398,16 @@ pub fn build_points_race(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch)
     );
 
     let top_n = t0.len().min(12);
-    for (rank0, row0) in t0.iter().take(top_n).enumerate() {
+    for (rank0, row0) in t0.iter().enumerate() {
         let (rank1, pts1) = t1
             .iter()
             .enumerate()
             .find(|(_, r)| r.team_api_id == row0.team_api_id)
-            .map_or((rank0, row0.points), |(idx, r)| {
-                (idx.min(top_n - 1), r.points)
-            });
-        push_race_bar(rank0, rank1, row0.points, pts1, frac, max_pts, top_n, batch);
+            .map_or((rank0, row0.points), |(idx, r)| (idx, r.points));
+        let (r0, r1, alpha) = race_slot_and_alpha(rank0, rank1, top_n, frac);
+        if alpha > 0.0 {
+            push_race_bar((r0, r1), (row0.points, pts1), frac, max_pts, alpha, batch);
+        }
     }
     push_season_rail(s0, s1, batch);
     batch.point_size = 11.0;
@@ -387,7 +416,7 @@ pub fn build_points_race(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dds_sim_core::DEFAULT_SEED;
+    use dds_sim_core::{SoccerDb, DEFAULT_SEED};
 
     #[test]
     fn scenes_b_all_render_rich_geometry() {
@@ -398,11 +427,26 @@ mod tests {
             ..SceneParams::default()
         };
 
-        build_join_particles(&db, &p, &mut batch);
+        let join = db.inner_join_matches_teams(p.league_id, p.dropped_teams);
+        let n_teams = db
+            .teams
+            .iter()
+            .filter(|t| t.league_id == p.league_id)
+            .count();
+        build_join_particles(&join, n_teams, &p, &mut batch);
         assert!(batch.total_vertices() > 300);
         batch.clear();
 
-        build_fanout_check(&db, &p, &mut batch);
+        // Verify clamped dropped_teams on a 10-team league (SUI, league_id=11) never exceeds 10 slots.
+        let join_sui = db.inner_join_matches_teams(11, 12);
+        let n_sui = db.teams.iter().filter(|t| t.league_id == 11).count();
+        assert_eq!(n_sui, 10);
+        build_join_particles(&join_sui, n_sui, &p, &mut batch);
+        assert!(batch.total_vertices() > 200);
+        batch.clear();
+
+        let fan = db.fanout_simulation(p.league_id, 4, p.dup_factor);
+        build_fanout_check(&fan, &p, &mut batch);
         assert!(batch.total_vertices() > 200);
         batch.clear();
 
@@ -410,26 +454,30 @@ mod tests {
             explode: Some(0.25),
             ..p.clone()
         };
-        build_fanout_check(&db, &p_mid, &mut batch);
+        build_fanout_check(&fan, &p_mid, &mut batch);
         assert!(batch.total_vertices() > 200);
         batch.clear();
 
         let low_c = terrain_hypsometric_color(0.15);
         assert!(low_c[2] > low_c[0]);
 
-        build_group_bars(&db, &p, &mut batch);
+        let totals = db.team_goal_totals(p.league_id, p.season_idx);
+        build_group_bars(&totals, &p, &mut batch);
         assert!(batch.total_vertices() > 300);
         batch.clear();
 
-        build_season_team_terrain(&db, &p, &mut batch);
+        let mat = db.team_season_goal_matrix(p.league_id);
+        build_season_team_terrain(&mat, &p, &mut batch);
         assert!(batch.total_vertices() > 600);
         batch.clear();
 
-        build_points_race(&db, &p, &mut batch);
+        let race = db.season_points_race(p.league_id);
+        build_points_race(&race, &p, &mut batch);
         assert!(batch.total_vertices() > 300);
         batch.clear();
         let p_s0 = SceneParams { season_idx: 0, ..p };
-        build_points_race(&db, &p_s0, &mut batch);
+        build_points_race(&race, &p_s0, &mut batch);
         assert!(batch.total_vertices() > 300);
+        assert_eq!(race_slot_and_alpha(15, 16, 12, 0.5).2, 0.0);
     }
 }

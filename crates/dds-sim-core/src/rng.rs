@@ -93,14 +93,16 @@ mod tests {
         let mean = f64::from(sum) / 400.0;
         assert!((1.1..2.0).contains(&mean));
 
-        // High lambda exercises the k == 9 cap branch cleanly.
+        // High lambda explicitly exercises and asserts the k == 9 cap branch.
         let mut hi = SplitMix64::new(7);
-        let mut saw_high = false;
-        for _ in 0..100 {
-            if hi.next_poisson(8.0) >= 6 {
-                saw_high = true;
+        let mut saw_cap_9 = false;
+        for _ in 0..64 {
+            let v = hi.next_poisson(25.0);
+            assert!(v <= 9);
+            if v == 9 {
+                saw_cap_9 = true;
             }
         }
-        assert!(saw_high);
+        assert!(saw_cap_9);
     }
 }
