@@ -61,90 +61,156 @@ pub const ALL_PRESETS: [DdsC5Preset; 11] = [
     DdsC5Preset::ViewDag,
 ];
 
+struct PresetSpec {
+    preset: DdsC5Preset,
+    slug: &'static str,
+    snake: &'static str,
+    aria: &'static str,
+    cam: [f32; 6],
+    orbit: f32,
+    build: fn(&SoccerDb, &SceneParams, &mut SceneBatch),
+}
+
+const PRESET_SPECS: [PresetSpec; 11] = [
+    PresetSpec {
+        preset: DdsC5Preset::UpdateRuleLayers,
+        slug: "c5-update-rule-layers",
+        snake: "c5_update_rule_layers",
+        aria: "3D stacked SQL Elo update rule layers showing state after each match",
+        cam: [0.42, 0.34, 8.6, 0.0, 1.35, 0.0],
+        orbit: 0.10,
+        build: scenes_a::build_update_rule_layers,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::OrderDateSlots,
+        slug: "c5-order-date-slots",
+        snake: "c5_order_date_slots",
+        aria: "3D date-ordered match timeline slots with same-day match ID stacks",
+        cam: [0.32, 0.36, 8.6, 0.0, 0.95, 0.0],
+        orbit: 0.07,
+        build: scenes_a::build_order_date_slots,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::RecursiveCteUnroll,
+        slug: "c5-recursive-cte-unroll",
+        snake: "c5_recursive_cte_unroll",
+        aria: "3D unrolled recursive CTE strata reading ratings from the layer below",
+        cam: [0.46, 0.42, 8.8, 0.0, 1.35, 0.0],
+        orbit: 0.16,
+        build: scenes_a::build_recursive_cte_unroll,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::CheckTowers,
+        slug: "c5-check-towers",
+        snake: "c5_check_towers",
+        aria: "3D five SQL invariant check towers showing pass and fail guards",
+        cam: [0.24, 0.28, 8.4, 0.0, 1.20, 0.0],
+        orbit: 0.07,
+        build: scenes_a::build_check_towers,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::SqlKGrid,
+        slug: "c5-sql-k-grid",
+        snake: "c5_sql_k_grid",
+        aria: "3D SQL elo_params K-factor error surface matching Python parity wireframe",
+        cam: [0.60, 0.48, 8.6, 0.0, 1.05, 0.0],
+        orbit: 0.16,
+        build: scenes_a::build_sql_k_grid,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::ScoreFloorCut,
+        slug: "c5-score-floor-cut",
+        snake: "c5_score_floor_cut",
+        aria: "3D player composite scores sliced by a minimum 10-starts floor plane",
+        cam: [0.48, 0.38, 8.6, 0.0, 1.15, 0.0],
+        orbit: 0.10,
+        build: scenes_a::build_score_floor_cut,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::TeamEloColors,
+        slug: "c5-team-elo-colors",
+        snake: "c5_team_elo_colors",
+        aria: "3D player MVP scores colored in depth bands by joined team Elo",
+        cam: [0.44, 0.34, 8.6, 0.0, 1.15, 0.0],
+        orbit: 0.10,
+        build: scenes_b::build_team_elo_colors,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::SqlParamsSweep,
+        slug: "c5-sql-params-sweep",
+        snake: "c5_sql_params_sweep",
+        aria: "3D SQL params CTE winner identity plateau over weight and minimum starts",
+        cam: [0.58, 0.52, 9.8, 0.0, 1.15, 0.0],
+        orbit: 0.16,
+        build: scenes_b::build_sql_params_sweep,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::RankRibbons,
+        slug: "c5-rank-ribbons",
+        snake: "c5_rank_ribbons",
+        aria: "3D parallel rating rank and score rank rails connected by crossing ribbons",
+        cam: [0.22, 0.36, 8.6, 0.0, 1.15, 0.0],
+        orbit: 0.07,
+        build: scenes_b::build_rank_ribbons,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::ScoreBreakdownStacks,
+        slug: "c5-score-breakdown-stacks",
+        snake: "c5_score_breakdown_stacks",
+        aria: "3D stacked score breakdown blocks splitting 0.7 rating and 0.3 win share",
+        cam: [0.26, 0.30, 8.6, 0.0, 1.10, 0.0],
+        orbit: 0.07,
+        build: scenes_b::build_score_breakdown_stacks,
+    },
+    PresetSpec {
+        preset: DdsC5Preset::ViewDag,
+        slug: "c5-view-dag",
+        snake: "c5_view_dag",
+        aria: "3D seven-view SQL dependency DAG with row-volume scaled monoliths",
+        cam: [0.34, 0.42, 9.6, 0.0, 1.15, 0.0],
+        orbit: 0.10,
+        build: scenes_b::build_view_dag,
+    },
+];
+
 impl DdsC5Preset {
+    fn spec(self) -> &'static PresetSpec {
+        &PRESET_SPECS[self as usize]
+    }
+
     /// Canonical kebab-case slug matching `C1-C5-WEBGL-SIM-PLAN.md` §2.5.
     #[must_use]
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Self::UpdateRuleLayers => "c5-update-rule-layers",
-            Self::OrderDateSlots => "c5-order-date-slots",
-            Self::RecursiveCteUnroll => "c5-recursive-cte-unroll",
-            Self::CheckTowers => "c5-check-towers",
-            Self::SqlKGrid => "c5-sql-k-grid",
-            Self::ScoreFloorCut => "c5-score-floor-cut",
-            Self::TeamEloColors => "c5-team-elo-colors",
-            Self::SqlParamsSweep => "c5-sql-params-sweep",
-            Self::RankRibbons => "c5-rank-ribbons",
-            Self::ScoreBreakdownStacks => "c5-score-breakdown-stacks",
-            Self::ViewDag => "c5-view-dag",
-        }
+    pub fn slug(self) -> &'static str {
+        self.spec().slug
     }
 
     /// Parse `data-sim-preset` (`kebab-case` or `snake_case`).
     #[must_use]
     pub fn from_attr(attr: &str) -> Option<Self> {
-        match attr.trim() {
-            "c5-update-rule-layers" | "c5_update_rule_layers" => Some(Self::UpdateRuleLayers),
-            "c5-order-date-slots" | "c5_order_date_slots" => Some(Self::OrderDateSlots),
-            "c5-recursive-cte-unroll" | "c5_recursive_cte_unroll" => Some(Self::RecursiveCteUnroll),
-            "c5-check-towers" | "c5_check_towers" => Some(Self::CheckTowers),
-            "c5-sql-k-grid" | "c5_sql_k_grid" => Some(Self::SqlKGrid),
-            "c5-score-floor-cut" | "c5_score_floor_cut" => Some(Self::ScoreFloorCut),
-            "c5-team-elo-colors" | "c5_team_elo_colors" => Some(Self::TeamEloColors),
-            "c5-sql-params-sweep" | "c5_sql_params_sweep" => Some(Self::SqlParamsSweep),
-            "c5-rank-ribbons" | "c5_rank_ribbons" => Some(Self::RankRibbons),
-            "c5-score-breakdown-stacks" | "c5_score_breakdown_stacks" => {
-                Some(Self::ScoreBreakdownStacks)
-            }
-            "c5-view-dag" | "c5_view_dag" => Some(Self::ViewDag),
-            _ => None,
-        }
+        let trimmed = attr.trim();
+        PRESET_SPECS
+            .iter()
+            .find(|s| s.slug == trimmed || s.snake == trimmed)
+            .map(|s| s.preset)
     }
 
     /// Accessible default `aria-label`.
     #[must_use]
-    pub const fn aria_label(self) -> &'static str {
-        match self {
-            Self::UpdateRuleLayers => "3D stacked SQL Elo update rule layers showing state after each match",
-            Self::OrderDateSlots => "3D date-ordered match timeline slots with same-day match ID stacks",
-            Self::RecursiveCteUnroll => "3D unrolled recursive CTE strata reading ratings from the layer below",
-            Self::CheckTowers => "3D five SQL invariant check towers showing pass and fail guards",
-            Self::SqlKGrid => "3D SQL elo_params K-factor error surface matching Python parity wireframe",
-            Self::ScoreFloorCut => "3D player composite scores sliced by a minimum 10-starts floor plane",
-            Self::TeamEloColors => "3D player MVP scores colored in depth bands by joined team Elo",
-            Self::SqlParamsSweep => "3D SQL params CTE winner identity plateau over weight and minimum starts",
-            Self::RankRibbons => "3D parallel rating rank and score rank rails connected by crossing ribbons",
-            Self::ScoreBreakdownStacks => "3D stacked score breakdown blocks splitting 0.7 rating and 0.3 win share",
-            Self::ViewDag => "3D seven-view SQL dependency DAG with row-volume scaled monoliths",
-        }
+    pub fn aria_label(self) -> &'static str {
+        self.spec().aria
     }
 
     /// Curated studio framing camera per preset.
     #[must_use]
     pub fn default_camera(self) -> Camera3D {
-        match self {
-            Self::UpdateRuleLayers => Camera3D::new(0.42, 0.34, 8.6, Vec3::new(0.0, 1.35, 0.0)),
-            Self::OrderDateSlots => Camera3D::new(0.32, 0.36, 8.6, Vec3::new(0.0, 0.95, 0.0)),
-            Self::RecursiveCteUnroll => Camera3D::new(0.46, 0.42, 8.8, Vec3::new(0.0, 1.35, 0.0)),
-            Self::CheckTowers => Camera3D::new(0.24, 0.28, 8.4, Vec3::new(0.0, 1.20, 0.0)),
-            Self::SqlKGrid => Camera3D::new(0.60, 0.48, 8.6, Vec3::new(0.0, 1.05, 0.0)),
-            Self::ScoreFloorCut => Camera3D::new(0.48, 0.38, 8.6, Vec3::new(0.0, 1.15, 0.0)),
-            Self::TeamEloColors => Camera3D::new(0.44, 0.34, 8.6, Vec3::new(0.0, 1.15, 0.0)),
-            Self::SqlParamsSweep => Camera3D::new(0.58, 0.52, 9.8, Vec3::new(0.0, 1.15, 0.0)),
-            Self::RankRibbons => Camera3D::new(0.22, 0.36, 8.6, Vec3::new(0.0, 1.15, 0.0)),
-            Self::ScoreBreakdownStacks => Camera3D::new(0.26, 0.30, 8.6, Vec3::new(0.0, 1.10, 0.0)),
-            Self::ViewDag => Camera3D::new(0.34, 0.42, 9.6, Vec3::new(0.0, 1.15, 0.0)),
-        }
+        let c = self.spec().cam;
+        Camera3D::new(c[0], c[1], c[2], Vec3::new(c[3], c[4], c[5]))
     }
 
     /// Slow ambient orbit speed (radians/sec) during free playback.
     #[must_use]
-    pub const fn auto_orbit_rate(self) -> f32 {
-        match self {
-            Self::SqlKGrid | Self::SqlParamsSweep | Self::RecursiveCteUnroll => 0.16,
-            Self::UpdateRuleLayers | Self::ScoreFloorCut | Self::TeamEloColors | Self::ViewDag => 0.10,
-            Self::OrderDateSlots | Self::CheckTowers | Self::RankRibbons | Self::ScoreBreakdownStacks => 0.07,
-        }
+    pub fn auto_orbit_rate(self) -> f32 {
+        self.spec().orbit
     }
 }
 
@@ -396,62 +462,111 @@ impl DdsC5Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    fn set_speed(&mut self, n: f32) {
+        self.speed = n.clamp(0.05, 8.0);
+    }
+    fn set_time(&mut self, n: f32) {
+        self.step_to(n.max(0.0));
+    }
+    fn set_orbit_deg(&mut self, n: f32) {
+        self.camera.yaw = self.preset.default_camera().yaw + n.to_radians();
+    }
+    fn set_yaw(&mut self, n: f32) {
+        self.camera.orbit(n, 0.0);
+    }
+    fn set_pitch(&mut self, n: f32) {
+        self.camera.orbit(0.0, n);
+    }
+    fn set_zoom(&mut self, n: f32) {
+        if n > 0.0 {
+            self.camera.zoom(n.clamp(0.25, 4.0));
+        }
+    }
+    fn set_progress(&mut self, n: f32) {
+        self.params.progress = Some(n.clamp(0.0, 1.0));
+    }
+    fn set_height(&mut self, n: f32) {
+        self.params.height = Some(n.clamp(0.0, 1.5));
+    }
+
+    fn set_preset_str(&mut self, val: &str) {
+        if let Some(p) = DdsC5Preset::from_attr(val) {
+            self.preset = p;
+            self.camera = p.default_camera();
+        }
+    }
+    fn set_scenario_str(&mut self, val: &str) {
+        let target = parse_u32_simple(val).unwrap_or(0) % 4;
+        self.scenario_idx = 0;
+        for _ in 0..target {
+            self.cycle_scenario();
+        }
+    }
+    fn set_step_str(&mut self, val: &str) {
+        let n = parse_u32_simple(val).unwrap_or(0).min(600);
+        for _ in 0..n {
+            self.step_deterministic(1.0 / 60.0);
+        }
+    }
+    fn set_league_str(&mut self, val: &str) {
+        self.params.league_id = self.db.resolve_league_id(val);
+    }
+    fn set_season_str(&mut self, val: &str) {
+        if let Some(idx) = parse_u32_simple(val) {
+            self.params.season_idx = (idx as u8).min(7);
+        }
+    }
+    fn set_min_starts_str(&mut self, val: &str) {
+        if let Some(m) = parse_u32_simple(val) {
+            self.params.min_starts = (m as u8).clamp(4, 30);
+        }
+    }
+    fn set_inject_fail_str(&mut self, val: &str) {
+        self.params.inject_fail = val == "1" || val == "true";
+    }
+    fn set_seed_str(&mut self, val: &str) {
+        if let Some(s) = parse_u32_simple(val) {
+            self.db = SoccerDb::generate(u64::from(s));
+        }
+    }
+
     fn apply_numeric_override(&mut self, key: &str, val: &str) {
+        type NumSetter = fn(&mut DdsC5Controller, f32);
+        const TABLE: &[(&str, NumSetter)] = &[
+            ("speed", DdsC5Controller::set_speed),
+            ("t", DdsC5Controller::set_time),
+            ("time", DdsC5Controller::set_time),
+            ("orbit_deg", DdsC5Controller::set_orbit_deg),
+            ("yaw", DdsC5Controller::set_yaw),
+            ("pitch", DdsC5Controller::set_pitch),
+            ("zoom", DdsC5Controller::set_zoom),
+            ("progress", DdsC5Controller::set_progress),
+            ("phase", DdsC5Controller::set_progress),
+            ("height", DdsC5Controller::set_height),
+        ];
         let Some(num) = parse_f32_simple(val) else {
             return;
         };
-        match key {
-            "speed" => self.speed = num.clamp(0.05, 8.0),
-            "t" | "time" => self.step_to(num.max(0.0)),
-            "progress" | "phase" => self.params.progress = Some(num.clamp(0.0, 1.0)),
-            "height" => self.params.height = Some(num.clamp(0.0, 1.5)),
-            "orbit_deg" => self.camera.yaw = self.preset.default_camera().yaw + num.to_radians(),
-            "yaw" => self.camera.orbit(num, 0.0),
-            "pitch" => self.camera.orbit(0.0, num),
-            "zoom" if num > 0.0 => self.camera.zoom(num.clamp(0.25, 4.0)),
-            _ => {}
+        if let Some((_, f)) = TABLE.iter().find(|(k, _)| *k == key) {
+            f(self, num);
         }
     }
 
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
-        match key {
-            "preset" => {
-                if let Some(p) = DdsC5Preset::from_attr(val) {
-                    self.preset = p;
-                    self.camera = p.default_camera();
-                }
-            }
-            "scenario" => {
-                let target = parse_u32_simple(val).unwrap_or(0) % 4;
-                self.scenario_idx = 0;
-                for _ in 0..target {
-                    self.cycle_scenario();
-                }
-            }
-            "league" => self.params.league_id = self.db.resolve_league_id(val),
-            "season" | "season_idx" => {
-                if let Some(idx) = parse_u32_simple(val) {
-                    self.params.season_idx = (idx as u8).min(7);
-                }
-            }
-            "min_starts" => {
-                if let Some(m) = parse_u32_simple(val) {
-                    self.params.min_starts = (m as u8).clamp(4, 30);
-                }
-            }
-            "inject_fail" => self.params.inject_fail = val == "1" || val == "true",
-            "step" => {
-                let n = parse_u32_simple(val).unwrap_or(0).min(600);
-                for _ in 0..n {
-                    self.step_deterministic(1.0 / 60.0);
-                }
-            }
-            "seed" => {
-                if let Some(s) = parse_u32_simple(val) {
-                    self.db = SoccerDb::generate(u64::from(s));
-                }
-            }
-            _ => {}
+        type StrSetter = fn(&mut DdsC5Controller, &str);
+        const TABLE: &[(&str, StrSetter)] = &[
+            ("preset", DdsC5Controller::set_preset_str),
+            ("scenario", DdsC5Controller::set_scenario_str),
+            ("step", DdsC5Controller::set_step_str),
+            ("league", DdsC5Controller::set_league_str),
+            ("season", DdsC5Controller::set_season_str),
+            ("season_idx", DdsC5Controller::set_season_str),
+            ("min_starts", DdsC5Controller::set_min_starts_str),
+            ("inject_fail", DdsC5Controller::set_inject_fail_str),
+            ("seed", DdsC5Controller::set_seed_str),
+        ];
+        if let Some((_, f)) = TABLE.iter().find(|(k, _)| *k == key) {
+            f(self, val);
         }
     }
 
@@ -567,41 +682,7 @@ impl DdsC5Controller {
     /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
     pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
         self.batch.clear();
-        match self.preset {
-            DdsC5Preset::UpdateRuleLayers => {
-                scenes_a::build_update_rule_layers(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::OrderDateSlots => {
-                scenes_a::build_order_date_slots(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::RecursiveCteUnroll => {
-                scenes_a::build_recursive_cte_unroll(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::CheckTowers => {
-                scenes_a::build_check_towers(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::SqlKGrid => {
-                scenes_a::build_sql_k_grid(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::ScoreFloorCut => {
-                scenes_a::build_score_floor_cut(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::TeamEloColors => {
-                scenes_b::build_team_elo_colors(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::SqlParamsSweep => {
-                scenes_b::build_sql_params_sweep(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::RankRibbons => {
-                scenes_b::build_rank_ribbons(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::ScoreBreakdownStacks => {
-                scenes_b::build_score_breakdown_stacks(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC5Preset::ViewDag => {
-                scenes_b::build_view_dag(&self.db, &self.params, &mut self.batch);
-            }
-        }
+        (self.preset.spec().build)(&self.db, &self.params, &mut self.batch);
         (&self.camera, &self.batch)
     }
 }
@@ -727,7 +808,7 @@ mod tests {
         assert!(!ctrl.should_update_readout(100.0));
         assert!(ctrl.should_update_readout(300.0));
 
-        ctrl.apply_params("preset=nope&season=bad&min_starts=bad&seed=bad");
+        ctrl.apply_params("preset=nope&season=bad&min_starts=bad&seed=bad&zoom=0");
         ctrl.apply_params("preset=c5-view-dag&progress=0.5&height=1.0&orbit_deg=15&yaw=0.1&pitch=0.05&zoom=1.1&speed=1.5&t=1.2&league=ESP&season=3&min_starts=14&inject_fail=true&scenario=2&step=3&seed=1208&bad&x=+1.5&y=-2.5&z=abc&u=&v=1x&zero=0&badf=.");
         assert_eq!(ctrl.preset(), DdsC5Preset::ViewDag);
         for _ in 0..4 {
