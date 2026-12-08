@@ -10,9 +10,12 @@ use chromiumoxide::cdp::browser_protocol::emulation::SetDeviceMetricsOverridePar
 use chromiumoxide::cdp::browser_protocol::input::{
     DispatchKeyEventParams, DispatchKeyEventType, InsertTextParams,
 };
-use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, GetLayoutMetricsParams};
+use chromiumoxide::cdp::browser_protocol::page::{
+    CaptureScreenshotFormat, EventFrameNavigated, EventLifecycleEvent,
+    EventNavigatedWithinDocument, GetLayoutMetricsParams,
+};
 use chromiumoxide::cdp::js_protocol::runtime::{
-    ConsoleApiCalledType, EventConsoleApiCalled, EventExceptionThrown,
+    ConsoleApiCalledType, EvaluateParams, EventConsoleApiCalled, EventExceptionThrown,
 };
 use chromiumoxide::page::{Page as CdpPage, ScreenshotParams};
 use futures::StreamExt;
@@ -187,17 +190,33 @@ async fn apply_fault(stream: &mut TcpStream, fault: WorkerWasmFault) {
     }
 }
 
+async fn read_http_head(stream: &mut TcpStream) -> Option<String> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 2048];
+    while buf.len() < 8192 {
+        let Ok(n) = stream.read(&mut chunk).await else {
+            return None;
+        };
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            break;
+        }
+    }
+    (!buf.is_empty()).then(|| String::from_utf8_lossy(&buf).into_owned())
+}
+
 async fn serve_connection(
     mut stream: TcpStream,
     root: &StdPath,
     bad_responses: &Arc<Mutex<Vec<String>>>,
     plan: Option<&FaultPlan>,
 ) {
-    let mut buf = [0u8; 8192];
-    let Ok(n) = stream.read(&mut buf).await else {
+    let Some(req) = read_http_head(&mut stream).await else {
         return;
     };
-    let req = String::from_utf8_lossy(&buf[..n]);
     let mut parts = req.lines().next().unwrap_or("").split_whitespace();
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("/");
@@ -432,6 +451,220 @@ pub fn assert_zero_js_dir(public_dir: &StdPath) {
     }
 }
 
+const NAV_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NavKind {
+    DocumentAssign,
+    DocumentReload,
+    SameDocumentHash,
+}
+
+fn classify_navigation(current_url: Option<&str>, target_url: &str) -> NavKind {
+    let Some(cur) = current_url else {
+        return NavKind::DocumentAssign;
+    };
+    if cur == target_url {
+        return NavKind::DocumentReload;
+    }
+    let cur_base = cur.split('#').next().unwrap_or(cur);
+    let (target_base, target_has_hash) = match target_url.split_once('#') {
+        Some((base, _)) => (base, true),
+        None => (target_url, false),
+    };
+    if target_has_hash && cur_base == target_base {
+        NavKind::SameDocumentHash
+    } else {
+        NavKind::DocumentAssign
+    }
+}
+
+/// Tracks main-frame navigation completion directly from CDP events.
+///
+/// Works around `chromiumoxide` 0.8's `FrameManager` race where a page calling
+/// `history.replaceState` immediately after `load` emits `Page.frameStartedLoading`
+/// (clearing `frame.lifecycle_events`) while `Target::on_event` drops
+/// `Page.frameStoppedLoading`, causing `Page::goto` to stall until timeout.
+#[derive(Debug)]
+struct NavTracker {
+    main_frame: String,
+    navigated_loader: Option<String>,
+    loaded_loaders: BTreeSet<String>,
+}
+
+impl NavTracker {
+    fn new(main_frame: String) -> Self {
+        Self {
+            main_frame,
+            navigated_loader: None,
+            loaded_loaders: BTreeSet::new(),
+        }
+    }
+
+    fn on_frame_navigated(
+        &mut self,
+        frame_id: &str,
+        loader_id: &str,
+        url: &str,
+        unreachable: bool,
+    ) -> Result<bool, String> {
+        if frame_id != self.main_frame {
+            return Ok(false);
+        }
+        if unreachable || url.starts_with("chrome-error://") {
+            return Err(format!("navigation landed on error page: {url}"));
+        }
+        self.navigated_loader = Some(loader_id.to_string());
+        Ok(self.is_complete())
+    }
+
+    fn on_lifecycle(&mut self, frame_id: &str, loader_id: &str, name: &str) -> bool {
+        if frame_id != self.main_frame {
+            return false;
+        }
+        if name == "load" {
+            self.loaded_loaders.insert(loader_id.to_string());
+        }
+        self.is_complete()
+    }
+
+    fn is_complete(&self) -> bool {
+        self.navigated_loader
+            .as_deref()
+            .is_some_and(|id| self.loaded_loaders.contains(id))
+    }
+}
+
+async fn trigger_navigation_js(page: &CdpPage, kind: NavKind, url: &str) -> Result<(), String> {
+    let expr = match kind {
+        NavKind::DocumentReload => "(() => { window.location.reload(); return true; })()".into(),
+        NavKind::DocumentAssign | NavKind::SameDocumentHash => {
+            let quoted =
+                serde_json::to_string(url).map_err(|e| format!("encode url {url}: {e}"))?;
+            format!("(() => {{ window.location.assign({quoted}); return true; }})()")
+        }
+    };
+    let params = EvaluateParams::builder()
+        .expression(expr)
+        .await_promise(false)
+        .return_by_value(true)
+        .build()
+        .map_err(|e| format!("build evaluate params for {url}: {e}"))?;
+    let resp = page
+        .execute(params)
+        .await
+        .map_err(|e| format!("dispatch navigation to {url}: {e}"))?;
+    if let Some(exc) = resp.result.exception_details {
+        return Err(format!("navigation JS exception for {url}: {}", exc.text));
+    }
+    Ok(())
+}
+
+async fn await_same_document(
+    within_doc: &mut chromiumoxide::listeners::EventStream<EventNavigatedWithinDocument>,
+    main_frame: &str,
+    url: &str,
+) -> Result<(), String> {
+    tokio::time::timeout(NAV_TIMEOUT, async {
+        while let Some(ev) = within_doc.next().await {
+            if ev.frame_id.as_ref() == main_frame && ev.url == url {
+                return Ok(());
+            }
+        }
+        Err(format!(
+            "CDP stream closed waiting for same-document nav {url}"
+        ))
+    })
+    .await
+    .map_err(|_| format!("same-document navigation to {url} timed out after {NAV_TIMEOUT:?}"))?
+}
+
+async fn await_document_load(
+    navigated: &mut chromiumoxide::listeners::EventStream<EventFrameNavigated>,
+    lifecycle: &mut chromiumoxide::listeners::EventStream<EventLifecycleEvent>,
+    tracker: &mut NavTracker,
+    url: &str,
+) -> Result<(), String> {
+    let wait = async {
+        loop {
+            tokio::select! {
+                ev = navigated.next() => {
+                    let Some(ev) = ev else {
+                        return Err(format!("frameNavigated stream closed for {url}"));
+                    };
+                    if tracker.on_frame_navigated(
+                        ev.frame.id.as_ref(),
+                        ev.frame.loader_id.as_ref(),
+                        &ev.frame.url,
+                        ev.frame.unreachable_url.is_some(),
+                    )? {
+                        return Ok(());
+                    }
+                }
+                ev = lifecycle.next() => {
+                    let Some(ev) = ev else {
+                        return Err(format!("lifecycleEvent stream closed for {url}"));
+                    };
+                    if tracker.on_lifecycle(
+                        ev.frame_id.as_ref(),
+                        ev.loader_id.as_ref(),
+                        &ev.name,
+                    ) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    };
+    tokio::time::timeout(NAV_TIMEOUT, wait)
+        .await
+        .map_err(|_| {
+            format!(
+                "document load for {url} timed out after {NAV_TIMEOUT:?} (navigated_loader={:?}, loaded_loaders={:?})",
+                tracker.navigated_loader, tracker.loaded_loaders
+            )
+        })?
+}
+
+/// Navigate `page` to `url` and wait until the main frame commits and fires its `load`
+/// lifecycle event, without using `chromiumoxide`'s `Page::goto` watcher (which drops
+/// `Page.frameStoppedLoading` and loses `load` when a page calls `history.replaceState`
+/// immediately after load).
+///
+/// # Errors
+/// Returns an error if the CDP listeners fail, Chrome navigates to an error page, or
+/// the document does not finish loading within 30 seconds.
+pub async fn navigate(page: &CdpPage, url: &str) -> Result<(), String> {
+    let main_frame = page
+        .mainframe()
+        .await
+        .map_err(|e| format!("query mainframe before {url}: {e}"))?
+        .ok_or_else(|| format!("page has no main frame before {url}"))?;
+    let current_url = page.url().await.ok().flatten();
+    let kind = classify_navigation(current_url.as_deref(), url);
+
+    if kind == NavKind::SameDocumentHash {
+        let mut within_doc = page
+            .event_listener::<EventNavigatedWithinDocument>()
+            .await
+            .map_err(|e| format!("listen navigatedWithinDocument for {url}: {e}"))?;
+        trigger_navigation_js(page, kind, url).await?;
+        return await_same_document(&mut within_doc, main_frame.as_ref(), url).await;
+    }
+
+    let mut navigated = page
+        .event_listener::<EventFrameNavigated>()
+        .await
+        .map_err(|e| format!("listen frameNavigated for {url}: {e}"))?;
+    let mut lifecycle = page
+        .event_listener::<EventLifecycleEvent>()
+        .await
+        .map_err(|e| format!("listen lifecycleEvent for {url}: {e}"))?;
+    let mut tracker = NavTracker::new(main_frame.as_ref().to_string());
+    trigger_navigation_js(page, kind, url).await?;
+    await_document_load(&mut navigated, &mut lifecycle, &mut tracker, url).await
+}
+
 /// Navigate to `route`, wait briefly for load settle, and assert zero 404/console errors.
 pub async fn open_and_check_clean(
     page: &CdpPage,
@@ -441,7 +674,7 @@ pub async fn open_and_check_clean(
 ) {
     srv.take_bad_responses();
     log.take();
-    page.goto(&srv.url(route))
+    navigate(page, &srv.url(route))
         .await
         .unwrap_or_else(|e| panic!("navigate {route}: {e}"));
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -877,4 +1110,141 @@ pub async fn replace_textarea_text(page: &CdpPage, route: &str, selector: &str, 
         new_text.trim(),
         "{route}: textarea '{selector}' value did not update via CDP Input"
     );
+}
+
+#[cfg(test)]
+mod nav_tests {
+    use super::*;
+
+    #[test]
+    fn nav_tracker_completes_regardless_of_event_order_and_ignores_replace_state() {
+        let mut tracker = NavTracker::new("F1".into());
+        assert!(!tracker
+            .on_frame_navigated("F1", "L2", "http://127.0.0.1/games/frogger-2d/", false)
+            .unwrap());
+        assert!(tracker.on_lifecycle("F1", "L2", "load"));
+        // Subsequent replaceState / child-frame events do not undo completion.
+        assert!(tracker.on_lifecycle("F1", "L2", "firstPaint"));
+        assert!(tracker.is_complete());
+
+        // Reverse order: load observed before frameNavigated still completes once navigated arrives.
+        let mut rev = NavTracker::new("F1".into());
+        assert!(!rev.on_lifecycle("F1", "L3", "load"));
+        assert!(rev
+            .on_frame_navigated(
+                "F1",
+                "L3",
+                "http://127.0.0.1/simulations/wave-equation-2d/",
+                false
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn nav_tracker_ignores_stale_loaders_and_child_frames() {
+        let mut tracker = NavTracker::new("F1".into());
+        assert!(!tracker.on_lifecycle("F1", "L_OLD", "load"));
+        assert!(!tracker
+            .on_frame_navigated("CHILD", "L_CHILD", "http://127.0.0.1/sub", false)
+            .unwrap());
+        assert!(!tracker.on_lifecycle("CHILD", "L_CHILD", "load"));
+        assert!(!tracker
+            .on_frame_navigated(
+                "F1",
+                "L_NEW",
+                "http://127.0.0.1/games/minesweeper-2d/",
+                false
+            )
+            .unwrap());
+        assert!(!tracker.is_complete());
+        assert!(tracker.on_lifecycle("F1", "L_NEW", "load"));
+    }
+
+    #[test]
+    fn nav_tracker_fails_fast_on_chrome_error_page() {
+        let mut tracker = NavTracker::new("F1".into());
+        let err = tracker
+            .on_frame_navigated("F1", "L_ERR", "chrome-error://chromewebdata/", true)
+            .expect_err("error page must fail");
+        assert!(err.contains("error page"));
+    }
+
+    #[test]
+    fn classify_navigation_distinguishes_assign_reload_and_hash() {
+        assert_eq!(
+            classify_navigation(None, "http://127.0.0.1/"),
+            NavKind::DocumentAssign
+        );
+        assert_eq!(
+            classify_navigation(
+                Some("about:blank"),
+                "http://127.0.0.1/games/frogger-2d/#p=abc"
+            ),
+            NavKind::DocumentAssign
+        );
+        assert_eq!(
+            classify_navigation(
+                Some("http://127.0.0.1/games/frogger-2d/#p=abc"),
+                "about:blank"
+            ),
+            NavKind::DocumentAssign
+        );
+        assert_eq!(
+            classify_navigation(
+                Some("http://127.0.0.1/games/frogger-2d/#p=abc"),
+                "http://127.0.0.1/games/frogger-2d/",
+            ),
+            NavKind::DocumentAssign
+        );
+        assert_eq!(
+            classify_navigation(
+                Some("http://127.0.0.1/games/frogger-2d/"),
+                "http://127.0.0.1/games/frogger-2d/#p=abc",
+            ),
+            NavKind::SameDocumentHash
+        );
+        assert_eq!(
+            classify_navigation(
+                Some("http://127.0.0.1/games/frogger-2d/#p=abc"),
+                "http://127.0.0.1/games/frogger-2d/#p=def",
+            ),
+            NavKind::SameDocumentHash
+        );
+        assert_eq!(
+            classify_navigation(
+                Some("http://127.0.0.1/games/frogger-2d/"),
+                "http://127.0.0.1/games/frogger-2d/",
+            ),
+            NavKind::DocumentReload
+        );
+    }
+
+    #[tokio::test]
+    async fn read_http_head_handles_empty_close_and_split_headers() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+
+        let client_empty = tokio::spawn(async move {
+            let _s = TcpStream::connect(addr).await.expect("connect empty");
+        });
+        let (mut srv_empty, _) = listener.accept().await.expect("accept empty");
+        client_empty.await.expect("join empty");
+        assert!(read_http_head(&mut srv_empty).await.is_none());
+
+        let client_split = tokio::spawn(async move {
+            let mut s = TcpStream::connect(addr).await.expect("connect split");
+            s.write_all(b"GET /games/minesweeper-2d/ HTTP/1.1\r\n")
+                .await
+                .expect("write part 1");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            s.write_all(b"Host: 127.0.0.1\r\n\r\n")
+                .await
+                .expect("write part 2");
+        });
+        let (mut srv_split, _) = listener.accept().await.expect("accept split");
+        let head = read_http_head(&mut srv_split).await.expect("read split");
+        client_split.await.expect("join split");
+        assert!(head.starts_with("GET /games/minesweeper-2d/ HTTP/1.1\r\n"));
+        assert!(head.ends_with("\r\n\r\n"));
+    }
 }
