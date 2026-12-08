@@ -1,0 +1,278 @@
+//! Course 6 WebGL2 scene builders (Part A: Sims S01–S06).
+//!
+//! 1. `c6-proposal-shells` (S01 · 1.1.2)
+//! 2. `c6-permission-lattice` (S02 · 1.1.4)
+//! 3. `c6-context-knee` (S03 · 1.2.2)
+//! 4. `c6-stage-hold-dag` (S04 · 1.3.2)
+//! 5. `c6-gate-detection-surface` (S05 · 2.1.2)
+//! 6. `c6-score-vs-comply` (S06 · 2.1.4)
+
+use std::f32::consts::TAU;
+
+use dds_sim_core::SoccerDb;
+
+use crate::geom3d::{
+    push_bar_lit, push_bezier_arc, push_box_lit, push_ring, push_sphere_lit, push_studio_grid,
+    push_terrain_quad,
+};
+use crate::math3d::{
+    ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, CORAL, EMERALD,
+    TEXT_PRIMARY,
+};
+use crate::models::{
+    context_se_surface, gate_detection_surface, league_quality_scores, permission_lattice_grid,
+    simulate_proposal_stream, PermDecision, ShellVerdict, N_GRID, R_LOG_GRID, SCAN_GRID,
+};
+
+/// Shared runtime animation & parameter state passed into each C6 scene builder.
+#[derive(Clone, Debug)]
+pub struct SceneParams {
+    pub time_sec: f32,
+    pub swap_shells: bool,
+    pub flip_allow: bool,
+    pub fail_day: u8,
+    pub gate_margin: f32,
+    pub progress: Option<f32>,
+    pub height: Option<f32>,
+}
+
+impl Default for SceneParams {
+    fn default() -> Self {
+        Self {
+            time_sec: 0.0,
+            swap_shells: false,
+            flip_allow: false,
+            fail_day: 7,
+            gate_margin: 0.05,
+            progress: None,
+            height: None,
+        }
+    }
+}
+
+/// S01 (`c6-proposal-shells`): Helix of proposals entering 3 concentric harness filter shells.
+pub fn build_proposal_shells(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.8, 3.8, 0.65);
+    let items = simulate_proposal_stream(db, p.swap_shells, p.gate_margin);
+    let radii = [2.65_f32, 1.85, 1.10];
+    let shell_cols = [BLUE, AMBER, CORAL];
+
+    // Three concentric translucent vertical shell rings
+    for i in 0..3 {
+        let r = radii[i];
+        let c = shell_cols[i];
+        for h_i in 0..4 {
+            let y = 0.35 + (h_i as f32) * 0.65;
+            push_ring(batch, Vec3::new(0.0, y, 0.0), Vec3::new(0.0, 1.0, 0.0), r, 36, [c[0], c[1], c[2], 0.78]);
+        }
+        push_sphere_lit(batch, Vec3::new(0.0, 1.30, 0.0), r * 0.44, 10, 14, c, 0.08);
+    }
+    // Emerald verified core
+    push_sphere_lit(batch, Vec3::new(0.0, 1.30, 0.0), 0.32, 12, 16, EMERALD, 1.0);
+
+    let spin = p.time_sec * 0.35;
+    for (idx, it) in items.iter().take(120).enumerate() {
+        let frac = (idx as f32) / 120.0;
+        let ang = frac * TAU * 4.5 + spin;
+        let (r, y, col) = match it.verdict {
+            ShellVerdict::DroppedTool => (2.95, 0.25 + (idx % 5) as f32 * 0.14, CORAL),
+            ShellVerdict::DroppedContext => (2.15, 0.35 + (idx % 6) as f32 * 0.16, AMBER),
+            ShellVerdict::DroppedGate => (1.35, 0.55 + (idx % 7) as f32 * 0.18, lerp_rgb(AMBER, CORAL, 0.5)),
+            ShellVerdict::Survived => (0.62 + (idx % 3) as f32 * 0.10, 0.45 + frac * 2.1, lerp_rgb(BLUE, EMERALD, it.prob_home)),
+        };
+        let pos = Vec3::new(ang.cos() * r, y, ang.sin() * r);
+        push_sphere_lit(batch, pos, if it.verdict == ShellVerdict::Survived { 0.085 } else { 0.065 }, 6, 8, col, 1.0);
+    }
+}
+
+/// S02 (`c6-permission-lattice`): 5×4 actions×targets lattice with empty policy-gap frames.
+pub fn build_permission_lattice(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.8, 3.2, 0.65);
+    let grid = permission_lattice_grid(db.seed, p.flip_allow);
+    let grow = p
+        .progress
+        .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.2, 1.0)));
+
+    for a in 0..5 {
+        for t in 0..4 {
+            let x = -2.4 + (a as f32) * 1.20;
+            let z = -1.65 + (t as f32) * 1.10;
+            let (dec, cnt) = grid[a][t];
+            let col = match dec {
+                PermDecision::Allow => EMERALD,
+                PermDecision::Ask => AMBER,
+                PermDecision::Deny => CORAL,
+            };
+            if cnt == 0 {
+                // Highlight empty policy-gap cell with bright wireframe box + ring
+                push_box_lit(batch, Vec3::new(x, 0.35, z), Vec3::new(0.42, 0.35, 0.42), TEXT_PRIMARY, 0.10, 0.95);
+                push_ring(batch, Vec3::new(x, 0.12, z), Vec3::new(0.0, 1.0, 0.0), 0.46, 18, [AMBER[0], AMBER[1], AMBER[2], 0.92]);
+            } else {
+                let h = (0.35 + (f32::from(cnt) / 36.0) * 2.35) * grow;
+                push_bar_lit(batch, x, z, 0.78, 0.78, 0.0, h, col);
+            }
+        }
+    }
+}
+
+/// S03 (`c6-context-knee`): Bootstrap SE surface across `rows_read × 11 leagues` sliced by 0.05 target plane.
+pub fn build_context_knee(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.8, 3.4, 0.65);
+    let grid = context_se_surface(db);
+    let lift = p
+        .height
+        .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
+
+    let pt = |li: usize, ni: usize| -> Vec3 {
+        let x = -2.8 + (ni as f32 / (N_GRID.len() - 1) as f32) * 5.6;
+        let z = -2.4 + (li as f32 / 10.0) * 4.8;
+        let y = (grid[li][ni] * 6.2 * lift).clamp(0.10, 2.85);
+        Vec3::new(x, y, z)
+    };
+
+    for li in 0..10 {
+        for ni in 0..(N_GRID.len() - 1) {
+            let p00 = pt(li, ni);
+            let p10 = pt(li, ni + 1);
+            let p11 = pt(li + 1, ni + 1);
+            let p01 = pt(li + 1, ni);
+            let avg_se = (grid[li][ni] + grid[li][ni + 1]) * 0.5;
+            let rgb = if avg_se > 0.12 {
+                CORAL
+            } else if avg_se > 0.075 {
+                AMBER
+            } else {
+                EMERALD
+            };
+            push_terrain_quad(batch, p00, p10, p11, p01, rgb, 0.35);
+        }
+    }
+
+    // Translucent 0.08-goal knee threshold plane + golden knee markers
+    let thr_y = 0.08 * 6.2 * lift;
+    push_box_lit(batch, Vec3::new(0.0, thr_y, 0.0), Vec3::new(3.0, 0.015, 2.6), BLUE, 0.22, 0.78);
+    for li in (0..11).step_by(2) {
+        let knee = pt(li, 5);
+        push_sphere_lit(batch, Vec3::new(knee.x, thr_y + 0.06, knee.z), 0.11, 8, 10, AMBER, 1.0);
+    }
+}
+
+/// S04 (`c6-stage-hold-dag`): 3-layer 4-node DAG where `team_form` fails (red), dependents hold (amber), `league` keeps moving (emerald).
+pub fn build_stage_hold_dag(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.4, 2.8, 0.7);
+    let nodes = [
+        (Vec3::new(-3.2, 0.0, -1.0), 1.65_f32, EMERALD), // 0: match
+        (Vec3::new(-3.2, 0.0, 1.3), 1.35_f32, EMERALD),  // 1: league (unaffected!)
+        (Vec3::new(-0.9, 0.0, -1.0), 1.85_f32, CORAL),   // 2: team_form (FAILED!)
+        (Vec3::new(1.4, 0.0, 0.0), 1.60_f32, AMBER),     // 3: season_table (HELD)
+        (Vec3::new(3.4, 0.0, 0.0), 1.25_f32, AMBER),     // 4: report (HELD)
+    ];
+
+    for (i, &(pos, h, col)) in nodes.iter().enumerate() {
+        push_bar_lit(batch, pos.x, pos.z, 0.85, 0.85, 0.0, h, col);
+        push_box_lit(batch, Vec3::new(pos.x, h * 0.5, pos.z), Vec3::new(0.54, h * 0.52, 0.54), col, 0.15, 0.60);
+        let top = Vec3::new(pos.x, h + 0.20, pos.z);
+        push_sphere_lit(batch, top, if i == 2 { 0.20 } else { 0.13 }, 10, 14, col, 1.0);
+        if i == 2 {
+            // Pulsing red andon beacon on failed node
+            let r = 0.34 + 0.14 * (p.time_sec * 3.4).sin().abs();
+            push_ring(batch, top, Vec3::new(0.0, 1.0, 0.0), r, 24, [CORAL[0], CORAL[1], CORAL[2], 0.95]);
+        }
+    }
+
+    let edges = [
+        (0, 2, CORAL, false),
+        (2, 3, AMBER, false),
+        (3, 4, AMBER, false),
+        (1, 3, EMERALD, true), // unaffected green branch keeps flowing!
+    ];
+    let phase = ((p.time_sec * 0.65) % 1.0 + 1.0) % 1.0;
+    for &(u, v, col, moving) in &edges {
+        let a = Vec3::new(nodes[u].0.x, nodes[u].1 + 0.20, nodes[u].0.z);
+        let b = Vec3::new(nodes[v].0.x, nodes[v].1 + 0.20, nodes[v].0.z);
+        let ctrl = a.add(b).scale(0.5).add(Vec3::new(0.0, 0.65, 0.0));
+        push_bezier_arc(batch, a, b, ctrl, 18, [col[0], col[1], col[2], 0.88]);
+        let t = if moving { phase } else { 0.32 };
+        let omt = 1.0 - t;
+        let pk = a.scale(omt * omt).add(ctrl.scale(2.0 * omt * t)).add(b.scale(t * t));
+        push_sphere_lit(batch, pk, 0.11, 8, 10, if moving { TEXT_PRIMARY } else { col }, 1.0);
+    }
+}
+
+/// S05 (`c6-gate-detection-surface`): Detection probability over `(log10(r), scan_frac)` vs 0.99 target plane.
+pub fn build_gate_detection_surface(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.8, 3.6, 0.65);
+    let n_rows = (db.matches.len() / 8) as f32;
+    let det = gate_detection_surface(n_rows);
+    let lift = p
+        .height
+        .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
+
+    let pt = |ri: usize, si: usize| -> Vec3 {
+        let x = -2.6 + (ri as f32 / (R_LOG_GRID.len() - 1) as f32) * 5.2;
+        let z = -2.4 + (si as f32 / (SCAN_GRID.len() - 1) as f32) * 4.8;
+        Vec3::new(x, (0.12 + det[ri][si] * 2.45) * lift, z)
+    };
+
+    for ri in 0..(R_LOG_GRID.len() - 1) {
+        for si in 0..(SCAN_GRID.len() - 1) {
+            let p00 = pt(ri, si);
+            let p10 = pt(ri + 1, si);
+            let p11 = pt(ri + 1, si + 1);
+            let p01 = pt(ri, si + 1);
+            let v = (det[ri][si] + det[ri + 1][si + 1]) * 0.5;
+            let rgb = if v > 0.92 {
+                EMERALD
+            } else if v > 0.50 {
+                AMBER
+            } else {
+                CORAL
+            };
+            push_terrain_quad(batch, p00, p10, p11, p01, rgb, 0.38);
+        }
+    }
+
+    // Translucent 0.99 detection target plane
+    let y99 = (0.12 + 0.99 * 2.45) * lift;
+    push_box_lit(batch, Vec3::new(0.0, y99, 0.0), Vec3::new(2.8, 0.015, 2.55), BLUE, 0.18, 0.80);
+    // Rare-defect blindspot beacon at (r=1e-4, scan=5%)
+    let blind = pt(0, 0);
+    push_sphere_lit(batch, blind.add(Vec3::new(0.0, 0.15, 0.0)), 0.16, 10, 12, CORAL, 1.0);
+    push_ring(batch, blind.add(Vec3::new(0.0, 0.15, 0.0)), Vec3::new(0.0, 1.0, 0.0), 0.32, 20, [CORAL[0], CORAL[1], CORAL[2], 0.92]);
+}
+
+/// S06 (`c6-score-vs-comply`): 11 league quality bars, amber warn band (95..98), and coral comply block plane (95).
+pub fn build_score_vs_comply(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.4, 2.2, 0.7);
+    let scores = league_quality_scores(db, p.fail_day);
+    let anim = p
+        .progress
+        .unwrap_or_else(|| smoothstep(0.0, 3.2, p.time_sec + 1.4));
+
+    let score_to_y = |sc: f32| -> f32 { ((sc - 90.0) / 10.0 * 2.65).clamp(0.20, 2.80) };
+
+    // Hard comply block plane at 95.0 (coral) and warn band 95..98 (amber)
+    let y95 = score_to_y(95.0);
+    let y98 = score_to_y(98.0);
+    push_box_lit(batch, Vec3::new(0.0, y95, 0.0), Vec3::new(4.1, 0.02, 1.15), CORAL, 0.32, 0.92);
+    push_box_lit(batch, Vec3::new(0.0, (y95 + y98) * 0.5, 0.0), Vec3::new(4.0, (y98 - y95) * 0.5, 1.05), AMBER, 0.10, 0.45);
+
+    for (i, &sc) in scores.iter().enumerate() {
+        let x = -3.75 + (i as f32) * 0.75;
+        let cur_sc = 99.0 + (sc - 99.0) * anim;
+        let h = score_to_y(cur_sc);
+        let col = if cur_sc < 95.0 {
+            CORAL
+        } else if cur_sc < 98.0 {
+            AMBER
+        } else {
+            EMERALD
+        };
+        push_bar_lit(batch, x, 0.0, 0.48, 0.52, 0.0, h, col);
+        if cur_sc < 95.0 {
+            let b = Vec3::new(x, h + 0.24, 0.0);
+            push_sphere_lit(batch, b, 0.15, 10, 12, CORAL, 1.0);
+            push_ring(batch, b, Vec3::new(0.0, 1.0, 0.0), 0.30, 18, [CORAL[0], CORAL[1], CORAL[2], 0.95]);
+        }
+    }
+}

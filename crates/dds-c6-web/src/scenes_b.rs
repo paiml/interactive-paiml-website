@@ -1,0 +1,252 @@
+//! Course 6 WebGL2 scene builders (Part B: Sims S07–S12).
+//!
+//! 7. `c6-receipt-fork-tree` (S07 · 2.2.2)
+//! 8. `c6-andon-parallel-lines` (S08 · 2.2.5)
+//! 9. `c6-nested-eval-loops` (S09 · 3.1.2)
+//! 10. `c6-leakage-gap-cloud` (S10 · 3.1.3)
+//! 11. `c6-baseline-beat-region` (S11 · 3.2.2)
+//! 12. `c6-drift-rollback-stairs` (S12 · 3.2.4)
+
+use dds_sim_core::SoccerDb;
+
+use crate::geom3d::{
+    push_bar_lit, push_bezier_arc, push_box_lit, push_ring, push_sphere_lit, push_studio_grid,
+    push_terrain_quad,
+};
+use crate::math3d::{
+    ease_out_cubic, lerp_rgb, SceneBatch, Vec3, AMBER, BLUE, CORAL, EMERALD, TEXT_PRIMARY,
+};
+use crate::models::{baseline_beat_surface, leakage_split_clouds, season_psi_and_versions};
+use crate::scenes_a::SceneParams;
+
+/// S07 (`c6-receipt-fork-tree`): Hashed receipt cube tree forking cleanly on a single edited row.
+pub fn build_receipt_fork_tree(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.2, 2.8, 0.7);
+    let grow = p
+        .progress
+        .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.5).clamp(0.25, 1.0)));
+
+    // Shared trunk (seasons 0..3)
+    for i in 0..3 {
+        let x = -3.0 + (i as f32) * 1.10;
+        let y = 0.55 + (i as f32) * 0.34;
+        push_box_lit(batch, Vec3::new(x, y, 0.0), Vec3::new(0.32, 0.28, 0.32), BLUE, 1.0, 0.65);
+        if i > 0 {
+            batch.push_line(Vec3::new(x - 0.78, y - 0.34, 0.0), Vec3::new(x - 0.32, y, 0.0), [BLUE[0], BLUE[1], BLUE[2], 0.85]);
+        }
+    }
+
+    // Fork beacon at season 2 -> 3 (edited cell changes input_md5)
+    let fork_p = Vec3::new(-0.80, 1.23, 0.0);
+    push_ring(batch, fork_p, Vec3::new(1.0, 0.0, 0.0), 0.52, 24, [AMBER[0], AMBER[1], AMBER[2], 0.95]);
+
+    // Old branch (kept dim on -Z) & New recomputed branch (bright emerald/amber on +Z)
+    for k in 0..5 {
+        let x = 0.25 + (k as f32) * 0.85;
+        let y = 1.45 + (k as f32) * 0.24 * grow;
+        let old_p = Vec3::new(x, y - 0.35, -1.15);
+        let new_p = Vec3::new(x, y + 0.15, 1.15);
+        push_box_lit(batch, old_p, Vec3::new(0.26, 0.22, 0.26), BLUE, 0.38, 0.45);
+        push_box_lit(batch, new_p, Vec3::new(0.30, 0.26, 0.30), if k == 0 { AMBER } else { EMERALD }, 1.0, 0.75);
+        if k == 0 {
+            push_bezier_arc(batch, fork_p, old_p, Vec3::new(-0.25, 1.25, -0.6), 12, [BLUE[0], BLUE[1], BLUE[2], 0.5]);
+            push_bezier_arc(batch, fork_p, new_p, Vec3::new(-0.25, 1.65, 0.6), 12, [AMBER[0], AMBER[1], AMBER[2], 0.95]);
+        } else {
+            batch.push_line(Vec3::new(x - 0.85, y - 0.59 * grow, -1.15), old_p, [BLUE[0], BLUE[1], BLUE[2], 0.45]);
+            batch.push_line(Vec3::new(x - 0.85, y - 0.09 * grow, 1.15), new_p, [EMERALD[0], EMERALD[1], EMERALD[2], 0.92]);
+        }
+    }
+}
+
+/// S08 (`c6-andon-parallel-lines`): Three parallel conveyor lines; line 2 stops red while lines 1 & 3 keep producing.
+pub fn build_andon_parallel_lines(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.4, 3.0, 0.7);
+    let zs = [-1.45_f32, 0.0, 1.45];
+    for (li, &z) in zs.iter().enumerate() {
+        let fault = li == 1;
+        let belt_col = if fault { CORAL } else { EMERALD };
+        // Conveyor deck
+        push_box_lit(batch, Vec3::new(-0.3, 0.14, z), Vec3::new(3.5, 0.09, 0.44), belt_col, 0.35, 0.70);
+        // Packets on belt
+        for k in 0..8 {
+            let phase = if fault {
+                (k as f32) / 8.0 * 0.55 // halted before fault gate
+            } else {
+                ((p.time_sec * 0.42 + k as f32 / 8.0) % 1.0 + 1.0) % 1.0
+            };
+            let px = -3.5 + phase * 6.4;
+            push_box_lit(batch, Vec3::new(px, 0.38, z), Vec3::new(0.22, 0.16, 0.24), if fault && k == 7 { CORAL } else { belt_col }, 1.0, 0.6);
+        }
+        // Output throughput counter tower at +X end
+        let th_h = if fault { 0.85 } else { 1.45 + 0.85 * ((p.time_sec * 0.18).min(1.0)) };
+        push_bar_lit(batch, 3.65, z, 0.55, 0.55, 0.0, th_h, belt_col);
+
+        if fault {
+            // Crimson Andon cord pole + pulsing alarm beacon
+            push_bar_lit(batch, 0.55, z, 0.10, 0.10, 0.0, 2.35, CORAL);
+            let lamp = Vec3::new(0.55, 2.50, z);
+            push_sphere_lit(batch, lamp, 0.22, 10, 14, CORAL, 1.0);
+            let r = 0.35 + 0.16 * (p.time_sec * 3.8).sin().abs();
+            push_ring(batch, lamp, Vec3::new(0.0, 1.0, 0.0), r, 24, [CORAL[0], CORAL[1], CORAL[2], 0.95]);
+        }
+    }
+}
+
+/// S09 (`c6-nested-eval-loops`): Six concentric loops (`L0, L1, L2, L3a, L3b, L4`), each watched from outside.
+pub fn build_nested_eval_loops(_db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.0, 4.0, 0.7);
+    let radii = [0.55_f32, 1.05, 1.55, 2.05, 2.55, 3.10];
+    let speeds = [2.4_f32, 1.55, 1.05, 0.72, 0.48, 0.28];
+    let cols = [TEXT_PRIMARY, BLUE, BLUE, EMERALD, AMBER, CORAL];
+
+    let mut pkt_pos = [Vec3::new(0.0, 0.0, 0.0); 6];
+    for i in 0..6 {
+        let r = radii[i];
+        let y = 0.30 + (i as f32) * 0.26;
+        let col = cols[i];
+        push_ring(batch, Vec3::new(0.0, y, 0.0), Vec3::new(0.0, 1.0, 0.0), r, 42, [col[0], col[1], col[2], 0.88]);
+        push_ring(batch, Vec3::new(0.0, y + 0.05, 0.0), Vec3::new(0.0, 1.0, 0.0), r, 42, [col[0], col[1], col[2], 0.40]);
+        let ang = p.time_sec * speeds[i] + (i as f32) * 0.9;
+        let pos = Vec3::new(ang.cos() * r, y + 0.08, ang.sin() * r);
+        push_sphere_lit(batch, pos, 0.11 + (i as f32) * 0.012, 8, 12, col, 1.0);
+        pkt_pos[i] = pos;
+        if i > 0 {
+            // Outer-to-inner independent verifier observation arc
+            let mid = pos.add(pkt_pos[i - 1]).scale(0.5).add(Vec3::new(0.0, 0.38, 0.0));
+            push_bezier_arc(batch, pos, pkt_pos[i - 1], mid, 12, [AMBER[0], AMBER[1], AMBER[2], 0.72]);
+        }
+    }
+    push_sphere_lit(batch, Vec3::new(0.0, 0.32, 0.0), 0.18, 10, 14, EMERALD, 1.0);
+}
+
+/// S10 (`c6-leakage-gap-cloud`): 120 seeded splits showing leaky cloud floating systematically above clean diagonal.
+pub fn build_leakage_gap_cloud(db: &SoccerDb, _p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.8, 3.6, 0.65);
+    let pts = leakage_split_clouds(db.seed);
+
+    // Translucent diagonal plane (test_acc == train_acc)
+    let d0 = Vec3::new(-2.8, 0.35, -2.6);
+    let d1 = Vec3::new(2.8, 2.25, -2.6);
+    let d2 = Vec3::new(2.8, 2.25, 2.6);
+    let d3 = Vec3::new(-2.8, 0.35, 2.6);
+    let norm = Vec3::new(-0.32, 0.95, 0.0);
+    batch.push_glass_tri(d0, d1, d2, norm, [BLUE[0], BLUE[1], BLUE[2], 0.16]);
+    batch.push_glass_tri(d0, d2, d3, norm, [BLUE[0], BLUE[1], BLUE[2], 0.16]);
+    batch.push_line(d0, d1, [BLUE[0], BLUE[1], BLUE[2], 0.75]);
+    batch.push_line(d3, d2, [BLUE[0], BLUE[1], BLUE[2], 0.75]);
+
+    for (idx, &(tr, te, leaky)) in pts.iter().enumerate() {
+        let fx = ((tr - 0.50) / 0.22).clamp(0.0, 1.0);
+        let fy = ((te - 0.45) / 0.42).clamp(0.0, 1.0);
+        let x = -2.8 + fx * 5.6;
+        let y = 0.20 + fy * 2.55;
+        let z = if leaky {
+            0.75 + ((idx % 15) as f32 / 14.0) * 1.45
+        } else {
+            -2.15 + ((idx % 15) as f32 / 14.0) * 1.45
+        };
+        let col = if leaky { AMBER } else { EMERALD };
+        let pos = Vec3::new(x, y, z);
+        push_sphere_lit(batch, pos, 0.085, 6, 8, col, 1.0);
+        let diag_y = 0.35 + fx * 1.90;
+        if leaky && idx % 3 == 0 {
+            batch.push_line(pos, Vec3::new(x, diag_y, z), [CORAL[0], CORAL[1], CORAL[2], 0.65]);
+        }
+    }
+}
+
+/// S11 (`c6-baseline-beat-region`): Accuracy surface over `(complexity k, train_frac)` sliced by always-home-win plane.
+pub fn build_baseline_beat_region(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.8, 3.8, 0.65);
+    let (grid, base) = baseline_beat_surface(db);
+    let lift = p
+        .height
+        .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
+
+    let acc_to_y = |a: f32| -> f32 { ((a - 0.34) / 0.32 * 2.55 * lift).clamp(0.15, 2.75) };
+    let pt = |ki: usize, fi: usize| -> Vec3 {
+        let x = -2.6 + (ki as f32 / 7.0) * 5.2;
+        let z = -2.6 + (fi as f32 / 7.0) * 5.2;
+        Vec3::new(x, acc_to_y(grid[ki][fi]), z)
+    };
+
+    let mut best_p = pt(0, 0);
+    let mut best_v = 0.0_f32;
+    for ki in 0..7 {
+        for fi in 0..7 {
+            let p00 = pt(ki, fi);
+            let p10 = pt(ki + 1, fi);
+            let p11 = pt(ki + 1, fi + 1);
+            let p01 = pt(ki, fi + 1);
+            let avg = (grid[ki][fi] + grid[ki + 1][fi] + grid[ki + 1][fi + 1] + grid[ki][fi + 1]) * 0.25;
+            let rgb = if avg >= base {
+                lerp_rgb(BLUE, EMERALD, ((avg - base) / 0.08).clamp(0.0, 1.0))
+            } else {
+                CORAL
+            };
+            push_terrain_quad(batch, p00, p10, p11, p01, rgb, 0.36);
+            if grid[ki][fi] > best_v {
+                best_v = grid[ki][fi];
+                best_p = p00;
+            }
+        }
+    }
+
+    // Translucent always-home-win baseline plane + golden peak marker
+    let by = acc_to_y(base);
+    push_box_lit(batch, Vec3::new(0.0, by, 0.0), Vec3::new(2.85, 0.016, 2.85), AMBER, 0.22, 0.85);
+    push_sphere_lit(batch, best_p.add(Vec3::new(0.0, 0.16, 0.0)), 0.16, 10, 14, AMBER, 1.0);
+    push_ring(batch, best_p.add(Vec3::new(0.0, 0.16, 0.0)), Vec3::new(0.0, 1.0, 0.0), 0.30, 20, [AMBER[0], AMBER[1], AMBER[2], 0.92]);
+}
+
+/// S12 (`c6-drift-rollback-stairs`): Rising PSI ribbon over version stairs `v1..v6` with rollback arc `v4 -> v3`.
+pub fn build_drift_rollback_stairs(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 4.4, 2.4, 0.7);
+    let (psi, brier) = season_psi_and_versions(db);
+
+    // Rising PSI ribbon along back z = -0.95
+    let mut prev = Vec3::new(-3.5, 0.30, -0.95);
+    for (s, &val) in psi.iter().enumerate() {
+        let x = -3.5 + (s as f32 / 7.0) * 7.0;
+        let y = 0.30 + val * 5.8;
+        let cur = Vec3::new(x, y, -0.95);
+        let col = if val > 0.20 { CORAL } else if val > 0.10 { AMBER } else { BLUE };
+        if s > 0 {
+            push_terrain_quad(
+                batch,
+                Vec3::new(prev.x, 0.05, -0.95),
+                Vec3::new(cur.x, 0.05, -0.95),
+                cur,
+                prev,
+                col,
+                0.45,
+            );
+        }
+        push_sphere_lit(batch, cur, 0.09, 6, 8, col, 1.0);
+        prev = cur;
+    }
+
+    // Version stairs v1..v6 along front z = +0.55
+    let mut tops = [Vec3::new(0.0, 0.0, 0.0); 6];
+    for i in 0..6 {
+        let x = -3.0 + (i as f32) * 1.20;
+        let bad = brier[i] > 0.24;
+        let h = 0.65 + (i as f32) * 0.26;
+        let col = if bad { CORAL } else if i == 2 { EMERALD } else { lerp_rgb(BLUE, EMERALD, 0.65) };
+        push_bar_lit(batch, x, 0.55, 0.78, 0.78, 0.0, h, col);
+        tops[i] = Vec3::new(x, h + 0.16, 0.55);
+        if bad || i == 2 {
+            push_sphere_lit(batch, tops[i], 0.15, 10, 12, if bad { CORAL } else { EMERALD }, 1.0);
+            let r = 0.30 + 0.08 * (p.time_sec * 3.0).sin().abs();
+            push_ring(batch, tops[i], Vec3::new(0.0, 1.0, 0.0), r, 20, [col[0], col[1], col[2], 0.92]);
+        }
+    }
+
+    // Golden rollback arc from v4 (index 3, red) back to v3 (index 2, last green!)
+    let ctrl = tops[3].add(tops[2]).scale(0.5).add(Vec3::new(0.0, 0.95, 0.0));
+    push_bezier_arc(batch, tops[3], tops[2], ctrl, 22, [AMBER[0], AMBER[1], AMBER[2], 0.98]);
+    let t = ((p.time_sec * 0.6) % 1.0 + 1.0) % 1.0;
+    let omt = 1.0 - t;
+    let rb = tops[3].scale(omt * omt).add(ctrl.scale(2.0 * omt * t)).add(tops[2].scale(t * t));
+    push_sphere_lit(batch, rb, 0.12, 8, 10, AMBER, 1.0);
+}

@@ -1,0 +1,764 @@
+//! `dds-c6-web` — 12 bespoke WebGL2 WASM simulations for Databricks Data Science Course 6
+//! (`Harness Engineering for Data Science`: proposal shells, permission lattice, context knee,
+//! stage hold DAG, gate detection surface, score vs comply, receipt fork tree, andon parallel lines,
+//! nested eval loops, leakage gap cloud, baseline beat region, drift rollback stairs).
+
+pub mod geom3d;
+pub mod math3d;
+pub mod models;
+pub mod scenes_a;
+pub mod scenes_b;
+pub mod shaders;
+
+#[cfg(target_arch = "wasm32")]
+mod dom;
+#[cfg(target_arch = "wasm32")]
+mod webgl;
+
+use dds_sim_core::{SoccerDb, DEFAULT_SEED};
+
+pub use math3d::{
+    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
+};
+pub use models::{
+    baseline_beat_surface, context_se_surface, gate_detection_surface, league_quality_scores,
+    leakage_split_clouds, permission_lattice_grid, season_psi_and_versions,
+    simulate_proposal_stream, ShellVerdict,
+};
+pub use scenes_a::SceneParams;
+
+/// Default `wasm-bindgen --target web` loader filename.
+pub const DEFAULT_LOADER_FILENAME: &str = "dds_c6_web.js";
+
+/// Default DOM readout throttle interval (`4 Hz` = `250 ms`).
+pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 250.0;
+
+/// All 12 bespoke Course 6 WebGL2 simulation presets (`S01..S12`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DdsC6Preset {
+    ProposalShells,
+    PermissionLattice,
+    ContextKnee,
+    StageHoldDag,
+    GateDetectionSurface,
+    ScoreVsComply,
+    ReceiptForkTree,
+    AndonParallelLines,
+    NestedEvalLoops,
+    LeakageGapCloud,
+    BaselineBeatRegion,
+    DriftRollbackStairs,
+}
+
+/// Ordered slice of all 12 Course 6 presets.
+pub const ALL_PRESETS: [DdsC6Preset; 12] = [
+    DdsC6Preset::ProposalShells,
+    DdsC6Preset::PermissionLattice,
+    DdsC6Preset::ContextKnee,
+    DdsC6Preset::StageHoldDag,
+    DdsC6Preset::GateDetectionSurface,
+    DdsC6Preset::ScoreVsComply,
+    DdsC6Preset::ReceiptForkTree,
+    DdsC6Preset::AndonParallelLines,
+    DdsC6Preset::NestedEvalLoops,
+    DdsC6Preset::LeakageGapCloud,
+    DdsC6Preset::BaselineBeatRegion,
+    DdsC6Preset::DriftRollbackStairs,
+];
+
+impl DdsC6Preset {
+    /// Canonical kebab-case slug matching `C6-42-OUTLINE-AND-SIMS.md` §2.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::ProposalShells => "c6-proposal-shells",
+            Self::PermissionLattice => "c6-permission-lattice",
+            Self::ContextKnee => "c6-context-knee",
+            Self::StageHoldDag => "c6-stage-hold-dag",
+            Self::GateDetectionSurface => "c6-gate-detection-surface",
+            Self::ScoreVsComply => "c6-score-vs-comply",
+            Self::ReceiptForkTree => "c6-receipt-fork-tree",
+            Self::AndonParallelLines => "c6-andon-parallel-lines",
+            Self::NestedEvalLoops => "c6-nested-eval-loops",
+            Self::LeakageGapCloud => "c6-leakage-gap-cloud",
+            Self::BaselineBeatRegion => "c6-baseline-beat-region",
+            Self::DriftRollbackStairs => "c6-drift-rollback-stairs",
+        }
+    }
+
+    /// Parse `data-sim-preset` (`kebab-case` or `snake_case`).
+    #[must_use]
+    pub fn from_attr(attr: &str) -> Option<Self> {
+        match attr.trim() {
+            "c6-proposal-shells" | "c6_proposal_shells" => Some(Self::ProposalShells),
+            "c6-permission-lattice" | "c6_permission_lattice" => Some(Self::PermissionLattice),
+            "c6-context-knee" | "c6_context_knee" => Some(Self::ContextKnee),
+            "c6-stage-hold-dag" | "c6_stage_hold_dag" => Some(Self::StageHoldDag),
+            "c6-gate-detection-surface" | "c6_gate_detection_surface" => {
+                Some(Self::GateDetectionSurface)
+            }
+            "c6-score-vs-comply" | "c6_score_vs_comply" => Some(Self::ScoreVsComply),
+            "c6-receipt-fork-tree" | "c6_receipt_fork_tree" => Some(Self::ReceiptForkTree),
+            "c6-andon-parallel-lines" | "c6_andon_parallel_lines" => Some(Self::AndonParallelLines),
+            "c6-nested-eval-loops" | "c6_nested_eval_loops" => Some(Self::NestedEvalLoops),
+            "c6-leakage-gap-cloud" | "c6_leakage_gap_cloud" => Some(Self::LeakageGapCloud),
+            "c6-baseline-beat-region" | "c6_baseline_beat_region" => Some(Self::BaselineBeatRegion),
+            "c6-drift-rollback-stairs" | "c6_drift_rollback_stairs" => {
+                Some(Self::DriftRollbackStairs)
+            }
+            _ => None,
+        }
+    }
+
+    /// Accessible default `aria-label`.
+    #[must_use]
+    pub const fn aria_label(self) -> &'static str {
+        match self {
+            Self::ProposalShells => "3D concentric harness filter shells around a soccer proposal stream",
+            Self::PermissionLattice => "3D 5x4 permission lattice highlighting allow, ask, deny, and policy gap cells",
+            Self::ContextKnee => "3D bootstrap standard error surface across rows read and leagues showing the context knee",
+            Self::StageHoldDag => "3D pipeline DAG showing failed stage red, held dependents amber, and independent branch green",
+            Self::GateDetectionSurface => "3D defect detection probability surface contrasting full scan with 5 percent sample",
+            Self::ScoreVsComply => "3D league quality score bars with amber warn band and red comply blocking plane",
+            Self::ReceiptForkTree => "3D hashed receipt cube tree forking on a single edited input row",
+            Self::AndonParallelLines => "3D three parallel conveyor lines with line 2 halted by andon while lines 1 and 3 continue",
+            Self::NestedEvalLoops => "3D six concentric evaluation loop rings where each outer ring verifies the inner ring",
+            Self::LeakageGapCloud => "3D scatter showing leaky split accuracy floating systematically above the clean diagonal",
+            Self::BaselineBeatRegion => "3D held-out accuracy surface over complexity and data fraction sliced by baseline plane",
+            Self::DriftRollbackStairs => "3D PSI drift ribbon above model version stairs with rollback arc from v4 to v3",
+        }
+    }
+
+    /// Curated studio framing camera per preset.
+    #[must_use]
+    pub fn default_camera(self) -> Camera3D {
+        match self {
+            Self::ProposalShells => Camera3D::new(0.45, 0.42, 8.6, Vec3::new(0.0, 1.25, 0.0)),
+            Self::PermissionLattice => Camera3D::new(0.50, 0.56, 8.6, Vec3::new(0.0, 0.95, 0.0)),
+            Self::ContextKnee => Camera3D::new(0.62, 0.46, 8.8, Vec3::new(0.0, 1.05, 0.0)),
+            Self::StageHoldDag => Camera3D::new(0.28, 0.42, 9.2, Vec3::new(0.0, 1.05, 0.0)),
+            Self::GateDetectionSurface => Camera3D::new(-2.45, 0.44, 8.6, Vec3::new(0.0, 1.15, 0.0)),
+            Self::ScoreVsComply => Camera3D::new(0.22, 0.28, 9.0, Vec3::new(0.0, 1.20, 0.0)),
+            Self::ReceiptForkTree => Camera3D::new(0.32, 0.58, 8.8, Vec3::new(0.2, 1.10, 0.0)),
+            Self::AndonParallelLines => Camera3D::new(0.32, 0.42, 9.2, Vec3::new(0.0, 0.95, 0.0)),
+            Self::NestedEvalLoops => Camera3D::new(0.42, 0.62, 8.8, Vec3::new(0.0, 0.95, 0.0)),
+            Self::LeakageGapCloud => Camera3D::new(-0.48, 0.42, 8.4, Vec3::new(0.0, 1.20, 0.0)),
+            Self::BaselineBeatRegion => Camera3D::new(0.60, 0.48, 8.8, Vec3::new(0.0, 1.10, 0.0)),
+            Self::DriftRollbackStairs => Camera3D::new(0.26, 0.34, 9.0, Vec3::new(0.0, 1.15, 0.0)),
+        }
+    }
+
+    /// Slow ambient orbit speed (radians/sec) during free playback.
+    #[must_use]
+    pub const fn auto_orbit_rate(self) -> f32 {
+        match self {
+            Self::ProposalShells | Self::ContextKnee | Self::GateDetectionSurface | Self::BaselineBeatRegion => 0.14,
+            Self::PermissionLattice | Self::NestedEvalLoops | Self::LeakageGapCloud => 0.11,
+            Self::StageHoldDag | Self::ScoreVsComply | Self::ReceiptForkTree | Self::AndonParallelLines | Self::DriftRollbackStairs => 0.07,
+        }
+    }
+}
+
+const FLAG_PLAYING: u8 = 1 << 0;
+const FLAG_REDUCED: u8 = 1 << 1;
+const FLAG_DRAGGING: u8 = 1 << 2;
+const FLAG_DIRTY: u8 = 1 << 3;
+const FLAG_FIRST_FRAME: u8 = 1 << 4;
+
+/// Unified pure-Rust controller for all 12 Course 6 WebGL2 simulations.
+pub struct DdsC6Controller {
+    preset: DdsC6Preset,
+    db: SoccerDb,
+    camera: Camera3D,
+    params: SceneParams,
+    batch: SceneBatch,
+    flags: u8,
+    speed: f32,
+    steps: u64,
+    scenario_idx: u8,
+    last_readout_ms: f64,
+}
+
+fn parse_u32_simple(s: &str) -> Option<u32> {
+    if s.is_empty() {
+        return None;
+    }
+    let mut acc = 0u32;
+    for b in s.bytes() {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        acc = acc.saturating_mul(10).saturating_add(u32::from(b - b'0'));
+    }
+    Some(acc)
+}
+
+fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
+    let mut val = 0.0_f32;
+    let mut frac = 0.0_f32;
+    let mut seen = false;
+    for &b in rest {
+        if b == b'.' && frac == 0.0 {
+            frac = 0.1;
+            continue;
+        }
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        seen = true;
+        let d = f32::from(b - b'0');
+        val = if frac == 0.0 {
+            val * 10.0 + d
+        } else {
+            val + d * frac
+        };
+        if frac != 0.0 {
+            frac *= 0.1;
+        }
+    }
+    seen.then_some(val)
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = match s.as_bytes().split_first()? {
+        (b'-', r) => (true, r),
+        (b'+', r) => (false, r),
+        _ => (false, s.as_bytes()),
+    };
+    let val = parse_unsigned_f32(rest)?;
+    Some(if neg { -val } else { val })
+}
+
+fn push_u64(dst: &mut String, mut n: u64) {
+    if n == 0 {
+        dst.push('0');
+        return;
+    }
+    let mut buf = [0u8; 20];
+    let mut len = 0usize;
+    while n > 0 {
+        buf[len] = b'0' + (n % 10) as u8;
+        n /= 10;
+        len += 1;
+    }
+    while len > 0 {
+        len -= 1;
+        dst.push(char::from(buf[len]));
+    }
+}
+
+fn push_u32(dst: &mut String, n: u32) {
+    push_u64(dst, u64::from(n));
+}
+
+fn push_two_digits(dst: &mut String, n: u64) {
+    dst.push(char::from(b'0' + ((n / 10) % 10) as u8));
+    dst.push(char::from(b'0' + (n % 10) as u8));
+}
+
+impl DdsC6Controller {
+    /// Construct a controller for `preset`, honoring `prefers-reduced-motion`.
+    #[must_use]
+    pub fn new(preset: DdsC6Preset, reduced_motion: bool) -> Self {
+        let mut flags = FLAG_DIRTY;
+        if reduced_motion {
+            flags |= FLAG_REDUCED;
+        } else {
+            flags |= FLAG_PLAYING;
+        }
+        Self {
+            preset,
+            db: SoccerDb::generate(DEFAULT_SEED),
+            camera: preset.default_camera(),
+            params: SceneParams::default(),
+            batch: SceneBatch::new(),
+            flags,
+            speed: 1.0,
+            steps: 0,
+            scenario_idx: 0,
+            last_readout_ms: -DEFAULT_READOUT_INTERVAL_MS,
+        }
+    }
+
+    #[must_use]
+    pub const fn preset(&self) -> DdsC6Preset {
+        self.preset
+    }
+
+    #[must_use]
+    pub const fn is_playing(&self) -> bool {
+        (self.flags & FLAG_PLAYING) != 0
+    }
+
+    #[must_use]
+    pub const fn is_reduced_motion(&self) -> bool {
+        (self.flags & FLAG_REDUCED) != 0
+    }
+
+    #[must_use]
+    pub const fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    #[must_use]
+    pub fn steps_text(&self) -> String {
+        let mut s = String::with_capacity(12);
+        push_u64(&mut s, self.steps);
+        s
+    }
+
+    pub fn play(&mut self) {
+        self.flags |= FLAG_PLAYING;
+    }
+
+    pub fn pause(&mut self) {
+        self.flags &= !FLAG_PLAYING;
+    }
+
+    pub fn toggle_play(&mut self) {
+        self.flags ^= FLAG_PLAYING;
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        if reduced {
+            self.flags |= FLAG_REDUCED;
+            self.flags &= !FLAG_PLAYING;
+        } else {
+            self.flags &= !FLAG_REDUCED;
+        }
+    }
+
+    pub fn set_dragging(&mut self, dragging: bool) {
+        if dragging {
+            self.flags |= FLAG_DRAGGING;
+        } else {
+            self.flags &= !FLAG_DRAGGING;
+        }
+    }
+
+    pub fn mark_dirty(&mut self) {
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn reset(&mut self) {
+        self.camera = self.preset.default_camera();
+        self.params = SceneParams::default();
+        self.steps = 0;
+        self.scenario_idx = 0;
+        self.flags |= FLAG_DIRTY;
+    }
+
+    /// Cycle interactive learner scenario (shell order, allow rule flip, day injection).
+    pub fn cycle_scenario(&mut self) {
+        self.scenario_idx = (self.scenario_idx + 1) % 4;
+        self.params.swap_shells = self.scenario_idx % 2 == 1;
+        self.params.flip_allow = self.scenario_idx >= 2;
+        self.params.fail_day = 2 + self.scenario_idx * 2;
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
+        self.camera.orbit(d_yaw, d_pitch);
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn zoom_camera(&mut self, factor: f32) {
+        self.camera.zoom(factor);
+        self.flags |= FLAG_DIRTY;
+    }
+
+    pub fn advance_frame(&mut self, dt_sec: f32) {
+        if !self.is_playing() || !dt_sec.is_finite() || dt_sec <= 0.0 {
+            return;
+        }
+        self.step_inner(dt_sec * self.speed);
+    }
+
+    /// Deterministic frame advance (`SIM-BRIDGE-001` `step(dt_sec)`).
+    pub fn step_deterministic(&mut self, dt_sec: f32) {
+        if !dt_sec.is_finite() || dt_sec <= 0.0 {
+            return;
+        }
+        self.step_inner(dt_sec * self.speed);
+    }
+
+    /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
+    pub fn step_to(&mut self, t_sec: f32) {
+        if !t_sec.is_finite() || t_sec < 0.0 {
+            return;
+        }
+        self.camera = self.preset.default_camera();
+        self.params.time_sec = t_sec;
+        self.camera
+            .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
+        self.steps = (t_sec * 60.0).round() as u64;
+        self.flags |= FLAG_DIRTY;
+    }
+
+    fn step_inner(&mut self, dt_sec: f32) {
+        self.params.time_sec += dt_sec;
+        self.steps = self.steps.saturating_add(1);
+        if (self.flags & FLAG_DRAGGING) == 0 {
+            self.camera
+                .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
+        }
+        self.flags |= FLAG_DIRTY;
+    }
+
+    fn apply_numeric_override(&mut self, key: &str, val: &str) {
+        let Some(num) = parse_f32_simple(val) else {
+            return;
+        };
+        match key {
+            "speed" => self.speed = num.clamp(0.05, 8.0),
+            "t" | "time" => self.step_to(num.max(0.0)),
+            "gate_margin" => self.params.gate_margin = num.clamp(0.01, 0.25),
+            "progress" | "phase" => self.params.progress = Some(num.clamp(0.0, 1.0)),
+            "height" => self.params.height = Some(num.clamp(0.0, 1.5)),
+            "orbit_deg" => self.camera.yaw = self.preset.default_camera().yaw + num.to_radians(),
+            "yaw" => self.camera.orbit(num, 0.0),
+            "pitch" => self.camera.orbit(0.0, num),
+            "zoom" if num > 0.0 => self.camera.zoom(num.clamp(0.25, 4.0)),
+            _ => {}
+        }
+    }
+
+    fn apply_discrete_override(&mut self, key: &str, val: &str) {
+        match key {
+            "preset" => {
+                if let Some(p) = DdsC6Preset::from_attr(val) {
+                    self.preset = p;
+                    self.camera = p.default_camera();
+                }
+            }
+            "scenario" => {
+                let target = parse_u32_simple(val).unwrap_or(0) % 4;
+                self.scenario_idx = 0;
+                for _ in 0..target {
+                    self.cycle_scenario();
+                }
+            }
+            "swap_shells" => self.params.swap_shells = val == "1" || val == "true",
+            "flip_allow" => self.params.flip_allow = val == "1" || val == "true",
+            "fail_day" => {
+                if let Some(d) = parse_u32_simple(val) {
+                    self.params.fail_day = (d as u8).min(7);
+                }
+            }
+            "step" => {
+                let n = parse_u32_simple(val).unwrap_or(0).min(600);
+                for _ in 0..n {
+                    self.step_deterministic(1.0 / 60.0);
+                }
+            }
+            "seed" => {
+                if let Some(s) = parse_u32_simple(val) {
+                    self.db = SoccerDb::generate(u64::from(s));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
+    pub fn apply_params(&mut self, spec: &str) {
+        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
+            let Some((k, v)) = pair.trim().split_once('=') else {
+                continue;
+            };
+            let (key, val) = (k.trim(), v.trim());
+            self.apply_discrete_override(key, val);
+            self.apply_numeric_override(key, val);
+        }
+        self.flags |= FLAG_DIRTY;
+    }
+
+    #[must_use]
+    pub const fn should_render_frame(&self) -> bool {
+        (self.flags & FLAG_DIRTY) != 0 || (self.flags & FLAG_FIRST_FRAME) == 0
+    }
+
+    pub fn mark_frame_rendered(&mut self) {
+        self.flags &= !FLAG_DIRTY;
+        self.flags |= FLAG_FIRST_FRAME;
+    }
+
+    pub fn should_update_readout(&mut self, now_ms: f64) -> bool {
+        if !now_ms.is_finite() {
+            return false;
+        }
+        if now_ms - self.last_readout_ms >= DEFAULT_READOUT_INTERVAL_MS {
+            self.last_readout_ms = now_ms;
+            true
+        } else {
+            false
+        }
+    }
+
+    #[must_use]
+    pub fn scenario_label(&self) -> &'static str {
+        match self.scenario_idx {
+            0 => "Harness · Base",
+            1 => "Shells · Swapped",
+            2 => "Allow · Dev+1",
+            _ => "Gate · Day 7",
+        }
+    }
+
+    #[must_use]
+    pub fn invariant_readout(&self) -> String {
+        let mut s = String::with_capacity(48);
+        match self.preset {
+            DdsC6Preset::ProposalShells => {
+                let items = simulate_proposal_stream(&self.db, self.params.swap_shells, self.params.gate_margin);
+                let surv = items.iter().filter(|p| p.verdict == ShellVerdict::Survived).count() as u32;
+                push_u32(&mut s, surv);
+                s.push_str(" / ");
+                push_u32(&mut s, items.len() as u32);
+                s.push_str(" survived");
+            }
+            DdsC6Preset::PermissionLattice => {
+                s.push_str("5x4 lattice · 3 gaps · deny>ask>allow");
+            }
+            DdsC6Preset::ContextKnee => {
+                s.push_str("11 leagues · knee @ SE=0.08");
+            }
+            DdsC6Preset::StageHoldDag => {
+                s.push_str("1 failed · 2 held · 1 green");
+            }
+            DdsC6Preset::GateDetectionSurface => {
+                s.push_str("Full scan 1.00 vs 5% sample blindspot");
+            }
+            DdsC6Preset::ScoreVsComply => {
+                let sc = league_quality_scores(&self.db, self.params.fail_day);
+                let blocked = sc.iter().filter(|&&v| v < 95.0).count() as u32;
+                s.push_str("Day ");
+                push_u32(&mut s, u32::from(self.params.fail_day));
+                s.push_str(" · blocked=");
+                push_u32(&mut s, blocked);
+            }
+            DdsC6Preset::ReceiptForkTree => {
+                s.push_str("1 edited row -> 2 immutable receipts");
+            }
+            DdsC6Preset::AndonParallelLines => {
+                s.push_str("Line 2 stopped · Lines 1 & 3 running");
+            }
+            DdsC6Preset::NestedEvalLoops => {
+                s.push_str("6 rings L0..L4 · outside verifiers");
+            }
+            DdsC6Preset::LeakageGapCloud => {
+                s.push_str("120 splits · systematic leaky offset");
+            }
+            DdsC6Preset::BaselineBeatRegion => {
+                s.push_str("8x8 grid · red cells lose to baseline");
+            }
+            DdsC6Preset::DriftRollbackStairs => {
+                s.push_str("v4 red -> rollback to v3 green");
+            }
+        }
+        s
+    }
+
+    #[must_use]
+    pub fn metric_readout(&self) -> String {
+        let cs = (self.params.time_sec.max(0.0) * 100.0).round() as u64;
+        let mut s = String::with_capacity(28);
+        s.push_str("t=");
+        push_u64(&mut s, cs / 100);
+        s.push('.');
+        push_two_digits(&mut s, cs % 100);
+        s.push_str("s · seed=");
+        push_u64(&mut s, self.db.seed);
+        s
+    }
+
+    /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
+    pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
+        self.batch.clear();
+        match self.preset {
+            DdsC6Preset::ProposalShells => {
+                scenes_a::build_proposal_shells(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::PermissionLattice => {
+                scenes_a::build_permission_lattice(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::ContextKnee => {
+                scenes_a::build_context_knee(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::StageHoldDag => {
+                scenes_a::build_stage_hold_dag(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::GateDetectionSurface => {
+                scenes_a::build_gate_detection_surface(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::ScoreVsComply => {
+                scenes_a::build_score_vs_comply(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::ReceiptForkTree => {
+                scenes_b::build_receipt_fork_tree(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::AndonParallelLines => {
+                scenes_b::build_andon_parallel_lines(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::NestedEvalLoops => {
+                scenes_b::build_nested_eval_loops(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::LeakageGapCloud => {
+                scenes_b::build_leakage_gap_cloud(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::BaselineBeatRegion => {
+                scenes_b::build_baseline_beat_region(&self.db, &self.params, &mut self.batch);
+            }
+            DdsC6Preset::DriftRollbackStairs => {
+                scenes_b::build_drift_rollback_stairs(&self.db, &self.params, &mut self.batch);
+            }
+        }
+        (&self.camera, &self.batch)
+    }
+}
+
+/// Parse URL query string (`?embed=1&chrome=0&alpha=1`) into `(embed, chrome_zero, alpha)`.
+#[must_use]
+pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
+    let mut embed = false;
+    let mut chrome_zero = false;
+    let mut alpha = false;
+    for pair in search.trim_start_matches('?').split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        match (k, v) {
+            ("embed", "1" | "true") => embed = true,
+            ("chrome", "0" | "false") => chrome_zero = true,
+            ("alpha", "1" | "true") => alpha = true,
+            _ => {}
+        }
+    }
+    (embed, chrome_zero, alpha)
+}
+
+/// Extract optional `?sim=<slug>` override from query string.
+#[must_use]
+pub fn parse_sim_query(search: &str) -> Option<DdsC6Preset> {
+    for pair in search.trim_start_matches('?').split('&') {
+        if let Some(("sim", val)) = pair.split_once('=') {
+            return DdsC6Preset::from_attr(val);
+        }
+    }
+    None
+}
+
+/// Generate the 2-line ES module boot script (`dds_c6_boot.js`, zero hand-written JS).
+pub fn boot_js(loader_filename: &str) -> Result<String, String> {
+    let stem = loader_filename
+        .strip_suffix(".js")
+        .or_else(|| loader_filename.strip_suffix(".mjs"))
+        .ok_or_else(|| String::from("invalid loader filename: must end with .js or .mjs"))?;
+    if stem.is_empty()
+        || !stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    {
+        return Err(String::from("invalid loader filename"));
+    }
+    let mut out = String::with_capacity(loader_filename.len() + 36);
+    out.push_str("import init from \"./");
+    out.push_str(loader_filename);
+    out.push_str("\";\nvoid init();\n");
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_12_c6_presets_parse_render_and_report_invariants() {
+        assert_eq!(ALL_PRESETS.len(), 12);
+        for preset in ALL_PRESETS {
+            let slug = preset.slug();
+            assert_eq!(DdsC6Preset::from_attr(slug), Some(preset));
+            let snake = slug.replace('-', "_");
+            assert_eq!(DdsC6Preset::from_attr(&snake), Some(preset));
+            assert!(!preset.aria_label().is_empty());
+
+            let mut ctrl = DdsC6Controller::new(preset, false);
+            assert_eq!(ctrl.preset(), preset);
+            assert!(ctrl.is_playing());
+            assert!(!ctrl.is_reduced_motion());
+            ctrl.step_to(3.2);
+            let (_cam, batch) = ctrl.prepare_scene();
+            assert!(
+                batch.total_vertices() > 150,
+                "{slug} emitted too few vertices: {}",
+                batch.total_vertices()
+            );
+            assert!(!ctrl.invariant_readout().is_empty());
+            assert!(ctrl.metric_readout().contains("seed=1208"));
+        }
+        assert_eq!(DdsC6Preset::from_attr("unknown"), None);
+    }
+
+    #[test]
+    fn c6_controller_lifecycle_params_embed_and_boot_js() {
+        let mut ctrl = DdsC6Controller::new(DdsC6Preset::ProposalShells, true);
+        assert!(ctrl.is_reduced_motion());
+        assert!(!ctrl.is_playing());
+        ctrl.advance_frame(0.1);
+        assert_eq!(ctrl.steps(), 0);
+        ctrl.set_reduced_motion(false);
+        ctrl.set_reduced_motion(true);
+        ctrl.play();
+        assert!(ctrl.is_playing());
+        ctrl.advance_frame(1.0 / 60.0);
+        assert_eq!(ctrl.steps(), 1);
+        assert_eq!(ctrl.steps_text(), "1");
+        ctrl.pause();
+        assert!(!ctrl.is_playing());
+        ctrl.toggle_play();
+        assert!(ctrl.is_playing());
+        ctrl.set_dragging(true);
+        ctrl.orbit_camera(0.1, 0.1);
+        ctrl.zoom_camera(1.05);
+        ctrl.step_deterministic(0.05);
+        ctrl.step_deterministic(-1.0);
+        ctrl.step_to(-1.0);
+        ctrl.set_dragging(false);
+        ctrl.mark_dirty();
+        assert!(ctrl.should_render_frame());
+        ctrl.mark_frame_rendered();
+        assert!(!ctrl.should_render_frame());
+        assert!(!ctrl.should_update_readout(f64::NAN));
+        assert!(ctrl.should_update_readout(0.0));
+        assert!(!ctrl.should_update_readout(100.0));
+        assert!(ctrl.should_update_readout(300.0));
+
+        ctrl.apply_params("preset=nope&fail_day=bad&seed=bad");
+        ctrl.apply_params("preset=c6-drift-rollback-stairs&gate_margin=0.06&progress=0.5&height=1.0&orbit_deg=15&yaw=0.1&pitch=0.05&zoom=1.1&speed=1.5&t=1.2&swap_shells=1&flip_allow=true&fail_day=5&scenario=2&step=3&seed=1208&bad&x=+1.5&y=-2.5&z=abc&u=&v=1x&zero=0&badf=.");
+        assert_eq!(ctrl.preset(), DdsC6Preset::DriftRollbackStairs);
+        for _ in 0..4 {
+            ctrl.cycle_scenario();
+            assert!(!ctrl.scenario_label().is_empty());
+        }
+        ctrl.reset();
+        assert_eq!(ctrl.steps_text(), "0");
+
+        assert_eq!(parse_u32_simple(""), None);
+        assert_eq!(parse_u32_simple("12a"), None);
+        assert_eq!(parse_f32_simple(""), None);
+        assert_eq!(parse_f32_simple("+1.25"), Some(1.25));
+        assert_eq!(parse_f32_simple("-0.5"), Some(-0.5));
+        assert_eq!(parse_f32_simple("1.2.3"), None);
+
+        assert_eq!(parse_embed_flags("?embed=1&chrome=0&alpha=1&x&foo=bar"), (true, true, true));
+        assert_eq!(parse_embed_flags(""), (false, false, false));
+        assert_eq!(parse_sim_query("?sim=c6-nested-eval-loops"), Some(DdsC6Preset::NestedEvalLoops));
+        assert_eq!(parse_sim_query("?x=1"), None);
+        assert!(boot_js("dds_c6_web.js").unwrap().contains("dds_c6_web.js"));
+        assert!(boot_js("dds_c6_web.mjs").is_ok());
+        assert!(boot_js("bad.txt").is_err());
+        assert!(boot_js(".js").is_err());
+        assert!(boot_js("../evil.js").is_err());
+    }
+}
