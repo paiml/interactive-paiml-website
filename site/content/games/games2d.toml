@@ -165,12 +165,12 @@ bundle = "games2d"
 preset = "space_invaders"
 seed = 8005
 featured = false
-summary = "Marching alien formation governed by alive-lattice horizontal bounds, strict step-down-iff-wall-contact kinematics, wave conservation, and monotone hit scoring."
+summary = "Marching alien formation governed by alive-lattice horizontal bounds, strict step-down-iff-wall-contact kinematics, wave conservation, and monotone hit scoring. An invader that reaches the ground disappears at no cost."
 emc_ref = "EMC-GAME-005 (Bounding lattice & step-down-iff-contact contract)"
-contract = "Wave conservation alive + destroyed == wave_formation, all alive aliens strictly inside [margin, W - margin], step-down occurs iff wall contact triggers, and score strictly increases on every hit."
-falsification = "Falsified if any alive alien steps outside [margin, W - margin], formation steps down without wall contact, or hit fails to raise score."
+contract = "Wave conservation alive + destroyed + landed == wave_formation, all alive aliens strictly inside [margin, W - margin], no alien below the ground line (one that reaches it is removed at no cost), only a bomb hit costs a life, step-down occurs iff wall contact triggers, and score strictly increases on every hit."
+falsification = "Falsified if any alive alien steps outside [margin, W - margin], any alien sinks below the ground line, a landing costs a life or ends the game, formation steps down without wall contact, or hit fails to raise score."
 equation_label = "Formation Conservation & Lattice Bound"
-equation_mathml = "<math display=\"block\"><mrow><msub><mi>N</mi><mi>alive</mi></msub><mo>+</mo><msub><mi>N</mi><mi>destroyed</mi></msub><mo>=</mo><msub><mi>N</mi><mi>wave</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mi>x</mi><mo>∈</mo><mo>[</mo><mi>m</mi><mo>,</mo><mi>W</mi><mo>-</mo><mi>m</mi><mo>]</mo></mrow></math>"
+equation_mathml = "<math display=\"block\"><mrow><msub><mi>N</mi><mi>alive</mi></msub><mo>+</mo><msub><mi>N</mi><mi>destroyed</mi></msub><mo>+</mo><msub><mi>N</mi><mi>landed</mi></msub><mo>=</mo><msub><mi>N</mi><mi>wave</mi></msub><mo>,</mo><mspace width=\"0.5em\"/><mi>x</mi><mo>∈</mo><mo>[</mo><mi>m</mi><mo>,</mo><mi>W</mi><mo>-</mo><mi>m</mi><mo>]</mo></mrow></math>"
 course_url = "https://noahgift.com/courses/"
 course_label = "Rust & WebAssembly Systems Courses"
 

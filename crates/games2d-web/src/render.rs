@@ -17,7 +17,7 @@ use crate::lunar_lander::{
 use crate::pong::{PongGame, BALL_R as PONG_BALL_R, PAD_H, PAD_MARGIN, PAD_W};
 use crate::sim::{GameKind, GamesController};
 use crate::snake::{SnakeGame, CELL_PX, GRID_H, GRID_W};
-use crate::space_invaders::{SpaceInvadersGame, ALIEN_H, ALIEN_W};
+use crate::space_invaders::{SpaceInvadersGame, ALIEN_H, ALIEN_W, GROUND_Y};
 use crate::tetris::{TetrisGame, WELL_H, WELL_W};
 
 pub struct Canvas2dRenderer {
@@ -435,6 +435,10 @@ fn draw_alien_silhouette(ctx: &CanvasRenderingContext2d, x: f64, y: f64, row: us
 
 fn draw_invaders(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &SpaceInvadersGame) {
     let cols = [pal.coral, pal.accent, pal.accent, pal.green, pal.blue];
+    ctx.begin_path();
+    ctx.move_to(8.0, GROUND_Y);
+    ctx.line_to(ARENA_W - 8.0, GROUND_Y);
+    stroke_glow(ctx, pal.green, 1.5);
     for a in &g.aliens {
         if !a.alive {
             continue;
