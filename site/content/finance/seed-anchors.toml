@@ -196,3 +196,37 @@ license = "CC0-1.0"
 label = "Bernoulli, J. (1683), continuous compounding limit e = lim_{m->inf}(1 + 1/m)^m; Pacioli, L. (1494), Summa de arithmetica (Rule of 72)"
 url = ""
 license = "CC0-1.0"
+
+[[finance]]
+slug = "taylor-rule-fed-funds"
+finance_id = "F07"
+preset = "taylor_rule_fed_funds"
+bundle = "finance-pack-04"
+seed = 1993
+featured = true
+title = "Taylor Rule vs Effective Federal Funds Rate (1960-2024)"
+summary = "Pure-Rust f64 Taylor (1993) and Taylor (1999) monetary policy rule simulator grounded in annual FRED Effective Federal Funds Rate (FEDFUNDS), Core PCE inflation (PCEPILFE), and CBO output gap (GDPC1/GDPPOT) benchmarks from 1960 to 2024 (US-Gov-PD). Compare five historical monetary regimes from Volcker disinflation through the post-GFC zero lower bound shadow rate and the 2021-2023 inflation surge."
+equation_label = "Taylor (1993 / 1999) monetary policy rule with ZLB floor & stance gap"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>i</mi><mtext>raw</mtext></msub><mo>=</mo><msup><mi>r</mi><mo>*</mo></msup><mo>+</mo><mi>&#x03C0;</mi><mo>+</mo><msub><mi>w</mi><mi>&#x03C0;</mi></msub><mo>(</mo><mi>&#x03C0;</mi><mo>&#x2212;</mo><msup><mi>&#x03C0;</mi><mo>*</mo></msup><mo>)</mo><mo>+</mo><msub><mi>w</mi><mi>y</mi></msub><mi>y</mi><mo>,</mo><mspace width=\"1em\"/><msub><mi>i</mi><mtext>Taylor</mtext></msub><mo>=</mo><mfenced open=\"{\" close=\"\"><mtable><mtr><mtd><mo>max</mo><mo>(</mo><mn>0</mn><mo>,</mo><msub><mi>i</mi><mtext>raw</mtext></msub><mo>)</mo></mtd><mtd><mtext>ZLB on</mtext></mtd></mtr><mtr><mtd><msub><mi>i</mi><mtext>raw</mtext></msub></mtd><mtd><mtext>shadow</mtext></mtd></mtr></mtable></mfenced></math>"
+default_spec = """year=1993
+r_star=2.0000
+pi_star=2.0000
+w_pi=0.5000
+w_y=0.5000
+zlb_floor=1"""
+contract = "|i_taylor - expected| <= 1e-9 in f64; policy stance gap = FEDFUNDS - i_taylor (> 0 tighter, < 0 looser); r_star in [-2, 8], pi_star in [0, 10], w_pi/w_y in [0, 3], zlb_floor in {0, 1}."
+falsification = "Push r_star, pi_star, w_pi, w_y, or zlb_floor outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid monetary policy domain."
+vintage_date = "2025-03-01"
+license_spdx = "US-Gov-PD"
+dataset_sha256 = "406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Federal Reserve Board / FRED Effective Federal Funds Rate (FEDFUNDS), Core PCE (PCEPILFE), and CBO Real vs Potential GDP (GDPC1, GDPPOT), 1960-2024"
+url = ""
+license = "US-Gov-PD"
+
+[[finance.citations]]
+label = "Taylor, J. B. (1993), Discretion versus Policy Rules in Practice, Carnegie-Rochester Conference Series on Public Policy 39, 195-214; Taylor (1999) Balanced-Approach Rule"
+url = ""
+license = "US-Gov-PD"
