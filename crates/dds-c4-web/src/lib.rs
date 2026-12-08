@@ -61,91 +61,156 @@ pub const ALL_PRESETS: [DdsC4Preset; 11] = [
     DdsC4Preset::PipelineFlow,
 ];
 
+struct PresetSpec {
+    preset: DdsC4Preset,
+    slug: &'static str,
+    snake: &'static str,
+    aria: &'static str,
+    cam: [f32; 6],
+    orbit: f32,
+    build: fn(&SoccerDb, &SceneParams, &mut SceneBatch),
+}
+
+const PRESET_SPECS: [PresetSpec; 11] = [
+    PresetSpec {
+        preset: DdsC4Preset::EloTrajectory,
+        slug: "c4-elo-trajectory",
+        snake: "c4_elo_trajectory",
+        aria: "3D Elo rating trajectories stepping match by match for two clubs",
+        cam: [0.28, 0.30, 8.2, 0.0, 1.25, 0.0],
+        orbit: 0.08,
+        build: scenes_a::build_elo_trajectory,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::EloUpdateVector,
+        slug: "c4-elo-update-vector",
+        snake: "c4_elo_update_vector",
+        aria: "3D zero-sum Elo update vectors with equal and opposite deltas",
+        cam: [0.24, 0.28, 6.8, 0.0, 1.15, 0.0],
+        orbit: 0.06,
+        build: scenes_a::build_elo_update_vector,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::SeasonReplayRatingSpace,
+        slug: "c4-season-replay-rating-space",
+        snake: "c4_season_replay_rating_space",
+        aria: "3D season replay of teams moving through rating, points, and matches played",
+        cam: [0.58, 0.36, 8.6, 0.0, 1.15, 0.0],
+        orbit: 0.12,
+        build: scenes_a::build_season_replay_rating_space,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::KErrorSurface,
+        slug: "c4-k-error-surface",
+        snake: "c4_k_error_surface",
+        aria: "3D K-factor and home advantage error basin with pulsing minimum",
+        cam: [0.62, 0.48, 8.4, 0.0, 1.05, 0.0],
+        orbit: 0.16,
+        build: scenes_a::build_k_error_surface,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::EloVsPoints3d,
+        slug: "c4-elo-vs-points-3d",
+        snake: "c4_elo_vs_points_3d",
+        aria: "3D scatter comparing points rank against Elo rank around a Spearman plane",
+        cam: [-0.48, 0.44, 7.8, 0.0, 1.15, 0.0],
+        orbit: 0.12,
+        build: scenes_a::build_elo_vs_points_3d,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::ScoreWeightPlane,
+        slug: "c4-score-weight-plane",
+        snake: "c4_score_weight_plane",
+        aria: "3D tilting composite score plane across player quality and impact z-scores",
+        cam: [-0.55, 0.46, 8.2, 0.0, 1.15, 0.0],
+        orbit: 0.16,
+        build: scenes_a::build_score_weight_plane,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::MvpSeasonLollipops,
+        slug: "c4-mvp-season-lollipops",
+        snake: "c4_mvp_season_lollipops",
+        aria: "3D MVP season lollipops tracking top player scores across eight seasons",
+        cam: [0.32, 0.34, 8.8, 0.0, 1.20, 0.0],
+        orbit: 0.08,
+        build: scenes_b::build_mvp_season_lollipops,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::WeightSweepSurface,
+        slug: "c4-weight-sweep-surface",
+        snake: "c4_weight_sweep_surface",
+        aria: "3D sensitivity plateau showing MVP winner identity flips across weight and appearances",
+        cam: [0.58, 0.52, 9.8, 0.0, 1.15, 0.0],
+        orbit: 0.16,
+        build: scenes_b::build_weight_sweep_surface,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::ScoreVsRatingRank,
+        slug: "c4-score-vs-rating-rank",
+        snake: "c4_score_vs_rating_rank",
+        aria: "3D rating rank versus score rank space sliced by undervalued threshold planes",
+        cam: [0.46, 0.52, 8.6, 0.0, 1.10, 0.0],
+        orbit: 0.12,
+        build: scenes_b::build_score_vs_rating_rank,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::GapVectors,
+        slug: "c4-gap-vectors",
+        snake: "c4_gap_vectors",
+        aria: "3D vertical rank gap vectors highlighting the undervalued player shortlist",
+        cam: [0.24, 0.24, 8.6, 0.0, 1.15, 0.0],
+        orbit: 0.06,
+        build: scenes_b::build_gap_vectors,
+    },
+    PresetSpec {
+        preset: DdsC4Preset::PipelineFlow,
+        slug: "c4-pipeline-flow",
+        snake: "c4_pipeline_flow",
+        aria: "3D five-stage analytics pipeline showing row volume narrowing from connect to report",
+        cam: [0.26, 0.34, 9.2, 0.0, 1.05, 0.0],
+        orbit: 0.08,
+        build: scenes_b::build_pipeline_flow,
+    },
+];
+
 impl DdsC4Preset {
+    fn spec(self) -> &'static PresetSpec {
+        &PRESET_SPECS[self as usize]
+    }
+
     /// Canonical kebab-case slug matching `C1-C5-WEBGL-SIM-PLAN.md` §2.4.
     #[must_use]
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Self::EloTrajectory => "c4-elo-trajectory",
-            Self::EloUpdateVector => "c4-elo-update-vector",
-            Self::SeasonReplayRatingSpace => "c4-season-replay-rating-space",
-            Self::KErrorSurface => "c4-k-error-surface",
-            Self::EloVsPoints3d => "c4-elo-vs-points-3d",
-            Self::ScoreWeightPlane => "c4-score-weight-plane",
-            Self::MvpSeasonLollipops => "c4-mvp-season-lollipops",
-            Self::WeightSweepSurface => "c4-weight-sweep-surface",
-            Self::ScoreVsRatingRank => "c4-score-vs-rating-rank",
-            Self::GapVectors => "c4-gap-vectors",
-            Self::PipelineFlow => "c4-pipeline-flow",
-        }
+    pub fn slug(self) -> &'static str {
+        self.spec().slug
     }
 
     /// Parse `data-sim-preset` (`kebab-case` or `snake_case`).
     #[must_use]
     pub fn from_attr(attr: &str) -> Option<Self> {
-        match attr.trim() {
-            "c4-elo-trajectory" | "c4_elo_trajectory" => Some(Self::EloTrajectory),
-            "c4-elo-update-vector" | "c4_elo_update_vector" => Some(Self::EloUpdateVector),
-            "c4-season-replay-rating-space" | "c4_season_replay_rating_space" => {
-                Some(Self::SeasonReplayRatingSpace)
-            }
-            "c4-k-error-surface" | "c4_k_error_surface" => Some(Self::KErrorSurface),
-            "c4-elo-vs-points-3d" | "c4_elo_vs_points_3d" => Some(Self::EloVsPoints3d),
-            "c4-score-weight-plane" | "c4_score_weight_plane" => Some(Self::ScoreWeightPlane),
-            "c4-mvp-season-lollipops" | "c4_mvp_season_lollipops" => Some(Self::MvpSeasonLollipops),
-            "c4-weight-sweep-surface" | "c4_weight_sweep_surface" => Some(Self::WeightSweepSurface),
-            "c4-score-vs-rating-rank" | "c4_score_vs_rating_rank" => Some(Self::ScoreVsRatingRank),
-            "c4-gap-vectors" | "c4_gap_vectors" => Some(Self::GapVectors),
-            "c4-pipeline-flow" | "c4_pipeline_flow" => Some(Self::PipelineFlow),
-            _ => None,
-        }
+        let trimmed = attr.trim();
+        PRESET_SPECS
+            .iter()
+            .find(|s| s.slug == trimmed || s.snake == trimmed)
+            .map(|s| s.preset)
     }
 
     /// Accessible default `aria-label`.
     #[must_use]
-    pub const fn aria_label(self) -> &'static str {
-        match self {
-            Self::EloTrajectory => "3D Elo rating trajectories stepping match by match for two clubs",
-            Self::EloUpdateVector => "3D zero-sum Elo update vectors with equal and opposite deltas",
-            Self::SeasonReplayRatingSpace => "3D season replay of teams moving through rating, points, and matches played",
-            Self::KErrorSurface => "3D K-factor and home advantage error basin with pulsing minimum",
-            Self::EloVsPoints3d => "3D scatter comparing points rank against Elo rank around a Spearman plane",
-            Self::ScoreWeightPlane => "3D tilting composite score plane across player quality and impact z-scores",
-            Self::MvpSeasonLollipops => "3D MVP season lollipops tracking top player scores across eight seasons",
-            Self::WeightSweepSurface => "3D sensitivity plateau showing MVP winner identity flips across weight and appearances",
-            Self::ScoreVsRatingRank => "3D rating rank versus score rank space sliced by undervalued threshold planes",
-            Self::GapVectors => "3D vertical rank gap vectors highlighting the undervalued player shortlist",
-            Self::PipelineFlow => "3D five-stage analytics pipeline showing row volume narrowing from connect to report",
-        }
+    pub fn aria_label(self) -> &'static str {
+        self.spec().aria
     }
 
     /// Curated studio framing camera per preset.
     #[must_use]
     pub fn default_camera(self) -> Camera3D {
-        match self {
-            Self::EloTrajectory => Camera3D::new(0.28, 0.30, 8.2, Vec3::new(0.0, 1.25, 0.0)),
-            Self::EloUpdateVector => Camera3D::new(0.24, 0.28, 6.8, Vec3::new(0.0, 1.15, 0.0)),
-            Self::SeasonReplayRatingSpace => Camera3D::new(0.58, 0.36, 8.6, Vec3::new(0.0, 1.15, 0.0)),
-            Self::KErrorSurface => Camera3D::new(0.62, 0.48, 8.4, Vec3::new(0.0, 1.05, 0.0)),
-            Self::EloVsPoints3d => Camera3D::new(-0.48, 0.44, 7.8, Vec3::new(0.0, 1.15, 0.0)),
-            Self::ScoreWeightPlane => Camera3D::new(-0.55, 0.46, 8.2, Vec3::new(0.0, 1.15, 0.0)),
-            Self::MvpSeasonLollipops => Camera3D::new(0.32, 0.34, 8.8, Vec3::new(0.0, 1.20, 0.0)),
-            Self::WeightSweepSurface => Camera3D::new(0.58, 0.52, 9.8, Vec3::new(0.0, 1.15, 0.0)),
-            Self::ScoreVsRatingRank => Camera3D::new(0.46, 0.52, 8.6, Vec3::new(0.0, 1.10, 0.0)),
-            Self::GapVectors => Camera3D::new(0.24, 0.24, 8.6, Vec3::new(0.0, 1.15, 0.0)),
-            Self::PipelineFlow => Camera3D::new(0.26, 0.34, 9.2, Vec3::new(0.0, 1.05, 0.0)),
-        }
+        let c = self.spec().cam;
+        Camera3D::new(c[0], c[1], c[2], Vec3::new(c[3], c[4], c[5]))
     }
 
     /// Slow ambient orbit speed (radians/sec) during free playback.
     #[must_use]
-    pub const fn auto_orbit_rate(self) -> f32 {
-        match self {
-            Self::KErrorSurface | Self::WeightSweepSurface | Self::ScoreWeightPlane => 0.16,
-            Self::SeasonReplayRatingSpace | Self::EloVsPoints3d | Self::ScoreVsRatingRank => 0.12,
-            Self::EloTrajectory | Self::MvpSeasonLollipops | Self::PipelineFlow => 0.08,
-            Self::EloUpdateVector | Self::GapVectors => 0.06,
-        }
+    pub fn auto_orbit_rate(self) -> f32 {
+        self.spec().orbit
     }
 }
 
@@ -398,64 +463,120 @@ impl DdsC4Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    fn set_speed(&mut self, n: f32) {
+        self.speed = n.clamp(0.05, 8.0);
+    }
+    fn set_time(&mut self, n: f32) {
+        self.step_to(n.max(0.0));
+    }
+    fn set_orbit_deg(&mut self, n: f32) {
+        self.camera.yaw = self.preset.default_camera().yaw + n.to_radians();
+    }
+    fn set_yaw(&mut self, n: f32) {
+        self.camera.orbit(n, 0.0);
+    }
+    fn set_pitch(&mut self, n: f32) {
+        self.camera.orbit(0.0, n);
+    }
+    fn set_zoom(&mut self, n: f32) {
+        if n > 0.0 {
+            self.camera.zoom(n.clamp(0.25, 4.0));
+        }
+    }
+    fn set_k_factor(&mut self, n: f32) {
+        self.params.k_factor = n.clamp(5.0, 80.0);
+    }
+    fn set_home_adv(&mut self, n: f32) {
+        self.params.home_adv = n.clamp(0.0, 250.0);
+    }
+    fn set_w_quality(&mut self, n: f32) {
+        self.params.w_quality = Some(n.clamp(0.1, 0.95));
+    }
+    fn set_progress(&mut self, n: f32) {
+        self.params.progress = Some(n.clamp(0.0, 1.0));
+    }
+    fn set_height(&mut self, n: f32) {
+        self.params.height = Some(n.clamp(0.0, 1.5));
+    }
+
+    fn set_preset_str(&mut self, val: &str) {
+        if let Some(p) = DdsC4Preset::from_attr(val) {
+            self.preset = p;
+            self.camera = p.default_camera();
+        }
+    }
+    fn set_scenario_str(&mut self, val: &str) {
+        let target = parse_u32_simple(val).unwrap_or(0) % 4;
+        self.scenario_idx = 0;
+        for _ in 0..target {
+            self.cycle_scenario();
+        }
+    }
+    fn set_step_str(&mut self, val: &str) {
+        let n = parse_u32_simple(val).unwrap_or(0).min(600);
+        for _ in 0..n {
+            self.step_deterministic(1.0 / 60.0);
+        }
+    }
+    fn set_league_str(&mut self, val: &str) {
+        self.params.league_id = self.db.resolve_league_id(val);
+    }
+    fn set_season_str(&mut self, val: &str) {
+        if let Some(idx) = parse_u32_simple(val) {
+            self.params.season_idx = (idx as u8).min(7);
+        }
+    }
+    fn set_min_app_str(&mut self, val: &str) {
+        if let Some(m) = parse_u32_simple(val) {
+            self.params.min_appearances = (m as u8).clamp(5, 34);
+        }
+    }
+    fn set_seed_str(&mut self, val: &str) {
+        if let Some(s) = parse_u32_simple(val) {
+            self.db = SoccerDb::generate(u64::from(s));
+        }
+    }
+
     fn apply_numeric_override(&mut self, key: &str, val: &str) {
+        type NumSetter = fn(&mut DdsC4Controller, f32);
+        const TABLE: &[(&str, NumSetter)] = &[
+            ("speed", DdsC4Controller::set_speed),
+            ("t", DdsC4Controller::set_time),
+            ("time", DdsC4Controller::set_time),
+            ("orbit_deg", DdsC4Controller::set_orbit_deg),
+            ("yaw", DdsC4Controller::set_yaw),
+            ("pitch", DdsC4Controller::set_pitch),
+            ("zoom", DdsC4Controller::set_zoom),
+            ("k", DdsC4Controller::set_k_factor),
+            ("k_factor", DdsC4Controller::set_k_factor),
+            ("home_adv", DdsC4Controller::set_home_adv),
+            ("w_quality", DdsC4Controller::set_w_quality),
+            ("progress", DdsC4Controller::set_progress),
+            ("phase", DdsC4Controller::set_progress),
+            ("height", DdsC4Controller::set_height),
+        ];
         let Some(num) = parse_f32_simple(val) else {
             return;
         };
-        match key {
-            "speed" => self.speed = num.clamp(0.05, 8.0),
-            "t" | "time" => self.step_to(num.max(0.0)),
-            "k" | "k_factor" => self.params.k_factor = num.clamp(5.0, 80.0),
-            "home_adv" => self.params.home_adv = num.clamp(0.0, 250.0),
-            "w_quality" => self.params.w_quality = Some(num.clamp(0.1, 0.95)),
-            "progress" | "phase" => self.params.progress = Some(num.clamp(0.0, 1.0)),
-            "height" => self.params.height = Some(num.clamp(0.0, 1.5)),
-            "orbit_deg" => self.camera.yaw = self.preset.default_camera().yaw + num.to_radians(),
-            "yaw" => self.camera.orbit(num, 0.0),
-            "pitch" => self.camera.orbit(0.0, num),
-            "zoom" if num > 0.0 => self.camera.zoom(num.clamp(0.25, 4.0)),
-            _ => {}
+        if let Some((_, f)) = TABLE.iter().find(|(k, _)| *k == key) {
+            f(self, num);
         }
     }
 
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
-        match key {
-            "preset" => {
-                if let Some(p) = DdsC4Preset::from_attr(val) {
-                    self.preset = p;
-                    self.camera = p.default_camera();
-                }
-            }
-            "scenario" => {
-                let target = parse_u32_simple(val).unwrap_or(0) % 4;
-                self.scenario_idx = 0;
-                for _ in 0..target {
-                    self.cycle_scenario();
-                }
-            }
-            "league" => self.params.league_id = self.db.resolve_league_id(val),
-            "season" | "season_idx" => {
-                if let Some(idx) = parse_u32_simple(val) {
-                    self.params.season_idx = (idx as u8).min(7);
-                }
-            }
-            "min_appearances" => {
-                if let Some(m) = parse_u32_simple(val) {
-                    self.params.min_appearances = (m as u8).clamp(5, 34);
-                }
-            }
-            "step" => {
-                let n = parse_u32_simple(val).unwrap_or(0).min(600);
-                for _ in 0..n {
-                    self.step_deterministic(1.0 / 60.0);
-                }
-            }
-            "seed" => {
-                if let Some(s) = parse_u32_simple(val) {
-                    self.db = SoccerDb::generate(u64::from(s));
-                }
-            }
-            _ => {}
+        type StrSetter = fn(&mut DdsC4Controller, &str);
+        const TABLE: &[(&str, StrSetter)] = &[
+            ("preset", DdsC4Controller::set_preset_str),
+            ("scenario", DdsC4Controller::set_scenario_str),
+            ("step", DdsC4Controller::set_step_str),
+            ("league", DdsC4Controller::set_league_str),
+            ("season", DdsC4Controller::set_season_str),
+            ("season_idx", DdsC4Controller::set_season_str),
+            ("min_appearances", DdsC4Controller::set_min_app_str),
+            ("seed", DdsC4Controller::set_seed_str),
+        ];
+        if let Some((_, f)) = TABLE.iter().find(|(k, _)| *k == key) {
+            f(self, val);
         }
     }
 
@@ -580,41 +701,7 @@ impl DdsC4Controller {
     /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
     pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
         self.batch.clear();
-        match self.preset {
-            DdsC4Preset::EloTrajectory => {
-                scenes_a::build_elo_trajectory(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::EloUpdateVector => {
-                scenes_a::build_elo_update_vector(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::SeasonReplayRatingSpace => {
-                scenes_a::build_season_replay_rating_space(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::KErrorSurface => {
-                scenes_a::build_k_error_surface(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::EloVsPoints3d => {
-                scenes_a::build_elo_vs_points_3d(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::ScoreWeightPlane => {
-                scenes_a::build_score_weight_plane(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::MvpSeasonLollipops => {
-                scenes_b::build_mvp_season_lollipops(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::WeightSweepSurface => {
-                scenes_b::build_weight_sweep_surface(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::ScoreVsRatingRank => {
-                scenes_b::build_score_vs_rating_rank(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::GapVectors => {
-                scenes_b::build_gap_vectors(&self.db, &self.params, &mut self.batch);
-            }
-            DdsC4Preset::PipelineFlow => {
-                scenes_b::build_pipeline_flow(&self.db, &self.params, &mut self.batch);
-            }
-        }
+        (self.preset.spec().build)(&self.db, &self.params, &mut self.batch);
         (&self.camera, &self.batch)
     }
 }
@@ -736,7 +823,7 @@ mod tests {
         assert!(ctrl.should_update_readout(300.0));
 
         // Params & scenarios
-        ctrl.apply_params("preset=nope&season=bad&min_appearances=bad&seed=bad");
+        ctrl.apply_params("preset=nope&season=bad&min_appearances=bad&seed=bad&zoom=0");
         ctrl.apply_params("preset=c4-elo-update-vector&k=25&home_adv=90&w_quality=0.65&progress=0.5&height=1.0&orbit_deg=15&yaw=0.1&pitch=0.05&zoom=1.1&speed=1.5&t=1.2&league=ESP&season=3&min_appearances=14&scenario=2&step=3&seed=1208&bad&x=+1.5&y=-2.5&z=abc&u=&v=1x&zero=0&badf=.");
         assert_eq!(ctrl.preset(), DdsC4Preset::EloUpdateVector);
         for _ in 0..4 {

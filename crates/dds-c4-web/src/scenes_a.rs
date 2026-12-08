@@ -178,6 +178,18 @@ pub fn build_elo_update_vector(db: &SoccerDb, p: &SceneParams, batch: &mut Scene
     );
 }
 
+fn replay_tier_color(rank: usize) -> [f32; 3] {
+    if rank < 4 {
+        AMBER
+    } else if rank < 10 {
+        EMERALD
+    } else if rank < 16 {
+        BLUE
+    } else {
+        CORAL
+    }
+}
+
 /// 3. `c4-season-replay-rating-space` (C4 1.2.4): 20 teams moving in `(Elo, points, played)` space.
 pub fn build_season_replay_rating_space(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
@@ -191,15 +203,7 @@ pub fn build_season_replay_rating_space(db: &SoccerDb, p: &SceneParams, batch: &
         let len = st.history.len().max(2);
         let vis = (((len - 1) as f32 * prog).round() as usize).clamp(1, len - 1);
         let rank_t = (ti as f32) / (states.len().max(2) - 1) as f32;
-        let col = if ti < 4 {
-            AMBER
-        } else if ti < 10 {
-            EMERALD
-        } else if ti < 16 {
-            BLUE
-        } else {
-            CORAL
-        };
+        let col = replay_tier_color(ti);
 
         let mut prev = Vec3::new(0.0, 0.05, -2.8);
         for s in 0..=vis {

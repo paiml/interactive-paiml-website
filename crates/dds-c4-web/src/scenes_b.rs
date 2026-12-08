@@ -18,6 +18,20 @@ use crate::math3d::{
 use crate::models::{compute_player_values, pipeline_stage_volumes, sort_small_by};
 use crate::scenes_a::SceneParams;
 
+fn rank_season_scores(base: &[crate::models::PlayerValue], season: usize) -> Vec<(u32, f32)> {
+    let w_s = 0.58 + 0.04 * ((season % 4) as f32);
+    let mut ranked: Vec<(u32, f32)> = base
+        .iter()
+        .take(18)
+        .map(|v| {
+            let jitter = ((v.player_api_id as usize + season * 7) % 11) as f32 * 0.035;
+            (v.player_api_id, w_s * v.quality_z + (1.0 - w_s) * v.impact_z + jitter)
+        })
+        .collect();
+    sort_small_by(&mut ranked, |a, b| b.1.total_cmp(&a.1));
+    ranked
+}
+
 /// 7. `c4-mvp-season-lollipops` (C4 2.2.4): Top-10 MVP lollipops across 8 seasons.
 pub fn build_mvp_season_lollipops(db: &SoccerDb, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.8, 0.7);
@@ -29,32 +43,16 @@ pub fn build_mvp_season_lollipops(db: &SoccerDb, p: &SceneParams, batch: &mut Sc
     let mut winner_tips: Vec<Vec3> = Vec::with_capacity(8);
     for season in 0..8usize {
         let x = -3.15 + (season as f32) * 0.90;
-        let w_s = 0.58 + 0.04 * ((season % 4) as f32);
-        let mut ranked: Vec<(u32, f32)> = base
-            .iter()
-            .take(18)
-            .map(|v| {
-                let jitter = ((v.player_api_id as usize + season * 7) % 11) as f32 * 0.035;
-                (v.player_api_id, w_s * v.quality_z + (1.0 - w_s) * v.impact_z + jitter)
-            })
-            .collect();
-        sort_small_by(&mut ranked, |a, b| b.1.total_cmp(&a.1));
+        let ranked = rank_season_scores(&base, season);
 
         for (rk, &(_pid, sc)) in ranked.iter().take(6).enumerate() {
             let z = -1.6 + (rk as f32) * 0.64;
             let h = ((0.65 + (sc + 1.2) * 0.62) * grow).clamp(0.25, 2.85);
-            let is_win = rk == 0;
-            let col = if is_win {
-                AMBER
-            } else if rk < 3 {
-                EMERALD
-            } else {
-                BLUE
-            };
+            let col = if rk == 0 { AMBER } else if rk < 3 { EMERALD } else { BLUE };
             push_bar_lit(batch, x, z, 0.07, 0.07, 0.0, h, col);
             let tip = Vec3::new(x, h + 0.11, z);
-            push_sphere_lit(batch, tip, if is_win { 0.17 } else { 0.10 }, 10, 14, col, 1.0);
-            if is_win {
+            push_sphere_lit(batch, tip, if rk == 0 { 0.17 } else { 0.10 }, 10, 14, col, 1.0);
+            if rk == 0 {
                 push_ring(batch, tip, Vec3::new(0.0, 1.0, 0.0), 0.26, 18, [AMBER[0], AMBER[1], AMBER[2], 0.85]);
                 winner_tips.push(tip);
             }
@@ -64,6 +62,16 @@ pub fn build_mvp_season_lollipops(db: &SoccerDb, p: &SceneParams, batch: &mut Sc
     for w in winner_tips.windows(2) {
         let mid = w[0].add(w[1]).scale(0.5).add(Vec3::new(0.0, 0.45, 0.0));
         push_bezier_arc(batch, w[0], w[1], mid, 12, [AMBER[0], AMBER[1], AMBER[2], 0.78]);
+    }
+}
+
+fn push_sweep_seams(batch: &mut SceneBatch, cell_win: &[[usize; 6]; 7], wi: usize, mi: usize, x: f32, z: f32, h: f32) {
+    let c = [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.95];
+    if wi + 1 < 7 && cell_win[wi][mi] != cell_win[wi + 1][mi] {
+        batch.push_line(Vec3::new(x + 0.40, h + 0.15, z - 0.36), Vec3::new(x + 0.40, h + 0.15, z + 0.36), c);
+    }
+    if mi + 1 < 6 && cell_win[wi][mi] != cell_win[wi][mi + 1] {
+        batch.push_line(Vec3::new(x - 0.36, h + 0.15, z + 0.40), Vec3::new(x + 0.36, h + 0.15, z + 0.40), c);
     }
 }
 
@@ -85,12 +93,10 @@ pub fn build_weight_sweep_surface(db: &SoccerDb, p: &SceneParams, batch: &mut Sc
         for (mi, &ma) in mins.iter().enumerate() {
             let vals = compute_player_values(db, p.league_id, w, ma);
             let (pid, sc) = vals.first().map_or((0, 0.0), |v| (v.player_api_id, v.score));
-            let cidx = if let Some(pos) = winners.iter().position(|&id| id == pid) {
-                pos
-            } else {
+            let cidx = winners.iter().position(|&id| id == pid).unwrap_or_else(|| {
                 winners.push(pid);
                 winners.len() - 1
-            };
+            });
             cell_win[wi][mi] = cidx;
             cell_score[wi][mi] = sc;
         }
@@ -101,23 +107,8 @@ pub fn build_weight_sweep_surface(db: &SoccerDb, p: &SceneParams, batch: &mut Sc
             let x = -2.4 + (wi as f32) * 0.80;
             let z = -2.0 + (mi as f32) * 0.80;
             let h = ((0.55 + (cell_score[wi][mi] + 0.8) * 0.65) * grow).clamp(0.25, 2.6);
-            let col = palette[cell_win[wi][mi] % palette.len()];
-            push_bar_lit(batch, x, z, 0.68, 0.68, 0.0, h, col);
-            // Highlight regime flip boundaries with glowing seams
-            if wi + 1 < 7 && cell_win[wi][mi] != cell_win[wi + 1][mi] {
-                batch.push_line(
-                    Vec3::new(x + 0.40, h + 0.15, z - 0.36),
-                    Vec3::new(x + 0.40, h + 0.15, z + 0.36),
-                    [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.95],
-                );
-            }
-            if mi + 1 < 6 && cell_win[wi][mi] != cell_win[wi][mi + 1] {
-                batch.push_line(
-                    Vec3::new(x - 0.36, h + 0.15, z + 0.40),
-                    Vec3::new(x + 0.36, h + 0.15, z + 0.40),
-                    [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.95],
-                );
-            }
+            push_bar_lit(batch, x, z, 0.68, 0.68, 0.0, h, palette[cell_win[wi][mi] % palette.len()]);
+            push_sweep_seams(batch, &cell_win, wi, mi, x, z, h);
         }
     }
 }

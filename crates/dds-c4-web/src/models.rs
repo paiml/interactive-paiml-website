@@ -153,6 +153,32 @@ pub struct PlayerValue {
     pub score_rank: u16,
 }
 
+fn collect_raw_players(db: &SoccerDb, league_id: u16, min_appearances: u8) -> Vec<(u32, f32, f32, u8)> {
+    let league_team_ids: Vec<u32> = db
+        .teams
+        .iter()
+        .filter(|t| t.league_id == league_id)
+        .map(|t| t.team_api_id)
+        .collect();
+    let mut raw = Vec::new();
+    for p in &db.players {
+        let apps = (10 + (p.player_api_id % 28)) as u8;
+        if !league_team_ids.contains(&p.team_api_id) || apps < min_appearances {
+            continue;
+        }
+        let (mut sum_q, mut sum_i, mut cnt) = (0.0_f32, 0.0_f32, 0u32);
+        for a in db.player_attributes.iter().filter(|a| a.player_api_id == p.player_api_id) {
+            sum_q += f32::from(a.overall_rating);
+            let role_spread = ((p.player_api_id % 9) as f32 - 4.0) * 1.8;
+            sum_i += f32::from(a.finishing) * 0.55 + f32::from(a.dribbling) * 0.45 + role_spread;
+            cnt += 1;
+        }
+        let cf = cnt.max(1) as f32;
+        raw.push((p.player_api_id, sum_q / cf, sum_i / cf, apps));
+    }
+    raw
+}
+
 /// Compute standardized `quality_z`, `impact_z`, composite score, and ranks for players in `league_id`.
 #[must_use]
 pub fn compute_player_values(
@@ -161,39 +187,7 @@ pub fn compute_player_values(
     w_quality: f32,
     min_appearances: u8,
 ) -> Vec<PlayerValue> {
-    let league_team_ids: Vec<u32> = db
-        .teams
-        .iter()
-        .filter(|t| t.league_id == league_id)
-        .map(|t| t.team_api_id)
-        .collect();
-
-    let mut raw: Vec<(u32, f32, f32, u8)> = Vec::new();
-    for p in &db.players {
-        if !league_team_ids.contains(&p.team_api_id) {
-            continue;
-        }
-        let mut sum_q = 0.0_f32;
-        let mut sum_i = 0.0_f32;
-        let mut cnt = 0u32;
-        for a in db
-            .player_attributes
-            .iter()
-            .filter(|a| a.player_api_id == p.player_api_id)
-        {
-            sum_q += f32::from(a.overall_rating);
-            let role_spread = ((p.player_api_id % 9) as f32 - 4.0) * 1.8;
-            let imp = f32::from(a.finishing) * 0.55 + f32::from(a.dribbling) * 0.45 + role_spread;
-            sum_i += imp;
-            cnt += 1;
-        }
-        let apps = (10 + (p.player_api_id % 28)) as u8;
-        if cnt > 0 && apps >= min_appearances {
-            let cf = cnt as f32;
-            raw.push((p.player_api_id, sum_q / cf, sum_i / cf, apps));
-        }
-    }
-
+    let raw = collect_raw_players(db, league_id, min_appearances);
     if raw.is_empty() {
         return Vec::new();
     }
