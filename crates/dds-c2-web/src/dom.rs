@@ -292,9 +292,7 @@ fn set_bridge_prop(bridge: &js_sys::Object, name: &str, val: &JsValue) {
     let _ = js_sys::Reflect::set(bridge, &JsValue::from_str(name), val);
 }
 
-fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
-    let bridge = js_sys::Object::new();
-
+fn bind_manual_and_size(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC2Mount>>) {
     let m_manual = Rc::clone(mount);
     let set_manual = Closure::<dyn FnMut(bool)>::new(move |enabled: bool| {
         let should_resume = m_manual.try_borrow_mut().is_ok_and(|mut inner| {
@@ -312,7 +310,7 @@ fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
             start_raf_loop(&m_manual);
         }
     });
-    set_bridge_prop(&bridge, "setManualStep", set_manual.as_ref());
+    set_bridge_prop(bridge, "setManualStep", set_manual.as_ref());
     set_manual.forget();
 
     let m_size = Rc::clone(mount);
@@ -325,9 +323,11 @@ fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
             inner.controller.mark_dirty();
         }
     });
-    set_bridge_prop(&bridge, "setSize", set_size.as_ref());
+    set_bridge_prop(bridge, "setSize", set_size.as_ref());
     set_size.forget();
+}
 
+fn bind_params_and_steps(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC2Mount>>) {
     let m_params = Rc::clone(mount);
     let set_params = Closure::<dyn FnMut(String)>::new(move |spec: String| {
         if let Ok(mut inner) = m_params.try_borrow_mut() {
@@ -336,7 +336,7 @@ fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
             inner.update_readouts();
         }
     });
-    set_bridge_prop(&bridge, "setParams", set_params.as_ref());
+    set_bridge_prop(bridge, "setParams", set_params.as_ref());
     set_params.forget();
 
     let m_step = Rc::clone(mount);
@@ -346,7 +346,7 @@ fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
             inner.update_readouts();
         }
     });
-    set_bridge_prop(&bridge, "step", step_fn.as_ref());
+    set_bridge_prop(bridge, "step", step_fn.as_ref());
     step_fn.forget();
 
     let m_step_to = Rc::clone(mount);
@@ -356,9 +356,11 @@ fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
             inner.update_readouts();
         }
     });
-    set_bridge_prop(&bridge, "stepTo", step_to_fn.as_ref());
+    set_bridge_prop(bridge, "stepTo", step_to_fn.as_ref());
     step_to_fn.forget();
+}
 
+fn bind_render_bridge(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC2Mount>>) {
     let m_render = Rc::clone(mount);
     let render_fn = Closure::<dyn FnMut()>::new(move || {
         if let Ok(mut inner) = m_render.try_borrow_mut() {
@@ -369,10 +371,16 @@ fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
             }
         }
     });
-    set_bridge_prop(&bridge, "render", render_fn.as_ref());
-    set_bridge_prop(&bridge, "renderFrame", render_fn.as_ref());
+    set_bridge_prop(bridge, "render", render_fn.as_ref());
+    set_bridge_prop(bridge, "renderFrame", render_fn.as_ref());
     render_fn.forget();
+}
 
+fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let bridge = js_sys::Object::new();
+    bind_manual_and_size(&bridge, mount);
+    bind_params_and_steps(&bridge, mount);
+    bind_render_bridge(&bridge, mount);
     let _ = js_sys::Reflect::set(window, &JsValue::from_str("__paimlSim"), &bridge);
 }
 
@@ -426,42 +434,32 @@ fn wire_context_events(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount
     on_rest.forget();
 }
 
-fn wire_pointer_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>) {
-    let m_down = Rc::clone(mount);
-    let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
-        if let Ok(mut inner) = m_down.try_borrow_mut() {
-            inner.controller.set_dragging(true);
-            inner.last_pointer = Some((f64::from(ev.client_x()), f64::from(ev.client_y())));
-            let _ = inner.canvas.set_pointer_capture(ev.pointer_id());
-        }
-    });
-    let _ =
-        canvas.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
-    on_down.forget();
-
+fn wire_pointer_move(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>) {
     let m_move = Rc::clone(mount);
     let on_move = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        let Ok(mut inner) = m_move.try_borrow_mut() else {
+            return;
+        };
         if ev.buttons() == 0 {
-            if let Ok(mut inner) = m_move.try_borrow_mut() {
-                inner.last_pointer = None;
-                inner.controller.set_dragging(false);
-            }
+            inner.last_pointer = None;
+            inner.controller.set_dragging(false);
             return;
         }
-        if let Ok(mut inner) = m_move.try_borrow_mut() {
-            let cur = (f64::from(ev.client_x()), f64::from(ev.client_y()));
-            if let Some(prev) = inner.last_pointer {
-                let dx = (cur.0 - prev.0) as f32;
-                let dy = (cur.1 - prev.1) as f32;
-                inner.controller.orbit_camera(-dx * 0.008, dy * 0.008);
-            }
-            inner.last_pointer = Some(cur);
+        let cur = (f64::from(ev.client_x()), f64::from(ev.client_y()));
+        if let Some(prev) = inner.last_pointer {
+            inner.controller.orbit_camera(
+                -((cur.0 - prev.0) as f32) * 0.008,
+                ((cur.1 - prev.1) as f32) * 0.008,
+            );
         }
+        inner.last_pointer = Some(cur);
     });
     let _ =
         canvas.add_event_listener_with_callback("pointermove", on_move.as_ref().unchecked_ref());
     on_move.forget();
+}
 
+fn wire_pointer_up_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>) {
     let m_up = Rc::clone(mount);
     let on_up = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
         if let Ok(mut inner) = m_up.try_borrow_mut() {
@@ -485,6 +483,22 @@ fn wire_pointer_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mo
     });
     let _ = canvas.add_event_listener_with_callback("wheel", on_wheel.as_ref().unchecked_ref());
     on_wheel.forget();
+}
+
+fn wire_pointer_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let m_down = Rc::clone(mount);
+    let on_down = Closure::<dyn FnMut(PointerEvent)>::new(move |ev: PointerEvent| {
+        if let Ok(mut inner) = m_down.try_borrow_mut() {
+            inner.controller.set_dragging(true);
+            inner.last_pointer = Some((f64::from(ev.client_x()), f64::from(ev.client_y())));
+            let _ = inner.canvas.set_pointer_capture(ev.pointer_id());
+        }
+    });
+    let _ =
+        canvas.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
+    on_down.forget();
+    wire_pointer_move(canvas, mount);
+    wire_pointer_up_and_wheel(canvas, mount);
 }
 
 fn wire_controls(root: &Element, mount: &Rc<RefCell<DdsC2Mount>>) {
@@ -528,6 +542,15 @@ fn wire_controls(root: &Element, mount: &Rc<RefCell<DdsC2Mount>>) {
     }
 }
 
+fn any_entry_intersecting(entries: &js_sys::Array) -> bool {
+    (0..entries.length()).any(|idx| {
+        entries
+            .get(idx)
+            .dyn_into::<IntersectionObserverEntry>()
+            .is_ok_and(|entry| entry.is_intersecting())
+    })
+}
+
 fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>) {
     let options = IntersectionObserverInit::new();
     options.set_root_margin("200px");
@@ -535,16 +558,7 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Moun
     let m_cb = Rc::clone(mount);
     let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
         move |entries: js_sys::Array, observer: IntersectionObserver| {
-            let mut hit = false;
-            for idx in 0..entries.length() {
-                if let Ok(entry) = entries.get(idx).dyn_into::<IntersectionObserverEntry>() {
-                    if entry.is_intersecting() {
-                        hit = true;
-                        break;
-                    }
-                }
-            }
-            if hit {
+            if any_entry_intersecting(&entries) {
                 observer.disconnect();
                 if let Ok(mut inner) = m_cb.try_borrow_mut() {
                     inner.init_renderer();
@@ -581,23 +595,26 @@ fn schedule_raf(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot) {
     }
 }
 
-fn raf_step(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot, epoch: u32) {
-    let keep_going = match mount.try_borrow_mut() {
-        Ok(mut m) => m.raf_gen == epoch && m.tick(),
-        Err(_) => true,
-    };
-    if !keep_going {
-        if let Ok(mut m) = mount.try_borrow_mut() {
-            if m.raf_gen == epoch {
-                m.raf_running = false;
-            }
+fn stop_raf_slot(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot, epoch: u32) {
+    if let Ok(mut m) = mount.try_borrow_mut() {
+        if m.raf_gen == epoch {
+            m.raf_running = false;
         }
-        if let Ok(mut s) = slot.try_borrow_mut() {
-            *s = None;
-        }
-        return;
     }
-    schedule_raf(mount, slot);
+    if let Ok(mut s) = slot.try_borrow_mut() {
+        *s = None;
+    }
+}
+
+fn raf_step(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot, epoch: u32) {
+    let keep_going = mount
+        .try_borrow_mut()
+        .map_or(true, |mut m| m.raf_gen == epoch && m.tick());
+    if keep_going {
+        schedule_raf(mount, slot);
+    } else {
+        stop_raf_slot(mount, slot, epoch);
+    }
 }
 
 fn start_raf_loop(mount: &Rc<RefCell<DdsC2Mount>>) {

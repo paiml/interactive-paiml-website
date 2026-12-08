@@ -48,6 +48,15 @@ impl Default for SceneParams {
     }
 }
 
+fn ecdf_step_color(k: usize) -> [f32; 3] {
+    match k {
+        0..=2 => BLUE,
+        3..=4 => EMERALD,
+        5..=6 => AMBER,
+        _ => CORAL,
+    }
+}
+
 /// 1. `c2-percentile-staircase` (C2 1.1.5): 3D ECDF staircase of total match goals + P25/P50/P75 glass planes.
 pub fn build_percentile_staircase(ecdf: &EcdfGoals, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.4, 2.8, 0.7);
@@ -66,15 +75,7 @@ pub fn build_percentile_staircase(ecdf: &EcdfGoals, p: &SceneParams, batch: &mut
         let local = ((rise * 1.4) - (k as f32) * 0.04).clamp(0.08, 1.0);
         let h = (cdf * max_h * local).max(0.06);
         let x = x0 + (k as f32) * step_w;
-        let col = if k <= 2 {
-            BLUE
-        } else if k <= 4 {
-            EMERALD
-        } else if k <= 6 {
-            AMBER
-        } else {
-            CORAL
-        };
+        let col = ecdf_step_color(k);
         let depth = 0.95 + 0.35 * (1.0 - cdf);
         push_bar_lit(batch, x, 0.0, step_w * 0.86, depth, 0.0, h, col);
         batch.push_point(Vec3::new(x, h + 0.09, 0.0), [col[0], col[1], col[2], 0.95]);

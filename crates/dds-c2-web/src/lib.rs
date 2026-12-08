@@ -31,19 +31,20 @@ pub const DEFAULT_LOADER_FILENAME: &str = "dds_c2_web.js";
 pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 250.0;
 
 /// All 11 bespoke Course 2 WebGL2 simulation presets.
+#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DdsC2Preset {
-    PercentileStaircase,
-    SkewTailsHist,
-    LeagueBoxArray,
-    HomeAdvantagePairs,
-    RunningRateRibbon,
-    PoissonFitBars,
-    SeasonMonteCarloCloud,
-    ConfounderPlanes,
-    ZscoreShelf,
-    LeagueZTerrain,
-    BootstrapCloud,
+    PercentileStaircase = 0,
+    SkewTailsHist = 1,
+    LeagueBoxArray = 2,
+    HomeAdvantagePairs = 3,
+    RunningRateRibbon = 4,
+    PoissonFitBars = 5,
+    SeasonMonteCarloCloud = 6,
+    ConfounderPlanes = 7,
+    ZscoreShelf = 8,
+    LeagueZTerrain = 9,
+    BootstrapCloud = 10,
 }
 
 /// Ordered slice of all 11 Course 2 presets.
@@ -61,117 +62,124 @@ pub const ALL_PRESETS: [DdsC2Preset; 11] = [
     DdsC2Preset::BootstrapCloud,
 ];
 
+struct PresetMeta {
+    slug: &'static str,
+    aria_label: &'static str,
+    cam: [f32; 6],
+    orbit_rate: f32,
+}
+
+const PRESET_META: [PresetMeta; 11] = [
+    PresetMeta {
+        slug: "c2-percentile-staircase",
+        aria_label: "3D empirical CDF staircase of match goals sliced by 25th, 50th, and 75th percentile planes",
+        cam: [0.48, 0.34, 8.6, 0.0, 1.35, 0.0],
+        orbit_rate: 0.14,
+    },
+    PresetMeta {
+        slug: "c2-skew-tails-hist",
+        aria_label: "3D extruded player rating histogram showing physical distance between mean and median",
+        cam: [0.36, 0.30, 8.8, 0.0, 1.35, 0.20],
+        orbit_rate: 0.10,
+    },
+    PresetMeta {
+        slug: "c2-league-box-array",
+        aria_label: "3D side-by-side box-and-whisker array across 11 soccer leagues with floating outliers",
+        cam: [0.28, 0.28, 9.6, 0.0, 1.35, 0.0],
+        orbit_rate: 0.10,
+    },
+    PresetMeta {
+        slug: "c2-home-advantage-pairs",
+        aria_label: "3D paired home-win and away-win pillars per league capped with Wilson 95 percent intervals",
+        cam: [0.48, 0.44, 9.8, 0.0, 1.20, 0.0],
+        orbit_rate: 0.14,
+    },
+    PresetMeta {
+        slug: "c2-running-rate-ribbon",
+        aria_label: "3D cumulative home-win rate path with narrowing Wilson 95 percent confidence ribbon",
+        cam: [0.42, 0.36, 9.2, 0.0, 1.35, 0.0],
+        orbit_rate: 0.08,
+    },
+    PresetMeta {
+        slug: "c2-poisson-fit-bars",
+        aria_label: "3D fitted Poisson PMF bars alongside observed European soccer goal frequencies",
+        cam: [0.38, 0.36, 8.4, 0.0, 1.25, 0.0],
+        orbit_rate: 0.10,
+    },
+    PresetMeta {
+        slug: "c2-season-monte-carlo-cloud",
+        aria_label: "3D Monte Carlo cloud of 1000 seeded Poisson seasons with mean and one-SD ellipsoid",
+        cam: [0.56, 0.34, 7.2, 0.0, 1.45, 0.0],
+        orbit_rate: 0.18,
+    },
+    PresetMeta {
+        slug: "c2-confounder-planes",
+        aria_label: "3D scatter cloud comparing pooled regression plane against within-league slope planes",
+        cam: [-0.32, 0.34, 8.8, 0.0, 1.55, 0.0],
+        orbit_rate: 0.18,
+    },
+    PresetMeta {
+        slug: "c2-zscore-shelf",
+        aria_label: "3D player z-score ranking shelf dynamically re-sorting as overall and potential weights shift",
+        cam: [0.26, 0.30, 9.2, 0.0, 1.30, 0.15],
+        orbit_rate: 0.08,
+    },
+    PresetMeta {
+        slug: "c2-league-z-terrain",
+        aria_label: "3D league by season goals z-score heightfield terrain sliced by a zero equilibrium plane",
+        cam: [0.64, 0.44, 9.4, 0.0, 1.15, 0.0],
+        orbit_rate: 0.14,
+    },
+    PresetMeta {
+        slug: "c2-bootstrap-cloud",
+        aria_label: "3D cloud of 2000 bootstrap resamples of match rates enclosed by a 95 percent interval box",
+        cam: [0.54, 0.34, 7.6, 0.0, 1.50, 0.0],
+        orbit_rate: 0.18,
+    },
+];
+
+fn slug_matches_attr(slug: &str, attr: &str) -> bool {
+    slug.len() == attr.len()
+        && slug
+            .bytes()
+            .zip(attr.bytes())
+            .all(|(s, a)| s == a || (s == b'-' && a == b'_'))
+}
+
 impl DdsC2Preset {
     /// Canonical kebab-case slug matching `C1-C5-WEBGL-SIM-PLAN.md` §2.2.
     #[must_use]
     pub const fn slug(self) -> &'static str {
-        match self {
-            Self::PercentileStaircase => "c2-percentile-staircase",
-            Self::SkewTailsHist => "c2-skew-tails-hist",
-            Self::LeagueBoxArray => "c2-league-box-array",
-            Self::HomeAdvantagePairs => "c2-home-advantage-pairs",
-            Self::RunningRateRibbon => "c2-running-rate-ribbon",
-            Self::PoissonFitBars => "c2-poisson-fit-bars",
-            Self::SeasonMonteCarloCloud => "c2-season-monte-carlo-cloud",
-            Self::ConfounderPlanes => "c2-confounder-planes",
-            Self::ZscoreShelf => "c2-zscore-shelf",
-            Self::LeagueZTerrain => "c2-league-z-terrain",
-            Self::BootstrapCloud => "c2-bootstrap-cloud",
-        }
+        PRESET_META[self as usize].slug
     }
 
     /// Parse `data-sim-preset` (`kebab-case` or `snake_case`).
     #[must_use]
     pub fn from_attr(attr: &str) -> Option<Self> {
-        match attr.trim() {
-            "c2-percentile-staircase" | "c2_percentile_staircase" => {
-                Some(Self::PercentileStaircase)
-            }
-            "c2-skew-tails-hist" | "c2_skew_tails_hist" => Some(Self::SkewTailsHist),
-            "c2-league-box-array" | "c2_league_box_array" => Some(Self::LeagueBoxArray),
-            "c2-home-advantage-pairs" | "c2_home_advantage_pairs" => Some(Self::HomeAdvantagePairs),
-            "c2-running-rate-ribbon" | "c2_running_rate_ribbon" => Some(Self::RunningRateRibbon),
-            "c2-poisson-fit-bars" | "c2_poisson_fit_bars" => Some(Self::PoissonFitBars),
-            "c2-season-monte-carlo-cloud" | "c2_season_monte_carlo_cloud" => {
-                Some(Self::SeasonMonteCarloCloud)
-            }
-            "c2-confounder-planes" | "c2_confounder_planes" => Some(Self::ConfounderPlanes),
-            "c2-zscore-shelf" | "c2_zscore_shelf" => Some(Self::ZscoreShelf),
-            "c2-league-z-terrain" | "c2_league_z_terrain" => Some(Self::LeagueZTerrain),
-            "c2-bootstrap-cloud" | "c2_bootstrap_cloud" => Some(Self::BootstrapCloud),
-            _ => None,
-        }
+        let trimmed = attr.trim();
+        ALL_PRESETS
+            .iter()
+            .copied()
+            .find(|p| slug_matches_attr(p.slug(), trimmed))
     }
 
     /// Accessible default `aria-label`.
     #[must_use]
     pub const fn aria_label(self) -> &'static str {
-        match self {
-            Self::PercentileStaircase => {
-                "3D empirical CDF staircase of match goals sliced by 25th, 50th, and 75th percentile planes"
-            }
-            Self::SkewTailsHist => {
-                "3D extruded player rating histogram showing physical distance between mean and median"
-            }
-            Self::LeagueBoxArray => {
-                "3D side-by-side box-and-whisker array across 11 soccer leagues with floating outliers"
-            }
-            Self::HomeAdvantagePairs => {
-                "3D paired home-win and away-win pillars per league capped with Wilson 95 percent intervals"
-            }
-            Self::RunningRateRibbon => {
-                "3D cumulative home-win rate path with narrowing Wilson 95 percent confidence ribbon"
-            }
-            Self::PoissonFitBars => {
-                "3D fitted Poisson PMF bars alongside observed European soccer goal frequencies"
-            }
-            Self::SeasonMonteCarloCloud => {
-                "3D Monte Carlo cloud of 1000 seeded Poisson seasons with mean and one-SD ellipsoid"
-            }
-            Self::ConfounderPlanes => {
-                "3D scatter cloud comparing pooled regression plane against within-league slope planes"
-            }
-            Self::ZscoreShelf => {
-                "3D player z-score ranking shelf dynamically re-sorting as overall and potential weights shift"
-            }
-            Self::LeagueZTerrain => {
-                "3D league by season goals z-score heightfield terrain sliced by a zero equilibrium plane"
-            }
-            Self::BootstrapCloud => {
-                "3D cloud of 2000 bootstrap resamples of match rates enclosed by a 95 percent interval box"
-            }
-        }
+        PRESET_META[self as usize].aria_label
     }
 
     /// Curated studio framing camera per preset.
     #[must_use]
     pub fn default_camera(self) -> Camera3D {
-        match self {
-            Self::PercentileStaircase => Camera3D::new(0.48, 0.34, 8.6, Vec3::new(0.0, 1.35, 0.0)),
-            Self::SkewTailsHist => Camera3D::new(0.36, 0.30, 8.8, Vec3::new(0.0, 1.35, 0.20)),
-            Self::LeagueBoxArray => Camera3D::new(0.28, 0.28, 9.6, Vec3::new(0.0, 1.35, 0.0)),
-            Self::HomeAdvantagePairs => Camera3D::new(0.48, 0.44, 9.8, Vec3::new(0.0, 1.20, 0.0)),
-            Self::RunningRateRibbon => Camera3D::new(0.42, 0.36, 9.2, Vec3::new(0.0, 1.35, 0.0)),
-            Self::PoissonFitBars => Camera3D::new(0.38, 0.36, 8.4, Vec3::new(0.0, 1.25, 0.0)),
-            Self::SeasonMonteCarloCloud => {
-                Camera3D::new(0.56, 0.34, 7.2, Vec3::new(0.0, 1.45, 0.0))
-            }
-            Self::ConfounderPlanes => Camera3D::new(-0.32, 0.34, 8.8, Vec3::new(0.0, 1.55, 0.0)),
-            Self::ZscoreShelf => Camera3D::new(0.26, 0.30, 9.2, Vec3::new(0.0, 1.30, 0.15)),
-            Self::LeagueZTerrain => Camera3D::new(0.64, 0.44, 9.4, Vec3::new(0.0, 1.15, 0.0)),
-            Self::BootstrapCloud => Camera3D::new(0.54, 0.34, 7.6, Vec3::new(0.0, 1.50, 0.0)),
-        }
+        let c = PRESET_META[self as usize].cam;
+        Camera3D::new(c[0], c[1], c[2], Vec3::new(c[3], c[4], c[5]))
     }
 
     /// Slow ambient orbit speed (radians/sec) during free playback.
     #[must_use]
     pub const fn auto_orbit_rate(self) -> f32 {
-        match self {
-            Self::SeasonMonteCarloCloud | Self::ConfounderPlanes | Self::BootstrapCloud => 0.18,
-            Self::LeagueZTerrain | Self::PercentileStaircase | Self::HomeAdvantagePairs => 0.14,
-            Self::SkewTailsHist | Self::LeagueBoxArray | Self::PoissonFitBars => 0.10,
-            Self::RunningRateRibbon | Self::ZscoreShelf => 0.08,
-        }
+        PRESET_META[self as usize].orbit_rate
     }
 }
 
@@ -190,29 +198,56 @@ enum CachedData {
     Bootstrap(stats::BootstrapCloud),
 }
 
+fn build_ecdf(db: &SoccerDb) -> CachedData {
+    CachedData::Ecdf(stats::compute_ecdf_goals(db))
+}
+fn build_hist(db: &SoccerDb) -> CachedData {
+    CachedData::Hist(stats::compute_rating_histogram(db))
+}
+fn build_boxes(db: &SoccerDb) -> CachedData {
+    CachedData::Boxes(stats::compute_league_boxes(db))
+}
+fn build_home_away(db: &SoccerDb) -> CachedData {
+    CachedData::HomeAway(stats::compute_home_advantage_pairs(db))
+}
+fn build_ribbon(db: &SoccerDb) -> CachedData {
+    CachedData::Ribbon(stats::compute_running_rate_ribbon(db))
+}
+fn build_poisson(db: &SoccerDb) -> CachedData {
+    CachedData::Poisson(stats::compute_poisson_fit(db))
+}
+fn build_mc(db: &SoccerDb) -> CachedData {
+    CachedData::MonteCarlo(stats::simulate_monte_carlo_seasons(db, db.seed, 1000))
+}
+fn build_conf(db: &SoccerDb) -> CachedData {
+    CachedData::Confounder(stats::compute_confounder_data(db))
+}
+fn build_zscores(db: &SoccerDb) -> CachedData {
+    CachedData::ZScores(stats::compute_top_player_zscores(db))
+}
+fn build_league_z(db: &SoccerDb) -> CachedData {
+    CachedData::LeagueZ(Box::new(stats::compute_league_z_matrix(db)))
+}
+fn build_boot(db: &SoccerDb) -> CachedData {
+    CachedData::Bootstrap(stats::compute_bootstrap_cloud(db, db.seed, 2000))
+}
+
 impl CachedData {
     fn build(preset: DdsC2Preset, db: &SoccerDb) -> Self {
-        match preset {
-            DdsC2Preset::PercentileStaircase => Self::Ecdf(stats::compute_ecdf_goals(db)),
-            DdsC2Preset::SkewTailsHist => Self::Hist(stats::compute_rating_histogram(db)),
-            DdsC2Preset::LeagueBoxArray => Self::Boxes(stats::compute_league_boxes(db)),
-            DdsC2Preset::HomeAdvantagePairs => {
-                Self::HomeAway(stats::compute_home_advantage_pairs(db))
-            }
-            DdsC2Preset::RunningRateRibbon => Self::Ribbon(stats::compute_running_rate_ribbon(db)),
-            DdsC2Preset::PoissonFitBars => Self::Poisson(stats::compute_poisson_fit(db)),
-            DdsC2Preset::SeasonMonteCarloCloud => {
-                Self::MonteCarlo(stats::simulate_monte_carlo_seasons(db, db.seed, 1000))
-            }
-            DdsC2Preset::ConfounderPlanes => Self::Confounder(stats::compute_confounder_data(db)),
-            DdsC2Preset::ZscoreShelf => Self::ZScores(stats::compute_top_player_zscores(db)),
-            DdsC2Preset::LeagueZTerrain => {
-                Self::LeagueZ(Box::new(stats::compute_league_z_matrix(db)))
-            }
-            DdsC2Preset::BootstrapCloud => {
-                Self::Bootstrap(stats::compute_bootstrap_cloud(db, db.seed, 2000))
-            }
-        }
+        const BUILDERS: [fn(&SoccerDb) -> CachedData; 11] = [
+            build_ecdf,
+            build_hist,
+            build_boxes,
+            build_home_away,
+            build_ribbon,
+            build_poisson,
+            build_mc,
+            build_conf,
+            build_zscores,
+            build_league_z,
+            build_boot,
+        ];
+        BUILDERS[preset as usize](db)
     }
 }
 
@@ -479,66 +514,143 @@ impl DdsC2Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    fn set_speed(&mut self, num: f32) {
+        self.speed = num.clamp(0.05, 8.0);
+    }
+
+    fn set_time(&mut self, num: f32) {
+        self.step_to(num.max(0.0));
+    }
+
+    fn set_bar_scale(&mut self, num: f32) {
+        self.params.bar_scale = Some(num.clamp(0.0, 2.0));
+    }
+
+    fn set_plane_sweep(&mut self, num: f32) {
+        self.params.plane_sweep = Some(num.clamp(0.0, 1.0));
+    }
+
+    fn set_explode(&mut self, num: f32) {
+        self.params.explode = Some(num.clamp(0.0, 1.0));
+    }
+
+    fn set_merge(&mut self, num: f32) {
+        self.params.merge = Some(num.clamp(0.0, 1.0));
+    }
+
+    fn set_height(&mut self, num: f32) {
+        self.params.height = Some(num.clamp(0.0, 2.0));
+    }
+
+    fn set_weight(&mut self, num: f32) {
+        self.params.weight_override = Some(num.clamp(0.0, 1.0));
+    }
+
+    fn set_orbit_deg(&mut self, num: f32) {
+        self.camera.yaw = self.preset.default_camera().yaw + num.to_radians();
+    }
+
+    fn set_yaw(&mut self, num: f32) {
+        self.camera.orbit(num, 0.0);
+    }
+
+    fn set_pitch(&mut self, num: f32) {
+        self.camera.orbit(0.0, num);
+    }
+
+    fn set_zoom(&mut self, num: f32) {
+        if num > 0.0 {
+            self.camera.zoom(num.clamp(0.25, 4.0));
+        }
+    }
+
     fn apply_numeric_override(&mut self, key: &str, val: &str) {
+        type NumHandler = fn(&mut DdsC2Controller, f32);
+        const TABLE: &[(&str, NumHandler)] = &[
+            ("speed", DdsC2Controller::set_speed),
+            ("t", DdsC2Controller::set_time),
+            ("time", DdsC2Controller::set_time),
+            ("bar_scale", DdsC2Controller::set_bar_scale),
+            ("step_rise", DdsC2Controller::set_bar_scale),
+            ("season_count", DdsC2Controller::set_bar_scale),
+            ("points", DdsC2Controller::set_bar_scale),
+            ("plane_sweep", DdsC2Controller::set_plane_sweep),
+            ("path_len", DdsC2Controller::set_plane_sweep),
+            ("plane_pooled", DdsC2Controller::set_plane_sweep),
+            ("explode", DdsC2Controller::set_explode),
+            ("ellipse", DdsC2Controller::set_explode),
+            ("box", DdsC2Controller::set_explode),
+            ("outliers", DdsC2Controller::set_explode),
+            ("cap", DdsC2Controller::set_explode),
+            ("merge", DdsC2Controller::set_merge),
+            ("obs_bars", DdsC2Controller::set_merge),
+            ("plane_within", DdsC2Controller::set_merge),
+            ("height", DdsC2Controller::set_height),
+            ("ribbon_w", DdsC2Controller::set_height),
+            ("weight", DdsC2Controller::set_weight),
+            ("orbit_deg", DdsC2Controller::set_orbit_deg),
+            ("yaw", DdsC2Controller::set_yaw),
+            ("pitch", DdsC2Controller::set_pitch),
+            ("zoom", DdsC2Controller::set_zoom),
+        ];
         let Some(num) = parse_f32_simple(val) else {
             return;
         };
-        match key {
-            "speed" => self.speed = num.clamp(0.05, 8.0),
-            "t" | "time" => self.step_to(num.max(0.0)),
-            "bar_scale" | "step_rise" | "season_count" | "points" => {
-                self.params.bar_scale = Some(num.clamp(0.0, 2.0));
-            }
-            "plane_sweep" | "path_len" | "plane_pooled" => {
-                self.params.plane_sweep = Some(num.clamp(0.0, 1.0));
-            }
-            "explode" | "ellipse" | "box" | "outliers" | "cap" => {
-                self.params.explode = Some(num.clamp(0.0, 1.0));
-            }
-            "merge" | "obs_bars" | "plane_within" => {
-                self.params.merge = Some(num.clamp(0.0, 1.0));
-            }
-            "height" | "ribbon_w" => self.params.height = Some(num.clamp(0.0, 2.0)),
-            "weight" => self.params.weight_override = Some(num.clamp(0.0, 1.0)),
-            "orbit_deg" => self.camera.yaw = self.preset.default_camera().yaw + num.to_radians(),
-            "yaw" => self.camera.orbit(num, 0.0),
-            "pitch" => self.camera.orbit(0.0, num),
-            "zoom" if num > 0.0 => self.camera.zoom(num.clamp(0.25, 4.0)),
-            _ => {}
+        if let Some(&(_, handler)) = TABLE.iter().find(|&&(k, _)| k == key) {
+            handler(self, num);
+        }
+    }
+
+    fn set_preset_str(&mut self, val: &str) {
+        if let Some(p) = DdsC2Preset::from_attr(val) {
+            self.preset = p;
+            self.camera = p.default_camera();
+            self.cached = CachedData::build(p, &self.db);
+        }
+    }
+
+    fn set_scenario_str(&mut self, val: &str) {
+        let target = parse_u32_simple(val).unwrap_or(0) % 4;
+        self.scenario_idx = 0;
+        for _ in 0..target {
+            self.cycle_scenario();
+        }
+    }
+
+    fn set_seed_str(&mut self, val: &str) {
+        if let Some(s) = parse_u32_simple(val) {
+            self.db = SoccerDb::generate(u64::from(s));
+            self.cached = CachedData::build(self.preset, &self.db);
+        }
+    }
+
+    fn set_league_str(&mut self, val: &str) {
+        self.params.league_id = self.db.resolve_league_id(val);
+    }
+
+    fn set_mode_str(&mut self, val: &str) {
+        self.params.z_mode = !val.eq_ignore_ascii_case("raw");
+    }
+
+    fn set_step_str(&mut self, val: &str) {
+        let n = parse_u32_simple(val).unwrap_or(0).min(600);
+        for _ in 0..n {
+            self.step_deterministic(1.0 / 60.0);
         }
     }
 
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
-        match key {
-            "preset" => {
-                if let Some(p) = DdsC2Preset::from_attr(val) {
-                    self.preset = p;
-                    self.camera = p.default_camera();
-                    self.cached = CachedData::build(p, &self.db);
-                }
-            }
-            "scenario" => {
-                let target = parse_u32_simple(val).unwrap_or(0) % 4;
-                self.scenario_idx = 0;
-                for _ in 0..target {
-                    self.cycle_scenario();
-                }
-            }
-            "league" => self.params.league_id = self.db.resolve_league_id(val),
-            "mode" => self.params.z_mode = !val.eq_ignore_ascii_case("raw"),
-            "step" => {
-                let n = parse_u32_simple(val).unwrap_or(0).min(600);
-                for _ in 0..n {
-                    self.step_deterministic(1.0 / 60.0);
-                }
-            }
-            "seed" => {
-                if let Some(s) = parse_u32_simple(val) {
-                    self.db = SoccerDb::generate(u64::from(s));
-                    self.cached = CachedData::build(self.preset, &self.db);
-                }
-            }
-            _ => {}
+        type StrHandler = fn(&mut DdsC2Controller, &str);
+        const TABLE: &[(&str, StrHandler)] = &[
+            ("preset", DdsC2Controller::set_preset_str),
+            ("scenario", DdsC2Controller::set_scenario_str),
+            ("seed", DdsC2Controller::set_seed_str),
+            ("league", DdsC2Controller::set_league_str),
+            ("mode", DdsC2Controller::set_mode_str),
+            ("step", DdsC2Controller::set_step_str),
+        ];
+        if let Some(&(_, handler)) = TABLE.iter().find(|&&(k, _)| k == key) {
+            handler(self, val);
         }
     }
 
@@ -588,76 +700,95 @@ impl DdsC2Controller {
         }
     }
 
-    #[must_use]
-    pub fn invariant_readout(&self) -> String {
-        let mut s = String::with_capacity(48);
-        match &self.cached {
+    fn format_cached_1(cached: &CachedData, s: &mut String) {
+        match cached {
             CachedData::Ecdf(e) => {
                 s.push_str("P50=");
-                push_fixed2(&mut s, e.p50);
+                push_fixed2(s, e.p50);
                 s.push_str(" · n=");
-                push_u32(&mut s, e.total_matches);
+                push_u32(s, e.total_matches);
             }
             CachedData::Hist(h) => {
                 s.push_str("mean=");
-                push_fixed2(&mut s, h.mean);
+                push_fixed2(s, h.mean);
                 s.push_str(" · med=");
-                push_fixed2(&mut s, h.median);
+                push_fixed2(s, h.median);
             }
             CachedData::Boxes(b) => {
                 s.push_str("11 leagues · Q1/Med/Q3=");
-                push_fixed2(&mut s, b[0].median);
+                push_fixed2(s, b[0].median);
             }
             CachedData::HomeAway(p) => {
                 s.push_str("Home=");
-                push_fixed2(&mut s, p[0].home_rate * 100.0);
+                push_fixed2(s, p[0].home_rate * 100.0);
                 s.push_str("% vs Away=");
-                push_fixed2(&mut s, p[0].away_rate * 100.0);
+                push_fixed2(s, p[0].away_rate * 100.0);
                 s.push('%');
             }
+            _ => {}
+        }
+    }
+
+    fn format_cached_2(cached: &CachedData, s: &mut String) {
+        match cached {
             CachedData::Ribbon(r) => {
                 let last = r[r.len() - 1];
                 s.push_str("p=");
-                push_fixed2(&mut s, last.rate * 100.0);
+                push_fixed2(s, last.rate * 100.0);
                 s.push_str("% ±");
-                push_fixed2(&mut s, last.ci_half_width * 100.0);
+                push_fixed2(s, last.ci_half_width * 100.0);
                 s.push('%');
             }
             CachedData::Poisson(po) => {
                 s.push_str("Poisson lambda=");
-                push_fixed2(&mut s, po.lambda);
+                push_fixed2(s, po.lambda);
                 s.push_str(" (k=0..7)");
             }
             CachedData::MonteCarlo(mc) => {
                 s.push_str("1000 seasons · HW=");
-                push_fixed2(&mut s, mc.mean_hw);
+                push_fixed2(s, mc.mean_hw);
                 s.push_str(" ±");
-                push_fixed2(&mut s, mc.sd_hw);
+                push_fixed2(s, mc.sd_hw);
             }
             CachedData::Confounder(cf) => {
                 s.push_str("Pooled slope=");
-                push_fixed2(&mut s, cf.pooled_slope);
+                push_fixed2(s, cf.pooled_slope);
                 s.push_str(" · 11 leagues");
             }
+            _ => {}
+        }
+    }
+
+    fn format_cached_3(cached: &CachedData, s: &mut String) {
+        match cached {
             CachedData::ZScores(z) => {
                 s.push_str("Top ");
-                push_u32(&mut s, z.len() as u32);
+                push_u32(s, z.len() as u32);
                 s.push_str(" players · z-rank");
             }
             CachedData::LeagueZ(m) => {
                 s.push_str("11x8 z-grid · ENG z=");
-                push_fixed2(&mut s, m.z_scores[0][0]);
+                push_fixed2(s, m.z_scores[0][0]);
             }
             CachedData::Bootstrap(b) => {
                 s.push_str("B=");
-                push_u32(&mut s, b.samples.len() as u32);
+                push_u32(s, b.samples.len() as u32);
                 s.push_str(" · 95% CI [");
-                push_fixed2(&mut s, b.ci_lo[0]);
+                push_fixed2(s, b.ci_lo[0]);
                 s.push(',');
-                push_fixed2(&mut s, b.ci_hi[0]);
+                push_fixed2(s, b.ci_hi[0]);
                 s.push(']');
             }
+            _ => {}
         }
+    }
+
+    #[must_use]
+    pub fn invariant_readout(&self) -> String {
+        let mut s = String::with_capacity(48);
+        Self::format_cached_1(&self.cached, &mut s);
+        Self::format_cached_2(&self.cached, &mut s);
+        Self::format_cached_3(&self.cached, &mut s);
         s
     }
 
@@ -674,44 +805,43 @@ impl DdsC2Controller {
         s
     }
 
+    fn dispatch_scene_1(cached: &CachedData, params: &SceneParams, batch: &mut SceneBatch) {
+        match cached {
+            CachedData::Ecdf(e) => scenes_a::build_percentile_staircase(e, params, batch),
+            CachedData::Hist(h) => scenes_a::build_skew_tails_hist(h, params, batch),
+            CachedData::Boxes(b) => scenes_a::build_league_box_array(b, params, batch),
+            CachedData::HomeAway(p) => scenes_a::build_home_advantage_pairs(p, params, batch),
+            _ => {}
+        }
+    }
+
+    fn dispatch_scene_2(cached: &CachedData, params: &SceneParams, batch: &mut SceneBatch) {
+        match cached {
+            CachedData::Ribbon(r) => scenes_a::build_running_rate_ribbon(r, params, batch),
+            CachedData::Poisson(po) => scenes_a::build_poisson_fit_bars(po, params, batch),
+            CachedData::MonteCarlo(mc) => {
+                scenes_b::build_season_monte_carlo_cloud(mc, params, batch);
+            }
+            CachedData::Confounder(cf) => scenes_b::build_confounder_planes(cf, params, batch),
+            _ => {}
+        }
+    }
+
+    fn dispatch_scene_3(cached: &CachedData, params: &SceneParams, batch: &mut SceneBatch) {
+        match cached {
+            CachedData::ZScores(z) => scenes_b::build_zscore_shelf(z, params, batch),
+            CachedData::LeagueZ(m) => scenes_b::build_league_z_terrain(m, params, batch),
+            CachedData::Bootstrap(b) => scenes_b::build_bootstrap_cloud(b, params, batch),
+            _ => {}
+        }
+    }
+
     /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
     pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
         self.batch.clear();
-        match &self.cached {
-            CachedData::Ecdf(e) => {
-                scenes_a::build_percentile_staircase(e, &self.params, &mut self.batch);
-            }
-            CachedData::Hist(h) => {
-                scenes_a::build_skew_tails_hist(h, &self.params, &mut self.batch);
-            }
-            CachedData::Boxes(b) => {
-                scenes_a::build_league_box_array(b, &self.params, &mut self.batch);
-            }
-            CachedData::HomeAway(p) => {
-                scenes_a::build_home_advantage_pairs(p, &self.params, &mut self.batch);
-            }
-            CachedData::Ribbon(r) => {
-                scenes_a::build_running_rate_ribbon(r, &self.params, &mut self.batch);
-            }
-            CachedData::Poisson(po) => {
-                scenes_a::build_poisson_fit_bars(po, &self.params, &mut self.batch);
-            }
-            CachedData::MonteCarlo(mc) => {
-                scenes_b::build_season_monte_carlo_cloud(mc, &self.params, &mut self.batch);
-            }
-            CachedData::Confounder(cf) => {
-                scenes_b::build_confounder_planes(cf, &self.params, &mut self.batch);
-            }
-            CachedData::ZScores(z) => {
-                scenes_b::build_zscore_shelf(z, &self.params, &mut self.batch);
-            }
-            CachedData::LeagueZ(m) => {
-                scenes_b::build_league_z_terrain(m, &self.params, &mut self.batch);
-            }
-            CachedData::Bootstrap(b) => {
-                scenes_b::build_bootstrap_cloud(b, &self.params, &mut self.batch);
-            }
-        }
+        Self::dispatch_scene_1(&self.cached, &self.params, &mut self.batch);
+        Self::dispatch_scene_2(&self.cached, &self.params, &mut self.batch);
+        Self::dispatch_scene_3(&self.cached, &self.params, &mut self.batch);
         (&self.camera, &self.batch)
     }
 }
@@ -845,7 +975,7 @@ mod tests {
         ctrl.apply_params(
             "preset=bad&seed=bad&preset=c2-league-z-terrain&scenario=1&league=FRA&mode=raw&speed=2.0&t=2.0\
              &bar_scale=0.8&plane_sweep=0.6&explode=0.7&merge=0.5&height=1.1&weight=0.7\
-             &orbit_deg=30&yaw=+0.1&pitch=-0.05&zoom=1.1&step=3&seed=1209&bad=xyz&noop",
+             &orbit_deg=30&yaw=+0.1&pitch=-0.05&zoom=1.1&zoom=0&step=3&seed=1209&bad=xyz&noop",
         );
         assert_eq!(ctrl.preset(), DdsC2Preset::LeagueZTerrain);
         assert_eq!(ctrl.scenario_label(), "EUR · 11 Leagues");

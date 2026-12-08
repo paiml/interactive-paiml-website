@@ -158,6 +158,44 @@ fn quantile_from_hist(hist: &[u32; 16], target_rank: u32) -> f32 {
     15.0
 }
 
+fn extract_whisker_and_outliers(hist: &[u32; 16], q3: f32, fence_hi: f32) -> (f32, Vec<f32>) {
+    let mut whisker_hi = q3;
+    let mut outliers = Vec::new();
+    for (v, &cnt) in hist.iter().enumerate().rev() {
+        if cnt == 0 {
+            continue;
+        }
+        let vf = v as f32;
+        if vf > fence_hi {
+            let take = (cnt as usize).min(4 - outliers.len());
+            outliers.resize(outliers.len() + take, vf);
+        } else if vf > whisker_hi {
+            whisker_hi = vf;
+        }
+    }
+    (whisker_hi, outliers)
+}
+
+fn league_box_from_vals(league_id: u16, vals: &[u8]) -> LeagueBoxStats {
+    let hist = sort_u8_counts(vals);
+    let n = vals.len().max(1) as u32;
+    let min = quantile_from_hist(&hist, 0);
+    let q1 = quantile_from_hist(&hist, n / 4);
+    let median = quantile_from_hist(&hist, n / 2);
+    let q3 = quantile_from_hist(&hist, (3 * n) / 4);
+    let iqr = (q3 - q1).max(1.0);
+    let (whisker_hi, outliers) = extract_whisker_and_outliers(&hist, q3, q3 + 1.5 * iqr);
+    LeagueBoxStats {
+        league_id,
+        min,
+        q1,
+        median,
+        q3,
+        whisker_hi,
+        outliers,
+    }
+}
+
 #[must_use]
 pub fn compute_league_boxes(db: &SoccerDb) -> Vec<LeagueBoxStats> {
     let mut by_league: [Vec<u8>; 11] = std::array::from_fn(|_| Vec::new());
@@ -168,41 +206,7 @@ pub fn compute_league_boxes(db: &SoccerDb) -> Vec<LeagueBoxStats> {
     by_league
         .iter()
         .enumerate()
-        .map(|(i, vals)| {
-            let hist = sort_u8_counts(vals);
-            let n = vals.len().max(1) as u32;
-            let min = quantile_from_hist(&hist, 0);
-            let q1 = quantile_from_hist(&hist, n / 4);
-            let median = quantile_from_hist(&hist, n / 2);
-            let q3 = quantile_from_hist(&hist, (3 * n) / 4);
-            let iqr = (q3 - q1).max(1.0);
-            let fence_hi = q3 + 1.5 * iqr;
-            let mut whisker_hi = q3;
-            let mut outliers = Vec::new();
-            for v in (0..16usize).rev() {
-                if hist[v] == 0 {
-                    continue;
-                }
-                let vf = v as f32;
-                if vf > fence_hi {
-                    let take = (hist[v] as usize).min(4 - outliers.len());
-                    for _ in 0..take {
-                        outliers.push(vf);
-                    }
-                } else if vf > whisker_hi {
-                    whisker_hi = vf;
-                }
-            }
-            LeagueBoxStats {
-                league_id: (i as u16) + 1,
-                min,
-                q1,
-                median,
-                q3,
-                whisker_hi,
-                outliers,
-            }
-        })
+        .map(|(i, vals)| league_box_from_vals((i as u16) + 1, vals))
         .collect()
 }
 
@@ -255,9 +259,7 @@ pub struct RunningRatePoint {
     pub ci_half_width: f32,
 }
 
-#[must_use]
-pub fn compute_running_rate_ribbon(db: &SoccerDb) -> Vec<RunningRatePoint> {
-    // Bucket matches chronologically by day_index (0..3000) in O(N) without pulling driftsort or powf.
+fn bucket_matches_by_day(db: &SoccerDb) -> (Vec<u16>, Vec<u16>) {
     let mut day_wins = vec![0u16; 3200];
     let mut day_tot = vec![0u16; 3200];
     for m in &db.matches {
@@ -267,15 +269,22 @@ pub fn compute_running_rate_ribbon(db: &SoccerDb) -> Vec<RunningRatePoint> {
             day_wins[d] += 1;
         }
     }
-    let total = db.matches.len().max(1);
-    let samples = 72usize;
-    let mut out = Vec::with_capacity(samples);
-    let mut checkpoints = [0usize; 72];
-    for (s, cp) in checkpoints.iter_mut().enumerate() {
-        let u = (s as f32) / ((samples - 1) as f32);
+    (day_wins, day_tot)
+}
+
+fn build_ribbon_checkpoints(total: usize) -> [usize; 72] {
+    std::array::from_fn(|s| {
+        let u = (s as f32) / 71.0;
         let n = 10.0 + ((total - 10) as f32) * (u * u * u);
-        *cp = (n.round() as usize).clamp(10, total);
-    }
+        (n.round() as usize).clamp(10, total)
+    })
+}
+
+#[must_use]
+pub fn compute_running_rate_ribbon(db: &SoccerDb) -> Vec<RunningRatePoint> {
+    let (day_wins, day_tot) = bucket_matches_by_day(db);
+    let checkpoints = build_ribbon_checkpoints(db.matches.len().max(1));
+    let mut out = Vec::with_capacity(72);
     let mut wins = 0u32;
     let mut seen = 0usize;
     let mut next_sample = 0usize;
@@ -285,7 +294,7 @@ pub fn compute_running_rate_ribbon(db: &SoccerDb) -> Vec<RunningRatePoint> {
         }
         seen += usize::from(day_tot[d]);
         wins += u32::from(day_wins[d]);
-        while next_sample < samples && seen >= checkpoints[next_sample] {
+        while next_sample < 72 && seen >= checkpoints[next_sample] {
             let (lo, rate, hi) = wilson_95(wins, seen as u32);
             out.push(RunningRatePoint {
                 n_matches: seen as u32,
@@ -347,6 +356,51 @@ pub struct MonteCarloSeasons {
     pub sd_aw: f32,
 }
 
+fn poisson_pmf_11(lam: f64) -> [f64; 11] {
+    let mut probs = [0.0_f64; 11];
+    let mut fact = 1.0_f64;
+    let e_neg = (-lam).exp();
+    for (k, slot) in probs.iter_mut().enumerate() {
+        if k > 1 {
+            fact *= k as f64;
+        }
+        *slot = e_neg * lam.powi(k as i32) / fact;
+    }
+    probs
+}
+
+fn poisson_outcome_probs(lam_h: f64, lam_a: f64) -> (f64, f64) {
+    let ph = poisson_pmf_11(lam_h);
+    let pa = poisson_pmf_11(lam_a);
+    let mut p_home = 0.0_f64;
+    let mut p_draw = 0.0_f64;
+    for (h, &p_hi) in ph.iter().enumerate() {
+        for (a, &p_ai) in pa.iter().enumerate() {
+            match h.cmp(&a) {
+                std::cmp::Ordering::Greater => p_home += p_hi * p_ai,
+                std::cmp::Ordering::Equal => p_draw += p_hi * p_ai,
+                std::cmp::Ordering::Less => {}
+            }
+        }
+    }
+    (p_home, p_draw)
+}
+
+fn simulate_one_season(p_home: f64, p_draw: f64, rng: &mut SplitMix64) -> (u16, u16, u16) {
+    let (mut hw, mut dr, mut aw) = (0u16, 0u16, 0u16);
+    for _ in 0..380 {
+        let u = rng.next_f64();
+        if u < p_home {
+            hw += 1;
+        } else if u < p_home + p_draw {
+            dr += 1;
+        } else {
+            aw += 1;
+        }
+    }
+    (hw, dr, aw)
+}
+
 #[must_use]
 pub fn simulate_monte_carlo_seasons(db: &SoccerDb, seed: u64, count: usize) -> MonteCarloSeasons {
     let n = db.matches.len().max(1) as f64;
@@ -362,49 +416,14 @@ pub fn simulate_monte_carlo_seasons(db: &SoccerDb, seed: u64, count: usize) -> M
         .map(|m| f64::from(m.away_team_goal))
         .sum::<f64>()
         / n;
-
-    // Exact match-outcome probabilities from independent Poisson(lam_h), Poisson(lam_a)
-    // summed over 0..=10 goals, then multinomial draw per 380-match season (fast & exact!).
-    let mut ph = [0.0_f64; 11];
-    let mut pa = [0.0_f64; 11];
-    let (mut fh, mut fa) = (1.0_f64, 1.0_f64);
-    for k in 0..11 {
-        if k > 1 {
-            fh *= k as f64;
-            fa *= k as f64;
-        }
-        ph[k] = (-lam_h).exp() * lam_h.powi(k as i32) / fh;
-        pa[k] = (-lam_a).exp() * lam_a.powi(k as i32) / fa;
-    }
-    let mut p_home = 0.0_f64;
-    let mut p_draw = 0.0_f64;
-    for (h, &p_hi) in ph.iter().enumerate() {
-        for (a, &p_ai) in pa.iter().enumerate() {
-            let p = p_hi * p_ai;
-            if h > a {
-                p_home += p;
-            } else if h == a {
-                p_draw += p;
-            }
-        }
-    }
+    let (p_home, p_draw) = poisson_outcome_probs(lam_h, lam_a);
 
     let c = count.clamp(1, 1000);
     let mut seasons = Vec::with_capacity(c);
     let mut rng = SplitMix64::new(seed ^ 0xC2_225);
     let (mut sh, mut sd, mut sa) = (0.0_f64, 0.0_f64, 0.0_f64);
     for _ in 0..c {
-        let (mut hw, mut dr, mut aw) = (0u16, 0u16, 0u16);
-        for _ in 0..380 {
-            let u = rng.next_f64();
-            if u < p_home {
-                hw += 1;
-            } else if u < p_home + p_draw {
-                dr += 1;
-            } else {
-                aw += 1;
-            }
-        }
+        let (hw, dr, aw) = simulate_one_season(p_home, p_draw, &mut rng);
         sh += f64::from(hw);
         sd += f64::from(dr);
         sa += f64::from(aw);
@@ -460,32 +479,39 @@ fn ols_line(xs: &[f32], ys: &[f32]) -> (f32, f32) {
     (slope as f32, (my - slope * mx) as f32)
 }
 
+fn credit_s0_match(
+    teams: &[dds_sim_core::schema::TeamRow],
+    m: &dds_sim_core::schema::MatchRow,
+    goals_for: &mut [u16],
+    pts_sum: &mut [u16],
+    games_cnt: &mut [u16],
+) {
+    let (hp, ap) = match m.home_team_goal.cmp(&m.away_team_goal) {
+        std::cmp::Ordering::Greater => (3u16, 0u16),
+        std::cmp::Ordering::Less => (0u16, 3u16),
+        std::cmp::Ordering::Equal => (1u16, 1u16),
+    };
+    for (ti, t) in teams.iter().enumerate() {
+        if t.team_api_id == m.home_team_api_id {
+            goals_for[ti] += u16::from(m.home_team_goal);
+            pts_sum[ti] += hp;
+            games_cnt[ti] += 1;
+        } else if t.team_api_id == m.away_team_api_id {
+            goals_for[ti] += u16::from(m.away_team_goal);
+            pts_sum[ti] += ap;
+            games_cnt[ti] += 1;
+        }
+    }
+}
+
 #[must_use]
 pub fn compute_confounder_data(db: &SoccerDb) -> ConfounderData {
     let n_teams = db.teams.len();
     let mut goals_for = vec![0u16; n_teams];
     let mut pts_sum = vec![0u16; n_teams];
     let mut games_cnt = vec![0u16; n_teams];
-    for m in &db.matches {
-        if m.season_idx != 0 {
-            continue;
-        }
-        let (hp, ap) = match m.home_team_goal.cmp(&m.away_team_goal) {
-            std::cmp::Ordering::Greater => (3u16, 0u16),
-            std::cmp::Ordering::Less => (0u16, 3u16),
-            std::cmp::Ordering::Equal => (1u16, 1u16),
-        };
-        for (ti, t) in db.teams.iter().enumerate() {
-            if t.team_api_id == m.home_team_api_id {
-                goals_for[ti] += u16::from(m.home_team_goal);
-                pts_sum[ti] += hp;
-                games_cnt[ti] += 1;
-            } else if t.team_api_id == m.away_team_api_id {
-                goals_for[ti] += u16::from(m.away_team_goal);
-                pts_sum[ti] += ap;
-                games_cnt[ti] += 1;
-            }
-        }
+    for m in db.matches.iter().filter(|m| m.season_idx == 0) {
+        credit_s0_match(&db.teams, m, &mut goals_for, &mut pts_sum, &mut games_cnt);
     }
 
     let mut points = Vec::with_capacity(n_teams);

@@ -43,6 +43,19 @@ fn push_ellipse_ring(
     }
 }
 
+fn mc_point_color(idx: usize, z_dist: f32) -> [f32; 4] {
+    let col = if idx == 0 {
+        AMBER
+    } else if z_dist <= 1.25 {
+        EMERALD
+    } else if z_dist <= 2.1 {
+        BLUE
+    } else {
+        CORAL
+    };
+    [col[0], col[1], col[2], if idx == 0 { 1.0 } else { 0.82 }]
+}
+
 /// 7. `c2-season-monte-carlo-cloud` (C2 2.2.5): 1,000 seeded Poisson seasons + mean & ±1 SD 3D ellipsoid.
 pub fn build_season_monte_carlo_cloud(
     mc: &MonteCarloSeasons,
@@ -62,29 +75,17 @@ pub fn build_season_monte_carlo_cloud(
     let center = Vec3::new(0.0, 1.55, 0.0);
     let scale = 0.075_f32;
 
-    // 1,000 simulated season points centered around (mean_hw, mean_dr, mean_aw).
     for (idx, &(hw, dr, aw)) in mc.seasons.iter().take(shown).enumerate() {
-        let dx = (f32::from(hw) - mc.mean_hw) * scale;
-        let dy = (f32::from(dr) - mc.mean_dr) * scale;
-        let dz = (f32::from(aw) - mc.mean_aw) * scale;
-        let pos = Vec3::new(center.x + dx, center.y + dy, center.z + dz);
+        let pos = Vec3::new(
+            center.x + (f32::from(hw) - mc.mean_hw) * scale,
+            center.y + (f32::from(dr) - mc.mean_dr) * scale,
+            center.z + (f32::from(aw) - mc.mean_aw) * scale,
+        );
         let z_dist = (((f32::from(hw) - mc.mean_hw) / mc.sd_hw).powi(2)
             + ((f32::from(dr) - mc.mean_dr) / mc.sd_dr).powi(2)
             + ((f32::from(aw) - mc.mean_aw) / mc.sd_aw).powi(2))
         .sqrt();
-        let col = if idx == 0 {
-            AMBER
-        } else if z_dist <= 1.25 {
-            EMERALD
-        } else if z_dist <= 2.1 {
-            BLUE
-        } else {
-            CORAL
-        };
-        batch.push_point(
-            pos,
-            [col[0], col[1], col[2], if idx == 0 { 1.0 } else { 0.82 }],
-        );
+        batch.push_point(pos, mc_point_color(idx, z_dist));
     }
 
     // Highlight Season #1 as a solid amber hero sphere ("any real season table is one draw").
@@ -205,6 +206,89 @@ pub fn build_confounder_planes(
     batch.point_size = 11.5;
 }
 
+fn sort_player_ranks(rows: &[PlayerZRow], wt: f32) -> [usize; 16] {
+    let mut order: [usize; 16] = std::array::from_fn(|i| i);
+    let n = rows.len().min(16);
+    for i in 1..n {
+        let idx = order[i];
+        let sc = wt * rows[idx].z_overall + (1.0 - wt) * rows[idx].z_potential;
+        let mut j = i;
+        while j > 0 {
+            let prev = order[j - 1];
+            let sp = wt * rows[prev].z_overall + (1.0 - wt) * rows[prev].z_potential;
+            if sp >= sc {
+                break;
+            }
+            order[j] = prev;
+            j -= 1;
+        }
+        order[j] = idx;
+    }
+    let mut rank = [0usize; 16];
+    for (r, &idx) in order[..n].iter().enumerate() {
+        rank[idx] = r;
+    }
+    rank
+}
+
+fn push_zscore_pillar(
+    row: &PlayerZRow,
+    ranks: (usize, usize),
+    w: f32,
+    slide: f32,
+    batch: &mut SceneBatch,
+) {
+    let (base_r, cur_r) = ranks;
+    let spacing = 0.52_f32;
+    let x0 = -3.9_f32;
+    let r0 = base_r as f32;
+    let r1 = cur_r as f32;
+    let rx = x0 + (r0 + (r1 - r0) * slide) * spacing;
+    let score = w * row.z_overall + (1.0 - w) * row.z_potential;
+    let h_tot = (0.65 + score * 0.95).clamp(0.35, 3.2);
+    let h_ov = (h_tot * w).max(0.15);
+
+    let moved = cur_r != base_r;
+    let top_col = if cur_r < 3 {
+        AMBER
+    } else if moved {
+        EMERALD
+    } else {
+        BLUE
+    };
+    push_bar_lit(batch, rx, 0.0, 0.34, 0.36, 0.16, 0.16 + h_ov, AMBER);
+    push_bar_lit(
+        batch,
+        rx,
+        0.0,
+        0.34,
+        0.36,
+        0.16 + h_ov,
+        0.16 + h_tot,
+        top_col,
+    );
+    batch.push_point(
+        Vec3::new(rx, 0.24 + h_tot, 0.0),
+        [top_col[0], top_col[1], top_col[2], 1.0],
+    );
+    if moved {
+        let x_old = x0 + r0 * spacing;
+        let x_new = x0 + r1 * spacing;
+        push_bezier_arc(
+            batch,
+            Vec3::new(x_old, 0.20, 0.58),
+            Vec3::new(x_new, 0.20, 0.58),
+            Vec3::new(
+                f32::midpoint(x_old, x_new),
+                0.65 + 0.08 * (r1 - r0).abs(),
+                0.95,
+            ),
+            12,
+            [EMERALD[0], EMERALD[1], EMERALD[2], 0.80],
+        );
+    }
+}
+
 /// 9. `c2-zscore-shelf` (C2 2.3.5): Ranked player z-score shelf smoothly re-sorting as weight animates.
 pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.8, 2.4, 0.7);
@@ -214,36 +298,9 @@ pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut Scen
             |m| 0.20 + 0.65 * m.clamp(0.0, 1.0),
         )
     });
+    let base_rank = sort_player_ranks(rows, 0.5);
+    let cur_rank = sort_player_ranks(rows, w);
 
-    // Compute live combined scores and sort ranks (compact insertion sort avoids driftsort WASM bloat).
-    let sort_ranks = |wt: f32| -> [usize; 16] {
-        let mut order: [usize; 16] = std::array::from_fn(|i| i);
-        let n = rows.len().min(16);
-        for i in 1..n {
-            let idx = order[i];
-            let sc = wt * rows[idx].z_overall + (1.0 - wt) * rows[idx].z_potential;
-            let mut j = i;
-            while j > 0 {
-                let prev = order[j - 1];
-                let sp = wt * rows[prev].z_overall + (1.0 - wt) * rows[prev].z_potential;
-                if sp >= sc {
-                    break;
-                }
-                order[j] = prev;
-                j -= 1;
-            }
-            order[j] = idx;
-        }
-        let mut rank = [0usize; 16];
-        for (r, &idx) in order[..n].iter().enumerate() {
-            rank[idx] = r;
-        }
-        rank
-    };
-    let base_rank = sort_ranks(0.5);
-    let cur_rank = sort_ranks(w);
-
-    // Obsidian stepped shelf plinth.
     push_box_lit(
         batch,
         Vec3::new(0.0, 0.08, 0.0),
@@ -252,62 +309,44 @@ pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut Scen
         1.0,
         0.45,
     );
-    let spacing = 0.52_f32;
-    let x0 = -3.9_f32;
     let slide = ease_out_cubic(((p.time_sec * 0.55) % 1.0).max(0.65));
-
     for (idx, row) in rows.iter().enumerate() {
-        let r0 = base_rank[idx] as f32;
-        let r1 = cur_rank[idx] as f32;
-        let rx = x0 + (r0 + (r1 - r0) * slide) * spacing;
-        let score = w * row.z_overall + (1.0 - w) * row.z_potential;
-        let h_tot = (0.65 + score * 0.95).clamp(0.35, 3.2);
-        let h_ov = (h_tot * w).max(0.15);
-
-        let moved = cur_rank[idx] != base_rank[idx];
-        let top_col = if cur_rank[idx] < 3 {
-            AMBER
-        } else if moved {
-            EMERALD
-        } else {
-            BLUE
-        };
-        // Two-segment stacked pillar: bottom = weighted overall_rating z, top = weighted potential z.
-        push_bar_lit(batch, rx, 0.0, 0.34, 0.36, 0.16, 0.16 + h_ov, AMBER);
-        push_bar_lit(
-            batch,
-            rx,
-            0.0,
-            0.34,
-            0.36,
-            0.16 + h_ov,
-            0.16 + h_tot,
-            top_col,
-        );
-        batch.push_point(
-            Vec3::new(rx, 0.24 + h_tot, 0.0),
-            [top_col[0], top_col[1], top_col[2], 1.0],
-        );
-
-        // Glowing swap arc for players whose rank changed under the new weighting.
-        if moved {
-            let x_old = x0 + r0 * spacing;
-            let x_new = x0 + r1 * spacing;
-            push_bezier_arc(
-                batch,
-                Vec3::new(x_old, 0.20, 0.58),
-                Vec3::new(x_new, 0.20, 0.58),
-                Vec3::new(
-                    f32::midpoint(x_old, x_new),
-                    0.65 + 0.08 * (r1 - r0).abs(),
-                    0.95,
-                ),
-                12,
-                [EMERALD[0], EMERALD[1], EMERALD[2], 0.80],
-            );
-        }
+        push_zscore_pillar(row, (base_rank[idx], cur_rank[idx]), w, slide, batch);
     }
     batch.point_size = 11.0;
+}
+
+fn terrain_z_point(
+    mat: &LeagueZMatrix,
+    l: usize,
+    s: usize,
+    morph: f32,
+    h_scale: f32,
+) -> (Vec3, f32) {
+    let raw_y = (mat.raw_gpm[l][s] - 2.65) * 1.75;
+    let z_y = mat.z_scores[l][s] * 0.58;
+    let val = (raw_y * (1.0 - morph) + z_y * morph) * h_scale;
+    (
+        Vec3::new(
+            -3.6 + (l as f32) * 0.72,
+            1.25 + val,
+            -2.73 + (s as f32) * 0.78,
+        ),
+        val,
+    )
+}
+
+fn push_z_peak_pins(mat: &LeagueZMatrix, morph: f32, h_scale: f32, batch: &mut SceneBatch) {
+    for l in 0..11usize {
+        for s in 0..8usize {
+            let (pt, v) = terrain_z_point(mat, l, s, morph, h_scale);
+            if v > 0.65 {
+                let top = Vec3::new(pt.x, pt.y + 0.34, pt.z);
+                batch.push_line(pt, top, [AMBER[0], AMBER[1], AMBER[2], 0.85]);
+                batch.push_point(top, [AMBER[0], AMBER[1], AMBER[2], 1.0]);
+            }
+        }
+    }
 }
 
 /// 10. `c2-league-z-terrain` (C2 3.1.3): 11 leagues × 8 seasons within-league z-score terrain + z=0 plane.
@@ -318,38 +357,20 @@ pub fn build_league_z_terrain(mat: &LeagueZMatrix, p: &SceneParams, batch: &mut 
         .unwrap_or_else(|| ease_out_cubic((p.time_sec / 2.6).clamp(0.25, 1.0)));
     let morph = p.merge.unwrap_or(if p.z_mode { 1.0 } else { 0.0 });
 
-    let dx = 0.72_f32;
-    let dz = 0.78_f32;
-    let x0 = -3.6_f32;
-    let z0 = -2.73_f32;
-    let y_base = 1.25_f32;
-
-    // Translucent z = 0 equilibrium plane.
     push_box_lit(
         batch,
-        Vec3::new(0.0, y_base, 0.0),
+        Vec3::new(0.0, 1.25, 0.0),
         Vec3::new(3.95, 0.012, 3.0),
         TEXT_MUTED,
         0.14,
         0.48,
     );
-
-    let pt_at = |l: usize, s: usize| -> (Vec3, f32) {
-        let raw_y = (mat.raw_gpm[l][s] - 2.65) * 1.75;
-        let z_y = mat.z_scores[l][s] * 0.58;
-        let val = (raw_y * (1.0 - morph) + z_y * morph) * h_scale;
-        (
-            Vec3::new(x0 + (l as f32) * dx, y_base + val, z0 + (s as f32) * dz),
-            val,
-        )
-    };
-
     for l in 0..10usize {
         for s in 0..7usize {
-            let (p00, v00) = pt_at(l, s);
-            let (p10, v10) = pt_at(l + 1, s);
-            let (p11, v11) = pt_at(l + 1, s + 1);
-            let (p01, v01) = pt_at(l, s + 1);
+            let (p00, v00) = terrain_z_point(mat, l, s, morph, h_scale);
+            let (p10, v10) = terrain_z_point(mat, l + 1, s, morph, h_scale);
+            let (p11, v11) = terrain_z_point(mat, l + 1, s + 1, morph, h_scale);
+            let (p01, v01) = terrain_z_point(mat, l, s + 1, morph, h_scale);
             let avg = (v00 + v10 + v11 + v01) * 0.25;
             let col = if avg >= 0.0 {
                 lerp_rgb(EMERALD, AMBER, (avg / 0.95).clamp(0.0, 1.0))
@@ -359,19 +380,12 @@ pub fn build_league_z_terrain(mat: &LeagueZMatrix, p: &SceneParams, batch: &mut 
             push_terrain_quad(batch, p00, p10, p11, p01, col, 0.42);
         }
     }
-
-    // Highlight positive z peaks with vertical pins and glowing bokeh tips.
-    for l in 0..11usize {
-        for s in 0..8usize {
-            let (pt, v) = pt_at(l, s);
-            if v > 0.65 {
-                let top = Vec3::new(pt.x, pt.y + 0.34, pt.z);
-                batch.push_line(pt, top, [AMBER[0], AMBER[1], AMBER[2], 0.85]);
-                batch.push_point(top, [AMBER[0], AMBER[1], AMBER[2], 1.0]);
-            }
-        }
-    }
+    push_z_peak_pins(mat, morph, h_scale, batch);
     batch.point_size = 10.0;
+}
+
+fn sample_in_ci(sample: [f32; 3], boot: &BootstrapCloud) -> bool {
+    (0..3).all(|k| sample[k] >= boot.ci_lo[k] && sample[k] <= boot.ci_hi[k])
 }
 
 /// 11. `c2-bootstrap-cloud` (C2 3.1.4): 2,000 bootstrap resamples + 3D 95% confidence bounding box.
@@ -387,24 +401,16 @@ pub fn build_bootstrap_cloud(boot: &BootstrapCloud, p: &SceneParams, batch: &mut
     let shown = (((boot.samples.len() as f32) * frac).round() as usize)
         .clamp(20, boot.samples.len().max(20));
     let origin = Vec3::new(0.0, 1.65, 0.0);
-    let sx = 12.5_f32;
-    let sy = 14.0_f32;
-    let sz = 24.0_f32;
     let map = |pt: [f32; 3]| -> Vec3 {
         Vec3::new(
-            origin.x + (pt[0] - boot.mean[0]) * sx,
-            origin.y + (pt[1] - boot.mean[1]) * sy,
-            origin.z + (pt[2] - boot.mean[2]) * sz,
+            origin.x + (pt[0] - boot.mean[0]) * 12.5,
+            origin.y + (pt[1] - boot.mean[1]) * 14.0,
+            origin.z + (pt[2] - boot.mean[2]) * 24.0,
         )
     };
 
     for &sample in boot.samples.iter().take(shown) {
-        let inside = sample[0] >= boot.ci_lo[0]
-            && sample[0] <= boot.ci_hi[0]
-            && sample[1] >= boot.ci_lo[1]
-            && sample[1] <= boot.ci_hi[1]
-            && sample[2] >= boot.ci_lo[2]
-            && sample[2] <= boot.ci_hi[2];
+        let inside = sample_in_ci(sample, boot);
         let pos = map(sample);
         let col = if inside {
             lerp_rgb(BLUE, EMERALD, ((pos.y - 0.5) / 2.2).clamp(0.0, 1.0))
@@ -417,14 +423,11 @@ pub fn build_bootstrap_cloud(boot: &BootstrapCloud, p: &SceneParams, batch: &mut
         );
     }
 
-    // Translucent 95% 3D confidence interval box around [ci_lo .. ci_hi].
     let p_lo = map(boot.ci_lo);
     let p_hi = map(boot.ci_hi);
     let b_center = p_lo.add(p_hi).scale(0.5);
     let b_half = p_hi.sub(p_lo).scale(0.5 * box_in.max(0.25));
     push_box_lit(batch, b_center, b_half, AMBER, 0.14 * box_in, 0.92 * box_in);
-
-    // Central median bootstrap estimate sphere + floor shadow projection ring.
     push_sphere_lit(batch, origin, 0.13, 10, 14, AMBER, 1.0);
     push_ring(
         batch,
