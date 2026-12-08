@@ -1326,9 +1326,99 @@ fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Public JSON may link only to this site, its CTA targets and the two share endpoints.
+/// An allowlist keeps any other host or repository out without having to name one.
+fn check_public_links(raw: &str, path: &str, out: &mut Vec<Finding>) {
+    static URL: OnceLock<Regex> = OnceLock::new();
+    static ALLOWED: OnceLock<Regex> = OnceLock::new();
+    let url = URL.get_or_init(|| {
+        Regex::new(r#"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"\\<>]*"#).expect("valid url regex")
+    });
+    let allowed = ALLOWED.get_or_init(|| {
+        Regex::new(concat!(
+            r"^https://((interactive\.paiml\.com|paiml\.com|noahgift\.com)/",
+            r"|github\.com/paiml/aprender$|x\.com/intent/|www\.linkedin\.com/sharing/)",
+        ))
+        .expect("valid allowlist regex")
+    });
+    for found in url.find_iter(raw).map(|m| m.as_str()) {
+        if !allowed.is_match(found) {
+            out.push(Finding::new(
+                "public-links",
+                path,
+                format!("link outside the public allowlist: '{found}'"),
+            ));
+        }
+    }
+}
+
+/// Every catalog or feed item must say `embed_capable` exactly when its built page has a canvas.
+pub fn check_embed_capable(raw: &str, path: &str, built_dir: &Path) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
+        out.push(Finding::new("embed-capable", path, "invalid JSON"));
+        return out;
+    };
+    for item in v["items"].as_array().into_iter().flatten() {
+        let url = item["url"].as_str().unwrap_or("");
+        let rel = url.trim_start_matches("https://interactive.paiml.com/");
+        let Ok(page) = fs::read_to_string(built_dir.join(rel).join("index.html")) else {
+            out.push(Finding::new(
+                "embed-capable",
+                path,
+                format!("no built page for item url '{url}'"),
+            ));
+            continue;
+        };
+        if item["embed_capable"].as_bool() != Some(page.contains("<canvas")) {
+            out.push(Finding::new(
+                "embed-capable",
+                path,
+                format!("embed_capable disagrees with the canvas on '{url}'"),
+            ));
+        }
+    }
+    out
+}
+
+fn check_feed_item_meta(item: &serde_json::Value, idx: usize, path: &str, out: &mut Vec<Finding>) {
+    let sha = item["receipt_sha256"].as_str().unwrap_or("");
+    if !is_sha256_hex(sha) {
+        out.push(Finding::new(
+            "marketing-feed",
+            path,
+            format!("item[{idx}] invalid receipt_sha256 '{sha}'"),
+        ));
+    }
+    if !item["embed_capable"].is_boolean() {
+        out.push(Finding::new(
+            "marketing-feed",
+            path,
+            format!("item[{idx}] missing boolean embed_capable"),
+        ));
+    }
+    if item["pack"].as_str().unwrap_or("").is_empty() {
+        out.push(Finding::new(
+            "marketing-feed",
+            path,
+            format!("item[{idx}] missing non-empty pack"),
+        ));
+    }
+    for (key, expected) in REQUIRED_FEED_CTAS {
+        if item["cta_links"][key].as_str() != Some(*expected) {
+            out.push(Finding::new(
+                "marketing-feed",
+                path,
+                format!("item[{idx}] missing/wrong cta_links.{key}"),
+            ));
+        }
+    }
+}
+
 fn check_feed_item(
     item: &serde_json::Value,
     idx: usize,
+    path: &str,
     seen_slugs: &mut BTreeSet<String>,
     seen_urls: &mut BTreeSet<String>,
     out: &mut Vec<Finding>,
@@ -1338,14 +1428,14 @@ fn check_feed_item(
     if slug.is_empty() || !seen_slugs.insert(slug.to_string()) {
         out.push(Finding::new(
             "marketing-feed",
-            "marketing-feed.json",
+            path,
             format!("item[{idx}] empty or duplicate slug '{slug}'"),
         ));
     }
     if url.is_empty() || !seen_urls.insert(url.to_string()) {
         out.push(Finding::new(
             "marketing-feed",
-            "marketing-feed.json",
+            path,
             format!("item[{idx}] empty or duplicate url '{url}'"),
         ));
     }
@@ -1353,34 +1443,19 @@ fn check_feed_item(
         if contains_proven_word(item[field].as_str().unwrap_or("")) {
             out.push(Finding::new(
                 "proof-first",
-                "marketing-feed.json",
+                path,
                 format!("item[{idx}].{field} contains forbidden word 'proven'"),
             ));
         }
     }
-    let sha = item["receipt_sha256"].as_str().unwrap_or("");
-    if !is_sha256_hex(sha) {
-        out.push(Finding::new(
-            "marketing-feed",
-            "marketing-feed.json",
-            format!("item[{idx}] invalid receipt_sha256 '{sha}'"),
-        ));
-    }
-    for (key, expected) in REQUIRED_FEED_CTAS {
-        if item["cta_links"][key].as_str() != Some(*expected) {
-            out.push(Finding::new(
-                "marketing-feed",
-                "marketing-feed.json",
-                format!("item[{idx}] missing/wrong cta_links.{key}"),
-            ));
-        }
-    }
+    check_feed_item_meta(item, idx, path, out);
 }
 
 /// Validate `marketing-feed.json` schema, item count, uniqueness, 64-hex receipts, and 6 CTA links.
 /// Returns the parsed `items.len()` (0 on parse/schema failure) alongside findings.
 pub fn check_marketing_feed(raw: &str, expected_count: usize) -> (usize, Vec<Finding>) {
     let mut out = Vec::new();
+    check_public_links(raw, "marketing-feed.json", &mut out);
     let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
         out.push(Finding::new(
             "marketing-feed",
@@ -1407,9 +1482,114 @@ pub fn check_marketing_feed(raw: &str, expected_count: usize) -> (usize, Vec<Fin
     let mut seen_slugs = BTreeSet::new();
     let mut seen_urls = BTreeSet::new();
     for (idx, item) in items.iter().enumerate() {
-        check_feed_item(item, idx, &mut seen_slugs, &mut seen_urls, &mut out);
+        check_feed_item(
+            item,
+            idx,
+            "marketing-feed.json",
+            &mut seen_slugs,
+            &mut seen_urls,
+            &mut out,
+        );
     }
     (items.len(), out)
+}
+
+/// Validate `api/v1/catalog.json` schema, link allowlist, counts, and enriched items.
+pub fn check_api_catalog(raw: &str, expected_count: usize) -> Vec<Finding> {
+    let path = "api/v1/catalog.json";
+    let mut out = Vec::new();
+    check_public_links(raw, path, &mut out);
+    if contains_proven_word(raw) {
+        out.push(Finding::new(
+            "proof-first",
+            path,
+            "catalog JSON contains forbidden word 'proven'",
+        ));
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
+        out.push(Finding::new("api-v1", path, "invalid JSON"));
+        return out;
+    };
+    if v["schema_version"].as_str() != Some("1.0") || v["api_version"].as_str() != Some("v1") {
+        out.push(Finding::new("api-v1", path, "invalid schema/api version"));
+    }
+    let Some(items) = v["items"].as_array() else {
+        out.push(Finding::new("api-v1", path, "missing items array"));
+        return out;
+    };
+    if items.len() != expected_count || v["item_count"].as_u64() != Some(expected_count as u64) {
+        out.push(Finding::new(
+            "api-v1",
+            path,
+            format!("expected {expected_count} items, found {}", items.len()),
+        ));
+    }
+    let embed_count = items
+        .iter()
+        .filter(|i| i["embed_capable"].as_bool() == Some(true))
+        .count();
+    if v["embed_capable_count"].as_u64() != Some(embed_count as u64) || embed_count == 0 {
+        out.push(Finding::new(
+            "api-v1",
+            path,
+            "embed_capable_count mismatch or zero",
+        ));
+    }
+    let mut seen_slugs = BTreeSet::new();
+    let mut seen_urls = BTreeSet::new();
+    for (idx, item) in items.iter().enumerate() {
+        check_feed_item(item, idx, path, &mut seen_slugs, &mut seen_urls, &mut out);
+    }
+    out
+}
+
+fn check_surface_entries(surfaces: &[serde_json::Value], path: &str, out: &mut Vec<Finding>) {
+    if surfaces.len() < 4 {
+        out.push(Finding::new(
+            "api-v1",
+            path,
+            format!("expected >= 4 surfaces, found {}", surfaces.len()),
+        ));
+    }
+    for (idx, s) in surfaces.iter().enumerate() {
+        let ok = !s["id"].as_str().unwrap_or("").is_empty()
+            && !s["transport"].as_str().unwrap_or("").is_empty()
+            && !s["protocol"].as_str().unwrap_or("").is_empty();
+        if !ok {
+            out.push(Finding::new(
+                "api-v1",
+                path,
+                format!("surfaces[{idx}] missing id/transport/protocol"),
+            ));
+        }
+    }
+}
+
+/// Validate `api/v1/surfaces.json` schema, link allowlist, and surface descriptors.
+pub fn check_api_surfaces(raw: &str) -> Vec<Finding> {
+    let path = "api/v1/surfaces.json";
+    let mut out = Vec::new();
+    check_public_links(raw, path, &mut out);
+    if contains_proven_word(raw) {
+        out.push(Finding::new(
+            "proof-first",
+            path,
+            "surfaces JSON contains forbidden word 'proven'",
+        ));
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
+        out.push(Finding::new("api-v1", path, "invalid JSON"));
+        return out;
+    };
+    if v["schema_version"].as_str() != Some("1.0") || v["api_version"].as_str() != Some("v1") {
+        out.push(Finding::new("api-v1", path, "invalid schema/api version"));
+    }
+    let Some(surfaces) = v["surfaces"].as_array() else {
+        out.push(Finding::new("api-v1", path, "missing surfaces array"));
+        return out;
+    };
+    check_surface_entries(surfaces, path, &mut out);
+    out
 }
 
 #[cfg(test)]
@@ -1913,5 +2093,76 @@ mod tests {
             .iter()
             .any(|f| f.rule == "zero-js" && f.message.contains("found 2")));
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn enforces_api_v1_catalog_surfaces_and_link_allowlist() {
+        let stray = "https://github.com/paiml/aprender-other";
+        let (_, f_stray) = check_marketing_feed(&format!("{{\"items\":[\"{stray}\"]}}"), 1);
+        assert!(f_stray.iter().any(|x| x.rule == "public-links"));
+        let (_, f_known) = check_marketing_feed(
+            r#"{"items":["https://github.com/paiml/aprender","https://x.com/intent/tweet?u=1"]}"#,
+            2,
+        );
+        assert!(!f_known.iter().any(|x| x.rule == "public-links"));
+
+        let f_bad_cat = check_api_catalog("{bad", 1);
+        assert!(f_bad_cat.iter().any(|x| x.rule == "api-v1"));
+        let f_no_items = check_api_catalog(
+            r#"{"schema_version":"0","api_version":"v0","note":"http://paiml.com/ proven"}"#,
+            1,
+        );
+        assert!(f_no_items.iter().any(|x| x.rule == "public-links"));
+        assert!(f_no_items.iter().any(|x| x.rule == "proof-first"));
+        assert!(f_no_items.iter().any(|x| x.message.contains("schema/api")));
+        assert!(f_no_items
+            .iter()
+            .any(|x| x.message.contains("missing items")));
+
+        let bad_item_cat = r#"{"schema_version":"1.0","api_version":"v1","item_count":0,"embed_capable_count":0,"items":[{"slug":"s","url":"u","receipt_sha256":"short","cta_links":{}}]}"#;
+        let f_item = check_api_catalog(bad_item_cat, 2);
+        assert!(f_item
+            .iter()
+            .any(|x| x.message.contains("embed_capable_count")));
+        assert!(f_item
+            .iter()
+            .any(|x| x.message.contains("boolean embed_capable")));
+        assert!(f_item.iter().any(|x| x.message.contains("non-empty pack")));
+
+        let f_bad_surf = check_api_surfaces("{bad");
+        assert!(f_bad_surf.iter().any(|x| x.rule == "api-v1"));
+        let f_no_surf = check_api_surfaces(
+            r#"{"schema_version":"0","api_version":"v0","note":"https://example.com/ proven"}"#,
+        );
+        assert!(f_no_surf.iter().any(|x| x.rule == "public-links"));
+        assert!(f_no_surf.iter().any(|x| x.rule == "proof-first"));
+        assert!(f_no_surf
+            .iter()
+            .any(|x| x.message.contains("missing surfaces")));
+        let f_short_surf = check_api_surfaces(
+            r#"{"schema_version":"1.0","api_version":"v1","surfaces":[{"id":"","transport":"","protocol":""}]}"#,
+        );
+        assert!(f_short_surf.iter().any(|x| x.message.contains(">= 4")));
+        assert!(f_short_surf
+            .iter()
+            .any(|x| x.message.contains("id/transport/protocol")));
+    }
+
+    #[test]
+    fn embed_capable_must_match_the_built_canvas() {
+        let dir = std::env::temp_dir().join(format!("ipaiml-embed-{}", std::process::id()));
+        fs::create_dir_all(dir.join("a")).unwrap();
+        fs::write(dir.join("a/index.html"), "<canvas></canvas>").unwrap();
+        let items = |flag: bool, rel: &str| {
+            format!(
+                "{{\"items\":[{{\"url\":\"https://interactive.paiml.com/{rel}\",\"embed_capable\":{flag}}}]}}"
+            )
+        };
+        let run = |raw: &str| check_embed_capable(raw, "api/v1/catalog.json", &dir);
+        assert!(run(&items(true, "a/")).is_empty());
+        assert!(run(&items(false, "a/"))[0].message.contains("disagrees"));
+        assert!(run(&items(true, "b/"))[0].message.contains("no built page"));
+        assert!(run("{bad")[0].message.contains("invalid JSON"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

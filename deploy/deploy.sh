@@ -94,7 +94,7 @@ validate_public_dir() {
         return 1
     fi
     local req
-    for req in index.html sitemap.xml marketing-feed.json robots.txt site.css favicon.svg img/paiml-logo.svg .active-bundles; do
+    for req in index.html sitemap.xml marketing-feed.json api/v1/catalog.json api/v1/surfaces.json robots.txt site.css favicon.svg img/paiml-logo.svg .active-bundles; do
         if [ ! -s "${dir}/${req}" ]; then
             err "missing or empty required file: ${dir}/${req}"
             return 1
@@ -328,6 +328,13 @@ deploy_site() {
 
     s3_cp "${dir}/sitemap.xml" "s3://${BUCKET}/sitemap.xml" "application/xml" "public, max-age=300, must-revalidate"
     s3_cp "${dir}/marketing-feed.json" "s3://${BUCKET}/marketing-feed.json" "application/json" "public, max-age=300, must-revalidate"
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
+        --exclude "*" \
+        --include "api/v1/*.json" \
+        --exclude ".active-bundles" \
+        --content-type "application/json" \
+        --cache-control "public, max-age=300, must-revalidate"
     s3_cp "${dir}/robots.txt" "s3://${BUCKET}/robots.txt" "text/plain; charset=utf-8" "public, max-age=300, must-revalidate"
     s3_cp "${dir}/site.css" "s3://${BUCKET}/site.css" "text/css" "public, max-age=86400"
 
@@ -516,11 +523,19 @@ self_test() {
     if ! must_fail validate_public_dir "${work}/nope"; then
         die "self-test failed: missing dir accepted"
     fi
-    # 2. Missing robots.txt refused
-    mkdir -p "${work}/empty/img" "${work}/empty/apr" "${work}/empty/games-apr"
+    # 2. Missing api/v1/*.json and robots.txt refused
+    mkdir -p "${work}/empty/img" "${work}/empty/apr" "${work}/empty/games-apr" "${work}/empty/api/v1"
     printf '<!DOCTYPE html><html></html>\n' > "${work}/empty/index.html"
     printf '<urlset/>\n' > "${work}/empty/sitemap.xml"
     printf '{"items":[]}\n' > "${work}/empty/marketing-feed.json"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: missing api/v1/catalog.json accepted"
+    fi
+    printf '{"items":[]}\n' > "${work}/empty/api/v1/catalog.json"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: missing api/v1/surfaces.json accepted"
+    fi
+    printf '{"surfaces":[]}\n' > "${work}/empty/api/v1/surfaces.json"
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing robots.txt accepted"
     fi
@@ -639,6 +654,10 @@ self_test() {
     fi
     if ! grep -qF 'does-not-exist-deploy-probe' "${dry_log}"; then
         die "self-test failed: post-deploy styled-404 probe missing from dry-run"
+    fi
+    local pat_api='api/v1/*.json'
+    if ! grep -qF "${pat_api}" "${dry_log}"; then
+        die "self-test failed: api/v1/*.json sync missing from dry-run"
     fi
     # 9. Failing inner gate steps stop a deploy before anything is published
     self_test_gate_failures "${work}" "${work}/empty"
