@@ -124,11 +124,8 @@ fn build_encoder_config(codec: &str) -> Object {
     );
     set_prop(&cfg, "framerate", &JsValue::from_f64(f64::from(EXPORT_FPS)));
     set_prop(&cfg, "latencyMode", &JsValue::from_str("realtime"));
-    set_prop(
-        &cfg,
-        "hardwareAcceleration",
-        &JsValue::from_str("prefer-hardware"),
-    );
+    // No `hardwareAcceleration`: `prefer-hardware` reports "unsupported" on a browser
+    // that only has a software H.264 encoder, which skips WebCodecs altogether.
     let avc = Object::new();
     set_prop(&avc, "format", &JsValue::from_str("avc"));
     set_prop(&cfg, "avc", &avc);
@@ -479,8 +476,13 @@ impl MediaRecorderSession {
     }
 
     /// Abort recording without emitting a final Blob.
+    ///
+    /// `stop()` still queues a last `dataavailable` event, so detach the handlers
+    /// first: their closures die with `self`.
     pub fn abort(self) {
-        let _ = Reflect::set(&self.recorder, &JsValue::from_str("onstop"), &JsValue::NULL);
+        for handler in ["ondataavailable", "onstop"] {
+            let _ = Reflect::set(&self.recorder, &JsValue::from_str(handler), &JsValue::NULL);
+        }
         self.recorder.stop();
     }
 

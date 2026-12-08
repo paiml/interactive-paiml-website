@@ -1,5 +1,6 @@
 //! MP4 export lifecycle in headless Chrome: a worker that never answers, a worker
-//! that fails to initialize, and a complete recording.
+//! that fails to initialize, and complete and cancelled recordings on both the
+//! WebCodecs path and the `MediaRecorder` fallback.
 
 use chromiumoxide::page::Page as CdpPage;
 use site_e2e::{
@@ -14,6 +15,13 @@ const ROUTE: &str = "/simulations/wave-equation-2d/";
 const OUTPUT: &str = "output[data-mp4-output]";
 const TRIGGER: &str = "[data-mp4-export-trigger]";
 const CANCEL: &str = "[data-mp4-cancel]";
+const WEBCODECS_MODE: &str = "Encoding 1080p MP4 (Worker):";
+const FALLBACK_MODE: &str = "Encoding 1080p Video:";
+/// Chrome switches that leave no H.264 `VideoEncoder`, hardware or software.
+const NO_H264_ENCODER: &[&str] = &[
+    "--disable-features=OpenH264SoftwareEncoder",
+    "--disable-accelerated-video-encode",
+];
 
 fn public_dir() -> PathBuf {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public");
@@ -116,17 +124,30 @@ async fn worker_init_failure_is_reported_and_resets_the_ui() {
     session.close().await;
 }
 
-#[tokio::test]
-async fn recording_runs_to_a_saved_file() {
+/// Wait for the first status that names the running backend (or ends the export).
+async fn first_progress(page: &CdpPage) -> String {
+    wait_element_text(page, ROUTE, OUTPUT, Duration::from_secs(30), |t| {
+        t.starts_with("Encoding ") || t.starts_with("Saved ") || t.starts_with("Export failed:")
+    })
+    .await
+}
+
+/// Record the default duration on `session`, require the backend tagged `mode`,
+/// and read the downloaded file back. Returns its name.
+async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> String {
     let srv = StaticSiteServer::start(public_dir()).await;
-    let session = HeadlessSession::launch().await;
-    let downloads = std::env::temp_dir().join(format!("ipaiml-mp4-dl-{}", std::process::id()));
+    let downloads = std::env::temp_dir().join(format!("ipaiml-mp4-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&downloads);
     std::fs::create_dir_all(&downloads).expect("create download dir");
     session.allow_downloads(&downloads).await;
     let (page, log) = open_sim(&session, &srv).await;
 
     click_element(&page, ROUTE, TRIGGER).await;
+    let progress = first_progress(&page).await;
+    assert!(
+        progress.starts_with(mode),
+        "wrong export backend, expected {mode:?}: {progress}"
+    );
     let status = wait_element_text(&page, ROUTE, OUTPUT, Duration::from_secs(120), |t| {
         t.starts_with("Saved ") || t.starts_with("Export failed:")
     })
@@ -137,7 +158,7 @@ async fn recording_runs_to_a_saved_file() {
     let name = status.split_whitespace().nth(1).expect("saved file name");
     let bytes = read_download(&downloads.join(name)).await;
     let is_mp4 = name.ends_with(".mp4") && bytes.get(4..8) == Some(b"ftyp".as_slice());
-    // MediaRecorder fallback on a browser without an H.264 encoder (EBML magic).
+    // MediaRecorder may only offer WebM (EBML magic).
     let is_webm = name.ends_with(".webm") && bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]);
     assert!(
         is_mp4 || is_webm,
@@ -149,4 +170,44 @@ async fn recording_runs_to_a_saved_file() {
 
     session.close().await;
     let _ = std::fs::remove_dir_all(&downloads);
+    name.to_string()
+}
+
+#[tokio::test]
+async fn webcodecs_recording_runs_to_a_saved_mp4() {
+    let session = HeadlessSession::launch().await;
+    let name = record_to_file(session, WEBCODECS_MODE, "webcodecs").await;
+    assert_eq!(Path::new(&name).extension(), Some("mp4".as_ref()));
+}
+
+#[tokio::test]
+async fn fallback_recording_runs_to_a_saved_file() {
+    let session = HeadlessSession::launch_with_args(NO_H264_ENCODER).await;
+    record_to_file(session, FALLBACK_MODE, "fallback").await;
+}
+
+/// Cancelling a running `MediaRecorder` queues one more `dataavailable`, which
+/// must not reach a dropped Rust closure.
+#[tokio::test]
+async fn fallback_cancel_mid_recording_throws_nothing() {
+    let srv = StaticSiteServer::start(public_dir()).await;
+    let session = HeadlessSession::launch_with_args(NO_H264_ENCODER).await;
+    let (page, log) = open_sim(&session, &srv).await;
+
+    click_element(&page, ROUTE, TRIGGER).await;
+    let progress = first_progress(&page).await;
+    assert!(
+        progress.starts_with(FALLBACK_MODE),
+        "fallback not exercised: {progress}"
+    );
+    click_element(&page, ROUTE, CANCEL).await;
+    wait_element_text(&page, ROUTE, OUTPUT, Duration::from_secs(5), |t| {
+        t == "Export cancelled"
+    })
+    .await;
+    // Let the events queued by `stop()` run before reading the error log.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_controls_reset(&page).await;
+    assert_no_network_or_console_errors(&log, &srv, ROUTE);
+    session.close().await;
 }

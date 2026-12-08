@@ -271,11 +271,17 @@ pub struct HeadlessSession {
 impl HeadlessSession {
     /// Launch headless Chrome with sandbox disabled and isolated per-process profile dir.
     pub async fn launch() -> Self {
+        Self::launch_with_args(&[]).await
+    }
+
+    /// [`Self::launch`] with extra Chrome switches, e.g. to take a codec away.
+    pub async fn launch_with_args(extra: &[&str]) -> Self {
         let profile_dir = unique_profile_dir();
         std::fs::create_dir_all(&profile_dir).expect("create isolated chrome profile dir");
         let cfg = CdpConfig::builder()
             .no_sandbox()
             .arg("--enable-unsafe-swiftshader")
+            .args(extra.iter().copied())
             .window_size(1280, 900)
             .user_data_dir(&profile_dir)
             .chrome_executable(find_chrome())

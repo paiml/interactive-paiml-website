@@ -2,5 +2,5 @@ aprender_rev = "73e9921e83ff450b26107831809cdb0c920903a9"
 
 [sha256]
 "mp4_export_boot.js" = "05ecdf575c3874542d32c709769402f331bdc3bb9dee25885daee2dada4b6867"
-"mp4_export_web.js" = "1a31a820997a30667c676d684259b123f470ad349c12becbe32bc2cde0df27ec"
-"mp4_export_web_bg.wasm" = "0f7aa09f8235569b3efe1a6e2daf0e0f7cf4f667bf5ed145c6bdb75c980ddd97"
+"mp4_export_web.js" = "06ac65a9e6a143da09906a5bfce7c3f629c8143e338841328a1f7dbbbc383941"
+"mp4_export_web_bg.wasm" = "b0048729de4679de00ae8bb49139471fb97f0cc07c82a1f5369453ffb21d1b1d"
