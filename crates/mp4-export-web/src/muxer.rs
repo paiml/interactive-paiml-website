@@ -114,9 +114,7 @@ impl Mp4Muxer {
 
         let stco_val_pos = self.write_moov(&mut out, movie_dur, media_dur as u32);
         let mdat_payload_offset = (out.len() + 8) as u32;
-        if let Some(slot) = out.get_mut(stco_val_pos..stco_val_pos + 4) {
-            slot.copy_from_slice(&mdat_payload_offset.to_be_bytes());
-        }
+        out[stco_val_pos..stco_val_pos + 4].copy_from_slice(&mdat_payload_offset.to_be_bytes());
 
         push_u32(&mut out, (8 + self.total_payload_bytes) as u32);
         out.extend_from_slice(b"mdat");
