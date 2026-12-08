@@ -404,16 +404,18 @@ fn check_game_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
             "game page missing section#sim [data-sim-root][tabindex=\"0\"][role=\"region\"][aria-label]",
         ));
     }
-    if doc.select(&sel("canvas[tabindex]")).next().is_some()
+    if doc.select(&sel("canvas[tabindex=\"-1\"]")).next().is_some()
         || doc
-            .select(&sel("section#sim canvas[data-sim-canvas][role=\"img\"]"))
+            .select(&sel(
+                "section#sim canvas[data-sim-canvas][role=\"img\"][tabindex=\"0\"]",
+            ))
             .next()
             .is_none()
     {
         out.push(Finding::new(
             "live-sim",
             path,
-            "game canvas must have section#sim role=\"img\" and no tabindex",
+            "game canvas must have section#sim role=\"img\" and tabindex=\"0\"",
         ));
     }
     if doc.select(&sel(".kbd-legend kbd")).next().is_none() {
@@ -674,6 +676,8 @@ fn check_maps_dom(doc: &Html, path: &str, html: &str, out: &mut Vec<Finding>) {
         "input[type=\"range\"][data-maps-year]",
         "select[data-maps-lens]",
         "button[data-maps-play]",
+        "button[data-maps-zoom-in]",
+        "button[data-maps-zoom-out]",
         "button[data-maps-reset]",
         "[data-maps-stats]",
         "[data-maps-sort]",
@@ -1039,6 +1043,21 @@ pub struct PageInspection {
     pub notebook_sibling_present: bool,
 }
 
+fn check_universal_csp(doc: &Html, path: &str, out: &mut Vec<Finding>) {
+    let ok = doc
+        .select(&sel("meta[http-equiv=\"Content-Security-Policy\"]"))
+        .next()
+        .and_then(|m| m.value().attr("content"))
+        .is_some_and(|c| c.contains("default-src 'self'") && c.contains("object-src 'none'"));
+    if !ok {
+        out.push(Finding::new(
+            "csp",
+            path,
+            "HTML page missing strict <meta http-equiv=\"Content-Security-Policy\">",
+        ));
+    }
+}
+
 /// Validate a single HTML page against zero-JS, S-A11Y, OG, live-sim DOM, and share rules.
 pub fn inspect_html_page(
     html: &str,
@@ -1049,6 +1068,7 @@ pub fn inspect_html_page(
 ) -> (PageInspection, Vec<Finding>) {
     let doc = Html::parse_document(html);
     let mut out = Vec::new();
+    check_universal_csp(&doc, path, &mut out);
     let script_count = doc.select(&sel("script")).count();
     let forbidden_script_count = check_scripts(&doc, html, path, policy, built_dir, &mut out);
     let inline_handler_count = check_inline_handlers(&doc, path, &mut out);
@@ -1207,6 +1227,7 @@ pub fn check_mobile_game_css(css: &str, path: &str) -> Vec<Finding> {
         "touch-action: none",
         ".sim-stage-wrap:fullscreen",
         ".sim-stage-wrap.is-fullscreen",
+        "prefers-reduced-motion",
     ] {
         if !css.contains(req) {
             out.push(Finding::new(
@@ -1359,6 +1380,7 @@ mod tests {
             <a href=\" javascript:void(0)\">bad</a><a href=\"data:text/html,hi\">bad2</a></body></html>";
         let f = check_html_page(bad_html, "bad.html", ScriptPolicy::Zero, true, dir);
         assert!(f.iter().any(|x| x.rule == "zero-js"));
+        assert!(f.iter().any(|x| x.rule == "csp"));
         assert!(f.iter().any(|x| x.rule == "s-a11y"));
         assert!(f.iter().any(|x| x.rule == "share-template"));
         assert!(f.iter().any(|x| x.rule == "proof-first"));
@@ -1449,7 +1471,7 @@ mod tests {
             .iter()
             .any(|x| x.message.contains("data-sim-scenario")));
         let bad_games = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
-            <canvas data-games-mounted=\"1\" tabindex=\"0\"></canvas>\
+            <canvas data-games-mounted=\"1\" tabindex=\"-1\"></canvas>\
             <span data-sim-invariant>≤</span></body></html>";
         for policy in [
             ScriptPolicy::Pack("games2d"),
@@ -1461,7 +1483,7 @@ mod tests {
             assert!(f_g
                 .iter()
                 .any(|x| x.message.contains("section#sim [data-sim-root]")));
-            assert!(f_g.iter().any(|x| x.message.contains("no tabindex")));
+            assert!(f_g.iter().any(|x| x.message.contains("tabindex=\"0\"")));
             assert!(f_g.iter().any(|x| x.message.contains(".kbd-legend")));
             assert!(f_g.iter().any(|x| x.message.contains("<math>")));
             assert!(f_g.iter().any(|x| x.message.contains("data-games-mounted")));
@@ -1507,6 +1529,7 @@ mod tests {
             .collect();
         let valid_editor_html = format!(
             "<!DOCTYPE html><html><head>\
+             <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'\">\
              <link rel=\"canonical\" href=\"https://interactive.paiml.com/games/pac-maze-2d/\">\
              <meta property=\"og:site_name\" content=\"interactive.paiml.com\">\
              <meta property=\"og:title\" content=\"Game\">\
@@ -1516,7 +1539,7 @@ mod tests {
              <script type=\"module\" src=\"/arcade-pack-01/arcade_pack_01_boot.0123456789abcdef.js\"></script>\
              </head><body><h1>Game</h1><section id=\"sim\"><h2>Stage</h2>\
              <div class=\"sim-stage-wrap\" data-sim-root tabindex=\"0\" role=\"region\" aria-label=\"Stage\">\
-             <canvas data-sim-canvas data-sim-preset=\"pac\" data-apr-url=\"/apr/bad.apr\" data-apr-sha256=\"{valid_sha}\" role=\"img\"></canvas>\
+             <canvas data-sim-canvas data-sim-preset=\"pac\" data-apr-url=\"/apr/bad.apr\" data-apr-sha256=\"{valid_sha}\" tabindex=\"0\" role=\"img\"></canvas>\
              <div data-sim-poster></div>\
              <div class=\"sim-controls\"><button data-sim-toggle></button><button data-sim-reset></button><button data-sim-scenario></button><button type=\"button\" data-sim-fullscreen aria-pressed=\"false\">Fullscreen</button></div>\
              <div class=\"touch-pad\" data-touch-pad role=\"group\" aria-label=\"Touch\"><button type=\"button\" data-touch-key=\"ArrowUp\">^</button><button type=\"button\" data-touch-key=\"ArrowLeft\">L</button><button type=\"button\" data-touch-key=\"ArrowDown\">D</button><button type=\"button\" data-touch-key=\"ArrowRight\">R</button><button type=\"button\" data-touch-key=\"Space\">F</button></div>\
@@ -1630,10 +1653,10 @@ mod tests {
             .any(|x| x.message.contains("must not render [data-touch-pad]")));
 
         assert!(check_mobile_game_css(
-            ".touch-pad button { min-width: 48px; min-height: 48px; touch-action: none; } .sim-stage-wrap:fullscreen .sim-stage-wrap.is-fullscreen",
+            ".touch-pad button { min-width: 48px; min-height: 48px; touch-action: none; } .sim-stage-wrap:fullscreen .sim-stage-wrap.is-fullscreen @media (prefers-reduced-motion: reduce) {}",
             "site.css"
         ).is_empty());
-        assert_eq!(check_mobile_game_css("", "site.css").len(), 6);
+        assert_eq!(check_mobile_game_css("", "site.css").len(), 7);
 
         let bare_editor_html = "<!DOCTYPE html><html><head></head><body><h1>Hi</h1>\
             <div data-sim-root><canvas data-sim-canvas data-sim-preset=\"x\"></canvas>\
@@ -1731,8 +1754,8 @@ mod tests {
             assert!(f_g.iter().any(|x| x.message.contains("ArrowLeft")));
             assert!(f_g.iter().any(|x| x.message.contains("Space")));
         }
-        assert_eq!(check_mobile_game_css("", "site.css").len(), 6);
-        assert_eq!(check_mobile_game_css("\\", "site.css").len(), 7);
+        assert_eq!(check_mobile_game_css("", "site.css").len(), 7);
+        assert_eq!(check_mobile_game_css("\\", "site.css").len(), 8);
         let bad_term = "<!DOCTYPE html><html><body><h1>T</h1><div data-sim-root data-term-tape-url=\"/missing.termtape\" data-termsim-mounted=\"1\"></div></body></html>";
         let f_term = check_html_page(
             bad_term,

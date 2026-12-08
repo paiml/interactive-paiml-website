@@ -217,21 +217,28 @@ fn build_preset_select(
 ) -> Option<HtmlSelectElement> {
     let controls = q_sel(scope, ".sim-controls")?;
     let sel_el = doc.create_element("select").ok()?;
-    let (aria, attr, labels): (&str, &str, Vec<&str>) = match preset {
+    let (sel_id, aria, attr, labels): (&str, &str, &str, Vec<&str>) = match preset {
         SimPreset::MarkowitzEfficientFrontier => (
+            "f13-regime-select",
             "Covariance Regime Preset",
             "data-markowitz-regime",
             ALL_MARKOWITZ_REGIMES.iter().map(|r| r.label()).collect(),
         ),
         SimPreset::MortgageAmortizationRefinance => (
+            "f14-regime-select",
             "Mortgage Refinance Preset",
             "data-mortgage-regime",
             ALL_MORTGAGE_REGIMES.iter().map(|r| r.label()).collect(),
         ),
     };
+    let lbl = doc.create_element("label").ok()?;
+    let _ = lbl.set_attribute("for", sel_id);
+    lbl.set_text_content(Some("Preset"));
+    let _ = sel_el.set_attribute("id", sel_id);
     let _ = sel_el.set_attribute("aria-label", aria);
     let _ = sel_el.set_attribute(attr, "");
     append_select_options(doc, &sel_el, &labels);
+    let _ = controls.append_child(&lbl);
     let _ = controls.append_child(&sel_el);
     sel_el.dyn_into::<HtmlSelectElement>().ok()
 }
@@ -292,15 +299,23 @@ const F14_SLIDERS: [SliderSpec; 4] = [
     ),
 ];
 
-fn build_one_slider(doc: &Document, grid: &Element, spec: SliderSpec) -> Option<SliderBinding> {
+fn build_one_slider(
+    doc: &Document,
+    grid: &Element,
+    prefix: &str,
+    spec: SliderSpec,
+) -> Option<SliderBinding> {
     let (key, label, is_int, bounds) = spec;
+    let input_id = format!("{prefix}-{key}");
     let wrap = doc.create_element("div").ok()?;
     let _ = wrap.set_attribute("class", "studio-field");
     let lbl = doc.create_element("label").ok()?;
+    let _ = lbl.set_attribute("for", &input_id);
     lbl.set_text_content(Some(&format!("{label}: ")));
     let val_span = doc.create_element("span").ok()?;
     let _ = lbl.append_child(&val_span);
     let inp_el = doc.create_element("input").ok()?;
+    let _ = inp_el.set_attribute("id", &input_id);
     let _ = inp_el.set_attribute("type", "range");
     let _ = inp_el.set_attribute("class", "studio-slider");
     let _ = inp_el.set_attribute("min", bounds.0);
@@ -326,15 +341,15 @@ fn build_preset_sliders(doc: &Document, scope: &Element, preset: SimPreset) -> V
     let Ok(grid) = doc.create_element("div") else {
         return Vec::new();
     };
-    let (attr, specs): (&str, &[SliderSpec]) = match preset {
-        SimPreset::MarkowitzEfficientFrontier => ("data-markowitz-sliders", &F13_SLIDERS),
-        SimPreset::MortgageAmortizationRefinance => ("data-mortgage-sliders", &F14_SLIDERS),
+    let (prefix, attr, specs): (&str, &str, &[SliderSpec]) = match preset {
+        SimPreset::MarkowitzEfficientFrontier => ("f13", "data-markowitz-sliders", &F13_SLIDERS),
+        SimPreset::MortgageAmortizationRefinance => ("f14", "data-mortgage-sliders", &F14_SLIDERS),
     };
     let _ = grid.set_attribute("class", "studio-sliders");
     let _ = grid.set_attribute(attr, "");
     let mut out = Vec::new();
     for &spec in specs {
-        if let Some(b) = build_one_slider(doc, &grid, spec) {
+        if let Some(b) = build_one_slider(doc, &grid, prefix, spec) {
             out.push(b);
         }
     }
@@ -473,6 +488,34 @@ fn init_spec_from_url_or_dom(m: &mut MountedSim) -> String {
     spec
 }
 
+fn insert_falsify_button(scope: &Element, fix_btn: &Element, state: &Rc<RefCell<MountedSim>>) {
+    let (Some(parent), Some(doc)) = (fix_btn.parent_node(), scope.owner_document()) else {
+        return;
+    };
+    let Ok(fal_btn) = doc.create_element("button") else {
+        return;
+    };
+    let _ = fal_btn.set_attribute("type", "button");
+    let _ = fal_btn.set_attribute("class", "button secondary");
+    let _ = fal_btn.set_attribute("data-sim-falsify", "");
+    fal_btn.set_text_content(Some("Falsify"));
+    let _ = parent.insert_before(&fal_btn, Some(fix_btn));
+    let st_fal = Rc::clone(state);
+    let on_fal = Closure::<dyn FnMut(Event)>::new(move |_| {
+        if let Ok(mut m) = st_fal.try_borrow_mut() {
+            let bad = m.ctrl.falsify();
+            if let Some(ta) = &m.spec_el {
+                ta.set_value(&bad);
+            }
+            m.sync_share_url(&bad);
+            m.render();
+            m.sync_ui(true, 0.0);
+        }
+    });
+    let _ = fal_btn.add_event_listener_with_callback("click", on_fal.as_ref().unchecked_ref());
+    on_fal.forget();
+}
+
 fn bind_apr_editor(scope: &Element, state: &Rc<RefCell<MountedSim>>) {
     if let Some(ta) = q_sel(scope, "[data-apr-spec]") {
         let st = Rc::clone(state);
@@ -493,6 +536,7 @@ fn bind_apr_editor(scope: &Element, state: &Rc<RefCell<MountedSim>>) {
         on_input.forget();
     }
     if let Some(btn) = q_sel(scope, "[data-apr-fix]") {
+        insert_falsify_button(scope, &btn, state);
         let st = Rc::clone(state);
         let on_fix = Closure::<dyn FnMut(Event)>::new(move |_| {
             if let Ok(mut m) = st.try_borrow_mut() {

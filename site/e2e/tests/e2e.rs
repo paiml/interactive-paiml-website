@@ -2310,3 +2310,221 @@ async fn verify_hour10_viewport(
     verify_pinball_stage(page, log, srv, width).await;
     verify_spatial_seir_stage(page, log, srv, width).await;
 }
+
+async fn assert_hydrated_controls_have_explicit_labels(page: &CdpPage, route: &str) {
+    let missing: Vec<String> = page
+        .evaluate(
+            r#"(() => {
+                const labels = new Set(
+                    Array.from(document.querySelectorAll('label[for]'))
+                        .map((l) => l.getAttribute('for'))
+                        .filter(Boolean)
+                );
+                const bad = [];
+                for (const el of document.querySelectorAll('input:not([type="hidden"]), select, textarea')) {
+                    const id = el.getAttribute('id') || '';
+                    if (!id || !labels.has(id)) {
+                        bad.push(`${el.tagName.toLowerCase()}[id="${id}"][aria-label="${el.getAttribute('aria-label') || ''}"]`);
+                    }
+                }
+                return bad;
+            })()"#,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{route}: evaluate label check failed: {e}"))
+        .into_value()
+        .unwrap_or_else(|e| panic!("{route}: parse label check result failed: {e}"));
+    assert!(
+        missing.is_empty(),
+        "{route}: post-WASM-hydration form controls missing explicit id + <label for>: {missing:?}"
+    );
+}
+
+#[tokio::test]
+async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
+    let public = public_dir();
+    let srv = StaticSiteServer::start(public).await;
+    let session = HeadlessSession::launch().await;
+    let (page, log) = session.open_page().await;
+    set_viewport(&page, 1440, 900, false).await;
+
+    // 1. QA-069: /games/dracula-boss-3d/ canvas tabindex="0" & 0px scroll on Space + ArrowDown
+    let drac_route = "/games/dracula-boss-3d/";
+    verify_stage_canvas(
+        &page,
+        &log,
+        &srv,
+        &StageCheck {
+            route: drac_route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-games-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    let drac_canvas = page
+        .find_element("canvas[data-sim-canvas]")
+        .await
+        .expect("find dracula canvas");
+    assert_eq!(
+        drac_canvas
+            .attribute("tabindex")
+            .await
+            .ok()
+            .flatten()
+            .as_deref(),
+        Some("0"),
+        "{drac_route}: interactive 3D game canvas must have tabindex=\"0\""
+    );
+    page.evaluate("document.querySelector('canvas[data-sim-canvas]').focus()")
+        .await
+        .expect("focus dracula canvas");
+    let before_y: f64 = page
+        .evaluate("window.scrollY")
+        .await
+        .expect("read scrollY before")
+        .into_value()
+        .expect("parse scrollY before");
+    drac_canvas
+        .press_key(" ")
+        .await
+        .expect("press Space on dracula canvas");
+    for _ in 0..3 {
+        drac_canvas
+            .press_key("ArrowDown")
+            .await
+            .expect("press ArrowDown on dracula canvas");
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after_y: f64 = page
+        .evaluate("window.scrollY")
+        .await
+        .expect("read scrollY after")
+        .into_value()
+        .expect("parse scrollY after");
+    assert!(
+        (after_y - before_y).abs() <= 0.5,
+        "{drac_route}: focused canvas Space + ArrowDown scrolled window from {before_y} to {after_y}"
+    );
+    assert_no_network_or_console_errors(&log, &srv, drac_route);
+
+    // 2. QA-057 & QA-101: F13 & F14 Falsify + Repair + explicit id & <label for>
+    for fin_route in [
+        "/finance/markowitz-efficient-frontier/",
+        "/finance/mortgage-amortization-refinance/",
+    ] {
+        verify_stage_canvas(
+            &page,
+            &log,
+            &srv,
+            &StageCheck {
+                route: fin_route,
+                readout_sel: "[data-sim-invariant]",
+                canvas_sel: "canvas[data-sim-canvas]",
+                poster_sel: "[data-sim-poster]",
+                mounted_attr: Some(("canvas[data-sim-canvas]", "data-sim-mounted", "1")),
+            },
+            |t| t.starts_with("OK:"),
+        )
+        .await;
+        assert_hydrated_controls_have_explicit_labels(&page, fin_route).await;
+        ensure_apr_editor_open(&page, fin_route).await;
+        click_element(&page, fin_route, "button[data-sim-falsify]").await;
+        wait_element_text(
+            &page,
+            fin_route,
+            "[data-sim-invariant]",
+            Duration::from_secs(5),
+            |t| t.starts_with("FALSIFIED:"),
+        )
+        .await;
+        click_element(&page, fin_route, "button[data-apr-fix]").await;
+        wait_element_text(
+            &page,
+            fin_route,
+            "[data-sim-invariant]",
+            Duration::from_secs(5),
+            |t| t.starts_with("OK:"),
+        )
+        .await;
+        assert_no_network_or_console_errors(&log, &srv, fin_route);
+    }
+
+    // 3. QA-101: Post-WASM-hydration id + <label for> on F07, Ridge Model, and N01 Notebook
+    for (route, mounted_sel, attr) in [
+        (
+            "/finance/taylor-rule-fed-funds/",
+            "canvas[data-sim-canvas]",
+            "data-sim-mounted",
+        ),
+        (
+            "/models/ridge-regression/",
+            "canvas[data-apr-model]",
+            "data-apr-mounted",
+        ),
+    ] {
+        open_and_check_clean(&page, &log, &srv, route).await;
+        scroll_into_view(&page, mounted_sel).await;
+        wait_element_attr(
+            &page,
+            route,
+            mounted_sel,
+            attr,
+            "1",
+            Duration::from_secs(10),
+        )
+        .await;
+        assert_hydrated_controls_have_explicit_labels(&page, route).await;
+        assert_no_network_or_console_errors(&log, &srv, route);
+    }
+    let nb_route = "/notebooks/anscombe-simpson-paradox/";
+    open_and_check_clean(&page, &log, &srv, nb_route).await;
+    scroll_into_view(&page, "[data-notebook-stage]").await;
+    wait_element_text(
+        &page,
+        nb_route,
+        "[data-nb-assertion]",
+        Duration::from_secs(10),
+        |t| t.starts_with("OK:"),
+    )
+    .await;
+    assert_hydrated_controls_have_explicit_labels(&page, nb_route).await;
+    assert_no_network_or_console_errors(&log, &srv, nb_route);
+
+    // 4. QA-081: /maps/us-economic-atlas/ live zoom/pan stats + zoom buttons
+    let maps_route = "/maps/us-economic-atlas/";
+    open_and_check_clean(&page, &log, &srv, maps_route).await;
+    scroll_into_view(&page, "[data-maps-atlas] canvas").await;
+    let init_stats = wait_element_text(
+        &page,
+        maps_route,
+        "[data-maps-stats]",
+        Duration::from_secs(10),
+        |t| t.contains("zoom=1.00x"),
+    )
+    .await;
+    click_element(&page, maps_route, "button[data-maps-zoom-in]").await;
+    wait_element_text(
+        &page,
+        maps_route,
+        "[data-maps-stats]",
+        Duration::from_secs(5),
+        |t| t != init_stats && t.contains("zoom=") && !t.contains("zoom=1.00x"),
+    )
+    .await;
+    click_element(&page, maps_route, "button[data-maps-zoom-out]").await;
+    click_element(&page, maps_route, "button[data-maps-reset]").await;
+    wait_element_text(
+        &page,
+        maps_route,
+        "[data-maps-stats]",
+        Duration::from_secs(5),
+        |t| t.contains("zoom=1.00x"),
+    )
+    .await;
+    assert_no_network_or_console_errors(&log, &srv, maps_route);
+
+    session.close().await;
+}

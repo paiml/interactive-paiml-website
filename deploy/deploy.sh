@@ -178,6 +178,54 @@ run_pre_deploy_layout_gate() {
     run_cmd env LAYOUT_AUDIT_PUBLIC_DIR="${dir}" cargo test --locked --manifest-path "${manifest}"
 }
 
+validate_styled_404_response() {
+    local http_code="$1"
+    local ctype="$2"
+    local body_file="$3"
+    if [ "${http_code}" != "404" ]; then
+        err "post-deploy 404 probe failed: expected HTTP 404, got ${http_code}"
+        return 1
+    fi
+    case "${ctype}" in
+        *text/html*) ;;
+        *)
+            err "post-deploy 404 probe failed: expected text/html Content-Type, got '${ctype}'"
+            return 1
+            ;;
+    esac
+    if grep -qE 'NoSuchKey|application/xml' "${body_file}"; then
+        err "post-deploy 404 probe failed: raw S3 XML error detected in 404 body"
+        return 1
+    fi
+    return 0
+}
+
+probe_styled_404() {
+    local url="$1"
+    local probe_url="${url%/}/does-not-exist-deploy-probe"
+    if [ "${DRY_RUN}" -eq 1 ]; then
+        printf '[dry-run] probe_styled_404 %s\n' "${probe_url}"
+        return 0
+    fi
+    local body_file
+    body_file="$(mktemp)"
+    TMP_WORK="${body_file}"
+    local meta=''
+    if ! meta="$(curl -sS -o "${body_file}" -w '%{http_code}|%{content_type}' "${probe_url}")"; then
+        rm -f -- "${body_file}"
+        TMP_WORK=''
+        err "post-deploy 404 probe curl failed for ${probe_url}"
+        return 1
+    fi
+    local http_code="${meta%%|*}"
+    local ctype="${meta#*|}"
+    local rc=0
+    validate_styled_404_response "${http_code}" "${ctype}" "${body_file}" || rc=$?
+    rm -f -- "${body_file}"
+    TMP_WORK=''
+    return "${rc}"
+}
+
 run_post_deploy_layout_gate() {
     local dir="$1"
     local url="${2:-${LIVE_URL}}"
@@ -206,6 +254,7 @@ run_post_deploy_layout_gate() {
         fi
     fi
     run_cmd curl -fsSI "${url}/"
+    probe_styled_404 "${url}" || return 1
     run_cmd env LAYOUT_AUDIT_PUBLIC_DIR="${dir}" LAYOUT_AUDIT_BASE_URL="${url}" \
         cargo test --locked --manifest-path "${manifest}" --test layout_audit
 }
@@ -409,6 +458,28 @@ self_test() {
     if ! must_fail bash "${SCRIPT_DIR}/deploy.sh" --skip-e2e; then
         die "self-test failed: --skip-e2e backdoor was not refused"
     fi
+    # 7c. Styled-404 post-deploy probe fails closed on non-404, non-HTML, or raw S3 XML errors
+    local body_ok="${work}/404-ok.html"
+    local body_s3="${work}/404-s3.xml"
+    local body_xml="${work}/404-xml.html"
+    printf '<!DOCTYPE html><html><body><h1>Resource Not Found</h1></body></html>\n' > "${body_ok}"
+    printf '<?xml version="1.0"?><Error><Code>NoSuchKey</Code></Error>\n' > "${body_s3}"
+    printf '<html><body>application/xml leak</body></html>\n' > "${body_xml}"
+    if ! must_fail validate_styled_404_response "200" "text/html; charset=utf-8" "${body_ok}"; then
+        die "self-test failed: 404 probe accepted HTTP 200"
+    fi
+    if ! must_fail validate_styled_404_response "404" "application/xml" "${body_ok}"; then
+        die "self-test failed: 404 probe accepted application/xml Content-Type"
+    fi
+    if ! must_fail validate_styled_404_response "404" "text/html; charset=utf-8" "${body_s3}"; then
+        die "self-test failed: 404 probe accepted NoSuchKey body"
+    fi
+    if ! must_fail validate_styled_404_response "404" "text/html; charset=utf-8" "${body_xml}"; then
+        die "self-test failed: 404 probe accepted application/xml body"
+    fi
+    if ! validate_styled_404_response "404" "text/html; charset=utf-8" "${body_ok}"; then
+        die "self-test failed: 404 probe rejected valid styled 404 response"
+    fi
     # 8. Dry-run succeeds on valid >= 100 HTML fixture, syncs active packs, excludes .active-bundles
     local i=1
     while [ "${i}" -le 105 ]; do
@@ -432,6 +503,9 @@ self_test() {
     fi
     if grep -q 's3 cp .*\.active-bundles' "${dry_log}"; then
         die "self-test failed: .active-bundles uploaded via s3 cp"
+    fi
+    if ! grep -qF 'does-not-exist-deploy-probe' "${dry_log}"; then
+        die "self-test failed: post-deploy styled-404 probe missing from dry-run"
     fi
     rm -rf -- "${work:?}"
     TMP_WORK=''
