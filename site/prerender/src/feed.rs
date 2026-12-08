@@ -405,15 +405,26 @@ fn notebook_item(origin: &str, n: &NotebookEntry) -> FeedItem {
 }
 
 fn maps_item(origin: &str, m: &MapsDatasetLock) -> FeedItem {
-    let title = "U.S. Economic Atlas (2000-2024)";
+    let title = format!(
+        "U.S. Economic Atlas ({}-{})",
+        m.year_range[0], m.year_range[1]
+    );
     let url = format!("{origin}maps/us-economic-atlas/");
-    let (share_x_url, share_linkedin_url) = share_urls(title, &url);
+    let (share_x_url, share_linkedin_url) = share_urls(&title, &url);
     FeedItem {
         kind: "map".into(),
         id: "APR-MAP-001".into(),
         slug: "us-economic-atlas".into(),
-        title: title.into(),
-        summary: "Pure-Rust WASM AlbersUsa hex choropleth across 50 states + DC (2000-2024) with 8 US-Gov-PD lenses, OKLab palettes, Alaska 0.35x inset disclosure, and ecological fallacy methodology.".into(),
+        title,
+        summary: format!(
+            "Pure-Rust WASM {} hex choropleth across {} U.S. jurisdictions ({}-{}) with {} US-Gov-PD lenses, OKLab palettes, Alaska {:.2}x inset disclosure, and ecological fallacy methodology.",
+            m.projection,
+            m.jurisdiction_count,
+            m.year_range[0],
+            m.year_range[1],
+            m.lens.len(),
+            m.alaska_inset_linear_scale,
+        ),
         poster_url: format!("{origin}posters/maps/us-economic-atlas.svg"),
         url,
         contract: format!(

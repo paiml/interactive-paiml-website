@@ -1355,7 +1355,10 @@ fn check_public_links(raw: &str, path: &str, out: &mut Vec<Finding>) {
 /// Every catalog or feed item must say `embed_capable` exactly when its built page has a canvas.
 pub fn check_embed_capable(raw: &str, path: &str, built_dir: &Path) -> Vec<Finding> {
     let mut out = Vec::new();
-    let v: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
+        out.push(Finding::new("embed-capable", path, "invalid JSON"));
+        return out;
+    };
     for item in v["items"].as_array().into_iter().flatten() {
         let url = item["url"].as_str().unwrap_or("");
         let rel = url.trim_start_matches("https://interactive.paiml.com/");
@@ -2159,7 +2162,7 @@ mod tests {
         assert!(run(&items(true, "a/")).is_empty());
         assert!(run(&items(false, "a/"))[0].message.contains("disagrees"));
         assert!(run(&items(true, "b/"))[0].message.contains("no built page"));
-        assert!(run("{bad").is_empty());
+        assert!(run("{bad")[0].message.contains("invalid JSON"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

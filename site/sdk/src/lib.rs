@@ -373,6 +373,33 @@ pub fn audit_offline_dir(public_dir: &Path) -> Result<AuditReport, String> {
     Ok(audit_catalog_and_surfaces(&cat_raw, &surf_raw))
 }
 
+fn split_host_port<'a>(authority: &'a str, url: &str) -> Result<(&'a str, u16), String> {
+    if let Some(after_open) = authority.strip_prefix('[') {
+        let (host, tail) = after_open
+            .split_once(']')
+            .ok_or_else(|| format!("unclosed IPv6 host in URL: {url}"))?;
+        if tail.is_empty() {
+            return Ok((host, 80));
+        }
+        let port_s = tail
+            .strip_prefix(':')
+            .ok_or_else(|| format!("invalid port '{tail}' in URL: {url}"))?;
+        let port = port_s
+            .parse::<u16>()
+            .map_err(|_| format!("invalid port '{port_s}' in URL: {url}"))?;
+        return Ok((host, port));
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port_s)) => {
+            let port = port_s
+                .parse::<u16>()
+                .map_err(|_| format!("invalid port '{port_s}' in URL: {url}"))?;
+            Ok((host, port))
+        }
+        None => Ok((authority, 80)),
+    }
+}
+
 fn parse_http_url(url: &str) -> Result<(&str, u16, &str), String> {
     let rest = url
         .strip_prefix("http://")
@@ -384,15 +411,8 @@ fn parse_http_url(url: &str) -> Result<(&str, u16, &str), String> {
     if authority.is_empty() {
         return Err(format!("missing host in URL: {url}"));
     }
-    match authority.rsplit_once(':') {
-        Some((host, port_s)) => {
-            let port = port_s
-                .parse::<u16>()
-                .map_err(|_| format!("invalid port '{port_s}' in URL: {url}"))?;
-            Ok((host, port, path))
-        }
-        None => Ok((authority, 80, path)),
-    }
+    let (host, port) = split_host_port(authority, url)?;
+    Ok((host, port, path))
 }
 
 fn http_io_err(e: std::io::Error) -> String {
@@ -640,6 +660,17 @@ mod tests {
             parse_http_url("http://example.com").unwrap(),
             ("example.com", 80, "/")
         );
+        assert_eq!(
+            parse_http_url("http://[::1]/api").unwrap(),
+            ("::1", 80, "/api")
+        );
+        assert_eq!(
+            parse_http_url("http://[::1]:8080/x").unwrap(),
+            ("::1", 8080, "/x")
+        );
+        assert!(parse_http_url("http://[::1/").is_err());
+        assert!(parse_http_url("http://[::1]bad/").is_err());
+        assert!(parse_http_url("http://[::1]:bad/").is_err());
         assert!(http_get_text("http://127.0.0.1:1/").is_err());
 
         let bad_listener = TcpListener::bind("127.0.0.1:0").unwrap();

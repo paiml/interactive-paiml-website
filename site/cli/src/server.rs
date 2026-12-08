@@ -229,10 +229,26 @@ pub fn serve_listener(
     Ok(())
 }
 
+/// Bind and serve `public_dir` + `/api/v1/*`, writing the bound `http://...` URL to `out`
+/// before accepting requests.
+pub fn serve_dir_with_writer(
+    public_dir: &Path,
+    bind: &str,
+    max_requests: Option<usize>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    let listener = TcpListener::bind(bind).map_err(|e| format!("failed to bind {bind}: {e}"))?;
+    let addr = listener.local_addr().expect("bound listener local_addr");
+    let banner = format!("listening on http://{addr}\n");
+    out.write_all(banner.as_bytes())
+        .map_err(|e| format!("write error: {e}"))?;
+    let _ = out.flush();
+    serve_listener(public_dir, listener, max_requests)
+}
+
 /// Bind and serve `public_dir` + `/api/v1/*` for `max_requests` (or forever when `None`).
 pub fn serve_dir(public_dir: &Path, bind: &str, max_requests: Option<usize>) -> Result<(), String> {
-    let listener = TcpListener::bind(bind).map_err(|e| format!("failed to bind {bind}: {e}"))?;
-    serve_listener(public_dir, listener, max_requests)
+    serve_dir_with_writer(public_dir, bind, max_requests, &mut std::io::sink())
 }
 
 #[cfg(test)]

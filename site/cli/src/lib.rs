@@ -124,7 +124,7 @@ fn cmd_audit(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     }
 }
 
-fn cmd_serve(args: &[String]) -> Result<(), String> {
+fn cmd_serve(args: &[String], writer: &mut dyn Write) -> Result<(), String> {
     let dir = dir_from_flags(args)?;
     let bind = flag_value(args, "--bind")?.unwrap_or_else(|| "127.0.0.1:8080".into());
     let max_requests = flag_value(args, "--max-requests")?
@@ -133,7 +133,7 @@ fn cmd_serve(args: &[String]) -> Result<(), String> {
                 .map_err(|_| format!("invalid --max-requests '{s}'"))
         })
         .transpose()?;
-    server::serve_dir(&dir, &bind, max_requests)
+    server::serve_dir_with_writer(&dir, &bind, max_requests, writer)
 }
 
 fn cmd_catalog(args: &[String], writer: &mut dyn Write) -> Result<(), String> {
@@ -151,7 +151,7 @@ fn cmd_transport(
     writer: &mut dyn Write,
 ) -> Result<(), String> {
     match cmd {
-        "serve" => cmd_serve(rest),
+        "serve" => cmd_serve(rest, writer),
         "mcp" => mcp::run_stdio(&dir_from_flags(rest)?, reader, writer),
         _ => Err(usage()),
     }
@@ -189,8 +189,8 @@ mod tests {
     use serde_json::json;
     use std::fs;
     use std::io::Cursor;
-    use std::net::TcpListener;
     use std::path::Path;
+    use std::sync::mpsc;
     use std::thread;
 
     fn sv(items: &[&str]) -> Vec<String> {
@@ -308,23 +308,29 @@ mod tests {
         .unwrap();
         assert!(mcp_out.contains("\"id\":1"));
 
-        // Serve + live audit via CLI dispatcher.
-        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = probe.local_addr().unwrap().port();
-        drop(probe);
-        let bind = format!("127.0.0.1:{port}");
+        // Serve + live audit via CLI dispatcher (synchronized on bound address, zero sleep).
+        struct ReadyWriter(mpsc::Sender<String>);
+        impl Write for ReadyWriter {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                let _ = self.0.send(String::from_utf8_lossy(buf).into_owned());
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (tx, rx) = mpsc::channel();
         let d_bg = d.clone();
-        let bind_bg = bind.clone();
         let handle = thread::spawn(move || {
             let mut r = Cursor::new("");
-            let mut w = Vec::new();
+            let mut w = ReadyWriter(tx);
             run_with_io(
                 &sv(&[
                     "serve",
                     "--dir",
                     &d_bg,
                     "--bind",
-                    &bind_bg,
+                    "127.0.0.1:0",
                     "--max-requests",
                     "2",
                 ]),
@@ -333,8 +339,12 @@ mod tests {
             )
             .unwrap();
         });
-        let url = format!("http://{bind}");
-        thread::sleep(std::time::Duration::from_millis(25));
+        let banner = rx.recv().unwrap();
+        let url = banner
+            .trim()
+            .strip_prefix("listening on ")
+            .unwrap()
+            .to_string();
         let live_out = run_cap(&["audit", "live", &url], "").unwrap();
         assert!(live_out.contains("\"ok\": true"));
         handle.join().unwrap();
@@ -349,6 +359,9 @@ mod tests {
             }
         }
         assert!(write_line(&mut FailWrite, "x").is_err());
+        assert!(
+            server::serve_dir_with_writer(&dir, "127.0.0.1:0", Some(1), &mut FailWrite).is_err()
+        );
         let _ = FailWrite.flush();
         assert_eq!(dir_from_flags(&[]).unwrap(), PathBuf::from("site/public"));
 
