@@ -1,4 +1,4 @@
-//! `nb-pack-03-web` — Sovereign Rust/WASM Bioinformatics Notebooks Pack 03 (`N05` RNA-seq, `N06` HBB Align).
+//! `nb-pack-03-web` — Sovereign Rust/WASM Bioinformatics Notebooks Pack 03 (`N05` RNA-seq Volcano).
 
 pub use nb_core::colab::{InteractionMode, NotebookController};
 

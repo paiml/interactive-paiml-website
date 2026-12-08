@@ -4,4 +4,4 @@ aprender_rev = "10fcbc87e6f8b9692d6845f9f08c891fab5b6d52"
 [sha256]
 "nb_pack_03_boot.js" = "e731cc554963471d0a348a65057eecbfde172dc6e0ef448bb653d1fd31cef446"
 "nb_pack_03_web.js" = "18ec76fff8989cc91ffdceb2737f0ba32e91deae71ce1fea72ca2c382eb0beb5"
-"nb_pack_03_web_bg.wasm" = "2990d2eed6e8f27c578f859726cef7263712cdfc4ad54c20369a5ae560067c03"
+"nb_pack_03_web_bg.wasm" = "49212b4f8853fe183a043afb4cec649623cb524aaa3ef56ea9c6a8e9e45b9b4d"

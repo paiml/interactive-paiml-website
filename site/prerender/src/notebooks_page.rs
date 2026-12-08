@@ -542,9 +542,9 @@ fn prose_cell(slug: &str, idx: usize, text: &str) -> El {
                         .attr("hidden", "")
                         .child(
                             el("label")
-                                .class("sr-only")
+                                .class("nb-field-label")
                                 .attr("for", &ta_id)
-                                .text(format!("Edit {title} Markdown")),
+                                .text("Markdown source"),
                         )
                         .child(
                             el("textarea")
@@ -807,9 +807,9 @@ fn dataframe_cell(n: &NotebookEntry) -> El {
         .class("nb-df-toolbar")
         .child(
             el("label")
-                .class("sr-only")
+                .class("nb-field-label")
                 .attr("for", &search_id)
-                .text("Filter DataFrame rows"),
+                .text("Filter rows"),
         )
         .child(
             el("input")

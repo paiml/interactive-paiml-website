@@ -1,4 +1,4 @@
-//! `nb-pack-01-web` — Sovereign Rust/WASM Notebooks Pack 01 (`N01` Anscombe & Simpson, `N02` BLS CPI-U STL).
+//! `nb-pack-01-web` — Sovereign Rust/WASM Notebooks Pack 01 (`N01` Anscombe & Simpson).
 
 pub use nb_core::colab::{InteractionMode, NotebookController};
 

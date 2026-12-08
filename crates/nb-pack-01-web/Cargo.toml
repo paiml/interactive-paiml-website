@@ -3,7 +3,7 @@ name = "nb-pack-01-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Sovereign Rust/WASM interactive notebooks Pack 01 (N01 Anscombe & Simpson, N02 BLS CPI-U LOESS-STL)"
+description = "Sovereign Rust/WASM interactive notebooks Pack 01 (N01 Anscombe & Simpson)"
 
 [workspace]
 

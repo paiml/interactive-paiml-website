@@ -3,7 +3,7 @@ name = "nb-pack-03-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Sovereign Rust/WASM interactive notebooks Pack 03 (N05 RNA-seq Volcano, N06 HBB RefSeq & BLOSUM62 SW)"
+description = "Sovereign Rust/WASM interactive notebooks Pack 03 (N05 RNA-seq Volcano)"
 
 [workspace]
 

@@ -136,6 +136,7 @@ struct MountedNotebook {
     dragging: bool,
     drag_start: (f64, f64),
     last_pt: (f64, f64),
+    spec_err: bool,
 }
 
 impl MountedNotebook {
@@ -168,7 +169,7 @@ impl MountedNotebook {
                 .doc
                 .active_element()
                 .is_some_and(|ae| has_attr(&ae, "data-nb-spec"));
-            if !focused {
+            if !focused && !self.spec_err {
                 set_val(&ta, &self.ctrl.spec);
             }
         }
@@ -420,10 +421,13 @@ impl MountedNotebook {
             return;
         };
         for cell in &self.ctrl.cells {
-            let node =
-                cell_sec(&self.scope, &cell.id).or_else(|| clone_scratch_cell(&self.scope, cell));
-            if let Some(n) = node {
+            let existing = cell_sec(&self.scope, &cell.id);
+            let is_new = existing.is_none();
+            if let Some(n) = existing.or_else(|| clone_scratch_cell(&self.scope, cell)) {
                 append_child(&stream, &n);
+                if is_new && !cell.kind.is_code() {
+                    self.render_md(&cell.id, &cell.source);
+                }
             }
         }
         self.prune_deleted_scratch(&stream);
@@ -663,6 +667,20 @@ fn is_form_control(target: Option<web_sys::EventTarget>) -> bool {
     )
 }
 
+fn is_activatable(target: Option<web_sys::EventTarget>) -> bool {
+    let Some(el) = target.and_then(|t| t.dyn_into::<Element>().ok()) else {
+        return false;
+    };
+    matches!(el.tag_name().as_str(), "BUTTON" | "A" | "SUMMARY")
+}
+
+fn in_stage_or_body(target: Option<web_sys::EventTarget>) -> bool {
+    let Some(el) = target.and_then(|t| t.dyn_into::<Element>().ok()) else {
+        return true;
+    };
+    el.tag_name() == "BODY" || el.closest("[data-notebook-stage]").ok().flatten().is_some()
+}
+
 /// Mount all `canvas[data-notebook-preset]` elements on the page.
 pub fn mount_all(git_sha: &'static str) {
     let Some(window) = web_sys::window() else {
@@ -732,6 +750,7 @@ fn mount_one(window: &Window, doc: &Document, canvas: HtmlCanvasElement, git_sha
         dragging: false,
         drag_start: (0.0, 0.0),
         last_pt: (0.0, 0.0),
+        spec_err: false,
     }));
 
     state.borrow_mut().render_and_sync();
@@ -872,22 +891,30 @@ fn dispatch_export_act(m: &mut MountedNotebook, act: &str) -> bool {
     true
 }
 
-fn apply_spec_from_dom(m: &mut MountedNotebook) {
-    if let Some(ta) = qs(&m.scope, "[data-nb-spec]") {
-        let _ = m.ctrl.apply_spec(&get_val(&ta));
+fn apply_spec_from_dom(m: &mut MountedNotebook) -> bool {
+    let ok =
+        qs(&m.scope, "[data-nb-spec]").is_none_or(|ta| m.ctrl.apply_spec(&get_val(&ta)).is_ok());
+    m.spec_err = !ok;
+    ok
+}
+
+fn run_all_from_dom(m: &mut MountedNotebook, dt: f64) {
+    if apply_spec_from_dom(m) {
+        let _ = m.ctrl.run_all(dt);
     }
 }
 
 fn dispatch_run_act(m: &mut MountedNotebook, act: &str, dt: f64) -> Option<bool> {
     match act {
-        "run-all" => {
-            apply_spec_from_dom(m);
-            let _ = m.ctrl.run_all(dt);
-        }
+        "run-all" => run_all_from_dom(m, dt),
         "restart" => {
+            m.spec_err = false;
             let _ = m.ctrl.restart_and_run_all(dt);
         }
-        "reset-p" => m.ctrl.reset_params(dt),
+        "reset-p" => {
+            m.spec_err = false;
+            m.ctrl.reset_params(dt);
+        }
         "clear" => m.ctrl.clear_outputs(),
         _ => return dispatch_mode_act(m, act),
     }
@@ -914,9 +941,18 @@ fn dispatch_toolbar_act(m: &mut MountedNotebook, act: &str, dt: f64) -> Option<b
 fn dispatch_mode_act(m: &mut MountedNotebook, act: &str) -> Option<bool> {
     match act {
         "mode" => m.ctrl.toggle_mode(),
-        "scenario" => m.ctrl.cycle_scenario(),
-        "falsify" => m.ctrl.falsify(),
-        "repair" => m.ctrl.repair(),
+        "scenario" => {
+            m.spec_err = false;
+            m.ctrl.cycle_scenario();
+        }
+        "falsify" => {
+            m.spec_err = false;
+            m.ctrl.falsify();
+        }
+        "repair" => {
+            m.spec_err = false;
+            m.ctrl.repair();
+        }
         _ => return None,
     }
     Some(true)
@@ -964,12 +1000,9 @@ fn dispatch_cell_order(m: &mut MountedNotebook, act: &str, idx: usize) -> Option
 }
 
 fn dispatch_cell_run(m: &mut MountedNotebook, idx: usize, cid: &str, dt: f64) -> bool {
-    if cid == "params" {
-        if let Some(ta) = qs(&m.scope, "[data-nb-spec]") {
-            let _ = m.ctrl.apply_spec(&get_val(&ta));
-        }
+    if cid != "params" || apply_spec_from_dom(m) {
+        let _ = m.ctrl.run_cell(idx, dt);
     }
-    let _ = m.ctrl.run_cell(idx, dt);
     true
 }
 
@@ -1018,6 +1051,7 @@ fn dispatch_act(m: &mut MountedNotebook, act: &str, cell_id: Option<&str>, t0: f
 fn handle_input(m: &mut MountedNotebook, target: &Element) {
     let t0 = js_sys::Date::now();
     if let Some(key) = target.get_attribute("data-nb-param") {
+        m.spec_err = false;
         let _ = m
             .ctrl
             .set_param_value(&key, &get_val(target), (js_sys::Date::now() - t0).max(0.1));
@@ -1043,12 +1077,10 @@ fn handle_run_shortcut(m: &mut MountedNotebook, e: &KeyboardEvent) {
     e.prevent_default();
     let t0 = js_sys::Date::now();
     let idx = m.ctrl.focused_idx;
-    if m.ctrl.cells.get(idx).is_some_and(|c| c.id == "params") {
-        if let Some(ta) = qs(&m.scope, "[data-nb-spec]") {
-            let _ = m.ctrl.apply_spec(&get_val(&ta));
-        }
+    let is_params = m.ctrl.cells.get(idx).is_some_and(|c| c.id == "params");
+    if !is_params || apply_spec_from_dom(m) {
+        let _ = m.ctrl.run_cell(idx, (js_sys::Date::now() - t0).max(0.1));
     }
-    let _ = m.ctrl.run_cell(idx, (js_sys::Date::now() - t0).max(0.1));
     if e.shift_key() {
         m.ctrl.focus_next();
     } else if e.alt_key() {
@@ -1073,7 +1105,10 @@ fn handle_escape_shortcut(m: &MountedNotebook) {
     }
 }
 
-fn handle_enter_edit_shortcut(m: &mut MountedNotebook) {
+fn handle_enter_edit_shortcut(m: &mut MountedNotebook, e: &KeyboardEvent) {
+    if is_activatable(e.target()) {
+        return;
+    }
     let idx = m.ctrl.focused_idx;
     let Some(cell) = m.ctrl.cells.get(idx) else {
         return;
@@ -1110,9 +1145,13 @@ fn handle_nav_key(m: &mut MountedNotebook, key: &str, e: &KeyboardEvent) {
             m.rebuild_dom_order();
             m.render_and_sync();
         }
-        "Enter" => handle_enter_edit_shortcut(m),
+        "Enter" => handle_enter_edit_shortcut(m, e),
         _ => {}
     }
+}
+
+fn can_handle_nav(e: &KeyboardEvent, ctrl_meta: bool) -> bool {
+    !ctrl_meta && !e.alt_key() && !is_form_control(e.target()) && in_stage_or_body(e.target())
 }
 
 #[inline(never)]
@@ -1123,7 +1162,7 @@ fn handle_keydown(m: &mut MountedNotebook, e: &KeyboardEvent) {
         handle_run_shortcut(m, e);
     } else if key == "Escape" {
         handle_escape_shortcut(m);
-    } else if !is_form_control(e.target()) && !ctrl_meta && !e.alt_key() {
+    } else if can_handle_nav(e, ctrl_meta) {
         handle_nav_key(m, &key, e);
     }
 }

@@ -91,7 +91,9 @@ pub fn render_css(t: &Tokens) -> String {
          .nb-controls button {{ min-height: 44px; min-width: 44px; }}\n\
          [data-notebook-stage] label {{ min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; color: var(--text-secondary); font-size: 0.85rem; font-weight: 700; }}\n\
          input[data-nb-share] {{ width: 100%; max-width: 100%; min-width: 44px; min-height: 44px; padding: 8px 12px; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.84rem; }}\n\
-         .sr-only {{ position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }}\n\
+         .nb-field-label {{ display: inline-flex; align-items: center; min-height: 44px; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }}\n\
+         .nb-md-editor-wrap {{ display: flex; flex-direction: column; gap: 6px; }}\n\
+         .nb-df-toolbar {{ display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }}\n\
          .nb-colab-shell {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; max-width: 100%; }}\n\
          .nb-toolbar {{ position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; max-width: 100%; }}\n\
          .nb-toolbar button, .nb-file-menu > summary {{ min-height: 44px; min-width: 44px; padding: 8px 12px; display: inline-flex; align-items: center; justify-content: center; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; list-style: none; }}\n\
