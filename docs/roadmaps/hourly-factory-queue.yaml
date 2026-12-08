@@ -312,7 +312,7 @@ terminal_queue:
     tool: bashrs
     route: /terminals/bashrs-makefile-lint-loop/
     title: "bashrs Makefile strict lint & self-test verification"
-    status: queued
+    status: shipped
   - id: T10
     slug: pmat-satd-dead-code-scan
     tool: pmat
