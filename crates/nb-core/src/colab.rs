@@ -252,7 +252,7 @@ impl NotebookController {
     }
 
     fn sync_params_cell_source(&mut self) {
-        if let Some(cell) = self.cells.iter_mut().find(|c| c.kind == CellKind::Params) {
+        for cell in self.cells.iter_mut().filter(|c| c.kind == CellKind::Params) {
             cell.source = self.spec.clone();
         }
     }
@@ -1154,6 +1154,15 @@ mod tests {
             c.spec = "invalid_line_no_eq".into();
             assert!(c.recompute().is_err());
             c.repair();
+            c.toggle_collapse(999);
+            c.toggle_edit(999);
+            c.update_cell_source(999, "ignored".into());
+            c.focused_idx = 0;
+            c.focus_prev();
+            assert_eq!(c.focused_idx, 0);
+            c.focused_idx = c.cells.len().saturating_sub(1);
+            c.focus_next();
+            assert_eq!(c.focused_idx, c.cells.len().saturating_sub(1));
         }
     }
 }
