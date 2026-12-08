@@ -281,14 +281,14 @@ const F14_SLIDERS: [SliderSpec; 4] = [
         "rate_pct",
         "Original Rate (%)",
         false,
-        ("2.00", "9.50", "0.25"),
+        ("0.00", "9.50", "0.25"),
     ),
     ("term_years", "Loan Term (yr)", true, ("10", "30", "5")),
     (
         "refi_rate_pct",
         "Refinance Rate (%)",
         false,
-        ("2.00", "8.50", "0.25"),
+        ("0.00", "8.50", "0.25"),
     ),
 ];
 

@@ -80,15 +80,15 @@ impl MortgageParams {
     }
 }
 
-/// Exact fixed-rate level-payment monthly payment in `f64`, with exact `r == 0` guard.
+/// Exact fixed-rate level-payment monthly payment in `f64`, numerically stable as `r -> 0+`.
 pub fn monthly_payment(principal: f64, annual_rate_pct: f64, months: usize) -> f64 {
     let n = months.max(1);
     let r = (annual_rate_pct / 100.0) / 12.0;
-    if r == 0.0 {
+    let pow_m1 = ((n as f64) * r.ln_1p()).exp_m1();
+    if pow_m1 == 0.0 {
         return principal / (n as f64);
     }
-    let pow = (1.0 + r).powi(n as i32);
-    principal * r * pow / (pow - 1.0)
+    principal * r * (1.0 + pow_m1) / pow_m1
 }
 
 /// Full monthly amortization schedule and annual principal/interest breakdown.
@@ -466,7 +466,7 @@ mod tests {
 
     #[test]
     fn zero_rate_guard_and_break_even_edges_are_exact() {
-        // Exact r == 0 guard: M = P / N
+        // Exact r == 0 guard (pow_m1 == 0.0): M = P / N
         let pmt0 = monthly_payment(360_000.0, 0.0, 360);
         assert!((pmt0 - 1000.0).abs() <= 1e-9);
         let mut sim = MortgageSim::new(MortgageRegime::HighRate2024Refi);
@@ -481,6 +481,20 @@ mod tests {
         assert_eq!(sol0.break_even_months, None);
         assert!(sim.invariant_text().contains("No break-even"));
         assert!(sim.metric_text().contains("No break-even"));
+
+        // Ultra-small positive rates: no catastrophic cancellation as r -> 0+
+        for tiny_rate in [0.10, 0.001, 0.0001, 1e-13] {
+            sim.apply_params(MortgageParams {
+                principal_k: 500.0,
+                rate_pct: tiny_rate,
+                term_years: 30,
+                refi_rate_pct: tiny_rate,
+            });
+            let sol_tiny = sim.check_contract().expect("tiny positive rate valid");
+            assert!(sol_tiny.orig.raw_end_balance.abs() <= 1e-6);
+            assert!(sol_tiny.refi.raw_end_balance.abs() <= 1e-6);
+            assert_eq!(sol_tiny.break_even_months, None);
+        }
 
         // Positive savings with finite break-even within remaining term
         sim.apply_params(MortgageParams {
