@@ -24,6 +24,7 @@ FP01_MANIFEST := crates/finance-pack-01-web/Cargo.toml
 FP02_MANIFEST := crates/finance-pack-02-web/Cargo.toml
 FP03_MANIFEST := crates/finance-pack-03-web/Cargo.toml
 FP04_MANIFEST := crates/finance-pack-04-web/Cargo.toml
+FP05_MANIFEST := crates/finance-pack-05-web/Cargo.toml
 GG_MANIFEST := crates/gg-core/Cargo.toml
 NB_CORE_MANIFEST := crates/nb-core/Cargo.toml
 NB01_MANIFEST := crates/nb-pack-01-web/Cargo.toml
@@ -83,6 +84,7 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(FP02_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(FP03_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(FP04_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(FP05_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --manifest-path $(GG_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB01_MANIFEST) --show-missing-lines --fail-under-lines 100
@@ -174,6 +176,10 @@ test: build gate
 	cargo clippy --locked --manifest-path $(FP04_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(FP04_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(FP04_MANIFEST)
+	cargo fmt --manifest-path $(FP05_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(FP05_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(FP05_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(FP05_MANIFEST)
 	cargo fmt --manifest-path $(GG_MANIFEST) -- --check
 	cargo clippy --manifest-path $(GG_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --manifest-path $(GG_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings

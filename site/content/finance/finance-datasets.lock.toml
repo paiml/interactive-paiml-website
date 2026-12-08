@@ -61,7 +61,7 @@ methodology_note = "Annual January snapshots (monthly-vs-annual compounding resi
 
 [[datasets]]
 id = "fred-treasury-yields-annual"
-sim_ids = ["F05"]
+sim_ids = ["F05", "F09"]
 file = "data/fred_treasury_yields_annual.csv"
 title = "Federal Reserve H.15 / FRED US Treasury Constant Maturity Yields (DTB3, DGS2, DGS10), 1977-2025"
 source_url = "https://fred.stlouisfed.org/series/DGS10"
