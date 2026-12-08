@@ -3,7 +3,7 @@ name = "dds-c6-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "12 bespoke WebGL2 WASM simulations for Databricks Data Science Course 6 (Harness Engineering for Data Science + SIM-BRIDGE-001)"
+description = "12 bespoke WebGL2 WASM simulations for Databricks Data Science Course 6 (Harness Engineering for Data Science + European Soccer CC0 synthetic data + SIM-BRIDGE-001)"
 
 [workspace]
 

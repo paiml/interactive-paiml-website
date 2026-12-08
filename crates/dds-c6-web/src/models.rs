@@ -18,7 +18,13 @@ pub struct ProposalItem {
     pub verdict: ShellVerdict,
 }
 
-fn classify_proposal(bad_tool: bool, future_leak: bool, p: f32, margin: f32, swap: bool) -> ShellVerdict {
+fn classify_proposal(
+    bad_tool: bool,
+    future_leak: bool,
+    p: f32,
+    margin: f32,
+    swap: bool,
+) -> ShellVerdict {
     if swap && future_leak {
         return ShellVerdict::DroppedContext;
     }
@@ -37,16 +43,28 @@ fn classify_proposal(bad_tool: bool, future_leak: bool, p: f32, margin: f32, swa
 
 /// Generate ~180 deterministic soccer Elo proposals filtered through 3 shells (`seed 6001`).
 #[must_use]
-pub fn simulate_proposal_stream(db: &SoccerDb, swap_shells: bool, gate_margin: f32) -> Vec<ProposalItem> {
+pub fn simulate_proposal_stream(
+    db: &SoccerDb,
+    swap_shells: bool,
+    gate_margin: f32,
+) -> Vec<ProposalItem> {
     let mut rng = SplitMix64::new(0x1771 ^ db.seed);
     let mut out = Vec::with_capacity(180);
-    for m in db.matches.iter().filter(|m| m.league_id == 1 && m.season_idx == 7).take(180) {
+    for m in db
+        .matches
+        .iter()
+        .filter(|m| m.league_id == 1 && m.season_idx == 7)
+        .take(180)
+    {
         let is_bad_tool = (rng.next_f64() as f32) > 0.78;
         let is_future_leak = rng.next_f64() > 0.80;
         let gdiff = f32::from(m.home_team_goal) - f32::from(m.away_team_goal);
         let p = (0.50 + gdiff * 0.08 + (rng.next_f64() as f32 - 0.5) * 0.24).clamp(0.12, 0.88);
         let verdict = classify_proposal(is_bad_tool, is_future_leak, p, gate_margin, swap_shells);
-        out.push(ProposalItem { prob_home: p, verdict });
+        out.push(ProposalItem {
+            prob_home: p,
+            verdict,
+        });
     }
     out
 }
@@ -63,11 +81,36 @@ pub enum PermDecision {
 #[must_use]
 pub fn permission_lattice_grid(seed: u64, flip_allow: bool) -> [[(PermDecision, u16); 4]; 5] {
     let mut rules = [
-        [PermDecision::Allow, PermDecision::Allow, PermDecision::Ask, PermDecision::Allow], // read
-        [PermDecision::Ask, PermDecision::Allow, PermDecision::Deny, PermDecision::Allow],  // write
-        [PermDecision::Deny, PermDecision::Ask, PermDecision::Deny, PermDecision::Ask],     // grant
-        [PermDecision::Deny, PermDecision::Ask, PermDecision::Deny, PermDecision::Ask],     // drop
-        [PermDecision::Ask, PermDecision::Ask, PermDecision::Deny, PermDecision::Ask],      // deploy
+        [
+            PermDecision::Allow,
+            PermDecision::Allow,
+            PermDecision::Ask,
+            PermDecision::Allow,
+        ], // read
+        [
+            PermDecision::Ask,
+            PermDecision::Allow,
+            PermDecision::Deny,
+            PermDecision::Allow,
+        ], // write
+        [
+            PermDecision::Deny,
+            PermDecision::Ask,
+            PermDecision::Deny,
+            PermDecision::Ask,
+        ], // grant
+        [
+            PermDecision::Deny,
+            PermDecision::Ask,
+            PermDecision::Deny,
+            PermDecision::Ask,
+        ], // drop
+        [
+            PermDecision::Ask,
+            PermDecision::Ask,
+            PermDecision::Deny,
+            PermDecision::Ask,
+        ], // deploy
     ];
     if flip_allow {
         rules[4][1] = PermDecision::Allow; // deploy dev flipped to allow
@@ -276,8 +319,14 @@ mod tests {
         // S01: swapping shells 1 & 2 preserves exact survivor count (commutativity!)
         let s1 = simulate_proposal_stream(&db, false, 0.05);
         let s2 = simulate_proposal_stream(&db, true, 0.05);
-        let surv1 = s1.iter().filter(|p| p.verdict == ShellVerdict::Survived).count();
-        let surv2 = s2.iter().filter(|p| p.verdict == ShellVerdict::Survived).count();
+        let surv1 = s1
+            .iter()
+            .filter(|p| p.verdict == ShellVerdict::Survived)
+            .count();
+        let surv2 = s2
+            .iter()
+            .filter(|p| p.verdict == ShellVerdict::Survived)
+            .count();
         assert_eq!(surv1, surv2);
         assert!(surv1 > 0 && surv1 < s1.len());
 

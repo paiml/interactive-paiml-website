@@ -45,12 +45,27 @@ impl Default for SceneParams {
     }
 }
 
-fn proposal_shell_ring(idx: usize, frac: f32, prob: f32, verdict: ShellVerdict) -> (f32, f32, [f32; 3], f32) {
+fn proposal_shell_ring(
+    idx: usize,
+    frac: f32,
+    prob: f32,
+    verdict: ShellVerdict,
+) -> (f32, f32, [f32; 3], f32) {
     match verdict {
         ShellVerdict::DroppedTool => (2.95, 0.25 + (idx % 5) as f32 * 0.14, CORAL, 0.065),
         ShellVerdict::DroppedContext => (2.15, 0.35 + (idx % 6) as f32 * 0.16, AMBER, 0.065),
-        ShellVerdict::DroppedGate => (1.35, 0.55 + (idx % 7) as f32 * 0.18, lerp_rgb(AMBER, CORAL, 0.5), 0.065),
-        ShellVerdict::Survived => (0.62 + (idx % 3) as f32 * 0.10, 0.45 + frac * 2.1, lerp_rgb(BLUE, EMERALD, prob), 0.085),
+        ShellVerdict::DroppedGate => (
+            1.35,
+            0.55 + (idx % 7) as f32 * 0.18,
+            lerp_rgb(AMBER, CORAL, 0.5),
+            0.065,
+        ),
+        ShellVerdict::Survived => (
+            0.62 + (idx % 3) as f32 * 0.10,
+            0.45 + frac * 2.1,
+            lerp_rgb(BLUE, EMERALD, prob),
+            0.085,
+        ),
     }
 }
 
@@ -65,7 +80,14 @@ pub fn build_proposal_shells(cache: &C6QueryCache, p: &SceneParams, batch: &mut 
         let (r, c) = (radii[i], shell_cols[i]);
         for h_i in 0..4 {
             let y = 0.35 + (h_i as f32) * 0.65;
-            push_ring(batch, Vec3::new(0.0, y, 0.0), Vec3::new(0.0, 1.0, 0.0), r, 36, [c[0], c[1], c[2], 0.78]);
+            push_ring(
+                batch,
+                Vec3::new(0.0, y, 0.0),
+                Vec3::new(0.0, 1.0, 0.0),
+                r,
+                36,
+                [c[0], c[1], c[2], 0.78],
+            );
         }
         push_sphere_lit(batch, Vec3::new(0.0, 1.30, 0.0), r * 0.44, 10, 14, c, 0.08);
     }
@@ -76,7 +98,15 @@ pub fn build_proposal_shells(cache: &C6QueryCache, p: &SceneParams, batch: &mut 
         let frac = (idx as f32) / 120.0;
         let ang = frac * TAU * 4.5 + spin;
         let (r, y, col, rad) = proposal_shell_ring(idx, frac, it.prob_home, it.verdict);
-        push_sphere_lit(batch, Vec3::new(ang.cos() * r, y, ang.sin() * r), rad, 6, 8, col, 1.0);
+        push_sphere_lit(
+            batch,
+            Vec3::new(ang.cos() * r, y, ang.sin() * r),
+            rad,
+            6,
+            8,
+            col,
+            1.0,
+        );
     }
 }
 
@@ -100,8 +130,22 @@ pub fn build_permission_lattice(cache: &C6QueryCache, p: &SceneParams, batch: &m
             };
             if cnt == 0 {
                 // Highlight empty policy-gap cell with bright wireframe box + ring
-                push_box_lit(batch, Vec3::new(x, 0.35, z), Vec3::new(0.42, 0.35, 0.42), TEXT_PRIMARY, 0.10, 0.95);
-                push_ring(batch, Vec3::new(x, 0.12, z), Vec3::new(0.0, 1.0, 0.0), 0.46, 18, [AMBER[0], AMBER[1], AMBER[2], 0.92]);
+                push_box_lit(
+                    batch,
+                    Vec3::new(x, 0.35, z),
+                    Vec3::new(0.42, 0.35, 0.42),
+                    TEXT_PRIMARY,
+                    0.10,
+                    0.95,
+                );
+                push_ring(
+                    batch,
+                    Vec3::new(x, 0.12, z),
+                    Vec3::new(0.0, 1.0, 0.0),
+                    0.46,
+                    18,
+                    [AMBER[0], AMBER[1], AMBER[2], 0.92],
+                );
             } else {
                 let h = (0.35 + (f32::from(cnt) / 36.0) * 2.35) * grow;
                 push_bar_lit(batch, x, z, 0.78, 0.78, 0.0, h, col);
@@ -145,10 +189,60 @@ pub fn build_context_knee(cache: &C6QueryCache, p: &SceneParams, batch: &mut Sce
 
     // Translucent 0.08-goal knee threshold plane + golden knee markers
     let thr_y = 0.08 * 6.2 * lift;
-    push_box_lit(batch, Vec3::new(0.0, thr_y, 0.0), Vec3::new(3.0, 0.015, 2.6), BLUE, 0.22, 0.78);
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, thr_y, 0.0),
+        Vec3::new(3.0, 0.015, 2.6),
+        BLUE,
+        0.22,
+        0.78,
+    );
     for li in (0..11).step_by(2) {
         let knee = pt(li, 5);
-        push_sphere_lit(batch, Vec3::new(knee.x, thr_y + 0.06, knee.z), 0.11, 8, 10, AMBER, 1.0);
+        push_sphere_lit(
+            batch,
+            Vec3::new(knee.x, thr_y + 0.06, knee.z),
+            0.11,
+            8,
+            10,
+            AMBER,
+            1.0,
+        );
+    }
+}
+
+fn push_stage_hold_edges(
+    batch: &mut SceneBatch,
+    nodes: &[(Vec3, f32, [f32; 3]); 5],
+    time_sec: f32,
+) {
+    let edges = [
+        (0, 2, CORAL, false),
+        (2, 3, AMBER, false),
+        (3, 4, AMBER, false),
+        (1, 3, EMERALD, true), // unaffected green branch keeps flowing!
+    ];
+    let phase = ((time_sec * 0.65) % 1.0 + 1.0) % 1.0;
+    for &(u, v, col, moving) in &edges {
+        let a = Vec3::new(nodes[u].0.x, nodes[u].1 + 0.20, nodes[u].0.z);
+        let b = Vec3::new(nodes[v].0.x, nodes[v].1 + 0.20, nodes[v].0.z);
+        let ctrl = a.add(b).scale(0.5).add(Vec3::new(0.0, 0.65, 0.0));
+        push_bezier_arc(batch, a, b, ctrl, 18, [col[0], col[1], col[2], 0.88]);
+        let t = if moving { phase } else { 0.32 };
+        let omt = 1.0 - t;
+        let pk = a
+            .scale(omt * omt)
+            .add(ctrl.scale(2.0 * omt * t))
+            .add(b.scale(t * t));
+        push_sphere_lit(
+            batch,
+            pk,
+            0.11,
+            8,
+            10,
+            if moving { TEXT_PRIMARY } else { col },
+            1.0,
+        );
     }
 }
 
@@ -165,33 +259,38 @@ pub fn build_stage_hold_dag(_cache: &C6QueryCache, p: &SceneParams, batch: &mut 
 
     for (i, &(pos, h, col)) in nodes.iter().enumerate() {
         push_bar_lit(batch, pos.x, pos.z, 0.85, 0.85, 0.0, h, col);
-        push_box_lit(batch, Vec3::new(pos.x, h * 0.5, pos.z), Vec3::new(0.54, h * 0.52, 0.54), col, 0.15, 0.60);
+        push_box_lit(
+            batch,
+            Vec3::new(pos.x, h * 0.5, pos.z),
+            Vec3::new(0.54, h * 0.52, 0.54),
+            col,
+            0.15,
+            0.60,
+        );
         let top = Vec3::new(pos.x, h + 0.20, pos.z);
-        push_sphere_lit(batch, top, if i == 2 { 0.20 } else { 0.13 }, 10, 14, col, 1.0);
+        push_sphere_lit(
+            batch,
+            top,
+            if i == 2 { 0.20 } else { 0.13 },
+            10,
+            14,
+            col,
+            1.0,
+        );
         if i == 2 {
             // Pulsing red andon beacon on failed node
             let r = 0.34 + 0.14 * (p.time_sec * 3.4).sin().abs();
-            push_ring(batch, top, Vec3::new(0.0, 1.0, 0.0), r, 24, [CORAL[0], CORAL[1], CORAL[2], 0.95]);
+            push_ring(
+                batch,
+                top,
+                Vec3::new(0.0, 1.0, 0.0),
+                r,
+                24,
+                [CORAL[0], CORAL[1], CORAL[2], 0.95],
+            );
         }
     }
-
-    let edges = [
-        (0, 2, CORAL, false),
-        (2, 3, AMBER, false),
-        (3, 4, AMBER, false),
-        (1, 3, EMERALD, true), // unaffected green branch keeps flowing!
-    ];
-    let phase = ((p.time_sec * 0.65) % 1.0 + 1.0) % 1.0;
-    for &(u, v, col, moving) in &edges {
-        let a = Vec3::new(nodes[u].0.x, nodes[u].1 + 0.20, nodes[u].0.z);
-        let b = Vec3::new(nodes[v].0.x, nodes[v].1 + 0.20, nodes[v].0.z);
-        let ctrl = a.add(b).scale(0.5).add(Vec3::new(0.0, 0.65, 0.0));
-        push_bezier_arc(batch, a, b, ctrl, 18, [col[0], col[1], col[2], 0.88]);
-        let t = if moving { phase } else { 0.32 };
-        let omt = 1.0 - t;
-        let pk = a.scale(omt * omt).add(ctrl.scale(2.0 * omt * t)).add(b.scale(t * t));
-        push_sphere_lit(batch, pk, 0.11, 8, 10, if moving { TEXT_PRIMARY } else { col }, 1.0);
-    }
+    push_stage_hold_edges(batch, &nodes, p.time_sec);
 }
 
 /// S05 (`c6-gate-detection-surface`): Detection probability over `(log10(r), scan_frac)` vs 0.99 target plane.
@@ -228,11 +327,33 @@ pub fn build_gate_detection_surface(cache: &C6QueryCache, p: &SceneParams, batch
 
     // Translucent 0.99 detection target plane
     let y99 = (0.12 + 0.99 * 2.45) * lift;
-    push_box_lit(batch, Vec3::new(0.0, y99, 0.0), Vec3::new(2.8, 0.015, 2.55), BLUE, 0.18, 0.80);
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, y99, 0.0),
+        Vec3::new(2.8, 0.015, 2.55),
+        BLUE,
+        0.18,
+        0.80,
+    );
     // Rare-defect blindspot beacon at (r=1e-4, scan=5%)
     let blind = pt(0, 0);
-    push_sphere_lit(batch, blind.add(Vec3::new(0.0, 0.15, 0.0)), 0.16, 10, 12, CORAL, 1.0);
-    push_ring(batch, blind.add(Vec3::new(0.0, 0.15, 0.0)), Vec3::new(0.0, 1.0, 0.0), 0.32, 20, [CORAL[0], CORAL[1], CORAL[2], 0.92]);
+    push_sphere_lit(
+        batch,
+        blind.add(Vec3::new(0.0, 0.15, 0.0)),
+        0.16,
+        10,
+        12,
+        CORAL,
+        1.0,
+    );
+    push_ring(
+        batch,
+        blind.add(Vec3::new(0.0, 0.15, 0.0)),
+        Vec3::new(0.0, 1.0, 0.0),
+        0.32,
+        20,
+        [CORAL[0], CORAL[1], CORAL[2], 0.92],
+    );
 }
 
 /// S06 (`c6-score-vs-comply`): 11 league quality bars, amber warn band (95..98), and coral comply block plane (95).
@@ -248,8 +369,22 @@ pub fn build_score_vs_comply(cache: &C6QueryCache, p: &SceneParams, batch: &mut 
     // Hard comply block plane at 95.0 (coral) and warn band 95..98 (amber)
     let y95 = score_to_y(95.0);
     let y98 = score_to_y(98.0);
-    push_box_lit(batch, Vec3::new(0.0, y95, 0.0), Vec3::new(4.1, 0.02, 1.15), CORAL, 0.32, 0.92);
-    push_box_lit(batch, Vec3::new(0.0, (y95 + y98) * 0.5, 0.0), Vec3::new(4.0, (y98 - y95) * 0.5, 1.05), AMBER, 0.10, 0.45);
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, y95, 0.0),
+        Vec3::new(4.1, 0.02, 1.15),
+        CORAL,
+        0.32,
+        0.92,
+    );
+    push_box_lit(
+        batch,
+        Vec3::new(0.0, (y95 + y98) * 0.5, 0.0),
+        Vec3::new(4.0, (y98 - y95) * 0.5, 1.05),
+        AMBER,
+        0.10,
+        0.45,
+    );
 
     for (i, &sc) in scores.iter().enumerate() {
         let x = -3.75 + (i as f32) * 0.75;
@@ -266,7 +401,14 @@ pub fn build_score_vs_comply(cache: &C6QueryCache, p: &SceneParams, batch: &mut 
         if cur_sc < 95.0 {
             let b = Vec3::new(x, h + 0.24, 0.0);
             push_sphere_lit(batch, b, 0.15, 10, 12, CORAL, 1.0);
-            push_ring(batch, b, Vec3::new(0.0, 1.0, 0.0), 0.30, 18, [CORAL[0], CORAL[1], CORAL[2], 0.95]);
+            push_ring(
+                batch,
+                b,
+                Vec3::new(0.0, 1.0, 0.0),
+                0.30,
+                18,
+                [CORAL[0], CORAL[1], CORAL[2], 0.95],
+            );
         }
     }
 }
