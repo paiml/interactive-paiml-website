@@ -39,6 +39,7 @@ web-sys = { version = "0.3", features = [
     "UiEvent",
     "WebGl2RenderingContext",
     "WebGlBuffer",
+    "WebGlContextAttributes",
     "WebGlContextEvent",
     "WebGlProgram",
     "WebGlShader",

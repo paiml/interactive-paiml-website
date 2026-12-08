@@ -7,8 +7,8 @@ use crate::math3d::Mat4;
 use js_sys::Float32Array;
 use wasm_bindgen::JsCast;
 use web_sys::{
-    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlProgram, WebGlShader,
-    WebGlUniformLocation, WebGlVertexArrayObject,
+    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlContextAttributes,
+    WebGlProgram, WebGlShader, WebGlUniformLocation, WebGlVertexArrayObject,
 };
 
 const VERTEX_SHADER_SRC: &str = r"#version 300 es
@@ -44,8 +44,10 @@ pub struct WebGlRenderer {
 impl WebGlRenderer {
     /// Initializes WebGL2 context and compiles shaders for `canvas`.
     pub fn new(canvas: &HtmlCanvasElement) -> Result<Self, String> {
+        let attrs = WebGlContextAttributes::new();
+        attrs.set_preserve_drawing_buffer(true);
         let gl: Gl = canvas
-            .get_context("webgl2")
+            .get_context_with_context_options("webgl2", &attrs)
             .map_err(|_| "webgl2 context request failed")?
             .ok_or("webgl2 not supported")?
             .dyn_into::<Gl>()

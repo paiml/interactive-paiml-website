@@ -8,16 +8,16 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{
-    Document, Element, Event, HtmlCanvasElement, HtmlElement, IntersectionObserver,
-    IntersectionObserverEntry, IntersectionObserverInit, PointerEvent, WebGlContextEvent,
-    WheelEvent, Window,
+    Document, Element, Event, HtmlCanvasElement, IntersectionObserver, IntersectionObserverEntry,
+    IntersectionObserverInit, PointerEvent, WebGlContextEvent, WheelEvent, Window,
 };
 
 use crate::webgl::WebGl2Renderer;
-use crate::{Math2Controller, Math2Preset};
+use crate::{parse_embed_flags, Math2Controller, Math2Preset};
 
 type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
 
+#[allow(clippy::struct_excessive_bools)]
 struct Math2Mount {
     window: Window,
     root: Element,
@@ -30,6 +30,9 @@ struct Math2Mount {
     raf_running: bool,
     needs_poster_hide: bool,
     raf_gen: u32,
+    alpha_mode: bool,
+    manual_step: bool,
+    pending_size: Option<(u32, u32)>,
 }
 
 impl Math2Mount {
@@ -39,16 +42,17 @@ impl Math2Mount {
 
     fn set_poster_visible(&self, visible: bool) {
         if let Ok(Some(poster)) = self.root.query_selector("[data-sim-poster]") {
-            if let Ok(el) = poster.dyn_into::<HtmlElement>() {
-                let _ = el
-                    .style()
-                    .set_property("display", if visible { "" } else { "none" });
+            if visible {
+                let _ = poster.remove_attribute("hidden");
+            } else {
+                let _ = poster.set_attribute("hidden", "");
             }
         }
-        let _ = self
-            .canvas
-            .style()
-            .set_property("visibility", if visible { "hidden" } else { "visible" });
+        if visible {
+            let _ = self.canvas.set_attribute("aria-hidden", "true");
+        } else {
+            let _ = self.canvas.remove_attribute("aria-hidden");
+        }
     }
 
     fn sync_toggle_button(&self) {
@@ -101,7 +105,10 @@ impl Math2Mount {
         if self.renderer.is_some() {
             return;
         }
-        if let Ok(renderer) = WebGl2Renderer::new(&self.canvas) {
+        if let Ok(mut renderer) = WebGl2Renderer::new(&self.canvas, self.alpha_mode) {
+            if let Some((w, h)) = self.pending_size {
+                renderer.set_override_size(w, h);
+            }
             self.renderer = Some(renderer);
             self.needs_poster_hide = true;
             self.controller.mark_dirty();
@@ -122,6 +129,10 @@ impl Math2Mount {
     }
 
     fn tick(&mut self) -> bool {
+        if self.manual_step {
+            self.raf_running = false;
+            return false;
+        }
         if !self.canvas.is_connected() {
             self.renderer = None;
             self.raf_running = false;
@@ -183,6 +194,17 @@ pub fn start() {
 }
 
 fn mount_all(window: &Window, document: &Document) {
+    let search = window.location().search().unwrap_or_default();
+    let (embed, chrome_zero, alpha) = parse_embed_flags(&search);
+    if let Some(html_el) = document.document_element() {
+        if chrome_zero {
+            let _ = html_el.set_attribute("data-embed-chrome", "0");
+        }
+        if alpha {
+            let _ = html_el.set_attribute("data-embed-alpha", "1");
+        }
+    }
+
     let selector = concat!(
         "canvas[data-sim-preset=\"e8_sphere_packing\"], ",
         "canvas[data-sim-preset=\"alphatensor_4x4\"], ",
@@ -211,7 +233,7 @@ fn mount_all(window: &Window, document: &Document) {
         else {
             continue;
         };
-        mount_canvas(window, &canvas, preset, reduced);
+        mount_canvas(window, &canvas, preset, reduced, embed, alpha);
     }
 }
 
@@ -220,6 +242,8 @@ fn mount_canvas(
     canvas: &HtmlCanvasElement,
     preset: Math2Preset,
     reduced_motion: bool,
+    embed: bool,
+    alpha_mode: bool,
 ) {
     if canvas.get_attribute("data-math2-mounted").as_deref() == Some("1") {
         return;
@@ -252,6 +276,9 @@ fn mount_canvas(
         raf_running: false,
         needs_poster_hide: true,
         raf_gen: 0,
+        alpha_mode,
+        manual_step: embed,
+        pending_size: None,
     }));
 
     if let Ok(m) = mount.try_borrow() {
@@ -260,11 +287,100 @@ fn mount_canvas(
         m.update_readouts();
     }
 
+    expose_sim_bridge(window, &mount);
     wire_reduced_motion(window, &mount);
     wire_context_events(canvas, &mount);
     wire_pointer_and_wheel(canvas, &mount);
     wire_controls(&root, &mount);
-    observe_intersection(canvas, &mount);
+    if embed {
+        if let Ok(mut inner) = mount.try_borrow_mut() {
+            inner.init_renderer();
+        }
+    } else {
+        observe_intersection(canvas, &mount);
+    }
+}
+
+fn set_bridge_prop(bridge: &js_sys::Object, name: &str, val: &JsValue) {
+    let _ = js_sys::Reflect::set(bridge, &JsValue::from_str(name), val);
+}
+
+fn bind_bridge_controls(bridge: &js_sys::Object, mount: &Rc<RefCell<Math2Mount>>) {
+    let m_manual = Rc::clone(mount);
+    let set_manual = Closure::<dyn FnMut(bool)>::new(move |enabled: bool| {
+        let should_resume = m_manual.try_borrow_mut().is_ok_and(|mut inner| {
+            inner.manual_step = enabled;
+            if enabled {
+                inner.raf_gen = inner.raf_gen.wrapping_add(1);
+                inner.raf_running = false;
+                false
+            } else {
+                inner.last_tick_ms = None;
+                true
+            }
+        });
+        if should_resume {
+            start_raf_loop(&m_manual);
+        }
+    });
+    set_bridge_prop(bridge, "setManualStep", set_manual.as_ref());
+    set_manual.forget();
+
+    let m_size = Rc::clone(mount);
+    let set_size = Closure::<dyn FnMut(u32, u32)>::new(move |w: u32, h: u32| {
+        if let Ok(mut inner) = m_size.try_borrow_mut() {
+            inner.pending_size = if w > 0 && h > 0 { Some((w, h)) } else { None };
+            if let Some(gl) = inner.renderer.as_mut() {
+                gl.set_override_size(w, h);
+            }
+            inner.controller.mark_dirty();
+        }
+    });
+    set_bridge_prop(bridge, "setSize", set_size.as_ref());
+    set_size.forget();
+}
+
+fn bind_bridge_step_and_render(bridge: &js_sys::Object, mount: &Rc<RefCell<Math2Mount>>) {
+    let m_params = Rc::clone(mount);
+    let set_params = Closure::<dyn FnMut(String)>::new(move |spec: String| {
+        if let Ok(mut inner) = m_params.try_borrow_mut() {
+            inner.controller.apply_params(&spec);
+            inner.sync_scenario_button();
+            inner.update_readouts();
+        }
+    });
+    set_bridge_prop(bridge, "setParams", set_params.as_ref());
+    set_params.forget();
+
+    let m_step = Rc::clone(mount);
+    let step_fn = Closure::<dyn FnMut(f64)>::new(move |dt_sec: f64| {
+        if let Ok(mut inner) = m_step.try_borrow_mut() {
+            inner.controller.step_deterministic(dt_sec as f32);
+            inner.update_readouts();
+        }
+    });
+    set_bridge_prop(bridge, "step", step_fn.as_ref());
+    step_fn.forget();
+
+    let m_render = Rc::clone(mount);
+    let render_fn = Closure::<dyn FnMut()>::new(move || {
+        if let Ok(mut inner) = m_render.try_borrow_mut() {
+            if inner.renderer.is_none() {
+                inner.init_renderer();
+            } else {
+                inner.render_current_frame();
+            }
+        }
+    });
+    set_bridge_prop(bridge, "render", render_fn.as_ref());
+    render_fn.forget();
+}
+
+fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<Math2Mount>>) {
+    let bridge = js_sys::Object::new();
+    bind_bridge_controls(&bridge, mount);
+    bind_bridge_step_and_render(&bridge, mount);
+    let _ = js_sys::Reflect::set(window, &JsValue::from_str("__paimlSim"), &bridge);
 }
 
 fn wire_reduced_motion(window: &Window, mount: &Rc<RefCell<Math2Mount>>) {
@@ -366,6 +482,10 @@ fn wire_pointer_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<Math2Mo
         canvas.add_event_listener_with_callback("pointercancel", on_up.as_ref().unchecked_ref());
     on_up.forget();
 
+    wire_wheel(canvas, mount);
+}
+
+fn wire_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<Math2Mount>>) {
     let m_wheel = Rc::clone(mount);
     let on_wheel = Closure::<dyn FnMut(WheelEvent)>::new(move |ev: WheelEvent| {
         ev.prevent_default();

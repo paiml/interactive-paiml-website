@@ -69,6 +69,7 @@ fn emit_models_and_sims(
         html::render_doc(&models_page::models_index_page(c, &apr_sizes)).into_bytes(),
     );
     let apr_rt_boot = boots.require("apr_rt")?;
+    let mp4_boot = boots.require("mp4-export")?;
     for m in &c.models {
         files.insert(
             format!("posters/models/{}.svg", m.slug),
@@ -83,6 +84,7 @@ fn emit_models_and_sims(
                 apr_sha,
                 &apr_sizes,
                 apr_rt_boot,
+                mp4_boot,
             ))
             .into_bytes(),
         );
@@ -145,6 +147,7 @@ fn emit_solutions_sheets_math(
         "math/index.html".into(),
         html::render_doc(&page::math_index_page(c)).into_bytes(),
     );
+    let mp4_boot = boots.require("mp4-export")?;
     for m in &c.math {
         files.insert(
             format!("posters/math/{}.svg", m.slug),
@@ -153,7 +156,7 @@ fn emit_solutions_sheets_math(
         let boot = boots.require(&m.bundle)?;
         files.insert(
             format!("math/{}/index.html", m.slug),
-            html::render_doc(&page::math_detail_page(c, m, boot)).into_bytes(),
+            html::render_doc(&page::math_detail_page(c, m, boot, mp4_boot)).into_bytes(),
         );
     }
     Ok(())
@@ -169,6 +172,7 @@ fn emit_terminals(
         html::render_doc(&page::terminals_index_page(c)).into_bytes(),
     );
     let termsim_boot = boots.require("termsim")?;
+    let mp4_boot = boots.require("mp4-export")?;
     for term in &c.terminals {
         files.insert(
             format!("posters/terminals/{}.svg", term.slug),
@@ -180,7 +184,8 @@ fn emit_terminals(
         );
         files.insert(
             format!("terminals/{}/index.html", term.slug),
-            html::render_doc(&page::terminal_detail_page(c, term, termsim_boot)).into_bytes(),
+            html::render_doc(&page::terminal_detail_page(c, term, termsim_boot, mp4_boot))
+                .into_bytes(),
         );
     }
     Ok(())
@@ -196,6 +201,7 @@ fn emit_notebooks(
         "notebooks/index.html".into(),
         html::render_doc(&notebooks_page::notebooks_index_page(c)).into_bytes(),
     );
+    let mp4_boot = boots.require("mp4-export")?;
     for n in &c.notebooks {
         files.insert(
             format!("posters/notebooks/{}.svg", n.slug),
@@ -208,8 +214,10 @@ fn emit_notebooks(
             .unwrap_or_default();
         files.insert(
             format!("notebooks/{}/index.html", n.slug),
-            html::render_doc(&notebooks_page::notebook_detail_page(c, n, boot, wasm_sha))
-                .into_bytes(),
+            html::render_doc(&notebooks_page::notebook_detail_page(
+                c, n, boot, mp4_boot, wasm_sha,
+            ))
+            .into_bytes(),
         );
     }
     Ok(())
@@ -282,13 +290,20 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         );
     }
     let gamestudio_boot = boots.require("gamestudio")?;
+    let mp4_boot = boots.require("mp4-export")?;
     files.insert(
         "posters/games/studio.svg".into(),
         poster::studio_poster(&c.game_studio, &c.tokens).into_bytes(),
     );
     files.insert(
         "games/studio/index.html".into(),
-        html::render_doc(&page::studio_page(&c, &game_apr_assets, gamestudio_boot)).into_bytes(),
+        html::render_doc(&page::studio_page(
+            &c,
+            &game_apr_assets,
+            gamestudio_boot,
+            mp4_boot,
+        ))
+        .into_bytes(),
     );
     emit_terminals(&c, &boots, &mut files)?;
 
@@ -303,7 +318,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     );
     files.insert(
         "maps/us-economic-atlas/index.html".into(),
-        html::render_doc(&page::maps_atlas_page(&c, maps_boot)).into_bytes(),
+        html::render_doc(&page::maps_atlas_page(&c, maps_boot, mp4_boot)).into_bytes(),
     );
 
     files.insert(
@@ -318,7 +333,7 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         let boot = boots.require(&f.bundle)?;
         files.insert(
             format!("finance/{}/index.html", f.slug),
-            html::render_doc(&page::finance_detail_page(&c, f, boot)).into_bytes(),
+            html::render_doc(&page::finance_detail_page(&c, f, boot, mp4_boot)).into_bytes(),
         );
     }
     emit_notebooks(&c, &boots, &wasm_shas, &mut files)?;

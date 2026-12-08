@@ -2,8 +2,8 @@
 
 use wasm_bindgen::JsCast;
 use web_sys::{
-    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlProgram, WebGlShader,
-    WebGlUniformLocation, WebGlVertexArrayObject,
+    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlContextAttributes,
+    WebGlProgram, WebGlShader, WebGlUniformLocation, WebGlVertexArrayObject,
 };
 
 use crate::dag::{
@@ -32,8 +32,10 @@ pub struct WebGl2Renderer {
 impl WebGl2Renderer {
     /// Acquire WebGL2 context (with antialias) and initialize shaders/VAOs.
     pub fn new(canvas: &HtmlCanvasElement) -> Result<Self, String> {
+        let attrs = WebGlContextAttributes::new();
+        attrs.set_preserve_drawing_buffer(true);
         let context = canvas
-            .get_context("webgl2")
+            .get_context_with_context_options("webgl2", &attrs)
             .map_err(|e| format!("getContext('webgl2') threw: {e:?}"))?
             .ok_or_else(|| "WebGL2 context unavailable".to_string())?;
         let gl = context
