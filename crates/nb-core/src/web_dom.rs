@@ -17,6 +17,7 @@ use crate::colab::{
     push_hex8, push_u32, InteractionMode, NotebookCell, NotebookController, ParamViewMode,
     SidebarTab,
 };
+use crate::keys::{shortcut_for, KeyTarget, Modifiers, Shortcut};
 use crate::web_render::paint_canvas;
 use crate::NotebookId;
 
@@ -101,6 +102,13 @@ fn sel3(a: &str, b: &str, c: &str) -> String {
     s.push_str(b);
     s.push_str(c);
     s
+}
+
+#[inline(never)]
+fn focus_el(el: Option<Element>) {
+    if let Some(he) = el.and_then(|e| e.dyn_into::<HtmlElement>().ok()) {
+        let _ = he.focus();
+    }
 }
 
 #[inline(never)]
@@ -630,6 +638,7 @@ fn clone_scratch_cell(scope: &Element, cell: &NotebookCell) -> Option<Element> {
     set_attr(&sec, "id", &sel3("cell-", &cell.id, ""));
     set_attr(&sec, "data-cell-id", &cell.id);
     set_attr(&sec, "data-nb-scratch", "1");
+    hid_q(&sec, "[data-nb-cell-del]", false);
     let _ = sec.remove_attribute("data-nb-prose-cell");
     txt_q(&sec, ".nb-cell-title", &cell.title);
     attr_q(&sec, ".nb-md-preview", "data-nb-md-preview", &cell.id);
@@ -655,30 +664,6 @@ fn canvas_coords(canvas: &HtmlCanvasElement, e: &PointerEvent, w: f64, h: f64) -
     let x = ((f64::from(e.client_x()) - rect.left()) / rect.width().max(1.0)) * w;
     let y = ((f64::from(e.client_y()) - rect.top()) / rect.height().max(1.0)) * h;
     (gg_core::clamp_f64(x, 0.0, w), gg_core::clamp_f64(y, 0.0, h))
-}
-
-fn is_form_control(target: Option<web_sys::EventTarget>) -> bool {
-    let Some(el) = target.and_then(|t| t.dyn_into::<Element>().ok()) else {
-        return false;
-    };
-    matches!(
-        el.tag_name().as_str(),
-        "INPUT" | "TEXTAREA" | "SELECT" | "OPTION"
-    )
-}
-
-fn is_activatable(target: Option<web_sys::EventTarget>) -> bool {
-    let Some(el) = target.and_then(|t| t.dyn_into::<Element>().ok()) else {
-        return false;
-    };
-    matches!(el.tag_name().as_str(), "BUTTON" | "A" | "SUMMARY")
-}
-
-fn in_stage_or_body(target: Option<web_sys::EventTarget>) -> bool {
-    let Some(el) = target.and_then(|t| t.dyn_into::<Element>().ok()) else {
-        return true;
-    };
-    el.tag_name() == "BODY" || el.closest("[data-notebook-stage]").ok().flatten().is_some()
 }
 
 /// Mount all `canvas[data-notebook-preset]` elements on the page.
@@ -755,7 +740,7 @@ fn mount_one(window: &Window, doc: &Document, canvas: HtmlCanvasElement, git_sha
 
     state.borrow_mut().render_and_sync();
     set_attr(&scope, "data-stage-mounted", "1");
-    wire_events(&scope, doc, &canvas, &state);
+    wire_events(&scope, &canvas, &state);
 }
 
 fn handle_dblclick(m: &mut MountedNotebook, t: &Element) {
@@ -773,18 +758,16 @@ fn handle_dblclick(m: &mut MountedNotebook, t: &Element) {
     }
 }
 
-fn wire_events(
-    scope: &Element,
-    doc: &Document,
-    canvas: &HtmlCanvasElement,
-    state: &Rc<RefCell<MountedNotebook>>,
-) {
+fn wire_events(scope: &Element, canvas: &HtmlCanvasElement, state: &Rc<RefCell<MountedNotebook>>) {
     let s = Rc::clone(state);
     let ev = Closure::<dyn FnMut(Event)>::new(move |e: Event| {
         let Some(t) = e.target().and_then(|x| x.dyn_into::<Element>().ok()) else {
             return;
         };
-        let mut m = s.borrow_mut();
+        // Focus moved by a key handler fires `change` re-entrantly; `input` already applied it.
+        let Ok(mut m) = s.try_borrow_mut() else {
+            return;
+        };
         match e.type_().as_str() {
             "click" => handle_click(&mut m, &t),
             "dblclick" => handle_dblclick(&mut m, &t),
@@ -800,7 +783,7 @@ fn wire_events(
     let kd = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
         handle_keydown(&mut s.borrow_mut(), &e);
     });
-    let _ = doc.add_event_listener_with_callback("keydown", kd.as_ref().unchecked_ref());
+    let _ = scope.add_event_listener_with_callback("keydown", kd.as_ref().unchecked_ref());
     kd.forget();
 
     wire_pointer_and_wheel(canvas, state);
@@ -857,13 +840,7 @@ fn handle_click(m: &mut MountedNotebook, target: &Element) {
 fn dispatch_media_export(m: &MountedNotebook, act: &str) -> bool {
     match act {
         "exp-png" => m.trigger_png_download(),
-        "copy-share" => {
-            if let Some(he) =
-                qs(&m.scope, "[data-nb-share]").and_then(|e| e.dyn_into::<HtmlElement>().ok())
-            {
-                let _ = he.focus();
-            }
-        }
+        "copy-share" => focus_el(qs(&m.scope, "[data-nb-share]")),
         _ => return false,
     }
     true
@@ -960,12 +937,7 @@ fn dispatch_mode_act(m: &mut MountedNotebook, act: &str) -> Option<bool> {
 
 fn dispatch_cell_edit(m: &mut MountedNotebook, idx: usize, cid: &str) {
     if m.ctrl.cells[idx].kind.is_code() {
-        if let Some(he) = cell_sec(&m.scope, cid)
-            .and_then(|s| qs(&s, "textarea"))
-            .and_then(|e| e.dyn_into::<HtmlElement>().ok())
-        {
-            let _ = he.focus();
-        }
+        focus_el(cell_sec(&m.scope, cid).and_then(|s| qs(&s, "textarea")));
     } else {
         m.ctrl.toggle_edit(idx);
         if !m.ctrl.cells[idx].editing {
@@ -1073,42 +1045,47 @@ fn handle_input(m: &mut MountedNotebook, target: &Element) {
     }
 }
 
-fn handle_run_shortcut(m: &mut MountedNotebook, e: &KeyboardEvent) {
-    e.prevent_default();
+fn handle_run_shortcut(m: &mut MountedNotebook, action: Shortcut) {
     let t0 = js_sys::Date::now();
     let idx = m.ctrl.focused_idx;
     let is_params = m.ctrl.cells.get(idx).is_some_and(|c| c.id == "params");
     if !is_params || apply_spec_from_dom(m) {
         let _ = m.ctrl.run_cell(idx, (js_sys::Date::now() - t0).max(0.1));
     }
-    if e.shift_key() {
+    if action == Shortcut::RunAndAdvance {
         m.ctrl.focus_next();
-    } else if e.alt_key() {
+    } else if action == Shortcut::RunAndInsert {
         m.ctrl.insert_scratch_cell(idx + 1, true);
         m.rebuild_dom_order();
     }
     m.render_and_sync();
+    if action != Shortcut::Run {
+        focus_current_cell(m);
+    }
 }
 
-fn handle_escape_shortcut(m: &MountedNotebook) {
+/// Keep DOM focus on the active cell so the next shortcut still lands inside the stage.
+fn focus_current_cell(m: &MountedNotebook) {
+    let cell = m.ctrl.cells.get(m.ctrl.focused_idx);
+    focus_el(cell.and_then(|c| cell_sec(&m.scope, &c.id)));
+}
+
+/// Leave a control for its cell (command mode); a second `Escape` leaves the cell.
+fn handle_escape_shortcut(m: &MountedNotebook, target: &Element) {
     let overlay = qs(&m.scope, "details[open], dialog[open]").is_some()
         || m.doc.fullscreen_element().is_some();
     if overlay {
         return;
     }
-    if let Some(ae) = m
-        .doc
-        .active_element()
-        .and_then(|el| el.dyn_into::<HtmlElement>().ok())
-    {
-        let _ = ae.blur();
+    let cell = target.closest("section.nb-cell").ok().flatten();
+    if cell.is_some() && !has_attr(target, "data-cell-id") {
+        focus_el(cell);
+    } else if let Some(he) = target.dyn_ref::<HtmlElement>() {
+        let _ = he.blur();
     }
 }
 
-fn handle_enter_edit_shortcut(m: &mut MountedNotebook, e: &KeyboardEvent) {
-    if is_activatable(e.target()) {
-        return;
-    }
+fn handle_enter_edit_shortcut(m: &mut MountedNotebook) {
     let idx = m.ctrl.focused_idx;
     let Some(cell) = m.ctrl.cells.get(idx) else {
         return;
@@ -1118,52 +1095,58 @@ fn handle_enter_edit_shortcut(m: &mut MountedNotebook, e: &KeyboardEvent) {
         m.ctrl.cells[idx].editing = true;
         m.sync_cells();
     }
-    if let Some(he) = cell_sec(&m.scope, &cid)
-        .and_then(|s| qs(&s, "textarea"))
-        .and_then(|el| el.dyn_into::<HtmlElement>().ok())
-    {
-        let _ = he.focus();
-    }
+    focus_el(cell_sec(&m.scope, &cid).and_then(|s| qs(&s, "textarea")));
 }
 
-fn handle_nav_key(m: &mut MountedNotebook, key: &str, e: &KeyboardEvent) {
-    match key {
-        "j" | "ArrowDown" => {
-            e.prevent_default();
-            m.ctrl.focus_next();
-            m.sync_cells();
-        }
-        "k" | "ArrowUp" => {
-            e.prevent_default();
-            m.ctrl.focus_prev();
-            m.sync_cells();
-        }
-        "a" | "b" => {
-            e.prevent_default();
-            let p = m.ctrl.focused_idx + usize::from(key == "b");
+fn handle_nav_key(m: &mut MountedNotebook, action: Shortcut) {
+    match action {
+        Shortcut::FocusNext => m.ctrl.focus_next(),
+        Shortcut::FocusPrev => m.ctrl.focus_prev(),
+        _ => {
+            let p = m.ctrl.focused_idx + usize::from(action == Shortcut::InsertBelow);
             m.ctrl.insert_scratch_cell(p, true);
             m.rebuild_dom_order();
             m.render_and_sync();
         }
-        "Enter" => handle_enter_edit_shortcut(m, e),
-        _ => {}
     }
-}
-
-fn can_handle_nav(e: &KeyboardEvent, ctrl_meta: bool) -> bool {
-    !ctrl_meta && !e.alt_key() && !is_form_control(e.target()) && in_stage_or_body(e.target())
+    // A no-op repaint after an insert; moves the highlight after `j`/`k`.
+    m.sync_cells();
+    focus_current_cell(m);
 }
 
 #[inline(never)]
 fn handle_keydown(m: &mut MountedNotebook, e: &KeyboardEvent) {
-    let key = e.key();
-    let ctrl_meta = e.ctrl_key() || e.meta_key();
-    if key == "Enter" && (e.shift_key() || ctrl_meta || e.alt_key()) {
-        handle_run_shortcut(m, e);
-    } else if key == "Escape" {
-        handle_escape_shortcut(m);
-    } else if can_handle_nav(e, ctrl_meta) {
-        handle_nav_key(m, &key, e);
+    let Some(el) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
+        return;
+    };
+    let within = |sel: &str| el.closest(sel).ok().flatten().is_some();
+    let target = KeyTarget {
+        tag: &el.tag_name(),
+        in_stage: within("[data-notebook-stage]"),
+        in_link: within("a"),
+    };
+    let mods = Modifiers {
+        shift: e.shift_key(),
+        ctrl_meta: e.ctrl_key() || e.meta_key(),
+        alt: e.alt_key(),
+    };
+    let Some(action) = shortcut_for(&e.key(), mods, target) else {
+        return;
+    };
+    match action {
+        Shortcut::Escape => handle_escape_shortcut(m, &el),
+        Shortcut::EditCell => handle_enter_edit_shortcut(m),
+        _ => {
+            e.prevent_default();
+            if matches!(
+                action,
+                Shortcut::Run | Shortcut::RunAndAdvance | Shortcut::RunAndInsert
+            ) {
+                handle_run_shortcut(m, action);
+            } else {
+                handle_nav_key(m, action);
+            }
+        }
     }
 }
 

@@ -7,6 +7,7 @@ pub mod crypto;
 pub mod dag;
 pub mod export;
 pub mod fmt;
+pub mod keys;
 pub mod markdown;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]

@@ -364,12 +364,8 @@ fn cell_header(cell_id: &str, title: &str, gutter: &str, is_code: bool) -> El {
             cell_id,
             "Dup",
         ))
-        .child(cell_action_btn(
-            "data-nb-cell-del",
-            "cell-del",
-            cell_id,
-            "Del",
-        ))
+        // Built-in cells cannot be deleted; the host un-hides this on scratch cells.
+        .child(cell_action_btn("data-nb-cell-del", "cell-del", cell_id, "Del").attr("hidden", ""))
         .child(cell_action_btn(
             "data-nb-cell-fold",
             "cell-fold",
@@ -527,6 +523,7 @@ fn prose_cell(slug: &str, idx: usize, text: &str) -> El {
         .class("nb-cell")
         .attr("id", format!("cell-{cid}"))
         .attr("data-cell-id", &cid)
+        .attr("tabindex", "-1")
         .attr("data-nb-prose-cell", idx.to_string())
         .child(cell_header(&cid, &title, "[ ]", false))
         .child(
@@ -719,6 +716,7 @@ fn params_cell(n: &NotebookEntry) -> El {
         .class("nb-cell is-focused")
         .attr("id", "cell-params")
         .attr("data-cell-id", "params")
+        .attr("tabindex", "-1")
         .child(cell_header("params", "Reactive @param Cell", "[1]", true))
         .child(
             el("div")
@@ -794,6 +792,7 @@ fn plot_cell(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El {
         .class("nb-cell")
         .attr("id", "cell-plot")
         .attr("data-cell-id", "plot")
+        .attr("tabindex", "-1")
         .child(cell_header("plot", "Compute & Plot Cell", "[2]", true))
         .child(el("div").class("nb-cell-body").child(output))
         .child(
@@ -848,6 +847,7 @@ fn dataframe_cell(n: &NotebookEntry) -> El {
         .class("nb-cell")
         .attr("id", "cell-dataframe")
         .attr("data-cell-id", "dataframe")
+        .attr("tabindex", "-1")
         .child(cell_header(
             "dataframe",
             "DataFrame Table Cell",
@@ -897,6 +897,7 @@ fn assertion_cell(n: &NotebookEntry) -> El {
         .class("nb-cell")
         .attr("id", "cell-assertion")
         .attr("data-cell-id", "assertion")
+        .attr("tabindex", "-1")
         .child(cell_header(
             "assertion",
             "Falsifiable Assertion Cell",

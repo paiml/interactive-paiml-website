@@ -64,6 +64,8 @@ mod tests {
         );
         assert!(boot_js("../bad.js").is_err());
         assert!(boot_js("bad.wasm").is_err());
+        assert!(boot_js("").is_err());
+        assert!(boot_js(".js").is_err());
         let c = NotebookController::new(
             NotebookId::N02CpiStl,
             640.0,

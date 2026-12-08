@@ -1109,6 +1109,7 @@ mod tests {
         assert!(c.brush_rect.is_none());
 
         let hash = c.encode_hash().expect("hash");
+        assert!(hash.len() <= MAX_HASH_BYTES);
         c.decode_and_apply_hash(&hash).expect("roundtrip");
         assert!(c.decode_and_apply_hash("bad").is_err());
         assert!(c
