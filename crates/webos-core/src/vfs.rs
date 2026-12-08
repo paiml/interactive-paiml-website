@@ -1,0 +1,358 @@
+//! Deterministic BTreeMap VFS with inode accounting, PageCache, and ZRAM compression slab.
+
+use std::collections::BTreeMap;
+
+/// Maximum total file bytes stored across the entire VFS (`4 MiB`).
+pub const MAX_VFS_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum total inode entries in the VFS (`512`).
+pub const MAX_INODES: usize = 512;
+
+/// VFS inode entry kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InodeKind {
+    Dir,
+    File(Vec<u8>),
+}
+
+/// Deterministic VFS inode metadata + data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inode {
+    pub id: u32,
+    pub path: String,
+    pub kind: InodeKind,
+}
+
+/// VFS error codes matching POSIX `ENOSPC` / `ENOENT` / `EISDIR` / `ENOTDIR`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VfsError {
+    NoSpace,
+    NotFound,
+    IsDir,
+    NotDir,
+}
+
+/// Page cache hit/miss accounting.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PageCache {
+    pub cached_bytes: BTreeMap<String, usize>,
+    pub hits: u64,
+    pub misses: u64,
+}
+
+impl PageCache {
+    pub fn record_read(&mut self, path: &str, size: usize) {
+        if self.cached_bytes.get(path) == Some(&size) {
+            self.hits += 1;
+        } else {
+            self.misses += 1;
+            self.cached_bytes.insert(path.to_string(), size);
+        }
+    }
+
+    #[must_use]
+    pub fn hit_ratio(&self) -> f64 {
+        let total = self.hits + self.misses;
+        if total == 0 {
+            0.0
+        } else {
+            self.hits as f64 / total as f64
+        }
+    }
+}
+
+/// Simulated ZRAM hydraulic compression slab (same-fill fast path + RLE estimate).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZramSlab {
+    pub raw_bytes: usize,
+    pub compressed_bytes: usize,
+    pub same_fill_pages: u64,
+}
+
+impl ZramSlab {
+    pub fn ingest_page(&mut self, data: &[u8]) {
+        if data.is_empty() {
+            return;
+        }
+        self.raw_bytes = self.raw_bytes.saturating_add(data.len());
+        let first = data[0];
+        if data.iter().all(|&b| b == first) {
+            self.same_fill_pages += 1;
+            self.compressed_bytes = self.compressed_bytes.saturating_add(8);
+        } else {
+            // Deterministic compression estimate based on adjacent byte transitions
+            let mut transitions = 1usize;
+            for w in data.windows(2) {
+                if w[0] != w[1] {
+                    transitions += 1;
+                }
+            }
+            let est = (transitions * 2).min(data.len()).max(16);
+            self.compressed_bytes = self.compressed_bytes.saturating_add(est);
+        }
+    }
+
+    #[must_use]
+    pub fn compression_ratio(&self) -> f64 {
+        if self.compressed_bytes == 0 {
+            1.0
+        } else {
+            self.raw_bytes as f64 / self.compressed_bytes as f64
+        }
+    }
+}
+
+/// Deterministic in-memory VFS backed solely by `BTreeMap`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Vfs {
+    pub path_to_inode: BTreeMap<String, u32>,
+    pub inodes: BTreeMap<u32, Inode>,
+    pub next_inode: u32,
+    pub used_bytes: usize,
+    pub max_bytes: usize,
+    pub max_inodes: usize,
+}
+
+impl Default for Vfs {
+    fn default() -> Self {
+        Self::new_seeded()
+    }
+}
+
+impl Vfs {
+    #[must_use]
+    pub fn new_seeded() -> Self {
+        let mut vfs = Self {
+            path_to_inode: BTreeMap::new(),
+            inodes: BTreeMap::new(),
+            next_inode: 1,
+            used_bytes: 0,
+            max_bytes: MAX_VFS_BYTES,
+            max_inodes: MAX_INODES,
+        };
+        let _ = vfs.mkdir_all("/");
+        let _ = vfs.mkdir_all("/home/user");
+        let _ = vfs.mkdir_all("/tmp");
+        let _ = vfs.mkdir_all("/var/log");
+        let access_log = concat!(
+            "10.0.1.11 GET /api/infer 200 12ms\n",
+            "10.0.1.12 POST /api/infer 500 842ms oom\n",
+            "10.0.1.13 GET /healthz 200 1ms\n",
+            "10.0.1.14 POST /api/train 500 910ms timeout\n",
+            "10.0.1.15 GET /metrics 200 3ms\n",
+            "10.0.1.16 POST /api/infer 500 790ms reset\n",
+            "10.0.1.17 GET /api/status 200 4ms\n",
+        );
+        let _ = vfs.write_file("/var/log/access.log", access_log.as_bytes(), false);
+        let _ = vfs.write_file(
+            "/home/user/README.txt",
+            b"Glass Kernel v1: try `cat /var/log/access.log | grep 500 | wc -l`\n",
+            false,
+        );
+        vfs
+    }
+
+    /// Normalize a relative or absolute POSIX path against `cwd`.
+    #[must_use]
+    pub fn resolve_path(cwd: &str, raw: &str) -> String {
+        let joined = if raw.starts_with('/') {
+            raw.to_string()
+        } else if cwd == "/" {
+            format!("/{raw}")
+        } else {
+            format!("{cwd}/{raw}")
+        };
+        let mut parts: Vec<&str> = Vec::new();
+        for seg in joined.split('/') {
+            match seg {
+                "" | "." => {}
+                ".." => {
+                    parts.pop();
+                }
+                name => parts.push(name),
+            }
+        }
+        if parts.is_empty() {
+            "/".to_string()
+        } else {
+            format!("/{}", parts.join("/"))
+        }
+    }
+
+    pub fn mkdir_all(&mut self, abs_path: &str) -> Result<(), VfsError> {
+        let norm = Self::resolve_path("/", abs_path);
+        if !self.path_to_inode.contains_key("/") {
+            self.alloc_inode("/", InodeKind::Dir)?;
+        }
+        if norm == "/" {
+            return Ok(());
+        }
+        let mut acc = String::new();
+        for seg in norm.trim_start_matches('/').split('/') {
+            acc.push('/');
+            acc.push_str(seg);
+            if let Some(&id) = self.path_to_inode.get(&acc) {
+                if !matches!(self.inodes[&id].kind, InodeKind::Dir) {
+                    return Err(VfsError::NotDir);
+                }
+            } else {
+                self.alloc_inode(&acc, InodeKind::Dir)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Check byte/inode quota BEFORE allocating file content.
+    pub fn check_write_budget(
+        &self,
+        abs_path: &str,
+        add_len: usize,
+        append: bool,
+    ) -> Result<(), VfsError> {
+        if let Some(&id) = self.path_to_inode.get(abs_path) {
+            match &self.inodes[&id].kind {
+                InodeKind::Dir => Err(VfsError::IsDir),
+                InodeKind::File(existing) => {
+                    let next_total = if append {
+                        self.used_bytes.saturating_add(add_len)
+                    } else {
+                        self.used_bytes
+                            .saturating_sub(existing.len())
+                            .saturating_add(add_len)
+                    };
+                    if next_total > self.max_bytes {
+                        Err(VfsError::NoSpace)
+                    } else {
+                        Ok(())
+                    }
+                }
+            }
+        } else {
+            if self.inodes.len() >= self.max_inodes {
+                return Err(VfsError::NoSpace);
+            }
+            if self.used_bytes.saturating_add(add_len) > self.max_bytes {
+                return Err(VfsError::NoSpace);
+            }
+            Ok(())
+        }
+    }
+
+    pub fn write_file(
+        &mut self,
+        abs_path: &str,
+        data: &[u8],
+        append: bool,
+    ) -> Result<(), VfsError> {
+        let norm = Self::resolve_path("/", abs_path);
+        if let Some(parent) = parent_dir(&norm) {
+            self.mkdir_all(parent)?;
+        }
+        if let Some(&id) = self.path_to_inode.get(&norm) {
+            let inode = self.inodes.get_mut(&id).expect("inode");
+            match &mut inode.kind {
+                InodeKind::Dir => return Err(VfsError::IsDir),
+                InodeKind::File(buf) => {
+                    let next_total = if append {
+                        self.used_bytes.saturating_add(data.len())
+                    } else {
+                        self.used_bytes
+                            .saturating_sub(buf.len())
+                            .saturating_add(data.len())
+                    };
+                    if next_total > self.max_bytes {
+                        return Err(VfsError::NoSpace);
+                    }
+                    if append {
+                        buf.extend_from_slice(data);
+                    } else {
+                        buf.clear();
+                        buf.extend_from_slice(data);
+                    }
+                    self.used_bytes = next_total;
+                }
+            }
+        } else {
+            self.check_write_budget(&norm, data.len(), append)?;
+            self.alloc_inode(&norm, InodeKind::File(data.to_vec()))?;
+            self.used_bytes += data.len();
+        }
+        Ok(())
+    }
+
+    pub fn read_file(&self, abs_path: &str) -> Result<&[u8], VfsError> {
+        let norm = Self::resolve_path("/", abs_path);
+        let id = self.path_to_inode.get(&norm).ok_or(VfsError::NotFound)?;
+        match &self.inodes[id].kind {
+            InodeKind::Dir => Err(VfsError::IsDir),
+            InodeKind::File(data) => Ok(data.as_slice()),
+        }
+    }
+
+    pub fn is_dir(&self, abs_path: &str) -> bool {
+        let norm = Self::resolve_path("/", abs_path);
+        self.path_to_inode
+            .get(&norm)
+            .is_some_and(|id| matches!(self.inodes[id].kind, InodeKind::Dir))
+    }
+
+    pub fn list_dir(&self, abs_path: &str) -> Result<Vec<String>, VfsError> {
+        let norm = Self::resolve_path("/", abs_path);
+        let id = self.path_to_inode.get(&norm).ok_or(VfsError::NotFound)?;
+        if !matches!(self.inodes[id].kind, InodeKind::Dir) {
+            return Err(VfsError::NotDir);
+        }
+        let prefix = if norm == "/" {
+            "/".to_string()
+        } else {
+            format!("{norm}/")
+        };
+        let mut entries = Vec::new();
+        for p in self.path_to_inode.keys() {
+            if let Some(rest) = p.strip_prefix(&prefix) {
+                if !rest.is_empty() && !rest.contains('/') {
+                    entries.push(rest.to_string());
+                }
+            }
+        }
+        Ok(entries)
+    }
+
+    pub fn remove(&mut self, abs_path: &str) -> Result<(), VfsError> {
+        let norm = Self::resolve_path("/", abs_path);
+        if norm == "/" {
+            return Err(VfsError::IsDir);
+        }
+        let id = self.path_to_inode.remove(&norm).ok_or(VfsError::NotFound)?;
+        let inode = self.inodes.remove(&id).expect("inode");
+        if let InodeKind::File(data) = inode.kind {
+            self.used_bytes = self.used_bytes.saturating_sub(data.len());
+        }
+        Ok(())
+    }
+
+    fn alloc_inode(&mut self, norm_path: &str, kind: InodeKind) -> Result<u32, VfsError> {
+        if self.inodes.len() >= self.max_inodes {
+            return Err(VfsError::NoSpace);
+        }
+        let id = self.next_inode;
+        self.next_inode += 1;
+        self.path_to_inode.insert(norm_path.to_string(), id);
+        self.inodes.insert(
+            id,
+            Inode {
+                id,
+                path: norm_path.to_string(),
+                kind,
+            },
+        );
+        Ok(id)
+    }
+}
+
+fn parent_dir(norm: &str) -> Option<&str> {
+    if norm == "/" {
+        return None;
+    }
+    let idx = norm.rfind('/')?;
+    Some(if idx == 0 { "/" } else { &norm[..idx] })
+}

@@ -35,8 +35,12 @@ concepts:
     doc: "Canonical URL listed in sitemap.xml."
   SimIndexEntry:
     doc: "Simulation discovery record emitted in api/v1/sim-index.json with behavioral fingerprints and scenarios."
+  SimState:
+    doc: "Canonical Preset-Delta simulation state payload serialized under sim-state-v1."
+  SimProduct:
+    doc: "Pure-Rust deterministic interactive simulation implementing SimProduct and optional facets."
   SimScenario:
-    doc: "Deterministic simulation scenario with beat-boundary state hash, frame hash, and narration timeline."
+    doc: "Ordered beat-driven deterministic scenario for share-hook (12-15s) or lecture (60-120s) captures with beat-boundary state hash, frame hash, and narration timeline."
 
 subsumes:
   - sub: ScriptedPage
@@ -85,6 +89,18 @@ roles:
     domain: Site
     range: SimIndexEntry
     doc: "Site publishes Track F simulation discovery record in api/v1/sim-index.json."
+  hasSimProduct:
+    domain: Site
+    range: SimProduct
+    doc: "Site hosts a deterministic SimProduct engine."
+  hasSimState:
+    domain: SimProduct
+    range: SimState
+    doc: "SimProduct exports and imports canonical SimState snapshots."
+  hasSimScenario:
+    domain: SimProduct
+    range: SimScenario
+    doc: "SimProduct executes ordered deterministic SimScenario beats."
 
 symbols:
   - name: "∀"
@@ -198,6 +214,54 @@ symbols:
   - name: simIndexNoSilentDrop
     kind: predicate
     doc: "True when every previously published simulation id remains active or has a structured retired[] entry"
+  - name: "<"
+    kind: operator
+    doc: "Strictly less than bound"
+  - name: "||"
+    kind: operator
+    doc: "Logical disjunction"
+  - name: "&&"
+    kind: operator
+    doc: "Logical conjunction (ASCII)"
+  - name: canonicalStateValid
+    kind: predicate
+    doc: "True when SimState uses schema==1, fixed key order, finite floats, -0.0 normalized, and no unknown fields"
+  - name: urlPayloadBytes
+    kind: function
+    doc: "Encoded base64url+deflate-raw URL fragment byte length"
+  - name: urlInflateBytes
+    kind: function
+    doc: "Inflated byte length of untrusted URL state payload (capped at 65536 B)"
+  - name: fileInflateBytes
+    kind: function
+    doc: "Inflated byte length of untrusted .paimlsim file payload (capped at 1048576 B)"
+  - name: scriptArmedOnLoad
+    kind: predicate
+    doc: "True if an embedded script auto-executes on state decode (must always be false)"
+  - name: foregroundIou
+    kind: function
+    doc: "1px-dilated delta-L > 0.06 foreground IoU between reference and candidate WebGL frames"
+  - name: tokenRatioDeltaMax
+    kind: function
+    doc: "Maximum fractional pixel-ratio deviation across Sovereign palette tokens"
+  - name: tokenCentroidPxMax
+    kind: function
+    doc: "Maximum Euclidean centroid shift in pixels across Sovereign palette tokens"
+  - name: stateHashDeterministic
+    kind: predicate
+    doc: "True when independent executions produce identical 32-byte SHA-256 state_hash"
+  - name: beatsStrictlyOrdered
+    kind: predicate
+    doc: "True when scenario beats have strictly increasing timestamps within profile duration"
+  - name: beatHashDeterministic
+    kind: predicate
+    doc: "True when scenario beat-boundary SHA-256 digests match across runs"
+  - name: mattePillHeightPx
+    kind: function
+    doc: "Bottom matte URL pill height in pixels (38px contract)"
+  - name: mattePillFontPxAt480
+    kind: function
+    doc: "Rendered font height in pixels of URL pill at 480px viewport width (>= 14px)"
 
 worlds:
   RenderedSite:
@@ -241,6 +305,15 @@ entity_types:
   - name: sim-index
     extractor: site-gates
     implemented: true
+  - name: sim-state
+    extractor: pv-contract
+    implemented: true
+  - name: sim-product
+    extractor: pv-contract
+    implemented: true
+  - name: sim-scenario
+    extractor: pv-contract
+    implemented: true
 
 entity_type_target_class:
   site-page: "ont:Page"
@@ -250,6 +323,9 @@ entity_type_target_class:
   cli-receipt: "ont:Receipt"
   apr-model: "ont:AprModel"
   sim-index: "ont:SimIndexEntry"
+  sim-state: "ont:SimState"
+  sim-product: "ont:SimProduct"
+  sim-scenario: "ont:SimScenario"
 
 not_expressible:
   - key: symbols

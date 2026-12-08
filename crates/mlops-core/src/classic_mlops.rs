@@ -1,0 +1,249 @@
+//! Classic MLOps Pre-Flight: Serving SLA Queueing (Little's Law + Kingman p99),
+//! Data Drift (PSI / KS / ECE + label delay), Class Imbalance Cost-Matrix + exact step-function AP,
+//! and A/B Power + CUPED + SRM chi-squared.
+
+/// Serving SLA queueing analysis (Little's Law + Kingman's VUT p99 approximation).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServingSlaReport {
+    pub utilization_rho: f64,
+    pub mean_queue_ms: f64,
+    pub mean_total_ms: f64,
+    pub p99_ms: f64,
+    pub littles_law_wip: f64,
+    pub saturated: bool,
+}
+
+/// Compute Little's Law & Kingman's approximation for an inference serving pool.
+#[must_use]
+pub fn compute_serving_sla(
+    arrival_rps: f64,
+    service_ms: f64,
+    replicas: usize,
+    cv_arrival: f64,
+    cv_service: f64,
+) -> ServingSlaReport {
+    let cap_rps = (replicas.max(1) as f64) * (1000.0 / service_ms.max(0.01));
+    let rho = arrival_rps / cap_rps;
+    if rho >= 0.995 {
+        return ServingSlaReport {
+            utilization_rho: rho,
+            mean_queue_ms: f64::INFINITY,
+            mean_total_ms: f64::INFINITY,
+            p99_ms: f64::INFINITY,
+            littles_law_wip: f64::INFINITY,
+            saturated: true,
+        };
+    }
+    let mean_queue_ms = (rho / (1.0 - rho))
+        * ((cv_arrival * cv_arrival + cv_service * cv_service) * 0.5)
+        * service_ms;
+    let mean_total_ms = service_ms + mean_queue_ms;
+    // Exponential tail approximation for p99 queueing delay: ln(100) ~= 4.605
+    let p99_ms = service_ms * 1.5 + mean_queue_ms * 4.605_170_186;
+    let littles_law_wip = arrival_rps * (mean_total_ms / 1000.0);
+
+    ServingSlaReport {
+        utilization_rho: rho,
+        mean_queue_ms,
+        mean_total_ms,
+        p99_ms,
+        littles_law_wip,
+        saturated: false,
+    }
+}
+
+/// Data drift & calibration telemetry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DriftReport {
+    pub psi: f64,
+    pub ks_statistic: f64,
+    pub ece: f64,
+    pub retrain_recommended: bool,
+    pub effective_detection_lag_days: f64,
+}
+
+/// Compute Population Stability Index (PSI), 2-sample KS statistic, and ECE.
+#[must_use]
+pub fn compute_drift_metrics(
+    expected_bins: &[f64],
+    actual_bins: &[f64],
+    bin_conf: &[f64],
+    bin_acc: &[f64],
+    label_delay_days: f64,
+) -> DriftReport {
+    let eps = 1e-6;
+    let sum_e: f64 = expected_bins.iter().sum::<f64>().max(eps);
+    let sum_a: f64 = actual_bins.iter().sum::<f64>().max(eps);
+
+    let mut psi = 0.0;
+    let mut cdf_e = 0.0;
+    let mut cdf_a = 0.0;
+    let mut ks: f64 = 0.0;
+
+    for (&e, &a) in expected_bins.iter().zip(actual_bins.iter()) {
+        let pe = (e / sum_e).max(eps);
+        let pa = (a / sum_a).max(eps);
+        psi += (pa - pe) * (pa / pe).ln();
+        cdf_e += e / sum_e;
+        cdf_a += a / sum_a;
+        ks = ks.max((cdf_e - cdf_a).abs());
+    }
+
+    let mut ece = 0.0;
+    for ((&a, &conf), &acc) in actual_bins.iter().zip(bin_conf.iter()).zip(bin_acc.iter()) {
+        ece += (a / sum_a) * (conf - acc).abs();
+    }
+
+    DriftReport {
+        psi,
+        ks_statistic: ks,
+        ece,
+        retrain_recommended: psi >= 0.20 || ks >= 0.15 || ece >= 0.08,
+        effective_detection_lag_days: label_delay_days.max(0.0),
+    }
+}
+
+/// Class imbalance cost-matrix and exact step-function Average Precision report.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrCostReport {
+    /// Exact step-function AP (`sum (R_k - R_{k-1}) * P_k`) — never over-optimistic.
+    pub step_ap: f64,
+    /// Trapezoidal PR-AUC (shown strictly for comparison; always `>= step_ap`).
+    pub trapezoidal_pr_auc: f64,
+    pub expected_cost_at_threshold: f64,
+    pub precision_at_threshold: f64,
+    pub recall_at_threshold: f64,
+}
+
+/// Compute exact step-function Average Precision, trapezoidal PR-AUC, and threshold cost matrix.
+#[must_use]
+pub fn compute_pr_metrics(
+    scored_labels: &[(f64, bool)],
+    threshold: f64,
+    fp_cost: f64,
+    fn_cost: f64,
+) -> PrCostReport {
+    let mut sorted = scored_labels.to_vec();
+    sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+    let total_pos = sorted.iter().filter(|(_, y)| *y).count();
+    if total_pos == 0 {
+        return PrCostReport {
+            step_ap: 0.0,
+            trapezoidal_pr_auc: 0.0,
+            expected_cost_at_threshold: 0.0,
+            precision_at_threshold: 0.0,
+            recall_at_threshold: 0.0,
+        };
+    }
+
+    let mut tp = 0usize;
+    let mut fp = 0usize;
+    let mut prev_recall = 0.0;
+    let mut prev_prec = 1.0;
+    let mut step_ap = 0.0;
+    let mut trap_auc = 0.0;
+
+    for (_, is_pos) in &sorted {
+        if *is_pos {
+            tp += 1;
+        } else {
+            fp += 1;
+        }
+        let recall = tp as f64 / total_pos as f64;
+        let prec = tp as f64 / (tp + fp) as f64;
+        let dr = recall - prev_recall;
+        if dr > 0.0 {
+            step_ap += dr * prec;
+            trap_auc += dr * (prec + prev_prec) * 0.5;
+            prev_recall = recall;
+            prev_prec = prec;
+        } else {
+            // Track precision drop at unchanged recall so trapezoid upper-envelope uses prev point
+            prev_prec = prev_prec.max(prec);
+        }
+    }
+
+    let mut thr_tp = 0usize;
+    let mut thr_fp = 0usize;
+    let mut thr_fn = 0usize;
+    for &(score, is_pos) in &sorted {
+        let pred = score >= threshold;
+        match (pred, is_pos) {
+            (true, true) => thr_tp += 1,
+            (true, false) => thr_fp += 1,
+            (false, true) => thr_fn += 1,
+            (false, false) => {}
+        }
+    }
+
+    let expected_cost_at_threshold =
+        (thr_fp as f64 * fp_cost + thr_fn as f64 * fn_cost) / sorted.len().max(1) as f64;
+    let precision_at_threshold = if thr_tp + thr_fp == 0 {
+        0.0
+    } else {
+        thr_tp as f64 / (thr_tp + thr_fp) as f64
+    };
+    let recall_at_threshold = thr_tp as f64 / total_pos as f64;
+
+    PrCostReport {
+        step_ap,
+        trapezoidal_pr_auc: trap_auc,
+        expected_cost_at_threshold,
+        precision_at_threshold,
+        recall_at_threshold,
+    }
+}
+
+/// A/B Power + CUPED variance reduction + SRM chi-squared report.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AbPowerReport {
+    pub raw_n_per_arm: usize,
+    pub cuped_n_per_arm: usize,
+    pub cuped_variance_factor: f64,
+    pub srm_chi2: f64,
+    pub srm_detected: bool,
+}
+
+/// Compute two-proportion A/B sample size (alpha=0.05, power=0.80), CUPED reduction, and SRM chi2.
+#[must_use]
+pub fn compute_ab_test(
+    baseline_rate: f64,
+    mde_abs: f64,
+    cuped_corr_rho: f64,
+    obs_control: usize,
+    obs_treatment: usize,
+) -> AbPowerReport {
+    let p1 = baseline_rate.clamp(0.001, 0.999);
+    let p2 = (p1 + mde_abs).clamp(0.001, 0.999);
+    let diff = (p2 - p1).abs().max(1e-6);
+    let p_bar = 0.5 * (p1 + p2);
+    let z_alpha = 1.959_963_985;
+    let z_beta = 0.841_621_234;
+    let num = z_alpha * (2.0 * p_bar * (1.0 - p_bar)).sqrt()
+        + z_beta * (p1 * (1.0 - p1) + p2 * (1.0 - p2)).sqrt();
+    let raw_n = (num * num / (diff * diff)).ceil() as usize;
+
+    let rho = cuped_corr_rho.clamp(-0.99, 0.99);
+    let cuped_factor = 1.0 - rho * rho;
+    let cuped_n = ((raw_n as f64) * cuped_factor).ceil() as usize;
+
+    // 50/50 split Sample Ratio Mismatch chi-squared (df=1, p<0.001 threshold = 10.828)
+    let total = (obs_control + obs_treatment) as f64;
+    let srm_chi2 = if total <= 0.0 {
+        0.0
+    } else {
+        let exp = total * 0.5;
+        let dc = obs_control as f64 - exp;
+        let dt = obs_treatment as f64 - exp;
+        (dc * dc + dt * dt) / exp
+    };
+
+    AbPowerReport {
+        raw_n_per_arm: raw_n,
+        cuped_n_per_arm: cuped_n,
+        cuped_variance_factor: cuped_factor,
+        srm_chi2,
+        srm_detected: srm_chi2 > 10.828,
+    }
+}

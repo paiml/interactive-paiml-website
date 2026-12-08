@@ -1,0 +1,1718 @@
+//! Deterministic Glass Kernel micro-kernel, cooperative micro-tick pipeline scheduler,
+//! cgroup/reaper watchdog, POSIX-subset builtins, and `SimProduct` + `CommandCap`.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::fmt;
+
+use sim_contract_core::{
+    sha256, CheckResult, CommandCap, CommandOutput, ContractError, ControlSpec, ProductMeta,
+    SimProduct, SimStateV1,
+};
+
+use crate::parser::{parse_line, ChainOp, Pipeline, SimpleCommand, Stmt};
+use crate::vfs::{PageCache, Vfs, VfsError, ZramSlab, MAX_INODES, MAX_VFS_BYTES};
+
+pub const MAX_GAS_PER_CMD: u32 = 200_000;
+pub const MAX_PROCS: usize = 64;
+pub const MAX_CALL_DEPTH: usize = 32;
+pub const MAX_OPEN_FDS: usize = 128;
+pub const PIPE_CAP: usize = 4096;
+pub const MAX_ENV_BYTES: usize = 64 * 1024;
+pub const MAX_STDOUT_BYTES: usize = 256 * 1024;
+
+/// Deterministic VM fault emitted when any hard resource ceiling or deadlock triggers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VmFault {
+    GasExhausted,
+    DeadlockDetected,
+    ProcLimitExceeded,
+    CallDepthExceeded,
+    FdLimitExceeded,
+    OutOfMemory,
+    OutOfSpace,
+    StdoutLimitExceeded,
+    SigPipe,
+}
+
+impl fmt::Display for VmFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            Self::GasExhausted => "VmFault::GasExhausted",
+            Self::DeadlockDetected => "VmFault::DeadlockDetected",
+            Self::ProcLimitExceeded => "VmFault::ProcLimitExceeded",
+            Self::CallDepthExceeded => "VmFault::CallDepthExceeded",
+            Self::FdLimitExceeded => "VmFault::FdLimitExceeded",
+            Self::OutOfMemory => "VmFault::OutOfMemory",
+            Self::OutOfSpace => "VmFault::OutOfSpace",
+            Self::StdoutLimitExceeded => "VmFault::StdoutLimitExceeded",
+            Self::SigPipe => "VmFault::SigPipe",
+        };
+        f.write_str(name)
+    }
+}
+
+/// Process lifecycle state inside the Glass Kernel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcState {
+    Running,
+    BlockedRead(u32),
+    BlockedWrite(u32),
+    Zombie(i32),
+    Killed,
+    Exited(i32),
+}
+
+/// Deterministic process control block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Process {
+    pub pid: u32,
+    pub ppid: u32,
+    pub name: String,
+    pub state: ProcState,
+    pub open_fds: usize,
+    pub signal: Option<String>,
+}
+
+/// Bounded 4 KB pipe ring-buffer connecting cooperative pipeline stages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PipeRing {
+    pub id: u32,
+    pub buf: VecDeque<u8>,
+    pub cap: usize,
+    pub readers: u32,
+    pub writers: u32,
+    pub total_bytes_passed: u64,
+    pub sigpipe_delivered: bool,
+}
+
+impl PipeRing {
+    #[must_use]
+    pub fn new(id: u32) -> Self {
+        Self {
+            id,
+            buf: VecDeque::with_capacity(256),
+            cap: PIPE_CAP,
+            readers: 1,
+            writers: 1,
+            total_bytes_passed: 0,
+            sigpipe_delivered: false,
+        }
+    }
+
+    #[must_use]
+    pub fn fill_ratio(&self) -> f64 {
+        self.buf.len() as f64 / self.cap as f64
+    }
+}
+
+/// Deterministic cgroup v2 resource controller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CgroupLimits {
+    pub pids_max: usize,
+    pub mem_max_bytes: usize,
+    pub mem_current_bytes: usize,
+    pub oom_kills: u32,
+    pub pids_rejections: u32,
+}
+
+impl Default for CgroupLimits {
+    fn default() -> Self {
+        Self {
+            pids_max: MAX_PROCS,
+            mem_max_bytes: MAX_VFS_BYTES,
+            mem_current_bytes: 0,
+            oom_kills: 0,
+            pids_rejections: 0,
+        }
+    }
+}
+
+/// Reaper watchdog tracking zombie harvesting & fork-storm interventions.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReaperWatchdog {
+    pub reaped_zombies: u32,
+    pub watchdog_triggers: u32,
+    pub last_event: Option<String>,
+}
+
+/// Telemetry for a single active process in the Pixar Glass Kernel cutaway.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PidTelemetry {
+    pub pid: u32,
+    pub ppid: u32,
+    pub name: String,
+    pub state: ProcState,
+}
+
+/// Telemetry for a glass pipe ring-buffer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PipeTelemetry {
+    pub id: u32,
+    pub fill_ratio: f64,
+    pub total_bytes_passed: u64,
+    pub sigpipe_delivered: bool,
+}
+
+/// Pixar Glass Kernel telemetry snapshot rendered at 60 fps.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KernelSnapshot {
+    pub sim_tick: u64,
+    pub active_pids: Vec<PidTelemetry>,
+    pub pipe_fills: Vec<PipeTelemetry>,
+    pub page_cache_hit_ratio: f64,
+    pub zram_compression_ratio: f64,
+    pub cgroup_mem_ratio: f64,
+    pub oom_kills: u32,
+    pub reaped_zombies: u32,
+    pub last_signal: Option<String>,
+    pub last_fault: Option<VmFault>,
+}
+
+/// Complete deterministic Glass Kernel micro-kernel (`BTreeMap`-only, zero OS deps).
+#[derive(Clone, Debug)]
+pub struct GlassKernel {
+    pub seed: u64,
+    pub sim_tick: u64,
+    pub cwd: String,
+    pub vfs: Vfs,
+    pub procs: BTreeMap<u32, Process>,
+    pub next_pid: u32,
+    pub pipes: BTreeMap<u32, PipeRing>,
+    pub next_pipe_id: u32,
+    pub cgroup: CgroupLimits,
+    pub page_cache: PageCache,
+    pub zram: ZramSlab,
+    pub env: BTreeMap<String, String>,
+    pub env_bytes: usize,
+    pub functions: BTreeMap<String, String>,
+    pub reaper: ReaperWatchdog,
+    pub last_signal: Option<String>,
+    pub last_fault: Option<VmFault>,
+    pub last_exit_code: i32,
+    pub terminal_log: Vec<String>,
+    pub max_gas: u32,
+}
+
+impl Default for GlassKernel {
+    fn default() -> Self {
+        Self::new(42)
+    }
+}
+
+struct ExecCtx {
+    gas: u32,
+    max_gas: u32,
+    depth: usize,
+    stdout: String,
+    stderr: String,
+    fault: Option<VmFault>,
+}
+
+impl ExecCtx {
+    fn new(max_gas: u32) -> Self {
+        Self {
+            gas: 0,
+            max_gas,
+            depth: 0,
+            stdout: String::new(),
+            stderr: String::new(),
+            fault: None,
+        }
+    }
+
+    fn charge_gas(&mut self, amount: u32) -> Result<(), VmFault> {
+        self.gas = self.gas.saturating_add(amount);
+        if self.gas > self.max_gas {
+            self.fault = Some(VmFault::GasExhausted);
+            Err(VmFault::GasExhausted)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn push_stdout(&mut self, s: &str) -> Result<(), VmFault> {
+        if self.stdout.len().saturating_add(s.len()) > MAX_STDOUT_BYTES {
+            self.fault = Some(VmFault::StdoutLimitExceeded);
+            return Err(VmFault::StdoutLimitExceeded);
+        }
+        self.stdout.push_str(s);
+        Ok(())
+    }
+}
+
+enum FilterKind {
+    Grep {
+        pattern: String,
+        line_buf: Vec<u8>,
+    },
+    Head {
+        limit: usize,
+        emitted: usize,
+        line_buf: Vec<u8>,
+    },
+    Tail {
+        limit: usize,
+        lines: VecDeque<String>,
+        line_buf: Vec<u8>,
+        flushed: bool,
+    },
+    Wc {
+        lines_only: bool,
+        lines: usize,
+        words: usize,
+        bytes: usize,
+        in_word: bool,
+        flushed: bool,
+    },
+}
+
+enum StageKind {
+    Yes {
+        text: String,
+    },
+    Buffer {
+        data: Vec<u8>,
+        offset: usize,
+        exit_code: i32,
+    },
+    Filter(FilterKind),
+    DeadlockWait,
+}
+
+struct CoopStage {
+    pid: u32,
+    in_pipe: Option<u32>,
+    out_pipe: Option<u32>,
+    stdin_buf: VecDeque<u8>,
+    kind: StageKind,
+    done: bool,
+    exit_code: i32,
+}
+
+impl GlassKernel {
+    #[must_use]
+    pub fn new(seed: u64) -> Self {
+        let mut procs = BTreeMap::new();
+        procs.insert(
+            1,
+            Process {
+                pid: 1,
+                ppid: 0,
+                name: "init".to_string(),
+                state: ProcState::Running,
+                open_fds: 3,
+                signal: None,
+            },
+        );
+        let mut env = BTreeMap::new();
+        env.insert("HOME".to_string(), "/home/user".to_string());
+        env.insert("PATH".to_string(), "/bin:/usr/bin".to_string());
+        env.insert("USER".to_string(), "sovereign".to_string());
+        let env_bytes: usize = env.iter().map(|(k, v)| k.len() + v.len()).sum();
+
+        let vfs = Vfs::new_seeded();
+        let mem_current = vfs.used_bytes + env_bytes;
+
+        Self {
+            seed,
+            sim_tick: 0,
+            cwd: "/home/user".to_string(),
+            vfs,
+            procs,
+            next_pid: 2,
+            pipes: BTreeMap::new(),
+            next_pipe_id: 1,
+            cgroup: CgroupLimits {
+                mem_current_bytes: mem_current,
+                ..CgroupLimits::default()
+            },
+            page_cache: PageCache::default(),
+            zram: ZramSlab::default(),
+            env,
+            env_bytes,
+            functions: BTreeMap::new(),
+            reaper: ReaperWatchdog::default(),
+            last_signal: None,
+            last_fault: None,
+            last_exit_code: 0,
+            terminal_log: vec!["Glass Kernel ready. Type `help`.".to_string()],
+            max_gas: MAX_GAS_PER_CMD,
+        }
+    }
+
+    #[must_use]
+    pub fn snapshot(&self) -> KernelSnapshot {
+        let active_pids = self
+            .procs
+            .values()
+            .map(|p| PidTelemetry {
+                pid: p.pid,
+                ppid: p.ppid,
+                name: p.name.clone(),
+                state: p.state,
+            })
+            .collect();
+        let pipe_fills = self
+            .pipes
+            .values()
+            .map(|p| PipeTelemetry {
+                id: p.id,
+                fill_ratio: p.fill_ratio(),
+                total_bytes_passed: p.total_bytes_passed,
+                sigpipe_delivered: p.sigpipe_delivered,
+            })
+            .collect();
+        KernelSnapshot {
+            sim_tick: self.sim_tick,
+            active_pids,
+            pipe_fills,
+            page_cache_hit_ratio: self.page_cache.hit_ratio(),
+            zram_compression_ratio: self.zram.compression_ratio(),
+            cgroup_mem_ratio: self.cgroup.mem_current_bytes as f64
+                / self.cgroup.mem_max_bytes.max(1) as f64,
+            oom_kills: self.cgroup.oom_kills,
+            reaped_zombies: self.reaper.reaped_zombies,
+            last_signal: self.last_signal.clone(),
+            last_fault: self.last_fault,
+        }
+    }
+
+    /// Execute a POSIX-subset command line inside the metered Glass Kernel sandbox.
+    pub fn run_command(&mut self, line: &str) -> CommandOutput {
+        self.sim_tick += 1;
+        self.last_fault = None;
+        let mut ctx = ExecCtx::new(self.max_gas);
+
+        let exit_code = match parse_line(line) {
+            Ok(None) => 0,
+            Ok(Some(stmt)) => self.eval_stmt(&stmt, &mut ctx),
+            Err(msg) => {
+                ctx.stderr.push_str(&msg);
+                ctx.stderr.push('\n');
+                2
+            }
+        };
+
+        self.last_exit_code = exit_code;
+        self.last_fault = ctx.fault;
+        self.cgroup.mem_current_bytes = self.vfs.used_bytes + self.env_bytes;
+
+        let out = CommandOutput {
+            exit_code,
+            stdout: ctx.stdout,
+            stderr: ctx.stderr,
+            gas_used: ctx.gas,
+            fault: ctx.fault.map(|f| f.to_string()),
+        };
+
+        self.terminal_log.push(format!("$ {line}"));
+        if !out.stdout.is_empty() {
+            for l in out.stdout.lines().take(16) {
+                self.terminal_log.push(l.to_string());
+            }
+        }
+        if !out.stderr.is_empty() {
+            self.terminal_log.push(out.stderr.trim_end().to_string());
+        }
+        if self.terminal_log.len() > 64 {
+            let drain = self.terminal_log.len() - 64;
+            self.terminal_log.drain(0..drain);
+        }
+        out
+    }
+
+    /// Explicitly construct a cyclic two-process blocked pipe pair and prove
+    /// the cooperative scheduler detects `VmFault::DeadlockDetected`.
+    pub fn simulate_pipe_deadlock(&mut self) -> CommandOutput {
+        let mut ctx = ExecCtx::new(self.max_gas);
+        let p1 = self.alloc_pipe();
+        let p2 = self.alloc_pipe();
+        let (pid_a, pid_b) = match (
+            self.spawn_proc(1, "deadlock_a", 2),
+            self.spawn_proc(1, "deadlock_b", 2),
+        ) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(f), _) | (_, Err(f)) => {
+                ctx.fault = Some(f);
+                return CommandOutput {
+                    exit_code: 124,
+                    stdout: String::new(),
+                    stderr: format!("{f}\n"),
+                    gas_used: ctx.gas,
+                    fault: Some(f.to_string()),
+                };
+            }
+        };
+        let mut stages = vec![
+            CoopStage {
+                pid: pid_a,
+                in_pipe: Some(p1),
+                out_pipe: Some(p2),
+                stdin_buf: VecDeque::new(),
+                kind: StageKind::DeadlockWait,
+                done: false,
+                exit_code: 0,
+            },
+            CoopStage {
+                pid: pid_b,
+                in_pipe: Some(p2),
+                out_pipe: Some(p1),
+                stdin_buf: VecDeque::new(),
+                kind: StageKind::DeadlockWait,
+                done: false,
+                exit_code: 0,
+            },
+        ];
+        let mut final_out = Vec::new();
+        let code = self.run_coop_stages(&mut stages, &mut final_out, &mut ctx);
+        self.last_fault = ctx.fault;
+        CommandOutput {
+            exit_code: code,
+            stdout: ctx.stdout,
+            stderr: ctx.stderr,
+            gas_used: ctx.gas,
+            fault: ctx.fault.map(|f| f.to_string()),
+        }
+    }
+
+    fn open_fd_count(&self) -> usize {
+        self.procs
+            .values()
+            .filter(|p| !matches!(p.state, ProcState::Exited(_) | ProcState::Killed))
+            .map(|p| p.open_fds)
+            .sum()
+    }
+
+    fn active_proc_count(&self) -> usize {
+        self.procs
+            .values()
+            .filter(|p| !matches!(p.state, ProcState::Exited(_) | ProcState::Killed))
+            .count()
+    }
+
+    fn spawn_proc(&mut self, ppid: u32, name: &str, fds: usize) -> Result<u32, VmFault> {
+        let active = self.active_proc_count();
+        if active >= MAX_PROCS || active >= self.cgroup.pids_max {
+            self.cgroup.pids_rejections += 1;
+            self.trigger_reaper("EAGAIN: cgroup pids.max reached");
+            return Err(VmFault::ProcLimitExceeded);
+        }
+        if self.open_fd_count() + fds > MAX_OPEN_FDS {
+            return Err(VmFault::FdLimitExceeded);
+        }
+        let pid = self.next_pid;
+        self.next_pid += 1;
+        self.procs.insert(
+            pid,
+            Process {
+                pid,
+                ppid,
+                name: name.to_string(),
+                state: ProcState::Running,
+                open_fds: fds,
+                signal: None,
+            },
+        );
+        Ok(pid)
+    }
+
+    fn alloc_pipe(&mut self) -> u32 {
+        let id = self.next_pipe_id;
+        self.next_pipe_id += 1;
+        self.pipes.insert(id, PipeRing::new(id));
+        id
+    }
+
+    fn trigger_reaper(&mut self, reason: &str) {
+        self.reaper.watchdog_triggers += 1;
+        self.reaper.last_event = Some(reason.to_string());
+        let zombie_pids: Vec<u32> = self
+            .procs
+            .iter()
+            .filter_map(|(&pid, p)| matches!(p.state, ProcState::Zombie(_)).then_some(pid))
+            .collect();
+        for pid in zombie_pids {
+            let p = self.procs.get_mut(&pid).expect("zombie pid");
+            p.state = ProcState::Exited(0);
+            p.open_fds = 0;
+            self.reaper.reaped_zombies += 1;
+        }
+    }
+
+    fn eval_while_true(&mut self, body: &[Stmt], ctx: &mut ExecCtx) -> i32 {
+        loop {
+            if ctx.charge_gas(1).is_err() {
+                ctx.stderr.push_str("VmFault::GasExhausted\n");
+                return 124;
+            }
+            for s in body {
+                let _ = self.eval_stmt(s, ctx);
+                if ctx.fault.is_some() {
+                    return 124;
+                }
+            }
+        }
+    }
+
+    fn eval_chain(&mut self, items: &[(Option<ChainOp>, Stmt)], ctx: &mut ExecCtx) -> i32 {
+        let mut status = 0;
+        for (op, s) in items {
+            let should_run = match op {
+                None | Some(ChainOp::Seq) => true,
+                Some(ChainOp::And) => status == 0,
+                Some(ChainOp::Or) => status != 0,
+            };
+            if should_run {
+                status = self.eval_stmt(s, ctx);
+                if ctx.fault.is_some() {
+                    return status;
+                }
+            }
+        }
+        status
+    }
+
+    fn eval_stmt(&mut self, stmt: &Stmt, ctx: &mut ExecCtx) -> i32 {
+        if ctx.charge_gas(1).is_err() {
+            ctx.stderr.push_str("VmFault::GasExhausted\n");
+            return 124;
+        }
+        match stmt {
+            Stmt::FuncDef { name, body } => {
+                self.functions.insert(name.clone(), body.clone());
+                0
+            }
+            Stmt::WhileTrue(body) => self.eval_while_true(body, ctx),
+            Stmt::Chain(items) => self.eval_chain(items, ctx),
+            Stmt::Pipeline(pipe) => self.eval_pipeline(pipe, ctx),
+        }
+    }
+
+    fn scan_var_name<'a>(raw: &'a str, bytes: &[u8], i: &mut usize) -> &'a str {
+        if *i < bytes.len() && bytes[*i] == b'{' {
+            *i += 1;
+            let start = *i;
+            while *i < bytes.len() && bytes[*i] != b'}' {
+                *i += 1;
+            }
+            let name = &raw[start..*i];
+            if *i < bytes.len() {
+                *i += 1;
+            }
+            name
+        } else {
+            let start = *i;
+            while *i < bytes.len() && (bytes[*i].is_ascii_alphanumeric() || bytes[*i] == b'_') {
+                *i += 1;
+            }
+            &raw[start..*i]
+        }
+    }
+
+    fn append_env_var(&mut self, out: &mut String, var_name: &str) -> Result<(), VmFault> {
+        if let Some(val) = self.env.get(var_name) {
+            if out.len().saturating_add(val.len()) > MAX_ENV_BYTES {
+                self.cgroup.oom_kills += 1;
+                self.last_signal = Some("SIGKILL (OOMKill: env expansion)".to_string());
+                return Err(VmFault::OutOfMemory);
+            }
+            out.push_str(val);
+        }
+        Ok(())
+    }
+
+    fn expand_word(&mut self, raw: &str) -> Result<String, VmFault> {
+        let mut out = String::new();
+        let bytes = raw.as_bytes();
+        let mut i = 0;
+        let mut single_quoted = false;
+        while i < bytes.len() {
+            if bytes[i] == 1 {
+                single_quoted = !single_quoted;
+                i += 1;
+            } else if !single_quoted && bytes[i] == b'$' {
+                i += 1;
+                let var_name = Self::scan_var_name(raw, bytes, &mut i);
+                self.append_env_var(&mut out, var_name)?;
+            } else {
+                if out.len() + 1 > MAX_ENV_BYTES {
+                    self.cgroup.oom_kills += 1;
+                    return Err(VmFault::OutOfMemory);
+                }
+                out.push(bytes[i] as char);
+                i += 1;
+            }
+        }
+        Ok(out)
+    }
+
+    fn set_env(&mut self, key: String, val: String) -> Result<(), VmFault> {
+        let old_len = self.env.get(&key).map_or(0, |v| key.len() + v.len());
+        let new_len = key.len() + val.len();
+        let next_total = self
+            .env_bytes
+            .saturating_sub(old_len)
+            .saturating_add(new_len);
+        if next_total > MAX_ENV_BYTES {
+            self.cgroup.oom_kills += 1;
+            self.last_signal = Some("SIGKILL (OOMKill: env quota)".to_string());
+            return Err(VmFault::OutOfMemory);
+        }
+        self.env.insert(key, val);
+        self.env_bytes = next_total;
+        Ok(())
+    }
+
+    fn eval_assignments(&mut self, assigns: &[(String, String)], ctx: &mut ExecCtx) -> i32 {
+        for (k, raw_v) in assigns {
+            let val = match self.expand_word(raw_v) {
+                Ok(v) => v,
+                Err(f) => {
+                    ctx.fault = Some(f);
+                    ctx.stderr
+                        .push_str("ENOMEM: env expansion exceeded (OOMKill)\n");
+                    return 137;
+                }
+            };
+            if let Err(f) = self.set_env(k.clone(), val) {
+                ctx.fault = Some(f);
+                ctx.stderr
+                    .push_str("ENOMEM: env limit exceeded (OOMKill)\n");
+                return 137;
+            }
+        }
+        0
+    }
+
+    fn expand_pipeline_stages<'a>(
+        &mut self,
+        stages: &'a [SimpleCommand],
+    ) -> Result<Vec<(Vec<String>, &'a SimpleCommand)>, VmFault> {
+        let mut expanded = Vec::with_capacity(stages.len());
+        for stage in stages {
+            let mut words = Vec::with_capacity(stage.words.len());
+            for raw in &stage.words {
+                words.push(self.expand_word(raw)?);
+            }
+            expanded.push((words, stage));
+        }
+        Ok(expanded)
+    }
+
+    fn eval_single_stage_fast(
+        &mut self,
+        cmd: &SimpleCommand,
+        background: bool,
+        ctx: &mut ExecCtx,
+    ) -> Option<i32> {
+        if cmd.is_subshell {
+            return Some(self.eval_subshell(cmd.subshell_body.as_deref().unwrap_or(""), ctx));
+        }
+        if cmd.words.is_empty() {
+            return Some(self.eval_assignments(&cmd.assigns, ctx));
+        }
+        let first = match self.expand_word(&cmd.words[0]) {
+            Ok(w) => w,
+            Err(f) => {
+                ctx.fault = Some(f);
+                ctx.stderr.push_str("ENOMEM\n");
+                return Some(137);
+            }
+        };
+        let body = self.functions.get(&first).cloned()?;
+        Some(self.eval_function_call(&first, &body, background, ctx))
+    }
+
+    fn eval_function_pipeline(
+        &mut self,
+        expanded_stages: &[(Vec<String>, &SimpleCommand)],
+        background: bool,
+        ctx: &mut ExecCtx,
+    ) -> i32 {
+        for (words, _) in expanded_stages {
+            if let Some((name, body)) = words
+                .first()
+                .and_then(|n| self.functions.get(n).map(|b| (n, b.clone())))
+            {
+                let rc = self.eval_function_call(name, &body, background, ctx);
+                if ctx.fault.is_some() {
+                    return rc;
+                }
+            }
+        }
+        0
+    }
+
+    fn eval_pipeline(&mut self, pipe: &Pipeline, ctx: &mut ExecCtx) -> i32 {
+        if pipe.stages.len() == 1 {
+            if let Some(rc) = self.eval_single_stage_fast(&pipe.stages[0], pipe.background, ctx) {
+                return rc;
+            }
+        }
+        let expanded_stages = match self.expand_pipeline_stages(&pipe.stages) {
+            Ok(v) => v,
+            Err(f) => {
+                ctx.fault = Some(f);
+                ctx.stderr.push_str("ENOMEM\n");
+                return 137;
+            }
+        };
+        let has_fn = expanded_stages.len() > 1
+            && expanded_stages
+                .iter()
+                .any(|(w, _)| w.first().is_some_and(|n| self.functions.contains_key(n)));
+        if has_fn {
+            return self.eval_function_pipeline(&expanded_stages, pipe.background, ctx);
+        }
+        self.run_cooperative_pipeline(&expanded_stages, ctx)
+    }
+
+    fn eval_subshell(&mut self, body: &str, ctx: &mut ExecCtx) -> i32 {
+        if ctx.depth >= MAX_CALL_DEPTH {
+            ctx.fault = Some(VmFault::CallDepthExceeded);
+            self.trigger_reaper("call depth exceeded");
+            ctx.stderr.push_str("EAGAIN: max call depth reached\n");
+            return 126;
+        }
+        let pid = match self.spawn_proc(1, "subshell", 2) {
+            Ok(p) => p,
+            Err(f) => {
+                ctx.fault = Some(f);
+                ctx.stderr.push_str("EAGAIN: cgroup pids.max exceeded\n");
+                return 126;
+            }
+        };
+        ctx.depth += 1;
+        let rc = match parse_line(body) {
+            Ok(Some(stmt)) => self.eval_stmt(&stmt, ctx),
+            Ok(None) => 0,
+            Err(e) => {
+                ctx.stderr.push_str(&e);
+                2
+            }
+        };
+        ctx.depth -= 1;
+        self.procs.get_mut(&pid).expect("subshell pid").state = ProcState::Zombie(rc);
+        rc
+    }
+
+    fn eval_function_call(
+        &mut self,
+        name: &str,
+        body: &str,
+        background: bool,
+        ctx: &mut ExecCtx,
+    ) -> i32 {
+        if ctx.depth >= MAX_CALL_DEPTH {
+            ctx.fault = Some(VmFault::CallDepthExceeded);
+            self.cgroup.pids_rejections += 1;
+            self.trigger_reaper("fork-bomb call depth tripped reaper watchdog");
+            ctx.stderr.push_str("EAGAIN: fork depth limit exceeded\n");
+            return 126;
+        }
+        let pid = match self.spawn_proc(1, name, 2) {
+            Ok(p) => p,
+            Err(f) => {
+                ctx.fault = Some(f);
+                ctx.stderr.push_str("EAGAIN: cgroup pids.max reached\n");
+                return 126;
+            }
+        };
+        ctx.depth += 1;
+        let rc = match parse_line(body) {
+            Ok(Some(stmt)) => self.eval_stmt(&stmt, ctx),
+            Ok(None) => 0,
+            Err(e) => {
+                ctx.stderr.push_str(&e);
+                2
+            }
+        };
+        ctx.depth -= 1;
+        let p = self.procs.get_mut(&pid).expect("fn pid");
+        p.state = if background {
+            ProcState::Zombie(rc)
+        } else {
+            p.open_fds = 0;
+            ProcState::Exited(rc)
+        };
+        rc
+    }
+
+    fn load_stdin_redir(
+        &mut self,
+        stdin_file: Option<&str>,
+        ctx: &mut ExecCtx,
+    ) -> Result<Option<Vec<u8>>, i32> {
+        let Some(in_file) = stdin_file else {
+            return Ok(None);
+        };
+        let abs = Vfs::resolve_path(&self.cwd, in_file);
+        match self.vfs.read_file(&abs) {
+            Ok(bytes) => {
+                let copy = bytes.to_vec();
+                self.page_cache.record_read(&abs, copy.len());
+                Ok(Some(copy))
+            }
+            Err(_) => {
+                ctx.stderr.push_str(&format!("no such file: {in_file}\n"));
+                Err(1)
+            }
+        }
+    }
+
+    fn flush_pipeline_output(
+        &mut self,
+        stdout_redir: Option<&(String, bool)>,
+        final_out: &[u8],
+        exit_code: i32,
+        ctx: &mut ExecCtx,
+    ) -> i32 {
+        if let Some((target, append)) = stdout_redir {
+            let abs = Vfs::resolve_path(&self.cwd, target);
+            return match self.vfs.write_file(&abs, final_out, *append) {
+                Ok(()) => {
+                    self.zram.ingest_page(final_out);
+                    exit_code
+                }
+                Err(VfsError::NoSpace) => {
+                    self.cgroup.oom_kills += 1;
+                    ctx.fault = Some(VmFault::OutOfSpace);
+                    ctx.stderr
+                        .push_str("ENOSPC: VFS byte/inode limit exceeded\n");
+                    1
+                }
+                Err(_) => {
+                    ctx.stderr.push_str(&format!("cannot write: {target}\n"));
+                    1
+                }
+            };
+        }
+        if !final_out.is_empty() {
+            let s = String::from_utf8_lossy(final_out);
+            if ctx.push_stdout(&s).is_err() {
+                ctx.stderr.push_str("VmFault::StdoutLimitExceeded\n");
+                return 1;
+            }
+        }
+        exit_code
+    }
+
+    fn run_cooperative_pipeline(
+        &mut self,
+        stages_in: &[(Vec<String>, &SimpleCommand)],
+        ctx: &mut ExecCtx,
+    ) -> i32 {
+        let n = stages_in.len();
+        let pipe_ids: Vec<u32> = (0..n.saturating_sub(1))
+            .map(|_| self.alloc_pipe())
+            .collect();
+
+        let mut stages = Vec::with_capacity(n);
+        for (idx, (words, raw_cmd)) in stages_in.iter().enumerate() {
+            let cmd_name = words.first().map_or("empty", String::as_str);
+            let pid = match self.spawn_proc(1, cmd_name, 2) {
+                Ok(p) => p,
+                Err(f) => {
+                    ctx.fault = Some(f);
+                    ctx.stderr.push_str("EAGAIN: process/fd limit exceeded\n");
+                    return 126;
+                }
+            };
+            let stdin_data = match self.load_stdin_redir(raw_cmd.redir.stdin_file.as_deref(), ctx) {
+                Ok(d) => d,
+                Err(rc) => return rc,
+            };
+            let stdin_buf = stdin_data.clone().unwrap_or_default().into();
+            let kind = self.build_stage_kind(words, stdin_data, ctx);
+            stages.push(CoopStage {
+                pid,
+                in_pipe: (idx > 0).then(|| pipe_ids[idx - 1]),
+                out_pipe: (idx + 1 < n).then(|| pipe_ids[idx]),
+                stdin_buf,
+                kind,
+                done: false,
+                exit_code: 0,
+            });
+        }
+
+        let mut final_out = Vec::new();
+        let exit_code = self.run_coop_stages(&mut stages, &mut final_out, ctx);
+        self.flush_pipeline_output(
+            stages_in[n - 1].1.redir.stdout_file.as_ref(),
+            &final_out,
+            exit_code,
+            ctx,
+        )
+    }
+
+    fn build_cat_stage(
+        &mut self,
+        args: &[String],
+        stdin_override: Option<Vec<u8>>,
+        ctx: &mut ExecCtx,
+    ) -> StageKind {
+        if args.is_empty() {
+            return StageKind::Buffer {
+                data: stdin_override.unwrap_or_default(),
+                offset: 0,
+                exit_code: 0,
+            };
+        }
+        let mut buf = Vec::new();
+        for a in args {
+            let abs = Vfs::resolve_path(&self.cwd, a);
+            match self.vfs.read_file(&abs) {
+                Ok(bytes) => {
+                    let len = bytes.len();
+                    buf.extend_from_slice(bytes);
+                    self.page_cache.record_read(&abs, len);
+                    self.zram.ingest_page(bytes);
+                }
+                Err(_) => {
+                    ctx.stderr.push_str(&format!("cat: {a}: No such file\n"));
+                    return StageKind::Buffer {
+                        data: Vec::new(),
+                        offset: 0,
+                        exit_code: 1,
+                    };
+                }
+            }
+        }
+        StageKind::Buffer {
+            data: buf,
+            offset: 0,
+            exit_code: 0,
+        }
+    }
+
+    fn build_grep_stage(&self, args: &[String], ctx: &mut ExecCtx) -> StageKind {
+        let pat = args.first().cloned().unwrap_or_default();
+        let Some(file) = args.get(1) else {
+            return StageKind::Filter(FilterKind::Grep {
+                pattern: pat,
+                line_buf: Vec::new(),
+            });
+        };
+        let abs = Vfs::resolve_path(&self.cwd, file);
+        match self.vfs.read_file(&abs) {
+            Ok(bytes) => {
+                let mut out = String::new();
+                for line in String::from_utf8_lossy(bytes).lines() {
+                    if line.contains(&pat) {
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                }
+                StageKind::Buffer {
+                    data: out.into_bytes(),
+                    offset: 0,
+                    exit_code: 0,
+                }
+            }
+            Err(_) => {
+                ctx.stderr
+                    .push_str(&format!("grep: {file}: No such file\n"));
+                StageKind::Buffer {
+                    data: Vec::new(),
+                    offset: 0,
+                    exit_code: 1,
+                }
+            }
+        }
+    }
+
+    fn build_stage_kind(
+        &mut self,
+        words: &[String],
+        stdin_override: Option<Vec<u8>>,
+        ctx: &mut ExecCtx,
+    ) -> StageKind {
+        let cmd = words.first().map_or("", String::as_str);
+        let args = if words.len() > 1 { &words[1..] } else { &[] };
+
+        match cmd {
+            "yes" => StageKind::Yes {
+                text: if args.is_empty() {
+                    "y\n".to_string()
+                } else {
+                    format!("{}\n", args.join(" "))
+                },
+            },
+            "cat" => self.build_cat_stage(args, stdin_override, ctx),
+            "echo" => StageKind::Buffer {
+                data: format!("{}\n", args.join(" ")).into_bytes(),
+                offset: 0,
+                exit_code: 0,
+            },
+            "grep" => self.build_grep_stage(args, ctx),
+            "head" => StageKind::Filter(FilterKind::Head {
+                limit: parse_line_count_arg(args, 10),
+                emitted: 0,
+                line_buf: Vec::new(),
+            }),
+            "tail" => StageKind::Filter(FilterKind::Tail {
+                limit: parse_line_count_arg(args, 10),
+                lines: VecDeque::new(),
+                line_buf: Vec::new(),
+                flushed: false,
+            }),
+            "wc" => StageKind::Filter(FilterKind::Wc {
+                lines_only: args.iter().any(|a| a == "-l"),
+                lines: 0,
+                words: 0,
+                bytes: 0,
+                in_word: false,
+                flushed: false,
+            }),
+            _ => {
+                let (data, exit_code) = self.exec_builtin(cmd, args, ctx);
+                StageKind::Buffer {
+                    data,
+                    offset: 0,
+                    exit_code,
+                }
+            }
+        }
+    }
+
+    fn exec_fs_one(&mut self, cmd: &str, arg: &str, ctx: &mut ExecCtx) -> bool {
+        let abs = Vfs::resolve_path(&self.cwd, arg);
+        let ok = match cmd {
+            "mkdir" => self.vfs.mkdir_all(&abs).is_ok(),
+            "touch" => {
+                self.vfs.read_file(&abs).is_ok() || self.vfs.write_file(&abs, &[], false).is_ok()
+            }
+            _ => self.vfs.remove(&abs).is_ok(),
+        };
+        if !ok {
+            ctx.stderr.push_str(&format!("{cmd}: {arg}: failed\n"));
+        }
+        ok
+    }
+
+    fn exec_fs_builtin(&mut self, cmd: &str, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        for a in args {
+            if !self.exec_fs_one(cmd, a, ctx) {
+                return (Vec::new(), 1);
+            }
+        }
+        (Vec::new(), 0)
+    }
+
+    fn exec_kill(&mut self, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        let pid_str = args.last().map_or("", String::as_str);
+        if let Ok(pid) = pid_str.parse::<u32>() {
+            if pid > 1 {
+                if let Some(p) = self.procs.get_mut(&pid) {
+                    p.state = ProcState::Killed;
+                    p.open_fds = 0;
+                    p.signal = Some("SIGKILL".to_string());
+                    self.last_signal = Some(format!("SIGKILL -> pid {pid}"));
+                    return (Vec::new(), 0);
+                }
+            }
+        }
+        ctx.stderr.push_str("kill: invalid pid\n");
+        (Vec::new(), 1)
+    }
+
+    fn exec_builtin(&mut self, cmd: &str, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        match cmd {
+            "pwd" => (format!("{}\n", self.cwd).into_bytes(), 0),
+            "cd" => self.exec_cd(args, ctx),
+            "ls" => self.exec_ls(args, ctx),
+            "mkdir" | "touch" | "rm" => self.exec_fs_builtin(cmd, args, ctx),
+            "ps" => self.exec_ps(),
+            "kill" => self.exec_kill(args, ctx),
+            "dd" => self.exec_dd(args, ctx),
+            "free" => (
+                format!(
+                    "mem_used={}B mem_max={}B inodes={}/{} zram_ratio={:.2}x\n",
+                    self.vfs.used_bytes + self.env_bytes,
+                    self.cgroup.mem_max_bytes,
+                    self.vfs.inodes.len(),
+                    MAX_INODES,
+                    self.zram.compression_ratio()
+                )
+                .into_bytes(),
+                0,
+            ),
+            "reaper" => {
+                self.trigger_reaper("manual reaper sweep");
+                (
+                    format!(
+                        "reaper: reaped={} triggers={}\n",
+                        self.reaper.reaped_zombies, self.reaper.watchdog_triggers
+                    )
+                    .into_bytes(),
+                    0,
+                )
+            }
+            "cgroup" => (
+                format!(
+                    "pids.max={} pids.rejected={} memory.current={} memory.max={} oom_kills={}\n",
+                    self.cgroup.pids_max,
+                    self.cgroup.pids_rejections,
+                    self.cgroup.mem_current_bytes,
+                    self.cgroup.mem_max_bytes,
+                    self.cgroup.oom_kills
+                )
+                .into_bytes(),
+                0,
+            ),
+            "help" => (
+                b"Builtins: cd pwd ls cat echo grep head tail wc ps kill mkdir rm touch dd yes free reaper cgroup help\n".to_vec(),
+                0,
+            ),
+            other => {
+                ctx.stderr.push_str(&format!("{other}: command not found\n"));
+                (Vec::new(), 127)
+            }
+        }
+    }
+
+    fn exec_cd(&mut self, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        let target = args
+            .first()
+            .map(String::as_str)
+            .unwrap_or(self.env.get("HOME").map_or("/", String::as_str));
+        let abs = Vfs::resolve_path(&self.cwd, target);
+        if self.vfs.is_dir(&abs) {
+            self.cwd = abs;
+            (Vec::new(), 0)
+        } else {
+            ctx.stderr
+                .push_str(&format!("cd: {target}: Not a directory\n"));
+            (Vec::new(), 1)
+        }
+    }
+
+    fn exec_ls(&self, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        let target = args.first().map_or(self.cwd.as_str(), String::as_str);
+        let abs = Vfs::resolve_path(&self.cwd, target);
+        match self.vfs.list_dir(&abs) {
+            Ok(entries) => (format!("{}\n", entries.join("\n")).into_bytes(), 0),
+            Err(_) => {
+                ctx.stderr
+                    .push_str(&format!("ls: {target}: No such directory\n"));
+                (Vec::new(), 1)
+            }
+        }
+    }
+
+    fn exec_ps(&self) -> (Vec<u8>, i32) {
+        let mut out = String::from("PID PPID STATE CMD\n");
+        for p in self.procs.values() {
+            out.push_str(&format!("{} {} {:?} {}\n", p.pid, p.ppid, p.state, p.name));
+        }
+        (out.into_bytes(), 0)
+    }
+
+    fn exec_dd(&mut self, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        let mut bs: usize = 512;
+        let mut count: usize = 1;
+        let mut of_path: Option<String> = None;
+        for a in args {
+            if let Some(v) = a.strip_prefix("bs=") {
+                bs = v.parse::<usize>().unwrap_or(512);
+            } else if let Some(v) = a.strip_prefix("count=") {
+                count = v.parse::<usize>().unwrap_or(1);
+            } else if let Some(v) = a.strip_prefix("of=") {
+                of_path = Some(v.to_string());
+            }
+        }
+        // Pre-allocation accounting check BEFORE allocating a single byte!
+        let total = bs.saturating_mul(count);
+        let dest = of_path.unwrap_or_else(|| "/tmp/dd.out".to_string());
+        let abs = Vfs::resolve_path(&self.cwd, &dest);
+        if total > self.cgroup.mem_max_bytes
+            || self.vfs.check_write_budget(&abs, total, false).is_err()
+        {
+            self.cgroup.oom_kills += 1;
+            self.last_signal = Some("SIGKILL (OOMKill: dd ENOSPC/ENOMEM)".to_string());
+            ctx.fault = Some(VmFault::OutOfSpace);
+            ctx.stderr
+                .push_str("dd: ENOSPC/ENOMEM refused before allocation (cgroup OOMKill)\n");
+            return (Vec::new(), 137);
+        }
+        let buf = vec![0u8; total];
+        self.zram.ingest_page(&buf);
+        let _ = self.vfs.write_file(&abs, &buf, false);
+        (
+            format!("dd: wrote {total} bytes to {abs}\n").into_bytes(),
+            0,
+        )
+    }
+
+    fn abort_deadlocked(&mut self, stages: &mut [CoopStage], ctx: &mut ExecCtx) -> i32 {
+        ctx.fault = Some(VmFault::DeadlockDetected);
+        self.last_signal = Some("SIGABRT (DeadlockDetected)".to_string());
+        ctx.stderr.push_str("VmFault::DeadlockDetected\n");
+        for stage in stages.iter_mut().filter(|s| !s.done) {
+            stage.done = true;
+            let p = self.procs.get_mut(&stage.pid).expect("proc");
+            p.state = ProcState::Killed;
+            p.open_fds = 0;
+        }
+        124
+    }
+
+    fn run_coop_stages(
+        &mut self,
+        stages: &mut [CoopStage],
+        final_out: &mut Vec<u8>,
+        ctx: &mut ExecCtx,
+    ) -> i32 {
+        while !stages.iter().all(|s| s.done) {
+            if ctx.charge_gas(1).is_err() {
+                ctx.stderr.push_str("VmFault::GasExhausted\n");
+                return 124;
+            }
+            let mut any_progress = false;
+            for stage in stages.iter_mut().filter(|s| !s.done) {
+                any_progress |= self.step_stage(stage, final_out, ctx);
+            }
+            if !any_progress {
+                return self.abort_deadlocked(stages, ctx);
+            }
+        }
+        stages.last().map_or(0, |s| s.exit_code)
+    }
+
+    fn write_stage_out(
+        &mut self,
+        pid: u32,
+        out_pipe: Option<u32>,
+        bytes: &[u8],
+        final_out: &mut Vec<u8>,
+    ) -> Result<bool, VmFault> {
+        if let Some(pid_out) = out_pipe {
+            let pipe = self.pipes.get_mut(&pid_out).expect("pipe");
+            if pipe.readers == 0 {
+                pipe.sigpipe_delivered = true;
+                self.last_signal = Some("SIGPIPE".to_string());
+                let p = self.procs.get_mut(&pid).expect("proc");
+                p.state = ProcState::Killed;
+                p.open_fds = 0;
+                p.signal = Some("SIGPIPE".to_string());
+                return Err(VmFault::SigPipe);
+            }
+            if pipe.buf.len() + bytes.len() > pipe.cap {
+                self.procs.get_mut(&pid).expect("proc").state = ProcState::BlockedWrite(pid_out);
+                return Ok(false);
+            }
+            pipe.buf.extend(bytes);
+            pipe.total_bytes_passed += bytes.len() as u64;
+            Ok(true)
+        } else {
+            if final_out.len().saturating_add(bytes.len()) > MAX_STDOUT_BYTES {
+                return Err(VmFault::StdoutLimitExceeded);
+            }
+            final_out.extend_from_slice(bytes);
+            Ok(true)
+        }
+    }
+
+    fn close_stage(&mut self, stage: &mut CoopStage, exit_code: i32) {
+        stage.done = true;
+        stage.exit_code = exit_code;
+        if let Some(in_id) = stage.in_pipe {
+            let p = self.pipes.get_mut(&in_id).expect("in pipe");
+            p.readers = p.readers.saturating_sub(1);
+        }
+        if let Some(out_id) = stage.out_pipe {
+            let p = self.pipes.get_mut(&out_id).expect("out pipe");
+            p.writers = p.writers.saturating_sub(1);
+        }
+        let p = self.procs.get_mut(&stage.pid).expect("stage pid");
+        if !matches!(p.state, ProcState::Killed) {
+            p.state = ProcState::Exited(exit_code);
+        }
+        p.open_fds = 0;
+    }
+
+    fn read_in_chunk(
+        &mut self,
+        pid: u32,
+        in_pipe: Option<u32>,
+        stdin_buf: &mut VecDeque<u8>,
+        max_n: usize,
+    ) -> (Vec<u8>, bool) {
+        if let Some(in_id) = in_pipe {
+            let pipe = self.pipes.get_mut(&in_id).expect("in pipe");
+            let take = pipe.buf.len().min(max_n);
+            let out: Vec<u8> = pipe.buf.drain(..take).collect();
+            let eof = pipe.buf.is_empty() && pipe.writers == 0;
+            if out.is_empty() && !eof {
+                self.procs.get_mut(&pid).expect("proc").state = ProcState::BlockedRead(in_id);
+            }
+            (out, eof)
+        } else {
+            let take = stdin_buf.len().min(max_n);
+            let out: Vec<u8> = stdin_buf.drain(..take).collect();
+            (out, stdin_buf.is_empty())
+        }
+    }
+
+    fn finish_filter_tick(
+        &mut self,
+        stage: &mut CoopStage,
+        emit: &[u8],
+        should_close: bool,
+        final_out: &mut Vec<u8>,
+    ) -> bool {
+        if !emit.is_empty() {
+            let _ = self.write_stage_out(stage.pid, stage.out_pipe, emit, final_out);
+        }
+        if should_close {
+            self.close_stage(stage, 0);
+        }
+        true
+    }
+
+    fn step_stage(
+        &mut self,
+        stage: &mut CoopStage,
+        final_out: &mut Vec<u8>,
+        ctx: &mut ExecCtx,
+    ) -> bool {
+        let pid = stage.pid;
+        let in_pipe = stage.in_pipe;
+        let out_pipe = stage.out_pipe;
+        match &mut stage.kind {
+            StageKind::DeadlockWait => {
+                let in_id = in_pipe.expect("deadlock pipe");
+                self.procs.get_mut(&pid).expect("proc").state = ProcState::BlockedRead(in_id);
+                false
+            }
+            StageKind::Yes { text } => {
+                let bytes = text.as_bytes().to_vec();
+                match self.write_stage_out(pid, out_pipe, &bytes, final_out) {
+                    Ok(progressed) => progressed,
+                    Err(VmFault::SigPipe) => {
+                        self.close_stage(stage, 141);
+                        true
+                    }
+                    Err(f) => {
+                        ctx.fault = Some(f);
+                        self.close_stage(stage, 1);
+                        true
+                    }
+                }
+            }
+            StageKind::Buffer {
+                data,
+                offset,
+                exit_code,
+            } => {
+                let rc = *exit_code;
+                if *offset >= data.len() {
+                    self.close_stage(stage, rc);
+                    return true;
+                }
+                let end = (*offset + 512).min(data.len());
+                let slice = data[*offset..end].to_vec();
+                match self.write_stage_out(pid, out_pipe, &slice, final_out) {
+                    Ok(true) => {
+                        *offset = end;
+                        true
+                    }
+                    Ok(false) => false,
+                    Err(_) => {
+                        self.close_stage(stage, 141);
+                        true
+                    }
+                }
+            }
+            StageKind::Filter(filter) => {
+                let (chunk, eof) = self.read_in_chunk(pid, in_pipe, &mut stage.stdin_buf, 256);
+                if chunk.is_empty() && !eof {
+                    return false;
+                }
+                let (emit, should_close) = apply_filter_kind(filter, &chunk, eof);
+                self.finish_filter_tick(stage, &emit, should_close, final_out)
+            }
+        }
+    }
+}
+
+fn apply_filter_kind(kind: &mut FilterKind, chunk: &[u8], eof: bool) -> (Vec<u8>, bool) {
+    match kind {
+        FilterKind::Grep { pattern, line_buf } => {
+            (filter_grep_chunk(pattern, line_buf, chunk, eof), eof)
+        }
+        FilterKind::Head {
+            limit,
+            emitted,
+            line_buf,
+        } => {
+            let (emit, reached) = filter_head_chunk(*limit, emitted, line_buf, chunk);
+            (emit, reached || eof)
+        }
+        FilterKind::Tail {
+            limit,
+            lines,
+            line_buf,
+            flushed,
+        } => filter_tail_chunk(*limit, lines, line_buf, flushed, chunk, eof),
+        FilterKind::Wc {
+            lines_only,
+            lines,
+            words,
+            bytes,
+            in_word,
+            flushed,
+        } => filter_wc_chunk(
+            *lines_only,
+            lines,
+            words,
+            bytes,
+            in_word,
+            flushed,
+            chunk,
+            eof,
+        ),
+    }
+}
+
+fn filter_grep_chunk(pattern: &str, line_buf: &mut Vec<u8>, chunk: &[u8], eof: bool) -> Vec<u8> {
+    let mut emit = Vec::new();
+    line_buf.extend_from_slice(chunk);
+    while let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
+        let line: Vec<u8> = line_buf.drain(..=pos).collect();
+        if String::from_utf8_lossy(&line).contains(pattern) {
+            emit.extend_from_slice(&line);
+        }
+    }
+    if eof && !line_buf.is_empty() {
+        let line = std::mem::take(line_buf);
+        if String::from_utf8_lossy(&line).contains(pattern) {
+            emit.extend_from_slice(&line);
+            emit.push(b'\n');
+        }
+    }
+    emit
+}
+
+fn filter_head_chunk(
+    limit: usize,
+    emitted: &mut usize,
+    line_buf: &mut Vec<u8>,
+    chunk: &[u8],
+) -> (Vec<u8>, bool) {
+    let mut emit = Vec::new();
+    line_buf.extend_from_slice(chunk);
+    while *emitted < limit {
+        if let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = line_buf.drain(..=pos).collect();
+            emit.extend_from_slice(&line);
+            *emitted += 1;
+        } else {
+            break;
+        }
+    }
+    (emit, *emitted >= limit)
+}
+
+fn filter_tail_chunk(
+    limit: usize,
+    lines: &mut VecDeque<String>,
+    line_buf: &mut Vec<u8>,
+    flushed: &mut bool,
+    chunk: &[u8],
+    eof: bool,
+) -> (Vec<u8>, bool) {
+    let mut emit = Vec::new();
+    line_buf.extend_from_slice(chunk);
+    while let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
+        let line: Vec<u8> = line_buf.drain(..=pos).collect();
+        lines.push_back(String::from_utf8_lossy(&line).into_owned());
+        while lines.len() > limit {
+            lines.pop_front();
+        }
+    }
+    let finish = if eof && !*flushed {
+        *flushed = true;
+        for l in lines.iter() {
+            emit.extend_from_slice(l.as_bytes());
+        }
+        true
+    } else {
+        false
+    };
+    (emit, finish)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn filter_wc_chunk(
+    lines_only: bool,
+    lines: &mut usize,
+    words: &mut usize,
+    bytes: &mut usize,
+    in_word: &mut bool,
+    flushed: &mut bool,
+    chunk: &[u8],
+    eof: bool,
+) -> (Vec<u8>, bool) {
+    for &b in chunk {
+        *bytes += 1;
+        if b == b'\n' {
+            *lines += 1;
+        }
+        if b.is_ascii_whitespace() {
+            *in_word = false;
+        } else if !*in_word {
+            *in_word = true;
+            *words += 1;
+        }
+    }
+    if eof && !*flushed {
+        *flushed = true;
+        let s = if lines_only {
+            format!("{lines}\n")
+        } else {
+            format!("{lines} {words} {bytes}\n")
+        };
+        (s.into_bytes(), true)
+    } else {
+        (Vec::new(), false)
+    }
+}
+
+fn parse_line_count_arg(args: &[String], default: usize) -> usize {
+    for i in 0..args.len() {
+        if args[i] == "-n" {
+            if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
+                return v;
+            }
+        } else if let Some(rest) = args[i].strip_prefix("-n") {
+            if let Ok(v) = rest.parse::<usize>() {
+                return v;
+            }
+        }
+    }
+    default
+}
+
+impl SimProduct for GlassKernel {
+    fn meta(&self) -> ProductMeta {
+        ProductMeta {
+            page_id: "webos-glass-kernel",
+            title: "The Glass Kernel — POSIX Shell & Metered Micro-Kernel",
+            domain: "webos",
+            default_preset: "access-log-pipe",
+        }
+    }
+
+    fn controls(&self) -> Vec<ControlSpec> {
+        vec![
+            ControlSpec {
+                key: "pids_max",
+                label: "cgroup pids.max",
+                min: 4.0,
+                max: MAX_PROCS as f64,
+                step: 4.0,
+                default: MAX_PROCS as f64,
+                unit: "procs",
+            },
+            ControlSpec {
+                key: "max_gas",
+                label: "Command Gas Cap",
+                min: 100.0,
+                max: MAX_GAS_PER_CMD as f64,
+                step: 1000.0,
+                default: MAX_GAS_PER_CMD as f64,
+                unit: "gas",
+            },
+        ]
+    }
+
+    fn export_state(&self) -> SimStateV1 {
+        let mut s = SimStateV1::new("webos-glass-kernel", "access-log-pipe", self.seed);
+        s.params
+            .insert("pids_max".into(), self.cgroup.pids_max as f64);
+        s.params.insert("max_gas".into(), f64::from(self.max_gas));
+        s
+    }
+
+    fn import_state(&mut self, state: &SimStateV1) -> Result<(), ContractError> {
+        let mut clamped = state.clone();
+        clamped.clamp_params(&self.controls());
+        self.seed = clamped.seed;
+        if let Some(&v) = clamped.params.get("pids_max") {
+            self.cgroup.pids_max = (v.round() as usize).clamp(4, MAX_PROCS);
+        }
+        if let Some(&v) = clamped.params.get("max_gas") {
+            self.max_gas = (v.round() as u32).clamp(100, MAX_GAS_PER_CMD);
+        }
+        Ok(())
+    }
+
+    fn state_hash(&self) -> [u8; 32] {
+        let mut buf = Vec::with_capacity(512);
+        buf.extend_from_slice(&self.seed.to_le_bytes());
+        buf.extend_from_slice(&self.sim_tick.to_le_bytes());
+        buf.extend_from_slice(self.cwd.as_bytes());
+        for (path, id) in &self.vfs.path_to_inode {
+            buf.extend_from_slice(path.as_bytes());
+            buf.extend_from_slice(&id.to_le_bytes());
+            if let crate::vfs::InodeKind::File(data) = &self.vfs.inodes[id].kind {
+                buf.extend_from_slice(data);
+            }
+        }
+        for (pid, proc_entry) in &self.procs {
+            buf.extend_from_slice(&pid.to_le_bytes());
+            buf.extend_from_slice(proc_entry.name.as_bytes());
+            buf.extend_from_slice(format!("{:?}", proc_entry.state).as_bytes());
+        }
+        for (k, v) in &self.env {
+            buf.extend_from_slice(k.as_bytes());
+            buf.push(b'=');
+            buf.extend_from_slice(v.as_bytes());
+        }
+        buf.extend_from_slice(&(self.cgroup.oom_kills).to_le_bytes());
+        buf.extend_from_slice(&(self.reaper.reaped_zombies).to_le_bytes());
+        buf.extend_from_slice(&(self.page_cache.hits).to_le_bytes());
+        buf.extend_from_slice(&(self.zram.compressed_bytes as u64).to_le_bytes());
+        sha256(&buf)
+    }
+
+    fn step_tick(&mut self, _dt_s: f64) {
+        self.sim_tick += 1;
+        self.trigger_reaper("periodic tick sweep");
+    }
+
+    fn checks(&self) -> Vec<CheckResult> {
+        vec![
+            CheckResult {
+                id: "vfs-quota".into(),
+                passed: self.vfs.used_bytes <= MAX_VFS_BYTES && self.vfs.inodes.len() <= MAX_INODES,
+                detail: format!(
+                    "{}B / {} inodes",
+                    self.vfs.used_bytes,
+                    self.vfs.inodes.len()
+                ),
+            },
+            CheckResult {
+                id: "env-quota".into(),
+                passed: self.env_bytes <= MAX_ENV_BYTES,
+                detail: format!("{}B", self.env_bytes),
+            },
+            CheckResult {
+                id: "proc-quota".into(),
+                passed: self.active_proc_count() <= MAX_PROCS,
+                detail: format!("{} active", self.active_proc_count()),
+            },
+        ]
+    }
+}
+
+impl CommandCap for GlassKernel {
+    fn exec_command(&mut self, line: &str) -> CommandOutput {
+        self.run_command(line)
+    }
+
+    fn terminal_cells(&self) -> Vec<String> {
+        self.terminal_log.clone()
+    }
+}

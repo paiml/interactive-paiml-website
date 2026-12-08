@@ -1,0 +1,796 @@
+//! `mlops-core`: "GPU Silicon & Memory Theater" — zero-toy-math LLM + Classic MLOps Pre-Flight simulator.
+
+#![forbid(unsafe_code)]
+
+pub mod classic_mlops;
+pub mod ingest_export;
+pub mod llm_math;
+pub mod presets;
+
+pub use classic_mlops::{
+    compute_ab_test, compute_drift_metrics, compute_pr_metrics, compute_serving_sla, AbPowerReport,
+    DriftReport, PrCostReport, ServingSlaReport,
+};
+pub use ingest_export::{
+    generate_export_run_pack, parse_gguf_header, parse_hf_config_json, ExportRunPack,
+    GgufHeaderSummary,
+};
+pub use llm_math::{
+    compute_chinchilla_lifecycle, compute_distributed_plan, compute_inference_roofline,
+    compute_training_vram, lora_trainable_params, ActivationCheckpoint, ChinchillaReport,
+    DistributedConfig, DistributedPlanReport, InferenceConfig, InferenceRooflineReport,
+    Interconnect, KvCacheDtype, OptimizerKind, PipelineSchedule, ShardingMode, TrainMethod,
+    TrainingConfig, TrainingVramReport, CUDA_WORKSPACE_GIB, GIB,
+};
+pub use presets::{
+    find_gpu, find_model, gpu_presets, model_presets, GpuSpec, ModelSpec, QuantFormat,
+};
+
+use sim_contract_core::{
+    sha256, CheckResult, ContractError, ControlSpec, ManifestCap, ManifestDiff, ProductMeta,
+    SimProduct, SimStateV1,
+};
+
+/// Stateful MLOps Pre-Flight simulation engine implementing `SimProduct` + `ManifestCap`.
+#[derive(Clone, Debug)]
+pub struct MlopsPreFlightSim {
+    pub seed: u64,
+    pub model: ModelSpec,
+    pub gpu: GpuSpec,
+    pub train_cfg: TrainingConfig,
+    pub dist_cfg: DistributedConfig,
+    pub infer_cfg: InferenceConfig,
+    pub sim_tick: u64,
+}
+
+impl Default for MlopsPreFlightSim {
+    fn default() -> Self {
+        Self::new(42)
+    }
+}
+
+impl MlopsPreFlightSim {
+    #[must_use]
+    pub fn new(seed: u64) -> Self {
+        Self {
+            seed,
+            model: find_model("qwen2.5-7b").expect("qwen2.5-7b preset"),
+            gpu: find_gpu("a100-80gb").expect("a100-80gb preset"),
+            train_cfg: TrainingConfig {
+                method: TrainMethod::QLoRa {
+                    rank: 16,
+                    target_all_linear: true,
+                    double_quant: true,
+                },
+                optimizer: OptimizerKind::AdamW8Bit,
+                checkpoint: ActivationCheckpoint::Full,
+                chunked_ce: true,
+                micro_batch_size: 4,
+                seq_len: 4096,
+            },
+            dist_cfg: DistributedConfig {
+                dp: 1,
+                tp: 1,
+                pp: 1,
+                cp: 1,
+                sharding: ShardingMode::Zero3Fsdp,
+                schedule: PipelineSchedule::OneF1B,
+                num_microbatches: 4,
+                interconnect: Interconnect::NvLink,
+            },
+            infer_cfg: InferenceConfig {
+                weight_quant: QuantFormat::Q4KM,
+                kv_dtype: KvCacheDtype::Fp8,
+                batch_size: 4,
+                prompt_tokens: 2048,
+                seq_len: 4096,
+                paged_block_size: 16,
+            },
+            sim_tick: 0,
+        }
+    }
+
+    #[must_use]
+    pub fn export_run_pack(&self) -> ExportRunPack {
+        generate_export_run_pack(
+            &self.model,
+            &self.gpu,
+            &self.train_cfg,
+            &self.dist_cfg,
+            &self.infer_cfg,
+        )
+    }
+}
+
+impl SimProduct for MlopsPreFlightSim {
+    fn meta(&self) -> ProductMeta {
+        ProductMeta {
+            page_id: "mlops-gpu-theater",
+            title: "GPU Silicon & Memory Theater — LLM & Classic MLOps Pre-Flight",
+            domain: "mlops",
+            default_preset: "qwen2.5-7b-qlora",
+        }
+    }
+
+    fn controls(&self) -> Vec<ControlSpec> {
+        vec![
+            ControlSpec {
+                key: "micro_batch_size",
+                label: "Micro-Batch Size",
+                min: 1.0,
+                max: 64.0,
+                step: 1.0,
+                default: 4.0,
+                unit: "seqs",
+            },
+            ControlSpec {
+                key: "seq_len",
+                label: "Sequence Length",
+                min: 512.0,
+                max: 131_072.0,
+                step: 512.0,
+                default: 4096.0,
+                unit: "tok",
+            },
+            ControlSpec {
+                key: "dp",
+                label: "Data Parallel (DP)",
+                min: 1.0,
+                max: 64.0,
+                step: 1.0,
+                default: 1.0,
+                unit: "gpus",
+            },
+        ]
+    }
+
+    fn export_state(&self) -> SimStateV1 {
+        let mut s = SimStateV1::new("mlops-gpu-theater", &self.model.id, self.seed);
+        s.params.insert(
+            "micro_batch_size".into(),
+            self.train_cfg.micro_batch_size as f64,
+        );
+        s.params
+            .insert("seq_len".into(), self.train_cfg.seq_len as f64);
+        s.params.insert("dp".into(), self.dist_cfg.dp as f64);
+        s
+    }
+
+    fn import_state(&mut self, state: &SimStateV1) -> Result<(), ContractError> {
+        let mut clamped = state.clone();
+        clamped.clamp_params(&self.controls());
+        self.seed = clamped.seed;
+        if let Some(m) = find_model(&clamped.preset_id) {
+            self.model = m;
+        }
+        if let Some(&v) = clamped.params.get("micro_batch_size") {
+            self.train_cfg.micro_batch_size = (v.round() as usize).max(1);
+            self.infer_cfg.batch_size = self.train_cfg.micro_batch_size;
+        }
+        if let Some(&v) = clamped.params.get("seq_len") {
+            self.train_cfg.seq_len = (v.round() as usize).max(512);
+            self.infer_cfg.seq_len = self.train_cfg.seq_len;
+        }
+        if let Some(&v) = clamped.params.get("dp") {
+            self.dist_cfg.dp = (v.round() as usize).max(1);
+        }
+        Ok(())
+    }
+
+    fn state_hash(&self) -> [u8; 32] {
+        let pack = self.export_run_pack();
+        sha256(format!("{}:{}:{}", self.seed, self.sim_tick, pack.receipt_sha256).as_bytes())
+    }
+
+    fn step_tick(&mut self, _dt_s: f64) {
+        self.sim_tick += 1;
+    }
+
+    fn checks(&self) -> Vec<CheckResult> {
+        let tr = compute_training_vram(&self.model, &self.gpu, &self.train_cfg);
+        let inf = compute_inference_roofline(&self.model, &self.gpu, &self.infer_cfg);
+        vec![
+            CheckResult {
+                id: "train-vram-fit".into(),
+                passed: tr.fits_gpu,
+                detail: format!("{:.2} / {:.0} GiB", tr.total_gib, self.gpu.vram_gib),
+            },
+            CheckResult {
+                id: "infer-vram-fit".into(),
+                passed: inf.fits_gpu,
+                detail: format!("{:.2} / {:.0} GiB", inf.total_vram_gib, self.gpu.vram_gib),
+            },
+        ]
+    }
+}
+
+impl MlopsPreFlightSim {
+    fn apply_manifest_kv(&mut self, key: &str, val: &str) -> Option<String> {
+        match key {
+            "model" => {
+                let m = find_model(val)?;
+                self.model = m;
+                Some(format!("model={val}"))
+            }
+            "gpu" => {
+                let g = find_gpu(val)?;
+                self.gpu = g;
+                Some(format!("gpu={val}"))
+            }
+            "seq_len" => {
+                let n = val.parse::<usize>().ok()?;
+                self.train_cfg.seq_len = n.clamp(512, 131_072);
+                self.infer_cfg.seq_len = self.train_cfg.seq_len;
+                Some(format!("seq_len={}", self.train_cfg.seq_len))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl ManifestCap for MlopsPreFlightSim {
+    fn apply_manifest(&mut self, manifest: &str) -> Result<ManifestDiff, String> {
+        let mut applied = Vec::new();
+        let mut rejected = Vec::new();
+        for raw in manifest.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let res = line
+                .split_once('=')
+                .and_then(|(k, v)| self.apply_manifest_kv(k.trim(), v.trim()));
+            if let Some(entry) = res {
+                applied.push(entry);
+            } else {
+                rejected.push(line.to_string());
+            }
+        }
+        if applied.is_empty() && !rejected.is_empty() {
+            return Err(format!("invalid mlops manifest entry: {}", rejected[0]));
+        }
+        Ok(ManifestDiff { applied, rejected })
+    }
+
+    fn export_manifest(&self) -> String {
+        format!(
+            "model={}\ngpu={}\nseq_len={}\n",
+            self.model.id, self.gpu.id, self.train_cfg.seq_len
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Calibration 1: 7B Full FT AMP AdamW OOMs 1x A100 80GB (> 112 GiB BEFORE activations!).
+    #[test]
+    fn calibration_1_7b_full_ft_amp_adamw_ooms_a100_80gb() {
+        let model = find_model("qwen2.5-7b").unwrap();
+        let a100 = find_gpu("a100-80gb").unwrap();
+        let cfg = TrainingConfig {
+            method: TrainMethod::FullFt,
+            optimizer: OptimizerKind::AdamW { fp32_grads: false },
+            checkpoint: ActivationCheckpoint::Full,
+            chunked_ce: true,
+            micro_batch_size: 1,
+            seq_len: 2048,
+        };
+        let rep = compute_training_vram(&model, &a100, &cfg);
+        let static_gib = rep.weights_gib + rep.grads_gib + rep.optimizer_gib;
+        assert!(
+            static_gib > 112.0,
+            "7B AMP AdamW static weights+grads+opt must exceed 112 GiB, got {static_gib:.2} GiB"
+        );
+        assert!(!rep.fits_gpu, "7B Full FT AMP AdamW must OOM 1x A100 80GB");
+    }
+
+    /// Calibration 2: Qwen2.5-7B raw FP32 logits peak at B=4, S=4096 adds ~9.28 GiB (9.97 GB),
+    /// dropping to < 0.4 GiB with chunked/Liger CE!
+    #[test]
+    fn calibration_2_qwen25_7b_raw_fp32_logits_peak_vs_chunked_ce() {
+        let model = find_model("qwen2.5-7b").unwrap();
+        let a100 = find_gpu("a100-80gb").unwrap();
+        let raw_cfg = TrainingConfig {
+            method: TrainMethod::QLoRa {
+                rank: 16,
+                target_all_linear: true,
+                double_quant: true,
+            },
+            optimizer: OptimizerKind::AdamW8Bit,
+            checkpoint: ActivationCheckpoint::Full,
+            chunked_ce: false,
+            micro_batch_size: 4,
+            seq_len: 4096,
+        };
+        let raw = compute_training_vram(&model, &a100, &raw_cfg);
+        assert!(
+            (raw.vocab_logits_gib - 9.281_25).abs() < 0.05,
+            "expected ~9.28 GiB (9.97 GB) raw FP32 logits peak, got {:.3} GiB",
+            raw.vocab_logits_gib
+        );
+
+        let mut chunked_cfg = raw_cfg;
+        chunked_cfg.chunked_ce = true;
+        let chunked = compute_training_vram(&model, &a100, &chunked_cfg);
+        assert!(
+            chunked.vocab_logits_gib < 0.4,
+            "chunked CE must drop logits below 0.4 GiB, got {:.3} GiB",
+            chunked.vocab_logits_gib
+        );
+    }
+
+    /// Calibration 3: Qwen2.5-32B BF16 OOMs 1x A100 at 4x32k ctx, fits cleanly with Q4_K_M + FP8 KV!
+    #[test]
+    fn calibration_3_qwen25_32b_bf16_ooms_a100_fits_q4km_fp8_kv() {
+        let model = find_model("qwen2.5-32b").unwrap();
+        let a100 = find_gpu("a100-80gb").unwrap();
+        let bf16 = compute_inference_roofline(
+            &model,
+            &a100,
+            &InferenceConfig {
+                weight_quant: QuantFormat::Bf16,
+                kv_dtype: KvCacheDtype::Fp16,
+                batch_size: 4,
+                prompt_tokens: 4096,
+                seq_len: 32_768,
+                paged_block_size: 16,
+            },
+        );
+        assert!(!bf16.fits_gpu, "Qwen2.5-32B BF16 @ 4x32k must OOM 1x A100");
+        assert!(bf16.total_vram_gib > 80.0);
+
+        let q4_fp8 = compute_inference_roofline(
+            &model,
+            &a100,
+            &InferenceConfig {
+                weight_quant: QuantFormat::Q4KM,
+                kv_dtype: KvCacheDtype::Fp8,
+                batch_size: 4,
+                prompt_tokens: 4096,
+                seq_len: 32_768,
+                paged_block_size: 16,
+            },
+        );
+        assert!(
+            q4_fp8.fits_gpu,
+            "Qwen2.5-32B Q4_K_M + FP8 KV must fit 1x A100: {:.2} GiB",
+            q4_fp8.total_vram_gib
+        );
+        assert!(q4_fp8.decode_is_memory_bound);
+    }
+
+    /// Calibration 4: DeepSeek-V3 MLA KV-cache is > 10x smaller than naive MHA!
+    #[test]
+    fn calibration_4_deepseek_v3_mla_kv_over_10x_smaller_than_mha() {
+        let ds = find_model("deepseek-v3").unwrap();
+        let b200 = find_gpu("b200-192gb").unwrap();
+        let rep = compute_inference_roofline(
+            &ds,
+            &b200,
+            &InferenceConfig {
+                weight_quant: QuantFormat::Fp8,
+                kv_dtype: KvCacheDtype::Fp16,
+                batch_size: 8,
+                prompt_tokens: 2048,
+                seq_len: 16_384,
+                paged_block_size: 16,
+            },
+        );
+        let savings = rep.naive_mha_kv_gib / rep.kv_cache_gib;
+        assert!(
+            savings > 10.0,
+            "DeepSeek-V3 MLA KV must be >10x smaller than naive MHA, got {savings:.2}x"
+        );
+    }
+
+    /// Calibration 5: Step-function AP is strictly <= trapezoidal PR-AUC on non-trivial PR curves!
+    #[test]
+    fn calibration_5_step_ap_strictly_le_trapezoidal_pr_auc() {
+        let scored = vec![
+            (0.95, true),
+            (0.90, false),
+            (0.85, false),
+            (0.80, true),
+            (0.70, false),
+            (0.60, true),
+            (0.40, false),
+            (0.20, true),
+        ];
+        let pr = compute_pr_metrics(&scored, 0.75, 10.0, 50.0);
+        assert!(
+            pr.step_ap < pr.trapezoidal_pr_auc,
+            "step AP ({:.4}) must be strictly < trapezoidal PR-AUC ({:.4})",
+            pr.step_ap,
+            pr.trapezoidal_pr_auc
+        );
+        assert!(pr.expected_cost_at_threshold > 0.0);
+    }
+
+    /// Calibration 6: HF `config.json` & GGUF v3 header parsing + deterministic `state_hash()` + exports!
+    #[test]
+    fn calibration_6_hf_config_gguf_header_exports_and_determinism() {
+        let hf_json = r#"{
+            "model_type": "qwen2",
+            "num_hidden_layers": 28,
+            "hidden_size": 3584,
+            "num_attention_heads": 28,
+            "num_key_value_heads": 4,
+            "intermediate_size": 18944,
+            "vocab_size": 152064,
+            "tie_word_embeddings": false
+        }"#;
+        let parsed = parse_hf_config_json(hf_json).expect("parse hf config");
+        assert_eq!(parsed.num_layers, 28);
+        assert_eq!(parsed.num_kv_heads, 4);
+        assert!(parsed.total_params_b > 6.5 && parsed.total_params_b < 8.5);
+
+        // Build synthetic GGUF v3 binary header with 3 metadata entries
+        let mut gguf = Vec::new();
+        gguf.extend_from_slice(b"GGUF");
+        gguf.extend_from_slice(&3u32.to_le_bytes()); // version 3
+        gguf.extend_from_slice(&291u64.to_le_bytes()); // tensor_count
+        gguf.extend_from_slice(&3u64.to_le_bytes()); // kv_count
+        let push_str = |buf: &mut Vec<u8>, s: &str| {
+            buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
+            buf.extend_from_slice(s.as_bytes());
+        };
+        push_str(&mut gguf, "general.architecture");
+        gguf.extend_from_slice(&8u32.to_le_bytes()); // STRING
+        push_str(&mut gguf, "qwen2");
+        push_str(&mut gguf, "qwen2.block_count");
+        gguf.extend_from_slice(&4u32.to_le_bytes()); // UINT32
+        gguf.extend_from_slice(&28u32.to_le_bytes());
+        push_str(&mut gguf, "qwen2.rope.freq_base");
+        gguf.extend_from_slice(&6u32.to_le_bytes()); // FLOAT32
+        gguf.extend_from_slice(&1_000_000.0f32.to_bits().to_le_bytes());
+
+        let hdr = parse_gguf_header(&gguf).expect("parse gguf");
+        assert_eq!(hdr.version, 3);
+        assert_eq!(hdr.tensor_count, 291);
+        assert_eq!(hdr.architecture, "qwen2");
+        assert_eq!(
+            hdr.metadata.get("qwen2.block_count").map(String::as_str),
+            Some("28")
+        );
+
+        // Deterministic state_hash & Export Run Packs
+        let mut a = MlopsPreFlightSim::default();
+        let mut b = MlopsPreFlightSim::new(42);
+        assert_eq!(a.state_hash(), b.state_hash());
+        let pack = a.export_run_pack();
+        assert!(pack.accelerate_config_yaml.contains("FSDP"));
+        assert!(pack.trl_sft_python.contains("LoraConfig"));
+        assert!(pack.vllm_serve_cmd.contains("vllm serve"));
+        assert!(pack.entrenar_apr_toml.contains("[training]"));
+        assert!(pack.k8s_gpu_job_yaml.contains("/dev/shm"));
+        assert!(pack.k8s_gpu_job_yaml.contains("NCCL_DEBUG"));
+        assert_eq!(pack.receipt_sha256.len(), 64);
+
+        // Verify all 10 model presets & 7 GPU presets present
+        assert_eq!(model_presets().len(), 10);
+        assert_eq!(gpu_presets().len(), 7);
+        assert!(a.checks().iter().all(|c| c.passed));
+        let st = a.export_state();
+        b.import_state(&st).expect("import");
+        a.step_tick(0.016);
+        b.step_tick(0.016);
+        assert_eq!(a.state_hash(), b.state_hash());
+    }
+
+    #[test]
+    fn distributed_chinchilla_and_classic_mlops_suite() {
+        let model = find_model("llama-3.1-70b").unwrap();
+        let h100 = find_gpu("h100-80gb").unwrap();
+        let train_cfg = TrainingConfig {
+            method: TrainMethod::Dpo {
+                rank: 16,
+                use_lora_ref_disable: true,
+            },
+            optimizer: OptimizerKind::GaLore { rank_ratio: 0.25 },
+            checkpoint: ActivationCheckpoint::Selective,
+            chunked_ce: true,
+            micro_batch_size: 2,
+            seq_len: 4096,
+        };
+        let dist = compute_distributed_plan(
+            &model,
+            &h100,
+            &train_cfg,
+            &DistributedConfig {
+                dp: 4,
+                tp: 4,
+                pp: 2,
+                cp: 1,
+                sharding: ShardingMode::Zero3Fsdp,
+                schedule: PipelineSchedule::OneF1B,
+                num_microbatches: 8,
+                interconnect: Interconnect::NvLink,
+            },
+        );
+        assert_eq!(dist.world_size, 32);
+        assert!((dist.pipeline_bubble_fraction - (1.0 / 9.0)).abs() < 1e-6);
+        assert!(dist.fits_per_gpu);
+
+        let ch = compute_chinchilla_lifecycle(8.0, 15.0, &h100, 0.45, 70.0);
+        assert!(ch.overtrain_ratio > 90.0);
+        assert!(ch.training_cost_usd > 0.0);
+        assert!(ch.breakeven_billion_infer_tokens.is_finite());
+
+        let sla = compute_serving_sla(40.0, 20.0, 2, 1.0, 1.0);
+        assert!(!sla.saturated);
+        assert!(sla.p99_ms > sla.mean_total_ms);
+        assert!(compute_serving_sla(500.0, 20.0, 2, 1.0, 1.0).saturated);
+
+        let drift = compute_drift_metrics(
+            &[0.5, 0.3, 0.2],
+            &[0.15, 0.35, 0.50],
+            &[0.85, 0.70, 0.60],
+            &[0.65, 0.68, 0.55],
+            7.0,
+        );
+        assert!(drift.retrain_recommended);
+
+        let ab = compute_ab_test(0.10, 0.01, 0.7, 5200, 4800);
+        assert!(ab.cuped_n_per_arm < ab.raw_n_per_arm);
+        assert!(ab.srm_detected);
+    }
+
+    #[test]
+    fn complete_branch_and_error_coverage() {
+        // All 14 QuantFormat variants
+        for q in [
+            QuantFormat::F16,
+            QuantFormat::Bf16,
+            QuantFormat::Fp8,
+            QuantFormat::Q8_0,
+            QuantFormat::Q6K,
+            QuantFormat::Q5KM,
+            QuantFormat::Q4KM,
+            QuantFormat::Iq4Xs,
+            QuantFormat::Iq3S,
+            QuantFormat::Iq2Xxs,
+            QuantFormat::Mxfp4,
+            QuantFormat::Nvfp4,
+            QuantFormat::Nf4,
+            QuantFormat::Nf4DoubleQuant,
+        ] {
+            assert!(q.bits_per_param() > 0.0);
+            assert!(!q.label().is_empty());
+        }
+
+        let gemma = find_model("gemma-2-9b").unwrap();
+        let rtx = find_gpu("rtx-4090").unwrap();
+        assert!(find_model("nonexistent").is_none());
+        assert!(find_gpu("nonexistent").is_none());
+
+        // Exercise all OptimizerKind, TrainMethod, ActivationCheckpoint variants
+        for (method, opt, ckpt) in [
+            (
+                TrainMethod::LoRa {
+                    rank: 8,
+                    target_all_linear: false,
+                },
+                OptimizerKind::AdamW { fp32_grads: true },
+                ActivationCheckpoint::NoneStandard,
+            ),
+            (
+                TrainMethod::QLoRa {
+                    rank: 8,
+                    target_all_linear: true,
+                    double_quant: false,
+                },
+                OptimizerKind::Adafactor,
+                ActivationCheckpoint::NoneFlash,
+            ),
+            (
+                TrainMethod::Dpo {
+                    rank: 8,
+                    use_lora_ref_disable: false,
+                },
+                OptimizerKind::SgdMomentum,
+                ActivationCheckpoint::Selective,
+            ),
+            (
+                TrainMethod::Grpo {
+                    rank: 8,
+                    group_size: 4,
+                    use_lora_ref_disable: true,
+                },
+                OptimizerKind::AdamW8Bit,
+                ActivationCheckpoint::Full,
+            ),
+            (
+                TrainMethod::Grpo {
+                    rank: 8,
+                    group_size: 4,
+                    use_lora_ref_disable: false,
+                },
+                OptimizerKind::AdamW8Bit,
+                ActivationCheckpoint::Full,
+            ),
+        ] {
+            let rep = compute_training_vram(
+                &gemma,
+                &rtx,
+                &TrainingConfig {
+                    method,
+                    optimizer: opt,
+                    checkpoint: ckpt,
+                    chunked_ce: false,
+                    micro_batch_size: 1,
+                    seq_len: 512,
+                },
+            );
+            assert!(rep.total_gib > 0.0);
+        }
+
+        // Exercise all ShardingMode, PipelineSchedule, Interconnect, pp=1, dp=1, tp=1
+        let tcfg = TrainingConfig {
+            method: TrainMethod::FullFt,
+            optimizer: OptimizerKind::AdamW { fp32_grads: false },
+            checkpoint: ActivationCheckpoint::Full,
+            chunked_ce: false,
+            micro_batch_size: 1,
+            seq_len: 512,
+        };
+        for (sharding, sched, ic, dp, tp, pp) in [
+            (
+                ShardingMode::None,
+                PipelineSchedule::GPipe,
+                Interconnect::InfiniBand,
+                1,
+                1,
+                1,
+            ),
+            (
+                ShardingMode::Zero1,
+                PipelineSchedule::OneF1B,
+                Interconnect::Pcie4,
+                2,
+                1,
+                1,
+            ),
+            (
+                ShardingMode::Zero2,
+                PipelineSchedule::GPipe,
+                Interconnect::NvLink,
+                2,
+                2,
+                2,
+            ),
+        ] {
+            let d = compute_distributed_plan(
+                &gemma,
+                &rtx,
+                &tcfg,
+                &DistributedConfig {
+                    dp,
+                    tp,
+                    pp,
+                    cp: 1,
+                    sharding,
+                    schedule: sched,
+                    num_microbatches: 4,
+                    interconnect: ic,
+                },
+            );
+            assert!(d.per_gpu_vram_gib > 0.0);
+        }
+
+        // Sliding window + Int8 KV + seq_len=0 edge + Chinchilla equal-size breakeven
+        let inf_gemma = compute_inference_roofline(
+            &gemma,
+            &rtx,
+            &InferenceConfig {
+                weight_quant: QuantFormat::Q4KM,
+                kv_dtype: KvCacheDtype::Int8,
+                batch_size: 1,
+                prompt_tokens: 512,
+                seq_len: 8192,
+                paged_block_size: 16,
+            },
+        );
+        assert!(inf_gemma.kv_cache_gib > 0.0);
+        let inf_zero = compute_inference_roofline(
+            &gemma,
+            &rtx,
+            &InferenceConfig {
+                weight_quant: QuantFormat::Q4KM,
+                kv_dtype: KvCacheDtype::Fp16,
+                batch_size: 1,
+                prompt_tokens: 0,
+                seq_len: 0,
+                paged_block_size: 16,
+            },
+        );
+        assert_eq!(inf_zero.max_batch_before_oom, 0);
+        assert!(compute_chinchilla_lifecycle(7.0, 1.0, &rtx, 0.4, 7.0)
+            .breakeven_billion_infer_tokens
+            .is_infinite());
+
+        // Classic MLOps edge cases
+        let no_pos = compute_pr_metrics(&[(0.2, false)], 0.5, 1.0, 1.0);
+        assert_eq!(no_pos.step_ap, 0.0);
+        let hi_thr = compute_pr_metrics(&[(0.4, true), (0.3, false)], 0.99, 1.0, 1.0);
+        assert_eq!(hi_thr.precision_at_threshold, 0.0);
+        let zero_ab = compute_ab_test(0.1, 0.01, 0.5, 0, 0);
+        assert_eq!(zero_ab.srm_chi2, 0.0);
+
+        // HF config.json error & tie_word_embeddings=true paths
+        assert!(parse_hf_config_json("{}").is_err());
+        assert!(parse_hf_config_json(r#"{"num_hidden_layers": 12}"#).is_err());
+        assert!(parse_hf_config_json(r#"{"num_hidden_layers": 12, "hidden_size": 768}"#).is_err());
+        assert!(parse_hf_config_json(
+            r#"{"num_hidden_layers": "bad", "hidden_size": 768, "num_attention_heads": 12}"#
+        )
+        .is_err());
+        let tied = parse_hf_config_json(
+            r#"{"num_hidden_layers": 12, "hidden_size": 768, "num_attention_heads": 12, "tie_word_embeddings": true, "kv_lora_rank": 512, "qk_rope_head_dim": 64}"#,
+        )
+        .expect("tied hf config");
+        assert!(tied.tie_word_embeddings);
+        assert_eq!(tied.mla_kv_dim, Some(576));
+
+        // GGUF error & UINT64 / unknown-type / truncated KV paths
+        assert!(parse_gguf_header(b"short").is_err());
+        assert!(parse_gguf_header(&[0u8; 24]).is_err());
+        let mut bad_ver = b"GGUF".to_vec();
+        bad_ver.extend_from_slice(&1u32.to_le_bytes());
+        bad_ver.extend_from_slice(&[0u8; 16]);
+        assert!(parse_gguf_header(&bad_ver).is_err());
+
+        // GGUF v2 with UINT64 + unknown vtype + truncated key/vtype
+        let mut g2 = b"GGUF".to_vec();
+        g2.extend_from_slice(&2u32.to_le_bytes());
+        g2.extend_from_slice(&10u64.to_le_bytes());
+        g2.extend_from_slice(&3u64.to_le_bytes());
+        let k1 = b"k_u64";
+        g2.extend_from_slice(&(k1.len() as u64).to_le_bytes());
+        g2.extend_from_slice(k1);
+        g2.extend_from_slice(&10u32.to_le_bytes()); // UINT64
+        g2.extend_from_slice(&999u64.to_le_bytes());
+        let k2 = b"k_unk";
+        g2.extend_from_slice(&(k2.len() as u64).to_le_bytes());
+        g2.extend_from_slice(k2);
+        g2.extend_from_slice(&99u32.to_le_bytes()); // unknown -> break
+        let h2 = parse_gguf_header(&g2).expect("gguf v2");
+        assert_eq!(h2.architecture, "unknown");
+        assert_eq!(h2.metadata.get("k_u64").map(String::as_str), Some("999"));
+
+        let mut g_trunc = b"GGUF".to_vec();
+        g_trunc.extend_from_slice(&3u32.to_le_bytes());
+        g_trunc.extend_from_slice(&0u64.to_le_bytes());
+        g_trunc.extend_from_slice(&2u64.to_le_bytes());
+        assert!(parse_gguf_header(&g_trunc).is_ok());
+        // Key present but vtype missing
+        g_trunc.extend_from_slice(&1u64.to_le_bytes());
+        g_trunc.push(b'x');
+        assert!(parse_gguf_header(&g_trunc).is_ok());
+
+        // ExportRunPack with chunked_ce=false, Fp16, Int8
+        let mut sim = MlopsPreFlightSim::default();
+        assert_eq!(sim.meta().domain, "mlops");
+        sim.train_cfg.chunked_ce = false;
+        sim.infer_cfg.kv_dtype = KvCacheDtype::Fp16;
+        assert!(sim.export_run_pack().vllm_serve_cmd.contains("auto"));
+        sim.infer_cfg.kv_dtype = KvCacheDtype::Int8;
+        assert!(sim.export_run_pack().vllm_serve_cmd.contains("int8"));
+
+        // ManifestCap full coverage
+        let diff = sim
+            .apply_manifest("# comment\n\nmodel=llama-3.1-8b\ngpu=h100-80gb\nseq_len=8192\nmodel=nope\ngpu=nope\nseq_len=bad\nother=1\nnoequals\n")
+            .expect("manifest");
+        assert_eq!(diff.applied.len(), 3);
+        assert_eq!(diff.rejected.len(), 5);
+        assert!(sim.export_manifest().contains("model=llama-3.1-8b"));
+        assert!(sim.apply_manifest("invalid_only").is_err());
+
+        // Import state with unknown preset_id
+        let mut st = sim.export_state();
+        st.preset_id = "custom-unknown".into();
+        st.params.clear();
+        sim.import_state(&st).expect("import");
+    }
+}

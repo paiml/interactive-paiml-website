@@ -1,0 +1,71 @@
+entity:
+  type: sim-scenario
+  ref: "crates/sim-contract-core/src/scenario.rs"
+  properties:
+    share_hook_min_s: 12
+    share_hook_max_s: 15
+    lecture_min_s: 60
+    lecture_max_s: 120
+    matte_pill_height_px: 38
+    matte_pill_min_font_px_at_480: 14
+
+metadata:
+  version: "1.0.0"
+  description: "Ordered beat-driven deterministic simulation scenarios for share-hook (12-15s in media res) and lecture (60-120s) captures with beat-boundary SHA-256 verification and 38px matte URL pill legibility."
+  references:
+    - "CLAUDE.md"
+    - "crates/sim-contract-core/src/scenario.rs"
+  kind: pattern
+
+equations:
+  ordered_beats_and_profiles:
+    formula: "beatsStrictlyOrdered(sc) == true"
+    domain: "sc in SimScenario"
+    invariants:
+      - "share-hook profile duration is constrained to 12.0 <= duration_s <= 15.0 seconds and opens in media res at t=0"
+      - "lecture profile duration is constrained to 60.0 <= duration_s <= 120.0 seconds"
+      - "Beat timestamps at_s are strictly increasing, finite, and within [0.0, duration_s]"
+  beat_boundary_determinism:
+    formula: "beatHashDeterministic(sc) == true"
+    domain: "sc in SimScenario"
+    invariants:
+      - "Executing a scenario twice on fresh SimProduct instances produces identical SHA-256 state_hash at every beat boundary"
+      - "Any beat with an expected_hash fails loudly on SHA-256 mismatch"
+  matte_url_pill_legibility:
+    formula: "mattePillHeightPx(sc) == 38 && mattePillFontPxAt480(sc) >= 14"
+    domain: "sc in SimScenario"
+    invariants:
+      - "Bottom matte URL chyron pill is fixed at 38px height"
+      - "Rendered pill typography maintains >= 14px legibility at 480px mobile viewport width"
+
+proof_obligations:
+  - id: PO-SIM-SCENARIO-001
+    type: ordering
+    property: "Scenario beats are strictly ordered within profile duration bounds (12-15s share-hook, 60-120s lecture)"
+    formal: "∀sc ∈ SimScenario: beatsStrictlyOrdered(sc) == true"
+  - id: PO-SIM-SCENARIO-002
+    type: determinism
+    property: "Beat-boundary SHA-256 digests are identical across repeated scenario executions"
+    formal: "∀sc ∈ SimScenario: beatHashDeterministic(sc) == true"
+  - id: PO-SIM-SCENARIO-003
+    type: bound
+    property: "Matte URL pill maintains 38px height and >= 14px font size at 480px width"
+    formal: "∀sc ∈ SimScenario: mattePillHeightPx(sc) == 38 ∧ mattePillFontPxAt480(sc) >= 14"
+
+falsification_tests:
+  - id: FALSIFY-SIM-SCENARIO-001
+    rule: "reject_unordered_beats"
+    prediction: "Supplying beats with decreasing or duplicate at_s timestamps fails scenario validation"
+    if_fails: "Scenario runner accepted non-monotonic beat schedule"
+  - id: FALSIFY-SIM-SCENARIO-002
+    rule: "reject_invalid_profile_duration"
+    prediction: "A share-hook outside [12, 15]s or lecture outside [60, 120]s fails scenario validation"
+    if_fails: "Scenario runner allowed out-of-contract video capture duration"
+  - id: FALSIFY-SIM-SCENARIO-003
+    rule: "detect_beat_hash_drift"
+    prediction: "Tampering with an expected beat SHA-256 hash fails deterministic runner verification"
+    if_fails: "Scenario runner silently ignored state divergence across beats"
+  - id: FALSIFY-SIM-SCENARIO-004
+    rule: "reject_illegible_matte_pill"
+    prediction: "A matte URL pill with height != 38px or font < 14px at 480px width fails validation"
+    if_fails: "Exported video chyron became illegible on mobile viewports"
