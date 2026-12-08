@@ -445,6 +445,11 @@ mod tests {
         assert_eq!(sim.preset, BondPreset::ZeroCouponStrip20Y);
 
         // Falsification via out-of-bounds and NaN/Inf values
+        sim.apply_params(BondParams {
+            shock_bps: f64::NAN,
+            ..BondParams::default()
+        });
+        assert!(!sim.invariant_ok());
         let bad = BondParams {
             coupon_pct: f64::NAN,
             ytm_pct: 25.0,
