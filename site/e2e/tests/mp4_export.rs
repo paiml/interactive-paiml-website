@@ -360,3 +360,19 @@ async fn quality_change_relabels_the_idle_button() {
     assert_no_network_or_console_errors(&log, &srv, ROUTE);
     session.close().await;
 }
+
+/// Two changes before the wasm has finished loading both land: the boot script awaits the one
+/// shared init promise on every event instead of calling into an uninitialised module.
+#[tokio::test]
+async fn changes_during_wasm_load_all_apply() {
+    let srv = StaticSiteServer::start(public_dir()).await;
+    let session = HeadlessSession::launch().await;
+    let (page, log) = open_sim(&session, &srv).await;
+    click_element(&page, ROUTE, "[data-mp4-burnins] summary").await;
+
+    step_select(&page, PRESET, "ArrowDown").await;
+    step_select(&page, PRESET, "ArrowDown").await;
+    wait_burn_state(&page, &[true, true, true, true, true]).await;
+    assert_no_network_or_console_errors(&log, &srv, ROUTE);
+    session.close().await;
+}
