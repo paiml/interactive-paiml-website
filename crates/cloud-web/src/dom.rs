@@ -420,6 +420,8 @@ fn create_overlay_canvas(
     let _ = s.set_property("inset", "0");
     let _ = s.set_property("width", "100%");
     let _ = s.set_property("height", "100%");
+    // The site gives every stage canvas an opaque ground, which would hide the scene below.
+    let _ = s.set_property("background", "transparent");
     let _ = s.set_property("pointer-events", "none");
     let _ = s.set_property("z-index", "2");
 

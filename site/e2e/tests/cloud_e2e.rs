@@ -87,6 +87,39 @@ async fn mouse(page: &CdpPage, kind: DispatchMouseEventType, x: f64, y: f64, whe
     tokio::time::sleep(Duration::from_millis(300)).await;
 }
 
+/// The 3D scene itself is on screen. The labels alone cover a few percent of the canvas, so a
+/// stage hidden behind the overlay fails here.
+async fn assert_scene_visible(page: &CdpPage, route: &str) {
+    let png = page
+        .screenshot(
+            ScreenshotParams::builder()
+                .format(CaptureScreenshotFormat::Png)
+                .build(),
+        )
+        .await
+        .expect("screenshot");
+    let img = image::load_from_memory(&png).expect("decode").to_rgba8();
+    let canvas = page.find_element(CANVAS).await.expect("canvas");
+    let b = canvas.bounding_box().await.expect("canvas box");
+    let width = page.find_element("html").await.expect("html");
+    let css_width = width.bounding_box().await.expect("html box").width;
+    let dpr = f64::from(img.width()) / css_width;
+    let (mut lit, mut total) = (0_u32, 0_u32);
+    for y in ((b.y + 4.0) as u32..(b.y + b.height - 4.0) as u32).step_by(2) {
+        for x in ((b.x + 4.0) as u32..(b.x + b.width - 4.0) as u32).step_by(2) {
+            let (px, py) = (f64::from(x) * dpr, f64::from(y) * dpr);
+            if let Some(p) = img.get_pixel_checked(px as u32, py as u32) {
+                total += 1;
+                // The page ground is #0a0a0a.
+                lit += u32::from(p.0[..3].iter().any(|c| c.abs_diff(10) > 5));
+            }
+        }
+    }
+    let share = f64::from(lit) / f64::from(total.max(1));
+    println!("{route}: scene covers {:.1}% of the canvas", share * 100.0);
+    assert!(share > 0.2, "{route}: 3D scene not visible ({share:.3})");
+}
+
 /// Open `route`, wait for the lab to run, and check the overlay covers the canvas.
 async fn open_lab(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer, route: &str) {
     open_and_check_clean(page, log, srv, route).await;
@@ -95,6 +128,7 @@ async fn open_lab(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer, rou
     wait_steps_beyond(page, route, 10).await;
     assert_canvas_non_blank(page, CANVAS, route).await;
     assert_canvas_animates(page, CANVAS, route).await;
+    assert_scene_visible(page, route).await;
     let overlays = page.find_elements(OVERLAY).await.expect("query overlay");
     assert_eq!(overlays.len(), 1, "{route}: one label overlay");
     let canvas = page.find_element(CANVAS).await.expect("canvas");
@@ -120,7 +154,11 @@ async fn check_pause_and_play(page: &CdpPage) {
     wait_text(page, TOGGLE, "Play").await;
     let frozen = steps(page, ROUTE).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
-    assert_eq!(steps(page, ROUTE).await, frozen, "pause must stop the steps");
+    assert_eq!(
+        steps(page, ROUTE).await,
+        frozen,
+        "pause must stop the steps"
+    );
     click_element(page, ROUTE, TOGGLE).await;
     wait_text(page, TOGGLE, "Pause").await;
     wait_steps_beyond(page, ROUTE, frozen).await;
@@ -172,15 +210,36 @@ async fn check_drag_and_zoom(page: &CdpPage) {
         held == shot(page, "held").await,
         "a held, paused scene must be still"
     );
-    mouse(page, DispatchMouseEventType::MouseMoved, x + 70.0, y + 20.0, 0.0).await;
+    mouse(
+        page,
+        DispatchMouseEventType::MouseMoved,
+        x + 70.0,
+        y + 20.0,
+        0.0,
+    )
+    .await;
     let orbited = shot(page, "orbited").await;
     assert!(held != orbited, "drag must orbit the camera");
-    mouse(page, DispatchMouseEventType::MouseWheel, x + 70.0, y + 20.0, -240.0).await;
+    mouse(
+        page,
+        DispatchMouseEventType::MouseWheel,
+        x + 70.0,
+        y + 20.0,
+        -240.0,
+    )
+    .await;
     assert!(
         orbited != shot(page, "zoomed").await,
         "wheel must zoom the camera"
     );
-    mouse(page, DispatchMouseEventType::MouseReleased, x + 70.0, y + 20.0, 0.0).await;
+    mouse(
+        page,
+        DispatchMouseEventType::MouseReleased,
+        x + 70.0,
+        y + 20.0,
+        0.0,
+    )
+    .await;
     click_element(page, ROUTE, TOGGLE).await;
     wait_text(page, TOGGLE, "Pause").await;
 }
@@ -238,6 +297,7 @@ async fn lesson_skins_and_the_bare_canvas_open_clean() {
     open_and_check_clean(&page, &log, &srv, &bare).await;
     assert_canvas_non_blank(&page, CANVAS, &bare).await;
     assert_canvas_animates(&page, CANVAS, &bare).await;
+    assert_scene_visible(&page, &bare).await;
     shot(&page, "canvas-only").await;
     let header = page.find_element("header").await.expect("header");
     let style = header.attribute("style").await.expect("header style");
