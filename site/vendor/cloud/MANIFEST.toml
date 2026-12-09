@@ -1,6 +1,6 @@
-aprender_rev = "b2990e8773115079f3fc04087ee945519d95ff7a"
+aprender_rev = "5c13b53c2083e66a2bbe3a76f0dcc2180e14fbeb"
 
 [sha256]
 "cloud_boot.js" = "dca0d69aa8a6a98a8f5d06568a5ec03f643abc27dd5a68cf82310f1518e67a1b"
 "cloud_web.js" = "e61e2712be1d914b56eb6430f12545ab417d082fc679d4fc5370fb7bbba6813b"
-"cloud_web_bg.wasm" = "baeb8c0a5007725cd8b714b2324a8cae933ddfc4122f0ee89f7d777215a72210"
+"cloud_web_bg.wasm" = "e46ed3e6bd060a2e94a8e50c12d01bcc2cf5f7ed3fe1cf116eabb41f1cc4dd9b"

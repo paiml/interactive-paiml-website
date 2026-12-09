@@ -14,6 +14,8 @@ pub enum StageSkinId {
     AwsAlbRust,
     DatabricksAiGateway,
     UcModelRegistry,
+    MlflowLineage,
+    PmatTdgGate,
 }
 
 /// Distinct 3D payload geometry silhouette rendered per skin.
@@ -68,9 +70,17 @@ const SKIN_ALIASES: &[(&[&str], StageSkinId)] = &[
         &["uc-model-registry", "uc", "unity-catalog", "registry"],
         StageSkinId::UcModelRegistry,
     ),
+    (
+        &["mlflow-lineage", "mlflow", "lineage", "tracking"],
+        StageSkinId::MlflowLineage,
+    ),
+    (
+        &["pmat-tdg-gate", "pmat-tdg", "pmat", "tdg"],
+        StageSkinId::PmatTdgGate,
+    ),
 ];
 
-const SKIN_PRESETS: [StageSkin; 5] = [
+const SKIN_PRESETS: [StageSkin; 7] = [
     StageSkin {
         id: StageSkinId::AwsAlbJar,
         slug: "aws-alb-jar",
@@ -166,6 +176,44 @@ const SKIN_PRESETS: [StageSkin; 5] = [
         service_rate_per_target: 5.0,
         target_height_scale: 0.90,
     },
+    StageSkin {
+        id: StageSkinId::MlflowLineage,
+        slug: "mlflow-lineage",
+        beat_title: "MLflow Experiment Lineage",
+        core_label: "MLflow Tracking",
+        tier2_labels: ["Delta Datasets", "Feature Pipeline", "Trained Models"],
+        payload_tag: "run · trace",
+        payload_shape: PayloadShape::TokenBlock,
+        primary_color: [1.0, 0.690, 0.0, 1.0],
+        secondary_color: [0.486, 0.769, 1.0, 1.0],
+        payload_primary: [1.0, 0.78, 0.25, 1.0],
+        payload_secondary: [0.486, 0.769, 1.0, 1.0],
+        rim_tint: [0.88, 0.92, 1.0],
+        accent_hex: "#ffb000",
+        secondary_hex: "#7cc4ff",
+        arrival_rate: 20.0,
+        service_rate_per_target: 5.2,
+        target_height_scale: 0.92,
+    },
+    StageSkin {
+        id: StageSkinId::PmatTdgGate,
+        slug: "pmat-tdg-gate",
+        beat_title: "PMAT TDG Quality Gate",
+        core_label: "PMAT TDG Gate",
+        tier2_labels: ["Complexity", "Coverage", "SATD = 0"],
+        payload_tag: "TDG A+",
+        payload_shape: PayloadShape::AerodynamicChevron,
+        primary_color: [0.420, 0.851, 0.408, 1.0],
+        secondary_color: [1.0, 0.690, 0.0, 1.0],
+        payload_primary: [0.420, 0.851, 0.408, 1.0],
+        payload_secondary: [1.0, 0.690, 0.0, 1.0],
+        rim_tint: [0.80, 1.0, 0.82],
+        accent_hex: "#6bd968",
+        secondary_hex: "#ffb000",
+        arrival_rate: 24.0,
+        service_rate_per_target: 8.0,
+        target_height_scale: 0.82,
+    },
 ];
 
 impl StageSkin {
@@ -190,22 +238,15 @@ impl StageSkin {
     #[must_use]
     pub fn format_spotlight(&self, p99_ms: f64, rps: f64, promo: &ChampionPromotion) -> String {
         match self.id {
-            StageSkinId::AwsAlbJar => {
-                format!("app.jar · p99 {:.0}ms", (p99_ms * 0.055).clamp(24.0, 95.0))
-            }
-            StageSkinId::AwsAlbPython => {
-                format!(
-                    "fastapi.py · p99 {:.0}ms",
-                    (p99_ms * 0.036).clamp(16.0, 68.0)
-                )
-            }
-            StageSkinId::AwsAlbRust => {
-                format!("axum.rs · p99 {:.0}ms", (p99_ms * 0.008).clamp(2.0, 12.0))
+            StageSkinId::AwsAlbJar | StageSkinId::AwsAlbPython | StageSkinId::AwsAlbRust => {
+                format_alb_spotlight(self.id, p99_ms)
             }
             StageSkinId::DatabricksAiGateway => {
                 format!("{:.0} tok/s · Guard OK", (rps * 7.8).clamp(48.0, 320.0))
             }
             StageSkinId::UcModelRegistry => format_uc_spotlight(promo),
+            StageSkinId::MlflowLineage => "lineage · 100% traced".to_string(),
+            StageSkinId::PmatTdgGate => "TDG 95.4 · Grade A+".to_string(),
         }
     }
 
@@ -219,6 +260,15 @@ impl StageSkin {
             self.tier2_labels
         }
     }
+}
+
+fn format_alb_spotlight(id: StageSkinId, p99_ms: f64) -> String {
+    let (tag, scale, lo, hi) = match id {
+        StageSkinId::AwsAlbJar => ("app.jar", 0.055, 24.0, 95.0),
+        StageSkinId::AwsAlbPython => ("fastapi.py", 0.036, 16.0, 68.0),
+        _ => ("axum.rs", 0.008, 2.0, 12.0),
+    };
+    format!("{tag} · p99 {:.0}ms", (p99_ms * scale).clamp(lo, hi))
 }
 
 fn format_uc_spotlight(promo: &ChampionPromotion) -> String {
@@ -363,6 +413,14 @@ mod tests {
             StageSkin::from_query("uc-model-registry").id,
             StageSkinId::UcModelRegistry
         );
+        assert_eq!(
+            StageSkin::from_query("mlflow-lineage").id,
+            StageSkinId::MlflowLineage
+        );
+        assert_eq!(
+            StageSkin::from_query("pmat-tdg-gate").id,
+            StageSkinId::PmatTdgGate
+        );
         assert_eq!(StageSkin::from_query("unknown").id, StageSkinId::AwsAlbRust);
         assert_eq!(StageSkin::default().id, StageSkinId::AwsAlbRust);
     }
@@ -383,6 +441,12 @@ mod tests {
         assert!(StageSkin::for_id(StageSkinId::DatabricksAiGateway)
             .format_spotlight(20.0, 20.0, &promo)
             .contains("Guard OK"));
+        assert!(StageSkin::for_id(StageSkinId::MlflowLineage)
+            .format_spotlight(20.0, 20.0, &promo)
+            .contains("100% traced"));
+        assert!(StageSkin::for_id(StageSkinId::PmatTdgGate)
+            .format_spotlight(20.0, 20.0, &promo)
+            .contains("Grade A+"));
 
         let uc = StageSkin::for_id(StageSkinId::UcModelRegistry);
         assert_eq!(uc.format_spotlight(20.0, 18.0, &promo), "@champion -> v2");
