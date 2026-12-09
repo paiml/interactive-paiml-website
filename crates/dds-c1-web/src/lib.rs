@@ -65,6 +65,27 @@ pub const ALL_PRESETS: [DdsC1Preset; 11] = [
     DdsC1Preset::PointsRace,
 ];
 
+const SCHEMA_SCENARIO_LABELS: [&str; 7] = [
+    "Hub · Match",
+    "Node · Player_Attrs",
+    "Node · Player",
+    "Node · Team_Attrs",
+    "Node · Team",
+    "Node · League",
+    "Node · Country",
+];
+
+const SEASON_SCENARIO_LABELS: [&str; 8] = [
+    "Season · 2008/2009",
+    "Season · 2009/2010",
+    "Season · 2010/2011",
+    "Season · 2011/2012",
+    "Season · 2012/2013",
+    "Season · 2013/2014",
+    "Season · 2014/2015",
+    "Season · 2015/2016",
+];
+
 struct PresetMeta {
     slug: &'static str,
     aria_label: &'static str,
@@ -83,7 +104,7 @@ const PRESET_META: [PresetMeta; 11] = [
     PresetMeta {
         slug: "c1-two-engines",
         aria_label:
-            "3D twin-algorithm parity lanes comparing SQL-style and pandas-style goal counts across 8 seasons",
+            "3D twin-plan parity lanes comparing bucket-scan and sort-group goal counts across 8 seasons",
         cam: [0.46, 0.48, 8.2, 0.0, 0.85, 0.0],
         orbit_rate: 0.10,
     },
@@ -194,6 +215,7 @@ const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
 const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
+const FLAG_PAUSED_BY_REDUCED: u8 = 1 << 6;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct CacheKey {
@@ -307,12 +329,12 @@ pub struct DdsC1Controller {
     last_readout_ms: f64,
 }
 
-fn parse_u32_simple(s: &str) -> Option<u32> {
-    if s.is_empty() {
+fn parse_u32_bytes(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() {
         return None;
     }
     let mut acc = 0u32;
-    for b in s.bytes() {
+    for &b in bytes {
         if !b.is_ascii_digit() {
             return None;
         }
@@ -321,13 +343,32 @@ fn parse_u32_simple(s: &str) -> Option<u32> {
     Some(acc)
 }
 
+fn parse_u32_simple(s: &str) -> Option<u32> {
+    parse_u32_bytes(s.as_bytes())
+}
+
+fn split_sign_bytes(bytes: &[u8]) -> (bool, &[u8]) {
+    match bytes.split_first() {
+        Some((b'-', r)) => (true, r),
+        Some((b'+', r)) => (false, r),
+        _ => (false, bytes),
+    }
+}
+
+fn parse_exp_i32(bytes: &[u8]) -> Option<i32> {
+    let (neg, digits) = split_sign_bytes(bytes);
+    let mag = parse_u32_bytes(digits)?.min(50) as i32;
+    Some(if neg { -mag } else { mag })
+}
+
 fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     let mut val = 0.0_f32;
-    let mut frac = 0.0_f32;
+    let mut frac = 0.1_f32;
+    let mut seen_dot = false;
     let mut seen = false;
     for &b in rest {
-        if b == b'.' && frac == 0.0 {
-            frac = 0.1;
+        if b == b'.' && !seen_dot {
+            seen_dot = true;
             continue;
         }
         if !b.is_ascii_digit() {
@@ -335,26 +376,39 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
         }
         seen = true;
         let d = f32::from(b - b'0');
-        val = if frac == 0.0 {
-            val * 10.0 + d
-        } else {
-            val + d * frac
-        };
-        if frac != 0.0 {
+        if seen_dot {
+            val += d * frac;
             frac *= 0.1;
+        } else {
+            val = val * 10.0 + d;
         }
     }
     seen.then_some(val)
 }
 
-fn parse_f32_simple(s: &str) -> Option<f32> {
-    let (neg, rest) = match s.as_bytes().split_first()? {
-        (b'-', r) => (true, r),
-        (b'+', r) => (false, r),
-        _ => (false, s.as_bytes()),
+fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    let (step, count) = if exp >= 0 {
+        (10.0_f32, exp)
+    } else {
+        (0.1_f32, -exp)
     };
-    let val = parse_unsigned_f32(rest)?;
-    Some(if neg { -val } else { val })
+    for _ in 0..count {
+        val *= step;
+    }
+    val
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = split_sign_bytes(s.as_bytes());
+    let (mantissa, exp) = match rest.iter().position(|&b| b == b'e' || b == b'E') {
+        Some(pos) => (&rest[..pos], parse_exp_i32(&rest[pos + 1..])?),
+        None => (rest, 0),
+    };
+    let base = parse_unsigned_f32(mantissa)?;
+    let scaled = scale_pow10(base, exp);
+    scaled
+        .is_finite()
+        .then_some(if neg { -scaled } else { scaled })
 }
 
 fn push_u64(dst: &mut String, mut n: u64) {
@@ -390,7 +444,7 @@ impl DdsC1Controller {
     pub fn new(preset: DdsC1Preset, reduced_motion: bool) -> Self {
         let mut flags = FLAG_DIRTY;
         if reduced_motion {
-            flags |= FLAG_REDUCED;
+            flags |= FLAG_REDUCED | FLAG_PAUSED_BY_REDUCED;
         } else {
             flags |= FLAG_PLAYING;
         }
@@ -446,6 +500,11 @@ impl DdsC1Controller {
     }
 
     #[must_use]
+    pub const fn aria_label(&self) -> &'static str {
+        self.preset.aria_label()
+    }
+
+    #[must_use]
     pub const fn is_playing(&self) -> bool {
         (self.flags & FLAG_PLAYING) != 0
     }
@@ -469,23 +528,32 @@ impl DdsC1Controller {
 
     pub fn play(&mut self) {
         self.flags |= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
     }
 
     pub fn pause(&mut self) {
-        self.flags &= !FLAG_PLAYING;
+        self.flags &= !(FLAG_PLAYING | FLAG_PAUSED_BY_REDUCED);
     }
 
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
         self.flags |= FLAG_DIRTY;
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if reduced {
+            if (self.flags & FLAG_PLAYING) != 0 {
+                self.flags |= FLAG_PAUSED_BY_REDUCED;
+            }
             self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            if (self.flags & FLAG_PAUSED_BY_REDUCED) != 0 {
+                self.flags &= !FLAG_PAUSED_BY_REDUCED;
+                self.flags |= FLAG_PLAYING;
+            }
             self.flags |= FLAG_DIRTY;
         }
     }
@@ -502,6 +570,9 @@ impl DdsC1Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    /// Reset simulation time, steps, speed, camera, scenario, and parameters to defaults while
+    /// intentionally preserving the currently active preset (including presets selected via
+    /// `setParams("preset=...")`).
     pub fn reset(&mut self) {
         if self.db.seed != DEFAULT_SEED {
             self.db = SoccerDb::generate(DEFAULT_SEED);
@@ -516,14 +587,22 @@ impl DdsC1Controller {
         self.sync_cache();
     }
 
+    const fn scenario_count(&self) -> u8 {
+        match self.preset {
+            DdsC1Preset::SchemaGraph => 7,
+            _ => 4,
+        }
+    }
+
     fn apply_scenario(&mut self, idx: u8) {
-        let s = idx % 4;
+        let s = idx % self.scenario_count();
         self.scenario_idx = s;
         let leagues = [1u16, 2, 5, 3];
-        self.params.league_id = leagues[usize::from(s)];
-        self.params.season_idx = if s == 0 { 4 } else { (7 - s * 2).min(7) };
-        self.params.dup_factor = if s == 0 { 3 } else { 2 + u32::from(s) };
-        self.params.dropped_teams = if s == 0 { 4 } else { usize::from(s) * 2 + 2 };
+        let s4 = s % 4;
+        self.params.league_id = leagues[usize::from(s4)];
+        self.params.season_idx = if s4 == 0 { 4 } else { (7 - s4 * 2).min(7) };
+        self.params.dup_factor = if s4 == 0 { 3 } else { 2 + u32::from(s4) };
+        self.params.dropped_teams = if s4 == 0 { 4 } else { usize::from(s4) * 2 + 2 };
         self.params.query_all_cols = s % 2 == 1;
         self.params.highlight_idx = usize::from(s);
         self.flags |= FLAG_DIRTY;
@@ -532,7 +611,8 @@ impl DdsC1Controller {
 
     /// Cycle interactive learner scenario (league, season, highlight, or query mode).
     pub fn cycle_scenario(&mut self) {
-        self.apply_scenario((self.scenario_idx + 1) % 4);
+        let next = (self.scenario_idx + 1) % self.scenario_count();
+        self.apply_scenario(next);
     }
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
@@ -560,7 +640,12 @@ impl DdsC1Controller {
         self.step_inner(dt_sec * self.speed);
     }
 
-    /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
+    /// Deterministic absolute jump to simulation time `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
+    ///
+    /// Sets `time_sec = t_sec` directly regardless of playback `speed` and records the canonical
+    /// 60 Hz frame index `steps = round(t_sec * 60.0)` for that timestamp. By contrast,
+    /// `step_deterministic(dt_sec)` increments `steps` by `1` per call while advancing `time_sec`
+    /// by `dt_sec * speed`, so `steps` differs between the two APIs when `speed != 1.0`.
     /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
@@ -666,19 +751,29 @@ impl DdsC1Controller {
 
     fn set_preset_str(&mut self, val: &str) {
         if let Some(p) = DdsC1Preset::from_attr(val) {
+            let time_sec = self.params.time_sec;
             self.preset = p;
             self.camera = p.default_camera();
+            self.params = SceneParams {
+                time_sec,
+                ..SceneParams::default()
+            };
+            self.scenario_idx = 0;
             self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
 
     fn set_scenario_str(&mut self, val: &str) {
-        let target = (parse_u32_simple(val).unwrap_or(0) % 4) as u8;
-        self.apply_scenario(target);
+        if let Some(idx) = parse_u32_simple(val) {
+            let count = u32::from(self.scenario_count());
+            self.apply_scenario((idx % count) as u8);
+        }
     }
 
     fn set_league_str(&mut self, val: &str) {
-        self.params.league_id = self.db.resolve_league_id(val);
+        if let Some(id) = self.db.try_resolve_league_id(val) {
+            self.params.league_id = id;
+        }
     }
 
     fn set_seed_str(&mut self, val: &str) {
@@ -719,7 +814,6 @@ impl DdsC1Controller {
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
         type StrHandler = fn(&mut DdsC1Controller, &str);
         const TABLE: &[(&str, StrHandler)] = &[
-            ("preset", DdsC1Controller::set_preset_str),
             ("scenario", DdsC1Controller::set_scenario_str),
             ("league", DdsC1Controller::set_league_str),
             ("seed", DdsC1Controller::set_seed_str),
@@ -735,15 +829,33 @@ impl DdsC1Controller {
         }
     }
 
+    fn split_param_pair(pair: &str) -> Option<(&str, &str)> {
+        let (k, v) = pair.trim().split_once('=')?;
+        Some((k.trim(), v.trim()))
+    }
+
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
+    ///
+    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
+    /// keys so `league=GER&preset=c1-points-race` and `preset=c1-points-race&league=GER` yield
+    /// identical state.
     pub fn apply_params(&mut self, spec: &str) {
-        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
-            let Some((k, v)) = pair.trim().split_once('=') else {
-                continue;
-            };
-            let (key, val) = (k.trim(), v.trim());
-            self.apply_discrete_override(key, val);
-            self.apply_numeric_override(key, val);
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key == "preset" {
+                self.set_preset_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" {
+                self.apply_discrete_override(key, val);
+                self.apply_numeric_override(key, val);
+            }
         }
         self.sync_cache();
         self.flags |= FLAG_DIRTY;
@@ -795,52 +907,50 @@ impl DdsC1Controller {
         s
     }
 
+    fn parquet_scan_label(query_all_cols: bool) -> &'static str {
+        if query_all_cols {
+            "Scan · All 10 Cols"
+        } else {
+            "Scan · 3 Projected"
+        }
+    }
+
+    fn normalize_strata_label(highlight_idx: usize) -> &'static str {
+        const SNAP_LABELS: [&str; 3] = ["Focus · Snap 1/3", "Focus · Snap 2/3", "Focus · Snap 3/3"];
+        if highlight_idx == 0 {
+            "Strata · All 3"
+        } else {
+            SNAP_LABELS[highlight_idx % 3]
+        }
+    }
+
+    fn static_scenario_label(&self) -> Option<&'static str> {
+        match self.preset {
+            DdsC1Preset::SchemaGraph => {
+                Some(SCHEMA_SCENARIO_LABELS[self.params.highlight_idx.min(6)])
+            }
+            DdsC1Preset::ParquetColumns => {
+                Some(Self::parquet_scan_label(self.params.query_all_cols))
+            }
+            DdsC1Preset::WhereFilterCloud => {
+                Some(SEASON_SCENARIO_LABELS[usize::from(self.params.season_idx).min(7)])
+            }
+            DdsC1Preset::NormalizeExplode => {
+                Some(Self::normalize_strata_label(self.params.highlight_idx))
+            }
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn scenario_label(&self) -> String {
-        const SCHEMA_LABELS: [&str; 7] = [
-            "Hub · Match",
-            "Node · Player_Attrs",
-            "Node · Player",
-            "Node · Team_Attrs",
-            "Node · Team",
-            "Node · League",
-            "Node · Country",
-        ];
-        const SEASON_LABELS: [&str; 8] = [
-            "Season · 2008/2009",
-            "Season · 2009/2010",
-            "Season · 2010/2011",
-            "Season · 2011/2012",
-            "Season · 2012/2013",
-            "Season · 2013/2014",
-            "Season · 2014/2015",
-            "Season · 2015/2016",
-        ];
-        const SNAP_LABELS: [&str; 3] = ["Focus · Snap 1/3", "Focus · Snap 2/3", "Focus · Snap 3/3"];
-        match self.preset {
-            DdsC1Preset::GlobeLeagues => Self::globe_focus_label(self.params.league_id),
-            DdsC1Preset::SchemaGraph => {
-                String::from(SCHEMA_LABELS[self.params.highlight_idx.min(6)])
-            }
-            DdsC1Preset::ParquetColumns => String::from(if self.params.query_all_cols {
-                "Scan · All 10 Cols"
-            } else {
-                "Scan · 3 Projected"
-            }),
-            DdsC1Preset::WhereFilterCloud => {
-                String::from(SEASON_LABELS[usize::from(self.params.season_idx).min(7)])
-            }
-            DdsC1Preset::NormalizeExplode => String::from(if self.params.highlight_idx == 0 {
-                "Strata · All 3"
-            } else {
-                SNAP_LABELS[self.params.highlight_idx % 3]
-            }),
-            DdsC1Preset::TwoEngines
-            | DdsC1Preset::JoinParticles
-            | DdsC1Preset::FanoutCheck
-            | DdsC1Preset::GroupBars
-            | DdsC1Preset::SeasonTeamTerrain
-            | DdsC1Preset::PointsRace => Self::league_label(self.params.league_id),
+        if let Some(label) = self.static_scenario_label() {
+            return String::from(label);
+        }
+        if self.preset == DdsC1Preset::GlobeLeagues {
+            Self::globe_focus_label(self.params.league_id)
+        } else {
+            Self::league_label(self.params.league_id)
         }
     }
 
@@ -874,7 +984,7 @@ impl DdsC1Controller {
                 s.push_str(" matches");
             }
             CachedQuery::TwoEngines(pair) => {
-                s.push_str("Agg parity: ");
+                s.push_str("Scan vs Sort-Group: ");
                 push_u32(s, Self::count_matching_seasons(&pair.0, &pair.1));
                 s.push_str("/8 seasons");
             }
@@ -1049,6 +1159,29 @@ pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
     (embed, chrome_zero, alpha)
 }
 
+/// Return the latest (last) intersection state in an `IntersectionObserver` callback batch.
+/// Using the last entry ensures a fast-scroll batch `[true, false]` resolves to `Some(false)`.
+#[must_use]
+pub fn latest_entry_intersecting(entries: &[bool]) -> Option<bool> {
+    entries.last().copied()
+}
+
+/// Convert a Ctrl/Cmd+wheel (or trackpad pinch) delta into a camera zoom factor.
+///
+/// Plain vertical wheel scrolling (`modifier_held == false`), horizontal-only (`0.0`),
+/// and non-finite deltas return `None` so normal page scrolling over embedded canvases is
+/// never hijacked.
+#[must_use]
+pub fn wheel_zoom_factor(dy: f64, modifier_held: bool) -> Option<f32> {
+    if !modifier_held || !dy.is_finite() || dy == 0.0 {
+        None
+    } else if dy > 0.0 {
+        Some(1.10)
+    } else {
+        Some(1.0 / 1.10)
+    }
+}
+
 /// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
 /// prefers the first canvas marked `data-sim-primary="1"`, falling back to canvas `0` only if none is marked.
 #[must_use]
@@ -1133,11 +1266,8 @@ mod tests {
             assert!(!ctrl.is_reduced_motion());
             ctrl.step_to(3.2);
             let (_cam, batch) = ctrl.prepare_scene();
-            assert!(
-                batch.total_vertices() > 150,
-                "{slug} emitted too few vertices: {}",
-                batch.total_vertices()
-            );
+            let verts = batch.total_vertices();
+            assert!(verts > 150, "{slug} emitted too few vertices: {verts}");
             assert_batch_finite_and_bounded(batch, slug);
             assert_ne!(ctrl.invariant_readout(), "");
             assert!(ctrl.metric_readout().contains("seed=1208"));
@@ -1205,6 +1335,7 @@ mod tests {
              query=all&step=2&seed=1209",
         );
         assert_eq!(ctrl.preset(), DdsC1Preset::TwoEngines);
+        assert_eq!(ctrl.aria_label(), DdsC1Preset::TwoEngines.aria_label());
         assert!((ctrl.speed - 1.5).abs() < 1e-5);
         assert!((ctrl.params.bar_scale.unwrap() - 0.8).abs() < 1e-5);
         assert!((ctrl.params.plane_sweep.unwrap() - 0.5).abs() < 1e-5);
@@ -1333,6 +1464,18 @@ mod tests {
         ctrl.reset();
         assert_eq!(ctrl.db.seed, DEFAULT_SEED);
         assert_eq!(ctrl.invariant_readout(), default_invariant);
+
+        // Switching preset via setParams then calling reset() preserves the active preset while
+        // restoring its default camera, scenario, time, speed, and parameters.
+        ctrl.apply_params("preset=c1-points-race&league=GER&t=4.0&speed=2.0");
+        ctrl.cycle_scenario();
+        ctrl.reset();
+        assert_eq!(ctrl.preset(), DdsC1Preset::PointsRace);
+        assert_eq!(ctrl.steps(), 0);
+        assert_eq!(ctrl.scenario_idx, 0);
+        assert_eq!(ctrl.params.league_id, 1);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+        assert_eq!(ctrl.scenario_label(), "ENG · England");
     }
 
     #[test]
@@ -1354,21 +1497,22 @@ mod tests {
     }
 
     #[test]
-    fn scenario_labels_match_every_preset_semantics() {
-        // All-league presets must return preset-specific non-league-filter labels.
+    fn scenario_labels_match_non_league_presets() {
         let mut globe = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
         assert_eq!(globe.scenario_label(), "Focus · ENG");
         globe.cycle_scenario();
         assert_eq!(globe.scenario_label(), "Focus · ESP");
 
         let mut schema = DdsC1Controller::new(DdsC1Preset::SchemaGraph, false);
+        for label in SCHEMA_SCENARIO_LABELS {
+            assert_eq!(schema.scenario_label(), label);
+            schema.cycle_scenario();
+        }
         assert_eq!(schema.scenario_label(), "Hub · Match");
-        schema.cycle_scenario();
-        assert_eq!(schema.scenario_label(), "Node · Player_Attrs");
-        schema.cycle_scenario();
-        assert_eq!(schema.scenario_label(), "Node · Player");
-        schema.cycle_scenario();
-        assert_eq!(schema.scenario_label(), "Node · Team_Attrs");
+        for (idx, label) in SCHEMA_SCENARIO_LABELS.iter().enumerate() {
+            schema.apply_params(&format!("scenario={idx}"));
+            assert_eq!(schema.scenario_label(), *label);
+        }
 
         let mut parquet = DdsC1Controller::new(DdsC1Preset::ParquetColumns, false);
         assert_eq!(parquet.scenario_label(), "Scan · 3 Projected");
@@ -1390,8 +1534,10 @@ mod tests {
         assert_eq!(norm.scenario_label(), "Focus · Snap 3/3");
         norm.cycle_scenario();
         assert_eq!(norm.scenario_label(), "Focus · Snap 1/3");
+    }
 
-        // League-filtered presets must return league names matching their league_id filter.
+    #[test]
+    fn scenario_labels_match_league_filtered_presets() {
         for preset in [
             DdsC1Preset::TwoEngines,
             DdsC1Preset::JoinParticles,
@@ -1408,7 +1554,7 @@ mod tests {
             assert_eq!(ctrl.scenario_label(), "SUI · Switzerland");
         }
 
-        // Verify ALL 11 league IDs match LEAGUE_SPECS (specifically catching POL=9 / SCO=10).
+        let mut globe = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
         let mut league_ctrl = DdsC1Controller::new(DdsC1Preset::TwoEngines, false);
         for spec in &LEAGUE_SPECS {
             let expected_globe = format!("Focus · {}", spec.code);
@@ -1436,7 +1582,7 @@ mod tests {
     #[test]
     fn two_engines_parity_readout_counts_actual_matching_seasons() {
         let mut ctrl = DdsC1Controller::new(DdsC1Preset::TwoEngines, false);
-        assert_eq!(ctrl.invariant_readout(), "Agg parity: 8/8 seasons");
+        assert_eq!(ctrl.invariant_readout(), "Scan vs Sort-Group: 8/8 seasons");
 
         let sql = ctrl.db.goals_per_season_sql(1);
         let mut py = ctrl.db.goals_per_season_python(1);
@@ -1444,14 +1590,88 @@ mod tests {
         // Mutate a single season in one engine and verify partial parity reports 7/8 (not 0/8).
         py[3].total_goals += 1;
         ctrl.cached = CachedQuery::TwoEngines(Box::new((sql.clone(), py.clone())));
-        assert_eq!(ctrl.invariant_readout(), "Agg parity: 7/8 seasons");
+        assert_eq!(ctrl.invariant_readout(), "Scan vs Sort-Group: 7/8 seasons");
 
         // Mutate all remaining seasons and verify 0/8.
         for row in &mut py {
             row.home_goals += 1;
         }
         ctrl.cached = CachedQuery::TwoEngines(Box::new((sql, py)));
-        assert_eq!(ctrl.invariant_readout(), "Agg parity: 0/8 seasons");
+        assert_eq!(ctrl.invariant_readout(), "Scan vs Sort-Group: 0/8 seasons");
+    }
+
+    #[test]
+    fn switching_preset_resets_scenario_and_focus_state() {
+        let mut ctrl = DdsC1Controller::new(DdsC1Preset::SchemaGraph, false);
+        for _ in 0..5 {
+            ctrl.cycle_scenario();
+        }
+        assert_eq!(ctrl.scenario_idx, 5);
+        assert_eq!(ctrl.params.highlight_idx, 5);
+        assert!(ctrl.params.query_all_cols);
+        assert_eq!(ctrl.scenario_label(), "Node · League");
+
+        // Switching to NormalizeExplode must reset scenario/highlight/query state cleanly.
+        ctrl.apply_params("preset=c1-normalize-explode");
+        assert_eq!(ctrl.preset(), DdsC1Preset::NormalizeExplode);
+        assert_eq!(ctrl.scenario_idx, 0);
+        assert_eq!(ctrl.params.highlight_idx, 0);
+        assert!(!ctrl.params.query_all_cols);
+        assert_eq!(ctrl.scenario_label(), "Strata · All 3");
+
+        // Cycling on NormalizeExplode then switching to ParquetColumns / WhereFilterCloud resets too.
+        ctrl.cycle_scenario();
+        ctrl.cycle_scenario();
+        assert_eq!(ctrl.scenario_label(), "Focus · Snap 3/3");
+
+        ctrl.apply_params("preset=c1-parquet-columns");
+        assert_eq!(ctrl.scenario_idx, 0);
+        assert_eq!(ctrl.params.highlight_idx, 0);
+        assert!(!ctrl.params.query_all_cols);
+        assert_eq!(ctrl.scenario_label(), "Scan · 3 Projected");
+
+        ctrl.apply_params("preset=c1-where-filter-cloud");
+        assert_eq!(ctrl.scenario_idx, 0);
+        assert_eq!(ctrl.scenario_label(), "Season · 2012/2013");
+    }
+
+    #[test]
+    fn apply_params_preset_is_order_independent_and_step_to_uses_absolute_time() {
+        let mut preset_first = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        let mut league_first = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        preset_first.apply_params("preset=c1-points-race&league=GER&speed=2.0");
+        league_first.apply_params("league=GER&preset=c1-points-race&speed=2.0");
+
+        assert_eq!(preset_first.preset(), DdsC1Preset::PointsRace);
+        assert_eq!(league_first.preset(), DdsC1Preset::PointsRace);
+        assert_eq!(preset_first.params.league_id, 5);
+        assert_eq!(league_first.params.league_id, 5);
+        assert_eq!(preset_first.scenario_label(), league_first.scenario_label());
+        assert_eq!(
+            preset_first.invariant_readout(),
+            league_first.invariant_readout()
+        );
+
+        // step_to(2.0) jumps directly to absolute time 2.0s and records canonical 60 Hz index 120
+        // regardless of speed=2.0, whereas step_deterministic increments steps by 1 per call while
+        // advancing time_sec by dt * speed (so 60 calls reach t=2.00s with steps == 60).
+        preset_first.step_to(2.0);
+        assert_eq!(preset_first.steps(), 120);
+        assert!((preset_first.params.time_sec - 2.0).abs() < 1e-6);
+        assert!(preset_first.metric_readout().starts_with("t=2.00s"));
+
+        for _ in 0..60 {
+            league_first.step_deterministic(1.0 / 60.0);
+        }
+        assert_eq!(league_first.steps(), 60);
+        assert!((league_first.params.time_sec - 2.0).abs() < 1e-4);
+        assert!(league_first.metric_readout().starts_with("t=2.00s"));
+
+        // >45 fractional zeros must neither corrupt integer digits nor allow a second decimal point.
+        let long_frac = format!("1.{}5", "0".repeat(50));
+        let double_dot = format!("1.{}.5", "0".repeat(50));
+        assert_eq!(parse_f32_simple(&long_frac), Some(1.0));
+        assert_eq!(parse_f32_simple(&double_dot), None);
     }
 
     #[test]
@@ -1486,5 +1706,104 @@ mod tests {
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("../evil.js").is_err());
+    }
+
+    #[test]
+    fn wheel_zoom_factor_requires_modifier_and_guards_non_finite_deltas() {
+        assert_eq!(wheel_zoom_factor(120.0, false), None);
+        assert_eq!(wheel_zoom_factor(-120.0, false), None);
+        assert_eq!(wheel_zoom_factor(0.0, true), None);
+        assert_eq!(wheel_zoom_factor(-0.0, true), None);
+        assert_eq!(wheel_zoom_factor(f64::NAN, true), None);
+        assert_eq!(wheel_zoom_factor(f64::INFINITY, true), None);
+        assert_eq!(wheel_zoom_factor(f64::NEG_INFINITY, true), None);
+        assert_eq!(wheel_zoom_factor(10.0, true), Some(1.10));
+        assert_eq!(wheel_zoom_factor(-10.0, true), Some(1.0 / 1.10));
+    }
+
+    #[test]
+    fn reduced_motion_restores_playback_only_when_previously_playing() {
+        // Playing -> reduced=true -> reduced=false auto-resumes.
+        let mut playing = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        assert!(playing.is_playing());
+        playing.set_reduced_motion(true);
+        assert!(playing.is_reduced_motion());
+        assert!(!playing.is_playing());
+        playing.set_reduced_motion(false);
+        assert!(!playing.is_reduced_motion());
+        assert!(playing.is_playing());
+
+        // Paused -> reduced=true -> reduced=false stays paused.
+        let mut paused = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        paused.pause();
+        assert!(!paused.is_playing());
+        paused.set_reduced_motion(true);
+        assert!(paused.is_reduced_motion());
+        assert!(!paused.is_playing());
+        paused.set_reduced_motion(false);
+        assert!(!paused.is_reduced_motion());
+        assert!(!paused.is_playing());
+
+        // Explicit pause while reduced clears deferred resume.
+        let mut explicit_pause = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        explicit_pause.set_reduced_motion(true);
+        explicit_pause.pause();
+        explicit_pause.set_reduced_motion(false);
+        assert!(!explicit_pause.is_playing());
+
+        // Mounted under reduced motion -> reduced=false resumes playback.
+        let mut mounted_reduced = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, true);
+        assert_eq!(
+            mounted_reduced.aria_label(),
+            DdsC1Preset::GlobeLeagues.aria_label()
+        );
+        assert!(!mounted_reduced.is_playing());
+        mounted_reduced.set_reduced_motion(false);
+        assert!(mounted_reduced.is_playing());
+    }
+
+    #[test]
+    fn latest_entry_intersecting_uses_final_batch_state() {
+        assert_eq!(latest_entry_intersecting(&[]), None);
+        assert_eq!(latest_entry_intersecting(&[true, false]), Some(false));
+        assert_eq!(latest_entry_intersecting(&[false, true]), Some(true));
+        assert_eq!(latest_entry_intersecting(&[true]), Some(true));
+        assert_eq!(latest_entry_intersecting(&[false]), Some(false));
+    }
+
+    #[test]
+    fn malformed_scenario_ignored_and_scientific_notation_parsed() {
+        let mut ctrl = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        ctrl.apply_params("scenario=2");
+        assert_eq!(ctrl.params.league_id, 5);
+        assert_eq!(ctrl.params.season_idx, 3);
+        assert_eq!(ctrl.params.dup_factor, 4);
+        assert_eq!(ctrl.params.dropped_teams, 6);
+        assert!(!ctrl.params.query_all_cols);
+        assert_eq!(ctrl.params.highlight_idx, 2);
+
+        // Malformed or empty scenario and league values must leave all params untouched.
+        ctrl.apply_params("scenario=bad");
+        ctrl.apply_params("scenario=");
+        ctrl.apply_params("scenario=-1");
+        ctrl.apply_params("league=bad");
+        ctrl.apply_params("league=");
+        assert_eq!(ctrl.params.league_id, 5);
+        assert_eq!(ctrl.params.season_idx, 3);
+        assert_eq!(ctrl.params.dup_factor, 4);
+        assert_eq!(ctrl.params.dropped_teams, 6);
+        assert!(!ctrl.params.query_all_cols);
+        assert_eq!(ctrl.params.highlight_idx, 2);
+
+        // Scientific notation (e.g. JS-formatted tiny floats) must parse cleanly.
+        let base_cam = ctrl.preset().default_camera();
+        ctrl.apply_params("yaw=1e-7&speed=2.5E+0&zoom=1e0");
+        assert!((ctrl.camera.yaw - (base_cam.yaw + 1e-7)).abs() < 1e-9);
+        assert!((ctrl.speed - 2.5).abs() < 1e-5);
+        assert!((ctrl.camera.distance - base_cam.distance).abs() < 1e-5);
+
+        // Non-finite, overflow, and malformed exponent float strings must be rejected.
+        ctrl.apply_params("yaw=NaN&yaw=inf&yaw=-inf&yaw=1e99&yaw=1e&yaw=1ebad");
+        assert!((ctrl.camera.yaw - (base_cam.yaw + 1e-7)).abs() < 1e-9);
     }
 }
