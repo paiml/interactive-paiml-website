@@ -1,0 +1,20 @@
+schema: "playback-playbook/1"
+surface: notebooks
+route_pattern: "/notebooks/<slug>/"
+loop_model: event-driven
+virtual_clock: true
+dt_ms: 16.6667
+hud_flush_frames: 4
+controls:
+  - "[data-nb-run-all]"
+  - "[data-nb-scenario]"
+  - "[data-nb-falsify]"
+  - "[data-nb-repair]"
+viewports: [[1440, 900], [768, 1024], [375, 812]]
+differential_assertions:
+  - "run_all_and_scenario_advance_execution_counter"
+  - "scenario_mutates_canvas_hash_except_rnaseq_volcano"
+  - "falsify_mutates_canvas_hash"
+  - "falsify_and_repair_restores_ok_assertion"
+  - "run_all_scenario_back_and_repair_restore_first_canvas_hash"
+  - "three_viewport_resize_non_blank"

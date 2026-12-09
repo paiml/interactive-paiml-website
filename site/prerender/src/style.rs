@@ -104,6 +104,7 @@ pub fn render_css(t: &Tokens) -> String {
          .mp4-burn-opt {{ display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }}\n\
          .mp4-burn-opt input[type=\"checkbox\"] {{ width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; margin: 0; }}\n\
          .mp4-burn-opt label {{ color: var(--text-secondary); font-size: 0.82rem; cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }}\n\
+         .sim-stage canvas[data-notebook-preset] {{ aspect-ratio: auto; max-height: 460px; object-fit: contain; }}\n\
          .sim-stage canvas.nb-pan, .nb-pan {{ touch-action: pan-y; }}\n\
          .sim-stage canvas.nb-brush, .nb-brush {{ touch-action: none; }}\n\
          .nb-controls button {{ min-height: 44px; min-width: 44px; }}\n\

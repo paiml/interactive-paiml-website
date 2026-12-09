@@ -1,6 +1,6 @@
 version: "1.0"
 name: "interactive-paiml-e2e"
-description: "Sovereign E2E state-machine playbook covering home, simulations, solutions, math, cheatsheets, models, and games."
+description: "Sovereign E2E state-machine playbook covering home, simulations, solutions, math, cheatsheets, models, games, and notebooks."
 
 machine:
   id: "interactive-paiml-site"
@@ -302,11 +302,27 @@ machine:
     game_studio_stage:
       id: "game_studio_stage"
       description: "Declarative Dual-Pane Game Studio WebGL2 + APR1 brain stage (/games/studio/)"
-      final_state: true
       invariants:
         - description: "Game Studio mounts, dismisses poster, and renders non-blank WebGL2 viewport"
           condition: "script_count >= 1 && script_count <= 2 && studio_mounted == true && poster_hidden == true && canvas_non_blank == true"
           severity: error
+
+    notebooks_index:
+      id: "notebooks_index"
+      description: "Reactive notebooks catalog (/notebooks/)"
+
+    notebook_stage:
+      id: "notebook_stage"
+      description: "Live notebook plot (/notebooks/anscombe-simpson-paradox/) with a runtime assertion"
+
+    notebook_falsified:
+      id: "notebook_falsified"
+      description: "Notebook after Falsify: the assertion reports FALSIFIED"
+
+    notebook_repaired:
+      id: "notebook_repaired"
+      description: "Notebook after Repair: the assertion holds again (notebooks_e2e checks the redrawn plot)"
+      final_state: true
 
   transitions:
     - id: "home_to_simulations"
@@ -630,6 +646,44 @@ machine:
       assertions:
         - type: element_exists
           selector: "[data-studio-app] canvas[data-sim-canvas]"
+    - id: "studio_to_notebooks"
+      from: "game_studio_stage"
+      to: "notebooks_index"
+      event: "navigate_notebooks"
+      assertions:
+        - type: element_exists
+          selector: "a[href=\"/notebooks/anscombe-simpson-paradox/\"]"
+    - id: "notebooks_to_stage"
+      from: "notebooks_index"
+      to: "notebook_stage"
+      event: "open_anscombe_notebook"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-notebook-preset]"
+        - type: element_exists
+          selector: "[data-nb-act=\"exp-json\"]"
+    - id: "notebook_to_falsified"
+      from: "notebook_stage"
+      to: "notebook_falsified"
+      event: "click_falsify"
+      assertions:
+        - type: text_contains
+          selector: "[data-nb-assertion]"
+          substring: "FALSIFIED:"
+        - type: text_equals
+          selector: "[data-nb-kpi-status]"
+          expected: "FALSIFIED"
+    - id: "falsified_to_repaired"
+      from: "notebook_falsified"
+      to: "notebook_repaired"
+      event: "click_repair"
+      assertions:
+        - type: text_contains
+          selector: "[data-nb-assertion]"
+          substring: "OK:"
+        - type: text_equals
+          selector: "[data-nb-kpi-status]"
+          expected: "OK"
 
   forbidden:
     - from: "home"

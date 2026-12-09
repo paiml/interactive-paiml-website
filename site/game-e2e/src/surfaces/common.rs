@@ -142,10 +142,10 @@ const APR_EDITOR_FALSIFY_JS: &str =
      if (t) { t.value = 'invalid_contract = ['; t.dispatchEvent(new Event('input', { bubbles: true })); } return true; })()";
 
 const INVARIANT_TEXT_JS: &str =
-    "(() => { const el = document.querySelector('[data-sim-invariant]') || document.querySelector('[data-apr-status]'); \
+    "(() => { const el = document.querySelector('[data-sim-invariant]') || document.querySelector('[data-apr-status]') || document.querySelector('[data-nb-assertion]'); \
      return el ? (el.textContent || '').trim() : ''; })()";
 
-/// Read `[data-sim-invariant]` or `[data-apr-status]` text from the active page.
+/// Read `[data-sim-invariant]`, `[data-apr-status]` or `[data-nb-assertion]` text from the active page.
 pub fn read_invariant_text(driver: &mut dyn CdpDriver) -> Result<String, String> {
     let val = driver.eval_json(INVARIANT_TEXT_JS)?;
     Ok(val.as_str().unwrap_or("").trim().to_string())
