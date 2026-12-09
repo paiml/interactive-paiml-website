@@ -44,6 +44,11 @@ const HIGHLIGHT_RGBA: [f32; 4] = [1.0, 0.690, 0.0, 1.0];
 const DOT_RGBA: [f32; 4] = [0.769, 0.749, 0.702, 1.0];
 const RULE_RGBA: [f32; 4] = [0.180, 0.169, 0.141, 1.0];
 
+/// Page and canvas background, `#0a0a0a`. Cleared before the first paint so no frame is white.
+pub const BACKGROUND_HEX: &str = "#0a0a0a";
+/// The same background as clear-colour RGBA.
+pub const BACKGROUND_RGBA: [f32; 4] = [10.0 / 255.0, 10.0 / 255.0, 10.0 / 255.0, 1.0];
+
 /// One filled rectangle in pixel space (top-left origin) with RGBA colour.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rect {
@@ -273,6 +278,18 @@ mod tests {
         let mut counts = p;
         counts.measure = crate::payload::Measure::Count;
         assert_eq!(format_value(&counts, 30.0), "30");
+    }
+
+    #[test]
+    fn background_hex_matches_clear_colour() {
+        // The CSS background and the WebGL clear colour must agree, or the first paint is not dark.
+        let hex = BACKGROUND_HEX.trim_start_matches('#');
+        let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
+        for (i, c) in [channel(0), channel(2), channel(4)].into_iter().enumerate() {
+            let rgba_channel = (BACKGROUND_RGBA[i] * 255.0).round() as u8;
+            assert_eq!(c, rgba_channel);
+        }
+        assert_eq!(BACKGROUND_RGBA[3], 1.0);
     }
 
     #[test]

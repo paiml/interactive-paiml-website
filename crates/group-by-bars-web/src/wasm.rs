@@ -60,7 +60,8 @@ impl Scene {
         let gl = &self.gl;
         gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&self.buffer));
         gl.buffer_data_with_array_buffer_view(Gl::ARRAY_BUFFER, &array, Gl::DYNAMIC_DRAW);
-        gl.clear_color(10.0 / 255.0, 10.0 / 255.0, 10.0 / 255.0, 1.0);
+        let [r, g, b, a] = scene::BACKGROUND_RGBA;
+        gl.clear_color(r, g, b, a);
         gl.clear(Gl::COLOR_BUFFER_BIT);
         gl.enable_vertex_attrib_array(self.pos_loc);
         gl.vertex_attrib_pointer_with_i32(
@@ -204,8 +205,15 @@ fn isolate(doc: &Document, root: &Element) -> Result<(), JsValue> {
     }
     let style = body.style();
     let _ = style.set_property("margin", "0");
-    let _ = style.set_property("background", "#0a0a0a");
+    let _ = style.set_property("background", scene::BACKGROUND_HEX);
     let _ = style.set_property("overflow", "hidden");
+    if let Some(html) = doc.document_element() {
+        if let Ok(html) = html.dyn_into::<HtmlElement>() {
+            let _ = html
+                .style()
+                .set_property("background", scene::BACKGROUND_HEX);
+        }
+    }
     let root_style = root
         .dyn_ref::<HtmlElement>()
         .ok_or_else(|| JsValue::from_str("root is not an HTML element"))?
@@ -214,7 +222,7 @@ fn isolate(doc: &Document, root: &Element) -> Result<(), JsValue> {
     let _ = root_style.set_property("inset", "0");
     let _ = root_style.set_property("width", "100vw");
     let _ = root_style.set_property("height", "100vh");
-    let _ = root_style.set_property("background", "#0a0a0a");
+    let _ = root_style.set_property("background", scene::BACKGROUND_HEX);
     Ok(())
 }
 
@@ -301,6 +309,9 @@ fn mount_one(
         on_click.forget();
     }
 
+    // Paint the first frame now, so the canvas holds the scene before any capture can run.
+    // Waiting for the first requestAnimationFrame left the canvas unpainted (white) at frame 0.
+    scene.borrow().draw();
     animate(window.clone(), scene);
     Ok(())
 }
