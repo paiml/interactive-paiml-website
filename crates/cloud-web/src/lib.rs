@@ -1,9 +1,11 @@
-//! `cloud-web`: 3D AWS Load Balancer & Little's Law WebGL2 simulation.
+//! `cloud-web`: 3D Reusable Router/Fleet WebGL2 Cinema Stage (`aws-load-balancer-3d` evolved).
 
 pub mod geometry;
 pub mod math3d;
+pub mod overlay;
 pub mod rng;
 pub mod sim;
+pub mod skin;
 
 #[cfg(target_arch = "wasm32")]
 mod dom;

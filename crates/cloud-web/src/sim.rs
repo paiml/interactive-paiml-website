@@ -89,6 +89,8 @@ pub struct LoadBalancerSim {
     latency_cursor: usize,
     latency_count: usize,
     rr_cursor: usize,
+    /// Optional preferred AZ index (used by `uc-model-registry` `@champion` routing).
+    pub preferred_az: Option<usize>,
     rng: Xorshift64,
 }
 
@@ -162,6 +164,7 @@ impl LoadBalancerSim {
             latency_cursor: 0,
             latency_count: 0,
             rr_cursor: 0,
+            preferred_az: None,
             rng,
         }
     }
@@ -241,31 +244,41 @@ impl LoadBalancerSim {
         self.next_arrival_in -= remaining;
     }
 
+    fn least_loaded_in_az(&self, az_idx: usize) -> (usize, u32) {
+        let mut best_idx = az_idx * TARGETS_PER_AZ;
+        let mut best_load = self.targets[best_idx].in_flight;
+        for local in 1..TARGETS_PER_AZ {
+            let target_idx = az_idx * TARGETS_PER_AZ + local;
+            let load = self.targets[target_idx].in_flight;
+            if load < best_load {
+                best_idx = target_idx;
+                best_load = load;
+            }
+        }
+        (best_idx, best_load)
+    }
+
     fn select_healthy_target(&mut self) -> Option<(usize, usize)> {
+        if let Some(pref) = self.preferred_az {
+            if pref < AZ_COUNT && self.azs[pref].health == AzHealth::Healthy {
+                let (target_idx, _) = self.least_loaded_in_az(pref);
+                return Some((pref, target_idx));
+            }
+        }
         let mut best: Option<(usize, usize, u32)> = None;
         for offset in 0..AZ_COUNT {
             let az_idx = (self.rr_cursor + offset) % AZ_COUNT;
             if self.azs[az_idx].health != AzHealth::Healthy {
                 continue;
             }
-            for local in 0..TARGETS_PER_AZ {
-                let target_idx = az_idx * TARGETS_PER_AZ + local;
-                let load = self.targets[target_idx].in_flight;
-                let replace = match best {
-                    None => true,
-                    Some((_, _, best_load)) => load < best_load,
-                };
-                if replace {
-                    best = Some((az_idx, target_idx, load));
-                }
+            let (target_idx, load) = self.least_loaded_in_az(az_idx);
+            if best.is_none_or(|(_, _, best_load)| load < best_load) {
+                best = Some((az_idx, target_idx, load));
             }
         }
-        if let Some((az_idx, target_idx, _)) = best {
-            self.rr_cursor = (az_idx + 1) % AZ_COUNT;
-            Some((az_idx, target_idx))
-        } else {
-            None
-        }
+        let (az_idx, target_idx, _) = best?;
+        self.rr_cursor = (az_idx + 1) % AZ_COUNT;
+        Some((az_idx, target_idx))
     }
 
     fn spawn_packet(&mut self) {
@@ -538,5 +551,58 @@ mod tests {
         }
         let p99 = sim.p99_ms();
         assert!(p99 > 50.0 && p99 < 4_000.0, "unexpected p99: {p99}");
+    }
+
+    #[test]
+    fn preferred_az_routes_all_new_traffic_to_champion_zone() {
+        let mut sim = LoadBalancerSim::new(77);
+        sim.preferred_az = Some(2);
+        for _ in 0..80 {
+            sim.step(0.02);
+        }
+        assert!(sim.azs[2].routed_count > 0);
+        assert_eq!(sim.azs[0].routed_count, 0);
+        assert_eq!(sim.azs[1].routed_count, 0);
+    }
+
+    #[test]
+    fn edge_cases_reset_bounds_and_zero_time_metrics() {
+        let mut sim = LoadBalancerSim::new(11);
+        assert_eq!(sim.mean_in_flight_l(), 0.0);
+        assert_eq!(sim.throughput_lambda(), 0.0);
+        assert_eq!(sim.mean_latency_w(), 0.0);
+        assert_eq!(sim.p99_ms(), 0.0);
+
+        // Out-of-bounds AZ index handling and recovery toggle.
+        assert_eq!(sim.toggle_az_failover(99), AzHealth::Healthy);
+        assert!(!sim.set_az_health(99, AzHealth::Tripped));
+        assert!(sim.set_az_health(2, AzHealth::Tripped));
+        assert_eq!(sim.toggle_az_failover(2), AzHealth::Healthy);
+
+        // Preferred AZ fallback when preferred AZ is tripped.
+        sim.preferred_az = Some(2);
+        assert!(sim.set_az_health(2, AzHealth::Tripped));
+        for _ in 0..30 {
+            sim.step(0.02);
+        }
+        assert!(sim.azs[0].routed_count + sim.azs[1].routed_count > 0);
+
+        // Direct spawn guard when no healthy AZ exists or queue is full.
+        for az in &mut sim.azs {
+            az.health = AzHealth::Tripped;
+        }
+        let arrived_before = sim.total_arrived;
+        sim.spawn_packet();
+        assert_eq!(sim.total_arrived, arrived_before);
+
+        sim.reset(22);
+        assert_eq!(sim.healthy_az_count(), AZ_COUNT);
+        assert_eq!(sim.steps, 0);
+        sim.arrival_rate = 5_000.0;
+        sim.service_rate_per_target = 0.01;
+        for _ in 0..40 {
+            sim.step(0.05);
+        }
+        assert!(sim.packets.len() <= MAX_IN_FLIGHT);
     }
 }
