@@ -26,7 +26,7 @@ extern "C" {
     #[wasm_bindgen(constructor, js_class = VideoEncoder)]
     fn new_with_init(init: &Object) -> JsVideoEncoder;
 
-    #[wasm_bindgen(static_method_of = JsVideoEncoder, js_name = isConfigSupported)]
+    #[wasm_bindgen(static_method_of = JsVideoEncoder, js_class = VideoEncoder, js_name = isConfigSupported)]
     fn is_config_supported(config: &Object) -> Promise;
 
     #[wasm_bindgen(method)]
@@ -62,7 +62,7 @@ extern "C" {
     #[wasm_bindgen(constructor, js_class = MediaRecorder)]
     fn new_recorder(stream: &JsValue, options: &Object) -> JsMediaRecorder;
 
-    #[wasm_bindgen(static_method_of = JsMediaRecorder, js_name = isTypeSupported)]
+    #[wasm_bindgen(static_method_of = JsMediaRecorder, js_class = MediaRecorder, js_name = isTypeSupported)]
     fn is_type_supported(mime: &str) -> bool;
 
     #[wasm_bindgen(method)]
