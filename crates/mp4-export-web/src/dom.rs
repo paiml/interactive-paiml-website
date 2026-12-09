@@ -44,32 +44,39 @@ pub fn mp4_export_trigger(clicked: &Element, worker_url: Option<String>) {
     let Ok(Some(bar)) = clicked.closest("[data-mp4-export-bar]") else {
         return;
     };
-    if clicked.has_attribute("data-mp4-preset") {
-        sync_preset(&bar);
+    if handle_menu_or_cancel(clicked, &bar) || !claim_idle_bar(&bar) {
         return;
     }
-    if clicked.has_attribute("data-mp4-resolution") {
-        relabel_idle_button(&bar);
-        return;
-    }
-    if clicked.has_attribute("data-mp4-cancel") {
-        return;
-    }
-    match bar.get_attribute("data-mp4-state").as_deref() {
-        Some("running") => {
-            let _ = bar.set_attribute("data-mp4-state", "stopping");
-            return;
-        }
-        Some("stopping") => return,
-        _ => {}
-    }
-    let _ = bar.set_attribute("data-mp4-state", "running");
     if let Err(err) = start_export(clicked, &bar, worker_url) {
         let _ = bar.remove_attribute("data-mp4-state");
         set_progress(&bar, false, None);
         set_err_output(&bar, err);
         reset_button(&bar, clicked);
     }
+}
+
+/// Preset and Quality changes, and the Cancel button (handled by the worker path); true when consumed.
+fn handle_menu_or_cancel(clicked: &Element, bar: &Element) -> bool {
+    if clicked.has_attribute("data-mp4-preset") {
+        sync_preset(bar);
+    } else if clicked.has_attribute("data-mp4-resolution") {
+        relabel_idle_button(bar);
+    } else {
+        return clicked.has_attribute("data-mp4-cancel");
+    }
+    true
+}
+
+/// A click on a running bar asks it to stop; on an idle bar it marks it running.
+/// True only when the caller should start an export.
+fn claim_idle_bar(bar: &Element) -> bool {
+    let next = match bar.get_attribute("data-mp4-state").as_deref() {
+        Some("running") => "stopping",
+        Some("stopping") => return false,
+        _ => "running",
+    };
+    let _ = bar.set_attribute("data-mp4-state", next);
+    next == "running"
 }
 
 fn qs(bar: &Element, sel: &str) -> Option<Element> {
@@ -93,20 +100,24 @@ fn set_err_output(bar: &Element, err: &str) {
     set_output(bar, &join2("Export failed: ", err));
 }
 
+fn set_progress_value(prog: &Element, pct: Option<u32>) {
+    match pct {
+        Some(p) => {
+            let mut s = String::with_capacity(4);
+            push_u64(&mut s, u64::from(p.min(100)));
+            let _ = prog.set_attribute("value", &s);
+        }
+        None => {
+            let _ = prog.remove_attribute("value");
+        }
+    }
+}
+
 fn set_progress(bar: &Element, visible: bool, pct: Option<u32>) {
     if let Some(prog) = qs(bar, "progress[data-mp4-progress]") {
         if visible {
             let _ = prog.remove_attribute("hidden");
-            match pct {
-                Some(p) => {
-                    let mut s = String::with_capacity(4);
-                    push_u64(&mut s, u64::from(p.min(100)));
-                    let _ = prog.set_attribute("value", &s);
-                }
-                None => {
-                    let _ = prog.remove_attribute("value");
-                }
-            }
+            set_progress_value(&prog, pct);
         } else {
             let _ = prog.set_attribute("hidden", "");
             let _ = prog.set_attribute("value", "0");
@@ -316,6 +327,34 @@ fn read_sanitized_attr(bar: &Element, name: &str, max_len: usize) -> String {
 }
 
 /// Pre-clipped static burn-in geometry cached once after tier negotiation (zero 60fps FFI thrash).
+/// `raw` clipped to `cap` when `on`, else empty.
+fn clip_if(ctx: &CanvasRenderingContext2d, on: bool, raw: &str, cap: f64) -> String {
+    if on {
+        clip_ctx(ctx, raw, cap)
+    } else {
+        String::new()
+    }
+}
+
+/// The compact code-link pill text and its width (both empty/0 when off or blank).
+fn code_pill(
+    ctx: &CanvasRenderingContext2d,
+    raw: &str,
+    on: bool,
+    w: u32,
+    scale: f64,
+) -> (String, f64) {
+    if !on || raw.is_empty() {
+        return (String::new(), 0.0);
+    }
+    let text = clip_ctx(ctx, raw, (f64::from(w) * 0.24).floor());
+    if text.is_empty() {
+        return (text, 0.0);
+    }
+    let pill_w = (measure_text_width(ctx, &text, 140.0 * scale) + (28.0 * scale).round()).ceil();
+    (text, pill_w)
+}
+
 struct CachedBurnIns {
     bands: BandGeometry,
     wm: WatermarkLayout,
@@ -357,16 +396,8 @@ impl CachedBurnIns {
         let wm = watermark_layout_scaled(w, h, url_w);
 
         // Optional compact code-link pill to the left of URL pill
-        let mut code_text = String::new();
-        let mut code_pill_w = 0.0;
-        if (burn_mask & BURN_CODE) != 0 && !code_raw.is_empty() {
-            code_text = clip_ctx(ctx, &code_raw, (f64::from(w) * 0.24).floor());
-            if !code_text.is_empty() {
-                code_pill_w = (measure_text_width(ctx, &code_text, 140.0 * bands.scale)
-                    + (28.0 * bands.scale).round())
-                .ceil();
-            }
-        }
+        let (code_text, code_pill_w) =
+            code_pill(ctx, &code_raw, (burn_mask & BURN_CODE) != 0, w, bands.scale);
         let gap = (14.0 * bands.scale).round();
         let pills_total = wm.pill_w
             + if code_pill_w > 0.0 {
@@ -383,21 +414,13 @@ impl CachedBurnIns {
         } else {
             max_top_w
         };
-        let math_text = if show_math {
-            clip_ctx(ctx, &math_raw, cap)
-        } else {
-            String::new()
-        };
+        let math_text = clip_if(ctx, show_math, &math_raw, cap);
         let math_w = if math_text.is_empty() {
             0.0
         } else {
             measure_text_width(ctx, &math_text, 240.0 * bands.scale)
         };
-        let static_text = if show_static {
-            clip_ctx(ctx, &static_raw, cap)
-        } else {
-            String::new()
-        };
+        let static_text = clip_if(ctx, show_static, &static_raw, cap);
 
         Self {
             bands,
@@ -529,7 +552,46 @@ impl ExportJob {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+/// `data-mp4-*` attribute `key`, or `default` when absent or empty.
+fn attr_or(bar: &Element, key: &str, default: &str) -> String {
+    let s = attr(bar, key);
+    if s.is_empty() {
+        default.to_string()
+    } else {
+        s
+    }
+}
+
+/// The idle-to-running look: button label, progress bar and status line.
+fn announce_start(trigger: &Element, bar: &Element, duration: CaptureDuration, tier: ExportTier) {
+    if duration.is_manual() {
+        trigger.set_text_content(Some("Stop & Save MP4"));
+    } else {
+        set_prop(trigger, "disabled", &JsValue::TRUE);
+        trigger.set_text_content(Some(&join2("Encoding ", tier.tag())));
+    }
+    set_progress(bar, true, progress_percent_for(duration, tier.fps(), 0));
+    set_output(bar, &join2("Initializing ", tier.tag()));
+}
+
+/// A detached canvas and its 2d context for compositing frames.
+fn new_offscreen(
+    doc: &Document,
+) -> Result<(HtmlCanvasElement, CanvasRenderingContext2d), &'static str> {
+    let offscreen: HtmlCanvasElement = doc
+        .create_element("canvas")
+        .map_err(|_| "canvas failed")?
+        .dyn_into()
+        .map_err(|_| "not canvas")?;
+    let ctx: CanvasRenderingContext2d = offscreen
+        .get_context("2d")
+        .map_err(|_| "2d ctx failed")?
+        .ok_or("no 2d ctx")?
+        .dyn_into()
+        .map_err(|_| "not 2d ctx")?;
+    Ok((offscreen, ctx))
+}
+
 fn start_export(
     trigger: &Element,
     bar: &Element,
@@ -538,14 +600,7 @@ fn start_export(
     let window = web_sys::window().ok_or("no window")?;
     let doc = window.document().ok_or("no document")?;
 
-    let canvas_sel = {
-        let s = attr(bar, "data-mp4-canvas");
-        if s.is_empty() {
-            "canvas".to_string()
-        } else {
-            s
-        }
-    };
+    let canvas_sel = attr_or(bar, "data-mp4-canvas", "canvas");
     let src = doc
         .query_selector(&canvas_sel)
         .ok()
@@ -563,44 +618,16 @@ fn start_export(
         },
         80,
     );
-    let slug = {
-        let s = attr(bar, "data-mp4-slug");
-        if s.is_empty() {
-            "interactive-paiml".to_string()
-        } else {
-            s
-        }
-    };
+    let slug = attr_or(bar, "data-mp4-slug", "interactive-paiml");
 
     let duration = CaptureDuration::from_value(&read_select_value(bar, "[data-mp4-duration]"));
     let framing = FramingMode::from_value(&read_select_value(bar, "[data-mp4-framing]"));
     let requested_tier = ExportTier::from_value(&read_select_value(bar, "[data-mp4-resolution]"));
     let burn_mask = read_burn_mask(bar);
 
-    if duration.is_manual() {
-        trigger.set_text_content(Some("Stop & Save MP4"));
-    } else {
-        set_prop(trigger, "disabled", &JsValue::TRUE);
-        trigger.set_text_content(Some(&join2("Encoding ", requested_tier.tag())));
-    }
-    set_progress(
-        bar,
-        true,
-        progress_percent_for(duration, requested_tier.fps(), 0),
-    );
-    set_output(bar, &join2("Initializing ", requested_tier.tag()));
+    announce_start(trigger, bar, duration, requested_tier);
 
-    let offscreen: HtmlCanvasElement = doc
-        .create_element("canvas")
-        .map_err(|_| "canvas failed")?
-        .dyn_into()
-        .map_err(|_| "not canvas")?;
-    let ctx: CanvasRenderingContext2d = offscreen
-        .get_context("2d")
-        .map_err(|_| "2d ctx failed")?
-        .ok_or("no 2d ctx")?
-        .dyn_into()
-        .map_err(|_| "not 2d ctx")?;
+    let (offscreen, ctx) = new_offscreen(&doc)?;
     let emblem = Path2d::new_with_path_string(BRAIN_EMBLEM_PATH).map_err(|_| "Path2d failed")?;
 
     let start_ms = now_ms(&window);
@@ -1060,7 +1087,92 @@ fn fail_job(job: &Rc<RefCell<ExportJob>>, err: &'static str) {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+/// Optional top perimeter band: Math and Static Contract, zero stage overlap.
+fn draw_top_band(ctx: &CanvasRenderingContext2d, cached: &CachedBurnIns, font: &str, wf: f64) {
+    let bands = cached.bands;
+    if bands.top_h == 0 {
+        return;
+    }
+    let th = f64::from(bands.top_h);
+    fill_rect_col(ctx, HUD_BG_HEX, 0.0, 0.0, wf, th);
+    fill_rect_col(ctx, BORDER_SUBTLE_HEX, 0.0, th - 1.0, wf, 1.0);
+    ctx.set_font(font);
+    let cy = th * 0.5;
+    let mut x = bands.margin;
+    if !cached.math_text.is_empty() {
+        ctx.set_fill_style_str(TEXT_PRIMARY_HEX);
+        let _ = ctx.fill_text(&cached.math_text, x, cy);
+        if !cached.static_text.is_empty() {
+            let pad = (20.0 * bands.scale).round();
+            x += cached.math_w + pad;
+            fill_rect_col(ctx, BORDER_SUBTLE_HEX, x, th * 0.22, 1.0, th * 0.56);
+            x += pad;
+        }
+    }
+    if !cached.static_text.is_empty() {
+        ctx.set_fill_style_str(ACCENT_HEX);
+        let _ = ctx.fill_text(&cached.static_text, x, cy);
+    }
+}
+
+/// Triple-encoded WCAG >= 7:1 status cue (badge, label, colour); returns how far the HUD text shifts right.
+fn draw_status_badge(
+    ctx: &CanvasRenderingContext2d,
+    telemetry: &[String],
+    font: &str,
+    bands: &BandGeometry,
+    strip_y: f64,
+    bh: f64,
+) -> f64 {
+    let (status_label, status_hex) = telemetry_status(telemetry);
+    let bh_badge = (32.0 * bands.scale).round();
+    let bw_badge = (94.0 * bands.scale).round();
+    fill_pill(
+        ctx,
+        bands.margin,
+        strip_y + (bh - bh_badge) * 0.5,
+        bw_badge,
+        bh_badge,
+        (6.0 * bands.scale).round(),
+        status_hex,
+        1.2 * bands.scale,
+    );
+    ctx.set_font(font);
+    ctx.set_fill_style_str(status_hex);
+    let _ = ctx.fill_text(
+        status_label,
+        bands.margin + (10.0 * bands.scale).round(),
+        strip_y + bh * 0.5 + bands.scale,
+    );
+    bw_badge + (14.0 * bands.scale).round()
+}
+
+/// Optional Code/Example Link pill, left of the URL pill.
+fn draw_code_pill(ctx: &CanvasRenderingContext2d, cached: &CachedBurnIns, font: &str) {
+    if cached.code_text.is_empty() {
+        return;
+    }
+    let scale = cached.bands.scale;
+    let cx = cached.wm.pill_x - cached.code_pill_w - (14.0 * scale).round();
+    fill_pill(
+        ctx,
+        cx,
+        cached.wm.pill_y,
+        cached.code_pill_w,
+        cached.wm.pill_h,
+        cached.wm.pill_radius,
+        BORDER_SUBTLE_HEX,
+        1.0,
+    );
+    ctx.set_font(font);
+    ctx.set_fill_style_str(TEXT_SECONDARY_HEX);
+    let _ = ctx.fill_text(
+        &cached.code_text,
+        cx + (14.0 * scale).round(),
+        cached.wm.pill_y + cached.wm.pill_h * 0.5 + scale,
+    );
+}
+
 fn compose_frame(j: &mut ExportJob) {
     let (w, h) = j.actual_tier.dims();
     let wf = f64::from(w);
@@ -1086,28 +1198,7 @@ fn compose_frame(j: &mut ExportJob) {
 
     // 2. Optional top perimeter band (Math + Static Contract — zero stage overlap!)
     j.ctx.set_text_baseline("middle");
-    if bands.top_h > 0 {
-        let th = f64::from(bands.top_h);
-        fill_rect_col(&j.ctx, HUD_BG_HEX, 0.0, 0.0, wf, th);
-        fill_rect_col(&j.ctx, BORDER_SUBTLE_HEX, 0.0, th - 1.0, wf, 1.0);
-        j.ctx.set_font(pill_font);
-        let cy = th * 0.5;
-        let mut x = bands.margin;
-        if !cached.math_text.is_empty() {
-            j.ctx.set_fill_style_str(TEXT_PRIMARY_HEX);
-            let _ = j.ctx.fill_text(&cached.math_text, x, cy);
-            if !cached.static_text.is_empty() {
-                let pad = (20.0 * bands.scale).round();
-                x += cached.math_w + pad;
-                fill_rect_col(&j.ctx, BORDER_SUBTLE_HEX, x, th * 0.22, 1.0, th * 0.56);
-                x += pad;
-            }
-        }
-        if !cached.static_text.is_empty() {
-            j.ctx.set_fill_style_str(ACCENT_HEX);
-            let _ = j.ctx.fill_text(&cached.static_text, x, cy);
-        }
-    }
+    draw_top_band(&j.ctx, cached, pill_font, wf);
 
     // 3. Bottom perimeter band (Dynamic Live Contract telemetry + Code pill + URL watermark pill)
     if bands.bottom_h > 0 {
@@ -1123,27 +1214,7 @@ fn compose_frame(j: &mut ExportJob) {
             let mut avail_w = cached.hud_max_w;
             // Triple-encoded WCAG >= 7:1 status cue when Dynamic Live Contract is enabled!
             if (j.burn_mask & BURN_DYNAMIC) != 0 {
-                let (status_label, status_hex) = telemetry_status(&telemetry);
-                let bh_badge = (32.0 * bands.scale).round();
-                let bw_badge = (94.0 * bands.scale).round();
-                fill_pill(
-                    &j.ctx,
-                    text_x,
-                    strip_y + (bh - bh_badge) * 0.5,
-                    bw_badge,
-                    bh_badge,
-                    (6.0 * bands.scale).round(),
-                    status_hex,
-                    1.2 * bands.scale,
-                );
-                j.ctx.set_font(pill_font);
-                j.ctx.set_fill_style_str(status_hex);
-                let _ = j.ctx.fill_text(
-                    status_label,
-                    text_x + (10.0 * bands.scale).round(),
-                    strip_y + bh * 0.5 + bands.scale,
-                );
-                let step = bw_badge + (14.0 * bands.scale).round();
+                let step = draw_status_badge(&j.ctx, &telemetry, pill_font, &bands, strip_y, bh);
                 text_x += step;
                 avail_w = (avail_w - step).max(0.0);
             }
@@ -1160,27 +1231,7 @@ fn compose_frame(j: &mut ExportJob) {
     }
 
     // 4. Optional Code/Example Link pill (left of URL pill) + Mandatory PAIML Emblem URL pill
-    if !cached.code_text.is_empty() {
-        let gap = (14.0 * bands.scale).round();
-        let cx = cached.wm.pill_x - cached.code_pill_w - gap;
-        fill_pill(
-            &j.ctx,
-            cx,
-            cached.wm.pill_y,
-            cached.code_pill_w,
-            cached.wm.pill_h,
-            cached.wm.pill_radius,
-            BORDER_SUBTLE_HEX,
-            1.0,
-        );
-        j.ctx.set_font(pill_font);
-        j.ctx.set_fill_style_str(TEXT_SECONDARY_HEX);
-        let _ = j.ctx.fill_text(
-            &cached.code_text,
-            cx + (14.0 * bands.scale).round(),
-            cached.wm.pill_y + cached.wm.pill_h * 0.5 + bands.scale,
-        );
-    }
+    draw_code_pill(&j.ctx, cached, pill_font);
     draw_watermark_pill(&j.ctx, &cached.wm, &j.emblem, pill_font, &cached.url_text);
 }
 

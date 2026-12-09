@@ -124,6 +124,7 @@ async fn worker_init_failure_falls_back_to_the_main_thread() {
     std::fs::create_dir_all(&downloads).expect("create download dir");
     session.allow_downloads(&downloads).await;
     let (page, log) = open_sim(&session, &srv).await;
+    shorten_clip(&page).await;
 
     click_element(&page, ROUTE, TRIGGER).await;
     let progress = first_progress(&page).await;
@@ -183,7 +184,12 @@ fn assert_file_tier(name: &str, tier: &str) {
     );
 }
 
-/// Record the default duration on `session`, require the backend tagged `mode`,
+/// Pick the 5 s clip (one ArrowUp from the default 10 s) so a full recording stays short.
+async fn shorten_clip(page: &CdpPage) {
+    step_select(page, "[data-mp4-duration]", "ArrowUp").await;
+}
+
+/// Record a 5 s clip on `session`, require the backend tagged `mode`,
 /// and read the downloaded file back. Returns the tier tag shown while encoding and the
 /// file name.
 async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> (String, String) {
@@ -193,6 +199,7 @@ async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> (Str
     std::fs::create_dir_all(&downloads).expect("create download dir");
     session.allow_downloads(&downloads).await;
     let (page, log) = open_sim(&session, &srv).await;
+    shorten_clip(&page).await;
 
     click_element(&page, ROUTE, TRIGGER).await;
     let progress = first_progress(&page).await;

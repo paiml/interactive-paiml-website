@@ -31,6 +31,21 @@ fn is_valid_loader_name(name: &str) -> bool {
     !name.is_empty() && is_js && !name.contains("..") && safe_chars
 }
 
+/// Dedicated-Worker branch of the boot script.
+const BOOT_WORKER: &str = "onunhandledrejection=()=>postMessage({kind:\"err\"});\
+     const r=import(u).then(async x=>{await x.default();return new x.Mp4Worker();});\
+     onmessage=async e=>(await r).on_message(e.data);";
+
+/// Main-thread branch of the boot script: delegated `click` and `change` listeners.
+const BOOT_MAIN: &str = "const w=import.meta.url;\
+     const h=s=>async e=>{\
+     const b=e.target?.closest?.(s);\
+     if(!b)return;\
+     p??=import(u).then(async x=>(await x.default(),x)).catch(e=>{p=null;throw e});\
+     (await p).mp4_export_trigger(b,w);};\
+     document.addEventListener(\"click\",h(\"[data-mp4-export-trigger],[data-mp4-cancel]\"));\
+     document.addEventListener(\"change\",h(\"[data-mp4-preset],[data-mp4-resolution]\"));";
+
 /// Emit the tiny lazy ES module booter (~360 B gz) that ALSO serves as the
 /// same-origin Dedicated Web Worker entry point (`worker-src 'self'`).
 ///
@@ -51,21 +66,11 @@ pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
     let mut js = String::with_capacity(420 + loader_filename.len());
     js.push_str("let p;const u=\"./");
     js.push_str(loader_filename);
-    js.push_str(
-        "\";if(!self.document){\
-         onunhandledrejection=()=>postMessage({kind:\"err\"});\
-         const r=import(u).then(async x=>{await x.default();return new x.Mp4Worker();});\
-         onmessage=async e=>(await r).on_message(e.data);\
-         }else{\
-         const w=import.meta.url;\
-         const h=s=>async e=>{\
-         const b=e.target?.closest?.(s);\
-         if(!b)return;\
-         p??=import(u).then(async x=>(await x.default(),x)).catch(e=>{p=null;throw e});\
-         (await p).mp4_export_trigger(b,w);};\
-         document.addEventListener(\"click\",h(\"[data-mp4-export-trigger],[data-mp4-cancel]\"));\
-         document.addEventListener(\"change\",h(\"[data-mp4-preset],[data-mp4-resolution]\"));}\n",
-    );
+    js.push_str("\";if(!self.document){");
+    js.push_str(BOOT_WORKER);
+    js.push_str("}else{");
+    js.push_str(BOOT_MAIN);
+    js.push_str("}\n");
     Ok(js)
 }
 

@@ -459,6 +459,65 @@ mod tests {
         assert_eq!(visible_top_items(31, false, false), (false, false));
     }
 
+    fn pill_rect(wm: &crate::watermark::WatermarkLayout) -> DrawRect {
+        DrawRect {
+            x: wm.pill_x,
+            y: wm.pill_y,
+            w: wm.pill_w,
+            h: wm.pill_h,
+        }
+    }
+
+    /// Every label width, from empty to far over the 42% cap: pills stay clear of the stage.
+    fn check_pills_clear_of_stage(
+        w: u32,
+        h: u32,
+        stage: &DrawRect,
+        strip_y: f64,
+        tag: &str,
+    ) -> u32 {
+        use crate::watermark::watermark_layout_scaled;
+        let mut cases = 0;
+        for label_w in [0.0, 300.0, 1.0e6] {
+            let pill = pill_rect(&watermark_layout_scaled(w, h, label_w));
+            assert!(!overlaps(&pill, stage), "{tag}");
+            assert!(pill.y >= strip_y && pill.y + pill.h <= f64::from(h));
+            assert!(pill.x >= 0.0 && pill.x + pill.w <= f64::from(w));
+            // The Code Link pill sits left of the URL pill, at the same height.
+            let code_w = (f64::from(w) * 0.24).floor();
+            let code = DrawRect {
+                x: pill.x - code_w - 14.0,
+                ..pill
+            };
+            assert!(!overlaps(&code, stage), "{tag}");
+            cases += 1;
+        }
+        cases
+    }
+
+    /// One tier and one top-band state: bands tile the frame and nothing covers the stage.
+    fn check_tier_bands(tier: crate::cadence::ExportTier, top: (u8, bool, bool), tag: &str) -> u32 {
+        let (mask, math_on, static_on) = top;
+        let (w, h) = tier.dims();
+        let (show_math, show_static) = visible_top_items(mask, math_on, static_on);
+        let bands = frame_bands(h, show_math || show_static);
+        let stage = DrawRect {
+            x: 0.0,
+            y: f64::from(bands.stage_y),
+            w: f64::from(w),
+            h: f64::from(bands.stage_h),
+        };
+        assert_eq!(bands.top_h + bands.stage_h + bands.bottom_h, h);
+        assert!(bands.bottom_h > 0, "{tag}: no bottom band");
+        let strip_y = f64::from(h - bands.bottom_h);
+        let cases = check_pills_clear_of_stage(w, h, &stage, strip_y, tag);
+        for (sw, sh) in [(1, 1), (4, 3), (16, 9), (21, 9), (0, 0)] {
+            let fit = fit_stage_rect_in(sw, sh, w, bands.stage_h, bands.stage_y);
+            assert!(fit.y >= stage.y && fit.y + fit.h <= stage.y + stage.h);
+        }
+        cases
+    }
+
     #[test]
     fn no_burn_in_ever_covers_the_stage() {
         use crate::cadence::ExportTier;
@@ -477,46 +536,8 @@ mod tests {
                     [(false, false), (true, false), (false, true), (true, true)]
                 {
                     for tier in tiers {
-                        let (w, h) = tier.dims();
-                        let (show_math, show_static) = visible_top_items(mask, math_on, static_on);
-                        let bands = frame_bands(h, show_math || show_static);
-                        let stage = DrawRect {
-                            x: 0.0,
-                            y: f64::from(bands.stage_y),
-                            w: f64::from(w),
-                            h: f64::from(bands.stage_h),
-                        };
-                        assert_eq!(bands.top_h + bands.stage_h + bands.bottom_h, h);
-                        assert!(
-                            bands.bottom_h > 0,
-                            "{framing:?} mask {mask}: no bottom band"
-                        );
-                        let strip_y = f64::from(h - bands.bottom_h);
-                        // Every label width, from empty to far over the 42% cap.
-                        for label_w in [0.0, 300.0, 1.0e6] {
-                            let wm = watermark_layout_scaled(w, h, label_w);
-                            let pill = DrawRect {
-                                x: wm.pill_x,
-                                y: wm.pill_y,
-                                w: wm.pill_w,
-                                h: wm.pill_h,
-                            };
-                            assert!(!overlaps(&pill, &stage), "{framing:?} {mask} {tier:?}");
-                            assert!(pill.y >= strip_y && pill.y + pill.h <= f64::from(h));
-                            assert!(pill.x >= 0.0 && pill.x + pill.w <= f64::from(w));
-                            // The Code Link pill sits left of the URL pill, at the same height.
-                            let code_w = (f64::from(w) * 0.24).floor();
-                            let code = DrawRect {
-                                x: wm.pill_x - code_w - 14.0,
-                                ..pill
-                            };
-                            assert!(!overlaps(&code, &stage), "{framing:?} {mask} {tier:?}");
-                            cases += 1;
-                        }
-                        for (sw, sh) in [(1, 1), (4, 3), (16, 9), (21, 9), (0, 0)] {
-                            let fit = fit_stage_rect_in(sw, sh, w, bands.stage_h, bands.stage_y);
-                            assert!(fit.y >= stage.y && fit.y + fit.h <= stage.y + stage.h);
-                        }
+                        let tag = format!("{framing:?} mask {mask} {tier:?}");
+                        cases += check_tier_bands(tier, (mask, math_on, static_on), &tag);
                     }
                 }
             }
@@ -524,19 +545,13 @@ mod tests {
         assert_eq!(cases, 2 * 32 * 4 * 4 * 3);
 
         // Without a reserved bottom band the pill WOULD sit on the stage (the defect).
-        let wm = watermark_layout_scaled(1920, 1080, 300.0);
+        let pill = pill_rect(&watermark_layout_scaled(1920, 1080, 300.0));
         let bare = band_geometry(1080, false, false);
         let stage = DrawRect {
             x: 0.0,
             y: f64::from(bare.stage_y),
             w: 1920.0,
             h: f64::from(bare.stage_h),
-        };
-        let pill = DrawRect {
-            x: wm.pill_x,
-            y: wm.pill_y,
-            w: wm.pill_w,
-            h: wm.pill_h,
         };
         assert!(overlaps(&pill, &stage));
     }

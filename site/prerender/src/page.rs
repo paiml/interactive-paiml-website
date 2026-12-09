@@ -484,19 +484,14 @@ fn mp4_burn_checkbox(slug: &str, key: &str, label: &str, checked: bool) -> El {
         .child(el("label").attr("for", &id).text(label))
 }
 
-/// Render the dedicated `.sim-export-bar` wrapping flex row below `.sim-controls`
-/// for universal 1440p60 MP4 export (`VIDEO-EXPORT-002` / `NASA-ERS-EXPORT-001`).
-pub(crate) fn mp4_export_bar(
+/// The `.sim-export-bar` container with its `data-mp4-*` page metadata.
+fn mp4_bar_shell(
     slug: &str,
     title: &str,
     canvas_selector: &str,
     hud_selectors: &str,
-    meta: Mp4ExportMeta<'_>,
+    meta: &Mp4ExportMeta<'_>,
 ) -> El {
-    let dur_id = format!("mp4-dur-{slug}");
-    let res_id = format!("mp4-res-{slug}");
-    let frame_id = format!("mp4-frame-{slug}");
-    let preset_id = format!("mp4-preset-{slug}");
     let mut bar = el("div")
         .class("sim-export-bar")
         .attr("data-mp4-export-bar", "")
@@ -517,17 +512,22 @@ pub(crate) fn mp4_export_bar(
             strip_url_scheme(meta.code_link.trim()),
         );
     }
-    let burnins = el("details")
+    bar
+}
+
+/// The collapsed Overlays panel: Preset select and the five burn-in checkboxes.
+fn mp4_burnins(slug: &str, preset_id: &str) -> El {
+    el("details")
         .class("mp4-burnins")
         .attr("data-mp4-burnins", "")
         .child(el("summary").text("Overlays"))
         .child(
             el("div")
                 .class("mp4-burnin-panel")
-                .child(el("label").attr("for", &preset_id).text("Preset"))
+                .child(el("label").attr("for", preset_id).text("Preset"))
                 .child(
                     el("select")
-                        .attr("id", &preset_id)
+                        .attr("id", preset_id)
                         .attr("data-mp4-preset", "")
                         .child(
                             el("option")
@@ -558,7 +558,22 @@ pub(crate) fn mp4_export_bar(
                         .child(mp4_burn_checkbox(slug, "dynamic", "Live Telemetry", true))
                         .child(mp4_burn_checkbox(slug, "code", "Code Link", true)),
                 ),
-        );
+        )
+}
+
+/// Render the dedicated `.sim-export-bar` wrapping flex row below `.sim-controls`
+/// for universal 1440p60 MP4 export (`VIDEO-EXPORT-002` / `NASA-ERS-EXPORT-001`).
+pub(crate) fn mp4_export_bar(
+    slug: &str,
+    title: &str,
+    canvas_selector: &str,
+    hud_selectors: &str,
+    meta: Mp4ExportMeta<'_>,
+) -> El {
+    let dur_id = format!("mp4-dur-{slug}");
+    let res_id = format!("mp4-res-{slug}");
+    let frame_id = format!("mp4-frame-{slug}");
+    let bar = mp4_bar_shell(slug, title, canvas_selector, hud_selectors, &meta);
     bar.child(el("label").attr("for", &dur_id).text("Clip"))
         .child(
             el("select")
@@ -606,7 +621,7 @@ pub(crate) fn mp4_export_bar(
                         .text("Full Frame (Watermark Strip)"),
                 ),
         )
-        .child(burnins)
+        .child(mp4_burnins(slug, &format!("mp4-preset-{slug}")))
         .child(
             el("button")
                 .attr("type", "button")

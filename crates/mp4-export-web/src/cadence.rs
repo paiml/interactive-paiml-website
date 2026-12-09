@@ -209,6 +209,15 @@ pub enum CaptureDuration {
     Manual,
 }
 
+/// The digits of a clip value, without a trailing `s` or `S`.
+fn secs_digits(t: &str) -> &[u8] {
+    let b = t.as_bytes();
+    match b.last() {
+        Some(b's' | b'S') => &b[..b.len() - 1],
+        _ => b,
+    }
+}
+
 impl CaptureDuration {
     /// Parse `<select>` option value (`"5"`, `"10"`, `"15"`, `"30"`, `"manual"`).
     #[must_use]
@@ -217,17 +226,12 @@ impl CaptureDuration {
         if t.eq_ignore_ascii_case("manual") {
             return Self::Manual;
         }
-        let b = t.as_bytes();
-        let num = match b.last() {
-            Some(b's' | b'S') => &b[..b.len() - 1],
-            _ => b,
-        };
-        match num {
-            b"5" => Self::FixedSecs(5),
-            b"15" => Self::FixedSecs(15),
-            b"30" => Self::FixedSecs(30),
-            _ => Self::FixedSecs(10),
-        }
+        Self::FixedSecs(match secs_digits(t) {
+            b"5" => 5,
+            b"15" => 15,
+            b"30" => 30,
+            _ => 10,
+        })
     }
 
     /// Maximum number of frames to capture at `fps`.
@@ -372,6 +376,64 @@ pub const fn progress_percent_for(duration: CaptureDuration, fps: u32, frames: u
     }
 }
 
+/// Append `tenths / 10` as `<whole>.<tenth>`.
+fn push_tenths(out: &mut String, tenths: u64) {
+    push_u64(out, tenths / 10);
+    out.push('.');
+    push_u64(out, tenths % 10);
+}
+
+/// The status line up to and including the clock (`Encoding ...` or `Recording ...`).
+fn push_progress_head(
+    out: &mut String,
+    duration: CaptureDuration,
+    fps: u32,
+    frames: u32,
+    mode_tag: &str,
+    limit_secs: u32,
+) {
+    let tenths = u64::from(frames) * 10 / u64::from(fps.max(1));
+    match duration {
+        CaptureDuration::FixedSecs(total_s) => {
+            let total_f = total_s * fps;
+            let pct = (u64::from(frames) * 100 / u64::from(total_f.max(1))).min(100);
+            out.push_str("Encoding ");
+            out.push_str(mode_tag);
+            out.push_str(": ");
+            push_u64(out, u64::from(frames));
+            out.push('/');
+            push_u64(out, u64::from(total_f));
+            out.push_str(" (");
+            push_u64(out, pct);
+            out.push_str("%) | ");
+            push_tenths(out, tenths);
+            out.push('s');
+        }
+        CaptureDuration::Manual => {
+            out.push_str("Recording ");
+            out.push_str(mode_tag);
+            out.push_str(": ");
+            push_u64(out, u64::from(frames));
+            out.push_str(" frames | ");
+            push_tenths(out, tenths);
+            out.push_str("s (max ~");
+            push_u64(out, u64::from(limit_secs));
+            out.push_str("s)");
+        }
+    }
+}
+
+/// The ETA suffix of a fixed-length export, once enough time has passed to measure it.
+fn push_eta(out: &mut String, total_f: u32, frames: u32, elapsed_ms: u64) {
+    if frames > 0 && frames < total_f && elapsed_ms >= 100 {
+        let rem_frames = u64::from(total_f - frames);
+        let eta_secs = (rem_frames * elapsed_ms).div_ceil(u64::from(frames) * 1000);
+        out.push_str(" | ETA ");
+        push_u64(out, eta_secs);
+        out.push('s');
+    }
+}
+
 /// Format an ASCII-only progress status line with live fps, MB, and ETA (zero `core::fmt::float`).
 /// `limit_secs` is the real `Manual` limit (`ExportTier::manual_limit_secs`).
 #[must_use]
@@ -384,66 +446,20 @@ pub fn format_progress_telemetry_for(
     mode_tag: &str,
     limit_secs: u32,
 ) -> String {
-    let f = u64::from(fps.max(1));
-    let tenths = u64::from(frames) * 10 / f;
-    let secs_whole = tenths / 10;
-    let secs_frac = tenths % 10;
     let mut out = String::with_capacity(80);
-    match duration {
-        CaptureDuration::FixedSecs(total_s) => {
-            let total_f = total_s * fps;
-            let pct = (u64::from(frames) * 100 / u64::from(total_f.max(1))).min(100);
-            out.push_str("Encoding ");
-            out.push_str(mode_tag);
-            out.push_str(": ");
-            push_u64(&mut out, u64::from(frames));
-            out.push('/');
-            push_u64(&mut out, u64::from(total_f));
-            out.push_str(" (");
-            push_u64(&mut out, pct);
-            out.push_str("%) | ");
-            push_u64(&mut out, secs_whole);
-            out.push('.');
-            push_u64(&mut out, secs_frac);
-            out.push('s');
-        }
-        CaptureDuration::Manual => {
-            out.push_str("Recording ");
-            out.push_str(mode_tag);
-            out.push_str(": ");
-            push_u64(&mut out, u64::from(frames));
-            out.push_str(" frames | ");
-            push_u64(&mut out, secs_whole);
-            out.push('.');
-            push_u64(&mut out, secs_frac);
-            out.push_str("s (max ~");
-            push_u64(&mut out, u64::from(limit_secs));
-            out.push_str("s)");
-        }
-    }
+    push_progress_head(&mut out, duration, fps, frames, mode_tag, limit_secs);
     if elapsed_ms >= 100 && frames > 0 {
-        let rate = (u64::from(frames) * 1000) / elapsed_ms;
         out.push_str(" | ");
-        push_u64(&mut out, rate);
+        push_u64(&mut out, (u64::from(frames) * 1000) / elapsed_ms);
         out.push_str(" fps");
     }
     if payload_bytes > 0 {
-        let tenths_mb = ((payload_bytes as u64) * 10) / (1024 * 1024);
         out.push_str(" | ");
-        push_u64(&mut out, tenths_mb / 10);
-        out.push('.');
-        push_u64(&mut out, tenths_mb % 10);
+        push_tenths(&mut out, ((payload_bytes as u64) * 10) / (1024 * 1024));
         out.push_str(" MB");
     }
     if let CaptureDuration::FixedSecs(total_s) = duration {
-        let total_f = total_s * fps;
-        if frames > 0 && frames < total_f && elapsed_ms >= 100 {
-            let rem_frames = u64::from(total_f - frames);
-            let eta_secs = (rem_frames * elapsed_ms).div_ceil(u64::from(frames) * 1000);
-            out.push_str(" | ETA ");
-            push_u64(&mut out, eta_secs);
-            out.push('s');
-        }
+        push_eta(&mut out, total_s * fps, frames, elapsed_ms);
     }
     out
 }
