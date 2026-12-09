@@ -698,7 +698,7 @@ mod tests {
         app.apply_params(
             "scenario=qwen32b-q4km;scenario=nonexistent;model=mistral-7b-v0.3;model=missing;gpu=rtx-4090;gpu=missing;method=lora;quant=bf16;sharding=none;batch=2;batch=bad;seq_len=4096;seq_len=bad;dp=2;dp=bad;unknown=x;bare",
         );
-        app.apply_params("preset=0");
+        app.apply_params("preset=0;unknown=1");
         assert_eq!(app.sim.model.id, "qwen2.5-7b");
 
         // TF-1 behavioral fingerprint determinism & scenario isolation

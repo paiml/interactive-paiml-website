@@ -220,16 +220,8 @@ impl Vfs {
         let InodeKind::File(existing) = &self.inodes[&id].kind else {
             return Err(VfsError::IsDir);
         };
-        let kept = if append {
-            self.used_bytes
-        } else {
-            self.used_bytes.saturating_sub(existing.len())
-        };
-        let next_total = kept.saturating_add(add_len);
-        if next_total > self.max_bytes {
-            return Err(VfsError::NoSpace);
-        }
-        Ok(next_total)
+        let freed = if append { 0 } else { existing.len() };
+        total_after_write(self.used_bytes, freed, add_len, self.max_bytes)
     }
 
     pub fn write_file(
@@ -253,15 +245,16 @@ impl Vfs {
 
     /// Append to, or replace, the content of an existing file.
     fn overwrite_file(&mut self, id: u32, data: &[u8], append: bool) -> Result<(), VfsError> {
-        let next_total = self.overwrite_total(id, data.len(), append)?;
         let inode = self.inodes.get_mut(&id).expect("inode");
-        if let InodeKind::File(buf) = &mut inode.kind {
-            if !append {
-                buf.clear();
-            }
-            buf.extend_from_slice(data);
+        let InodeKind::File(buf) = &mut inode.kind else {
+            return Err(VfsError::IsDir);
+        };
+        let freed = if append { 0 } else { buf.len() };
+        self.used_bytes = total_after_write(self.used_bytes, freed, data.len(), self.max_bytes)?;
+        if !append {
+            buf.clear();
         }
-        self.used_bytes = next_total;
+        buf.extend_from_slice(data);
         Ok(())
     }
 
@@ -333,6 +326,20 @@ impl Vfs {
         );
         Ok(id)
     }
+}
+
+/// Bytes in use after freeing `freed` and adding `add_len`, if the quota allows it.
+fn total_after_write(
+    used: usize,
+    freed: usize,
+    add_len: usize,
+    max: usize,
+) -> Result<usize, VfsError> {
+    let total = used.saturating_sub(freed).saturating_add(add_len);
+    if total > max {
+        return Err(VfsError::NoSpace);
+    }
+    Ok(total)
 }
 
 /// Absolute, not yet normalised, form of `raw` as seen from `cwd`.
