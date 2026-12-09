@@ -416,7 +416,10 @@ pub fn build_running_rate_ribbon(
     let path_frac = anim_smooth(p.plane_sweep, p.reduced_motion, p.time_sec, 0.0, 5.5, 0.45);
     let rib_scale = p.height.unwrap_or(1.0).clamp(0.25, 1.8);
 
-    let count = (((pts.len() as f32) * path_frac).round() as usize).clamp(3, pts.len().max(3));
+    if pts.len() < 2 {
+        return;
+    }
+    let count = (((pts.len() as f32) * path_frac).round() as usize).clamp(2, pts.len());
     let asymp = pts.last().map_or(0.46, |r| r.rate);
     let y_of = |rate: f32| -> f32 { (1.6 + (rate - 0.45) * 6.5).clamp(0.15, 3.6) };
     let x_of = |i: usize| -> f32 { -4.1 + 8.2 * (i as f32) / ((pts.len() - 1).max(1) as f32) };

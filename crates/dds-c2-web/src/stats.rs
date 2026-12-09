@@ -72,9 +72,26 @@ pub struct RatingHistogram {
     pub count: u32,
 }
 
+/// Map 1-based `league_id` (`1..=11`) to 0-based league index (`0..11`), rejecting out-of-range IDs.
+fn league_idx_0_10(league_id: u16) -> Option<usize> {
+    league_id
+        .checked_sub(1)
+        .map(usize::from)
+        .filter(|&i| i < 11)
+}
+
 #[must_use]
 pub fn compute_rating_histogram(db: &SoccerDb) -> RatingHistogram {
     let mut bins = [0u32; 16];
+    if db.player_attributes.is_empty() {
+        return RatingHistogram {
+            bins,
+            max_bin: 1,
+            mean: 0.0,
+            median: 0.0,
+            count: 0,
+        };
+    }
     let mut exact = [0u32; 100];
     let mut sum = 0u64;
     for r in &db.player_attributes {
@@ -84,9 +101,9 @@ pub fn compute_rating_histogram(db: &SoccerDb) -> RatingHistogram {
         let b = (r.overall_rating.saturating_sub(48) / 3).min(15) as usize;
         bins[b] += 1;
     }
-    let count = db.player_attributes.len().max(1) as u32;
+    let count = db.player_attributes.len() as u32;
     let mean = (sum as f64 / f64::from(count)) as f32;
-    let half = count / 2;
+    let half = count.div_ceil(2);
     let mut acc = 0u32;
     let mut median = mean;
     for (v, &c) in exact.iter().enumerate() {
@@ -230,7 +247,9 @@ fn league_box_from_vals(league_id: u16, vals: &[u8]) -> LeagueBoxStats {
 pub fn compute_league_boxes(db: &SoccerDb) -> Vec<LeagueBoxStats> {
     let mut by_league: [Vec<u8>; 11] = std::array::from_fn(|_| Vec::new());
     for m in &db.matches {
-        let idx = usize::from(m.league_id - 1);
+        let Some(idx) = league_idx_0_10(m.league_id) else {
+            continue;
+        };
         by_league[idx].push(m.home_team_goal.saturating_add(m.away_team_goal));
     }
     by_league
@@ -258,7 +277,9 @@ pub fn compute_home_advantage_pairs(db: &SoccerDb) -> [HomeAwayPair; 11] {
     let mut aw = [0u32; 11];
     let mut tot = [0u32; 11];
     for m in &db.matches {
-        let i = usize::from(m.league_id - 1);
+        let Some(i) = league_idx_0_10(m.league_id) else {
+            continue;
+        };
         tot[i] += 1;
         if m.home_team_goal > m.away_team_goal {
             hw[i] += 1;
@@ -303,10 +324,12 @@ fn bucket_matches_by_day(db: &SoccerDb) -> (Vec<u16>, Vec<u16>) {
 }
 
 fn build_ribbon_checkpoints(total: usize) -> [usize; 72] {
+    let lo = total.min(10);
+    let span = total.saturating_sub(lo);
     std::array::from_fn(|s| {
         let u = (s as f32) / 71.0;
-        let n = 10.0 + ((total - 10) as f32) * (u * u * u);
-        (n.round() as usize).clamp(10, total)
+        let n = (lo as f32) + (span as f32) * (u * u * u);
+        (n.round() as usize).clamp(lo, total)
     })
 }
 
@@ -568,7 +591,9 @@ pub fn compute_confounder_data(db: &SoccerDb) -> ConfounderData {
         let g = f32::from(games_cnt[ti]);
         let avg_g = f32::from(goals_for[ti]) / g;
         let ppg = f32::from(pts_sum[ti]) / g;
-        let li = usize::from(t.league_id - 1);
+        let Some(li) = league_idx_0_10(t.league_id) else {
+            continue;
+        };
         points.push(ConfounderPoint {
             avg_goals: avg_g,
             ppg,
@@ -674,7 +699,9 @@ pub fn compute_league_z_matrix(db: &SoccerDb) -> LeagueZMatrix {
     let mut goals = [[0u32; 8]; 11];
     let mut cnt = [[0u32; 8]; 11];
     for m in &db.matches {
-        let l = usize::from(m.league_id - 1);
+        let Some(l) = league_idx_0_10(m.league_id) else {
+            continue;
+        };
         let s = usize::from(m.season_idx).min(7);
         goals[l][s] += u32::from(m.home_team_goal) + u32::from(m.away_team_goal);
         cnt[l][s] += 1;
@@ -714,8 +741,17 @@ pub struct BootstrapCloud {
 
 #[must_use]
 pub fn compute_bootstrap_cloud(db: &SoccerDb, seed: u64, b_count: usize) -> BootstrapCloud {
+    if db.matches.is_empty() {
+        return BootstrapCloud {
+            samples: Vec::new(),
+            ci_lo: [0.0; 3],
+            ci_hi: [0.0; 3],
+            median: [0.0; 3],
+            draw_n: 0,
+        };
+    }
     let b = b_count.clamp(40, 2000);
-    let m_len = db.matches.len().max(1);
+    let m_len = db.matches.len();
     let mut rng = SplitMix64::new(seed ^ 0xC2_314);
     let mut samples = Vec::with_capacity(b);
     let mut xs = Vec::with_capacity(b);
@@ -821,7 +857,27 @@ mod tests {
         }
 
         let mat = compute_league_z_matrix(&db);
-        assert!(mat.raw_gpm[0][0] > 1.5);
+        for l in 0..11 {
+            let raw_mean: f32 = mat.raw_gpm[l].iter().sum::<f32>() / 8.0;
+            assert!(
+                raw_mean > 1.5,
+                "league {l} raw_gpm mean too low: {raw_mean}"
+            );
+            let z_mean: f32 = mat.z_scores[l].iter().sum::<f32>() / 8.0;
+            assert!(
+                z_mean.abs() < 1e-5,
+                "league {l} z_scores mean not zero: {z_mean}"
+            );
+            let z_var: f32 = mat.z_scores[l]
+                .iter()
+                .map(|&z| (z - z_mean) * (z - z_mean))
+                .sum::<f32>()
+                / 8.0;
+            assert!(
+                (z_var - 1.0).abs() < 1e-4,
+                "league {l} z_scores variance not unity: {z_var}"
+            );
+        }
 
         let boot = compute_bootstrap_cloud(&db, DEFAULT_SEED, 2000);
         assert_eq!(boot.samples.len(), 2000);
@@ -896,5 +952,72 @@ mod tests {
         let updated = compute_top_player_zscores(&db);
         assert_eq!(updated.len(), 1);
         assert_eq!(updated[0].id, 999_999);
+    }
+
+    #[test]
+    fn rating_median_exact_for_empty_singleton_odd_and_even_samples() {
+        let base = SoccerDb::generate(DEFAULT_SEED);
+        let template = base.player_attributes[0].clone();
+
+        // Empty attributes table -> 0 count, 0 mean, 0 median without panic.
+        let mut empty = base;
+        empty.player_attributes.clear();
+        let h0 = compute_rating_histogram(&empty);
+        assert_eq!(h0.count, 0);
+        assert_eq!(h0.mean, 0.0);
+        assert_eq!(h0.median, 0.0);
+
+        // Helper to build a synthetic player_attributes slice with exact ratings.
+        let hist_for = |ratings: &[u8]| -> RatingHistogram {
+            let mut db = empty.clone();
+            for (i, &r) in ratings.iter().enumerate() {
+                let mut row = template.clone();
+                row.id = (i as u32) + 1;
+                row.overall_rating = r;
+                db.player_attributes.push(row);
+            }
+            compute_rating_histogram(&db)
+        };
+
+        // Singleton [75] -> median must be 75.0 (previously 0.0 due to half = 1/2 = 0).
+        let h1 = hist_for(&[75]);
+        assert_eq!(h1.count, 1);
+        assert_eq!(h1.median, 75.0);
+
+        // Odd [60, 70, 80] -> middle element 70.0 (previously 60.0).
+        let h3 = hist_for(&[60, 70, 80]);
+        assert_eq!(h3.median, 70.0);
+
+        // Even [60, 70, 80, 90] -> 2nd order statistic 70.0.
+        let h4 = hist_for(&[60, 70, 80, 90]);
+        assert_eq!(h4.median, 70.0);
+    }
+
+    #[test]
+    fn sparse_empty_and_out_of_range_league_ids_never_panic() {
+        let mut db = SoccerDb::generate(DEFAULT_SEED);
+        // Keep only 3 matches (total < 10) and inject invalid league_id = 0 and 99.
+        db.matches.truncate(3);
+        let mut bad_m0 = db.matches[0].clone();
+        bad_m0.league_id = 0;
+        let mut bad_m99 = db.matches[0].clone();
+        bad_m99.league_id = 99;
+        db.matches.push(bad_m0);
+        db.matches.push(bad_m99);
+        db.teams[0].league_id = 0;
+
+        let ribbon_sparse = compute_running_rate_ribbon(&db);
+        assert!(!ribbon_sparse.is_empty());
+        assert_eq!(compute_league_boxes(&db).len(), 11);
+        let _ = compute_home_advantage_pairs(&db);
+        let _ = compute_confounder_data(&db);
+        let _ = compute_league_z_matrix(&db);
+
+        // Empty matches DB: ribbon, bootstrap, and all kernels succeed without panic.
+        db.matches.clear();
+        assert_eq!(compute_running_rate_ribbon(&db).len(), 0);
+        let boot_empty = compute_bootstrap_cloud(&db, DEFAULT_SEED, 100);
+        assert_eq!(boot_empty.samples.len(), 0);
+        assert_eq!(boot_empty.draw_n, 0);
     }
 }

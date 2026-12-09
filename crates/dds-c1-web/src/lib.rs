@@ -19,7 +19,7 @@ use dds_sim_core::queries::{
     FanoutStats, FilterCloudStats, JoinOutcome, LeagueMatchCount, ParquetColumnFootprint,
     PlayerSplitStats, SchemaSummary, SeasonGoalRow, TeamGoalTotal, TeamPoints, TeamSeasonMatrix,
 };
-use dds_sim_core::{SoccerDb, DEFAULT_SEED, SEASONS};
+use dds_sim_core::{LeagueSpec, SoccerDb, DEFAULT_SEED, LEAGUE_SPECS, SEASONS};
 
 pub use math3d::{
     bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, CAMERA_MAX_DISTANCE,
@@ -83,7 +83,7 @@ const PRESET_META: [PresetMeta; 11] = [
     PresetMeta {
         slug: "c1-two-engines",
         aria_label:
-            "3D twin-algorithm parity lanes verifying identical goal counts across 8 seasons",
+            "3D twin-algorithm parity lanes comparing SQL-style and pandas-style goal counts across 8 seasons",
         cam: [0.46, 0.48, 8.2, 0.0, 0.85, 0.0],
         orbit_rate: 0.10,
     },
@@ -193,7 +193,7 @@ const FLAG_REDUCED: u8 = 1 << 1;
 const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
-const FLAG_CAM_OVERRIDE: u8 = 1 << 5;
+const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct CacheKey {
@@ -503,12 +503,15 @@ impl DdsC1Controller {
     }
 
     pub fn reset(&mut self) {
+        if self.db.seed != DEFAULT_SEED {
+            self.db = SoccerDb::generate(DEFAULT_SEED);
+        }
         self.camera = self.preset.default_camera();
         self.params = SceneParams::default();
         self.speed = 1.0;
         self.steps = 0;
         self.scenario_idx = 0;
-        self.flags &= !FLAG_CAM_OVERRIDE;
+        self.flags &= !FLAG_YAW_OVERRIDE;
         self.flags |= FLAG_DIRTY;
         self.sync_cache();
     }
@@ -534,12 +537,12 @@ impl DdsC1Controller {
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         self.camera.orbit(d_yaw, d_pitch);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_YAW_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn zoom_camera(&mut self, factor: f32) {
         self.camera.zoom(factor);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_DIRTY;
     }
 
     pub fn advance_frame(&mut self, dt_sec: f32) {
@@ -558,14 +561,14 @@ impl DdsC1Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
-    /// Preserves custom camera overrides (`yaw`/`pitch`/`zoom`/`orbit_deg`) when active.
+    /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
         self.params.time_sec = t_sec;
-        if (self.flags & FLAG_CAM_OVERRIDE) == 0 {
-            self.camera = self.preset.default_camera();
+        if (self.flags & FLAG_YAW_OVERRIDE) == 0 {
+            self.camera.yaw = self.preset.default_camera().yaw;
             self.camera
                 .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -576,7 +579,7 @@ impl DdsC1Controller {
     fn step_inner(&mut self, dt_sec: f32) {
         self.params.time_sec += dt_sec;
         self.steps = self.steps.saturating_add(1);
-        if (self.flags & (FLAG_DRAGGING | FLAG_CAM_OVERRIDE)) == 0 {
+        if (self.flags & (FLAG_DRAGGING | FLAG_YAW_OVERRIDE)) == 0 {
             self.camera
                 .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -617,24 +620,22 @@ impl DdsC1Controller {
 
     fn set_orbit_deg(&mut self, num: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + num.to_radians();
-        self.flags |= FLAG_CAM_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
 
     fn set_yaw(&mut self, num: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + num;
-        self.flags |= FLAG_CAM_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
 
     fn set_pitch(&mut self, num: f32) {
         self.camera.pitch = (self.preset.default_camera().pitch + num).clamp(-1.35, 1.35);
-        self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
             self.camera.distance = (self.preset.default_camera().distance * num.clamp(0.25, 4.0))
                 .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
-            self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
 
@@ -667,7 +668,7 @@ impl DdsC1Controller {
         if let Some(p) = DdsC1Preset::from_attr(val) {
             self.preset = p;
             self.camera = p.default_camera();
-            self.flags &= !FLAG_CAM_OVERRIDE;
+            self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
 
@@ -770,42 +771,32 @@ impl DdsC1Controller {
         }
     }
 
-    fn league_label(league_id: u16) -> &'static str {
-        const LABELS: [&str; 11] = [
-            "ENG · Premier",
-            "ESP · Primera",
-            "ITA · Serie Uno",
-            "FRA · Ligue Un",
-            "GER · Federal",
-            "NED · Eerste",
-            "POR · Liga Norte",
-            "BEL · Pro League",
-            "SCO · Highland",
-            "POL · Ekstra",
-            "SUI · Alpine",
-        ];
-        LABELS[usize::from(league_id.saturating_sub(1)).min(10)]
+    fn league_spec(league_id: u16) -> &'static LeagueSpec {
+        LEAGUE_SPECS
+            .iter()
+            .find(|s| s.id == league_id)
+            .unwrap_or(&LEAGUE_SPECS[0])
     }
 
-    fn globe_focus_label(league_id: u16) -> &'static str {
-        const LABELS: [&str; 11] = [
-            "Focus · ENG",
-            "Focus · ESP",
-            "Focus · ITA",
-            "Focus · FRA",
-            "Focus · GER",
-            "Focus · NED",
-            "Focus · POR",
-            "Focus · BEL",
-            "Focus · SCO",
-            "Focus · POL",
-            "Focus · SUI",
-        ];
-        LABELS[usize::from(league_id.saturating_sub(1)).min(10)]
+    fn league_label(league_id: u16) -> String {
+        let spec = Self::league_spec(league_id);
+        let mut s = String::with_capacity(spec.code.len() + 5 + spec.country.len());
+        s.push_str(spec.code);
+        s.push_str(" · ");
+        s.push_str(spec.country);
+        s
+    }
+
+    fn globe_focus_label(league_id: u16) -> String {
+        let spec = Self::league_spec(league_id);
+        let mut s = String::with_capacity(10 + spec.code.len());
+        s.push_str("Focus · ");
+        s.push_str(spec.code);
+        s
     }
 
     #[must_use]
-    pub fn scenario_label(&self) -> &'static str {
+    pub fn scenario_label(&self) -> String {
         const SCHEMA_LABELS: [&str; 7] = [
             "Hub · Match",
             "Node · Player_Attrs",
@@ -828,24 +819,22 @@ impl DdsC1Controller {
         const SNAP_LABELS: [&str; 3] = ["Focus · Snap 1/3", "Focus · Snap 2/3", "Focus · Snap 3/3"];
         match self.preset {
             DdsC1Preset::GlobeLeagues => Self::globe_focus_label(self.params.league_id),
-            DdsC1Preset::SchemaGraph => SCHEMA_LABELS[self.params.highlight_idx.min(6)],
-            DdsC1Preset::ParquetColumns => {
-                if self.params.query_all_cols {
-                    "Scan · All 10 Cols"
-                } else {
-                    "Scan · 3 Projected"
-                }
+            DdsC1Preset::SchemaGraph => {
+                String::from(SCHEMA_LABELS[self.params.highlight_idx.min(6)])
             }
+            DdsC1Preset::ParquetColumns => String::from(if self.params.query_all_cols {
+                "Scan · All 10 Cols"
+            } else {
+                "Scan · 3 Projected"
+            }),
             DdsC1Preset::WhereFilterCloud => {
-                SEASON_LABELS[usize::from(self.params.season_idx).min(7)]
+                String::from(SEASON_LABELS[usize::from(self.params.season_idx).min(7)])
             }
-            DdsC1Preset::NormalizeExplode => {
-                if self.params.highlight_idx == 0 {
-                    "Strata · All 3"
-                } else {
-                    SNAP_LABELS[self.params.highlight_idx % 3]
-                }
-            }
+            DdsC1Preset::NormalizeExplode => String::from(if self.params.highlight_idx == 0 {
+                "Strata · All 3"
+            } else {
+                SNAP_LABELS[self.params.highlight_idx % 3]
+            }),
             DdsC1Preset::TwoEngines
             | DdsC1Preset::JoinParticles
             | DdsC1Preset::FanoutCheck
@@ -1281,9 +1270,69 @@ mod tests {
 
         let (_, b_step) = stepped.prepare_scene();
         let (_, b_jump) = jumped.prepare_scene();
-        assert_eq!(b_step.solid_tris.len(), b_jump.solid_tris.len());
-        assert_eq!(b_step.lines.len(), b_jump.lines.len());
-        assert_eq!(b_step.points.len(), b_jump.points.len());
+        for (lhs, rhs) in [
+            (&b_step.solid_tris, &b_jump.solid_tris),
+            (&b_step.glass_tris, &b_jump.glass_tris),
+            (&b_step.lines, &b_jump.lines),
+            (&b_step.points, &b_jump.points),
+        ] {
+            assert_eq!(lhs.len(), rhs.len());
+            for (&a, &b) in lhs.iter().zip(rhs.iter()) {
+                assert!((a - b).abs() < 1e-4, "vertex mismatch: {a} vs {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn camera_zoom_and_pitch_overrides_are_order_independent_with_step_to() {
+        let mut a = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        let mut b = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+
+        a.step_to(5.0);
+        a.apply_params("zoom=1.1&pitch=0.05");
+
+        b.apply_params("zoom=1.1&pitch=0.05");
+        b.step_to(5.0);
+
+        assert_eq!(a.camera.yaw.to_bits(), b.camera.yaw.to_bits());
+        assert_eq!(a.camera.pitch.to_bits(), b.camera.pitch.to_bits());
+        assert_eq!(a.camera.distance.to_bits(), b.camera.distance.to_bits());
+
+        let (_, ba) = a.prepare_scene();
+        let (_, bb) = b.prepare_scene();
+        assert_eq!(ba.solid_tris, bb.solid_tris);
+        assert_eq!(ba.glass_tris, bb.glass_tris);
+        assert_eq!(ba.lines, bb.lines);
+        assert_eq!(ba.points, bb.points);
+
+        // Ambient orbit remains active after wheel zoom or zoom/pitch setParams (no yaw lock).
+        let yaw_before = a.camera.yaw;
+        a.zoom_camera(1.10);
+        a.step_deterministic(1.0);
+        assert!((a.camera.yaw - yaw_before).abs() > 0.05);
+    }
+
+    #[test]
+    fn reset_restores_default_seed_and_readouts() {
+        let mut ctrl = DdsC1Controller::new(DdsC1Preset::GroupBars, false);
+        let default_metric = ctrl.metric_readout();
+        let default_invariant = ctrl.invariant_readout();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+
+        ctrl.apply_params("seed=1209&t=3.0&speed=2.0");
+        assert_eq!(ctrl.db.seed, 1209);
+        assert!(ctrl.metric_readout().contains("seed=1209"));
+
+        ctrl.reset();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert_eq!(ctrl.metric_readout(), default_metric);
+        assert_eq!(ctrl.invariant_readout(), default_invariant);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+
+        // Calling reset again when already on DEFAULT_SEED is a clean no-op for the DB.
+        ctrl.reset();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert_eq!(ctrl.invariant_readout(), default_invariant);
     }
 
     #[test]
@@ -1352,12 +1401,36 @@ mod tests {
             DdsC1Preset::PointsRace,
         ] {
             let mut ctrl = DdsC1Controller::new(preset, false);
-            assert_eq!(ctrl.scenario_label(), "ENG · Premier");
+            assert_eq!(ctrl.scenario_label(), "ENG · England");
             ctrl.cycle_scenario();
-            assert_eq!(ctrl.scenario_label(), "ESP · Primera");
+            assert_eq!(ctrl.scenario_label(), "ESP · Spain");
             ctrl.apply_params("league=11");
-            assert_eq!(ctrl.scenario_label(), "SUI · Alpine");
+            assert_eq!(ctrl.scenario_label(), "SUI · Switzerland");
         }
+
+        // Verify ALL 11 league IDs match LEAGUE_SPECS (specifically catching POL=9 / SCO=10).
+        let mut league_ctrl = DdsC1Controller::new(DdsC1Preset::TwoEngines, false);
+        for spec in &LEAGUE_SPECS {
+            let expected_globe = format!("Focus · {}", spec.code);
+            let expected_league = format!("{} · {}", spec.code, spec.country);
+            for param in [
+                format!("league={}", spec.id),
+                format!("league={}", spec.code),
+            ] {
+                globe.apply_params(&param);
+                assert_eq!(globe.scenario_label(), expected_globe, "globe {param}");
+                league_ctrl.apply_params(&param);
+                let label = league_ctrl.scenario_label();
+                assert!(
+                    label.starts_with(spec.code),
+                    "league {param}: {label} does not start with {}",
+                    spec.code
+                );
+                assert_eq!(label, expected_league, "league {param}");
+            }
+        }
+        assert_eq!(DdsC1Controller::league_label(0), "ENG · England");
+        assert_eq!(DdsC1Controller::globe_focus_label(99), "Focus · ENG");
     }
 
     #[test]
@@ -1395,14 +1468,21 @@ mod tests {
         assert_eq!(parse_embed_flags("?foo=bar"), (false, false, false));
         assert!(parse_manual_step_query("?embed=1&manual_step=1"));
         assert!(!parse_manual_step_query("?embed=1"));
+        assert!(!parse_manual_step_query("?embed=1&chrome=0&alpha=1"));
         assert_eq!(
             parse_sim_query("?embed=1&sim=c1-points-race"),
             Some(DdsC1Preset::PointsRace)
         );
         assert_eq!(parse_sim_query("?embed=1"), None);
 
-        assert!(boot_js("dds_c1_web.js").unwrap().contains("dds_c1_web.js"));
-        assert!(boot_js("dds_c1_web.mjs").is_ok());
+        assert_eq!(
+            boot_js("dds_c1_web.js").unwrap(),
+            "import init from \"./dds_c1_web.js\";\nvoid init();\n"
+        );
+        assert_eq!(
+            boot_js("dds_c1_web.mjs").unwrap(),
+            "import init from \"./dds_c1_web.mjs\";\nvoid init();\n"
+        );
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("../evil.js").is_err());

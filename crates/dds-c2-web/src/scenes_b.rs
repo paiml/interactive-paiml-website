@@ -154,7 +154,7 @@ pub fn build_confounder_planes(
 
     let palette = [AMBER, EMERALD, BLUE, CORAL];
     for pt in &conf.points {
-        let col = palette[usize::from(pt.league_id - 1) % palette.len()];
+        let col = palette[usize::from(pt.league_id.saturating_sub(1)) % palette.len()];
         let pos = Vec3::new(map_x(pt.avg_goals), map_y(pt.ppg), map_z(pt.league_id));
         batch.push_point(pos, [col[0], col[1], col[2], 0.92]);
     }
@@ -363,11 +363,17 @@ fn push_z_peak_pins(
     }
 }
 
+/// Effective morph factor for `c2-league-z-terrain`: `0.0` = raw goals/match, `1.0` = within-league z-score.
+#[must_use]
+pub(crate) fn terrain_morph(p: &SceneParams) -> f32 {
+    p.merge.unwrap_or(if p.z_mode { 1.0 } else { 0.0 })
+}
+
 /// 10. `c2-league-z-terrain` (C2 3.1.3): 11 leagues × 8 seasons within-league z-score terrain + z=0 plane.
 pub fn build_league_z_terrain(mat: &LeagueZMatrix, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.35, 4.6, 3.6, 0.7);
     let h_scale = anim_ease(p.height, p.reduced_motion, p.time_sec, 2.6, 0.25);
-    let morph = p.merge.unwrap_or(if p.z_mode { 1.0 } else { 0.0 });
+    let morph = terrain_morph(p);
 
     // Reference baseline plane: z = 0 in z-mode; 2.65 goals/match league average in raw mode.
     push_box_lit(

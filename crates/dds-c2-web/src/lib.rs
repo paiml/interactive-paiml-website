@@ -17,7 +17,7 @@ mod dom;
 #[cfg(target_arch = "wasm32")]
 mod webgl;
 
-use dds_sim_core::{SoccerDb, DEFAULT_SEED};
+use dds_sim_core::{LeagueSpec, SoccerDb, DEFAULT_SEED, LEAGUE_SPECS};
 
 pub use math3d::{
     bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, CAMERA_MAX_DISTANCE,
@@ -257,7 +257,7 @@ const FLAG_REDUCED: u8 = 1 << 1;
 const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
-const FLAG_CAM_OVERRIDE: u8 = 1 << 5;
+const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
 
 /// Unified pure-Rust controller for all 11 Course 2 WebGL2 simulations.
 pub struct DdsC2Controller {
@@ -465,13 +465,14 @@ impl DdsC2Controller {
             self.db = SoccerDb::generate(DEFAULT_SEED);
             self.cached = CachedData::build(self.preset, &self.db);
         }
-        self.flags &= !FLAG_CAM_OVERRIDE;
+        self.flags &= !FLAG_YAW_OVERRIDE;
         self.flags |= FLAG_DIRTY;
     }
 
     fn apply_scenario(&mut self, idx: u8) {
         let s = idx % 4;
         self.scenario_idx = s;
+        self.params.merge = None;
         let leagues = [1u16, 2, 5, 3];
         if self.preset == DdsC2Preset::LeagueZTerrain {
             // Scenarios 0..=2 compare leagues on the SAME z-score scale; scenario 3 switches ENG to raw GPM.
@@ -513,12 +514,12 @@ impl DdsC2Controller {
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         self.camera.orbit(d_yaw, d_pitch);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_YAW_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn zoom_camera(&mut self, factor: f32) {
         self.camera.zoom(factor);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_DIRTY;
     }
 
     pub fn advance_frame(&mut self, dt_sec: f32) {
@@ -537,14 +538,14 @@ impl DdsC2Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
-    /// Preserves custom camera overrides (`yaw`/`pitch`/`zoom`/`orbit_deg`) when active.
+    /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
         self.params.time_sec = t_sec;
-        if (self.flags & FLAG_CAM_OVERRIDE) == 0 {
-            self.camera = self.preset.default_camera();
+        if (self.flags & FLAG_YAW_OVERRIDE) == 0 {
+            self.camera.yaw = self.preset.default_camera().yaw;
             self.camera
                 .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -555,9 +556,10 @@ impl DdsC2Controller {
     fn step_inner(&mut self, dt_sec: f32) {
         self.params.time_sec += dt_sec;
         self.steps = self.steps.saturating_add(1);
-        if (self.flags & (FLAG_DRAGGING | FLAG_CAM_OVERRIDE)) == 0 {
+        if (self.flags & (FLAG_DRAGGING | FLAG_YAW_OVERRIDE)) == 0 {
+            self.camera.yaw = self.preset.default_camera().yaw;
             self.camera
-                .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
+                .orbit(self.params.time_sec * self.preset.auto_orbit_rate(), 0.0);
         }
         self.flags |= FLAG_DIRTY;
     }
@@ -604,24 +606,22 @@ impl DdsC2Controller {
 
     fn set_orbit_deg(&mut self, num: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + num.to_radians();
-        self.flags |= FLAG_CAM_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
 
     fn set_yaw(&mut self, num: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + num;
-        self.flags |= FLAG_CAM_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
 
     fn set_pitch(&mut self, num: f32) {
         self.camera.pitch = (self.preset.default_camera().pitch + num).clamp(-1.35, 1.35);
-        self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
             self.camera.distance = (self.preset.default_camera().distance * num.clamp(0.25, 4.0))
                 .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
-            self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
 
@@ -667,7 +667,7 @@ impl DdsC2Controller {
             self.preset = p;
             self.camera = p.default_camera();
             self.cached = CachedData::build(p, &self.db);
-            self.flags &= !FLAG_CAM_OVERRIDE;
+            self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
 
@@ -689,6 +689,7 @@ impl DdsC2Controller {
 
     fn set_mode_str(&mut self, val: &str) {
         self.params.z_mode = !val.eq_ignore_ascii_case("raw");
+        self.params.merge = None;
     }
 
     fn set_step_str(&mut self, val: &str) {
@@ -748,30 +749,26 @@ impl DdsC2Controller {
         }
     }
 
-    fn terrain_mode_label(league_id: u16, z_mode: bool) -> &'static str {
-        const Z_LABELS: [&str; 11] = [
-            "Z · ENG", "Z · ESP", "Z · ITA", "Z · FRA", "Z · GER", "Z · NED", "Z · POR", "Z · BEL",
-            "Z · SCO", "Z · POL", "Z · SUI",
-        ];
-        const RAW_LABELS: [&str; 11] = [
-            "Raw · ENG",
-            "Raw · ESP",
-            "Raw · ITA",
-            "Raw · FRA",
-            "Raw · GER",
-            "Raw · NED",
-            "Raw · POR",
-            "Raw · BEL",
-            "Raw · SCO",
-            "Raw · POL",
-            "Raw · SUI",
-        ];
-        let li = usize::from(league_id.saturating_sub(1)).min(10);
-        if z_mode {
-            Z_LABELS[li]
+    fn league_spec(league_id: u16) -> &'static LeagueSpec {
+        LEAGUE_SPECS
+            .iter()
+            .find(|s| s.id == league_id)
+            .unwrap_or(&LEAGUE_SPECS[0])
+    }
+
+    fn terrain_mode_label(league_id: u16, morph: f32) -> String {
+        let spec = Self::league_spec(league_id);
+        let prefix = if morph >= 1.0 {
+            "Z · "
+        } else if morph <= 0.0 {
+            "Raw · "
         } else {
-            RAW_LABELS[li]
-        }
+            "Mix · "
+        };
+        let mut s = String::with_capacity(prefix.len() + spec.code.len());
+        s.push_str(prefix);
+        s.push_str(spec.code);
+        s
     }
 
     fn seed_label(seed: u64) -> &'static str {
@@ -784,35 +781,28 @@ impl DdsC2Controller {
         }
     }
 
-    fn league_label(league_id: u16) -> &'static str {
-        const LEAGUES: [&str; 11] = [
-            "ENG · Premier",
-            "ESP · Primera",
-            "ITA · Serie Uno",
-            "FRA · Ligue Un",
-            "GER · Federal",
-            "NED · Eerste",
-            "POR · Liga Norte",
-            "BEL · Pro League",
-            "SCO · Highland",
-            "POL · Ekstra",
-            "SUI · Alpine",
-        ];
-        LEAGUES[usize::from(league_id.saturating_sub(1)).min(10)]
+    fn league_label(league_id: u16) -> String {
+        let spec = Self::league_spec(league_id);
+        let mut s = String::with_capacity(spec.code.len() + 5 + spec.country.len());
+        s.push_str(spec.code);
+        s.push_str(" · ");
+        s.push_str(spec.country);
+        s
     }
 
     #[must_use]
-    pub fn scenario_label(&self) -> &'static str {
+    pub fn scenario_label(&self) -> String {
         const WEIGHTS: [&str; 4] = ["Wt · Sweep", "Wt 70/30", "Wt 30/70", "Wt 85/15"];
         match self.preset {
-            DdsC2Preset::ZscoreShelf => WEIGHTS[usize::from(self.scenario_idx % 4)],
-            DdsC2Preset::LeagueZTerrain => {
-                Self::terrain_mode_label(self.params.league_id, self.params.z_mode)
-            }
+            DdsC2Preset::ZscoreShelf => String::from(WEIGHTS[usize::from(self.scenario_idx % 4)]),
+            DdsC2Preset::LeagueZTerrain => Self::terrain_mode_label(
+                self.params.league_id,
+                scenes_b::terrain_morph(&self.params),
+            ),
             DdsC2Preset::LeagueBoxArray
             | DdsC2Preset::HomeAdvantagePairs
             | DdsC2Preset::ConfounderPlanes => Self::league_label(self.params.league_id),
-            _ => Self::seed_label(self.db.seed),
+            _ => String::from(Self::seed_label(self.db.seed)),
         }
     }
 
@@ -854,12 +844,13 @@ impl DdsC2Controller {
     fn format_cached_2(cached: &CachedData, league_idx: usize, s: &mut String) {
         match cached {
             CachedData::Ribbon(r) => {
-                let last = r[r.len() - 1];
-                s.push_str("p=");
-                push_fixed2(s, last.rate * 100.0);
-                s.push_str("% ±");
-                push_fixed2(s, last.ci_half_width * 100.0);
-                s.push('%');
+                if let Some(&last) = r.last() {
+                    s.push_str("p=");
+                    push_fixed2(s, last.rate * 100.0);
+                    s.push_str("% ±");
+                    push_fixed2(s, last.ci_half_width * 100.0);
+                    s.push('%');
+                }
             }
             CachedData::Poisson(po) => {
                 s.push_str("Poisson lambda=");
@@ -883,7 +874,7 @@ impl DdsC2Controller {
         }
     }
 
-    fn format_cached_3(cached: &CachedData, league_idx: usize, z_mode: bool, s: &mut String) {
+    fn format_cached_3(cached: &CachedData, league_idx: usize, morph: f32, s: &mut String) {
         match cached {
             CachedData::ZScores(z) => {
                 s.push_str("Top ");
@@ -892,11 +883,16 @@ impl DdsC2Controller {
             }
             CachedData::LeagueZ(m) => {
                 let li = league_idx.min(10);
-                if z_mode {
+                if morph >= 1.0 {
                     s.push_str("11x8 z-grid · z=");
                     push_fixed2(s, m.z_scores[li][0]);
-                } else {
+                } else if morph <= 0.0 {
                     s.push_str("11x8 raw · gpm=");
+                    push_fixed2(s, m.raw_gpm[li][0]);
+                } else {
+                    s.push_str("11x8 mix · z=");
+                    push_fixed2(s, m.z_scores[li][0]);
+                    s.push_str(" gpm=");
                     push_fixed2(s, m.raw_gpm[li][0]);
                 }
             }
@@ -918,10 +914,11 @@ impl DdsC2Controller {
     #[must_use]
     pub fn invariant_readout(&self) -> String {
         let li = usize::from(self.params.league_id.saturating_sub(1)).min(10);
+        let morph = scenes_b::terrain_morph(&self.params);
         let mut s = String::with_capacity(56);
         Self::format_cached_1(&self.cached, li, &mut s);
         Self::format_cached_2(&self.cached, li, &mut s);
-        Self::format_cached_3(&self.cached, li, self.params.z_mode, &mut s);
+        Self::format_cached_3(&self.cached, li, morph, &mut s);
         s
     }
 
@@ -1203,15 +1200,15 @@ mod tests {
     #[test]
     fn params_override_idempotency_and_reset_restore_speed() {
         let mut box_ctrl = DdsC2Controller::new(DdsC2Preset::LeagueBoxArray, false);
-        assert_eq!(box_ctrl.scenario_label(), "ENG · Premier");
+        assert_eq!(box_ctrl.scenario_label(), "ENG · England");
         box_ctrl.cycle_scenario();
-        assert_eq!(box_ctrl.scenario_label(), "ESP · Primera");
+        assert_eq!(box_ctrl.scenario_label(), "ESP · Spain");
         box_ctrl.cycle_scenario();
-        assert_eq!(box_ctrl.scenario_label(), "GER · Federal");
+        assert_eq!(box_ctrl.scenario_label(), "GER · Germany");
         box_ctrl.cycle_scenario();
-        assert_eq!(box_ctrl.scenario_label(), "ITA · Serie Uno");
+        assert_eq!(box_ctrl.scenario_label(), "ITA · Italy");
         box_ctrl.reset();
-        assert_eq!(box_ctrl.scenario_label(), "ENG · Premier");
+        assert_eq!(box_ctrl.scenario_label(), "ENG · England");
 
         let mut ctrl = DdsC2Controller::new(DdsC2Preset::PercentileStaircase, false);
         ctrl.apply_params(
@@ -1220,8 +1217,8 @@ mod tests {
              &orbit_deg=30&yaw=+0.1&pitch=-0.05&zoom=1.1&zoom=0&step=3&seed=1209&bad=xyz&noop",
         );
         assert_eq!(ctrl.preset(), DdsC2Preset::LeagueZTerrain);
-        assert_eq!(ctrl.scenario_label(), "Raw · FRA");
-        assert!(ctrl.invariant_readout().contains("raw · gpm="));
+        assert_eq!(ctrl.scenario_label(), "Mix · FRA");
+        assert!(ctrl.invariant_readout().contains("11x8 mix · z="));
         assert!((ctrl.speed - 2.0).abs() < 1e-5);
         assert!((ctrl.params.bar_scale.unwrap() - 0.8).abs() < 1e-5);
         assert!((ctrl.params.plane_sweep.unwrap() - 0.6).abs() < 1e-5);
@@ -1231,6 +1228,11 @@ mod tests {
         assert!((ctrl.params.weight_override.unwrap() - 0.7).abs() < 1e-5);
         assert!(!ctrl.params.z_mode);
         assert_eq!(ctrl.db.seed, 1209);
+        // Switching back to mode=raw clears merge=0.5 so raw label and geometry align.
+        ctrl.apply_params("mode=raw");
+        assert_eq!(ctrl.params.merge, None);
+        assert_eq!(ctrl.scenario_label(), "Raw · FRA");
+        assert!(ctrl.invariant_readout().contains("raw · gpm="));
         ctrl.apply_params("yaw=+0.1&pitch=-0.05&zoom=1.1");
         let cam_yaw = ctrl.camera.yaw;
         let cam_pitch = ctrl.camera.pitch;
@@ -1254,6 +1256,7 @@ mod tests {
         }
         assert!(parse_manual_step_query("?embed=1&manual_step=1"));
         assert!(!parse_manual_step_query("?embed=1"));
+        assert!(!parse_manual_step_query("?embed=1&chrome=0&alpha=1"));
         ctrl.reset();
         assert_eq!(ctrl.steps(), 0);
         assert_eq!(ctrl.steps_text(), "0");
@@ -1384,7 +1387,14 @@ mod tests {
             Some(DdsC2Preset::BootstrapCloud)
         );
         assert_eq!(parse_sim_query("?foo=1"), None);
-        assert!(boot_js(DEFAULT_LOADER_FILENAME).is_ok());
+        assert_eq!(
+            boot_js(DEFAULT_LOADER_FILENAME).unwrap(),
+            "import init from \"./dds_c2_web.js\";\nvoid init();\n"
+        );
+        assert_eq!(
+            boot_js("dds_c2_web.mjs").unwrap(),
+            "import init from \"./dds_c2_web.mjs\";\nvoid init();\n"
+        );
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("bad/name.js").is_err());
@@ -1410,8 +1420,146 @@ mod tests {
 
         let (_, b_step) = stepped.prepare_scene();
         let (_, b_jump) = jumped.prepare_scene();
-        assert_eq!(b_step.solid_tris.len(), b_jump.solid_tris.len());
-        assert_eq!(b_step.lines.len(), b_jump.lines.len());
+        for (lhs, rhs) in [
+            (&b_step.solid_tris, &b_jump.solid_tris),
+            (&b_step.glass_tris, &b_jump.glass_tris),
+            (&b_step.lines, &b_jump.lines),
+            (&b_step.points, &b_jump.points),
+        ] {
+            assert_eq!(lhs.len(), rhs.len());
+            for (&a, &b) in lhs.iter().zip(rhs.iter()) {
+                assert!((a - b).abs() < 1e-4, "vertex mismatch: {a} vs {b}");
+            }
+        }
+
+        // Also verify non-override auto-orbit path: step(dt) * N matches stepTo(N * dt) in yaw & geometry.
+        let mut free_step = DdsC2Controller::new(DdsC2Preset::PercentileStaircase, false);
+        let mut free_jump = DdsC2Controller::new(DdsC2Preset::PercentileStaircase, false);
+        for _ in 0..120 {
+            free_step.step_deterministic(1.0 / 60.0);
+        }
+        free_jump.step_to(2.0);
+        assert!(
+            (free_step.camera.yaw - free_jump.camera.yaw).abs() < 1e-5,
+            "non-override yaw drift: {} vs {}",
+            free_step.camera.yaw,
+            free_jump.camera.yaw
+        );
+        let (_, free_step_batch) = free_step.prepare_scene();
+        let (_, free_jump_batch) = free_jump.prepare_scene();
+        for (lhs, rhs) in [
+            (&free_step_batch.solid_tris, &free_jump_batch.solid_tris),
+            (&free_step_batch.glass_tris, &free_jump_batch.glass_tris),
+            (&free_step_batch.lines, &free_jump_batch.lines),
+            (&free_step_batch.points, &free_jump_batch.points),
+        ] {
+            assert_eq!(lhs.len(), rhs.len());
+            for (&a, &b) in lhs.iter().zip(rhs.iter()) {
+                assert!(
+                    (a - b).abs() < 1e-4,
+                    "non-override vertex mismatch: {a} vs {b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn camera_zoom_and_pitch_overrides_are_order_independent_with_step_to() {
+        let mut a = DdsC2Controller::new(DdsC2Preset::LeagueZTerrain, false);
+        let mut b = DdsC2Controller::new(DdsC2Preset::LeagueZTerrain, false);
+
+        a.step_to(5.0);
+        a.apply_params("zoom=1.1&pitch=0.05");
+
+        b.apply_params("zoom=1.1&pitch=0.05");
+        b.step_to(5.0);
+
+        assert_eq!(a.camera.yaw.to_bits(), b.camera.yaw.to_bits());
+        assert_eq!(a.camera.pitch.to_bits(), b.camera.pitch.to_bits());
+        assert_eq!(a.camera.distance.to_bits(), b.camera.distance.to_bits());
+
+        let (_, ba) = a.prepare_scene();
+        let (_, bb) = b.prepare_scene();
+        assert_eq!(ba.solid_tris, bb.solid_tris);
+        assert_eq!(ba.glass_tris, bb.glass_tris);
+        assert_eq!(ba.lines, bb.lines);
+        assert_eq!(ba.points, bb.points);
+
+        // Ambient orbit remains active after wheel zoom or zoom/pitch setParams (no yaw lock).
+        let yaw_before = a.camera.yaw;
+        a.zoom_camera(1.10);
+        a.step_deterministic(1.0);
+        assert!((a.camera.yaw - yaw_before).abs() > 0.05);
+    }
+
+    #[test]
+    fn reset_restores_default_seed_and_readouts() {
+        let mut ctrl = DdsC2Controller::new(DdsC2Preset::PoissonFitBars, false);
+        let default_metric = ctrl.metric_readout();
+        let default_invariant = ctrl.invariant_readout();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+
+        ctrl.apply_params("seed=1209&t=3.0&speed=2.0");
+        assert_eq!(ctrl.db.seed, 1209);
+        assert!(ctrl.metric_readout().contains("seed=1209"));
+
+        ctrl.reset();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert_eq!(ctrl.metric_readout(), default_metric);
+        assert_eq!(ctrl.invariant_readout(), default_invariant);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+
+        ctrl.reset();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert_eq!(ctrl.invariant_readout(), default_invariant);
+    }
+
+    #[test]
+    fn league_labels_match_league_specs_and_terrain_merge_stays_synchronized() {
+        let mut box_ctrl = DdsC2Controller::new(DdsC2Preset::LeagueBoxArray, false);
+        let mut z_ctrl = DdsC2Controller::new(DdsC2Preset::LeagueZTerrain, true);
+        for spec in &LEAGUE_SPECS {
+            let expected_box = format!("{} · {}", spec.code, spec.country);
+            let expected_z = format!("Z · {}", spec.code);
+            for param in [
+                format!("league={}", spec.id),
+                format!("league={}", spec.code),
+            ] {
+                box_ctrl.apply_params(&param);
+                assert_eq!(box_ctrl.scenario_label(), expected_box, "box {param}");
+                z_ctrl.apply_params(&param);
+                assert_eq!(z_ctrl.scenario_label(), expected_z, "z {param}");
+            }
+        }
+        assert_eq!(DdsC2Controller::league_label(0), "ENG · England");
+        assert_eq!(DdsC2Controller::terrain_mode_label(99, 0.0), "Raw · ENG");
+
+        // Verify merge=0 / merge=1 / cycle_scenario keep terrain label, readout, and geometry synchronized.
+        let mut t = DdsC2Controller::new(DdsC2Preset::LeagueZTerrain, true);
+        let z_tris = t.prepare_scene().1.solid_tris.clone();
+        t.apply_params("merge=0");
+        assert_eq!(t.scenario_label(), "Raw · ENG");
+        assert!(t.invariant_readout().contains("11x8 raw · gpm="));
+        let raw_merge_tris = t.prepare_scene().1.solid_tris.clone();
+        assert_ne!(raw_merge_tris, z_tris);
+
+        // Set merge=1, then cycle to scenario 3 (Raw · ENG): apply_scenario MUST clear merge so raw draws!
+        t.apply_params("merge=1");
+        assert_eq!(t.scenario_label(), "Z · ENG");
+        assert_eq!(t.prepare_scene().1.solid_tris, z_tris);
+        t.apply_params("scenario=3");
+        assert_eq!(t.params.merge, None);
+        assert_eq!(t.scenario_label(), "Raw · ENG");
+        assert!(t.invariant_readout().contains("11x8 raw · gpm="));
+        assert_eq!(t.prepare_scene().1.solid_tris, raw_merge_tris);
+
+        // Guard empty ribbon scene & readout branches cleanly.
+        let mut empty_batch = SceneBatch::new();
+        scenes_a::build_running_rate_ribbon(&[], &SceneParams::default(), &mut empty_batch);
+        assert!(empty_batch.total_vertices() > 0);
+        let mut empty_str = String::new();
+        DdsC2Controller::format_cached_2(&CachedData::Ribbon(Vec::new()), 0, &mut empty_str);
+        assert_eq!(empty_str, "");
     }
 
     #[test]
