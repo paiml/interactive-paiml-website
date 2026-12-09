@@ -243,16 +243,21 @@ pub fn compute_form_trails(db: &SoccerDb, league_id: u16) -> FormTrailsData {
     }
 }
 
-/// Compact insertion sort for `(api_id, orig_idx)` pairs (avoids pulling driftsort into WASM).
+/// Compact shell-sort for `(api_id, orig_idx)` pairs (sub-quadratic, zero driftsort WASM bloat).
 fn sort_id_pairs(pairs: &mut [(u32, usize)]) {
-    for i in 1..pairs.len() {
-        let key = pairs[i];
-        let mut j = i;
-        while j > 0 && pairs[j - 1].0 > key.0 {
-            pairs[j] = pairs[j - 1];
-            j -= 1;
+    let n = pairs.len();
+    let mut gap = n / 2;
+    while gap > 0 {
+        for i in gap..n {
+            let key = pairs[i];
+            let mut j = i;
+            while j >= gap && pairs[j - gap].0 > key.0 {
+                pairs[j] = pairs[j - gap];
+                j -= gap;
+            }
+            pairs[j] = key;
         }
-        pairs[j] = key;
+        gap /= 2;
     }
 }
 
@@ -861,11 +866,50 @@ mod tests {
         assert_eq!((dup1.dup_rows, dup1.gap_slots), (19, 3));
         assert_eq!((dup2.dup_rows, dup2.gap_slots), (10, 7));
         assert_eq!((dup3.dup_rows, dup3.gap_slots), (22, 4));
+    }
 
+    fn team_match_points(m: &dds_sim_core::MatchRow, team_id: u32) -> Option<u8> {
+        let (scored, conceded) = if m.home_team_api_id == team_id {
+            (m.home_team_goal, m.away_team_goal)
+        } else if m.away_team_api_id == team_id {
+            (m.away_team_goal, m.home_team_goal)
+        } else {
+            return None;
+        };
+        Some(match scored.cmp(&conceded) {
+            std::cmp::Ordering::Greater => 3,
+            std::cmp::Ordering::Equal => 1,
+            std::cmp::Ordering::Less => 0,
+        })
+    }
+
+    #[test]
+    fn c3_form_trails_matches_exact_rolling_five_match_window() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
         let ft = compute_form_trails(&db, 1);
         assert_eq!(ft.trails.len(), 10);
         assert_eq!(ft.trails[0].len(), 38);
-        assert!(ft.trails[0][0] <= 3);
+        // Verify exact rolling 5-match window bounds (partial rounds 0..4 and full rounds 4..38)
+        // plus exact match against independent rolling-window sum for league-1 team 0.
+        let t0_id = db
+            .teams
+            .iter()
+            .find(|t| t.league_id == 1)
+            .unwrap()
+            .team_api_id;
+        let pts_seq: Vec<u8> = db
+            .matches
+            .iter()
+            .filter(|m| m.league_id == 1 && m.season_idx == 6)
+            .filter_map(|m| team_match_points(m, t0_id))
+            .collect();
+        let expected_trail: Vec<u8> = (0..pts_seq.len())
+            .map(|r| pts_seq[r.saturating_sub(4)..=r].iter().copied().sum())
+            .collect();
+        assert_eq!(ft.trails[0], expected_trail);
+        assert!(ft.trails[0][0] <= 3 && ft.trails[0][1] <= 6);
+        assert!(ft.trails[0].iter().all(|&v| v <= 15));
+        assert!(ft.trails[0].iter().max() > ft.trails[0].iter().min());
     }
 
     #[test]

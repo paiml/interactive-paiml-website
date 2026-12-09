@@ -488,6 +488,11 @@ fn bind_render_bridge(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC3Mount>>) 
     render_fn.forget();
 }
 
+/// Expose `window.__paimlSim` (`SIM-BRIDGE-001`).
+///
+/// In `manual_step=1` mode, `setSize`, `setParams`, `step`, and `stepTo` update controller state
+/// and DOM readouts without drawing so the host controls exact capture cadence via `render()` /
+/// `renderFrame()`. Outside `manual_step`, paused canvases redraw immediately via `render_if_idle()`.
 fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC3Mount>>) {
     let bridge = js_sys::Object::new();
     bind_manual_and_size(&bridge, mount);
@@ -506,7 +511,9 @@ fn wire_reduced_motion(window: &Window, mount: &Rc<RefCell<DdsC3Mount>>) {
         let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
             inner.controller.set_reduced_motion(mql_cb.matches());
             inner.sync_toggle_button();
-            inner.render_current_frame();
+            if !inner.manual_step && inner.in_view {
+                inner.render_current_frame();
+            }
             inner.update_readouts();
             if inner.controller.is_playing() && !inner.manual_step && inner.in_view {
                 inner.last_tick_ms = None;
@@ -679,7 +686,9 @@ fn wire_reset_button(root: &Element, mount: &Rc<RefCell<DdsC3Mount>>) {
         if let Ok(mut inner) = m.try_borrow_mut() {
             inner.paused_by_context_loss = false;
             inner.controller.reset();
-            inner.render_current_frame();
+            if !inner.manual_step && inner.in_view {
+                inner.render_current_frame();
+            }
             inner.sync_toggle_button();
             inner.sync_scenario_button();
             inner.update_readouts();
@@ -697,7 +706,9 @@ fn wire_scenario_button(root: &Element, mount: &Rc<RefCell<DdsC3Mount>>) {
     let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
         if let Ok(mut inner) = m.try_borrow_mut() {
             inner.controller.cycle_scenario();
-            inner.render_current_frame();
+            if !inner.manual_step && inner.in_view {
+                inner.render_current_frame();
+            }
             inner.sync_scenario_button();
             inner.update_readouts();
         }
