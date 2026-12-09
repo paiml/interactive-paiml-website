@@ -20,6 +20,9 @@ pub enum StageSkinId {
     RagPipeline,
     PmatRagFusion,
     TokenizationBpe,
+    LakehouseMedallion,
+    DatabricksPlanes,
+    DeltaLakeAcid,
 }
 
 /// Distinct 3D payload geometry silhouette rendered per skin.
@@ -95,9 +98,21 @@ const SKIN_ALIASES: &[(&[&str], StageSkinId)] = &[
         &["tokenization-bpe", "tokenization", "bpe"],
         StageSkinId::TokenizationBpe,
     ),
+    (
+        &["lakehouse-medallion", "lakehouse", "medallion"],
+        StageSkinId::LakehouseMedallion,
+    ),
+    (
+        &["databricks-planes", "control-plane", "compute-planes"],
+        StageSkinId::DatabricksPlanes,
+    ),
+    (
+        &["delta-lake-acid", "delta-acid", "delta-log"],
+        StageSkinId::DeltaLakeAcid,
+    ),
 ];
 
-const SKIN_PRESETS: [StageSkin; 11] = [
+const SKIN_PRESETS: [StageSkin; 14] = [
     StageSkin {
         id: StageSkinId::AwsAlbJar,
         slug: "aws-alb-jar",
@@ -307,6 +322,63 @@ const SKIN_PRESETS: [StageSkin; 11] = [
         service_rate_per_target: 6.2,
         target_height_scale: 0.88,
     },
+    StageSkin {
+        id: StageSkinId::LakehouseMedallion,
+        slug: "lakehouse-medallion",
+        beat_title: "Lakehouse Medallion Architecture",
+        core_label: "Delta Lakehouse",
+        tier2_labels: ["Gold Curated", "Bronze Raw", "Silver Clean"],
+        payload_tag: "parquet · acid",
+        payload_shape: PayloadShape::HexPrism,
+        primary_color: [1.0, 0.690, 0.0, 1.0],
+        secondary_color: [0.486, 0.769, 1.0, 1.0],
+        payload_primary: [1.0, 0.78, 0.25, 1.0],
+        payload_secondary: [0.486, 0.769, 1.0, 1.0],
+        rim_tint: [1.0, 0.88, 0.68],
+        accent_hex: "#ffb000",
+        secondary_hex: "#7cc4ff",
+        arrival_rate: 20.0,
+        service_rate_per_target: 5.5,
+        target_height_scale: 0.94,
+    },
+    StageSkin {
+        id: StageSkinId::DatabricksPlanes,
+        slug: "databricks-planes",
+        beat_title: "Databricks Control & Compute Planes",
+        core_label: "Control Plane",
+        tier2_labels: ["Cloud Storage", "Classic Compute", "Serverless"],
+        payload_tag: "job · cluster",
+        payload_shape: PayloadShape::TwinRingCapsule,
+        primary_color: [0.486, 0.769, 1.0, 1.0],
+        secondary_color: [0.420, 0.851, 0.408, 1.0],
+        payload_primary: [0.486, 0.769, 1.0, 1.0],
+        payload_secondary: [1.0, 0.690, 0.0, 1.0],
+        rim_tint: [0.80, 0.94, 1.0],
+        accent_hex: "#7cc4ff",
+        secondary_hex: "#6bd968",
+        arrival_rate: 21.0,
+        service_rate_per_target: 6.0,
+        target_height_scale: 0.90,
+    },
+    StageSkin {
+        id: StageSkinId::DeltaLakeAcid,
+        slug: "delta-lake-acid",
+        beat_title: "Delta Lake ACID Transactions",
+        core_label: "_delta_log",
+        tier2_labels: ["Schema Guard", "Atomic Commit", "MVCC Isolation"],
+        payload_tag: "txn · commit",
+        payload_shape: PayloadShape::AerodynamicChevron,
+        primary_color: [0.420, 0.851, 0.408, 1.0],
+        secondary_color: [1.0, 0.690, 0.0, 1.0],
+        payload_primary: [0.420, 0.851, 0.408, 1.0],
+        payload_secondary: [0.486, 0.769, 1.0, 1.0],
+        rim_tint: [0.82, 1.0, 0.88],
+        accent_hex: "#6bd968",
+        secondary_hex: "#ffb000",
+        arrival_rate: 24.0,
+        service_rate_per_target: 7.5,
+        target_height_scale: 0.86,
+    },
 ];
 
 impl StageSkin {
@@ -363,15 +435,26 @@ fn format_alb_spotlight(id: StageSkinId, p99_ms: f64) -> String {
     format!("{tag} · p99 {:.0}ms", (p99_ms * scale).clamp(lo, hi))
 }
 
+const STATIC_SPOTLIGHTS: &[(StageSkinId, &str)] = &[
+    (StageSkinId::MlflowLineage, "lineage · 100% traced"),
+    (StageSkinId::PmatTdgGate, "TDG 95.4 · Grade A+"),
+    (StageSkinId::AiPlayground, "side-by-side · UC tools"),
+    (StageSkinId::RagPipeline, "L2 dist · 1/(1+d^2)"),
+    (StageSkinId::PmatRagFusion, "RRF + TDG · MCP stream"),
+    (StageSkinId::TokenizationBpe, "Llama 2 32K · Llama 3 128K"),
+    (
+        StageSkinId::LakehouseMedallion,
+        "ACID · Schema · Open Parquet",
+    ),
+    (StageSkinId::DatabricksPlanes, "AWS · Azure · GCP"),
+    (StageSkinId::DeltaLakeAcid, "Delta Default · Time Travel"),
+];
+
 fn static_spotlight(id: StageSkinId) -> &'static str {
-    match id {
-        StageSkinId::MlflowLineage => "lineage · 100% traced",
-        StageSkinId::PmatTdgGate => "TDG 95.4 · Grade A+",
-        StageSkinId::AiPlayground => "side-by-side · UC tools",
-        StageSkinId::RagPipeline => "L2 dist · 1/(1+d^2)",
-        StageSkinId::PmatRagFusion => "RRF + TDG · MCP stream",
-        _ => "Llama 2 32K · Llama 3 128K",
-    }
+    STATIC_SPOTLIGHTS
+        .iter()
+        .find_map(|&(skin, label)| (skin == id).then_some(label))
+        .unwrap_or("Delta Default · Time Travel")
 }
 
 fn format_uc_spotlight(promo: &ChampionPromotion) -> String {
@@ -540,6 +623,18 @@ mod tests {
             StageSkin::from_query("tokenization-bpe").id,
             StageSkinId::TokenizationBpe
         );
+        assert_eq!(
+            StageSkin::from_query("lakehouse-medallion").id,
+            StageSkinId::LakehouseMedallion
+        );
+        assert_eq!(
+            StageSkin::from_query("databricks-planes").id,
+            StageSkinId::DatabricksPlanes
+        );
+        assert_eq!(
+            StageSkin::from_query("delta-lake-acid").id,
+            StageSkinId::DeltaLakeAcid
+        );
         assert_eq!(StageSkin::from_query("unknown").id, StageSkinId::AwsAlbRust);
         assert_eq!(StageSkin::default().id, StageSkinId::AwsAlbRust);
     }
@@ -578,6 +673,15 @@ mod tests {
         assert!(StageSkin::for_id(StageSkinId::TokenizationBpe)
             .format_spotlight(20.0, 20.0, &promo)
             .contains("128K"));
+        assert!(StageSkin::for_id(StageSkinId::LakehouseMedallion)
+            .format_spotlight(20.0, 20.0, &promo)
+            .contains("Open Parquet"));
+        assert!(StageSkin::for_id(StageSkinId::DatabricksPlanes)
+            .format_spotlight(20.0, 20.0, &promo)
+            .contains("AWS"));
+        assert!(StageSkin::for_id(StageSkinId::DeltaLakeAcid)
+            .format_spotlight(20.0, 20.0, &promo)
+            .contains("Time Travel"));
 
         let uc = StageSkin::for_id(StageSkinId::UcModelRegistry);
         assert_eq!(uc.format_spotlight(20.0, 18.0, &promo), "@champion -> v2");
