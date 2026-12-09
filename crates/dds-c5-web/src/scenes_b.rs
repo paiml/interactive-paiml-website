@@ -13,7 +13,7 @@ use crate::math3d::{
     ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, CORAL, EMERALD,
     TEXT_PRIMARY,
 };
-use crate::models::{C5QueryCache, ELO_BASE};
+use crate::models::{is_sql_shortlist, C5QueryCache, ELO_BASE};
 use crate::scenes_a::SceneParams;
 
 /// 7. `c5-team-elo-colors` (C5 2.2.3): Player scores colored in 3D bands by joined team Elo.
@@ -159,7 +159,7 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
     }
 }
 
-/// 10. `c5-score-breakdown-stacks` (C5 2.3.5): Shortlisted top-6 players split into proportional `0.7*rating_norm` + `0.3*win_share` blocks.
+/// 10. `c5-score-breakdown-stacks` (C5 2.3.5): Shortlisted top-6 players (`is_sql_shortlist`, matching `c5-view-dag`) split into proportional `0.7*rating_norm` + `0.3*win_share` blocks.
 pub fn build_score_breakdown_stacks(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 2.2, 0.7);
     let rows = &cache.mvp_elig;
@@ -167,7 +167,12 @@ pub fn build_score_breakdown_stacks(cache: &C5QueryCache, p: &SceneParams, batch
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.2).clamp(0.2, 1.0)));
 
-    for (i, r) in rows.iter().take(6).enumerate() {
+    for (i, r) in rows
+        .iter()
+        .filter(|r| is_sql_shortlist(r))
+        .take(6)
+        .enumerate()
+    {
         let x = -3.25 + (i as f32) * 1.30;
         let h_rat = (0.7 * r.rating_norm.max(0.0) * 2.4 * grow).max(0.01);
         let h_win = (0.3 * r.win_share.max(0.0) * 2.4 * grow).max(0.01);

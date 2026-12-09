@@ -42,7 +42,7 @@ impl Default for SceneParams {
     }
 }
 
-/// 1. `c5-update-rule-layers` (C5 1.1.4): Vertical match-by-match rating state layers.
+/// 1. `c5-update-rule-layers` (C5 1.1.4): Stacked SQL Elo rating checkpoints sampled evenly across a season.
 pub fn build_update_rule_layers(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 2.4, 0.65);
     let layers = &cache.layers;
@@ -91,26 +91,22 @@ pub fn build_update_rule_layers(cache: &C5QueryCache, p: &SceneParams, batch: &m
     }
 }
 
-/// 2. `c5-order-date-slots` (C5 1.2.2): Matches falling into date slots with same-day ID stacks.
+/// 2. `c5-order-date-slots` (C5 1.2.2): Matches grouped by distinct `day_index` date slots with same-day match ID stacks.
 pub fn build_order_date_slots(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.4, 0.65);
     let fall = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.9) / 3.2).clamp(0.2, 1.0)));
 
-    // Group into 10 distinct matchdays (date slots along X); same-day matches stack in Z and Y
-    let mut slot_counts = [0usize; 10];
-    for &stage in &cache.date_stages {
-        let slot = (usize::from(stage).saturating_sub(1)) % 10;
-        let rank_in_day = slot_counts[slot];
-        slot_counts[slot] += 1;
+    // Each slot (0..10) is one distinct calendar day_index; same-day matches stack in Z and Y
+    for &(slot, rank_in_day) in &cache.date_slots {
         if rank_in_day >= 7 {
             continue;
         }
-        let x = -3.3 + (slot as f32) * 0.74;
-        let z = -1.35 + (rank_in_day as f32) * 0.44;
-        let target_y = 0.22 + (rank_in_day as f32) * 0.26;
-        let y = target_y + (1.0 - fall) * (1.8 + (rank_in_day as f32) * 0.25);
+        let x = -3.3 + f32::from(slot) * 0.74;
+        let z = -1.35 + f32::from(rank_in_day) * 0.44;
+        let target_y = 0.22 + f32::from(rank_in_day) * 0.26;
+        let y = target_y + (1.0 - fall) * (1.8 + f32::from(rank_in_day) * 0.25);
         let col = if rank_in_day == 0 {
             AMBER
         } else if rank_in_day < 4 {
@@ -143,7 +139,7 @@ pub fn build_order_date_slots(cache: &C5QueryCache, p: &SceneParams, batch: &mut
     );
 }
 
-/// 3. `c5-recursive-cte-unroll` (C5 1.2.3): Stacked recursive CTE strata reading prior state.
+/// 3. `c5-recursive-cte-unroll` (C5 1.2.3): Stacked recursive CTE season checkpoints linking each stratum to the prior checkpoint.
 pub fn build_recursive_cte_unroll(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
     let layers = &cache.layers;
@@ -254,7 +250,53 @@ pub fn build_check_towers(cache: &C5QueryCache, p: &SceneParams, batch: &mut Sce
     }
 }
 
-/// 5. `c5-sql-k-grid` (C5 1.3.4): SQL `elo_params` 7×7 error basin with independent f64 reference wireframe.
+fn k_grid_point(
+    src: &[[f32; 7]; 7],
+    ki: usize,
+    hi: usize,
+    min_err: f32,
+    span_err: f32,
+    lift: f32,
+    bias: f32,
+) -> Vec3 {
+    let x = -2.6 + (ki as f32 / (K_GRID.len() - 1) as f32) * 5.2;
+    let z = -2.6 + (hi as f32 / (HA_GRID.len() - 1) as f32) * 5.2;
+    let norm = ((src[ki][hi] - min_err) / span_err).clamp(0.0, 1.0);
+    Vec3::new(x, (0.35 + norm * 2.25) * lift + bias, z)
+}
+
+fn push_k_grid_wireframe(
+    batch: &mut SceneBatch,
+    grid: &[[f32; 7]; 7],
+    ref_grid: &[[f32; 7]; 7],
+    min_err: f32,
+    span_err: f32,
+    lift: f32,
+) {
+    let cell_ok = |ki: usize, hi: usize| (grid[ki][hi] - ref_grid[ki][hi]).abs() <= 1e-4;
+    let mut emit = |a: (usize, usize), b: (usize, usize)| {
+        let ra = k_grid_point(ref_grid, a.0, a.1, min_err, span_err, lift, 0.015);
+        let rb = k_grid_point(ref_grid, b.0, b.1, min_err, span_err, lift, 0.015);
+        let wc = if cell_ok(a.0, a.1) && cell_ok(b.0, b.1) {
+            EMERALD
+        } else {
+            CORAL
+        };
+        batch.push_line(ra, rb, [wc[0], wc[1], wc[2], 0.80]);
+    };
+    for ki in 0..K_GRID.len() {
+        for hi in 0..HA_GRID.len() {
+            if ki + 1 < K_GRID.len() {
+                emit((ki, hi), (ki + 1, hi));
+            }
+            if hi + 1 < HA_GRID.len() {
+                emit((ki, hi), (ki, hi + 1));
+            }
+        }
+    }
+}
+
+/// 5. `c5-sql-k-grid` (C5 1.3.4): SQL `elo_params` 7×7 error basin with f64 precision-check wireframe covering all 49 cells.
 pub fn build_sql_k_grid(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
     let kg = &cache.k_grid;
@@ -267,38 +309,25 @@ pub fn build_sql_k_grid(cache: &C5QueryCache, p: &SceneParams, batch: &mut Scene
         .chain(ref_grid.iter().flatten())
         .copied()
         .fold(min_err + 1e-4, f32::max);
+    let span_err = (max_err - min_err).max(1e-5);
     let lift = p
         .height
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
 
-    let pt_from = |src: &[[f32; 7]; 7], ki: usize, hi: usize, bias: f32| -> Vec3 {
-        let x = -2.6 + (ki as f32 / (K_GRID.len() - 1) as f32) * 5.2;
-        let z = -2.6 + (hi as f32 / (HA_GRID.len() - 1) as f32) * 5.2;
-        let norm = ((src[ki][hi] - min_err) / (max_err - min_err).max(1e-5)).clamp(0.0, 1.0);
-        Vec3::new(x, (0.35 + norm * 2.25) * lift + bias, z)
-    };
-
     for ki in 0..(K_GRID.len() - 1) {
         for hi in 0..(HA_GRID.len() - 1) {
-            let p00 = pt_from(grid, ki, hi, 0.0);
-            let p10 = pt_from(grid, ki + 1, hi, 0.0);
-            let p11 = pt_from(grid, ki + 1, hi + 1, 0.0);
-            let p01 = pt_from(grid, ki, hi + 1, 0.0);
+            let p00 = k_grid_point(grid, ki, hi, min_err, span_err, lift, 0.0);
+            let p10 = k_grid_point(grid, ki + 1, hi, min_err, span_err, lift, 0.0);
+            let p11 = k_grid_point(grid, ki + 1, hi + 1, min_err, span_err, lift, 0.0);
+            let p01 = k_grid_point(grid, ki, hi + 1, min_err, span_err, lift, 0.0);
             let avg = ((p00.y + p10.y + p11.y + p01.y) * 0.25 - 0.35).clamp(0.0, 2.25) / 2.25;
             let rgb = lerp_rgb(BLUE, AMBER, avg);
             push_terrain_quad(batch, p00, p10, p11, p01, rgb, 0.45);
-            // Independent f64 reference wireframe plotted from ref_grid (tiny z-bias only)
-            let r00 = pt_from(ref_grid, ki, hi, 0.015);
-            let r10 = pt_from(ref_grid, ki + 1, hi, 0.015);
-            let r01 = pt_from(ref_grid, ki, hi + 1, 0.015);
-            let cell_ok = (grid[ki][hi] - ref_grid[ki][hi]).abs() <= 1e-4;
-            let wc = if cell_ok { EMERALD } else { CORAL };
-            batch.push_line(r00, r10, [wc[0], wc[1], wc[2], 0.80]);
-            batch.push_line(r00, r01, [wc[0], wc[1], wc[2], 0.80]);
         }
     }
+    push_k_grid_wireframe(batch, grid, ref_grid, min_err, span_err, lift);
 
-    let mp = pt_from(grid, kg.best_k, kg.best_h, 0.0);
+    let mp = k_grid_point(grid, kg.best_k, kg.best_h, min_err, span_err, lift, 0.0);
     push_sphere_lit(
         batch,
         mp.add(Vec3::new(0.0, 0.16, 0.0)),
@@ -327,7 +356,9 @@ pub fn build_score_floor_cut(cache: &C5QueryCache, p: &SceneParams, batch: &mut 
     push_studio_grid(batch, -0.02, 3.8, 3.4, 0.65);
     let rows = &cache.mvp_all;
     let cut_x = -2.8 + (f32::from(p.min_starts) / 36.0) * 5.6;
-    let plane_a = 0.24 * smoothstep(0.0, 2.5, p.time_sec + 1.0);
+    let plane_a = 0.24
+        * p.progress
+            .unwrap_or_else(|| smoothstep(0.0, 2.5, p.time_sec + 1.0));
 
     // Vertical min_starts floor cut plane
     push_box_lit(

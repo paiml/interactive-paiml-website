@@ -14,16 +14,16 @@ mod dom;
 #[cfg(target_arch = "wasm32")]
 mod webgl;
 
-use dds_sim_core::{SoccerDb, DEFAULT_SEED, SEASONS};
+use dds_sim_core::{LeagueSpec, SoccerDb, DEFAULT_SEED, LEAGUE_SPECS, SEASONS};
 
 pub use math3d::{
     bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, CAMERA_MAX_DISTANCE,
     CAMERA_MIN_DISTANCE, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
 };
 pub use models::{
-    count_k_grid_parity, sql_check_towers, sql_date_slot_stages, sql_k_grid, sql_mvp_scores,
-    sql_params_sweep_grid, sql_recursive_cte_layers, sql_view_dag_counts, C5CacheKey, C5QueryCache,
-    SqlKGridResult, HA_GRID, K_GRID,
+    count_k_grid_parity, is_sql_shortlist, sql_check_towers, sql_date_slot_entries, sql_k_grid,
+    sql_mvp_scores, sql_params_sweep_grid, sql_recursive_cte_layers, sql_view_dag_counts,
+    C5CacheKey, C5QueryCache, SqlKGridResult, HA_GRID, K_GRID,
 };
 pub use scenes_a::SceneParams;
 
@@ -68,7 +68,7 @@ fn query_cte7(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
     c.layers = sql_recursive_cte_layers(db, p.league_id, p.season_idx, 20.0, 100.0, 7).0;
 }
 fn query_date_slots(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
-    c.date_stages = sql_date_slot_stages(db, p.league_id, p.season_idx);
+    c.date_slots = sql_date_slot_entries(db, p.league_id, p.season_idx);
 }
 fn query_cte8(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
     c.layers = sql_recursive_cte_layers(db, p.league_id, p.season_idx, 20.0, 100.0, 8).0;
@@ -110,7 +110,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         preset: DdsC5Preset::UpdateRuleLayers,
         slug: "c5-update-rule-layers",
         snake: "c5_update_rule_layers",
-        aria: "3D stacked SQL Elo update rule layers showing state after each match",
+        aria: "3D stacked SQL Elo rating checkpoints sampled evenly across a season",
         cam: [0.42, 0.34, 8.6, 0.0, 1.35, 0.0],
         orbit: 0.10,
         query: query_cte7,
@@ -120,7 +120,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         preset: DdsC5Preset::OrderDateSlots,
         slug: "c5-order-date-slots",
         snake: "c5_order_date_slots",
-        aria: "3D date-ordered match timeline slots with same-day match ID stacks",
+        aria: "3D date-ordered matchday slots with same-day match ID stacks",
         cam: [0.32, 0.36, 8.6, 0.0, 0.95, 0.0],
         orbit: 0.07,
         query: query_date_slots,
@@ -130,7 +130,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         preset: DdsC5Preset::RecursiveCteUnroll,
         slug: "c5-recursive-cte-unroll",
         snake: "c5_recursive_cte_unroll",
-        aria: "3D unrolled recursive CTE strata reading ratings from the layer below",
+        aria: "3D unrolled recursive CTE season checkpoints linking each stratum to the prior checkpoint",
         cam: [0.46, 0.42, 8.8, 0.0, 1.35, 0.0],
         orbit: 0.16,
         query: query_cte8,
@@ -150,7 +150,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         preset: DdsC5Preset::SqlKGrid,
         slug: "c5-sql-k-grid",
         snake: "c5_sql_k_grid",
-        aria: "3D SQL elo_params K-factor error surface cross-checked against independent f64 reference wireframe",
+        aria: "3D SQL elo_params K-factor error surface with f64 numerical precision-check wireframe",
         cam: [0.60, 0.48, 8.6, 0.0, 1.05, 0.0],
         orbit: 0.16,
         query: query_k_grid,
@@ -264,7 +264,7 @@ const FLAG_REDUCED: u8 = 1 << 1;
 const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
-const FLAG_CAM_OVERRIDE: u8 = 1 << 5;
+const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
 
 /// Unified pure-Rust controller for all 11 Course 5 WebGL2 simulations.
 pub struct DdsC5Controller {
@@ -475,12 +475,15 @@ impl DdsC5Controller {
     }
 
     pub fn reset(&mut self) {
+        if self.db.seed != DEFAULT_SEED {
+            self.db = SoccerDb::generate(DEFAULT_SEED);
+        }
         self.camera = self.preset.default_camera();
         self.params = SceneParams::default();
         self.speed = 1.0;
         self.steps = 0;
         self.scenario_idx = 0;
-        self.flags &= !FLAG_CAM_OVERRIDE;
+        self.flags &= !FLAG_YAW_OVERRIDE;
         self.sync_cache();
         self.flags |= FLAG_DIRTY;
     }
@@ -505,12 +508,12 @@ impl DdsC5Controller {
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         self.camera.orbit(d_yaw, d_pitch);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_YAW_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn zoom_camera(&mut self, factor: f32) {
         self.camera.zoom(factor);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_DIRTY;
     }
 
     pub fn advance_frame(&mut self, dt_sec: f32) {
@@ -529,14 +532,14 @@ impl DdsC5Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
-    /// Preserves custom camera overrides (`yaw`/`pitch`/`zoom`/`orbit_deg`) when active.
+    /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
         self.params.time_sec = t_sec;
-        if (self.flags & FLAG_CAM_OVERRIDE) == 0 {
-            self.camera = self.preset.default_camera();
+        if (self.flags & FLAG_YAW_OVERRIDE) == 0 {
+            self.camera.yaw = self.preset.default_camera().yaw;
             self.camera
                 .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -547,7 +550,7 @@ impl DdsC5Controller {
     fn step_inner(&mut self, dt_sec: f32) {
         self.params.time_sec += dt_sec;
         self.steps = self.steps.saturating_add(1);
-        if (self.flags & (FLAG_DRAGGING | FLAG_CAM_OVERRIDE)) == 0 {
+        if (self.flags & (FLAG_DRAGGING | FLAG_YAW_OVERRIDE)) == 0 {
             self.camera
                 .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -562,21 +565,19 @@ impl DdsC5Controller {
     }
     fn set_orbit_deg(&mut self, n: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + n.to_radians();
-        self.flags |= FLAG_CAM_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
     fn set_yaw(&mut self, n: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + n;
-        self.flags |= FLAG_CAM_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
     fn set_pitch(&mut self, n: f32) {
         self.camera.pitch = (self.preset.default_camera().pitch + n).clamp(-1.35, 1.35);
-        self.flags |= FLAG_CAM_OVERRIDE;
     }
     fn set_zoom(&mut self, n: f32) {
         if n > 0.0 {
             self.camera.distance = (self.preset.default_camera().distance * n.clamp(0.25, 4.0))
                 .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
-            self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
     fn set_progress(&mut self, n: f32) {
@@ -590,7 +591,7 @@ impl DdsC5Controller {
         if let Some(p) = DdsC5Preset::from_attr(val) {
             self.preset = p;
             self.camera = p.default_camera();
-            self.flags &= !FLAG_CAM_OVERRIDE;
+            self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
     fn set_scenario_str(&mut self, val: &str) {
@@ -705,22 +706,25 @@ impl DdsC5Controller {
         }
     }
 
+    fn league_spec(league_id: u16) -> &'static LeagueSpec {
+        LEAGUE_SPECS
+            .iter()
+            .find(|s| s.id == league_id)
+            .unwrap_or(&LEAGUE_SPECS[0])
+    }
+
+    fn league_label(league_id: u16) -> String {
+        let spec = Self::league_spec(league_id);
+        let mut s = String::with_capacity(spec.code.len() + 5 + spec.country.len());
+        s.push_str(spec.code);
+        s.push_str(" · ");
+        s.push_str(spec.country);
+        s
+    }
+
     #[must_use]
-    pub fn scenario_label(&self) -> &'static str {
-        const LABELS: [&str; 11] = [
-            "ENG · Premier",
-            "ESP · Primera",
-            "ITA · Serie Uno",
-            "FRA · Ligue Un",
-            "GER · Federal",
-            "NED · Eerste",
-            "POR · Liga Norte",
-            "BEL · Pro League",
-            "SCO · Highland",
-            "POL · Ekstra",
-            "SUI · Alpine",
-        ];
-        LABELS[usize::from(self.params.league_id.saturating_sub(1)).min(10)]
+    pub fn scenario_label(&self) -> String {
+        Self::league_label(self.params.league_id)
     }
 
     #[must_use]
@@ -781,10 +785,17 @@ impl DdsC5Controller {
     }
 
     /// Populate and return `(camera, scene_batch)` for WebGL2 rendering.
+    /// Under `prefers-reduced-motion`, defaults unset `progress`/`height` to `1.0` so static
+    /// frames show the completed analytical state rather than a partially built animation.
     pub fn prepare_scene(&mut self) -> (&Camera3D, &SceneBatch) {
         self.sync_cache();
         self.batch.clear();
-        (self.preset.spec().build)(&self.cache, &self.params, &mut self.batch);
+        let mut effective = self.params.clone();
+        if self.is_reduced_motion() {
+            effective.progress.get_or_insert(1.0);
+            effective.height.get_or_insert(1.0);
+        }
+        (self.preset.spec().build)(&self.cache, &effective, &mut self.batch);
         (&self.camera, &self.batch)
     }
 }
@@ -984,9 +995,21 @@ mod tests {
             assert!(!ctrl.scenario_label().is_empty());
         }
         ctrl.apply_params("league=FRA");
-        assert_eq!(ctrl.scenario_label(), "FRA · Ligue Un");
+        assert_eq!(ctrl.scenario_label(), "FRA · France");
         ctrl.apply_params("league=11");
-        assert_eq!(ctrl.scenario_label(), "SUI · Alpine");
+        assert_eq!(ctrl.scenario_label(), "SUI · Switzerland");
+        for spec in &LEAGUE_SPECS {
+            let expected = format!("{} · {}", spec.code, spec.country);
+            for param in [
+                format!("league={}", spec.id),
+                format!("league={}", spec.code),
+            ] {
+                ctrl.apply_params(&param);
+                assert_eq!(ctrl.scenario_label(), expected, "league {param}");
+            }
+        }
+        assert_eq!(DdsC5Controller::league_label(0), "ENG · England");
+        assert_eq!(DdsC5Controller::league_label(99), "ENG · England");
         ctrl.reset();
         assert_eq!(ctrl.steps_text(), "0");
     }
@@ -1007,6 +1030,7 @@ mod tests {
         assert!(parse_manual_step_query("?manual_step=1"));
         assert!(parse_manual_step_query("?embed=1&manual_step=true"));
         assert!(!parse_manual_step_query("?manual_step=0"));
+        assert!(!parse_manual_step_query("?embed=1&chrome=0&alpha=1"));
         assert!(!parse_manual_step_query(""));
 
         assert_eq!(
@@ -1019,16 +1043,182 @@ mod tests {
             Some(DdsC5Preset::RankRibbons)
         );
         assert_eq!(parse_sim_query("?x=1"), None);
-        assert!(boot_js("dds_c5_web.js").unwrap().contains("dds_c5_web.js"));
-        assert!(boot_js("dds_c5_web.mjs").is_ok());
+        assert_eq!(
+            boot_js("dds_c5_web.js").unwrap(),
+            "import init from \"./dds_c5_web.js\";\nvoid init();\n"
+        );
+        assert_eq!(
+            boot_js("dds_c5_web.mjs").unwrap(),
+            "import init from \"./dds_c5_web.mjs\";\nvoid init();\n"
+        );
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("../evil.js").is_err());
     }
 
     #[test]
+    fn camera_zoom_and_pitch_overrides_are_order_independent_with_step_to() {
+        let mut a = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
+        let mut b = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
+
+        a.step_to(5.0);
+        a.apply_params("zoom=1.1&pitch=0.05");
+
+        b.apply_params("zoom=1.1&pitch=0.05");
+        b.step_to(5.0);
+
+        assert_eq!(a.camera.yaw.to_bits(), b.camera.yaw.to_bits());
+        assert_eq!(a.camera.pitch.to_bits(), b.camera.pitch.to_bits());
+        assert_eq!(a.camera.distance.to_bits(), b.camera.distance.to_bits());
+
+        let (_, ba) = a.prepare_scene();
+        let (_, bb) = b.prepare_scene();
+        assert_eq!(ba.solid_tris, bb.solid_tris);
+        assert_eq!(ba.glass_tris, bb.glass_tris);
+        assert_eq!(ba.lines, bb.lines);
+        assert_eq!(ba.points, bb.points);
+
+        let yaw_before = a.camera.yaw;
+        a.zoom_camera(1.10);
+        a.step_deterministic(1.0);
+        assert!((a.camera.yaw - yaw_before).abs() > 0.05);
+    }
+
+    #[test]
+    fn reset_restores_default_seed_and_readouts() {
+        let mut ctrl = DdsC5Controller::new(DdsC5Preset::ViewDag, false);
+        let default_metric = ctrl.metric_readout();
+        let default_invariant = ctrl.invariant_readout();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+
+        ctrl.apply_params("seed=1209&t=3.0&speed=2.0");
+        assert_eq!(ctrl.db.seed, 1209);
+        assert!(ctrl.metric_readout().contains("seed=1209"));
+
+        ctrl.reset();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert_eq!(ctrl.metric_readout(), default_metric);
+        assert_eq!(ctrl.invariant_readout(), default_invariant);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+
+        ctrl.reset();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert_eq!(ctrl.invariant_readout(), default_invariant);
+    }
+
+    fn count_line_color(batch: &SceneBatch, col: [f32; 3]) -> usize {
+        batch
+            .lines
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .filter(|v| {
+                (v[6] - col[0]).abs() < 0.03
+                    && (v[7] - col[1]).abs() < 0.03
+                    && (v[8] - col[2]).abs() < 0.03
+            })
+            .count()
+    }
+
+    #[test]
+    fn c5_k_grid_wireframe_colors_all_49_cells_including_far_edges() {
+        let mut kg = DdsC5Controller::new(DdsC5Preset::SqlKGrid, false);
+        assert!(kg.invariant_readout().starts_with("Parity 49/49"));
+        let (_, clean_batch) = kg.prepare_scene();
+        assert_eq!(count_line_color(clean_batch, math3d::CORAL), 0);
+        assert_eq!(count_line_color(clean_batch, math3d::EMERALD), 168);
+
+        // Mutate interior corner [0][0] -> incident wireframe segments turn CORAL.
+        let orig_00 = kg.cache.k_grid.ref_grid[0][0];
+        kg.cache.k_grid.ref_grid[0][0] += 0.05;
+        kg.cache.k_grid.parity_cells =
+            count_k_grid_parity(&kg.cache.k_grid.grid, &kg.cache.k_grid.ref_grid, 1e-4);
+        assert!(kg.invariant_readout().starts_with("Parity 48/49"));
+        let (_, batch_00) = kg.prepare_scene();
+        assert_eq!(count_line_color(batch_00, math3d::CORAL), 4);
+
+        // Restore [0][0] and mutate far corner [6][6] -> far-edge wireframe segments turn CORAL!
+        kg.cache.k_grid.ref_grid[0][0] = orig_00;
+        kg.cache.k_grid.ref_grid[6][6] += 0.05;
+        kg.cache.k_grid.parity_cells =
+            count_k_grid_parity(&kg.cache.k_grid.grid, &kg.cache.k_grid.ref_grid, 1e-4);
+        assert!(kg.invariant_readout().starts_with("Parity 48/49"));
+        let (_, batch_66) = kg.prepare_scene();
+        assert_eq!(count_line_color(batch_66, math3d::CORAL), 4);
+    }
+
+    #[test]
+    fn c5_reduced_motion_and_shortlist_consistency() {
+        // Reduced-motion users get the completed analytical state at t=0 (not partial build).
+        for preset in [
+            DdsC5Preset::UpdateRuleLayers,
+            DdsC5Preset::RecursiveCteUnroll,
+            DdsC5Preset::CheckTowers,
+            DdsC5Preset::ScoreFloorCut,
+        ] {
+            let mut reduced = DdsC5Controller::new(preset, true);
+            let mut full = DdsC5Controller::new(preset, false);
+            full.apply_params("progress=1.0&height=1.0");
+            let (_, br) = reduced.prepare_scene();
+            let (_, bf) = full.prepare_scene();
+            assert_eq!(
+                br.solid_tris, bf.solid_tris,
+                "reduced != full for {preset:?}"
+            );
+            assert_eq!(
+                br.glass_tris, bf.glass_tris,
+                "reduced != full for {preset:?}"
+            );
+        }
+
+        // ScoreBreakdownStacks draws ONLY is_sql_shortlist players (consistent with ViewDag).
+        let cache = C5QueryCache {
+            mvp_elig: vec![
+                // Non-shortlisted #1 (rating_rank == score_rank, gap == 0)
+                models::SqlMvpRow {
+                    player_api_id: 1,
+                    rating_norm: 0.95,
+                    win_share: 0.90,
+                    starts: 30,
+                    team_elo: 1600.0,
+                    score: 0.935,
+                    rating_rank: 1,
+                    score_rank: 1,
+                },
+                // Shortlisted player (score_rank <= 24 && rating_rank - score_rank >= 2)
+                models::SqlMvpRow {
+                    player_api_id: 2,
+                    rating_norm: 0.60,
+                    win_share: 0.85,
+                    starts: 26,
+                    team_elo: 1580.0,
+                    score: 0.675,
+                    rating_rank: 10,
+                    score_rank: 2,
+                },
+            ],
+            ..C5QueryCache::default()
+        };
+        let params = SceneParams {
+            progress: Some(1.0),
+            ..SceneParams::default()
+        };
+        let mut batch = SceneBatch::new();
+        scenes_b::build_score_breakdown_stacks(&cache, &params, &mut batch);
+        // Only 1 stack should be drawn -> centered at x = -3.25 (none at x = -1.95).
+        let x_slots: usize = batch
+            .solid_tris
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .filter(|v| v[1] > 0.0 && (v[0] - (-1.95)).abs() < 0.35)
+            .count();
+        assert_eq!(x_slots, 0, "non-shortlisted player should not be stacked");
+    }
+
+    #[test]
     fn c5_round3_behavioral_and_safety_invariants() {
-        // 1. step_deterministic preserves FLAG_CAM_OVERRIDE & matches step_to; reset restores speed.
+        // 1. step_deterministic preserves FLAG_YAW_OVERRIDE & matches step_to; reset restores speed.
         let mut a = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
         let mut b = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
         a.apply_params("yaw=0.25&speed=4");
@@ -1056,17 +1246,7 @@ mod tests {
         let (_, cbatch) = chk.prepare_scene();
         assert!(!cbatch.points.is_empty());
 
-        // 4. SqlKGrid reports genuine 49/49 parity and handles mismatched cells (coral branch).
-        let mut kg = DdsC5Controller::new(DdsC5Preset::SqlKGrid, false);
-        assert!(kg.invariant_readout().starts_with("Parity 49/49"));
-        kg.cache.k_grid.ref_grid[0][0] += 0.05;
-        kg.cache.k_grid.parity_cells =
-            count_k_grid_parity(&kg.cache.k_grid.grid, &kg.cache.k_grid.ref_grid, 1e-4);
-        assert!(kg.invariant_readout().starts_with("Parity 48/49"));
-        let (_, kbatch) = kg.prepare_scene();
-        assert!(!kbatch.points.is_empty());
-
-        // 5. build_rank_ribbons handles 0 rows and 1 row without panicking.
+        // 4. build_rank_ribbons handles 0 rows and 1 row without panicking.
         let params = SceneParams::default();
         let mut empty_cache = C5QueryCache::default();
         let mut rbatch = SceneBatch::new();
@@ -1086,13 +1266,13 @@ mod tests {
         scenes_b::build_rank_ribbons(&empty_cache, &params, &mut rbatch);
         assert!(!rbatch.points.is_empty());
 
-        // 6. season_idx genuinely updates MVP scenes' cached rows.
+        // 5. season_idx genuinely updates MVP scenes' cached rows.
         let mut mvp = DdsC5Controller::new(DdsC5Preset::ScoreBreakdownStacks, false);
         let s5_top = mvp.cache.mvp_elig[0].score;
         mvp.apply_params("season=0");
         assert_ne!(mvp.cache.mvp_elig[0].score.to_bits(), s5_top.to_bits());
 
-        // 7. Cover low-Elo coral band in TeamEloColors and vertical seam in SqlParamsSweep.
+        // 6. Cover low-Elo coral band in TeamEloColors and vertical seam in SqlParamsSweep.
         let mut low_cache = C5QueryCache {
             mvp_elig: vec![models::SqlMvpRow {
                 player_api_id: 202,

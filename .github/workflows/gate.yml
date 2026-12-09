@@ -345,36 +345,13 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test --locked
           cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: DDS Sim Core Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/dds-sim-core
+      - name: DDS Sim Core & C1 Web Gate (Fmt, Clippy, Tests, Coverage, Bindgen & WASM Size)
         run: |
           set -euo pipefail
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100
-      - name: DDS C1 Web Check, Clippy, Tests, Coverage (100% lines) & WASM Size Gate
-        working-directory: crates/dds-c1-web
-        run: |
-          set -euo pipefail
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100
-          cargo build --locked --target wasm32-unknown-unknown --release
-          rm -rf /tmp/dds-c1-pkg
-          wasm-bindgen --target web --no-typescript --out-dir /tmp/dds-c1-pkg target/wasm32-unknown-unknown/release/dds_c1_web.wasm
-          wasm_gz=$(gzip -9 -c /tmp/dds-c1-pkg/dds_c1_web_bg.wasm | wc -c)
-          js_gz=$(gzip -9 -c /tmp/dds-c1-pkg/dds_c1_web.js | wc -c)
-          combined_gz=$((wasm_gz + js_gz))
-          echo "dds-c1-web post-bindgen wasm gz: ${wasm_gz} B (<= 58368 B), combined gz: ${combined_gz} B (<= 65000 B)"
-          rm -rf /tmp/dds-c1-pkg
-          test "${wasm_gz}" -gt 0
-          test "${wasm_gz}" -le 58368
-          test "${combined_gz}" -le 65000
-      - name: DDS C5 Web Check, Clippy, Tests, Coverage (100% lines) & WASM Size Gate
+          make dds-c1-gate
+          cargo llvm-cov --locked --lib --manifest-path crates/dds-sim-core/Cargo.toml --show-missing-lines --fail-under-lines 100
+          cargo llvm-cov --locked --lib --manifest-path crates/dds-c1-web/Cargo.toml --show-missing-lines --fail-under-lines 100
+      - name: DDS C5 Web Gate (Fmt, Clippy, Tests, Coverage, Bindgen & WASM Size)
         run: |
           set -euo pipefail
           make dds-c5-gate
