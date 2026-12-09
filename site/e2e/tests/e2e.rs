@@ -2358,7 +2358,7 @@ async fn verify_heat_runner_stage(
         route,
         "button[data-apr-fix]",
         Duration::from_secs(3),
-        |t| t.trim() == "Project to Verified Manifold",
+        |t| t.trim() == "Fix .apr Policy & Contract",
     )
     .await;
     verify_apr_editor_roundtrip(
