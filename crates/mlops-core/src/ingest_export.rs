@@ -160,16 +160,57 @@ fn gguf_fixed_size(vtype: u32) -> Option<usize> {
 
 fn read_gguf_value(buf: &[u8], pos: &mut usize, vtype: u32) -> Option<String> {
     match vtype {
-        0 => read_bytes(buf, pos, 1).map(|s| s[0].to_string()),
-        1 => read_bytes(buf, pos, 1).map(|s| (s[0] as i8).to_string()),
-        2 => read_bytes(buf, pos, 2).map(|s| u16::from_le_bytes([s[0], s[1]]).to_string()),
-        3 => read_bytes(buf, pos, 2).map(|s| i16::from_le_bytes([s[0], s[1]]).to_string()),
-        4 => read_u32(buf, pos).map(|v| v.to_string()),
-        5 => read_u32(buf, pos).map(|v| (v as i32).to_string()),
-        6 => read_u32(buf, pos).map(|b| f32::from_bits(b).to_string()),
-        7 => read_bytes(buf, pos, 1).map(|s| (s[0] != 0).to_string()),
-        8 => read_gguf_string(buf, pos),
-        9 => skip_gguf_array(buf, pos),
+        0 | 1 | 7 => read_gguf_byte(buf, pos, vtype),
+        2 | 3 => read_gguf_u16(buf, pos, vtype),
+        4..=6 => read_gguf_u32(buf, pos, vtype),
+        8 | 9 => read_gguf_compound(buf, pos, vtype),
+        _ => read_gguf_u64(buf, pos, vtype),
+    }
+}
+
+/// A string (type 8) or an array (type 9).
+fn read_gguf_compound(buf: &[u8], pos: &mut usize, vtype: u32) -> Option<String> {
+    if vtype == 8 {
+        read_gguf_string(buf, pos)
+    } else {
+        skip_gguf_array(buf, pos)
+    }
+}
+
+/// uint8 (0), int8 (1) or bool (7).
+fn read_gguf_byte(buf: &[u8], pos: &mut usize, vtype: u32) -> Option<String> {
+    let b = read_bytes(buf, pos, 1)?[0];
+    Some(match vtype {
+        0 => b.to_string(),
+        1 => (b as i8).to_string(),
+        _ => (b != 0).to_string(),
+    })
+}
+
+/// uint16 (2) or int16 (3).
+fn read_gguf_u16(buf: &[u8], pos: &mut usize, vtype: u32) -> Option<String> {
+    let s = read_bytes(buf, pos, 2)?;
+    let v = u16::from_le_bytes([s[0], s[1]]);
+    Some(if vtype == 2 {
+        v.to_string()
+    } else {
+        (v as i16).to_string()
+    })
+}
+
+/// uint32 (4), int32 (5) or float32 (6).
+fn read_gguf_u32(buf: &[u8], pos: &mut usize, vtype: u32) -> Option<String> {
+    let v = read_u32(buf, pos)?;
+    Some(match vtype {
+        4 => v.to_string(),
+        5 => (v as i32).to_string(),
+        _ => f32::from_bits(v).to_string(),
+    })
+}
+
+/// uint64 (10), int64 (11) or float64 (12); any other type is unknown and reads nothing.
+fn read_gguf_u64(buf: &[u8], pos: &mut usize, vtype: u32) -> Option<String> {
+    match vtype {
         10 => read_u64(buf, pos).map(|v| v.to_string()),
         11 => read_u64(buf, pos).map(|v| (v as i64).to_string()),
         12 => read_u64(buf, pos).map(|b| f64::from_bits(b).to_string()),
@@ -279,18 +320,24 @@ fn build_accelerate_yaml(sharding: ShardingMode, world_size: usize) -> String {
     }
 }
 
-fn build_trl_python(model: &ModelSpec, train_cfg: &TrainingConfig) -> String {
-    let grad_ckpt = !matches!(
-        train_cfg.checkpoint,
-        ActivationCheckpoint::NoneStandard | ActivationCheckpoint::NoneFlash
-    );
-    let liger = if train_cfg.chunked_ce {
+fn py_bool(v: bool) -> &'static str {
+    if v {
         "True"
     } else {
         "False"
-    };
-    let ckpt_py = if grad_ckpt { "True" } else { "False" };
-    let lora_block = match train_cfg.method {
+    }
+}
+
+fn py_target_modules(all_linear: bool) -> &'static str {
+    if all_linear {
+        "\"all-linear\""
+    } else {
+        "[\"q_proj\", \"k_proj\", \"v_proj\", \"o_proj\"]"
+    }
+}
+
+fn lora_python(method: &TrainMethod) -> String {
+    match *method {
         TrainMethod::FullFt => String::from("# Full fine-tuning (no LoRA adapter)\n"),
         TrainMethod::LoRa {
             rank,
@@ -298,11 +345,7 @@ fn build_trl_python(model: &ModelSpec, train_cfg: &TrainingConfig) -> String {
         } => format!(
             "from peft import LoraConfig\nlora = LoraConfig(r={rank}, lora_alpha={}, target_modules={})\n",
             rank * 2,
-            if target_all_linear {
-                "\"all-linear\""
-            } else {
-                "[\"q_proj\", \"k_proj\", \"v_proj\", \"o_proj\"]"
-            }
+            py_target_modules(target_all_linear)
         ),
         TrainMethod::QLoRa {
             rank,
@@ -311,17 +354,20 @@ fn build_trl_python(model: &ModelSpec, train_cfg: &TrainingConfig) -> String {
         } => format!(
             "from peft import LoraConfig\n# QLoRA NF4 (double_quant={double_quant})\nlora = LoraConfig(r={rank}, lora_alpha={}, target_modules={})\n",
             rank * 2,
-            if target_all_linear {
-                "\"all-linear\""
-            } else {
-                "[\"q_proj\", \"k_proj\", \"v_proj\", \"o_proj\"]"
-            }
+            py_target_modules(target_all_linear)
         ),
         TrainMethod::Dpo { rank, .. } | TrainMethod::Grpo { rank, .. } => format!(
             "from peft import LoraConfig\nlora = LoraConfig(r={rank}, lora_alpha={}, target_modules=\"all-linear\")\n",
             rank * 2
         ),
-    };
+    }
+}
+
+fn build_trl_python(model: &ModelSpec, train_cfg: &TrainingConfig) -> String {
+    let grad_ckpt = !matches!(
+        train_cfg.checkpoint,
+        ActivationCheckpoint::NoneStandard | ActivationCheckpoint::NoneFlash
+    );
     format!(
         concat!(
             "from trl import SFTConfig, SFTTrainer\n",
@@ -335,7 +381,12 @@ fn build_trl_python(model: &ModelSpec, train_cfg: &TrainingConfig) -> String {
             "    use_liger_kernel={},\n",
             ")\n"
         ),
-        lora_block, model.id, train_cfg.micro_batch_size, train_cfg.seq_len, ckpt_py, liger
+        lora_python(&train_cfg.method),
+        model.id,
+        train_cfg.micro_batch_size,
+        train_cfg.seq_len,
+        py_bool(grad_ckpt),
+        py_bool(train_cfg.chunked_ce)
     )
 }
 

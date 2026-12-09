@@ -151,18 +151,7 @@ impl SimStateV1 {
     /// Serialize to canonical JSON with fixed key order, shortest round-trip floats,
     /// `-0.0 -> 0.0` normalization, and NaN/Inf/schema refusal.
     pub fn to_canonical_json(&self) -> Result<String, ContractError> {
-        if self.schema != SIM_STATE_SCHEMA_V1 {
-            return Err(ContractError::state_fail(
-                "unsupported_schema",
-                self.schema.to_string(),
-            ));
-        }
-        if self.page_id.is_empty() {
-            return Err(ContractError::state_fail("empty_page_id", "<empty>"));
-        }
-        if self.preset_id.is_empty() {
-            return Err(ContractError::state_fail("empty_preset_id", "<empty>"));
-        }
+        self.check_header()?;
 
         let mut out = String::with_capacity(128);
         out.push_str("{\"schema\":1,\"page_id\":");
@@ -173,36 +162,19 @@ impl SimStateV1 {
         out.push_str(&self.seed.to_string());
         out.push_str(",\"params\":{");
         for (i, (k, v)) in self.params.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            write_json_string(&mut out, k);
-            out.push(':');
+            write_json_key(&mut out, i, k);
             out.push_str(&format_canonical_f64(*v)?);
         }
         out.push('}');
 
         if let Some(cam) = &self.camera {
-            let norm = cam.normalized()?;
-            out.push_str(",\"camera\":{\"pos\":");
-            write_vec3(&mut out, norm.pos)?;
-            out.push_str(",\"target\":");
-            write_vec3(&mut out, norm.target)?;
-            out.push_str(",\"up\":");
-            write_vec3(&mut out, norm.up)?;
-            out.push_str(",\"fov\":");
-            out.push_str(&format_canonical_f64(norm.fov)?);
-            out.push('}');
+            write_camera(&mut out, cam)?;
         }
 
         if let Some(patches) = &self.patches {
             out.push_str(",\"patches\":{");
             for (i, (k, v)) in patches.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                write_json_string(&mut out, k);
-                out.push(':');
+                write_json_key(&mut out, i, k);
                 write_json_string(&mut out, v);
             }
             out.push('}');
@@ -215,6 +187,22 @@ impl SimStateV1 {
 
         out.push('}');
         Ok(out)
+    }
+
+    fn check_header(&self) -> Result<(), ContractError> {
+        if self.schema != SIM_STATE_SCHEMA_V1 {
+            return Err(ContractError::state_fail(
+                "unsupported_schema",
+                self.schema.to_string(),
+            ));
+        }
+        if self.page_id.is_empty() {
+            return Err(ContractError::state_fail("empty_page_id", "<empty>"));
+        }
+        if self.preset_id.is_empty() {
+            return Err(ContractError::state_fail("empty_preset_id", "<empty>"));
+        }
+        Ok(())
     }
 
     /// Strictly parse canonical JSON, refusing unknown fields, duplicate fields,
@@ -333,11 +321,18 @@ pub fn streaming_inflate_capped(
             ));
         }
         out.extend_from_slice(&chunk[..res.bytes_written]);
-        match res.status {
-            Ok(MZStatus::StreamEnd) => return Ok(out),
-            Ok(MZStatus::Ok) if res.bytes_consumed > 0 || res.bytes_written > 0 => {}
-            _ => return Err(ContractError::state_fail("inflate_corrupt", "stream_error")),
+        if stream_ended(res.status, res.bytes_consumed + res.bytes_written)? {
+            return Ok(out);
         }
+    }
+}
+
+/// True at stream end, false to keep going; a step that moved no bytes is corrupt.
+fn stream_ended(status: miniz_oxide::MZResult, moved: usize) -> Result<bool, ContractError> {
+    match status {
+        Ok(MZStatus::StreamEnd) => Ok(true),
+        Ok(MZStatus::Ok) if moved > 0 => Ok(false),
+        _ => Err(ContractError::state_fail("inflate_corrupt", "stream_error")),
     }
 }
 
@@ -371,14 +366,12 @@ pub fn base64url_encode(data: &[u8]) -> String {
 }
 
 fn b64_val(b: u8, ctx: &str) -> Result<u32, ContractError> {
-    match b {
-        b'A'..=b'Z' => Ok((b - b'A') as u32),
-        b'a'..=b'z' => Ok((b - b'a' + 26) as u32),
-        b'0'..=b'9' => Ok((b - b'0' + 52) as u32),
-        b'-' => Ok(62),
-        b'_' => Ok(63),
-        _ => Err(ContractError::state_fail("invalid_base64url_char", ctx)),
-    }
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    ALPHABET
+        .iter()
+        .position(|a| *a == b)
+        .map(|i| i as u32)
+        .ok_or_else(|| ContractError::state_fail("invalid_base64url_char", ctx))
 }
 
 /// Decode unpadded URL-safe base64 (RFC 4648 §5).
@@ -432,22 +425,54 @@ fn write_vec3(out: &mut String, v: [f64; 3]) -> Result<(), ContractError> {
     Ok(())
 }
 
+/// JSON escapes that are a backslash plus one character.
+const SIMPLE_ESCAPES: [(u8, char); 6] = [
+    (b'"', '"'),
+    (b'\\', '\\'),
+    (b'/', '/'),
+    (b'n', '\n'),
+    (b'r', '\r'),
+    (b't', '\t'),
+];
+
 fn write_json_string(out: &mut String, s: &str) {
     out.push('"');
     for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c => out.push(c),
+        // `/` is accepted escaped but is never escaped in canonical output.
+        let short = SIMPLE_ESCAPES.iter().find(|(_, c)| *c == ch && ch != '/');
+        if let Some((esc, _)) = short {
+            out.push('\\');
+            out.push(*esc as char);
+        } else if (ch as u32) < 0x20 {
+            out.push_str(&format!("\\u{:04x}", ch as u32));
+        } else {
+            out.push(ch);
         }
     }
     out.push('"');
+}
+
+/// Write object member `i`'s separator, key and colon.
+fn write_json_key(out: &mut String, i: usize, key: &str) {
+    if i > 0 {
+        out.push(',');
+    }
+    write_json_string(out, key);
+    out.push(':');
+}
+
+fn write_camera(out: &mut String, cam: &CameraState) -> Result<(), ContractError> {
+    let norm = cam.normalized()?;
+    out.push_str(",\"camera\":{\"pos\":");
+    write_vec3(out, norm.pos)?;
+    out.push_str(",\"target\":");
+    write_vec3(out, norm.target)?;
+    out.push_str(",\"up\":");
+    write_vec3(out, norm.up)?;
+    out.push_str(",\"fov\":");
+    out.push_str(&format_canonical_f64(norm.fov)?);
+    out.push('}');
+    Ok(())
 }
 
 struct JsonParser<'a> {
@@ -503,45 +528,43 @@ impl<'a> JsonParser<'a> {
         while !self.is_eof() {
             let ch = self.text[self.pos..].chars().next().unwrap_or('"');
             self.pos += ch.len_utf8();
-            if ch == '"' {
-                return Ok(out);
-            }
-            if ch == '\\' {
-                if self.is_eof() {
-                    return Err(ContractError::state_fail("unterminated_escape", "<eof>"));
-                }
-                let esc = self.src[self.pos];
-                self.pos += 1;
-                match esc {
-                    b'"' => out.push('"'),
-                    b'\\' => out.push('\\'),
-                    b'/' => out.push('/'),
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'u' => {
-                        let hex = self.text.get(self.pos..self.pos + 4).ok_or_else(|| {
-                            ContractError::state_fail("bad_unicode_escape", "<eof>")
-                        })?;
-                        let code = u32::from_str_radix(hex, 16)
-                            .map_err(|_| ContractError::state_fail("bad_unicode_escape", hex))?;
-                        let u = char::from_u32(code)
-                            .ok_or_else(|| ContractError::state_fail("bad_unicode_escape", hex))?;
-                        out.push(u);
-                        self.pos += 4;
-                    }
-                    other => {
-                        return Err(ContractError::state_fail(
-                            "unknown_escape",
-                            (other as char).to_string(),
-                        ));
-                    }
-                }
-            } else {
-                out.push(ch);
+            match ch {
+                '"' => return Ok(out),
+                '\\' => out.push(self.parse_escape()?),
+                _ => out.push(ch),
             }
         }
         Err(ContractError::state_fail("unterminated_string", "<eof>"))
+    }
+
+    /// Decode one escape sequence; the leading backslash is already consumed.
+    fn parse_escape(&mut self) -> Result<char, ContractError> {
+        if self.is_eof() {
+            return Err(ContractError::state_fail("unterminated_escape", "<eof>"));
+        }
+        let esc = self.src[self.pos];
+        self.pos += 1;
+        if esc == b'u' {
+            return self.parse_unicode_escape();
+        }
+        SIMPLE_ESCAPES
+            .iter()
+            .find(|(b, _)| *b == esc)
+            .map(|(_, c)| *c)
+            .ok_or_else(|| ContractError::state_fail("unknown_escape", (esc as char).to_string()))
+    }
+
+    fn parse_unicode_escape(&mut self) -> Result<char, ContractError> {
+        let hex = self
+            .text
+            .get(self.pos..self.pos + 4)
+            .ok_or_else(|| ContractError::state_fail("bad_unicode_escape", "<eof>"))?;
+        let code = u32::from_str_radix(hex, 16)
+            .map_err(|_| ContractError::state_fail("bad_unicode_escape", hex))?;
+        let u = char::from_u32(code)
+            .ok_or_else(|| ContractError::state_fail("bad_unicode_escape", hex))?;
+        self.pos += 4;
+        Ok(u)
     }
 
     fn parse_number_token(&mut self) -> Result<&'a str, ContractError> {
@@ -588,6 +611,15 @@ impl<'a> JsonParser<'a> {
     }
 
     fn parse_f64_map(&mut self) -> Result<BTreeMap<String, f64>, ContractError> {
+        self.parse_map("params", "duplicate_param", Self::parse_f64)
+    }
+
+    fn parse_map<V>(
+        &mut self,
+        name: &str,
+        duplicate: &'static str,
+        value: fn(&mut Self) -> Result<V, ContractError>,
+    ) -> Result<BTreeMap<String, V>, ContractError> {
         self.expect_byte(b'{')?;
         let mut map = BTreeMap::new();
         self.skip_ws();
@@ -598,61 +630,32 @@ impl<'a> JsonParser<'a> {
         loop {
             let k = self.parse_string()?;
             self.expect_byte(b':')?;
-            let v = self.parse_f64()?;
+            let v = value(self)?;
             if map.insert(k.clone(), v).is_some() {
-                return Err(ContractError::state_fail("duplicate_param", k));
+                return Err(ContractError::state_fail(duplicate, k));
             }
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => {
-                    self.pos += 1;
-                }
-                Some(b'}') => {
-                    self.pos += 1;
-                    return Ok(map);
-                }
-                other => {
-                    return Err(ContractError::state_fail(
-                        "json_syntax",
-                        format!("params map unexpected {:?}", other),
-                    ));
-                }
+            if self.parse_map_end(name)? {
+                return Ok(map);
             }
         }
     }
 
-    fn parse_string_map(&mut self) -> Result<BTreeMap<String, String>, ContractError> {
-        self.expect_byte(b'{')?;
-        let mut map = BTreeMap::new();
+    /// Consume the byte after a map entry: true for the closing brace, false for a comma.
+    fn parse_map_end(&mut self, name: &str) -> Result<bool, ContractError> {
         self.skip_ws();
-        if self.peek() == Some(b'}') {
-            self.pos += 1;
-            return Ok(map);
+        let next = self.peek();
+        if !matches!(next, Some(b',' | b'}')) {
+            return Err(ContractError::state_fail(
+                "json_syntax",
+                format!("{name} map unexpected {next:?}"),
+            ));
         }
-        loop {
-            let k = self.parse_string()?;
-            self.expect_byte(b':')?;
-            let v = self.parse_string()?;
-            if map.insert(k.clone(), v).is_some() {
-                return Err(ContractError::state_fail("duplicate_patch", k));
-            }
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => {
-                    self.pos += 1;
-                }
-                Some(b'}') => {
-                    self.pos += 1;
-                    return Ok(map);
-                }
-                other => {
-                    return Err(ContractError::state_fail(
-                        "json_syntax",
-                        format!("patches map unexpected {:?}", other),
-                    ));
-                }
-            }
-        }
+        self.pos += 1;
+        Ok(next == Some(b'}'))
+    }
+
+    fn parse_string_map(&mut self) -> Result<BTreeMap<String, String>, ContractError> {
+        self.parse_map("patches", "duplicate_patch", Self::parse_string)
     }
 
     fn consume_obj_sep(&mut self, ctx: &str) -> Result<bool, ContractError> {
@@ -761,6 +764,13 @@ impl<'a> JsonParser<'a> {
                 "preset_id",
             ),
             "seed" => set_once(&mut acc.seed, self.parse_u64()?, "duplicate_field", "seed"),
+            other => self.parse_root_payload(other, acc),
+        }
+    }
+
+    /// Root fields that carry the state payload rather than its identity.
+    fn parse_root_payload(&mut self, key: &str, acc: &mut RootFields) -> Result<(), ContractError> {
+        match key {
             "params" => set_once(
                 &mut acc.params,
                 self.parse_f64_map()?,

@@ -290,6 +290,20 @@ fn sim_path_bio_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <rect x=\"468\" y=\"218\" width=\"24\" height=\"24\" fill=\"{blu}\" fill-opacity=\"0.28\" stroke=\"{blu}\"/>",
             elev = t.bg_elev, bdr = t.border_subtle, grn = t.green, acc = t.accent, cor = t.coral, blu = t.blue
         )),
+        "heat-equation-2d" => Some(format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <rect x=\"164\" y=\"108\" width=\"312\" height=\"132\" fill=\"{blu}\" fill-opacity=\"0.18\" stroke=\"{blu}\" stroke-width=\"1.5\"/>\
+             <rect x=\"212\" y=\"128\" width=\"216\" height=\"92\" fill=\"{grn}\" fill-opacity=\"0.24\" stroke=\"{grn}\" stroke-width=\"1.6\"/>\
+             <rect x=\"256\" y=\"146\" width=\"128\" height=\"56\" fill=\"{acc}\" fill-opacity=\"0.34\" stroke=\"{acc}\" stroke-width=\"1.8\"/>\
+             <rect x=\"292\" y=\"160\" width=\"56\" height=\"28\" fill=\"{cor}\" fill-opacity=\"0.55\" stroke=\"{cor}\" stroke-width=\"2\"/>",
+            elev = t.bg_elev, bdr = t.border_subtle, blu = t.blue, grn = t.green, acc = t.accent, cor = t.coral
+        )),
+        _ => sim_flagship_graphic(slug, t),
+    }
+}
+
+fn sim_flagship_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    match slug {
         "glass-kernel-os" => Some(format!(
             "<polygon points=\"160,126 190,144 190,178 160,196 130,178 130,144\" fill=\"{elev}\" stroke=\"{grn}\" stroke-width=\"2.2\"/>\
              <polygon points=\"320,126 350,144 350,178 320,196 290,178 290,144\" fill=\"{elev}\" stroke=\"{acc}\" stroke-width=\"2.2\"/>\
@@ -322,14 +336,6 @@ fn sim_path_bio_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <circle cx=\"344\" cy=\"174\" r=\"8\" fill=\"{blu}\"/>\
              <circle cx=\"482\" cy=\"118\" r=\"8\" fill=\"{grn}\"/>",
             elev = t.bg_elev, bdr = t.border_subtle, acc = t.accent, blu = t.blue, grn = t.green, cor = t.coral
-        )),
-        "heat-equation-2d" => Some(format!(
-            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
-             <rect x=\"164\" y=\"108\" width=\"312\" height=\"132\" fill=\"{blu}\" fill-opacity=\"0.18\" stroke=\"{blu}\" stroke-width=\"1.5\"/>\
-             <rect x=\"212\" y=\"128\" width=\"216\" height=\"92\" fill=\"{grn}\" fill-opacity=\"0.24\" stroke=\"{grn}\" stroke-width=\"1.6\"/>\
-             <rect x=\"256\" y=\"146\" width=\"128\" height=\"56\" fill=\"{acc}\" fill-opacity=\"0.34\" stroke=\"{acc}\" stroke-width=\"1.8\"/>\
-             <rect x=\"292\" y=\"160\" width=\"56\" height=\"28\" fill=\"{cor}\" fill-opacity=\"0.55\" stroke=\"{cor}\" stroke-width=\"2\"/>",
-            elev = t.bg_elev, bdr = t.border_subtle, blu = t.blue, grn = t.green, acc = t.accent, cor = t.coral
         )),
         _ => None,
     }

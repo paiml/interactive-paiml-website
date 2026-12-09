@@ -312,6 +312,11 @@ fn draw_cgroup_and_reaper(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
         222.0,
         "CGROUP v2 + REAPER WATCHDOG",
     );
+    draw_memory_pressure(ops, snap);
+    draw_watchdog_status(ops, snap);
+}
+
+fn draw_memory_pressure(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
     let mem_pct = (snap.cgroup_mem_ratio * 100.0).clamp(0.0, 100.0);
     let mem_w = (mem_pct / 100.0 * 380.0).max(6.0);
     let mem_color = if snap.oom_kills > 0 || mem_pct > 80.0 {
@@ -340,7 +345,9 @@ fn draw_cgroup_and_reaper(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
         h: 22.0,
         color: mem_color,
     });
+}
 
+fn draw_watchdog_status(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
     let status_color = if snap.last_fault.is_some() {
         CORAL
     } else if snap.last_signal.is_some() {

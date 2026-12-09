@@ -151,33 +151,39 @@ impl WebOsApp {
     /// Apply key=value parameter overrides from `window.__paimlSim.setParams`.
     pub fn apply_params(&mut self, spec: &str) {
         for part in spec.split([';', '&', '\n']) {
-            let Some((k, v)) = part.split_once('=') else {
-                continue;
-            };
-            let key = k.trim();
-            let val = v.trim();
-            match key {
-                "preset" => {
-                    if let Ok(i) = val.parse::<usize>() {
-                        self.run_preset(i);
-                    } else if let Some(i) = WEBOS_PRESETS.iter().position(|(s, _)| *s == val) {
-                        self.run_preset(i);
-                    }
-                }
-                "cmd" => self.run_command(val),
-                "seed" => {
-                    if let Ok(seed) = val.parse::<u64>() {
-                        self.kernel = GlassKernel::new(seed);
-                        self.run_preset(self.scenario_idx);
-                    }
-                }
-                "pids_max" => {
-                    if let Ok(p) = val.parse::<usize>() {
-                        self.kernel.cgroup.pids_max = p.clamp(4, webos_core::MAX_PROCS);
-                    }
-                }
-                _ => {}
+            if let Some((k, v)) = part.split_once('=') {
+                self.apply_param(k.trim(), v.trim());
             }
+        }
+    }
+
+    fn apply_param(&mut self, key: &str, val: &str) {
+        match key {
+            "preset" => self.apply_preset_param(val),
+            "cmd" => self.run_command(val),
+            "seed" => self.apply_seed_param(val),
+            "pids_max" => {
+                let fallback = self.kernel.cgroup.pids_max;
+                let wanted = val.parse::<usize>().ok();
+                self.kernel.cgroup.pids_max =
+                    wanted.map_or(fallback, |p| p.clamp(4, webos_core::MAX_PROCS));
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_seed_param(&mut self, val: &str) {
+        if let Ok(seed) = val.parse::<u64>() {
+            self.kernel = GlassKernel::new(seed);
+            self.run_preset(self.scenario_idx);
+        }
+    }
+
+    /// Run a preset named by index or by slug.
+    fn apply_preset_param(&mut self, val: &str) {
+        let named = WEBOS_PRESETS.iter().position(|(s, _)| *s == val);
+        if let Some(i) = val.parse::<usize>().ok().or(named) {
+            self.run_preset(i);
         }
     }
 

@@ -95,102 +95,109 @@ impl K8sApp {
     pub fn trigger_scenario(&mut self, idx: usize) {
         self.scenario_idx = idx % K8S_SCENARIOS.len();
         match self.scenario_idx {
-            0 => {
-                self.cluster.mem_per_rps_mib = 1.0;
-                self.cluster.traffic_rps = 360.0;
-                for _ in 0..3 {
-                    self.cluster.step_tick(1.0);
-                    self.steps += 1;
-                }
-                let reps = self.cluster.deployments["api"].replicas;
-                self.log(&format!(
-                    "[HPA] 3x surge (360 rps): scaled api deployment to {reps} replicas"
-                ));
-            }
-            1 => {
-                let next_rev = self.cluster.deployments["api"].image_rev + 1;
-                let reps = self.cluster.deployments["api"].replicas;
-                let manifest = format!("deployment api {reps} {next_rev}\n");
-                let _ = self.cluster.apply_manifest(&manifest);
-                self.cluster.step_tick(1.0);
-                self.steps += 1;
-                self.log(&format!(
-                    "[Rollout] api -> rev {next_rev} (maxSurge=1, maxUnavailable=0, dropped={})",
-                    self.cluster.dropped_requests
-                ));
-            }
-            2 => {
-                let ready = self
-                    .cluster
-                    .pods
-                    .values()
-                    .filter(|p| p.phase == PodPhase::Running && p.probes.ready)
-                    .count()
-                    .max(1) as f64;
-                self.cluster.traffic_rps = (ready * 300.0).max(900.0);
-                self.cluster.mem_per_rps_mib = 6.0;
-                self.cluster.step_tick(1.0);
-                self.steps += 1;
-                self.log(
-                    "[OOMKill] memory spike exceeded 1024 MiB cgroup limit -> CrashLoopBackOff",
-                );
-            }
-            3 => {
-                let ready = self
-                    .cluster
-                    .pods
-                    .values()
-                    .filter(|p| p.phase == PodPhase::Running && p.probes.ready)
-                    .count()
-                    .max(1) as u32;
-                self.cluster.upsert_pdb(PodDisruptionBudget {
-                    name: "api-pdb".into(),
-                    label_key: "app".into(),
-                    label_val: "api".into(),
-                    min_available: ready,
-                    blocked_evictions: 0,
-                });
-                let pod_name = self.cluster.pods.keys().next().cloned().unwrap_or_default();
-                let res = self.cluster.try_evict_pod(&pod_name);
-                self.log(&format!(
-                    "[PDB] evict {pod_name} (minAvailable={ready}): {res:?}"
-                ));
-            }
-            _ => {
-                let mut labels = BTreeMap::new();
-                labels.insert("app".into(), "llm-train".into());
-                self.cluster.submit_standalone_pod(Pod {
-                    name: format!("train-gang-4gpu-{}", self.steps),
-                    owner_deployment: None,
-                    image_rev: 1,
-                    labels,
-                    tolerations: Vec::new(),
-                    requests: Resources {
-                        cpu_milli: 2000,
-                        mem_mib: 4096,
-                        gpus: 4,
-                    },
-                    limits: Resources {
-                        cpu_milli: 4000,
-                        mem_mib: 8192,
-                        gpus: 4,
-                    },
-                    actual_cpu_milli: 0,
-                    actual_mem_mib: 0,
-                    node: None,
-                    phase: PodPhase::Pending,
-                    probes: ProbeState::default(),
-                    restarts: 0,
-                    backoff_remaining_s: 0.0,
-                    last_backoff_s: 0.0,
-                    drain_remaining_s: 0.0,
-                    unschedulable_reason: None,
-                });
-                self.cluster.step_tick(0.5);
-                self.steps += 1;
-                self.log("[Scheduler] 4-GPU gang pod held Pending: insufficient nvidia.com/gpu");
-            }
+            0 => self.run_hpa_surge(),
+            1 => self.run_rollout(),
+            2 => self.run_oom_spike(),
+            3 => self.run_pdb_eviction(),
+            _ => self.run_gang_pod(),
         }
+    }
+
+    fn step_once(&mut self, dt_s: f64) {
+        self.cluster.step_tick(dt_s);
+        self.steps += 1;
+    }
+
+    /// Running and ready pods, at least 1.
+    fn ready_pods(&self) -> usize {
+        self.cluster
+            .pods
+            .values()
+            .filter(|p| p.phase == PodPhase::Running && p.probes.ready)
+            .count()
+            .max(1)
+    }
+
+    fn run_hpa_surge(&mut self) {
+        self.cluster.mem_per_rps_mib = 1.0;
+        self.cluster.traffic_rps = 360.0;
+        for _ in 0..3 {
+            self.step_once(1.0);
+        }
+        let reps = self.cluster.deployments["api"].replicas;
+        self.log(&format!(
+            "[HPA] 3x surge (360 rps): scaled api deployment to {reps} replicas"
+        ));
+    }
+
+    fn run_rollout(&mut self) {
+        let next_rev = self.cluster.deployments["api"].image_rev + 1;
+        let reps = self.cluster.deployments["api"].replicas;
+        let manifest = format!("deployment api {reps} {next_rev}\n");
+        let _ = self.cluster.apply_manifest(&manifest);
+        self.step_once(1.0);
+        self.log(&format!(
+            "[Rollout] api -> rev {next_rev} (maxSurge=1, maxUnavailable=0, dropped={})",
+            self.cluster.dropped_requests
+        ));
+    }
+
+    fn run_oom_spike(&mut self) {
+        let ready = self.ready_pods() as f64;
+        self.cluster.traffic_rps = (ready * 300.0).max(900.0);
+        self.cluster.mem_per_rps_mib = 6.0;
+        self.step_once(1.0);
+        self.log("[OOMKill] memory spike exceeded 1024 MiB cgroup limit -> CrashLoopBackOff");
+    }
+
+    fn run_pdb_eviction(&mut self) {
+        let ready = self.ready_pods() as u32;
+        self.cluster.upsert_pdb(PodDisruptionBudget {
+            name: "api-pdb".into(),
+            label_key: "app".into(),
+            label_val: "api".into(),
+            min_available: ready,
+            blocked_evictions: 0,
+        });
+        let pod_name = self.cluster.pods.keys().next().cloned().unwrap_or_default();
+        let res = self.cluster.try_evict_pod(&pod_name);
+        self.log(&format!(
+            "[PDB] evict {pod_name} (minAvailable={ready}): {res:?}"
+        ));
+    }
+
+    fn run_gang_pod(&mut self) {
+        let mut labels = BTreeMap::new();
+        labels.insert("app".into(), "llm-train".into());
+        self.cluster.submit_standalone_pod(Pod {
+            name: format!("train-gang-4gpu-{}", self.steps),
+            owner_deployment: None,
+            image_rev: 1,
+            labels,
+            tolerations: Vec::new(),
+            requests: Resources {
+                cpu_milli: 2000,
+                mem_mib: 4096,
+                gpus: 4,
+            },
+            limits: Resources {
+                cpu_milli: 4000,
+                mem_mib: 8192,
+                gpus: 4,
+            },
+            actual_cpu_milli: 0,
+            actual_mem_mib: 0,
+            node: None,
+            phase: PodPhase::Pending,
+            probes: ProbeState::default(),
+            restarts: 0,
+            backoff_remaining_s: 0.0,
+            last_backoff_s: 0.0,
+            drain_remaining_s: 0.0,
+            unschedulable_reason: None,
+        });
+        self.step_once(0.5);
+        self.log("[Scheduler] 4-GPU gang pod held Pending: insufficient nvidia.com/gpu");
     }
 
     pub fn cycle_scenario(&mut self) {
@@ -225,31 +232,36 @@ impl K8sApp {
 
     pub fn apply_params(&mut self, spec: &str) {
         for part in spec.split([';', '&', '\n']) {
-            let Some((k, v)) = part.split_once('=') else {
-                continue;
-            };
-            let key = k.trim();
-            let val = v.trim();
-            match key {
-                "scenario" | "preset" => {
-                    if let Ok(i) = val.parse::<usize>() {
-                        self.trigger_scenario(i);
-                    } else if let Some(i) = K8S_SCENARIOS.iter().position(|(s, _)| *s == val) {
-                        self.trigger_scenario(i);
-                    }
-                }
-                "traffic_rps" => {
-                    if let Ok(rps) = val.parse::<f64>() {
-                        self.cluster.traffic_rps = rps.clamp(0.0, 2000.0);
-                    }
-                }
-                "seed" => {
-                    if let Ok(seed) = val.parse::<u64>() {
-                        *self = Self::new(seed);
-                    }
-                }
-                _ => {}
+            if let Some((k, v)) = part.split_once('=') {
+                self.apply_param(k.trim(), v.trim());
             }
+        }
+    }
+
+    fn apply_param(&mut self, key: &str, val: &str) {
+        match key {
+            "scenario" | "preset" => self.apply_scenario_param(val),
+            "traffic_rps" => self.apply_traffic_param(val),
+            "seed" => {
+                if let Ok(seed) = val.parse::<u64>() {
+                    *self = Self::new(seed);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_traffic_param(&mut self, val: &str) {
+        if let Ok(rps) = val.parse::<f64>() {
+            self.cluster.traffic_rps = rps.clamp(0.0, 2000.0);
+        }
+    }
+
+    /// Run a scenario named by index or by slug.
+    fn apply_scenario_param(&mut self, val: &str) {
+        let named = K8S_SCENARIOS.iter().position(|(s, _)| *s == val);
+        if let Some(i) = val.parse::<usize>().ok().or(named) {
+            self.trigger_scenario(i);
         }
     }
 

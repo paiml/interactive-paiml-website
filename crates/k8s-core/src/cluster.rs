@@ -477,48 +477,55 @@ impl K8sCluster {
         if node.cordoned || node.memory_pressure {
             return Err("Node cordoned or memory pressure");
         }
-        let untolerated = node.taints.iter().any(|t| {
-            matches!(t.effect, TaintEffect::NoSchedule | TaintEffect::NoExecute)
-                && !tols
-                    .iter()
-                    .any(|tol| tol.key == t.key && tol.value == t.value)
-        });
-        if untolerated {
+        if node.taints.iter().any(|t| blocks_scheduling(t, tols)) {
             return Err("Untolerated node taint");
         }
-        let used = self.node_used_resources(&node.name);
-        let free_cpu = node.allocatable.cpu_milli.saturating_sub(used.cpu_milli);
-        let free_mem = node.allocatable.mem_mib.saturating_sub(used.mem_mib);
-        let free_gpu = node.allocatable.gpus.saturating_sub(used.gpus);
-        if req.gpus > free_gpu {
-            return Err("Insufficient nvidia.com/gpu");
-        }
-        if req.cpu_milli > free_cpu {
-            return Err("Insufficient cpu");
-        }
-        if req.mem_mib > free_mem {
-            return Err("Insufficient memory");
-        }
+        let free = self.node_free_resources(node);
+        check_resource_fit(req, free)?;
         let cpu_score =
-            (free_cpu - req.cpu_milli) as f64 / node.allocatable.cpu_milli.max(1) as f64;
-        let mem_score = (free_mem - req.mem_mib) as f64 / node.allocatable.mem_mib.max(1) as f64;
+            (free.cpu_milli - req.cpu_milli) as f64 / node.allocatable.cpu_milli.max(1) as f64;
+        let mem_score =
+            (free.mem_mib - req.mem_mib) as f64 / node.allocatable.mem_mib.max(1) as f64;
         let gpu_score = if node.allocatable.gpus > 0 {
-            (free_gpu - req.gpus) as f64 / node.allocatable.gpus as f64
+            (free.gpus - req.gpus) as f64 / node.allocatable.gpus as f64
         } else {
             1.0
         };
         Ok((cpu_score + mem_score + gpu_score) * 100.0)
     }
 
+    fn node_free_resources(&self, node: &Node) -> Resources {
+        let used = self.node_used_resources(&node.name);
+        Resources {
+            cpu_milli: node.allocatable.cpu_milli.saturating_sub(used.cpu_milli),
+            mem_mib: node.allocatable.mem_mib.saturating_sub(used.mem_mib),
+            gpus: node.allocatable.gpus.saturating_sub(used.gpus),
+        }
+    }
+
     fn schedule_one_pod(&mut self, pod_name: &str) {
-        let (req, tols) = {
-            let p = &self.pods[pod_name];
-            (p.requests, p.tolerations.clone())
-        };
+        let placement = self.select_node(&self.pods[pod_name]);
+        let pod = self.pods.get_mut(pod_name).expect("pod");
+        match placement {
+            Ok(chosen) => {
+                pod.node = Some(chosen.clone());
+                pod.phase = PodPhase::Running;
+                pod.unschedulable_reason = None;
+                self.etcd.put(
+                    format!("/registry/pods/{pod_name}"),
+                    format!("Bound:{chosen}"),
+                );
+            }
+            Err(reason) => pod.unschedulable_reason = Some(reason.to_string()),
+        }
+    }
+
+    /// Highest-scoring node for a pod, or the last reason a node refused it.
+    fn select_node(&self, pod: &Pod) -> Result<String, &'static str> {
         let mut best_node: Option<(f64, String)> = None;
         let mut fail_reason = "No nodes available";
         for node in self.nodes.values() {
-            match self.score_node_for_pod(node, req, &tols) {
+            match self.score_node_for_pod(node, pod.requests, &pod.tolerations) {
                 Ok(score) if best_node.as_ref().is_none_or(|(best_s, _)| score > *best_s) => {
                     best_node = Some((score, node.name.clone()));
                 }
@@ -526,21 +533,7 @@ impl K8sCluster {
                 Err(reason) => fail_reason = reason,
             }
         }
-        if let Some((_, chosen)) = best_node {
-            let pod = self.pods.get_mut(pod_name).expect("pod");
-            pod.node = Some(chosen.clone());
-            pod.phase = PodPhase::Running;
-            pod.unschedulable_reason = None;
-            self.etcd.put(
-                format!("/registry/pods/{pod_name}"),
-                format!("Bound:{chosen}"),
-            );
-        } else {
-            self.pods
-                .get_mut(pod_name)
-                .expect("pod")
-                .unschedulable_reason = Some(fail_reason.to_string());
-        }
+        best_node.map(|(_, name)| name).ok_or(fail_reason)
     }
 
     fn run_scheduler(&mut self) {
@@ -713,24 +706,7 @@ impl K8sCluster {
     }
 
     fn update_pods_and_traffic(&mut self, dt_s: f64) {
-        let ready_count = self
-            .pods
-            .values()
-            .filter(|p| p.phase == PodPhase::Running && p.probes.ready)
-            .count();
-
-        let requests_this_tick = (self.traffic_rps * dt_s).round() as u64;
-        if ready_count == 0 {
-            self.dropped_requests += requests_this_tick;
-        } else {
-            self.served_requests += requests_this_tick;
-        }
-        let rps_per_pod = if ready_count == 0 {
-            0.0
-        } else {
-            self.traffic_rps / ready_count as f64
-        };
-
+        let rps_per_pod = self.share_traffic(dt_s);
         let mut to_remove = Vec::new();
         let mut oom_events = Vec::new();
         let cpu_per_rps = self.cpu_per_rps_milli;
@@ -747,21 +723,41 @@ impl K8sCluster {
         }
 
         for (pname, backoff, used, lim) in oom_events {
-            self.etcd.put(
-                format!("/registry/pods/{pname}"),
-                format!("OOMKill:backoff={backoff}s"),
-            );
-            self.record_shockwave(
-                "OOMKill",
-                &pname,
-                format!("{used}MiB > {lim}MiB -> CrashLoopBackOff {backoff}s"),
-            );
+            self.record_oom_kill(&pname, backoff, used, lim);
         }
 
         for name in to_remove {
             self.pods.remove(&name);
             self.etcd.delete(&format!("/registry/pods/{name}"));
         }
+    }
+
+    /// Count this tick's requests as served or dropped; returns RPS per ready pod.
+    fn share_traffic(&mut self, dt_s: f64) -> f64 {
+        let ready_count = self
+            .pods
+            .values()
+            .filter(|p| p.phase == PodPhase::Running && p.probes.ready)
+            .count();
+        let requests_this_tick = (self.traffic_rps * dt_s).round() as u64;
+        if ready_count == 0 {
+            self.dropped_requests += requests_this_tick;
+            return 0.0;
+        }
+        self.served_requests += requests_this_tick;
+        self.traffic_rps / ready_count as f64
+    }
+
+    fn record_oom_kill(&mut self, pname: &str, backoff: f64, used: u32, lim: u32) {
+        self.etcd.put(
+            format!("/registry/pods/{pname}"),
+            format!("OOMKill:backoff={backoff}s"),
+        );
+        self.record_shockwave(
+            "OOMKill",
+            pname,
+            format!("{used}MiB > {lim}MiB -> CrashLoopBackOff {backoff}s"),
+        );
     }
 
     fn check_node_pressure(&mut self) {
@@ -1100,6 +1096,29 @@ impl Camera3dCap for K8sCluster {
     }
 }
 
+/// Does this taint keep a pod with these tolerations off the node?
+fn blocks_scheduling(taint: &Taint, tols: &[Toleration]) -> bool {
+    matches!(
+        taint.effect,
+        TaintEffect::NoSchedule | TaintEffect::NoExecute
+    ) && !tols
+        .iter()
+        .any(|tol| tol.key == taint.key && tol.value == taint.value)
+}
+
+fn check_resource_fit(req: Resources, free: Resources) -> Result<(), &'static str> {
+    if req.gpus > free.gpus {
+        return Err("Insufficient nvidia.com/gpu");
+    }
+    if req.cpu_milli > free.cpu_milli {
+        return Err("Insufficient cpu");
+    }
+    if req.mem_mib > free.mem_mib {
+        return Err("Insufficient memory");
+    }
+    Ok(())
+}
+
 fn step_single_pod(
     pod: &mut Pod,
     dt_s: f64,
@@ -1109,45 +1128,56 @@ fn step_single_pod(
 ) -> (bool, Option<(f64, u32, u32)>) {
     match pod.phase {
         PodPhase::Running => {
-            if pod.probes.startup_ticks_left > 0 {
-                pod.probes.startup_ticks_left -= 1;
-                if pod.probes.startup_ticks_left == 0 {
-                    pod.probes.ready = true;
-                }
-            }
+            tick_startup_probe(pod);
             if pod.probes.ready {
                 pod.actual_cpu_milli = (pod.requests.cpu_milli / 4)
                     .saturating_add((rps_per_pod * cpu_per_rps).round() as u32);
                 pod.actual_mem_mib = (pod.requests.mem_mib / 2)
                     .saturating_add((rps_per_pod * mem_per_rps).round() as u32);
             }
-            if pod.limits.mem_mib > 0 && pod.actual_mem_mib > pod.limits.mem_mib {
-                let backoff = (10.0 * 2.0_f64.powi(pod.restarts.min(4) as i32)).min(300.0);
-                pod.restarts += 1;
-                pod.phase = PodPhase::CrashLoopBackOff;
-                pod.probes.ready = false;
-                pod.backoff_remaining_s = backoff;
-                pod.last_backoff_s = backoff;
-                return (
-                    false,
-                    Some((backoff, pod.actual_mem_mib, pod.limits.mem_mib)),
-                );
-            }
-            (false, None)
+            (false, oom_kill_if_over_limit(pod))
         }
         PodPhase::CrashLoopBackOff => {
-            pod.backoff_remaining_s = (pod.backoff_remaining_s - dt_s).max(0.0);
-            if pod.backoff_remaining_s <= 0.0 {
-                pod.phase = PodPhase::Running;
-                pod.probes.startup_ticks_left = 1;
-                pod.actual_mem_mib = pod.requests.mem_mib / 2;
-            }
+            step_crash_loop(pod, dt_s);
             (false, None)
         }
         PodPhase::Terminating => {
             pod.drain_remaining_s = (pod.drain_remaining_s - dt_s).max(0.0);
             (pod.drain_remaining_s <= 0.0, None)
         }
-        PodPhase::Pending | PodPhase::OomKilled | PodPhase::Evicted => (false, None),
+        _ => (false, None),
+    }
+}
+
+fn tick_startup_probe(pod: &mut Pod) {
+    if pod.probes.startup_ticks_left > 0 {
+        pod.probes.startup_ticks_left -= 1;
+        if pod.probes.startup_ticks_left == 0 {
+            pod.probes.ready = true;
+        }
+    }
+}
+
+/// Put a running pod over its memory limit into CrashLoopBackOff.
+/// Returns `(backoff_s, used_mib, limit_mib)` when it was killed.
+fn oom_kill_if_over_limit(pod: &mut Pod) -> Option<(f64, u32, u32)> {
+    if pod.limits.mem_mib == 0 || pod.actual_mem_mib <= pod.limits.mem_mib {
+        return None;
+    }
+    let backoff = (10.0 * 2.0_f64.powi(pod.restarts.min(4) as i32)).min(300.0);
+    pod.restarts += 1;
+    pod.phase = PodPhase::CrashLoopBackOff;
+    pod.probes.ready = false;
+    pod.backoff_remaining_s = backoff;
+    pod.last_backoff_s = backoff;
+    Some((backoff, pod.actual_mem_mib, pod.limits.mem_mib))
+}
+
+fn step_crash_loop(pod: &mut Pod, dt_s: f64) {
+    pod.backoff_remaining_s = (pod.backoff_remaining_s - dt_s).max(0.0);
+    if pod.backoff_remaining_s <= 0.0 {
+        pod.phase = PodPhase::Running;
+        pod.probes.startup_ticks_left = 1;
+        pod.actual_mem_mib = pod.requests.mem_mib / 2;
     }
 }

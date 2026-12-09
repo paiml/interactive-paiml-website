@@ -36,18 +36,7 @@ pub enum VmFault {
 
 impl fmt::Display for VmFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = match self {
-            Self::GasExhausted => "VmFault::GasExhausted",
-            Self::DeadlockDetected => "VmFault::DeadlockDetected",
-            Self::ProcLimitExceeded => "VmFault::ProcLimitExceeded",
-            Self::CallDepthExceeded => "VmFault::CallDepthExceeded",
-            Self::FdLimitExceeded => "VmFault::FdLimitExceeded",
-            Self::OutOfMemory => "VmFault::OutOfMemory",
-            Self::OutOfSpace => "VmFault::OutOfSpace",
-            Self::StdoutLimitExceeded => "VmFault::StdoutLimitExceeded",
-            Self::SigPipe => "VmFault::SigPipe",
-        };
-        f.write_str(name)
+        write!(f, "VmFault::{self:?}")
     }
 }
 
@@ -404,21 +393,21 @@ impl GlassKernel {
             gas_used: ctx.gas,
             fault: ctx.fault.map(|f| f.to_string()),
         };
+        self.log_command(line, &out);
+        out
+    }
 
+    /// Append a command and its output to the 64-line terminal log.
+    fn log_command(&mut self, line: &str, out: &CommandOutput) {
         self.terminal_log.push(format!("$ {line}"));
-        if !out.stdout.is_empty() {
-            for l in out.stdout.lines().take(16) {
-                self.terminal_log.push(l.to_string());
-            }
+        for l in out.stdout.lines().take(16) {
+            self.terminal_log.push(l.to_string());
         }
         if !out.stderr.is_empty() {
             self.terminal_log.push(out.stderr.trim_end().to_string());
         }
-        if self.terminal_log.len() > 64 {
-            let drain = self.terminal_log.len() - 64;
-            self.terminal_log.drain(0..drain);
-        }
-        out
+        let drain = self.terminal_log.len().saturating_sub(64);
+        self.terminal_log.drain(0..drain);
     }
 
     /// Explicitly construct a cyclic two-process blocked pipe pair and prove
@@ -819,14 +808,7 @@ impl GlassKernel {
             }
         };
         ctx.depth += 1;
-        let rc = match parse_line(body) {
-            Ok(Some(stmt)) => self.eval_stmt(&stmt, ctx),
-            Ok(None) => 0,
-            Err(e) => {
-                ctx.stderr.push_str(&e);
-                2
-            }
-        };
+        let rc = self.eval_function_body(body, ctx);
         ctx.depth -= 1;
         let p = self.procs.get_mut(&pid).expect("fn pid");
         p.state = if background {
@@ -836,6 +818,17 @@ impl GlassKernel {
             ProcState::Exited(rc)
         };
         rc
+    }
+
+    fn eval_function_body(&mut self, body: &str, ctx: &mut ExecCtx) -> i32 {
+        match parse_line(body) {
+            Ok(Some(stmt)) => self.eval_stmt(&stmt, ctx),
+            Ok(None) => 0,
+            Err(e) => {
+                ctx.stderr.push_str(&e);
+                2
+            }
+        }
     }
 
     fn load_stdin_redir(
@@ -1028,50 +1021,37 @@ impl GlassKernel {
         ctx: &mut ExecCtx,
     ) -> StageKind {
         let cmd = words.first().map_or("", String::as_str);
-        let args = if words.len() > 1 { &words[1..] } else { &[] };
+        let args = words.get(1..).unwrap_or_default();
 
         match cmd {
             "yes" => StageKind::Yes {
-                text: if args.is_empty() {
-                    "y\n".to_string()
-                } else {
-                    format!("{}\n", args.join(" "))
-                },
+                text: yes_line(args),
             },
             "cat" => self.build_cat_stage(args, stdin_override, ctx),
+            "grep" => self.build_grep_stage(args, ctx),
             "echo" => StageKind::Buffer {
                 data: format!("{}\n", args.join(" ")).into_bytes(),
                 offset: 0,
                 exit_code: 0,
             },
-            "grep" => self.build_grep_stage(args, ctx),
-            "head" => StageKind::Filter(FilterKind::Head {
-                limit: parse_line_count_arg(args, 10),
-                emitted: 0,
-                line_buf: Vec::new(),
-            }),
-            "tail" => StageKind::Filter(FilterKind::Tail {
-                limit: parse_line_count_arg(args, 10),
-                lines: VecDeque::new(),
-                line_buf: Vec::new(),
-                flushed: false,
-            }),
-            "wc" => StageKind::Filter(FilterKind::Wc {
-                lines_only: args.iter().any(|a| a == "-l"),
-                lines: 0,
-                words: 0,
-                bytes: 0,
-                in_word: false,
-                flushed: false,
-            }),
-            _ => {
-                let (data, exit_code) = self.exec_builtin(cmd, args, ctx);
-                StageKind::Buffer {
-                    data,
-                    offset: 0,
-                    exit_code,
-                }
-            }
+            _ => self.build_filter_or_builtin_stage(cmd, args, ctx),
+        }
+    }
+
+    fn build_filter_or_builtin_stage(
+        &mut self,
+        cmd: &str,
+        args: &[String],
+        ctx: &mut ExecCtx,
+    ) -> StageKind {
+        if let Some(filter) = build_filter_kind(cmd, args) {
+            return StageKind::Filter(filter);
+        }
+        let (data, exit_code) = self.exec_builtin(cmd, args, ctx);
+        StageKind::Buffer {
+            data,
+            offset: 0,
+            exit_code,
         }
     }
 
@@ -1121,54 +1101,69 @@ impl GlassKernel {
             "pwd" => (format!("{}\n", self.cwd).into_bytes(), 0),
             "cd" => self.exec_cd(args, ctx),
             "ls" => self.exec_ls(args, ctx),
-            "mkdir" | "touch" | "rm" => self.exec_fs_builtin(cmd, args, ctx),
             "ps" => self.exec_ps(),
+            _ => self.exec_arg_builtin(cmd, args, ctx),
+        }
+    }
+
+    fn exec_arg_builtin(
+        &mut self,
+        cmd: &str,
+        args: &[String],
+        ctx: &mut ExecCtx,
+    ) -> (Vec<u8>, i32) {
+        match cmd {
             "kill" => self.exec_kill(args, ctx),
+            _ => self.exec_storage_builtin(cmd, args, ctx),
+        }
+    }
+
+    fn exec_storage_builtin(
+        &mut self,
+        cmd: &str,
+        args: &[String],
+        ctx: &mut ExecCtx,
+    ) -> (Vec<u8>, i32) {
+        match cmd {
             "dd" => self.exec_dd(args, ctx),
-            "free" => (
-                format!(
-                    "mem_used={}B mem_max={}B inodes={}/{} zram_ratio={:.2}x\n",
-                    self.vfs.used_bytes + self.env_bytes,
-                    self.cgroup.mem_max_bytes,
-                    self.vfs.inodes.len(),
-                    MAX_INODES,
-                    self.zram.compression_ratio()
-                )
-                .into_bytes(),
-                0,
+            "mkdir" | "touch" | "rm" => self.exec_fs_builtin(cmd, args, ctx),
+            _ => self.exec_status_builtin(cmd, ctx),
+        }
+    }
+
+    fn exec_status_builtin(&mut self, cmd: &str, ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        let text = match cmd {
+            "free" => format!(
+                "mem_used={}B mem_max={}B inodes={}/{} zram_ratio={:.2}x\n",
+                self.vfs.used_bytes + self.env_bytes,
+                self.cgroup.mem_max_bytes,
+                self.vfs.inodes.len(),
+                MAX_INODES,
+                self.zram.compression_ratio()
             ),
             "reaper" => {
                 self.trigger_reaper("manual reaper sweep");
-                (
-                    format!(
-                        "reaper: reaped={} triggers={}\n",
-                        self.reaper.reaped_zombies, self.reaper.watchdog_triggers
-                    )
-                    .into_bytes(),
-                    0,
-                )
-            }
-            "cgroup" => (
                 format!(
-                    "pids.max={} pids.rejected={} memory.current={} memory.max={} oom_kills={}\n",
-                    self.cgroup.pids_max,
-                    self.cgroup.pids_rejections,
-                    self.cgroup.mem_current_bytes,
-                    self.cgroup.mem_max_bytes,
-                    self.cgroup.oom_kills
+                    "reaper: reaped={} triggers={}\n",
+                    self.reaper.reaped_zombies, self.reaper.watchdog_triggers
                 )
-                .into_bytes(),
-                0,
-            ),
-            "help" => (
-                b"Builtins: cd pwd ls cat echo grep head tail wc ps kill mkdir rm touch dd yes free reaper cgroup help\n".to_vec(),
-                0,
-            ),
-            other => {
-                ctx.stderr.push_str(&format!("{other}: command not found\n"));
-                (Vec::new(), 127)
             }
-        }
+            "cgroup" => format!(
+                "pids.max={} pids.rejected={} memory.current={} memory.max={} oom_kills={}\n",
+                self.cgroup.pids_max,
+                self.cgroup.pids_rejections,
+                self.cgroup.mem_current_bytes,
+                self.cgroup.mem_max_bytes,
+                self.cgroup.oom_kills
+            ),
+            "help" => HELP_TEXT.to_string(),
+            other => {
+                ctx.stderr
+                    .push_str(&format!("{other}: command not found\n"));
+                return (Vec::new(), 127);
+            }
+        };
+        (text.into_bytes(), 0)
     }
 
     fn exec_cd(&mut self, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
@@ -1379,60 +1374,58 @@ impl GlassKernel {
         let pid = stage.pid;
         let in_pipe = stage.in_pipe;
         let out_pipe = stage.out_pipe;
-        match &mut stage.kind {
+        let outcome = match &mut stage.kind {
             StageKind::DeadlockWait => {
                 let in_id = in_pipe.expect("deadlock pipe");
                 self.procs.get_mut(&pid).expect("proc").state = ProcState::BlockedRead(in_id);
-                false
+                (false, None)
             }
             StageKind::Yes { text } => {
-                let bytes = text.as_bytes().to_vec();
-                match self.write_stage_out(pid, out_pipe, &bytes, final_out) {
-                    Ok(progressed) => progressed,
-                    Err(VmFault::SigPipe) => {
-                        self.close_stage(stage, 141);
-                        true
-                    }
-                    Err(f) => {
-                        ctx.fault = Some(f);
-                        self.close_stage(stage, 1);
-                        true
-                    }
-                }
+                let sent = self.write_stage_out(pid, out_pipe, text.as_bytes(), final_out);
+                yes_outcome(sent, ctx)
             }
             StageKind::Buffer {
                 data,
                 offset,
                 exit_code,
             } => {
-                let rc = *exit_code;
-                if *offset >= data.len() {
-                    self.close_stage(stage, rc);
-                    return true;
-                }
                 let end = (*offset + 512).min(data.len());
-                let slice = data[*offset..end].to_vec();
-                match self.write_stage_out(pid, out_pipe, &slice, final_out) {
-                    Ok(true) => {
-                        *offset = end;
-                        true
-                    }
-                    Ok(false) => false,
-                    Err(_) => {
-                        self.close_stage(stage, 141);
-                        true
-                    }
+                let slice = &data[*offset..end];
+                if slice.is_empty() {
+                    (true, Some(*exit_code))
+                } else {
+                    let sent = self.write_stage_out(pid, out_pipe, slice, final_out);
+                    buffer_outcome(sent, offset, end)
                 }
             }
             StageKind::Filter(filter) => {
                 let (chunk, eof) = self.read_in_chunk(pid, in_pipe, &mut stage.stdin_buf, 256);
-                if chunk.is_empty() && !eof {
-                    return false;
-                }
-                let (emit, should_close) = apply_filter_kind(filter, &chunk, eof);
-                self.finish_filter_tick(stage, &emit, should_close, final_out)
+                let fed = filter_input(filter, &chunk, eof);
+                return self.finish_fed_filter(stage, fed, final_out);
             }
+        };
+        self.settle_stage(stage, outcome)
+    }
+
+    fn finish_fed_filter(
+        &mut self,
+        stage: &mut CoopStage,
+        fed: Option<(Vec<u8>, bool)>,
+        final_out: &mut Vec<u8>,
+    ) -> bool {
+        match fed {
+            Some((emit, close)) => self.finish_filter_tick(stage, &emit, close, final_out),
+            None => false,
         }
+    }
+
+    /// Close the stage if its tick ended it; returns whether the tick progressed.
+    fn settle_stage(&mut self, stage: &mut CoopStage, outcome: (bool, Option<i32>)) -> bool {
+        let (progressed, close) = outcome;
+        if let Some(code) = close {
+            self.close_stage(stage, code);
+        }
+        progressed
     }
 }
 
@@ -1576,6 +1569,78 @@ fn filter_wc_chunk(
         (s.into_bytes(), true)
     } else {
         (Vec::new(), false)
+    }
+}
+
+const HELP_TEXT: &str = "Builtins: cd pwd ls cat echo grep head tail wc ps kill mkdir rm touch dd yes free reaper cgroup help\n";
+
+/// What one `yes` write means for its stage: (progressed, exit code to close with).
+fn yes_outcome(sent: Result<bool, VmFault>, ctx: &mut ExecCtx) -> (bool, Option<i32>) {
+    match sent {
+        Ok(progressed) => (progressed, None),
+        Err(VmFault::SigPipe) => (true, Some(141)),
+        Err(f) => {
+            ctx.fault = Some(f);
+            (true, Some(1))
+        }
+    }
+}
+
+/// What one buffered write means for its stage; advances `offset` when the pipe took it.
+fn buffer_outcome(
+    sent: Result<bool, VmFault>,
+    offset: &mut usize,
+    end: usize,
+) -> (bool, Option<i32>) {
+    match sent {
+        Ok(true) => {
+            *offset = end;
+            (true, None)
+        }
+        Ok(false) => (false, None),
+        Err(_) => (true, Some(141)),
+    }
+}
+
+/// Feed a filter, or None while its pipe is open but empty.
+fn filter_input(filter: &mut FilterKind, chunk: &[u8], eof: bool) -> Option<(Vec<u8>, bool)> {
+    if chunk.is_empty() && !eof {
+        return None;
+    }
+    Some(apply_filter_kind(filter, chunk, eof))
+}
+
+/// The line `yes` repeats.
+fn yes_line(args: &[String]) -> String {
+    if args.is_empty() {
+        "y\n".to_string()
+    } else {
+        format!("{}\n", args.join(" "))
+    }
+}
+
+fn build_filter_kind(cmd: &str, args: &[String]) -> Option<FilterKind> {
+    match cmd {
+        "head" => Some(FilterKind::Head {
+            limit: parse_line_count_arg(args, 10),
+            emitted: 0,
+            line_buf: Vec::new(),
+        }),
+        "tail" => Some(FilterKind::Tail {
+            limit: parse_line_count_arg(args, 10),
+            lines: VecDeque::new(),
+            line_buf: Vec::new(),
+            flushed: false,
+        }),
+        "wc" => Some(FilterKind::Wc {
+            lines_only: args.iter().any(|a| a == "-l"),
+            lines: 0,
+            words: 0,
+            bytes: 0,
+            in_word: false,
+            flushed: false,
+        }),
+        _ => None,
     }
 }
 

@@ -151,22 +151,18 @@ fn native_behavior_state_hash(
 fn native_recomputed(sim_id: &str, scenario_id: &str, beats: &[SimBeat]) -> Option<String> {
     let at: Vec<f64> = beats.iter().map(|b| b.at_s).collect();
     let end = at.last().copied().unwrap_or(0.0);
-    let seir = |s| Some(native_behavior_state_hash(s, None, beats));
-    match (sim_id, scenario_id) {
-        (NATIVE_SIM, "baseline") => seir(SeirScenario::CentralOutbreak),
-        (NATIVE_SIM, "falsification-probe") => seir(SeirScenario::VaccinationBarrier),
-        ("glass-kernel-os", "baseline") => Some(webos_web::behavioral_hashes(7001, 0, &at, end).0),
-        ("glass-kernel-os", "falsification-probe") => {
-            Some(webos_web::behavioral_hashes(7001, 2, &at, end).0)
-        }
-        ("k8s-living-rack", "baseline") => Some(k8s_web::behavioral_hashes(7002, 0, &at, end).0),
-        ("k8s-living-rack", "falsification-probe") => {
-            Some(k8s_web::behavioral_hashes(7002, 2, &at, end).0)
-        }
-        ("llm-gpu-theater", "baseline") => Some(mlops_web::behavioral_hashes(7003, 0, &at, end).0),
-        ("llm-gpu-theater", "falsification-probe") => {
-            Some(mlops_web::behavioral_hashes(7003, 1, &at, end).0)
-        }
+    let probe = ["baseline", "falsification-probe"]
+        .iter()
+        .position(|s| *s == scenario_id)?;
+    let seir = [
+        SeirScenario::CentralOutbreak,
+        SeirScenario::VaccinationBarrier,
+    ];
+    match sim_id {
+        NATIVE_SIM => Some(native_behavior_state_hash(seir[probe], None, beats)),
+        "glass-kernel-os" => Some(webos_web::behavioral_hashes(7001, [0, 2][probe], &at, end).0),
+        "k8s-living-rack" => Some(k8s_web::behavioral_hashes(7002, [0, 2][probe], &at, end).0),
+        "llm-gpu-theater" => Some(mlops_web::behavioral_hashes(7003, [0, 1][probe], &at, end).0),
         _ => None,
     }
 }

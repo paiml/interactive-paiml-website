@@ -370,7 +370,46 @@ mod tests {
         c.step_tick(-1.0);
         c.step_tick(f64::NAN);
         assert_eq!(c.sim_time_s, t0);
+        cover_small_pod(&mut c);
+        cover_pending_reasons(&mut c);
+        cover_untolerated_taints(&mut c);
+        let api_pod = cover_netpol_and_pressure(&mut c);
+        cover_blocked_evictions(&mut c, &api_pod);
+        cover_zero_ready_traffic(&mut c);
+        cover_manifest_and_import(&mut c);
+    }
 
+    fn res(cpu_milli: u32, mem_mib: u32) -> Resources {
+        Resources {
+            cpu_milli,
+            mem_mib,
+            gpus: 0,
+        }
+    }
+
+    fn pending_pod(name: &str, requests: Resources, limits: Resources) -> Pod {
+        Pod {
+            name: name.into(),
+            owner_deployment: None,
+            image_rev: 1,
+            labels: BTreeMap::new(),
+            tolerations: Vec::new(),
+            requests,
+            limits,
+            actual_cpu_milli: 0,
+            actual_mem_mib: 0,
+            node: None,
+            phase: PodPhase::Pending,
+            probes: ProbeState::default(),
+            restarts: 0,
+            backoff_remaining_s: 0.0,
+            last_backoff_s: 0.0,
+            drain_remaining_s: 0.0,
+            unschedulable_reason: None,
+        }
+    }
+
+    fn cover_small_pod(c: &mut K8sCluster) {
         // Node with 0 GPUs, cordoned node, tainted node (submit a small pod first so cpu-only node is scored!)
         c.add_node(Node {
             name: "cpu-only".into(),
@@ -390,31 +429,9 @@ mod tests {
             cordoned: false,
         });
         c.submit_standalone_pod(Pod {
-            name: "tiny-cpu-pod".into(),
-            owner_deployment: None,
-            image_rev: 1,
             labels: BTreeMap::from([("app".into(), "other".into())]),
             tolerations: Vec::new(),
-            requests: Resources {
-                cpu_milli: 50,
-                mem_mib: 64,
-                gpus: 0,
-            },
-            limits: Resources {
-                cpu_milli: 100,
-                mem_mib: 128,
-                gpus: 0,
-            },
-            actual_cpu_milli: 0,
-            actual_mem_mib: 0,
-            node: None,
-            phase: PodPhase::Pending,
-            probes: ProbeState::default(),
-            restarts: 0,
-            backoff_remaining_s: 0.0,
-            last_backoff_s: 0.0,
-            drain_remaining_s: 0.0,
-            unschedulable_reason: None,
+            ..pending_pod("tiny-cpu-pod", res(50, 64), res(100, 128))
         });
         c.step_tick(1.0);
         // Also cover PDB non-matching label branch
@@ -432,38 +449,18 @@ mod tests {
             value: "gpu".into(),
             effect: TaintEffect::NoSchedule,
         });
+    }
 
+    fn cover_pending_reasons(c: &mut K8sCluster) {
         // Submit CPU-too-big and mem-too-big pending pods
         for (name, cpu, mem) in [("huge-cpu", 99_000, 128), ("huge-mem", 100, 99_000)] {
             c.submit_standalone_pod(Pod {
-                name: name.into(),
-                owner_deployment: None,
-                image_rev: 1,
                 labels: BTreeMap::from([("app".into(), "other".into())]),
                 tolerations: vec![Toleration {
                     key: "dedicated".into(),
                     value: "gpu".into(),
                 }],
-                requests: Resources {
-                    cpu_milli: cpu,
-                    mem_mib: mem,
-                    gpus: 0,
-                },
-                limits: Resources {
-                    cpu_milli: cpu,
-                    mem_mib: mem,
-                    gpus: 0,
-                },
-                actual_cpu_milli: 0,
-                actual_mem_mib: 0,
-                node: None,
-                phase: PodPhase::Pending,
-                probes: ProbeState::default(),
-                restarts: 0,
-                backoff_remaining_s: 0.0,
-                last_backoff_s: 0.0,
-                drain_remaining_s: 0.0,
-                unschedulable_reason: None,
+                ..pending_pod(name, res(cpu, mem), res(cpu, mem))
             });
         }
         c.step_tick(1.0);
@@ -475,7 +472,9 @@ mod tests {
             c.pods["huge-mem"].unschedulable_reason.as_deref(),
             Some("Insufficient memory")
         );
+    }
 
+    fn cover_untolerated_taints(c: &mut K8sCluster) {
         // Untolerated taint when all nodes tainted/cordoned
         c.nodes.get_mut("rack-c").unwrap().cordoned = true;
         c.nodes.get_mut("cpu-only").unwrap().taints.push(Taint {
@@ -483,36 +482,12 @@ mod tests {
             value: "only".into(),
             effect: TaintEffect::NoSchedule,
         });
-        c.submit_standalone_pod(Pod {
-            name: "taint-fail".into(),
-            owner_deployment: None,
-            image_rev: 1,
-            labels: BTreeMap::new(),
-            tolerations: Vec::new(),
-            requests: Resources {
-                cpu_milli: 100,
-                mem_mib: 100,
-                gpus: 0,
-            },
-            limits: Resources {
-                cpu_milli: 100,
-                mem_mib: 100,
-                gpus: 0,
-            },
-            actual_cpu_milli: 0,
-            actual_mem_mib: 0,
-            node: None,
-            phase: PodPhase::Pending,
-            probes: ProbeState::default(),
-            restarts: 0,
-            backoff_remaining_s: 0.0,
-            last_backoff_s: 0.0,
-            drain_remaining_s: 0.0,
-            unschedulable_reason: None,
-        });
+        c.submit_standalone_pod(pending_pod("taint-fail", res(100, 100), res(100, 100)));
         c.step_tick(1.0);
         assert!(c.pods["taint-fail"].unschedulable_reason.is_some());
+    }
 
+    fn cover_netpol_and_pressure(c: &mut K8sCluster) -> String {
         // NetworkPolicy non-matching src returns false when dst has a policy
         c.upsert_netpol(NetworkPolicy {
             name: "only-api".into(),
@@ -535,7 +510,10 @@ mod tests {
         c.nodes.get_mut(&victim_node).unwrap().allocatable.mem_mib = 100;
         c.step_tick(1.0);
         assert!(c.nodes[&victim_node].memory_pressure);
+        api_pod
+    }
 
+    fn cover_blocked_evictions(c: &mut K8sCluster, api_pod: &str) {
         // Evict missing pod error & shockwave ring buffer > 32
         assert!(c.try_evict_pod("does-not-exist").is_err());
         c.upsert_pdb(PodDisruptionBudget {
@@ -546,10 +524,12 @@ mod tests {
             blocked_evictions: 0,
         });
         for _ in 0..35 {
-            let _ = c.try_evict_pod(&api_pod);
+            let _ = c.try_evict_pod(api_pod);
         }
         assert_eq!(c.shockwaves.len(), 32);
+    }
 
+    fn cover_zero_ready_traffic(c: &mut K8sCluster) {
         // HPA targeting missing deployment & zero ready pods (dropped traffic + snapshot 0 ready)
         c.upsert_hpa(Hpa {
             name: "orphan-hpa".into(),
@@ -582,7 +562,9 @@ mod tests {
         assert!(c.dropped_requests > 0);
         let snap0 = c.snapshot();
         assert!(snap0.traffic_flows.is_empty());
+    }
 
+    fn cover_manifest_and_import(c: &mut K8sCluster) {
         // ManifestCap: new deployment, comments, blank lines, bad lines, parse errors
         let diff = c
             .apply_manifest("# hdr\n\ndeployment worker 2 1\nunknown line\n")

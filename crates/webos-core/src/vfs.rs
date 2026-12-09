@@ -154,13 +154,7 @@ impl Vfs {
     /// Normalize a relative or absolute POSIX path against `cwd`.
     #[must_use]
     pub fn resolve_path(cwd: &str, raw: &str) -> String {
-        let joined = if raw.starts_with('/') {
-            raw.to_string()
-        } else if cwd == "/" {
-            format!("/{raw}")
-        } else {
-            format!("{cwd}/{raw}")
-        };
+        let joined = join_path(cwd, raw);
         let mut parts: Vec<&str> = Vec::new();
         for seg in joined.split('/') {
             match seg {
@@ -171,11 +165,7 @@ impl Vfs {
                 name => parts.push(name),
             }
         }
-        if parts.is_empty() {
-            "/".to_string()
-        } else {
-            format!("/{}", parts.join("/"))
-        }
+        format!("/{}", parts.join("/"))
     }
 
     pub fn mkdir_all(&mut self, abs_path: &str) -> Result<(), VfsError> {
@@ -208,33 +198,38 @@ impl Vfs {
         add_len: usize,
         append: bool,
     ) -> Result<(), VfsError> {
-        if let Some(&id) = self.path_to_inode.get(abs_path) {
-            match &self.inodes[&id].kind {
-                InodeKind::Dir => Err(VfsError::IsDir),
-                InodeKind::File(existing) => {
-                    let next_total = if append {
-                        self.used_bytes.saturating_add(add_len)
-                    } else {
-                        self.used_bytes
-                            .saturating_sub(existing.len())
-                            .saturating_add(add_len)
-                    };
-                    if next_total > self.max_bytes {
-                        Err(VfsError::NoSpace)
-                    } else {
-                        Ok(())
-                    }
-                }
-            }
-        } else {
-            if self.inodes.len() >= self.max_inodes {
-                return Err(VfsError::NoSpace);
-            }
-            if self.used_bytes.saturating_add(add_len) > self.max_bytes {
-                return Err(VfsError::NoSpace);
-            }
-            Ok(())
+        match self.path_to_inode.get(abs_path) {
+            Some(&id) => self.overwrite_total(id, add_len, append).map(|_| ()),
+            None => self.check_new_file_budget(add_len),
         }
+    }
+
+    /// Quota check for a path that has no inode yet.
+    fn check_new_file_budget(&self, add_len: usize) -> Result<(), VfsError> {
+        if self.inodes.len() >= self.max_inodes {
+            return Err(VfsError::NoSpace);
+        }
+        if self.used_bytes.saturating_add(add_len) > self.max_bytes {
+            return Err(VfsError::NoSpace);
+        }
+        Ok(())
+    }
+
+    /// Bytes in use after writing `add_len` bytes to an existing file.
+    fn overwrite_total(&self, id: u32, add_len: usize, append: bool) -> Result<usize, VfsError> {
+        let InodeKind::File(existing) = &self.inodes[&id].kind else {
+            return Err(VfsError::IsDir);
+        };
+        let kept = if append {
+            self.used_bytes
+        } else {
+            self.used_bytes.saturating_sub(existing.len())
+        };
+        let next_total = kept.saturating_add(add_len);
+        if next_total > self.max_bytes {
+            return Err(VfsError::NoSpace);
+        }
+        Ok(next_total)
     }
 
     pub fn write_file(
@@ -248,34 +243,25 @@ impl Vfs {
             self.mkdir_all(parent)?;
         }
         if let Some(&id) = self.path_to_inode.get(&norm) {
-            let inode = self.inodes.get_mut(&id).expect("inode");
-            match &mut inode.kind {
-                InodeKind::Dir => return Err(VfsError::IsDir),
-                InodeKind::File(buf) => {
-                    let next_total = if append {
-                        self.used_bytes.saturating_add(data.len())
-                    } else {
-                        self.used_bytes
-                            .saturating_sub(buf.len())
-                            .saturating_add(data.len())
-                    };
-                    if next_total > self.max_bytes {
-                        return Err(VfsError::NoSpace);
-                    }
-                    if append {
-                        buf.extend_from_slice(data);
-                    } else {
-                        buf.clear();
-                        buf.extend_from_slice(data);
-                    }
-                    self.used_bytes = next_total;
-                }
-            }
-        } else {
-            self.check_write_budget(&norm, data.len(), append)?;
-            self.alloc_inode(&norm, InodeKind::File(data.to_vec()))?;
-            self.used_bytes += data.len();
+            return self.overwrite_file(id, data, append);
         }
+        self.check_write_budget(&norm, data.len(), append)?;
+        self.alloc_inode(&norm, InodeKind::File(data.to_vec()))?;
+        self.used_bytes += data.len();
+        Ok(())
+    }
+
+    /// Append to, or replace, the content of an existing file.
+    fn overwrite_file(&mut self, id: u32, data: &[u8], append: bool) -> Result<(), VfsError> {
+        let next_total = self.overwrite_total(id, data.len(), append)?;
+        let inode = self.inodes.get_mut(&id).expect("inode");
+        if let InodeKind::File(buf) = &mut inode.kind {
+            if !append {
+                buf.clear();
+            }
+            buf.extend_from_slice(data);
+        }
+        self.used_bytes = next_total;
         Ok(())
     }
 
@@ -346,6 +332,15 @@ impl Vfs {
             },
         );
         Ok(id)
+    }
+}
+
+/// Absolute, not yet normalised, form of `raw` as seen from `cwd`.
+fn join_path(cwd: &str, raw: &str) -> String {
+    if raw.starts_with('/') {
+        raw.to_string()
+    } else {
+        format!("{cwd}/{raw}")
     }
 }
 

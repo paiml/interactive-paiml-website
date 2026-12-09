@@ -48,6 +48,24 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
     check_io(path, fs::read(path))
 }
 
+/// Gzipped size of one bundle's WASM, with a finding when it is over its pack's limit.
+fn check_wasm_budget(p: &Path, pack: &str, bytes: &[u8], findings: &mut Vec<Finding>) -> usize {
+    let gz = gz_len(bytes);
+    let limit = if HEAVY_SIM_PACKS.contains(&pack) {
+        MAX_HEAVY_SIM_WASM_GZ
+    } else {
+        MAX_WASM_GZ
+    };
+    if gz > limit {
+        findings.push(Finding::new(
+            "budget",
+            p.display().to_string(),
+            format!("WASM gz {gz} B exceeds {limit} B"),
+        ));
+    }
+    gz
+}
+
 fn find_single_wasm_gz(dir: &Path, pack: &str, findings: &mut Vec<Finding>) -> usize {
     let Ok(entries) = fs::read_dir(dir) else {
         findings.push(Finding::new("budget", pack, "missing bundle directory"));
@@ -69,20 +87,7 @@ fn find_single_wasm_gz(dir: &Path, pack: &str, findings: &mut Vec<Finding>) -> u
             let bytes = fs::read(&p).unwrap_or_default();
             wasm_count += 1;
             raw_len += bytes.len();
-            let gz = gz_len(&bytes);
-            let limit = if HEAVY_SIM_PACKS.contains(&pack) {
-                MAX_HEAVY_SIM_WASM_GZ
-            } else {
-                MAX_WASM_GZ
-            };
-            if gz > limit {
-                findings.push(Finding::new(
-                    "budget",
-                    p.display().to_string(),
-                    format!("WASM gz {gz} B exceeds {limit} B"),
-                ));
-            }
-            total_gz += gz;
+            total_gz += check_wasm_budget(&p, pack, &bytes, findings);
         }
     }
     if wasm_count != 1 || raw_len == 0 || !has_boot || !has_web {

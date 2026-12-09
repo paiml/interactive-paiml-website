@@ -60,6 +60,12 @@ pub enum DrawOp {
     },
 }
 
+// Tower glass column, shared by the HBM drawing steps.
+const TOWER_X: f64 = 44.0;
+const TOWER_Y: f64 = 110.0;
+const TOWER_W: f64 = 156.0;
+const TOWER_H: f64 = 330.0;
+
 fn draw_hbm_tower(
     ops: &mut Vec<DrawOp>,
     snap: &GpuTheaterSnapshot,
@@ -96,36 +102,46 @@ fn draw_hbm_tower(
         ),
     });
 
-    // Tower glass column
-    let tx = 44.0;
-    let ty = 110.0;
-    let tw = 156.0;
-    let th = 330.0;
     ops.push(DrawOp::FillRect {
-        x: tx,
-        y: ty,
-        w: tw,
-        h: th,
+        x: TOWER_X,
+        y: TOWER_Y,
+        w: TOWER_W,
+        h: TOWER_H,
         color: BG_ELEV,
     });
 
     let scale_max = snap.hbm_total_ratio.max(1.15);
-    let cap_y = ty + th - (1.0 / scale_max) * th;
+    let cap_y = TOWER_Y + TOWER_H - (1.0 / scale_max) * TOWER_H;
+    draw_hbm_strata(ops, scale_max, gpu_vram_gib, damped_hbm);
+
+    draw_hbm_ceiling(ops, snap.is_oom, cap_y);
+    ops.push(DrawOp::StrokeRect {
+        x: TOWER_X,
+        y: TOWER_Y,
+        w: TOWER_W,
+        h: TOWER_H,
+        color: frame_col,
+        width: 1.5,
+    });
+    draw_hbm_footer(ops, tr, gpu_vram_gib);
+}
+
+fn draw_hbm_strata(ops: &mut Vec<DrawOp>, scale_max: f64, gpu_vram_gib: f64, damped_hbm: [f64; 4]) {
     let strata: [(&str, f64, &'static str); 4] = [
         ("Weights", damped_hbm[0], ACCENT),
         ("Opt+Grad", damped_hbm[1], BLUE),
         ("Act+Logit", damped_hbm[2], GREEN),
         ("Workspace", damped_hbm[3], TEXT_MUTED),
     ];
-    let mut cur_y = ty + th;
+    let mut cur_y = TOWER_Y + TOWER_H;
     for (idx, (name, ratio, col)) in strata.iter().enumerate() {
-        let seg_h = ((*ratio / scale_max) * th).clamp(0.0, cur_y - ty);
+        let seg_h = ((*ratio / scale_max) * TOWER_H).clamp(0.0, cur_y - TOWER_Y);
         if seg_h >= 2.0 {
             cur_y -= seg_h;
             ops.push(DrawOp::FillRect {
-                x: tx + 3.0,
+                x: TOWER_X + 3.0,
                 y: cur_y,
-                w: tw - 6.0,
+                w: TOWER_W - 6.0,
                 h: seg_h,
                 color: col,
             });
@@ -153,42 +169,39 @@ fn draw_hbm_tower(
             text: format!("{:.0}% of HBM", ratio * 100.0),
         });
     }
+}
 
+fn draw_hbm_ceiling(ops: &mut Vec<DrawOp>, is_oom: bool, cap_y: f64) {
     // Horizontal GPU HBM ceiling line + OOM shatter cracks
     ops.push(DrawOp::Line {
-        x1: tx - 8.0,
+        x1: TOWER_X - 8.0,
         y1: cap_y,
-        x2: tx + tw + 8.0,
+        x2: TOWER_X + TOWER_W + 8.0,
         y2: cap_y,
-        color: if snap.is_oom { CORAL } else { GREEN },
+        color: if is_oom { CORAL } else { GREEN },
         width: 2.2,
     });
-    if snap.is_oom {
+    if is_oom {
         ops.push(DrawOp::Line {
-            x1: tx + 18.0,
-            y1: ty + 14.0,
-            x2: tx + 78.0,
+            x1: TOWER_X + 18.0,
+            y1: TOWER_Y + 14.0,
+            x2: TOWER_X + 78.0,
             y2: cap_y,
             color: CORAL,
             width: 2.0,
         });
         ops.push(DrawOp::Line {
-            x1: tx + 132.0,
-            y1: ty + 8.0,
-            x2: tx + 78.0,
+            x1: TOWER_X + 132.0,
+            y1: TOWER_Y + 8.0,
+            x2: TOWER_X + 78.0,
             y2: cap_y,
             color: CORAL,
             width: 2.0,
         });
     }
-    ops.push(DrawOp::StrokeRect {
-        x: tx,
-        y: ty,
-        w: tw,
-        h: th,
-        color: frame_col,
-        width: 1.5,
-    });
+}
+
+fn draw_hbm_footer(ops: &mut Vec<DrawOp>, tr: &TrainingVramReport, gpu_vram_gib: f64) {
     ops.push(DrawOp::Text {
         x: 34.0,
         y: 472.0,

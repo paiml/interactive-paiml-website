@@ -19,43 +19,42 @@ pub enum QuantFormat {
     Nf4DoubleQuant,
 }
 
+/// Every quantization format with its bits per parameter and label.
+const QUANT_SPECS: [(QuantFormat, f64, &str); 14] = [
+    (QuantFormat::F16, 16.0, "F16"),
+    (QuantFormat::Bf16, 16.0, "BF16"),
+    (QuantFormat::Fp8, 8.0, "FP8"),
+    (QuantFormat::Q8_0, 8.5, "Q8_0"),
+    (QuantFormat::Q6K, 6.5625, "Q6_K"),
+    (QuantFormat::Q5KM, 5.69, "Q5_K_M"),
+    (QuantFormat::Q4KM, 4.85, "Q4_K_M"),
+    (QuantFormat::Iq4Xs, 4.25, "IQ4_XS"),
+    (QuantFormat::Iq3S, 3.44, "IQ3_S"),
+    (QuantFormat::Iq2Xxs, 2.06, "IQ2_XXS"),
+    (QuantFormat::Mxfp4, 4.25, "MXFP4"),
+    (QuantFormat::Nvfp4, 4.50, "NVFP4"),
+    (QuantFormat::Nf4, 4.50, "NF4"),
+    (QuantFormat::Nf4DoubleQuant, 4.127, "NF4-DQ"),
+];
+
 impl QuantFormat {
     /// Exact effective bits per parameter (including block scales/zero-points).
     #[must_use]
     pub fn bits_per_param(self) -> f64 {
-        match self {
-            Self::F16 | Self::Bf16 => 16.0,
-            Self::Fp8 => 8.0,
-            Self::Q8_0 => 8.5,
-            Self::Q6K => 6.5625,
-            Self::Q5KM => 5.69,
-            Self::Q4KM => 4.85,
-            Self::Iq4Xs | Self::Mxfp4 => 4.25,
-            Self::Iq3S => 3.44,
-            Self::Iq2Xxs => 2.06,
-            Self::Nvfp4 | Self::Nf4 => 4.50,
-            Self::Nf4DoubleQuant => 4.127,
-        }
+        self.spec().0
+    }
+
+    /// (bits per parameter, label) from `QUANT_SPECS`, which lists every variant.
+    fn spec(self) -> (f64, &'static str) {
+        QUANT_SPECS
+            .iter()
+            .find(|(q, _, _)| *q == self)
+            .map_or((0.0, ""), |&(_, bits, label)| (bits, label))
     }
 
     #[must_use]
     pub fn label(self) -> &'static str {
-        match self {
-            Self::F16 => "F16",
-            Self::Bf16 => "BF16",
-            Self::Fp8 => "FP8",
-            Self::Q8_0 => "Q8_0",
-            Self::Q6K => "Q6_K",
-            Self::Q5KM => "Q5_K_M",
-            Self::Q4KM => "Q4_K_M",
-            Self::Iq4Xs => "IQ4_XS",
-            Self::Iq3S => "IQ3_S",
-            Self::Iq2Xxs => "IQ2_XXS",
-            Self::Mxfp4 => "MXFP4",
-            Self::Nvfp4 => "NVFP4",
-            Self::Nf4 => "NF4",
-            Self::Nf4DoubleQuant => "NF4-DQ",
-        }
+        self.spec().1
     }
 }
 

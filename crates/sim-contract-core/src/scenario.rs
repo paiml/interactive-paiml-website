@@ -189,6 +189,21 @@ pub fn validate_scenario(sc: &SimScenarioV1) -> Result<(), ContractError> {
     validate_beats(&sc.beats, sc.duration_s, sc.profile)
 }
 
+/// Apply a beat's parameter and camera changes, if it has any, through an exported state.
+fn apply_beat<P: SimProduct>(product: &mut P, beat: &Beat) -> Result<(), ContractError> {
+    if beat.param_changes.is_empty() && beat.camera_target.is_none() {
+        return Ok(());
+    }
+    let mut st = product.export_state();
+    for (k, v) in &beat.param_changes {
+        st.params.insert(k.clone(), *v);
+    }
+    if let Some(cam) = &beat.camera_target {
+        st.camera = Some(cam.clone());
+    }
+    product.import_state(&st)
+}
+
 /// Execute `scenario` deterministically on `product`, returning receipts at every beat boundary.
 pub fn run_scenario<P: SimProduct>(
     product: &mut P,
@@ -207,25 +222,14 @@ pub fn run_scenario<P: SimProduct>(
             product.step_tick(dt);
             current_frame += 1;
         }
-        if !beat.param_changes.is_empty() || beat.camera_target.is_some() {
-            let mut st = product.export_state();
-            for (k, v) in &beat.param_changes {
-                st.params.insert(k.clone(), *v);
-            }
-            if let Some(cam) = &beat.camera_target {
-                st.camera = Some(cam.clone());
-            }
-            product.import_state(&st)?;
-        }
+        apply_beat(product, beat)?;
         let hash = product.state_hash();
-        if let Some(expected) = beat.expected_hash {
-            if hash != expected {
-                return Err(ContractError::new(
-                    "sim-scenario-v1",
-                    "beat_hash_mismatch",
-                    format!("beat={idx} got={}", digest_hex(&hash)),
-                ));
-            }
+        if beat.expected_hash.is_some_and(|expected| hash != expected) {
+            return Err(ContractError::new(
+                "sim-scenario-v1",
+                "beat_hash_mismatch",
+                format!("beat={idx} got={}", digest_hex(&hash)),
+            ));
         }
         let checks_passed = product.checks().iter().all(|c| c.passed);
         receipts.push(BeatReceipt {

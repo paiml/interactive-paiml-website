@@ -257,6 +257,16 @@ fn mount_one(window: &Window, canvas: HtmlCanvasElement, bind_bridge: bool) {
 }
 
 fn wire_buttons(root: &Element, mount: &Rc<RefCell<Mount>>) {
+    wire_toggle(root, mount);
+    if let Ok(Some(btn)) = root.query_selector("[data-sim-reset]") {
+        on_click(&btn, mount, |s| s.app.reset());
+    }
+    if let Ok(Some(btn)) = root.query_selector("button[data-sim-scenario]") {
+        on_click(&btn, mount, |s| s.app.cycle_scenario());
+    }
+}
+
+fn wire_toggle(root: &Element, mount: &Rc<RefCell<Mount>>) {
     if let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") {
         let m = Rc::clone(mount);
         let b = btn.clone();
@@ -271,30 +281,20 @@ fn wire_buttons(root: &Element, mount: &Rc<RefCell<Mount>>) {
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
         cb.forget();
     }
-    if let Ok(Some(btn)) = root.query_selector("[data-sim-reset]") {
-        let m = Rc::clone(mount);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-            if let Ok(mut s) = m.try_borrow_mut() {
-                s.app.reset();
-                s.render();
-                s.sync_ui();
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
-    }
-    if let Ok(Some(btn)) = root.query_selector("button[data-sim-scenario]") {
-        let m = Rc::clone(mount);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-            if let Ok(mut s) = m.try_borrow_mut() {
-                s.app.cycle_scenario();
-                s.render();
-                s.sync_ui();
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
-    }
+}
+
+/// Run `act` on the mount at each click, then redraw.
+fn on_click(el: &Element, mount: &Rc<RefCell<Mount>>, act: impl Fn(&mut Mount) + 'static) {
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut s) = m.try_borrow_mut() {
+            act(&mut s);
+            s.render();
+            s.sync_ui();
+        }
+    });
+    let _ = el.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
 }
 
 fn wire_select(
@@ -390,14 +390,20 @@ fn set_prop(obj: &js_sys::Object, k: &str, v: &JsValue) {
 
 fn expose_bridge(window: &Window, mount: &Rc<RefCell<Mount>>) {
     let bridge = js_sys::Object::new();
+    expose_inputs(&bridge, mount);
+    expose_steps(&bridge, mount);
+    expose_outputs(&bridge, mount);
+    let _ = js_sys::Reflect::set(window, &JsValue::from_str("__paimlSim"), &bridge);
+}
 
+fn expose_inputs(bridge: &js_sys::Object, mount: &Rc<RefCell<Mount>>) {
     let m = Rc::clone(mount);
     let f = Closure::<dyn FnMut(bool)>::new(move |en: bool| {
         if let Ok(mut s) = m.try_borrow_mut() {
             s.manual_step = en;
         }
     });
-    set_prop(&bridge, "setManualStep", f.as_ref());
+    set_prop(bridge, "setManualStep", f.as_ref());
     f.forget();
 
     let m = Rc::clone(mount);
@@ -408,9 +414,11 @@ fn expose_bridge(window: &Window, mount: &Rc<RefCell<Mount>>) {
             s.render();
         }
     });
-    set_prop(&bridge, "setParams", f.as_ref());
+    set_prop(bridge, "setParams", f.as_ref());
     f.forget();
+}
 
+fn expose_steps(bridge: &js_sys::Object, mount: &Rc<RefCell<Mount>>) {
     let m = Rc::clone(mount);
     let f = Closure::<dyn FnMut(f64)>::new(move |dt: f64| {
         if let Ok(mut s) = m.try_borrow_mut() {
@@ -421,7 +429,7 @@ fn expose_bridge(window: &Window, mount: &Rc<RefCell<Mount>>) {
             }
         }
     });
-    set_prop(&bridge, "step", f.as_ref());
+    set_prop(bridge, "step", f.as_ref());
     f.forget();
 
     let m = Rc::clone(mount);
@@ -434,17 +442,19 @@ fn expose_bridge(window: &Window, mount: &Rc<RefCell<Mount>>) {
             }
         }
     });
-    set_prop(&bridge, "stepTo", f.as_ref());
+    set_prop(bridge, "stepTo", f.as_ref());
     f.forget();
+}
 
+fn expose_outputs(bridge: &js_sys::Object, mount: &Rc<RefCell<Mount>>) {
     let m = Rc::clone(mount);
     let f = Closure::<dyn FnMut()>::new(move || {
         if let Ok(s) = m.try_borrow() {
             s.render();
         }
     });
-    set_prop(&bridge, "render", f.as_ref());
-    set_prop(&bridge, "renderFrame", f.as_ref());
+    set_prop(bridge, "render", f.as_ref());
+    set_prop(bridge, "renderFrame", f.as_ref());
     f.forget();
 
     let m = Rc::clone(mount);
@@ -452,7 +462,7 @@ fn expose_bridge(window: &Window, mount: &Rc<RefCell<Mount>>) {
         m.try_borrow()
             .map_or_else(|_| String::new(), |s| s.app.state_hash_hex())
     });
-    set_prop(&bridge, "stateHash", f.as_ref());
+    set_prop(bridge, "stateHash", f.as_ref());
     f.forget();
 
     let m = Rc::clone(mount);
@@ -460,10 +470,8 @@ fn expose_bridge(window: &Window, mount: &Rc<RefCell<Mount>>) {
         m.try_borrow()
             .map_or_else(|_| String::new(), |s| s.app.export_url_hash())
     });
-    set_prop(&bridge, "exportUrl", f.as_ref());
+    set_prop(bridge, "exportUrl", f.as_ref());
     f.forget();
-
-    let _ = js_sys::Reflect::set(window, &JsValue::from_str("__paimlSim"), &bridge);
 }
 
 type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;

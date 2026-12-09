@@ -285,7 +285,10 @@ mod tests {
         vfs.max_inodes = vfs.inodes.len();
         assert!(vfs.write_file("/tmp/c.txt", b"1", false).is_err());
         assert!(vfs.mkdir_all("/tmp/d").is_err());
+    }
 
+    #[test]
+    fn page_cache_zram_and_parser_edges() {
         // PageCache hit_ratio when empty and hit + ZramSlab empty & same-fill
         let mut pc = PageCache::default();
         assert_eq!(pc.hit_ratio(), 0.0);
@@ -319,7 +322,10 @@ mod tests {
         ] {
             assert!(parse_line(bad).is_err(), "expected parse error for {bad}");
         }
+    }
 
+    #[test]
+    fn kernel_builtin_error_paths() {
         // Kernel shell builtins, error paths, kill, subshell errors, pipe backpressure, stdout/fd/gas limits
         let mut k = GlassKernel::new(11);
         assert_eq!(k.exec_command("").exit_code, 0);
@@ -343,7 +349,11 @@ mod tests {
         assert_eq!(k.exec_command("echo hi > /").exit_code, 1);
         assert_eq!(k.exec_command("kill 1").exit_code, 1);
         assert_eq!(k.exec_command("kill 9999").exit_code, 1);
+    }
 
+    #[test]
+    fn subshells_pipes_and_gas_limits() {
+        let mut k = GlassKernel::new(11);
         // Spawn a subshell zombie & kill it + test empty subshell + syntax error subshell
         let _ = k.exec_command("()");
         let _ = k.exec_command("(&&)");
@@ -373,7 +383,10 @@ mod tests {
         k.max_gas = 0;
         let _ = k.exec_command("echo nope");
         k.max_gas = MAX_GAS_PER_CMD;
+    }
 
+    #[test]
+    fn fd_and_proc_limits() {
         // FD limit & pids_max in simulate_pipe_deadlock and pipeline
         let mut kfd = GlassKernel::new(12);
         for i in 0..63 {
@@ -402,7 +415,10 @@ mod tests {
         // Pipeline spawn_proc failure & subshell spawn_proc failure
         assert!(kfd.exec_command("echo hi").fault.is_some());
         assert!(kfd.exec_command("(echo hi)").fault.is_some());
+    }
 
+    #[test]
+    fn terminal_trim_call_depth_and_parser_edges() {
         // Terminal log trimming > 64 lines
         let mut klog = GlassKernel::new(13);
         for _ in 0..70 {
@@ -430,7 +446,10 @@ mod tests {
         // Vfs remove directory
         let mut vdir = Vfs::default();
         assert!(vdir.remove("/tmp").is_ok());
+    }
 
+    #[test]
+    fn empty_while_and_recursive_functions() {
         // Kernel extra paths: empty while gas exhaustion, chain fault short-circuit, env expansion OOM,
         // recursive fn CallDepthExceeded, yes stdout cap, Buffer SIGPIPE & BlockedWrite, grep/head/tail/wc multi-chunk
         let mut kx = GlassKernel::new(15);
@@ -453,7 +472,10 @@ mod tests {
         assert_eq!(kx.last_fault, Some(VmFault::CallDepthExceeded));
         let _ = kx.exec_command("rf() { rf }; rf | rf");
         assert!(kx.last_fault.is_some());
+    }
 
+    #[test]
+    fn env_expansion_out_of_memory() {
         // Env expansion OOM in assignment, single command, pipeline, and literal overflow
         let mut ke = GlassKernel::new(16);
         let big33k = "A".repeat(33_000);
@@ -477,7 +499,10 @@ mod tests {
         );
         // Unclosed ${VAR and missing $NOPE
         assert_eq!(ke.exec_command("echo ${USER $NOPE").exit_code, 0);
+    }
 
+    #[test]
+    fn stdout_limit_paths() {
         // Yes hitting MAX_STDOUT_BYTES directly (no pipe) & ExecCtx::push_stdout overflow
         let mut ky = GlassKernel::new(17);
         let big_yes = format!("yes {}", "X".repeat(4096));
@@ -490,8 +515,10 @@ mod tests {
         let _ = ky.vfs.write_file("/tmp/c150k", chunk150k.as_bytes(), false);
         let ovf = ky.exec_command("cat /tmp/c150k ; cat /tmp/c150k");
         assert_eq!(ovf.fault.as_deref(), Some("VmFault::StdoutLimitExceeded"));
+    }
 
-        // Buffer hitting SIGPIPE & BlockedWrite (> 4096 B piped into head -n 1 / tail -n 1 / grep / head default)
+    /// Kernel with a file larger than one pipe buffer.
+    fn lines6k_kernel() -> GlassKernel {
         let mut kb = GlassKernel::new(18);
         let mut lines_6k = String::new();
         for i in 0..300 {
@@ -501,6 +528,13 @@ mod tests {
         let _ = kb
             .vfs
             .write_file("/tmp/lines6k.txt", lines_6k.as_bytes(), false);
+        kb
+    }
+
+    #[test]
+    fn pipe_buffer_sigpipe_and_blocked_write() {
+        // Buffer hitting SIGPIPE & BlockedWrite (> 4096 B piped into head -n 1 / tail -n 1 / grep / head default)
+        let mut kb = lines6k_kernel();
         assert_eq!(
             kb.exec_command("cat /tmp/lines6k.txt | head -n 1")
                 .exit_code,
@@ -527,6 +561,11 @@ mod tests {
                 .exit_code,
             0
         );
+    }
+
+    #[test]
+    fn pipe_backpressure_and_non_matching_eof() {
+        let mut kb = lines6k_kernel();
         // Backpressure (10 KB cat into 4 KB pipe with 256 B/tick reader) + blocked-read waits + non-matching EOF
         let big10k = "a\n".repeat(5200);
         let _ = kb
@@ -551,6 +590,11 @@ mod tests {
                 .stdout,
             ""
         );
+    }
+
+    #[test]
+    fn zombies_kill_dd_and_write_budget() {
+        let mut kb = lines6k_kernel();
         // Zombie reaping, skipped chain branch, mixed non-fn|fn pipeline, kill non-numeric, dd if=...
         let _ = kb.exec_command("(echo zombie_child)");
         assert!(kb.exec_command("reaper").stdout.contains("reaped="));

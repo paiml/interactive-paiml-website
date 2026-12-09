@@ -244,6 +244,27 @@ fn apply_sharding_slug(cfg: &mut DistributedConfig, slug: &str) {
     };
 }
 
+fn apply_patches(
+    sim: &mut MlopsPreFlightSim,
+    patches: &std::collections::BTreeMap<String, String>,
+) {
+    if let Some(g) = patches.get("gpu").and_then(|id| find_gpu(id)) {
+        sim.gpu = g;
+    }
+    if let Some(m) = patches.get("method") {
+        apply_method_slug(&mut sim.train_cfg, m);
+    }
+    if let Some(q) = patches.get("quant") {
+        apply_quant_slug(&mut sim.infer_cfg, q);
+    }
+    if let Some(sh) = patches.get("sharding") {
+        apply_sharding_slug(&mut sim.dist_cfg, sh);
+    }
+    if let Some(ce) = patches.get("chunked_ce") {
+        sim.train_cfg.chunked_ce = ce != "false";
+    }
+}
+
 impl SimProduct for MlopsPreFlightSim {
     fn meta(&self) -> ProductMeta {
         ProductMeta {
@@ -338,21 +359,7 @@ impl SimProduct for MlopsPreFlightSim {
             self.dist_cfg.dp = (v.round() as usize).max(1);
         }
         if let Some(patches) = &clamped.patches {
-            if let Some(g) = patches.get("gpu").and_then(|id| find_gpu(id)) {
-                self.gpu = g;
-            }
-            if let Some(m) = patches.get("method") {
-                apply_method_slug(&mut self.train_cfg, m);
-            }
-            if let Some(q) = patches.get("quant") {
-                apply_quant_slug(&mut self.infer_cfg, q);
-            }
-            if let Some(sh) = patches.get("sharding") {
-                apply_sharding_slug(&mut self.dist_cfg, sh);
-            }
-            if let Some(ce) = patches.get("chunked_ce") {
-                self.train_cfg.chunked_ce = ce != "false";
-            }
+            apply_patches(self, patches);
         }
         Ok(())
     }
@@ -897,7 +904,12 @@ mod tests {
             );
             assert!(rep.total_gib > 0.0);
         }
+    }
 
+    #[test]
+    fn sharding_and_inference_edge_coverage() {
+        let gemma = find_model("gemma-2-9b").unwrap();
+        let rtx = find_gpu("rtx-4090").unwrap();
         // Exercise all ShardingMode, PipelineSchedule, Interconnect, pp=1, dp=1, tp=1
         let tcfg = TrainingConfig {
             method: TrainMethod::FullFt,
@@ -981,7 +993,10 @@ mod tests {
         assert!(compute_chinchilla_lifecycle(7.0, 1.0, &rtx, 0.4, 7.0)
             .breakeven_billion_infer_tokens
             .is_infinite());
+    }
 
+    #[test]
+    fn classic_config_and_gguf_error_coverage() {
         // Classic MLOps edge cases
         let no_pos = compute_pr_metrics(&[(0.2, false)], 0.5, 1.0, 1.0);
         assert_eq!(no_pos.step_ap, 0.0);
@@ -1040,7 +1055,10 @@ mod tests {
         g_trunc.extend_from_slice(&1u64.to_le_bytes());
         g_trunc.push(b'x');
         assert!(parse_gguf_header(&g_trunc).is_ok());
+    }
 
+    #[test]
+    fn export_manifest_and_import_coverage() {
         // ExportRunPack with chunked_ce=false, Fp16, Int8
         let mut sim = MlopsPreFlightSim::default();
         assert_eq!(sim.meta().domain, "mlops");
@@ -1132,7 +1150,11 @@ mod tests {
         // LoRA dp_comm is tiny (< 0.5 GB/step, NOT 15 GB/step) and halves with pp=2
         assert!(d_pp1.collective_comm_gb_per_step < 0.5);
         assert!(d_pp2.collective_comm_gb_per_step < d_pp1.collective_comm_gb_per_step);
+    }
 
+    #[test]
+    fn audit_fixes_moe_ties_and_hf_config() {
+        let h100 = find_gpu("h100-80gb").unwrap();
         // 3. MoE batch decode scales weights read smoothly with batch size B; Gemma-2 50% sliding/50% global KV
         let ds = find_model("deepseek-v3").unwrap();
         let inf_b1 = compute_inference_roofline(
@@ -1185,7 +1207,10 @@ mod tests {
         }"#;
         let mix = parse_hf_config_json(mixtral_json).expect("parse mixtral moe");
         assert!(mix.total_params_b > 40.0 && mix.active_params_b < 16.0);
+    }
 
+    #[test]
+    fn audit_fixes_gguf_vtypes() {
         // 6. GGUF header parsing across ALL vtypes 0..=12 (UINT8..FLOAT64 + STRING + ARRAY of fixed & strings)
         let mut gguf = b"GGUF".to_vec();
         gguf.extend_from_slice(&3u32.to_le_bytes());
@@ -1274,7 +1299,10 @@ mod tests {
             hdr.metadata.get("k9_str").map(String::as_str),
             Some("[array:2]")
         );
+    }
 
+    #[test]
+    fn audit_fixes_dynamic_exports() {
         // 7. Dynamic accelerate, trl, and Indexed K8s Job (> 8 GPUs) exports
         let mut sim = MlopsPreFlightSim::default();
         for (sharding, expect_acc) in [

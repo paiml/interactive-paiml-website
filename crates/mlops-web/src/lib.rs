@@ -26,19 +26,94 @@ pub const MLOPS_SCENARIOS: &[(&str, &str)] = &[
     ("llama70b-fsdp8", "Llama-3.1-70B 8xH100 FSDP"),
 ];
 
+/// Pre-flight settings of one scenario.
+struct ScenarioSpec {
+    model: &'static str,
+    gpu: &'static str,
+    method: &'static str,
+    quant: &'static str,
+    sharding: &'static str,
+    dp: usize,
+    pp: usize,
+    micro_batch_size: usize,
+    seq_len: usize,
+}
+
+/// Settings for each `MLOPS_SCENARIOS` entry, in the same order.
+const SCENARIO_SPECS: [ScenarioSpec; 5] = [
+    ScenarioSpec {
+        model: "qwen2.5-7b",
+        gpu: "a100-80gb",
+        method: "qlora",
+        quant: "q4_k_m",
+        sharding: "zero3",
+        dp: 1,
+        pp: 1,
+        micro_batch_size: 4,
+        seq_len: 4096,
+    },
+    ScenarioSpec {
+        model: "qwen2.5-7b",
+        gpu: "a100-80gb",
+        method: "full-ft",
+        quant: "bf16",
+        sharding: "none",
+        dp: 1,
+        pp: 1,
+        micro_batch_size: 4,
+        seq_len: 4096,
+    },
+    ScenarioSpec {
+        model: "qwen2.5-32b",
+        gpu: "a100-80gb",
+        method: "qlora",
+        quant: "q4_k_m",
+        sharding: "zero3",
+        dp: 1,
+        pp: 1,
+        micro_batch_size: 4,
+        seq_len: 32_768,
+    },
+    ScenarioSpec {
+        model: "deepseek-v3",
+        gpu: "b200-192gb",
+        method: "qlora",
+        quant: "fp8",
+        sharding: "zero3",
+        dp: 8,
+        pp: 2,
+        micro_batch_size: 2,
+        seq_len: 8192,
+    },
+    ScenarioSpec {
+        model: "llama-3.1-70b",
+        gpu: "h100-80gb",
+        method: "lora",
+        quant: "fp8",
+        sharding: "zero3",
+        dp: 8,
+        pp: 2,
+        micro_batch_size: 2,
+        seq_len: 8192,
+    },
+];
+
 /// Normalize HF badge short aliases (e.g. `qwen25-7b`) to canonical preset IDs (`qwen2.5-7b`).
 #[must_use]
 pub fn normalize_model_alias(id: &str) -> &str {
-    match id {
-        "qwen25-7b" => "qwen2.5-7b",
-        "qwen25-32b" => "qwen2.5-32b",
-        "qwen25-72b" => "qwen2.5-72b",
-        "llama31-8b" => "llama-3.1-8b",
-        "llama31-70b" => "llama-3.1-70b",
-        "mistral7b" => "mistral-7b-v0.3",
-        "gemma2-9b" => "gemma-2-9b",
-        other => other,
-    }
+    const ALIASES: [(&str, &str); 7] = [
+        ("qwen25-7b", "qwen2.5-7b"),
+        ("qwen25-32b", "qwen2.5-32b"),
+        ("qwen25-72b", "qwen2.5-72b"),
+        ("llama31-8b", "llama-3.1-8b"),
+        ("llama31-70b", "llama-3.1-70b"),
+        ("mistral7b", "mistral-7b-v0.3"),
+        ("gemma2-9b", "gemma-2-9b"),
+    ];
+    ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == id)
+        .map_or(id, |(_, canonical)| canonical)
 }
 
 /// Pure-Rust interactive state controller for the GPU Silicon & Memory Theater.
@@ -92,68 +167,17 @@ impl MlopsApp {
 
     pub fn apply_scenario(&mut self, idx: usize) {
         self.scenario_idx = idx % MLOPS_SCENARIOS.len();
-        match self.scenario_idx {
-            0 => {
-                self.set_model("qwen2.5-7b");
-                self.set_gpu("a100-80gb");
-                self.set_method("qlora");
-                self.set_quant("q4_k_m");
-                self.set_sharding("zero3");
-                self.sim.dist_cfg.dp = 1;
-                self.sim.dist_cfg.pp = 1;
-                self.sim.train_cfg.micro_batch_size = 4;
-                self.sim.train_cfg.seq_len = 4096;
-                self.sim.infer_cfg.seq_len = 4096;
-            }
-            1 => {
-                self.set_model("qwen2.5-7b");
-                self.set_gpu("a100-80gb");
-                self.set_method("full-ft");
-                self.set_quant("bf16");
-                self.set_sharding("none");
-                self.sim.dist_cfg.dp = 1;
-                self.sim.dist_cfg.pp = 1;
-                self.sim.train_cfg.micro_batch_size = 4;
-                self.sim.train_cfg.seq_len = 4096;
-                self.sim.infer_cfg.seq_len = 4096;
-            }
-            2 => {
-                self.set_model("qwen2.5-32b");
-                self.set_gpu("a100-80gb");
-                self.set_method("qlora");
-                self.set_quant("q4_k_m");
-                self.set_sharding("zero3");
-                self.sim.dist_cfg.dp = 1;
-                self.sim.dist_cfg.pp = 1;
-                self.sim.train_cfg.micro_batch_size = 4;
-                self.sim.train_cfg.seq_len = 32_768;
-                self.sim.infer_cfg.seq_len = 32_768;
-            }
-            3 => {
-                self.set_model("deepseek-v3");
-                self.set_gpu("b200-192gb");
-                self.set_method("qlora");
-                self.set_quant("fp8");
-                self.set_sharding("zero3");
-                self.sim.dist_cfg.dp = 8;
-                self.sim.dist_cfg.pp = 2;
-                self.sim.train_cfg.micro_batch_size = 2;
-                self.sim.train_cfg.seq_len = 8192;
-                self.sim.infer_cfg.seq_len = 8192;
-            }
-            _ => {
-                self.set_model("llama-3.1-70b");
-                self.set_gpu("h100-80gb");
-                self.set_method("lora");
-                self.set_quant("fp8");
-                self.set_sharding("zero3");
-                self.sim.dist_cfg.dp = 8;
-                self.sim.dist_cfg.pp = 2;
-                self.sim.train_cfg.micro_batch_size = 2;
-                self.sim.train_cfg.seq_len = 8192;
-                self.sim.infer_cfg.seq_len = 8192;
-            }
-        }
+        let s = &SCENARIO_SPECS[self.scenario_idx];
+        self.set_model(s.model);
+        self.set_gpu(s.gpu);
+        self.set_method(s.method);
+        self.set_quant(s.quant);
+        self.set_sharding(s.sharding);
+        self.sim.dist_cfg.dp = s.dp;
+        self.sim.dist_cfg.pp = s.pp;
+        self.sim.train_cfg.micro_batch_size = s.micro_batch_size;
+        self.sim.train_cfg.seq_len = s.seq_len;
+        self.sim.infer_cfg.seq_len = s.seq_len;
         self.steps += 1;
     }
 
@@ -322,9 +346,15 @@ impl MlopsApp {
             "vllm" => pack.vllm_serve_cmd,
             "entrenar" => pack.entrenar_apr_toml,
             "k8s" => pack.k8s_gpu_job_yaml,
-            "receipt" => pack.finops_receipt_md,
+            _ => self.export_report(kind, pack.finops_receipt_md, pack.accelerate_config_yaml),
+        }
+    }
+
+    fn export_report(&self, kind: &str, receipt: String, accelerate: String) -> String {
+        match kind {
+            "receipt" => receipt,
             "classic" => self.classic_preflight_summary(),
-            _ => pack.accelerate_config_yaml,
+            _ => accelerate,
         }
     }
 
@@ -391,41 +421,45 @@ impl MlopsApp {
 
     pub fn apply_params(&mut self, spec: &str) {
         for part in spec.split([';', '&', '\n']) {
-            let Some((k, v)) = part.split_once('=') else {
-                continue;
-            };
-            let key = k.trim();
-            let val = v.trim();
-            match key {
-                "scenario" | "preset" => {
-                    if let Ok(i) = val.parse::<usize>() {
-                        self.apply_scenario(i);
-                    } else if let Some(i) = MLOPS_SCENARIOS.iter().position(|(s, _)| *s == val) {
-                        self.apply_scenario(i);
-                    }
-                }
-                "model" => self.set_model(val),
-                "gpu" => self.set_gpu(val),
-                "method" => self.set_method(val),
-                "quant" => self.set_quant(val),
-                "sharding" => self.set_sharding(val),
-                "batch" => {
-                    if let Ok(b) = val.parse::<usize>() {
-                        self.set_batch(b);
-                    }
-                }
-                "seq_len" => {
-                    if let Ok(s) = val.parse::<usize>() {
-                        self.set_seq_len(s);
-                    }
-                }
-                "dp" => {
-                    if let Ok(d) = val.parse::<usize>() {
-                        self.set_dp(d);
-                    }
-                }
-                _ => {}
+            if let Some((k, v)) = part.split_once('=') {
+                self.apply_param(k.trim(), v.trim());
             }
+        }
+    }
+
+    fn apply_param(&mut self, key: &str, val: &str) {
+        match key {
+            "scenario" | "preset" => {
+                let by_slug = || MLOPS_SCENARIOS.iter().position(|(s, _)| *s == val);
+                if let Some(i) = val.parse::<usize>().ok().or_else(by_slug) {
+                    self.apply_scenario(i);
+                }
+            }
+            "model" => self.set_model(val),
+            "gpu" => self.set_gpu(val),
+            _ => self.apply_config_param(key, val),
+        }
+    }
+
+    fn apply_config_param(&mut self, key: &str, val: &str) {
+        match key {
+            "method" => self.set_method(val),
+            "quant" => self.set_quant(val),
+            "sharding" => self.set_sharding(val),
+            _ => {
+                if let Ok(n) = val.parse::<usize>() {
+                    self.apply_count_param(key, n);
+                }
+            }
+        }
+    }
+
+    fn apply_count_param(&mut self, key: &str, n: usize) {
+        match key {
+            "batch" => self.set_batch(n),
+            "seq_len" => self.set_seq_len(n),
+            "dp" => self.set_dp(n),
+            _ => {}
         }
     }
 

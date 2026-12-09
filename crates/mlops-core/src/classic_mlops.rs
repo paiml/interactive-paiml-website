@@ -141,27 +141,41 @@ pub fn compute_pr_metrics(
         };
     }
 
+    let (step_ap, trapezoidal_pr_auc) = pr_curve_areas(&sorted, total_pos);
+    let (thr_tp, thr_fp, thr_fn) = threshold_counts(&sorted, threshold);
+
+    let expected_cost_at_threshold =
+        (thr_fp as f64 * fp_cost + thr_fn as f64 * fn_cost) / sorted.len().max(1) as f64;
+    let precision_at_threshold = if thr_tp + thr_fp == 0 {
+        0.0
+    } else {
+        thr_tp as f64 / (thr_tp + thr_fp) as f64
+    };
+
+    PrCostReport {
+        step_ap,
+        trapezoidal_pr_auc,
+        expected_cost_at_threshold,
+        precision_at_threshold,
+        recall_at_threshold: thr_tp as f64 / total_pos as f64,
+    }
+}
+
+/// (step average precision, trapezoidal area) of the precision-recall curve. Tied scores are
+/// grouped before each (recall, precision) step (exact sklearn AP semantics).
+fn pr_curve_areas(sorted: &[(f64, bool)], total_pos: usize) -> (f64, f64) {
     let mut tp = 0usize;
-    let mut fp = 0usize;
+    let mut seen = 0usize;
     let mut prev_recall = 0.0;
-    let mut prev_prec = 1.0;
+    let mut prev_prec: f64 = 1.0;
     let mut step_ap = 0.0;
     let mut trap_auc = 0.0;
 
-    // Group tied scores before emitting each (recall, precision) step (exact sklearn AP semantics)
-    let mut i = 0;
-    while i < sorted.len() {
-        let group_score = sorted[i].0;
-        while i < sorted.len() && sorted[i].0.total_cmp(&group_score).is_eq() {
-            if sorted[i].1 {
-                tp += 1;
-            } else {
-                fp += 1;
-            }
-            i += 1;
-        }
+    for group in sorted.chunk_by(|a, b| a.0.total_cmp(&b.0).is_eq()) {
+        tp += group.iter().filter(|(_, y)| *y).count();
+        seen += group.len();
         let recall = tp as f64 / total_pos as f64;
-        let prec = tp as f64 / (tp + fp) as f64;
+        let prec = tp as f64 / seen as f64;
         let dr = recall - prev_recall;
         if dr > 0.0 {
             step_ap += dr * prec;
@@ -172,36 +186,21 @@ pub fn compute_pr_metrics(
             prev_prec = prev_prec.max(prec);
         }
     }
+    (step_ap, trap_auc)
+}
 
-    let mut thr_tp = 0usize;
-    let mut thr_fp = 0usize;
-    let mut thr_fn = 0usize;
-    for &(score, is_pos) in &sorted {
-        let pred = score >= threshold;
-        match (pred, is_pos) {
-            (true, true) => thr_tp += 1,
-            (true, false) => thr_fp += 1,
-            (false, true) => thr_fn += 1,
+/// (true positives, false positives, false negatives) when `score >= threshold` predicts true.
+fn threshold_counts(sorted: &[(f64, bool)], threshold: f64) -> (usize, usize, usize) {
+    let (mut tp, mut fp, mut fneg) = (0usize, 0usize, 0usize);
+    for &(score, is_pos) in sorted {
+        match (score >= threshold, is_pos) {
+            (true, true) => tp += 1,
+            (true, false) => fp += 1,
+            (false, true) => fneg += 1,
             (false, false) => {}
         }
     }
-
-    let expected_cost_at_threshold =
-        (thr_fp as f64 * fp_cost + thr_fn as f64 * fn_cost) / sorted.len().max(1) as f64;
-    let precision_at_threshold = if thr_tp + thr_fp == 0 {
-        0.0
-    } else {
-        thr_tp as f64 / (thr_tp + thr_fp) as f64
-    };
-    let recall_at_threshold = thr_tp as f64 / total_pos as f64;
-
-    PrCostReport {
-        step_ap,
-        trapezoidal_pr_auc: trap_auc,
-        expected_cost_at_threshold,
-        precision_at_threshold,
-        recall_at_threshold,
-    }
+    (tp, fp, fneg)
 }
 
 /// A/B Power + CUPED variance reduction + SRM chi-squared report.

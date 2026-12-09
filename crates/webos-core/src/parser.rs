@@ -56,20 +56,42 @@ enum Tok {
 }
 
 fn scan_operator(bytes: &[u8], i: &mut usize) -> Option<Tok> {
-    let next = bytes.get(*i + 1).copied();
-    let (tok, step) = match (bytes[*i], next) {
-        (b'|', Some(b'|')) => (Tok::OrIf, 2),
-        (b'|', _) => (Tok::Pipe, 1),
-        (b'&', Some(b'&')) => (Tok::AndIf, 2),
-        (b'&', _) => (Tok::Amp, 1),
-        (b';', _) => (Tok::Semi, 1),
-        (b'>', Some(b'>')) => (Tok::DblGt, 2),
-        (b'>', _) => (Tok::Gt, 1),
-        (b'<', _) => (Tok::Lt, 1),
-        _ => return None,
-    };
-    *i += step;
+    let first = bytes[*i];
+    if bytes.get(*i + 1) == Some(&first) {
+        if let Some(tok) = doubled_operator(first) {
+            *i += 2;
+            return Some(tok);
+        }
+    }
+    let tok = single_operator(first)?;
+    *i += 1;
     Some(tok)
+}
+
+fn doubled_operator(byte: u8) -> Option<Tok> {
+    match byte {
+        b'|' => Some(Tok::OrIf),
+        b'&' => Some(Tok::AndIf),
+        b'>' => Some(Tok::DblGt),
+        _ => None,
+    }
+}
+
+fn single_operator(byte: u8) -> Option<Tok> {
+    match byte {
+        b'|' => Some(Tok::Pipe),
+        b'&' => Some(Tok::Amp),
+        b';' => Some(Tok::Semi),
+        _ => redirect_operator(byte),
+    }
+}
+
+fn redirect_operator(byte: u8) -> Option<Tok> {
+    match byte {
+        b'>' => Some(Tok::Gt),
+        b'<' => Some(Tok::Lt),
+        _ => None,
+    }
 }
 
 fn scan_subshell(input: &str, bytes: &[u8], i: &mut usize) -> Tok {
@@ -171,34 +193,29 @@ fn split_chain_segments(tokens: Vec<Tok>) -> Result<Vec<ChainSegment>, String> {
     let mut cur_toks: Vec<Tok> = Vec::new();
 
     for tok in tokens {
-        match tok {
-            Tok::Semi => {
-                if !cur_toks.is_empty() {
-                    segments.push((cur_op, std::mem::take(&mut cur_toks)));
-                    cur_op = Some(ChainOp::Seq);
-                }
-            }
-            Tok::AndIf => {
-                if cur_toks.is_empty() {
-                    return Err("syntax error near '&&'".to_string());
-                }
-                segments.push((cur_op, std::mem::take(&mut cur_toks)));
-                cur_op = Some(ChainOp::And);
-            }
-            Tok::OrIf => {
-                if cur_toks.is_empty() {
-                    return Err("syntax error near '||'".to_string());
-                }
-                segments.push((cur_op, std::mem::take(&mut cur_toks)));
-                cur_op = Some(ChainOp::Or);
-            }
-            other => cur_toks.push(other),
+        let Some((op, text)) = chain_operator(&tok) else {
+            cur_toks.push(tok);
+            continue;
+        };
+        if !cur_toks.is_empty() {
+            segments.push((cur_op.replace(op), std::mem::take(&mut cur_toks)));
+        } else if text != ";" {
+            return Err(format!("syntax error near '{text}'"));
         }
     }
     if !cur_toks.is_empty() {
         segments.push((cur_op, cur_toks));
     }
     Ok(segments)
+}
+
+fn chain_operator(tok: &Tok) -> Option<(ChainOp, &'static str)> {
+    match tok {
+        Tok::Semi => Some((ChainOp::Seq, ";")),
+        Tok::AndIf => Some((ChainOp::And, "&&")),
+        Tok::OrIf => Some((ChainOp::Or, "||")),
+        _ => None,
+    }
 }
 
 fn parse_chain_segments(segments: Vec<ChainSegment>) -> Result<Stmt, String> {
@@ -317,54 +334,54 @@ fn parse_simple_word(
 }
 
 fn parse_simple(tokens: &[&Tok]) -> Result<SimpleCommand, String> {
-    let mut assigns = Vec::new();
-    let mut words = Vec::new();
-    let mut redir = Redir {
-        stdin_file: None,
-        stdout_file: None,
+    let mut cmd = SimpleCommand {
+        assigns: Vec::new(),
+        words: Vec::new(),
+        redir: Redir {
+            stdin_file: None,
+            stdout_file: None,
+        },
+        is_subshell: false,
+        subshell_body: None,
     };
 
     let mut i = 0;
-    while i < tokens.len() {
-        match tokens[i] {
-            Tok::Gt | Tok::DblGt => {
-                let append = matches!(tokens[i], Tok::DblGt);
-                i += 1;
-                let Some(Tok::Word(target)) = tokens.get(i) else {
-                    return Err("missing redirection target".to_string());
-                };
-                redir.stdout_file = Some((target.clone(), append));
-            }
-            Tok::Lt => {
-                i += 1;
-                let Some(Tok::Word(target)) = tokens.get(i) else {
-                    return Err("missing input redirection target".to_string());
-                };
-                redir.stdin_file = Some(target.clone());
-            }
-            Tok::Word(w) => {
-                if let Some(sub) = parse_simple_word(w, &mut assigns, &mut words) {
-                    return Ok(SimpleCommand {
-                        assigns,
-                        words,
-                        redir,
-                        is_subshell: true,
-                        subshell_body: Some(sub),
-                    });
-                }
-            }
-            _ => return Err("unexpected operator in command".to_string()),
+    while i < tokens.len() && !cmd.is_subshell {
+        if parse_redirect(tokens[i], tokens.get(i + 1), &mut cmd.redir)? {
+            i += 2;
+            continue;
         }
+        let Tok::Word(w) = tokens[i] else {
+            return Err("unexpected operator in command".to_string());
+        };
+        cmd.subshell_body = parse_simple_word(w, &mut cmd.assigns, &mut cmd.words);
+        cmd.is_subshell = cmd.subshell_body.is_some();
         i += 1;
     }
+    Ok(cmd)
+}
 
-    Ok(SimpleCommand {
-        assigns,
-        words,
-        redir,
-        is_subshell: false,
-        subshell_body: None,
-    })
+/// Record the redirection `tok` starts, if it is one, and say whether it was.
+fn parse_redirect(tok: &Tok, next: Option<&&Tok>, redir: &mut Redir) -> Result<bool, String> {
+    match tok {
+        Tok::Gt | Tok::DblGt => {
+            let target = redirect_target(next, "redirection")?;
+            redir.stdout_file = Some((target, matches!(tok, Tok::DblGt)));
+            Ok(true)
+        }
+        Tok::Lt => {
+            redir.stdin_file = Some(redirect_target(next, "input redirection")?);
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+fn redirect_target(tok: Option<&&Tok>, kind: &str) -> Result<String, String> {
+    match tok {
+        Some(Tok::Word(target)) => Ok(target.clone()),
+        _ => Err(format!("missing {kind} target")),
+    }
 }
 
 fn is_assignment(word: &str) -> bool {
