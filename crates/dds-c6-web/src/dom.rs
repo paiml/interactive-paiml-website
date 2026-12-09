@@ -218,7 +218,8 @@ fn resolve_canvas_preset(
 fn mount_all(window: &Window, document: &Document) {
     let search = window.location().search().unwrap_or_default();
     let (embed, chrome_zero, alpha) = parse_embed_flags(&search);
-    let start_manual = chrome_zero || parse_manual_step_query(&search);
+    // Only `?manual_step=1`/`true` pauses the rAF loop; `?embed=1&chrome=0` animates live.
+    let start_manual = parse_manual_step_query(&search);
     let query_preset = parse_sim_query(&search);
     apply_embed_attrs(document, chrome_zero, alpha);
 
@@ -301,7 +302,12 @@ fn mount_canvas(
         .closest("[data-sim-root]")
         .ok()
         .flatten()
-        .or_else(|| canvas.parent_element())
+        .or_else(|| {
+            canvas.parent_element().filter(|p| {
+                p.query_selector_all("canvas[data-sim-preset]")
+                    .is_ok_and(|list| list.length() <= 1)
+            })
+        })
         .unwrap_or_else(|| canvas.clone().into());
 
     let mount = Rc::new(RefCell::new(DdsC6Mount {
@@ -659,9 +665,10 @@ fn stop_raf_slot(mount: &Rc<RefCell<DdsC6Mount>>, slot: &RafSlot, epoch: u32) {
 }
 
 fn raf_step(mount: &Rc<RefCell<DdsC6Mount>>, slot: &RafSlot, epoch: u32) {
-    let keep_going = mount
-        .try_borrow_mut()
-        .map_or(true, |mut m| m.raf_gen == epoch && m.tick());
+    let keep_going = match mount.try_borrow_mut() {
+        Ok(mut m) => m.raf_gen == epoch && m.tick(),
+        Err(_) => true,
+    };
     if keep_going {
         schedule_raf(mount, slot);
     } else {

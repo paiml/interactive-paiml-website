@@ -17,36 +17,40 @@ use crate::math3d::{
 use crate::models::C6QueryCache;
 use crate::scenes_a::SceneParams;
 
-/// S07 (`c6-receipt-fork-tree`): Hashed receipt cube tree forking cleanly on a single edited row.
+/// S07 (`c6-receipt-fork-tree`): Hashed receipt cube tree forking cleanly on an edited row.
 pub fn build_receipt_fork_tree(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.8, 0.7);
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.5).clamp(0.25, 1.0)));
+    let trunk_len = [3usize, 2, 4, 5][usize::from(p.scenario_idx % 4)];
+    let branch_len = 8 - trunk_len;
 
-    // Shared trunk (seasons 0..3)
-    for i in 0..3 {
-        let x = -3.0 + (i as f32) * 1.10;
-        let y = 0.55 + (i as f32) * 0.34;
+    // Shared trunk (seasons 0..trunk_len)
+    for i in 0..trunk_len {
+        let x = -3.2 + (i as f32) * 0.92;
+        let y = 0.55 + (i as f32) * 0.28;
         push_box_lit(
             batch,
             Vec3::new(x, y, 0.0),
-            Vec3::new(0.32, 0.28, 0.32),
+            Vec3::new(0.30, 0.26, 0.30),
             BLUE,
             1.0,
             0.65,
         );
         if i > 0 {
             batch.push_line(
-                Vec3::new(x - 0.78, y - 0.34, 0.0),
-                Vec3::new(x - 0.32, y, 0.0),
+                Vec3::new(x - 0.62, y - 0.28, 0.0),
+                Vec3::new(x - 0.30, y, 0.0),
                 [BLUE[0], BLUE[1], BLUE[2], 0.85],
             );
         }
     }
 
-    // Fork beacon at season 2 -> 3 (edited cell changes input_md5)
-    let fork_p = Vec3::new(-0.80, 1.23, 0.0);
+    // Fork beacon at last shared trunk cube
+    let fork_x = -3.2 + ((trunk_len - 1) as f32) * 0.92;
+    let fork_y = 0.55 + ((trunk_len - 1) as f32) * 0.28;
+    let fork_p = Vec3::new(fork_x, fork_y, 0.0);
     push_ring(
         batch,
         fork_p,
@@ -57,16 +61,16 @@ pub fn build_receipt_fork_tree(_cache: &C6QueryCache, p: &SceneParams, batch: &m
     );
 
     // Old branch (kept dim on -Z) & New recomputed branch (bright emerald/amber on +Z)
-    for k in 0..5 {
-        let x = 0.25 + (k as f32) * 0.85;
-        let y = 1.45 + (k as f32) * 0.24 * grow;
+    for k in 0..branch_len {
+        let x = fork_x + 0.95 + (k as f32) * 0.85;
+        let y = fork_y + 0.22 + (k as f32) * 0.22 * grow;
         let old_p = Vec3::new(x, y - 0.35, -1.15);
         let new_p = Vec3::new(x, y + 0.15, 1.15);
-        push_box_lit(batch, old_p, Vec3::new(0.26, 0.22, 0.26), BLUE, 0.38, 0.45);
+        push_box_lit(batch, old_p, Vec3::new(0.25, 0.21, 0.25), BLUE, 0.38, 0.45);
         push_box_lit(
             batch,
             new_p,
-            Vec3::new(0.30, 0.26, 0.30),
+            Vec3::new(0.29, 0.25, 0.29),
             if k == 0 { AMBER } else { EMERALD },
             1.0,
             0.75,
@@ -76,7 +80,7 @@ pub fn build_receipt_fork_tree(_cache: &C6QueryCache, p: &SceneParams, batch: &m
                 batch,
                 fork_p,
                 old_p,
-                Vec3::new(-0.25, 1.25, -0.6),
+                Vec3::new(fork_x + 0.48, fork_y + 0.05, -0.6),
                 12,
                 [BLUE[0], BLUE[1], BLUE[2], 0.5],
             );
@@ -84,18 +88,18 @@ pub fn build_receipt_fork_tree(_cache: &C6QueryCache, p: &SceneParams, batch: &m
                 batch,
                 fork_p,
                 new_p,
-                Vec3::new(-0.25, 1.65, 0.6),
+                Vec3::new(fork_x + 0.48, fork_y + 0.45, 0.6),
                 12,
                 [AMBER[0], AMBER[1], AMBER[2], 0.95],
             );
         } else {
             batch.push_line(
-                Vec3::new(x - 0.85, y - 0.59 * grow, -1.15),
+                Vec3::new(x - 0.85, y - 0.57 * grow, -1.15),
                 old_p,
                 [BLUE[0], BLUE[1], BLUE[2], 0.45],
             );
             batch.push_line(
-                Vec3::new(x - 0.85, y - 0.09 * grow, 1.15),
+                Vec3::new(x - 0.85, y - 0.07 * grow, 1.15),
                 new_p,
                 [EMERALD[0], EMERALD[1], EMERALD[2], 0.92],
             );
@@ -118,12 +122,18 @@ fn push_andon_beacon(batch: &mut SceneBatch, z: f32, time_sec: f32) {
     );
 }
 
-/// S08 (`c6-andon-parallel-lines`): Three parallel conveyor lines; line 2 stops red while lines 1 & 3 keep producing.
+/// S08 (`c6-andon-parallel-lines`): Three parallel conveyor lines; halted line stops red while healthy lines continue.
 pub fn build_andon_parallel_lines(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 3.0, 0.7);
     let zs = [-1.45_f32, 0.0, 1.45];
+    let halted = match p.scenario_idx % 4 {
+        1 => Some(0usize),
+        2 => Some(2usize),
+        3 => None,
+        _ => Some(1usize),
+    };
     for (li, &z) in zs.iter().enumerate() {
-        let fault = li == 1;
+        let fault = halted == Some(li);
         let belt_col = if fault { CORAL } else { EMERALD };
         push_box_lit(
             batch,
@@ -168,11 +178,22 @@ pub fn build_nested_eval_loops(_cache: &C6QueryCache, p: &SceneParams, batch: &m
     let speeds = [2.4_f32, 1.55, 1.05, 0.72, 0.48, 0.28];
     let cols = [TEXT_PRIMARY, BLUE, BLUE, EMERALD, AMBER, CORAL];
 
+    let focus_ring = match p.scenario_idx % 4 {
+        1 => Some(1usize),
+        2 => Some(2usize),
+        3 => Some(5usize),
+        _ => None,
+    };
+
     let mut pkt_pos = [Vec3::new(0.0, 0.0, 0.0); 6];
     for i in 0..6 {
         let r = radii[i];
         let y = 0.30 + (i as f32) * 0.26;
-        let col = cols[i];
+        let col = if focus_ring == Some(i) {
+            AMBER
+        } else {
+            cols[i]
+        };
         push_ring(
             batch,
             Vec3::new(0.0, y, 0.0),
@@ -191,7 +212,16 @@ pub fn build_nested_eval_loops(_cache: &C6QueryCache, p: &SceneParams, batch: &m
         );
         let ang = p.time_sec * speeds[i] + (i as f32) * 0.9;
         let pos = Vec3::new(ang.cos() * r, y + 0.08, ang.sin() * r);
-        push_sphere_lit(batch, pos, 0.11 + (i as f32) * 0.012, 8, 12, col, 1.0);
+        let rad = if focus_ring == Some(i) {
+            0.17
+        } else {
+            0.11 + (i as f32) * 0.012
+        };
+        push_sphere_lit(batch, pos, rad, 8, 12, col, 1.0);
+        batch.push_point(
+            pos.add(Vec3::new(0.0, 0.16, 0.0)),
+            [col[0], col[1], col[2], 0.9],
+        );
         pkt_pos[i] = pos;
         if i > 0 {
             // Outer-to-inner independent verifier observation arc
@@ -212,27 +242,35 @@ pub fn build_nested_eval_loops(_cache: &C6QueryCache, p: &SceneParams, batch: &m
     push_sphere_lit(batch, Vec3::new(0.0, 0.32, 0.0), 0.18, 10, 14, EMERALD, 1.0);
 }
 
-/// S10 (`c6-leakage-gap-cloud`): 120 seeded splits showing leaky cloud floating systematically above clean diagonal.
+/// Shared accuracy-to-Y mapping used identically by S10 points, equality plane, and drop lines.
+#[must_use]
+pub fn leakage_acc_to_y(acc: f32) -> f32 {
+    0.20 + ((acc - 0.45) / 0.42).clamp(0.0, 1.0) * 2.55
+}
+
+/// S10 (`c6-leakage-gap-cloud`): 120 empirical `SoccerDb` splits showing leaky cloud floating above the clean diagonal.
 pub fn build_leakage_gap_cloud(cache: &C6QueryCache, _p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.6, 0.65);
     let pts = &cache.leakage_pts;
 
-    // Translucent diagonal plane (test_acc == train_acc)
-    let d0 = Vec3::new(-2.8, 0.35, -2.6);
-    let d1 = Vec3::new(2.8, 2.25, -2.6);
-    let d2 = Vec3::new(2.8, 2.25, 2.6);
-    let d3 = Vec3::new(-2.8, 0.35, 2.6);
-    let norm = Vec3::new(-0.32, 0.95, 0.0);
+    // Exact translucent diagonal plane where test_acc == train_acc over train ∈ [0.50, 0.72]
+    let y_lo = leakage_acc_to_y(0.50);
+    let y_hi = leakage_acc_to_y(0.72);
+    let d0 = Vec3::new(-2.8, y_lo, -2.6);
+    let d1 = Vec3::new(2.8, y_hi, -2.6);
+    let d2 = Vec3::new(2.8, y_hi, 2.6);
+    let d3 = Vec3::new(-2.8, y_lo, 2.6);
+    let norm = Vec3::new(-(y_hi - y_lo), 5.6, 0.0).normalize_or(Vec3::new(0.0, 1.0, 0.0));
     batch.push_glass_tri(d0, d1, d2, norm, [BLUE[0], BLUE[1], BLUE[2], 0.16]);
     batch.push_glass_tri(d0, d2, d3, norm, [BLUE[0], BLUE[1], BLUE[2], 0.16]);
     batch.push_line(d0, d1, [BLUE[0], BLUE[1], BLUE[2], 0.75]);
     batch.push_line(d3, d2, [BLUE[0], BLUE[1], BLUE[2], 0.75]);
 
     for (idx, &(tr, te, leaky)) in pts.iter().enumerate() {
-        let fx = ((tr - 0.50) / 0.22).clamp(0.0, 1.0);
-        let fy = ((te - 0.45) / 0.42).clamp(0.0, 1.0);
+        let tr_clamped = tr.clamp(0.50, 0.72);
+        let fx = (tr_clamped - 0.50) / 0.22;
         let x = -2.8 + fx * 5.6;
-        let y = 0.20 + fy * 2.55;
+        let y = leakage_acc_to_y(te);
         let z = if leaky {
             0.75 + ((idx % 15) as f32 / 14.0) * 1.45
         } else {
@@ -241,7 +279,7 @@ pub fn build_leakage_gap_cloud(cache: &C6QueryCache, _p: &SceneParams, batch: &m
         let col = if leaky { AMBER } else { EMERALD };
         let pos = Vec3::new(x, y, z);
         push_sphere_lit(batch, pos, 0.085, 6, 8, col, 1.0);
-        let diag_y = 0.35 + fx * 1.90;
+        let diag_y = leakage_acc_to_y(tr_clamped);
         if leaky && idx % 3 == 0 {
             batch.push_line(
                 pos,
@@ -252,7 +290,25 @@ pub fn build_leakage_gap_cloud(cache: &C6QueryCache, _p: &SceneParams, batch: &m
     }
 }
 
-/// S11 (`c6-baseline-beat-region`): Accuracy surface over `(complexity k, train_frac)` sliced by always-home-win plane.
+/// Find `(best_ki, best_fi)` across the full `8 × 8` accuracy grid (including `ki=7` and `fi=7`).
+#[must_use]
+pub fn find_baseline_grid_peak(grid: &[[f32; 8]; 8]) -> (usize, usize) {
+    let mut best_k = 0usize;
+    let mut best_f = 0usize;
+    let mut best_v = f32::NEG_INFINITY;
+    for (ki, row) in grid.iter().enumerate() {
+        for (fi, &val) in row.iter().enumerate() {
+            if val > best_v {
+                best_v = val;
+                best_k = ki;
+                best_f = fi;
+            }
+        }
+    }
+    (best_k, best_f)
+}
+
+/// S11 (`c6-baseline-beat-region`): Empirical held-out accuracy surface over `(shrinkage k, train_frac)` sliced by always-home-win plane.
 pub fn build_baseline_beat_region(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.8, 0.65);
     let (grid, base) = cache.baseline_grid;
@@ -267,8 +323,6 @@ pub fn build_baseline_beat_region(cache: &C6QueryCache, p: &SceneParams, batch: 
         Vec3::new(x, acc_to_y(grid[ki][fi]), z)
     };
 
-    let mut best_p = pt(0, 0);
-    let mut best_v = 0.0_f32;
     for ki in 0..7 {
         for fi in 0..7 {
             let p00 = pt(ki, fi);
@@ -283,14 +337,13 @@ pub fn build_baseline_beat_region(cache: &C6QueryCache, p: &SceneParams, batch: 
                 CORAL
             };
             push_terrain_quad(batch, p00, p10, p11, p01, rgb, 0.36);
-            if grid[ki][fi] > best_v {
-                best_v = grid[ki][fi];
-                best_p = p00;
-            }
         }
     }
 
-    // Translucent always-home-win baseline plane + golden peak marker
+    let (peak_row, peak_col) = find_baseline_grid_peak(&grid);
+    let best_p = pt(peak_row, peak_col);
+
+    // Translucent always-home-win baseline plane + golden peak marker at true global max
     let by = acc_to_y(base);
     push_box_lit(
         batch,
@@ -320,14 +373,16 @@ pub fn build_baseline_beat_region(cache: &C6QueryCache, p: &SceneParams, batch: 
 }
 
 fn push_psi_ribbon(batch: &mut SceneBatch, psi: &[f32; 8]) {
+    let max_psi = psi.iter().copied().fold(1e-4_f32, f32::max);
     let mut prev = Vec3::new(-3.5, 0.30, -0.95);
     for (s, &val) in psi.iter().enumerate() {
         let x = -3.5 + (s as f32 / 7.0) * 7.0;
-        let y = 0.30 + val * 5.8;
+        let norm = (val / max_psi).clamp(0.0, 1.0);
+        let y = 0.30 + norm * 2.15;
         let cur = Vec3::new(x, y, -0.95);
-        let col = if val > 0.20 {
+        let col = if norm > 0.72 {
             CORAL
-        } else if val > 0.10 {
+        } else if norm > 0.38 {
             AMBER
         } else {
             BLUE

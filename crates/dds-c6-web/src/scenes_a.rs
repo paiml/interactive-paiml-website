@@ -17,12 +17,15 @@ use crate::math3d::{
     ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, CORAL, EMERALD,
     TEXT_PRIMARY,
 };
-use crate::models::{C6QueryCache, PermDecision, ShellVerdict, N_GRID, R_LOG_GRID, SCAN_GRID};
+use crate::models::{
+    se_threshold_crossing, C6QueryCache, PermDecision, ShellVerdict, N_GRID, R_LOG_GRID, SCAN_GRID,
+};
 
 /// Shared runtime animation & parameter state passed into each C6 scene builder.
 #[derive(Clone, Debug)]
 pub struct SceneParams {
     pub time_sec: f32,
+    pub scenario_idx: u8,
     pub swap_shells: bool,
     pub flip_allow: bool,
     pub fail_day: u8,
@@ -35,6 +38,7 @@ impl Default for SceneParams {
     fn default() -> Self {
         Self {
             time_sec: 0.0,
+            scenario_idx: 0,
             swap_shells: false,
             flip_allow: false,
             fail_day: 7,
@@ -43,6 +47,13 @@ impl Default for SceneParams {
             height: None,
         }
     }
+}
+
+/// Configurable S03 target SE threshold selected by `scenario_idx`.
+#[must_use]
+pub const fn context_target_se(scenario_idx: u8) -> f32 {
+    const TARGETS: [f32; 4] = [0.08, 0.06, 0.10, 0.12];
+    TARGETS[(scenario_idx % 4) as usize]
 }
 
 fn proposal_shell_ring(
@@ -154,10 +165,12 @@ pub fn build_permission_lattice(cache: &C6QueryCache, p: &SceneParams, batch: &m
     }
 }
 
-/// S03 (`c6-context-knee`): Bootstrap SE surface across `rows_read × 11 leagues` sliced by 0.05 target plane.
+/// S03 (`c6-context-knee`): Analytic SE surface (`sd / sqrt(n)`) across `rows_read × 11 leagues`
+/// sliced by the target SE threshold plane with computed per-league crossing markers.
 pub fn build_context_knee(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.4, 0.65);
     let grid = cache.se_grid;
+    let target_se = context_target_se(p.scenario_idx);
     let lift = p
         .height
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
@@ -176,9 +189,9 @@ pub fn build_context_knee(cache: &C6QueryCache, p: &SceneParams, batch: &mut Sce
             let p11 = pt(li + 1, ni + 1);
             let p01 = pt(li + 1, ni);
             let avg_se = (grid[li][ni] + grid[li][ni + 1]) * 0.5;
-            let rgb = if avg_se > 0.12 {
+            let rgb = if avg_se > target_se * 1.5 {
                 CORAL
-            } else if avg_se > 0.075 {
+            } else if avg_se > target_se {
                 AMBER
             } else {
                 EMERALD
@@ -187,8 +200,8 @@ pub fn build_context_knee(cache: &C6QueryCache, p: &SceneParams, batch: &mut Sce
         }
     }
 
-    // Translucent 0.08-goal knee threshold plane + golden knee markers
-    let thr_y = 0.08 * 6.2 * lift;
+    // Translucent target SE threshold plane + computed per-league crossing markers
+    let thr_y = (target_se * 6.2 * lift).clamp(0.10, 2.85);
     push_box_lit(
         batch,
         Vec3::new(0.0, thr_y, 0.0),
@@ -197,17 +210,26 @@ pub fn build_context_knee(cache: &C6QueryCache, p: &SceneParams, batch: &mut Sce
         0.22,
         0.78,
     );
-    for li in (0..11).step_by(2) {
-        let knee = pt(li, 5);
-        push_sphere_lit(
-            batch,
-            Vec3::new(knee.x, thr_y + 0.06, knee.z),
-            0.11,
-            8,
-            10,
-            AMBER,
-            1.0,
-        );
+    for (li, row) in grid.iter().enumerate() {
+        let (x_frac, crossed) = se_threshold_crossing(row, target_se);
+        let z = -2.4 + (li as f32 / 10.0) * 4.8;
+        let pos = if crossed {
+            Vec3::new(-2.8 + x_frac * 5.6, thr_y + 0.06, z)
+        } else {
+            let end_p = pt(li, N_GRID.len() - 1);
+            Vec3::new(end_p.x, end_p.y + 0.06, z)
+        };
+        let col = if crossed { AMBER } else { CORAL };
+        push_sphere_lit(batch, pos, 0.095, 8, 10, col, 1.0);
+    }
+}
+
+fn stage_hold_node_colors(scenario_idx: u8) -> ([[f32; 3]; 5], Option<usize>) {
+    match scenario_idx % 4 {
+        1 => ([CORAL, EMERALD, AMBER, AMBER, AMBER], Some(0)),
+        2 => ([EMERALD, EMERALD, EMERALD, CORAL, AMBER], Some(3)),
+        3 => ([EMERALD, EMERALD, EMERALD, EMERALD, EMERALD], None),
+        _ => ([EMERALD, EMERALD, CORAL, AMBER, AMBER], Some(2)),
     }
 }
 
@@ -216,14 +238,11 @@ fn push_stage_hold_edges(
     nodes: &[(Vec3, f32, [f32; 3]); 5],
     time_sec: f32,
 ) {
-    let edges = [
-        (0, 2, CORAL, false),
-        (2, 3, AMBER, false),
-        (3, 4, AMBER, false),
-        (1, 3, EMERALD, true), // unaffected green branch keeps flowing!
-    ];
+    let edges = [(0usize, 2usize), (2, 3), (3, 4), (1, 3)];
     let phase = ((time_sec * 0.65) % 1.0 + 1.0) % 1.0;
-    for &(u, v, col, moving) in &edges {
+    for &(u, v) in &edges {
+        let col = nodes[u].2;
+        let moving = col == EMERALD && nodes[v].2 != CORAL;
         let a = Vec3::new(nodes[u].0.x, nodes[u].1 + 0.20, nodes[u].0.z);
         let b = Vec3::new(nodes[v].0.x, nodes[v].1 + 0.20, nodes[v].0.z);
         let ctrl = a.add(b).scale(0.5).add(Vec3::new(0.0, 0.65, 0.0));
@@ -246,15 +265,16 @@ fn push_stage_hold_edges(
     }
 }
 
-/// S04 (`c6-stage-hold-dag`): 3-layer 4-node DAG where `team_form` fails (red), dependents hold (amber), `league` keeps moving (emerald).
+/// S04 (`c6-stage-hold-dag`): 3-layer 5-node DAG (`match`, `league`, `team_form`, `season_table`, `report`).
 pub fn build_stage_hold_dag(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 2.8, 0.7);
+    let (cols, failed_idx) = stage_hold_node_colors(p.scenario_idx);
     let nodes = [
-        (Vec3::new(-3.2, 0.0, -1.0), 1.65_f32, EMERALD), // 0: match
-        (Vec3::new(-3.2, 0.0, 1.3), 1.35_f32, EMERALD),  // 1: league (unaffected!)
-        (Vec3::new(-0.9, 0.0, -1.0), 1.85_f32, CORAL),   // 2: team_form (FAILED!)
-        (Vec3::new(1.4, 0.0, 0.0), 1.60_f32, AMBER),     // 3: season_table (HELD)
-        (Vec3::new(3.4, 0.0, 0.0), 1.25_f32, AMBER),     // 4: report (HELD)
+        (Vec3::new(-3.2, 0.0, -1.0), 1.65_f32, cols[0]), // 0: match
+        (Vec3::new(-3.2, 0.0, 1.3), 1.35_f32, cols[1]),  // 1: league
+        (Vec3::new(-0.9, 0.0, -1.0), 1.85_f32, cols[2]), // 2: team_form
+        (Vec3::new(1.4, 0.0, 0.0), 1.60_f32, cols[3]),   // 3: season_table
+        (Vec3::new(3.4, 0.0, 0.0), 1.25_f32, cols[4]),   // 4: report
     ];
 
     for (i, &(pos, h, col)) in nodes.iter().enumerate() {
@@ -268,17 +288,17 @@ pub fn build_stage_hold_dag(_cache: &C6QueryCache, p: &SceneParams, batch: &mut 
             0.60,
         );
         let top = Vec3::new(pos.x, h + 0.20, pos.z);
+        let is_failed = failed_idx == Some(i);
         push_sphere_lit(
             batch,
             top,
-            if i == 2 { 0.20 } else { 0.13 },
+            if is_failed { 0.20 } else { 0.13 },
             10,
             14,
             col,
             1.0,
         );
-        if i == 2 {
-            // Pulsing red andon beacon on failed node
+        if is_failed {
             let r = 0.34 + 0.14 * (p.time_sec * 3.4).sin().abs();
             push_ring(
                 batch,
