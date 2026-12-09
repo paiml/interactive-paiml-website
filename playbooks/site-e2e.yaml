@@ -333,11 +333,11 @@ machine:
 
     notebook_repaired:
       id: "notebook_repaired"
-      description: "Notebook after Repair: the assertion and the original display list return"
+      description: "Notebook after Repair: the assertion holds again (notebooks_e2e checks the redrawn plot)"
       final_state: true
       invariants:
-        - description: "Repair restores the assertion and redraws the original plot"
-          condition: "assertion_ok == true && display_list_hash == initial_display_list_hash"
+        - description: "Repair restores the assertion"
+          condition: "assertion_ok == true"
           severity: error
 
   transitions:
@@ -683,15 +683,23 @@ machine:
       to: "notebook_falsified"
       event: "click_falsify"
       assertions:
-        - type: element_exists
-          selector: "[data-nb-falsify]"
+        - type: text_contains
+          selector: "[data-nb-assertion]"
+          substring: "FALSIFIED:"
+        - type: text_equals
+          selector: "[data-nb-kpi-status]"
+          expected: "FALSIFIED"
     - id: "falsified_to_repaired"
       from: "notebook_falsified"
       to: "notebook_repaired"
       event: "click_repair"
       assertions:
-        - type: element_exists
-          selector: "[data-nb-repair]"
+        - type: text_contains
+          selector: "[data-nb-assertion]"
+          substring: "OK:"
+        - type: text_equals
+          selector: "[data-nb-kpi-status]"
+          expected: "OK"
 
   forbidden:
     - from: "home"

@@ -37,6 +37,8 @@ struct AllSurfaceMockDriver {
     viewport_w: u32,
     apr_editor_present: bool,
     apr_falsified: bool,
+    /// Notebook frames never repeat, as if the plot were not reproducible.
+    nb_drift: bool,
     has_missing_btn: bool,
     receipt_polls: Cell<u32>,
     done_polls: Cell<u32>,
@@ -59,6 +61,7 @@ impl AllSurfaceMockDriver {
             viewport_w: 1280,
             apr_editor_present: true,
             apr_falsified: false,
+            nb_drift: false,
             has_missing_btn: false,
             receipt_polls: Cell::new(0),
             done_polls: Cell::new(0),
@@ -94,7 +97,18 @@ impl AllSurfaceMockDriver {
         Some(json!({ "x": 50.0, "y": 50.0 }))
     }
 
-    fn eval_canvas_probe(&self) -> Value {
+    /// Frame number of the next probe. A notebook's plot depends only on its state;
+    /// every other surface animates.
+    fn next_frame(&self, expr: &str) -> u8 {
+        if expr.contains("data-notebook-preset") && !self.nb_drift {
+            return if self.apr_falsified { 0xbb } else { 0xaa };
+        }
+        let v = self.frame.get();
+        self.frame.set(v.wrapping_add(1));
+        v
+    }
+
+    fn eval_canvas_probe(&self, expr: &str) -> Value {
         if self.fail_boot {
             return json!({
                 "ok": false, "width": 0.0, "height": 0.0,
@@ -102,8 +116,7 @@ impl AllSurfaceMockDriver {
                 "distinct_colors": 0, "non_bg_pixels": 0, "frame_hash": ""
             });
         }
-        let v = self.frame.get();
-        self.frame.set(v.wrapping_add(1));
+        let v = self.next_frame(expr);
         let colors = if self.blank_mobile && self.viewport_w < 500 {
             1
         } else {
@@ -226,7 +239,7 @@ impl CdpDriver for AllSurfaceMockDriver {
             return Ok(json!(1016.6667));
         }
         if expr.contains("__studioClock.probeCanvas") {
-            return Ok(self.eval_canvas_probe());
+            return Ok(self.eval_canvas_probe(expr));
         }
         Ok(self
             .eval_dom_probe(expr)
@@ -466,6 +479,16 @@ fn exercises_all_nine_surfaces_cdp_7a_and_playback_shacl() {
         assert!(r.all_passed(), "{r:?}");
         runs.push(r);
     }
+
+    // A notebook that does not redraw its first frame fails replay, and only replay.
+    drv.nb_drift = true;
+    let r_drift = verify_surface_target(&mut drv, &srv, &targets[7]).expect("drifting notebook");
+    assert_eq!(r_drift.surface, "notebooks");
+    assert!(!r_drift.deterministic_replay);
+    assert!(r_drift.differential_input_ok && r_drift.resize_responsive && r_drift.invariant_ok);
+    assert!(!r_drift.assertion_passed);
+    assert!(!r_drift.all_passed());
+    drv.nb_drift = false;
 
     // Exercise no-apr-editor branch, blank mobile resize (canvas + DOM), missing button, boot error, and timeout.
     drv.apr_editor_present = false;

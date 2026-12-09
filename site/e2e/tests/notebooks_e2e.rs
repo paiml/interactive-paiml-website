@@ -30,6 +30,8 @@ const PLOT_IGNORES_SCENARIO: &str = "rnaseq-volcano-differential-expr";
 const CANVAS: &str = "canvas[data-notebook-preset]";
 const STAGE: &str = "[data-notebook-stage]";
 const ASSERTION: &str = "[data-nb-assertion]";
+/// How many cells have run; only recomputing the notebook changes it.
+const RUNS: &str = "[data-nb-kpi-exec]";
 const WAIT: Duration = Duration::from_secs(10);
 
 fn public_dir() -> PathBuf {
@@ -118,8 +120,21 @@ impl Notebook<'_> {
         }
     }
 
-    async fn export_after(&self, selector: &str) -> Drawn {
+    /// Wait until the execution counter satisfies `done`; return its text (like `#4`).
+    async fn wait_runs(&self, done: impl Fn(&str) -> bool) -> String {
+        wait_element_text(self.page, self.route, RUNS, WAIT, |t| {
+            t.starts_with('#') && done(t)
+        })
+        .await
+    }
+
+    /// Click something that recomputes the notebook, prove from the execution counter
+    /// that it did, then export. The assertion line alone would prove nothing: it
+    /// already reads `OK:` before the click.
+    async fn export_after_run(&self, selector: &str) -> Drawn {
+        let before = self.wait_runs(|_| true).await;
         self.click(selector).await;
+        self.wait_runs(|now| now != before).await;
         self.wait_assertion("OK:").await;
         self.export(true).await
     }
@@ -128,14 +143,16 @@ impl Notebook<'_> {
     async fn check_display_list(&self) -> Drawn {
         let h0 = self.export(true).await;
         let route = self.route;
-        let rerun = self.export_after("[data-nb-run-all]").await;
+        let rerun = self.export_after_run("[data-nb-run-all]").await;
         assert_eq!(rerun, h0, "{route}: Run all redrew a different plot");
-        let scenario = self.export_after("[data-nb-scenario]").await;
+        let scenario = self.export_after_run("[data-nb-scenario]").await;
         assert_ne!(scenario.params, h0.params, "{route}: scenario did nothing");
         if !route.contains(PLOT_IGNORES_SCENARIO) {
             assert_ne!(scenario.hash, h0.hash, "{route}: scenario kept the plot");
         }
-        let back = self.export_after("[data-nb-scenario]").await;
+        let rerun = self.export_after_run("[data-nb-run-all]").await;
+        assert_eq!(rerun, scenario, "{route}: Run all lost the scenario");
+        let back = self.export_after_run("[data-nb-scenario]").await;
         assert_eq!(
             back, h0,
             "{route}: toggling the scenario back lost the plot"
@@ -143,7 +160,9 @@ impl Notebook<'_> {
         self.click("[data-nb-falsify]").await;
         self.wait_assertion("FALSIFIED:").await;
         self.export(false).await;
-        let repaired = self.export_after("[data-nb-repair]").await;
+        self.click("[data-nb-repair]").await;
+        self.wait_assertion("OK:").await;
+        let repaired = self.export(true).await;
         assert_eq!(repaired, h0, "{route}: Repair did not restore the plot");
         h0
     }
