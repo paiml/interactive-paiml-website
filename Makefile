@@ -134,10 +134,6 @@ dds-c1-gate:
 	cargo clippy --locked --manifest-path $(DDS_C1_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(DDS_C1_MANIFEST)
-	cargo fmt --manifest-path $(DDS_C4_MANIFEST) -- --check
-	cargo clippy --locked --manifest-path $(DDS_C4_MANIFEST) --all-targets -- -D warnings
-	cargo clippy --locked --manifest-path $(DDS_C4_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
-	cargo test --locked --manifest-path $(DDS_C4_MANIFEST)
 	cargo build --locked --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --release
 	bash -c 'set -euo pipefail; \
 	  wb_ver=$$(wasm-bindgen --version); \

@@ -378,6 +378,12 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
 }
 
 fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    if exp > 40 {
+        return if val == 0.0 { 0.0 } else { f32::INFINITY };
+    }
+    if exp < -40 {
+        return 0.0;
+    }
     let (step, count) = if exp >= 0 {
         (10.0_f32, exp)
     } else {
@@ -721,12 +727,16 @@ impl DdsC4Controller {
     fn set_preset_str(&mut self, val: &str) {
         if let Some(p) = DdsC4Preset::from_attr(val) {
             let time_sec = self.params.time_sec;
+            if self.db.seed != DEFAULT_SEED {
+                self.db = SoccerDb::generate(DEFAULT_SEED);
+            }
             self.preset = p;
             self.camera = p.default_camera();
             self.params = SceneParams {
                 time_sec,
                 ..SceneParams::default()
             };
+            self.speed = 1.0;
             self.scenario_idx = 0;
             self.flags &= !FLAG_YAW_OVERRIDE;
         }
@@ -1746,5 +1756,21 @@ mod tests {
         assert_eq!(amber_axes.len(), 2);
         assert!(amber_axes.iter().any(|(a, b)| a[0] == 0.0 && b[0] == 0.0));
         assert!(amber_axes.iter().any(|(a, b)| a[2] == 0.0 && b[2] == 0.0));
+    }
+
+    #[test]
+    fn c4_extreme_sci_exponent_and_preset_seed_reset() {
+        assert_eq!(parse_f32_simple("1e2147483647"), None);
+        assert_eq!(parse_f32_simple("0e2147483647"), Some(0.0));
+        assert_eq!(parse_f32_simple("1e-2147483647"), Some(0.0));
+        let mut ctrl = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        ctrl.apply_params("seed=1209&speed=2.5&scenario=2");
+        assert_eq!(ctrl.db.seed, 1209);
+        ctrl.apply_params("preset=c4-gap-vectors");
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+        assert_eq!(ctrl.scenario_idx, 0);
+        ctrl.apply_params("seed=1211&preset=c4-elo-trajectory");
+        assert_eq!(ctrl.db.seed, 1211);
     }
 }
