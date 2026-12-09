@@ -360,6 +360,14 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test --locked
           cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: DDS C2 Web Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/dds-c2-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
       - name: DDS C3 Web Check, Clippy, Tests & Coverage (100% lines & functions)
         working-directory: crates/dds-c3-web
         run: |
@@ -378,6 +386,14 @@ jobs:
           cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
       - name: DDS C5 Web Check, Clippy, Tests & Coverage (100% lines & functions)
         working-directory: crates/dds-c5-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: DDS C6 Web Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/dds-c6-web
         run: |
           cargo fmt -- --check
           cargo clippy --locked --all-targets -- -D warnings
