@@ -18,6 +18,9 @@ use crate::{
     select_bridge_canvas_index, wheel_zoom_factor, DdsC1Controller, DdsC1Preset,
 };
 
+type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
+type WeakRafSlot = Weak<RefCell<Option<Closure<dyn FnMut()>>>>;
+
 #[allow(clippy::struct_excessive_bools)]
 struct DdsC1Mount {
     window: Window,
@@ -25,8 +28,8 @@ struct DdsC1Mount {
     canvas: HtmlCanvasElement,
     controller: DdsC1Controller,
     renderer: Option<WebGl2Renderer>,
-    active_raf: Option<Closure<dyn FnMut()>>,
-    retired_raf: Option<Closure<dyn FnMut()>>,
+    active_raf: Option<RafSlot>,
+    retired_raf: Option<RafSlot>,
     raf_id: Option<i32>,
     last_tick_ms: Option<f64>,
     last_pointer: Option<(f64, f64)>,
@@ -238,19 +241,34 @@ fn apply_embed_attrs(document: &Document, chrome_zero: bool, alpha: bool) {
     }
 }
 
-fn resolve_canvas_preset(
-    canvas: &HtmlCanvasElement,
-    is_primary: bool,
+fn collect_mountable_canvases(
+    nodes: &web_sys::NodeList,
     query_preset: Option<DdsC1Preset>,
-) -> Option<DdsC1Preset> {
-    let attr = canvas
-        .get_attribute("data-sim-preset")
-        .and_then(|s| DdsC1Preset::from_attr(&s));
-    if is_primary {
-        query_preset.or(attr)
-    } else {
-        attr
+) -> Vec<(HtmlCanvasElement, Option<DdsC1Preset>, bool)> {
+    let mut all = Vec::with_capacity(nodes.length() as usize);
+    let mut mountable = Vec::with_capacity(nodes.length() as usize);
+    for i in 0..nodes.length() {
+        let Some(canvas) = nodes
+            .item(i)
+            .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
+        else {
+            continue;
+        };
+        let is_primary = canvas.get_attribute("data-sim-primary").as_deref() == Some("1");
+        let attr = canvas
+            .get_attribute("data-sim-preset")
+            .and_then(|s| DdsC1Preset::from_attr(&s));
+        if attr.is_some() || (is_primary && query_preset.is_some()) {
+            mountable.push((canvas.clone(), attr, is_primary));
+        }
+        all.push((canvas, attr, is_primary));
     }
+    if mountable.is_empty() && query_preset.is_some() {
+        if let Some(first) = all.into_iter().next() {
+            mountable.push(first);
+        }
+    }
+    mountable
 }
 
 fn mount_all(window: &Window, document: &Document) {
@@ -269,21 +287,16 @@ fn mount_all(window: &Window, document: &Document) {
         .flatten()
         .is_some_and(|mql| mql.matches());
 
-    let mut canvases = Vec::with_capacity(nodes.length() as usize);
-    let mut primary_flags = Vec::with_capacity(nodes.length() as usize);
-    for i in 0..nodes.length() {
-        if let Some(canvas) = nodes
-            .item(i)
-            .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
-        {
-            primary_flags.push(canvas.get_attribute("data-sim-primary").as_deref() == Some("1"));
-            canvases.push(canvas);
-        }
-    }
+    let mountable = collect_mountable_canvases(&nodes, query_preset);
+    let primary_flags: Vec<bool> = mountable.iter().map(|(_, _, p)| *p).collect();
     let target_idx = select_bridge_canvas_index(&primary_flags);
-    for (idx, canvas) in canvases.into_iter().enumerate() {
+    for (idx, (canvas, attr, _)) in mountable.into_iter().enumerate() {
         let is_target = target_idx == Some(idx);
-        let Some(preset) = resolve_canvas_preset(&canvas, is_target, query_preset) else {
+        let Some(preset) = (if is_target {
+            query_preset.or(attr)
+        } else {
+            attr
+        }) else {
             continue;
         };
         mount_canvas(
@@ -366,6 +379,7 @@ fn mount_canvas(
     }));
 
     if let Ok(m) = mount.try_borrow() {
+        m.sync_preset_attrs();
         m.sync_toggle_button();
         m.sync_scenario_button();
         m.update_readouts();
@@ -764,12 +778,19 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Moun
     }
 }
 
+fn schedule_slot(window: &Window, slot: &RafSlot) -> Option<i32> {
+    let guard = slot.try_borrow().ok()?;
+    let cb = guard.as_ref()?;
+    window
+        .request_animation_frame(cb.as_ref().unchecked_ref())
+        .ok()
+}
+
 fn schedule_active_raf(m: &mut DdsC1Mount) {
-    let scheduled = m.active_raf.as_ref().and_then(|cb| {
-        m.window
-            .request_animation_frame(cb.as_ref().unchecked_ref())
-            .ok()
-    });
+    let scheduled = m
+        .active_raf
+        .as_ref()
+        .and_then(|slot| schedule_slot(&m.window, slot));
     m.raf_id = scheduled;
     if scheduled.is_none() {
         m.raf_running = false;
@@ -779,13 +800,22 @@ fn schedule_active_raf(m: &mut DdsC1Mount) {
 
 /// Defer dropping the currently-executing rAF `Closure` until the next loop start so
 /// `raf_step` never frees its own active closure while still on the stack.
-/// Capturing `Weak<RefCell<DdsC1Mount>>` avoids rAF-closure `Rc` cycles across stop/start
-/// cycles; page-lifetime DOM event listeners remain `.forget()`-ed for the document lifetime.
-fn raf_step(mount_weak: &Weak<RefCell<DdsC1Mount>>, epoch: u32) {
+/// Capturing only `Weak` references (`mount_weak` + `slot_weak`) avoids rAF-closure `Rc`
+/// cycles across stop/start cycles while still allowing clean re-scheduling on a re-entrant
+/// borrow; page-lifetime DOM event listeners remain `.forget()`-ed for the document lifetime.
+fn raf_step(
+    mount_weak: &Weak<RefCell<DdsC1Mount>>,
+    slot_weak: &WeakRafSlot,
+    window: &Window,
+    epoch: u32,
+) {
     let Some(mount) = mount_weak.upgrade() else {
         return;
     };
     let Ok(mut m) = mount.try_borrow_mut() else {
+        if let Some(slot) = slot_weak.upgrade() {
+            let _ = schedule_slot(window, &slot);
+        }
         return;
     };
     m.raf_id = None;
@@ -808,9 +838,15 @@ fn start_raf_loop(mount: &Rc<RefCell<DdsC1Mount>>) {
     m.raf_running = true;
     m.raf_gen = m.raf_gen.wrapping_add(1);
     let epoch = m.raf_gen;
-    let weak = Rc::downgrade(mount);
-    m.active_raf = Some(Closure::new(move || {
-        raf_step(&weak, epoch);
-    }));
+    let slot: RafSlot = Rc::new(RefCell::new(None));
+    let slot_weak = Rc::downgrade(&slot);
+    let mount_weak = Rc::downgrade(mount);
+    let win_cb = m.window.clone();
+    if let Ok(mut guard) = slot.try_borrow_mut() {
+        *guard = Some(Closure::new(move || {
+            raf_step(&mount_weak, &slot_weak, &win_cb, epoch);
+        }));
+    }
+    m.active_raf = Some(slot);
     schedule_active_raf(&mut m);
 }

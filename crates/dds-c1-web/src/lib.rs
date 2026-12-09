@@ -363,11 +363,12 @@ fn parse_exp_i32(bytes: &[u8]) -> Option<i32> {
 
 fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     let mut val = 0.0_f32;
-    let mut frac = 0.0_f32;
+    let mut frac = 0.1_f32;
+    let mut seen_dot = false;
     let mut seen = false;
     for &b in rest {
-        if b == b'.' && frac == 0.0 {
-            frac = 0.1;
+        if b == b'.' && !seen_dot {
+            seen_dot = true;
             continue;
         }
         if !b.is_ascii_digit() {
@@ -375,13 +376,11 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
         }
         seen = true;
         let d = f32::from(b - b'0');
-        val = if frac == 0.0 {
-            val * 10.0 + d
-        } else {
-            val + d * frac
-        };
-        if frac != 0.0 {
+        if seen_dot {
+            val += d * frac;
             frac *= 0.1;
+        } else {
+            val = val * 10.0 + d;
         }
     }
     seen.then_some(val)
@@ -640,10 +639,11 @@ impl DdsC1Controller {
 
     /// Deterministic absolute jump to simulation time `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
     ///
-    /// Jumps directly to absolute simulation time `t_sec` regardless of playback `speed` (unlike
-    /// `step_deterministic(dt_sec)`, which scales `dt_sec` by `speed`), setting
-    /// `steps = round(t_sec * 60.0)`. Preserves custom pitch/zoom overrides and locks yaw only
-    /// when `FLAG_YAW_OVERRIDE` is active.
+    /// Sets `time_sec = t_sec` directly regardless of playback `speed` and records the canonical
+    /// 60 Hz frame index `steps = round(t_sec * 60.0)` for that timestamp. By contrast,
+    /// `step_deterministic(dt_sec)` increments `steps` by `1` per call while advancing `time_sec`
+    /// by `dt_sec * speed`, so `steps` differs between the two APIs when `speed != 1.0`.
+    /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
@@ -1637,8 +1637,9 @@ mod tests {
             league_first.invariant_readout()
         );
 
-        // step_to(2.0) jumps to absolute simulation time 2.0s regardless of speed=2.0,
-        // matching 60 deterministic 1/60s steps at speed=2.0 (60 * 2.0 / 60.0 == 2.0s).
+        // step_to(2.0) jumps directly to absolute time 2.0s and records canonical 60 Hz index 120
+        // regardless of speed=2.0, whereas step_deterministic increments steps by 1 per call while
+        // advancing time_sec by dt * speed (so 60 calls reach t=2.00s with steps == 60).
         preset_first.step_to(2.0);
         assert_eq!(preset_first.steps(), 120);
         assert!((preset_first.params.time_sec - 2.0).abs() < 1e-6);
@@ -1650,6 +1651,12 @@ mod tests {
         assert_eq!(league_first.steps(), 60);
         assert!((league_first.params.time_sec - 2.0).abs() < 1e-4);
         assert!(league_first.metric_readout().starts_with("t=2.00s"));
+
+        // >45 fractional zeros must neither corrupt integer digits nor allow a second decimal point.
+        let long_frac = format!("1.{}5", "0".repeat(50));
+        let double_dot = format!("1.{}.5", "0".repeat(50));
+        assert_eq!(parse_f32_simple(&long_frac), Some(1.0));
+        assert_eq!(parse_f32_simple(&double_dot), None);
     }
 
     #[test]

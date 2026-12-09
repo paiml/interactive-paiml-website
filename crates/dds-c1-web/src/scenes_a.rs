@@ -811,7 +811,8 @@ mod tests {
                 d < 1e-4
             })
             .count();
-        // Both the 48°N parallel and the 7°E meridian pass through exact shared vertices at (48°N, 7°E).
+        // Closed 48°N parallel emits 2 segment endpoints at lon=7°E (start of i=0 and end of i=47)
+        // and the 7°E meridian emits 2 segment endpoints at lat=48°N (i=18->19 and i=19->20) => 4 hits.
         assert!(
             hits >= 4,
             "expected parallel+meridian intersection at (48°N, 7°E), got {hits}"

@@ -92,6 +92,8 @@ impl StageBundle {
     }
 }
 
+/// Enforces `wasm-bindgen 0.2.118` (matching `make dds-c1-gate`) on the default source-build
+/// path when `DDS_C1_PKG_DIR` is unset.
 fn assert_wasm_bindgen_version() {
     let ver = Command::new("wasm-bindgen")
         .arg("--version")
@@ -724,6 +726,30 @@ async fn verify_preset_switch_resets_scenario(
         "preset= switch must reset stale scenario/highlight state"
     );
     assert_no_network_or_console_errors(log, srv, schema_route);
+
+    // Query override `?sim=c1-points-race` must sync `canvas[data-sim-preset]` immediately on mount.
+    let sim_route = "/c1-two-engines.html?embed=1&sim=c1-points-race&manual_step=1";
+    open_and_check_clean(page, log, srv, sim_route).await;
+    wait_element_attr(
+        page,
+        sim_route,
+        "canvas[data-sim-preset]",
+        "data-dds-c1-mounted",
+        "1",
+        Duration::from_secs(10),
+    )
+    .await;
+    let mounted_slug = eval_json(
+        page,
+        "document.querySelector('canvas[data-sim-preset]').getAttribute('data-sim-preset')",
+    )
+    .await;
+    assert_eq!(
+        mounted_slug,
+        serde_json::json!("c1-points-race"),
+        "?sim= override must sync canvas[data-sim-preset] at mount"
+    );
+    assert_no_network_or_console_errors(log, srv, sim_route);
 }
 
 async fn verify_preset_switch_preserves_author_aria(
