@@ -20,58 +20,14 @@ env:
   PROPTEST_CASES: 64
 
 jobs:
-  gate:
+  # Jobs run in parallel; the required check is the last one, `gate`, which fails
+  # unless every other job succeeded. A new job must be listed in `gate.needs`.
+  lint-contracts:
     runs-on: ubuntu-latest
-    # The serial gate measured 30m14s on main after #98 and was cut off at the
-    # 30-minute cap. 45 leaves headroom without dropping any step.
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          components: rustfmt, clippy, llvm-tools-preview
-          targets: wasm32-unknown-unknown
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@e84908970a1382fc59610f774352e02d2a3bd167 # cargo-llvm-cov
-      - name: Install Sovereign Gate Tools (bashrs, pv, probador, pmat) & Ensure Headless Chrome
-        run: |
-          set -euo pipefail
-          bin_dir="${HOME}/.local/bin"
-          mkdir -p "${bin_dir}" /tmp/sovereign-tools
-          cd /tmp/sovereign-tools
-
-          curl -fsSL -o bashrs.tar.gz "https://github.com/paiml/bashrs/releases/download/v7.5.0/bashrs-v7.5.0-x86_64-unknown-linux-musl.tar.gz"
-          curl -fsSL -o pv.tar.gz "https://github.com/paiml/aprender/releases/download/v0.76.0/pv-v0.76.0-x86_64-unknown-linux-musl.tar.gz"
-          curl -fsSL -o probador.tar.gz "https://github.com/paiml/aprender/releases/download/v0.76.0/aprender-test-cli-v0.76.0-x86_64-unknown-linux-gnu.tar.gz"
-          curl -fsSL -o pmat.tar.gz "https://github.com/paiml/paiml-mcp-agent-toolkit/releases/download/v3.46.0/pmat-v3.46.0-x86_64-unknown-linux-musl.tar.gz"
-
-          sha256sum -c - <<'EOF'
-          092a6c1fab8529045cd6077a4f19577d2b0206335d39878ed661588b795603a6  bashrs.tar.gz
-          25311e13efa0113cd5d633414c70c335ff1a30c1f9077fb4deeb5fb835558ab6  pv.tar.gz
-          cf69886bf32bfe3cd8fcd30f52f52a1136286da75b6529d839348d10c18396ff  probador.tar.gz
-          59bf1cd4b8ea51f9f2a600ac918e03494d4a918ced4ca7333f5b5e1ff426c7c3  pmat.tar.gz
-          EOF
-
-          tar -xzf bashrs.tar.gz
-          tar -xzf pv.tar.gz
-          tar -xzf probador.tar.gz
-          tar -xzf pmat.tar.gz
-
-          install -m 0755 bashrs-v7.5.0-x86_64-unknown-linux-musl/bashrs "${bin_dir}/bashrs"
-          install -m 0755 pv-v0.76.0-x86_64-unknown-linux-musl/pv "${bin_dir}/pv"
-          install -m 0755 aprender-test-cli-v0.76.0-x86_64-unknown-linux-gnu/aprender-test-cli "${bin_dir}/probador"
-          install -m 0755 pmat-v3.46.0-x86_64-unknown-linux-musl/pmat "${bin_dir}/pmat"
-          rm -rf /tmp/sovereign-tools
-
-          echo "${bin_dir}" >> "${GITHUB_PATH}"
-          "${bin_dir}/bashrs" --version
-          "${bin_dir}/pv" --version
-          "${bin_dir}/probador" --version
-          "${bin_dir}/pmat" --version
-          CHROME_BIN="$(command -v chrome-headless-shell || command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
-          [ -n "${CHROME_BIN}" ] || { echo "Chrome/Chromium missing on runner" >&2; exit 1; }
-          echo "CHROME_PATH=${CHROME_BIN}" >> "${GITHUB_ENV}"
-          "${CHROME_BIN}" --version
+      - uses: ./.github/actions/gate-setup
       - name: Unconditional Shell Syntax, shellcheck, bashrs lint & Self-Tests
         run: |
           bash -n deploy/deploy.sh scripts/verify-solutions.sh scripts/capture-term-transcript.sh scripts/canary-mutate-artifacts.sh scripts/export-preview-board.sh
@@ -90,6 +46,13 @@ jobs:
           pv validate contracts/games/game-played-v1.yaml
           pv lint contracts/games/game-played-v1.yaml
           pv lint --gate sigma contracts/games
+
+  site-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/gate-setup
       - name: Format Check
         working-directory: site
         run: cargo fmt --all -- --check
@@ -99,6 +62,27 @@ jobs:
       - name: Unit & Integration Tests
         working-directory: site
         run: cargo test --locked --workspace
+
+  site-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/gate-setup
+      - name: Build site/public so coverage runs against the built site
+        working-directory: site
+        run: cargo run --locked -p site-prerender -- . public
+      - name: Coverage (100% lines)
+        working-directory: site
+        run: cargo llvm-cov --locked --workspace --show-missing-lines --fail-under-lines 100
+
+  # The comply step stays last here so it audits the tree with site/public built.
+  site-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/gate-setup
       - name: Build, Conformance & SHACL Gate
         working-directory: site
         run: |
@@ -112,9 +96,33 @@ jobs:
           cargo run --locked -p game-e2e -- --self-test --shapes ../contracts/games/game-played.shapes.yaml
           mkdir -p target
           cargo run --locked -p game-e2e -- --site . --public public --shapes ../contracts/games/game-played.shapes.yaml --out-nt target/game-played.nt
-      - name: Coverage (100% lines)
+      - name: PMAT Compliance Gate
+        run: pmat comply check
+
+  site-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/gate-setup
+      - name: Build site/public for the browser tests
         working-directory: site
-        run: cargo llvm-cov --locked --workspace --show-missing-lines --fail-under-lines 100
+        run: cargo run --locked -p site-prerender -- . public
+      - name: E2E Playbook & Headless Chrome Probar Gate
+        run: |
+          probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out
+          cd site/e2e
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+  # Crates whose commands differ from the crates matrix below, kept verbatim.
+  crates-custom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/gate-setup
       - name: Games2D Crate Check, Clippy, Tests & Coverage (100% lines)
         working-directory: crates/games2d-web
         run: |
@@ -145,70 +153,6 @@ jobs:
         run: cargo test --manifest-path crates/gamestudio-web/Cargo.toml
       - name: GameStudio Coverage (100% lines)
         run: cargo llvm-cov --manifest-path crates/gamestudio-web/Cargo.toml --lib --show-missing-lines --fail-under-lines 100
-      - name: Arcade Pack 01 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/arcade-pack-01-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Sim Pack 01 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/sim-pack-01-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Arcade Pack 02 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/arcade-pack-02-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Sim Pack 02 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/sim-pack-02-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Arcade Pack 03 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/arcade-pack-03-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Sim Pack 03 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/sim-pack-03-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Arcade Pack 04 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/arcade-pack-04-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Sim Pack 04 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/sim-pack-04-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
       - name: Maps Atlas Crate Check, Clippy, Tests & Coverage (100% lines)
         working-directory: crates/maps-web
         run: |
@@ -217,62 +161,6 @@ jobs:
           cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test
           cargo llvm-cov --show-missing-lines --fail-under-lines 100
-      - name: Finance Pack 01 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/finance-pack-01-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Finance Pack 02 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/finance-pack-02-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Finance Pack 03 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/finance-pack-03-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Finance Pack 04 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/finance-pack-04-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Finance Pack 05 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/finance-pack-05-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Finance Pack 06 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/finance-pack-06-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Finance Pack 07 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/finance-pack-07-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
       - name: GG Core Check, Clippy, Tests & Coverage (100% lines)
         working-directory: crates/gg-core
         run: |
@@ -281,133 +169,87 @@ jobs:
           cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test
           cargo llvm-cov --show-missing-lines --fail-under-lines 100
-      - name: NB Core Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/nb-core
+
+  # Crates that share one command set. To add a crate, append it to a shard (or add
+  # a shard of about 8); `locked` and `coverage` are the flags those crates use.
+  crates:
+    name: crates (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: arcade-sim
+            crates: >-
+              arcade-pack-01-web sim-pack-01-web arcade-pack-02-web sim-pack-02-web
+              arcade-pack-03-web sim-pack-03-web arcade-pack-04-web sim-pack-04-web
+            locked: --locked
+            coverage: --show-missing-lines --fail-under-lines 100
+          - shard: finance
+            crates: >-
+              finance-pack-01-web finance-pack-02-web finance-pack-03-web finance-pack-04-web
+              finance-pack-05-web finance-pack-06-web finance-pack-07-web
+            locked: --locked
+            coverage: --show-missing-lines --fail-under-lines 100
+          - shard: notebooks-mp4
+            crates: >-
+              nb-core nb-pack-01-web nb-pack-02-web nb-pack-03-web nb-pack-04-web
+              nb-pack-05-web nb-pack-06-web mp4-export-web
+            locked: --locked
+            coverage: --show-missing-lines --fail-under-lines 100
+          - shard: dds
+            crates: >-
+              dds-sim-core dds-c1-web dds-c2-web dds-c3-web dds-c4-web dds-c5-web dds-c6-web
+            locked: --locked
+            coverage: --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/gate-setup
+      - name: Crate Check, Clippy, Tests & Coverage
         run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Notebooks Pack 01 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/nb-pack-01-web
+          set -euo pipefail
+          ran=0
+          for crate in ${{ matrix.crates }}; do
+            echo "::group::${crate}"
+            cd "${GITHUB_WORKSPACE}/crates/${crate}"
+            cargo fmt -- --check
+            cargo clippy ${{ matrix.locked }} --all-targets -- -D warnings
+            cargo clippy ${{ matrix.locked }} --target wasm32-unknown-unknown --all-targets -- -D warnings
+            cargo test ${{ matrix.locked }}
+            cargo llvm-cov ${{ matrix.locked }} ${{ matrix.coverage }}
+            echo "::endgroup::"
+            ran=$((ran + 1))
+          done
+          test "${ran}" -gt 0
+
+  # The required check. GitHub counts a skipped required job as passing, so this
+  # always runs and fails on failure, cancelled or skipped.
+  gate:
+    if: always()
+    needs: [lint-contracts, site-test, site-coverage, site-build, site-e2e, crates-custom, crates]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Every other job succeeded, and every other job is listed in needs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Notebooks Pack 02 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/nb-pack-02-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Notebooks Pack 03 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/nb-pack-03-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Notebooks Pack 04 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/nb-pack-04-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Notebooks Pack 05 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/nb-pack-05-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: Notebooks Pack 06 Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/nb-pack-06-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: MP4 Export Web Check, Clippy, Tests & Coverage (100% lines)
-        working-directory: crates/mp4-export-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      # Applies existing per-crate R321 lint/test/coverage gate (matching nb-pack-01..06-web & mp4-export-web), not a new policy gate.
-      - name: DDS Sim Core Check, Clippy, Tests & Coverage (100% lines & functions)
-        working-directory: crates/dds-sim-core
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
-      - name: DDS C1 Web Check, Clippy, Tests & Coverage (100% lines & functions)
-        working-directory: crates/dds-c1-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
-      - name: DDS C2 Web Check, Clippy, Tests & Coverage (100% lines & functions)
-        working-directory: crates/dds-c2-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
-      - name: DDS C3 Web Check, Clippy, Tests & Coverage (100% lines & functions)
-        working-directory: crates/dds-c3-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
-      - name: DDS C4 Web Check, Clippy, Tests & Coverage (100% lines & functions)
-        working-directory: crates/dds-c4-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
-      - name: DDS C5 Web Check, Clippy, Tests & Coverage (100% lines & functions)
-        working-directory: crates/dds-c5-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
-      - name: DDS C6 Web Check, Clippy, Tests & Coverage (100% lines & functions)
-        working-directory: crates/dds-c6-web
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
-          cargo test --locked
-          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
-      - name: E2E Playbook & Headless Chrome Probar Gate
-        run: |
-          probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out
-          cd site/e2e
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
-      - name: PMAT Compliance Gate
-        run: pmat comply check
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "${NEEDS}"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "${NEEDS}" > /dev/null
+          # Spelled out per job so `pmat comply` CB-2100 can trace each edge into this check.
+          test "${{ needs.lint-contracts.result }}" = success
+          test "${{ needs.site-test.result }}" = success
+          test "${{ needs.site-coverage.result }}" = success
+          test "${{ needs.site-build.result }}" = success
+          test "${{ needs.site-e2e.result }}" = success
+          test "${{ needs.crates-custom.result }}" = success
+          test "${{ needs.crates.result }}" = success
+          declared="$(yq -o=json '.jobs' .github/workflows/gate.yml | jq -c 'keys - ["gate"]')"
+          needed="$(jq -c 'keys' <<< "${NEEDS}")"
+          if [ "${declared}" != "${needed}" ]; then
+            echo "gate.needs ${needed} does not match the jobs ${declared}" >&2
+            exit 1
+          fi
