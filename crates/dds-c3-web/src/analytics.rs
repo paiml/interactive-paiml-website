@@ -865,7 +865,11 @@ mod tests {
         assert_eq!(ft.trails.len(), 10);
         assert_eq!(ft.trails[0].len(), 38);
         assert!(ft.trails[0][0] <= 3);
+    }
 
+    #[test]
+    fn c3_rest_surface_and_split_kernels_satisfy_invariants() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
         let rs = compute_rest_surface(&db);
         assert!(rs.baseline_rate > 0.40 && rs.baseline_rate < 0.55);
         assert!(rs.rates.iter().flatten().all(|&r| (0.0..=1.0).contains(&r)));
@@ -883,7 +887,12 @@ mod tests {
         assert!(test_slots > 0 && test_slots < 40);
         assert!(sp.conveyor_is_future.iter().any(|&f| f));
         assert!(sp.conveyor_is_future.iter().any(|&f| !f));
+    }
 
+    #[test]
+    fn c3_ols_eval_and_edge_kernels_satisfy_invariants() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let sp = compute_split_summary(&db, DEFAULT_SEED);
         let ols = compute_rating_ols(&db);
         assert_eq!(ols.sample_pts.len(), 180);
         assert!(ols.rmse > 0.5 && ols.rmse < 8.0);
@@ -987,7 +996,8 @@ mod tests {
         advance_last_day(&mut slot, 107);
         assert_eq!(slot, Some(107));
 
-        // Guard out-of-range league_id & non-monotonic kickoff directly in record_rest_match.
+        // Guard non-monotonic kickoff (kickoff < last_day) AND out-of-range league_id (0 and 12
+        // with strictly advancing kickoff > last_day so the league_id bounds check is reached).
         let db = SoccerDb::generate(DEFAULT_SEED);
         let t_idx = build_team_index(&db);
         let mut last_day = vec![Some(500u16); db.teams.len()];
@@ -1004,6 +1014,16 @@ mod tests {
             ),
             (0, 0)
         );
+        for bad_league in [0u16, 12u16] {
+            let mut bad_match = db.matches[0].clone();
+            bad_match.league_id = bad_league;
+            assert_eq!(
+                record_rest_match(&bad_match, 505, &t_idx, &mut last_day, &mut hw, &mut tot),
+                (0, 0),
+                "out-of-range league_id={bad_league} must be ignored cleanly"
+            );
+        }
+        assert_eq!(tot.iter().flatten().sum::<u32>(), 0);
     }
 
     #[test]
@@ -1011,13 +1031,24 @@ mod tests {
         let mut db = SoccerDb::generate(DEFAULT_SEED);
         let base_ols = compute_rating_ols(&db);
 
-        // Verify per-league residual counts match exact player_attributes belonging to each league.
-        let p_idx = build_player_index(&db);
-        let t_idx = build_team_index(&db);
+        // Derive per-league attribute counts independently from db.players + db.teams
+        // (without calling player_league_idx) so any league shift/swap bug fails this test.
+        let team_league: std::collections::BTreeMap<u32, u16> = db
+            .teams
+            .iter()
+            .map(|t| (t.team_api_id, t.league_id))
+            .collect();
+        let player_team: std::collections::BTreeMap<u32, u32> = db
+            .players
+            .iter()
+            .map(|p| (p.player_api_id, p.team_api_id))
+            .collect();
         let mut expected_per_league = [0u32; 11];
         for r in &db.player_attributes {
-            let li = player_league_idx(&db, &p_idx, &t_idx, r.player_api_id).unwrap();
-            expected_per_league[li] += 1;
+            let tid = player_team[&r.player_api_id];
+            let lid = team_league[&tid];
+            assert!((1..=11).contains(&lid));
+            expected_per_league[usize::from(lid - 1)] += 1;
         }
         for (l, &exp) in expected_per_league.iter().enumerate() {
             let row_sum: u32 = base_ols.residual_wall[l].iter().sum();

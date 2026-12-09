@@ -242,6 +242,7 @@ const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
 const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
+const FLAG_PAUSED_BY_REDUCED: u8 = 1 << 6;
 
 /// Unified pure-Rust controller for all 11 Course 3 WebGL2 simulations.
 pub struct DdsC3Controller {
@@ -272,6 +273,29 @@ fn parse_u32_simple(s: &str) -> Option<u32> {
     Some(acc)
 }
 
+fn split_sign_bytes(bytes: &[u8]) -> (bool, &[u8]) {
+    match bytes.split_first() {
+        Some((b'-', rest)) => (true, rest),
+        Some((b'+', rest)) => (false, rest),
+        _ => (false, bytes),
+    }
+}
+
+fn parse_exp_i32(bytes: &[u8]) -> Option<i32> {
+    let (neg, digits) = split_sign_bytes(bytes);
+    if digits.is_empty() {
+        return None;
+    }
+    let mut mag = 0i32;
+    for &b in digits {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        mag = mag.saturating_mul(10).saturating_add(i32::from(b - b'0'));
+    }
+    Some(if neg { -mag } else { mag })
+}
+
 fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     let mut val = 0.0_f32;
     let mut frac = 0.1_f32;
@@ -297,14 +321,29 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     seen.then_some(val)
 }
 
-fn parse_f32_simple(s: &str) -> Option<f32> {
-    let (neg, rest) = match s.as_bytes().split_first()? {
-        (b'-', r) => (true, r),
-        (b'+', r) => (false, r),
-        _ => (false, s.as_bytes()),
+fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    let (step, count) = if exp >= 0 {
+        (10.0_f32, exp)
+    } else {
+        (0.1_f32, -exp)
     };
-    let val = parse_unsigned_f32(rest)?;
-    Some(if neg { -val } else { val })
+    for _ in 0..count {
+        val *= step;
+    }
+    val
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = split_sign_bytes(s.as_bytes());
+    let (mantissa, exp) = match rest.iter().position(|&b| b == b'e' || b == b'E') {
+        Some(pos) => (&rest[..pos], parse_exp_i32(&rest[pos + 1..])?),
+        None => (rest, 0),
+    };
+    let base = parse_unsigned_f32(mantissa)?;
+    let scaled = scale_pow10(base, exp);
+    scaled
+        .is_finite()
+        .then_some(if neg { -scaled } else { scaled })
 }
 
 fn push_u64(dst: &mut String, mut n: u64) {
@@ -381,6 +420,11 @@ impl DdsC3Controller {
     }
 
     #[must_use]
+    pub const fn aria_label(&self) -> &'static str {
+        self.preset.aria_label()
+    }
+
+    #[must_use]
     pub const fn is_playing(&self) -> bool {
         (self.flags & FLAG_PLAYING) != 0
     }
@@ -404,24 +448,33 @@ impl DdsC3Controller {
 
     pub fn play(&mut self) {
         self.flags |= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
     }
 
     pub fn pause(&mut self) {
-        self.flags &= !FLAG_PLAYING;
+        self.flags &= !(FLAG_PLAYING | FLAG_PAUSED_BY_REDUCED);
     }
 
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
         self.flags |= FLAG_DIRTY;
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.params.reduced_motion = reduced;
         if reduced {
+            if (self.flags & FLAG_PLAYING) != 0 {
+                self.flags |= FLAG_PAUSED_BY_REDUCED;
+            }
             self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            if (self.flags & FLAG_PAUSED_BY_REDUCED) != 0 {
+                self.flags &= !FLAG_PAUSED_BY_REDUCED;
+                self.flags |= FLAG_PLAYING;
+            }
             self.flags |= FLAG_DIRTY;
         }
     }
@@ -438,6 +491,9 @@ impl DdsC3Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    /// Reset simulation time, steps, speed, camera, scenario, seed, and parameters to defaults
+    /// while intentionally preserving the currently active preset (including presets selected via
+    /// `setParams("preset=...")`).
     pub fn reset(&mut self) {
         self.camera = self.preset.default_camera();
         self.params = SceneParams {
@@ -451,7 +507,7 @@ impl DdsC3Controller {
             self.db = SoccerDb::generate(DEFAULT_SEED);
         }
         self.cached = CachedData::build(self.preset, &self.db, self.params.league_id, 0);
-        self.flags &= !FLAG_YAW_OVERRIDE;
+        self.flags &= !(FLAG_YAW_OVERRIDE | FLAG_PAUSED_BY_REDUCED);
         self.flags |= FLAG_DIRTY;
     }
 
@@ -511,6 +567,10 @@ impl DdsC3Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
+    ///
+    /// Sets `steps` to the canonical 60 Hz frame index `(t_sec * 60.0).round() as u64`, whereas
+    /// `step_deterministic(dt_sec)` increments `steps` by `1` per call while advancing `time_sec`
+    /// by `dt_sec * speed`, so `steps` differs between the two APIs when `speed != 1.0`.
     /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
@@ -626,16 +686,26 @@ impl DdsC3Controller {
 
     fn set_preset_str(&mut self, val: &str) {
         if let Some(p) = DdsC3Preset::from_attr(val) {
+            let time_sec = self.params.time_sec;
+            let reduced_motion = self.is_reduced_motion();
             self.preset = p;
             self.camera = p.default_camera();
-            self.cached = CachedData::build(p, &self.db, self.params.league_id, self.scenario_idx);
+            self.params = SceneParams {
+                time_sec,
+                reduced_motion,
+                seed: self.db.seed,
+                ..SceneParams::default()
+            };
+            self.scenario_idx = 0;
+            self.cached = CachedData::build(p, &self.db, self.params.league_id, 0);
             self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
 
     fn set_scenario_str(&mut self, val: &str) {
-        let target = (parse_u32_simple(val).unwrap_or(0) % 4) as u8;
-        self.apply_scenario(target);
+        if let Some(idx) = parse_u32_simple(val) {
+            self.apply_scenario((idx % 4) as u8);
+        }
     }
 
     fn set_seed_str(&mut self, val: &str) {
@@ -652,14 +722,16 @@ impl DdsC3Controller {
     }
 
     fn set_league_str(&mut self, val: &str) {
-        self.params.league_id = self.db.resolve_league_id(val);
-        if self.preset == DdsC3Preset::FormTrails {
-            self.cached = CachedData::build(
-                self.preset,
-                &self.db,
-                self.params.league_id,
-                self.scenario_idx,
-            );
+        if let Some(id) = self.db.try_resolve_league_id(val) {
+            self.params.league_id = id;
+            if self.preset == DdsC3Preset::FormTrails {
+                self.cached = CachedData::build(
+                    self.preset,
+                    &self.db,
+                    self.params.league_id,
+                    self.scenario_idx,
+                );
+            }
         }
     }
 
@@ -678,7 +750,6 @@ impl DdsC3Controller {
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
         type StrHandler = fn(&mut DdsC3Controller, &str);
         const TABLE: &[(&str, StrHandler)] = &[
-            ("preset", DdsC3Controller::set_preset_str),
             ("scenario", DdsC3Controller::set_scenario_str),
             ("seed", DdsC3Controller::set_seed_str),
             ("league", DdsC3Controller::set_league_str),
@@ -691,15 +762,33 @@ impl DdsC3Controller {
         }
     }
 
+    fn split_param_pair(pair: &str) -> Option<(&str, &str)> {
+        let (k, v) = pair.trim().split_once('=')?;
+        Some((k.trim(), v.trim()))
+    }
+
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
+    ///
+    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
+    /// keys so `league=GER&preset=c3-form-trails` and `preset=c3-form-trails&league=GER` yield
+    /// identical state.
     pub fn apply_params(&mut self, spec: &str) {
-        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
-            let Some((k, v)) = pair.trim().split_once('=') else {
-                continue;
-            };
-            let (key, val) = (k.trim(), v.trim());
-            self.apply_discrete_override(key, val);
-            self.apply_numeric_override(key, val);
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key == "preset" {
+                self.set_preset_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" {
+                self.apply_discrete_override(key, val);
+                self.apply_numeric_override(key, val);
+            }
         }
         self.flags |= FLAG_DIRTY;
     }
@@ -764,8 +853,11 @@ impl DdsC3Controller {
             DdsC3Preset::DuplicateStacks => {
                 String::from(FIXTURES[usize::from(self.scenario_idx % 4)])
             }
-            DdsC3Preset::LeakageBeams if self.params.clean_mode => String::from("Mode · Clean"),
-            DdsC3Preset::LeakageBeams => String::from("Mode · Leaky"),
+            DdsC3Preset::LeakageBeams => String::from(if self.params.clean_mode {
+                "Mode · Clean"
+            } else {
+                "Mode · Leaky"
+            }),
             DdsC3Preset::FormTrails | DdsC3Preset::RestSurface => {
                 Self::league_label(self.params.league_id)
             }
@@ -951,6 +1043,29 @@ pub fn parse_manual_step_query(search: &str) -> bool {
         .trim_start_matches('?')
         .split('&')
         .any(|pair| matches!(pair.split_once('='), Some(("manual_step", "1" | "true"))))
+}
+
+/// Return the latest (last) intersection state in an `IntersectionObserver` callback batch.
+/// Using the last entry ensures a fast-scroll batch `[true, false]` resolves to `Some(false)`.
+#[must_use]
+pub fn latest_entry_intersecting(entries: &[bool]) -> Option<bool> {
+    entries.last().copied()
+}
+
+/// Convert a Ctrl/Cmd+wheel (or trackpad pinch) delta into a camera zoom factor.
+///
+/// Plain vertical wheel scrolling (`modifier_held == false`), horizontal-only (`0.0`),
+/// and non-finite deltas return `None` so normal page scrolling over embedded canvases is
+/// never hijacked.
+#[must_use]
+pub fn wheel_zoom_factor(dy: f64, modifier_held: bool) -> Option<f32> {
+    if !modifier_held || !dy.is_finite() || dy == 0.0 {
+        None
+    } else if dy > 0.0 {
+        Some(1.10)
+    } else {
+        Some(1.0 / 1.10)
+    }
 }
 
 /// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides.
@@ -1616,5 +1731,76 @@ mod tests {
                 assert!(v.is_finite());
             }
         }
+    }
+
+    #[test]
+    fn preset_order_independence_reset_preserves_preset_and_browser_helpers() {
+        // Order-independent preset= in apply_params.
+        let mut a = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        let mut b = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        a.apply_params("league=GER&preset=c3-form-trails");
+        b.apply_params("preset=c3-form-trails&league=GER");
+        assert_eq!(a.preset(), DdsC3Preset::FormTrails);
+        assert_eq!(a.scenario_label(), "GER · Germany");
+        assert_eq!(a.scenario_label(), b.scenario_label());
+        assert_eq!(a.aria_label(), DdsC3Preset::FormTrails.aria_label());
+
+        // Malformed scenario/league ignored.
+        a.apply_params("scenario=bad&league=INVALID&league=");
+        assert_eq!(a.scenario_label(), "GER · Germany");
+
+        // reset() intentionally preserves the active preset selected via setParams("preset=...").
+        a.step_to(3.0);
+        a.reset();
+        assert_eq!(a.preset(), DdsC3Preset::FormTrails);
+        assert_eq!(a.steps(), 0);
+        assert_eq!(a.scenario_label(), "ENG · England");
+
+        // prefers-reduced-motion auto-resume only when paused by reduced-motion.
+        let mut rm = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        assert!(rm.is_playing());
+        rm.set_reduced_motion(true);
+        assert!(!rm.is_playing());
+        rm.set_reduced_motion(false);
+        assert!(rm.is_playing(), "must auto-resume after reduced-motion off");
+        rm.pause();
+        rm.set_reduced_motion(true);
+        rm.set_reduced_motion(false);
+        assert!(
+            !rm.is_playing(),
+            "user-paused canvas must stay paused after reduced-motion cycle"
+        );
+
+        // step_to canonical 60 Hz steps vs speed-scaled step_deterministic.
+        let mut s = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        s.apply_params("speed=2.0");
+        s.step_deterministic(0.5);
+        assert_eq!(s.steps(), 1);
+        assert!(s.metric_readout().starts_with("t=1.00s"));
+        s.step_to(1.0);
+        assert_eq!(s.steps(), 60);
+
+        // parse_f32_simple: >45 fractional zeros, scientific notation, malformed exponents.
+        let long_frac = "1.0000000000000000000000000000000000000000000000009";
+        assert!((parse_f32_simple(long_frac).unwrap() - 1.0).abs() < 1e-6);
+        assert!((parse_f32_simple("1e-7").unwrap() - 1e-7).abs() < 1e-12);
+        assert!((parse_f32_simple("-2.5E+2").unwrap() + 250.0).abs() < 1e-4);
+        assert_eq!(parse_f32_simple("1e"), None);
+        assert_eq!(parse_f32_simple("1e+"), None);
+        assert_eq!(parse_f32_simple("1e1a"), None);
+        assert_eq!(parse_f32_simple("."), None);
+        assert_eq!(parse_f32_simple("1e999"), None);
+
+        // wheel_zoom_factor & latest_entry_intersecting.
+        assert_eq!(wheel_zoom_factor(120.0, false), None);
+        assert_eq!(wheel_zoom_factor(0.0, true), None);
+        assert_eq!(wheel_zoom_factor(f64::NAN, true), None);
+        assert_eq!(wheel_zoom_factor(f64::INFINITY, true), None);
+        assert!((wheel_zoom_factor(120.0, true).unwrap() - 1.10).abs() < 1e-6);
+        assert!((wheel_zoom_factor(-120.0, true).unwrap() - (1.0 / 1.10)).abs() < 1e-6);
+
+        assert_eq!(latest_entry_intersecting(&[]), None);
+        assert_eq!(latest_entry_intersecting(&[true, false]), Some(false));
+        assert_eq!(latest_entry_intersecting(&[false, true]), Some(true));
     }
 }

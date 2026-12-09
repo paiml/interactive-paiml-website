@@ -232,6 +232,59 @@ pub fn build_duplicate_stacks(
     batch.point_size = 11.0;
 }
 
+fn push_single_form_trail(
+    trail: &[u8],
+    z: f32,
+    base_col: [f32; 3],
+    trail_frac: f32,
+    partial_cutoff: usize,
+    batch: &mut SceneBatch,
+) {
+    let x0 = -4.2_f32;
+    let x_span = 8.4_f32;
+    let len = trail.len();
+    if len == 0 {
+        return;
+    }
+    if len == 1 {
+        let ly = 0.18 + (f32::from(trail[0]) / 15.0) * 2.75;
+        push_sphere_lit(batch, Vec3::new(x0, ly, z), 0.085, 6, 8, base_col, 1.0);
+        return;
+    }
+    let shown = (((len as f32) * trail_frac).round() as usize).clamp(2, len);
+    let span_denom = (len - 1) as f32;
+
+    for i in 0..(shown - 1) {
+        let xa = x0 + (i as f32 / span_denom) * x_span;
+        let xb = x0 + ((i + 1) as f32 / span_denom) * x_span;
+        let ya = 0.18 + (f32::from(trail[i]) / 15.0) * 2.75;
+        let yb = 0.18 + (f32::from(trail[i + 1]) / 15.0) * 2.75;
+        let is_partial = i < partial_cutoff;
+        let seg_col = if is_partial { CORAL } else { base_col };
+        let a = Vec3::new(xa, ya, z);
+        let b = Vec3::new(xb, yb, z);
+        let a0 = Vec3::new(xa, 0.04, z);
+        let b0 = Vec3::new(xb, 0.04, z);
+        // Translucent ribbon curtain under each team's rolling form spine.
+        let gc = [
+            seg_col[0],
+            seg_col[1],
+            seg_col[2],
+            if is_partial { 0.36 } else { 0.22 },
+        ];
+        batch.push_glass_tri(a0, b0, b, Vec3::new(0.0, 0.0, 1.0), gc);
+        batch.push_glass_tri(a0, b, a, Vec3::new(0.0, 0.0, 1.0), gc);
+        batch.push_line(a, b, [seg_col[0], seg_col[1], seg_col[2], 0.96]);
+        if is_partial {
+            batch.push_point(a, [CORAL[0], CORAL[1], CORAL[2], 0.98]);
+        }
+    }
+    let last = shown - 1;
+    let lx = x0 + (last as f32 / span_denom) * x_span;
+    let ly = 0.18 + (f32::from(trail[last]) / 15.0) * 2.75;
+    push_sphere_lit(batch, Vec3::new(lx, ly, z), 0.085, 6, 8, base_col, 1.0);
+}
+
 /// 3. `c3-form-trails` (C3 1.3.2): Rolling 5-match points trails per team + early partial-window zone.
 pub fn build_form_trails(data: &FormTrailsData, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 5.0, 3.2, 0.7);
@@ -264,49 +317,9 @@ pub fn build_form_trails(data: &FormTrailsData, params: &SceneParams, batch: &mu
 
     let palette = [AMBER, EMERALD, BLUE, TEXT_PRIMARY];
     for (ti, trail) in data.trails.iter().enumerate() {
-        if trail.is_empty() {
-            continue;
-        }
         let z = z0 + (ti as f32) * z_step;
         let base_col = palette[ti % palette.len()];
-        let len = trail.len();
-        if len == 1 {
-            let ly = 0.18 + (f32::from(trail[0]) / 15.0) * 2.75;
-            push_sphere_lit(batch, Vec3::new(x0, ly, z), 0.085, 6, 8, base_col, 1.0);
-            continue;
-        }
-        let shown = (((len as f32) * trail_frac).round() as usize).clamp(2, len);
-        let span_denom = (len - 1) as f32;
-
-        for i in 0..(shown - 1) {
-            let xa = x0 + (i as f32 / span_denom) * x_span;
-            let xb = x0 + ((i + 1) as f32 / span_denom) * x_span;
-            let ya = 0.18 + (f32::from(trail[i]) / 15.0) * 2.75;
-            let yb = 0.18 + (f32::from(trail[i + 1]) / 15.0) * 2.75;
-            let is_partial = i < data.partial_cutoff;
-            let seg_col = if is_partial { CORAL } else { base_col };
-            let a = Vec3::new(xa, ya, z);
-            let b = Vec3::new(xb, yb, z);
-            let a0 = Vec3::new(xa, 0.04, z);
-            let b0 = Vec3::new(xb, 0.04, z);
-            // Translucent ribbon curtain under each team's rolling form spine.
-            let gc = [
-                seg_col[0],
-                seg_col[1],
-                seg_col[2],
-                if is_partial { 0.36 } else { 0.22 },
-            ];
-            batch.push_glass_tri(a0, b0, b, Vec3::new(0.0, 0.0, 1.0), gc);
-            batch.push_glass_tri(a0, b, a, Vec3::new(0.0, 0.0, 1.0), gc);
-            batch.push_line(a, b, [seg_col[0], seg_col[1], seg_col[2], 0.96]);
-            if is_partial {
-                batch.push_point(a, [CORAL[0], CORAL[1], CORAL[2], 0.98]);
-            }
-        }
-        let last = shown - 1;
-        let lx = x0 + (last as f32 / span_denom) * x_span;
-        let ly = 0.18 + (f32::from(trail[last]) / 15.0) * 2.75;
-        push_sphere_lit(batch, Vec3::new(lx, ly, z), 0.085, 6, 8, base_col, 1.0);
+        push_single_form_trail(trail, z, base_col, trail_frac, data.partial_cutoff, batch);
     }
     batch.point_size = 10.5;
 }
