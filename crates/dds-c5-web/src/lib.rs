@@ -17,11 +17,13 @@ mod webgl;
 use dds_sim_core::{SoccerDb, DEFAULT_SEED, SEASONS};
 
 pub use math3d::{
-    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
+    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, CAMERA_MAX_DISTANCE,
+    CAMERA_MIN_DISTANCE, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
 };
 pub use models::{
-    sql_check_towers, sql_date_slot_stages, sql_k_grid, sql_mvp_scores, sql_params_sweep_grid,
-    sql_recursive_cte_layers, sql_view_dag_counts, C5CacheKey, C5QueryCache, HA_GRID, K_GRID,
+    count_k_grid_parity, sql_check_towers, sql_date_slot_stages, sql_k_grid, sql_mvp_scores,
+    sql_params_sweep_grid, sql_recursive_cte_layers, sql_view_dag_counts, C5CacheKey, C5QueryCache,
+    SqlKGridResult, HA_GRID, K_GRID,
 };
 pub use scenes_a::SceneParams;
 
@@ -78,18 +80,18 @@ fn query_k_grid(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
     c.k_grid = sql_k_grid(db, p.league_id, p.season_idx);
 }
 fn query_mvp_floor(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
-    c.mvp_all = sql_mvp_scores(db, p.league_id, 0.7, 0);
-    c.mvp_elig = sql_mvp_scores(db, p.league_id, 0.7, p.min_starts);
+    c.mvp_all = sql_mvp_scores(db, p.league_id, p.season_idx, 0.7, 0);
+    c.mvp_elig = sql_mvp_scores(db, p.league_id, p.season_idx, 0.7, p.min_starts);
 }
 fn query_mvp_elig(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
-    c.mvp_elig = sql_mvp_scores(db, p.league_id, 0.7, p.min_starts);
+    c.mvp_elig = sql_mvp_scores(db, p.league_id, p.season_idx, 0.7, p.min_starts);
 }
 fn query_mvp_sweep(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
-    c.mvp_sweep = sql_params_sweep_grid(db, p.league_id);
-    c.mvp_elig = sql_mvp_scores(db, p.league_id, 0.7, p.min_starts);
+    c.mvp_sweep = sql_params_sweep_grid(db, p.league_id, p.season_idx);
+    c.mvp_elig = sql_mvp_scores(db, p.league_id, p.season_idx, 0.7, p.min_starts);
 }
 fn query_view_dag(db: &SoccerDb, p: &SceneParams, c: &mut C5QueryCache) {
-    c.dag = sql_view_dag_counts(db, p.league_id);
+    c.dag = sql_view_dag_counts(db, p.league_id, p.season_idx, p.min_starts);
 }
 
 struct PresetSpec {
@@ -148,7 +150,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         preset: DdsC5Preset::SqlKGrid,
         slug: "c5-sql-k-grid",
         snake: "c5_sql_k_grid",
-        aria: "3D SQL elo_params K-factor error surface matching Python parity wireframe",
+        aria: "3D SQL elo_params K-factor error surface cross-checked against independent f64 reference wireframe",
         cam: [0.60, 0.48, 8.6, 0.0, 1.05, 0.0],
         orbit: 0.16,
         query: query_k_grid,
@@ -475,6 +477,7 @@ impl DdsC5Controller {
     pub fn reset(&mut self) {
         self.camera = self.preset.default_camera();
         self.params = SceneParams::default();
+        self.speed = 1.0;
         self.steps = 0;
         self.scenario_idx = 0;
         self.flags &= !FLAG_CAM_OVERRIDE;
@@ -544,7 +547,7 @@ impl DdsC5Controller {
     fn step_inner(&mut self, dt_sec: f32) {
         self.params.time_sec += dt_sec;
         self.steps = self.steps.saturating_add(1);
-        if (self.flags & FLAG_DRAGGING) == 0 {
+        if (self.flags & (FLAG_DRAGGING | FLAG_CAM_OVERRIDE)) == 0 {
             self.camera
                 .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -571,8 +574,8 @@ impl DdsC5Controller {
     }
     fn set_zoom(&mut self, n: f32) {
         if n > 0.0 {
-            self.camera.distance =
-                (self.preset.default_camera().distance * n.clamp(0.25, 4.0)).clamp(2.2, 42.0);
+            self.camera.distance = (self.preset.default_camera().distance * n.clamp(0.25, 4.0))
+                .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
             self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
@@ -736,11 +739,13 @@ impl DdsC5Controller {
                 s.push_str(" / 5 SQL checks pass");
             }
             DdsC5Preset::SqlKGrid => {
-                let (_, bk, bh, _) = self.cache.k_grid;
-                s.push_str("SQL==Py K=");
-                push_u32(&mut s, K_GRID[bk] as u32);
+                let kg = &self.cache.k_grid;
+                s.push_str("Parity ");
+                push_u32(&mut s, kg.parity_cells);
+                s.push_str("/49 · K=");
+                push_u32(&mut s, K_GRID[kg.best_k] as u32);
                 s.push_str(" · HA=");
-                push_u32(&mut s, HA_GRID[bh] as u32);
+                push_u32(&mut s, HA_GRID[kg.best_h] as u32);
             }
             DdsC5Preset::ScoreFloorCut
             | DdsC5Preset::TeamEloColors
@@ -1019,5 +1024,92 @@ mod tests {
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("../evil.js").is_err());
+    }
+
+    #[test]
+    fn c5_round3_behavioral_and_safety_invariants() {
+        // 1. step_deterministic preserves FLAG_CAM_OVERRIDE & matches step_to; reset restores speed.
+        let mut a = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
+        let mut b = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
+        a.apply_params("yaw=0.25&speed=4");
+        b.apply_params("yaw=0.25");
+        let yaw_req = a.camera.yaw;
+        a.step_deterministic(0.5);
+        b.step_to(2.0);
+        assert!((a.camera.yaw - yaw_req).abs() < 1e-6);
+        assert!((b.camera.yaw - yaw_req).abs() < 1e-6);
+        a.reset();
+        assert!((a.speed - 1.0).abs() < 1e-6);
+
+        // 2. set_zoom clamps to CAMERA_MAX_DISTANCE without wheel snap.
+        let mut zc = DdsC5Controller::new(DdsC5Preset::SqlParamsSweep, false);
+        zc.apply_params("zoom=4");
+        assert!((zc.camera.distance - CAMERA_MAX_DISTANCE).abs() < 1e-5);
+        zc.zoom_camera(1.0);
+        assert!((zc.camera.distance - CAMERA_MAX_DISTANCE).abs() < 1e-5);
+
+        // 3. CheckTowers genuinely fails zero-sum invariant under inject_fail=1 and emits bokeh points.
+        let mut chk = DdsC5Controller::new(DdsC5Preset::CheckTowers, false);
+        assert_eq!(chk.invariant_readout(), "5 / 5 SQL checks pass");
+        chk.apply_params("inject_fail=1");
+        assert_eq!(chk.invariant_readout(), "4 / 5 SQL checks pass");
+        let (_, cbatch) = chk.prepare_scene();
+        assert!(!cbatch.points.is_empty());
+
+        // 4. SqlKGrid reports genuine 49/49 parity and handles mismatched cells (coral branch).
+        let mut kg = DdsC5Controller::new(DdsC5Preset::SqlKGrid, false);
+        assert!(kg.invariant_readout().starts_with("Parity 49/49"));
+        kg.cache.k_grid.ref_grid[0][0] += 0.05;
+        kg.cache.k_grid.parity_cells =
+            count_k_grid_parity(&kg.cache.k_grid.grid, &kg.cache.k_grid.ref_grid, 1e-4);
+        assert!(kg.invariant_readout().starts_with("Parity 48/49"));
+        let (_, kbatch) = kg.prepare_scene();
+        assert!(!kbatch.points.is_empty());
+
+        // 5. build_rank_ribbons handles 0 rows and 1 row without panicking.
+        let params = SceneParams::default();
+        let mut empty_cache = C5QueryCache::default();
+        let mut rbatch = SceneBatch::new();
+        scenes_b::build_rank_ribbons(&empty_cache, &params, &mut rbatch);
+        assert!(rbatch.total_vertices() > 20);
+        empty_cache.mvp_elig.push(models::SqlMvpRow {
+            player_api_id: 101,
+            rating_norm: 0.7,
+            win_share: 0.6,
+            starts: 20,
+            team_elo: 1550.0,
+            score: 0.67,
+            rating_rank: 1,
+            score_rank: 1,
+        });
+        rbatch.clear();
+        scenes_b::build_rank_ribbons(&empty_cache, &params, &mut rbatch);
+        assert!(!rbatch.points.is_empty());
+
+        // 6. season_idx genuinely updates MVP scenes' cached rows.
+        let mut mvp = DdsC5Controller::new(DdsC5Preset::ScoreBreakdownStacks, false);
+        let s5_top = mvp.cache.mvp_elig[0].score;
+        mvp.apply_params("season=0");
+        assert_ne!(mvp.cache.mvp_elig[0].score.to_bits(), s5_top.to_bits());
+
+        // 7. Cover low-Elo coral band in TeamEloColors and vertical seam in SqlParamsSweep.
+        let mut low_cache = C5QueryCache {
+            mvp_elig: vec![models::SqlMvpRow {
+                player_api_id: 202,
+                rating_norm: 0.4,
+                win_share: 0.3,
+                starts: 12,
+                team_elo: 1380.0,
+                score: 0.37,
+                rating_rank: 1,
+                score_rank: 1,
+            }],
+            ..C5QueryCache::default()
+        };
+        low_cache.mvp_sweep.0[0][1] = 1;
+        let mut sbatch = SceneBatch::new();
+        scenes_b::build_team_elo_colors(&low_cache, &params, &mut sbatch);
+        scenes_b::build_sql_params_sweep(&low_cache, &params, &mut sbatch);
+        assert!(sbatch.total_vertices() > 150);
     }
 }

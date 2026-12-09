@@ -3,7 +3,7 @@
 .ONESHELL:
 .SHELLFLAGS := -eu -c
 
-.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue test sovereign-gate clean
+.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c5-gate test sovereign-gate clean
 
 MANIFEST := site/Cargo.toml
 E2E_MANIFEST := site/e2e/Cargo.toml
@@ -123,7 +123,27 @@ e2e-games: build
 	mkdir -p site/target
 	cargo run --locked --manifest-path $(MANIFEST) -p game-e2e -- --site site --public site/public --shapes contracts/games/game-played.shapes.yaml --out-nt site/target/game-played.nt
 
-test: build gate
+dds-c5-gate:
+	cargo fmt --manifest-path $(DDS_C5_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_C5_MANIFEST)
+	cargo build --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --release
+	bash -c 'set -euo pipefail; \
+	  boot_out=$$(cargo run --locked --manifest-path crates/dds-c5-web/Cargo.toml --example dds_c5_boot); \
+	  test "$$boot_out" = "$$(printf "import init from \"./dds_c5_web.js\";\nvoid init();")"; \
+	  rm -rf crates/dds-c5-web/target/dds-c5-pkg; \
+	  wasm-bindgen --target web --no-typescript --out-dir crates/dds-c5-web/target/dds-c5-pkg crates/dds-c5-web/target/wasm32-unknown-unknown/release/dds_c5_web.wasm; \
+	  wasm_gz=$$(gzip -9 -c crates/dds-c5-web/target/dds-c5-pkg/dds_c5_web_bg.wasm | wc -c); \
+	  js_gz=$$(gzip -9 -c crates/dds-c5-web/target/dds-c5-pkg/dds_c5_web.js | wc -c); \
+	  combined_gz=$$((wasm_gz + js_gz)); \
+	  echo "dds-c5-web post-bindgen wasm gz: $${wasm_gz} B (<= 58368 B), combined gz: $${combined_gz} B (<= 65000 B)"; \
+	  rm -rf crates/dds-c5-web/target/dds-c5-pkg; \
+	  test "$$wasm_gz" -gt 0; \
+	  test "$$wasm_gz" -le 58368; \
+	  test "$$combined_gz" -le 65000'
+
+test: build gate dds-c5-gate
 	cargo fmt --manifest-path $(MANIFEST) --all -- --check
 	cargo clippy --locked --manifest-path $(MANIFEST) --workspace --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(MANIFEST) --workspace
@@ -251,29 +271,16 @@ test: build gate
 	cargo clippy --locked --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(DDS_C1_MANIFEST)
 	cargo build --locked --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --release
-	rm -rf crates/dds-c1-web/target/dds-c1-pkg
-	wasm-bindgen --target web --no-typescript --out-dir crates/dds-c1-web/target/dds-c1-pkg crates/dds-c1-web/target/wasm32-unknown-unknown/release/dds_c1_web.wasm
-	wasm_gz=$$(gzip -9 -c crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web_bg.wasm | wc -c)
-	js_gz=$$(gzip -9 -c crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web.js | wc -c)
-	combined_gz=$$((wasm_gz + js_gz))
-	rm -rf crates/dds-c1-web/target/dds-c1-pkg
-	test "$$wasm_gz" -gt 0
-	test "$$wasm_gz" -le 58368
-	test "$$combined_gz" -le 65000
-	cargo fmt --manifest-path $(DDS_C5_MANIFEST) -- --check
-	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --all-targets -- -D warnings
-	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
-	cargo test --locked --manifest-path $(DDS_C5_MANIFEST)
-	cargo build --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --release
-	rm -rf crates/dds-c5-web/target/dds-c5-pkg
-	wasm-bindgen --target web --no-typescript --out-dir crates/dds-c5-web/target/dds-c5-pkg crates/dds-c5-web/target/wasm32-unknown-unknown/release/dds_c5_web.wasm
-	wasm_gz=$$(gzip -9 -c crates/dds-c5-web/target/dds-c5-pkg/dds_c5_web_bg.wasm | wc -c)
-	js_gz=$$(gzip -9 -c crates/dds-c5-web/target/dds-c5-pkg/dds_c5_web.js | wc -c)
-	combined_gz=$$((wasm_gz + js_gz))
-	rm -rf crates/dds-c5-web/target/dds-c5-pkg
-	test "$$wasm_gz" -gt 0
-	test "$$wasm_gz" -le 58368
-	test "$$combined_gz" -le 65000
+	bash -c 'set -euo pipefail; \
+	  rm -rf crates/dds-c1-web/target/dds-c1-pkg; \
+	  wasm-bindgen --target web --no-typescript --out-dir crates/dds-c1-web/target/dds-c1-pkg crates/dds-c1-web/target/wasm32-unknown-unknown/release/dds_c1_web.wasm; \
+	  wasm_gz=$$(gzip -9 -c crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web_bg.wasm | wc -c); \
+	  js_gz=$$(gzip -9 -c crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web.js | wc -c); \
+	  combined_gz=$$((wasm_gz + js_gz)); \
+	  rm -rf crates/dds-c1-web/target/dds-c1-pkg; \
+	  test "$$wasm_gz" -gt 0; \
+	  test "$$wasm_gz" -le 58368; \
+	  test "$$combined_gz" -le 65000'
 
 sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 

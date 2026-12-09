@@ -1,6 +1,7 @@
-//! Deterministic SQL-parity Elo, CTE layer, check tower, and MVP view models over `SoccerDb`.
+//! Deterministic SQL-modeled Elo, recursive CTE layers, invariant check towers,
+//! and MVP view models over `SoccerDb`.
 
-use dds_sim_core::SoccerDb;
+use dds_sim_core::{MatchRow, SoccerDb};
 
 pub const ELO_BASE: f32 = 1500.0;
 pub const K_GRID: [f32; 7] = [5.0, 10.0, 15.0, 20.0, 30.0, 40.0, 60.0];
@@ -34,7 +35,20 @@ pub fn sql_actual_case(hg: u8, ag: u8) -> f32 {
     }
 }
 
-/// Recursive CTE unroll: returns `(layers, final_team_elos, mse)` where each layer is ratings of first 8 teams.
+/// Collect league-season matches explicitly ordered by `(day_index, match_api_id)`.
+fn ordered_season_matches(db: &SoccerDb, league_id: u16, season_idx: u8) -> Vec<&MatchRow> {
+    let clamped = season_idx.min(7);
+    let mut rows: Vec<&MatchRow> = db
+        .matches
+        .iter()
+        .filter(|m| m.league_id == league_id && m.season_idx == clamped)
+        .collect();
+    rows.sort_unstable_by_key(|m| (m.day_index, m.match_api_id));
+    rows
+}
+
+/// Recursive CTE unroll in `(day_index, match_api_id)` order: returns `(layers, final_team_elos, mse)`
+/// where `layers` samples `max_layers` evenly-spaced snapshots spanning the full season.
 #[must_use]
 pub fn sql_recursive_cte_layers(
     db: &SoccerDb,
@@ -44,31 +58,30 @@ pub fn sql_recursive_cte_layers(
     home_adv: f32,
     max_layers: usize,
 ) -> (Vec<[f32; 8]>, Vec<(u32, f32)>, f32) {
-    let clamped = season_idx.min(7);
     let mut teams: Vec<(u32, f32)> = db
         .teams
         .iter()
         .filter(|t| t.league_id == league_id)
         .map(|t| (t.team_api_id, ELO_BASE))
         .collect();
-    let mut layers: Vec<[f32; 8]> = Vec::with_capacity(max_layers + 1);
+    let matches = ordered_season_matches(db, league_id, season_idx);
+    let total = matches.len();
+    let target_layers = max_layers.max(1);
+    let stride = (total / target_layers).max(1);
+
+    let mut layers: Vec<[f32; 8]> = Vec::with_capacity(target_layers + 1);
     layers.push([ELO_BASE; 8]);
 
     let mut sq_err = 0.0_f32;
-    let mut cnt = 0u32;
+    let mut cnt = 0usize;
 
-    for m in &db.matches {
-        if m.league_id != league_id || m.season_idx != clamped {
+    for m in matches {
+        let (Some(hi), Some(ai)) = (
+            teams.iter().position(|t| t.0 == m.home_team_api_id),
+            teams.iter().position(|t| t.0 == m.away_team_api_id),
+        ) else {
             continue;
-        }
-        let hi = teams
-            .iter()
-            .position(|t| t.0 == m.home_team_api_id)
-            .unwrap_or(0);
-        let ai = teams
-            .iter()
-            .position(|t| t.0 == m.away_team_api_id)
-            .unwrap_or(0);
+        };
         let exp = sql_elo_expected(teams[hi].1, teams[ai].1, home_adv);
         let act = sql_actual_case(m.home_team_goal, m.away_team_goal);
         let err = act - exp;
@@ -78,7 +91,9 @@ pub fn sql_recursive_cte_layers(
         teams[hi].1 += delta;
         teams[ai].1 -= delta;
 
-        if layers.len() <= max_layers && (cnt.is_multiple_of(10) || cnt <= max_layers as u32) {
+        let take_snap =
+            (cnt.is_multiple_of(stride) && layers.len() < target_layers) || cnt == total;
+        if take_snap && layers.len() <= target_layers {
             layers.push(std::array::from_fn(|i| {
                 teams.get(i).map_or(ELO_BASE, |t| t.1)
             }));
@@ -88,21 +103,96 @@ pub fn sql_recursive_cte_layers(
     (layers, teams, mse)
 }
 
-/// SQL `elo_params` 7×7 grid MSE + `(best_k_idx, best_ha_idx, min_mse)`.
-#[must_use]
-pub fn sql_k_grid(
+/// Independent `f64` `10^(diff/400)` reference Elo MSE evaluator for cross-checking `sql_k_grid`.
+fn reference_elo_mse_f64(
     db: &SoccerDb,
     league_id: u16,
     season_idx: u8,
-) -> ([[f32; 7]; 7], usize, usize, f32) {
+    k_factor: f64,
+    home_adv: f64,
+) -> f32 {
+    let mut teams: Vec<(u32, f64)> = db
+        .teams
+        .iter()
+        .filter(|t| t.league_id == league_id)
+        .map(|t| (t.team_api_id, f64::from(ELO_BASE)))
+        .collect();
+    let matches = ordered_season_matches(db, league_id, season_idx);
+    let mut sq_err = 0.0_f64;
+    let mut cnt = 0usize;
+    for m in matches {
+        let (Some(hi), Some(ai)) = (
+            teams.iter().position(|t| t.0 == m.home_team_api_id),
+            teams.iter().position(|t| t.0 == m.away_team_api_id),
+        ) else {
+            continue;
+        };
+        let exp = 1.0 / (1.0 + 10.0_f64.powf((teams[ai].1 - (teams[hi].1 + home_adv)) / 400.0));
+        let act = f64::from(sql_actual_case(m.home_team_goal, m.away_team_goal));
+        let err = act - exp;
+        sq_err += err * err;
+        cnt += 1;
+        let delta = k_factor * err;
+        teams[hi].1 += delta;
+        teams[ai].1 -= delta;
+    }
+    (sq_err / (cnt.max(1) as f64)) as f32
+}
+
+/// Count how many cells across two 7×7 MSE grids agree within `tol`.
+#[must_use]
+pub fn count_k_grid_parity(sql_grid: &[[f32; 7]; 7], ref_grid: &[[f32; 7]; 7], tol: f32) -> u32 {
+    let mut ok = 0u32;
+    for ki in 0..7 {
+        for hi in 0..7 {
+            if (sql_grid[ki][hi] - ref_grid[ki][hi]).abs() <= tol {
+                ok += 1;
+            }
+        }
+    }
+    ok
+}
+
+/// Dual-engine 7×7 `(K, home_adv)` MSE result comparing the recursive-CTE `f32` model
+/// against the independent `f64` reference evaluator.
+#[derive(Clone, Copy, Debug)]
+pub struct SqlKGridResult {
+    pub grid: [[f32; 7]; 7],
+    pub ref_grid: [[f32; 7]; 7],
+    pub best_k: usize,
+    pub best_h: usize,
+    pub min_mse: f32,
+    pub parity_cells: u32,
+}
+
+impl Default for SqlKGridResult {
+    fn default() -> Self {
+        Self {
+            grid: [[0.0; 7]; 7],
+            ref_grid: [[0.0; 7]; 7],
+            best_k: 0,
+            best_h: 0,
+            min_mse: 0.0,
+            parity_cells: 0,
+        }
+    }
+}
+
+/// SQL `elo_params` 7×7 grid MSE cross-checked cell-by-cell against `reference_elo_mse_f64`.
+#[must_use]
+pub fn sql_k_grid(db: &SoccerDb, league_id: u16, season_idx: u8) -> SqlKGridResult {
     let mut grid = [[0.0_f32; 7]; 7];
+    let mut ref_grid = [[0.0_f32; 7]; 7];
     let mut bk = 0usize;
     let mut bh = 0usize;
     let mut best = f32::MAX;
     for (ki, &k) in K_GRID.iter().enumerate() {
         for (hi, &ha) in HA_GRID.iter().enumerate() {
             let (_, _, mse) = sql_recursive_cte_layers(db, league_id, season_idx, k, ha, 1);
+            let ref_mse =
+                reference_elo_mse_f64(db, league_id, season_idx, f64::from(k), f64::from(ha));
             grid[ki][hi] = mse;
+            ref_grid[ki][hi] = ref_mse;
             if mse < best {
                 best = mse;
                 bk = ki;
@@ -110,16 +200,27 @@ pub fn sql_k_grid(
             }
         }
     }
-    (grid, bk, bh, best)
+    let parity_cells = count_k_grid_parity(&grid, &ref_grid, 1e-4);
+    SqlKGridResult {
+        grid,
+        ref_grid,
+        best_k: bk,
+        best_h: bh,
+        min_mse: best,
+        parity_cells,
+    }
 }
 
-/// Five SQL check query tower results matching `sql/demo_elo.sql` 1.2.5.
+/// Five data-derived SQL invariant guard tower results.
 #[derive(Clone, Copy, Debug)]
 pub struct CheckTower {
     pub value_norm: f32,
     pub passed: bool,
 }
 
+/// Evaluate 5 genuine invariants over the replayed season Elo table.
+/// When `inject_fail` is true, perturbs `teams[0]` by `+45.0` Elo before evaluation so
+/// the zero-sum conservation guard detects a real data fault rather than toggling a flag.
 #[must_use]
 pub fn sql_check_towers(
     db: &SoccerDb,
@@ -127,41 +228,49 @@ pub fn sql_check_towers(
     season_idx: u8,
     inject_fail: bool,
 ) -> [CheckTower; 5] {
-    let (_, teams, mse) = sql_recursive_cte_layers(db, league_id, season_idx, 20.0, 100.0, 1);
+    let (_, mut teams, mse) = sql_recursive_cte_layers(db, league_id, season_idx, 20.0, 100.0, 1);
+    if inject_fail && !teams.is_empty() {
+        teams[0].1 += 45.0;
+    }
     let n = teams.len().max(1) as f32;
     let avg_elo = teams.iter().map(|t| t.1).sum::<f32>() / n;
-    let zero_sum_ok = (avg_elo - ELO_BASE).abs() < 0.01;
-    let bounds_ok = teams.iter().all(|t| t.1 > 1100.0 && t.1 < 1900.0);
+    let mean_drift = (avg_elo - ELO_BASE).abs();
+    let min_elo = teams.iter().map(|t| t.1).fold(f32::MAX, f32::min);
+    let max_elo = teams.iter().map(|t| t.1).fold(f32::MIN, f32::max);
+    let spread = (max_elo - min_elo).max(0.0);
+    let zero_sum_ok = mean_drift < 0.01;
+    let bounds_ok = !teams.is_empty() && min_elo > 1100.0 && max_elo < 1900.0;
     [
         CheckTower {
-            value_norm: 0.92,
+            value_norm: (n / 20.0).clamp(0.25, 0.96),
             passed: !teams.is_empty(),
         },
         CheckTower {
-            value_norm: 0.86,
+            value_norm: (1.0 - mean_drift * 0.25).clamp(0.25, 0.96),
             passed: zero_sum_ok,
         },
         CheckTower {
-            value_norm: if inject_fail { 0.42 } else { 0.88 },
-            passed: !inject_fail,
-        },
-        CheckTower {
-            value_norm: 0.78,
+            value_norm: (1.0 - spread / 800.0).clamp(0.25, 0.96),
             passed: bounds_ok,
         },
         CheckTower {
-            value_norm: (1.0 - mse).clamp(0.4, 0.96),
+            value_norm: (spread / 300.0).clamp(0.25, 0.96),
+            passed: spread > 20.0,
+        },
+        CheckTower {
+            value_norm: (1.0 - mse).clamp(0.25, 0.96),
             passed: mse < 0.30,
         },
     ]
 }
 
-/// SQL `mvp_scores` view row joined with team current Elo.
+/// SQL `mvp_scores` view row joined with team season Elo and match stats.
 #[derive(Clone, Debug)]
 pub struct SqlMvpRow {
     pub player_api_id: u32,
     pub rating_norm: f32,
     pub win_share: f32,
+    /// Stamina-weighted estimated starts derived from team matches played in `season_idx`.
     pub starts: u8,
     pub team_elo: f32,
     pub score: f32,
@@ -169,93 +278,228 @@ pub struct SqlMvpRow {
     pub score_rank: u16,
 }
 
-#[must_use]
-pub fn sql_mvp_scores(
+#[derive(Clone, Copy, Debug)]
+struct MvpInput {
+    player_api_id: u32,
+    rating_norm: f32,
+    win_share: f32,
+    starts: u8,
+    team_elo: f32,
+}
+
+fn collect_team_season_stats(
     db: &SoccerDb,
     league_id: u16,
-    w_rating: f32,
-    min_starts: u8,
-) -> Vec<SqlMvpRow> {
-    let (_, team_elos, _) = sql_recursive_cte_layers(db, league_id, 5, 20.0, 100.0, 1);
-    let mut rows: Vec<SqlMvpRow> = Vec::new();
-    for p in &db.players {
-        let Some(&(_, telo)) = team_elos.iter().find(|t| t.0 == p.team_api_id) else {
+    season_idx: u8,
+) -> Vec<(u32, f32, u16, u16)> {
+    let (_, team_elos, _) = sql_recursive_cte_layers(db, league_id, season_idx, 20.0, 100.0, 1);
+    let mut stats: Vec<(u32, f32, u16, u16)> = team_elos
+        .into_iter()
+        .map(|(tid, elo)| (tid, elo, 0u16, 0u16))
+        .collect();
+    let clamped = season_idx.min(7);
+    for m in &db.matches {
+        if m.league_id != league_id || m.season_idx != clamped {
+            continue;
+        }
+        let (Some(hi), Some(ai)) = (
+            stats.iter().position(|s| s.0 == m.home_team_api_id),
+            stats.iter().position(|s| s.0 == m.away_team_api_id),
+        ) else {
             continue;
         };
-        let mut r_sum = 0.0_f32;
-        let mut r_cnt = 0u32;
-        let mut skill_sum = 0.0_f32;
-        for a in db
-            .player_attributes
-            .iter()
-            .filter(|a| a.player_api_id == p.player_api_id)
-        {
-            r_sum += f32::from(a.overall_rating);
-            skill_sum += f32::from(a.finishing) * 0.55 + f32::from(a.dribbling) * 0.45;
-            r_cnt += 1;
+        stats[hi].2 += 1;
+        stats[ai].2 += 1;
+        if m.home_team_goal > m.away_team_goal {
+            stats[hi].3 += 1;
+        } else if m.away_team_goal > m.home_team_goal {
+            stats[ai].3 += 1;
         }
-        let starts = (4 + (p.player_api_id % 32)) as u8;
-        if min_starts > 0 && starts < min_starts {
+    }
+    stats
+}
+
+#[derive(Clone, Copy, Debug)]
+struct AttrSnap {
+    season_idx: u8,
+    overall: u8,
+    finishing: u8,
+    dribbling: u8,
+    short_passing: u8,
+    stamina: Option<u8>,
+}
+
+fn extract_league_mvp_inputs(db: &SoccerDb, league_id: u16, season_idx: u8) -> Vec<MvpInput> {
+    let clamped = season_idx.min(7);
+    let team_stats = collect_team_season_stats(db, league_id, clamped);
+    if team_stats.is_empty() {
+        return Vec::new();
+    }
+    let league_players: Vec<(u32, usize)> = db
+        .players
+        .iter()
+        .filter_map(|p| {
+            team_stats
+                .iter()
+                .position(|s| s.0 == p.team_api_id)
+                .map(|ti| (p.player_api_id, ti))
+        })
+        .collect();
+    // Single O(attributes) pass keeping the latest snapshot <= clamped per league player
+    let mut best_attr: Vec<Option<AttrSnap>> = vec![None; league_players.len()];
+    for a in &db.player_attributes {
+        if a.season_idx > clamped {
             continue;
         }
-        let cf = r_cnt.max(1) as f32;
-        let rating_norm = ((r_sum / cf) - 60.0) / 30.0;
-        let role_shift = ((p.player_api_id % 9) as f32 - 4.0) * 0.14;
-        let win_share = (((telo - 1350.0) / 300.0) * 0.55
-            + ((skill_sum / cf) - 55.0) / 45.0 * 0.45
-            + role_shift)
-            .clamp(0.05, 1.35);
-        let score = w_rating * rating_norm + (1.0 - w_rating) * win_share;
-        rows.push(SqlMvpRow {
-            player_api_id: p.player_api_id,
+        if let Some(pos) = league_players
+            .iter()
+            .position(|&(pid, _)| pid == a.player_api_id)
+        {
+            let take = best_attr[pos].is_none_or(|prev| a.season_idx >= prev.season_idx);
+            if take {
+                best_attr[pos] = Some(AttrSnap {
+                    season_idx: a.season_idx,
+                    overall: a.overall_rating,
+                    finishing: a.finishing,
+                    dribbling: a.dribbling,
+                    short_passing: a.short_passing,
+                    stamina: a.stamina,
+                });
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(league_players.len());
+    for (idx, &(pid, ti)) in league_players.iter().enumerate() {
+        let Some(snap) = best_attr[idx] else {
+            continue;
+        };
+        let (_, telo, played, wins) = team_stats[ti];
+        let played_f = f32::from(played.max(1));
+        let win_rate = f32::from(wins) / played_f;
+        let fit = f32::from(snap.stamina.unwrap_or(snap.overall));
+        let starts_f = (played_f * ((fit - 36.0) / 60.0).clamp(0.15, 0.95)).round();
+        let starts = (starts_f as u8).clamp(1, played.clamp(1, 38) as u8);
+        let rating_norm = ((f32::from(snap.overall) - 45.0) / 50.0).clamp(0.0, 1.0);
+        let skill_norm = (((f32::from(snap.finishing)
+            + f32::from(snap.dribbling)
+            + f32::from(snap.short_passing))
+            / 3.0)
+            - 35.0)
+            / 60.0;
+        let win_share = (win_rate * 0.55 + skill_norm.clamp(0.0, 1.0) * 0.45).clamp(0.05, 1.0);
+        out.push(MvpInput {
+            player_api_id: pid,
             rating_norm,
             win_share,
             starts,
             team_elo: telo,
-            score,
-            rating_rank: 0,
-            score_rank: 0,
         });
     }
+    out
+}
 
-    sort_small_by(&mut rows, |a, b| b.rating_norm.total_cmp(&a.rating_norm));
+fn score_mvp_inputs(inputs: &[MvpInput], w_rating: f32, min_starts: u8) -> Vec<SqlMvpRow> {
+    let mut rows: Vec<SqlMvpRow> = inputs
+        .iter()
+        .filter(|inp| min_starts == 0 || inp.starts >= min_starts)
+        .map(|inp| SqlMvpRow {
+            player_api_id: inp.player_api_id,
+            rating_norm: inp.rating_norm,
+            win_share: inp.win_share,
+            starts: inp.starts,
+            team_elo: inp.team_elo,
+            score: w_rating * inp.rating_norm + (1.0 - w_rating) * inp.win_share,
+            rating_rank: 0,
+            score_rank: 0,
+        })
+        .collect();
+
+    sort_small_by(&mut rows, |a, b| {
+        b.rating_norm
+            .total_cmp(&a.rating_norm)
+            .then_with(|| a.player_api_id.cmp(&b.player_api_id))
+    });
     for (i, r) in rows.iter_mut().enumerate() {
         r.rating_rank = (i + 1) as u16;
     }
 
-    sort_small_by(&mut rows, |a, b| b.score.total_cmp(&a.score));
+    sort_small_by(&mut rows, |a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.player_api_id.cmp(&b.player_api_id))
+    });
     for (i, r) in rows.iter_mut().enumerate() {
         r.score_rank = (i + 1) as u16;
     }
     rows
 }
 
-/// Measured row counts for the 7 views in `sql/c5_views.sql` (`c5-view-dag`).
+/// Compute `mvp_scores` rows for `(league_id, season_idx)` filtered by `starts >= min_starts`.
 #[must_use]
-pub fn sql_view_dag_counts(db: &SoccerDb, league_id: u16) -> [u32; 7] {
-    let lm = db
+pub fn sql_mvp_scores(
+    db: &SoccerDb,
+    league_id: u16,
+    season_idx: u8,
+    w_rating: f32,
+    min_starts: u8,
+) -> Vec<SqlMvpRow> {
+    let inputs = extract_league_mvp_inputs(db, league_id, season_idx);
+    score_mvp_inputs(&inputs, w_rating, min_starts)
+}
+
+/// Computed row counts for the 7 modeled SQL views in `c5-view-dag`:
+/// `[elo_params, elo_sides, elo_rec, team_elo, mvp_inputs, mvp_scores, shortlist]`.
+#[must_use]
+pub fn sql_view_dag_counts(
+    db: &SoccerDb,
+    league_id: u16,
+    season_idx: u8,
+    min_starts: u8,
+) -> [u32; 7] {
+    let clamped = season_idx.min(7);
+    let sm = db
         .matches
         .iter()
-        .filter(|m| m.league_id == league_id)
+        .filter(|m| m.league_id == league_id && m.season_idx == clamped)
         .count() as u32;
     let teams = db.teams.iter().filter(|t| t.league_id == league_id).count() as u32;
-    let all_mvp = sql_mvp_scores(db, league_id, 0.7, 0).len() as u32;
-    let elig_mvp = sql_mvp_scores(db, league_id, 0.7, 10).len() as u32;
-    // elo_params(49), elo_sides(2*lm), elo_rec(2*lm), team_elo(teams), mvp_inputs(all_mvp), mvp_scores(elig_mvp), shortlist(6)
-    [49, lm * 2, lm * 2, teams, all_mvp, elig_mvp, 6]
+    let inputs = extract_league_mvp_inputs(db, league_id, clamped);
+    let all_mvp = inputs.len() as u32;
+    let elig = score_mvp_inputs(&inputs, 0.7, min_starts);
+    let shortlist = elig
+        .iter()
+        .filter(|r| r.score_rank <= 24 && i32::from(r.rating_rank) - i32::from(r.score_rank) >= 2)
+        .count() as u32;
+    let param_grid = (K_GRID.len() * HA_GRID.len()) as u32;
+    [
+        param_grid,
+        sm * 2,
+        sm * 2,
+        teams,
+        all_mvp,
+        elig.len() as u32,
+        shortlist,
+    ]
 }
 
 /// Precomputed SQL `params` CTE sensitivity surface (`c5-sql-params-sweep`).
+/// Extracts league-season inputs once and evaluates the 42-cell `(w_rating, min_starts)` sweep.
 #[must_use]
-pub fn sql_params_sweep_grid(db: &SoccerDb, league_id: u16) -> ([[usize; 6]; 7], [[f32; 6]; 7]) {
+pub fn sql_params_sweep_grid(
+    db: &SoccerDb,
+    league_id: u16,
+    season_idx: u8,
+) -> ([[usize; 6]; 7], [[f32; 6]; 7]) {
     const WEIGHTS: [f32; 7] = [0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90];
     const STARTS: [u8; 6] = [6, 10, 14, 18, 22, 26];
+    let inputs = extract_league_mvp_inputs(db, league_id, season_idx);
     let mut winners: Vec<u32> = Vec::new();
     let mut cell_w = [[0usize; 6]; 7];
     let mut cell_s = [[0.0_f32; 6]; 7];
     for (wi, &w) in WEIGHTS.iter().enumerate() {
         for (si, &ms) in STARTS.iter().enumerate() {
-            let rows = sql_mvp_scores(db, league_id, w, ms);
+            let rows = score_mvp_inputs(&inputs, w, ms);
             let (pid, sc) = rows
                 .first()
                 .map_or((0, 0.5), |r| (r.player_api_id, r.score));
@@ -270,12 +514,11 @@ pub fn sql_params_sweep_grid(db: &SoccerDb, league_id: u16) -> ([[usize; 6]; 7],
     (cell_w, cell_s)
 }
 
-/// First 64 matchday stage indices for a league-season (`c5-order-date-slots`).
+/// First 64 matchday stage indices for a league-season explicitly ordered by `(day_index, match_api_id)`.
 #[must_use]
 pub fn sql_date_slot_stages(db: &SoccerDb, league_id: u16, season_idx: u8) -> Vec<u8> {
-    db.matches
-        .iter()
-        .filter(|m| m.league_id == league_id && m.season_idx == season_idx)
+    ordered_season_matches(db, league_id, season_idx)
+        .into_iter()
         .take(64)
         .map(|m| m.stage)
         .collect()
@@ -300,7 +543,7 @@ pub struct C5QueryCache {
     pub layers: Vec<[f32; 8]>,
     pub date_stages: Vec<u8>,
     pub towers: [CheckTower; 5],
-    pub k_grid: ([[f32; 7]; 7], usize, usize, f32),
+    pub k_grid: SqlKGridResult,
     pub mvp_all: Vec<SqlMvpRow>,
     pub mvp_elig: Vec<SqlMvpRow>,
     pub mvp_sweep: ([[usize; 6]; 7], [[f32; 6]; 7]),
@@ -319,7 +562,7 @@ impl Default for C5QueryCache {
             layers: Vec::new(),
             date_stages: Vec::new(),
             towers: [z, z, z, z, z],
-            k_grid: ([[0.0; 7]; 7], 0, 0, 0.0),
+            k_grid: SqlKGridResult::default(),
             mvp_all: Vec::new(),
             mvp_elig: Vec::new(),
             mvp_sweep: ([[0; 6]; 7], [[0.0; 6]; 7]),
@@ -342,25 +585,77 @@ mod tests {
         assert_eq!(sql_actual_case(0, 1), 0.0);
 
         let (layers, teams, mse) = sql_recursive_cte_layers(&db, 1, 0, 20.0, 100.0, 8);
-        assert!(layers.len() >= 8);
+        assert_eq!(layers.len(), 9);
         assert_eq!(teams.len(), 20);
         assert!(mse > 0.1 && mse < 0.3);
+        // Final layer matches end-of-season team Elos (season-long stride, not first 8 matches).
+        assert!((layers.last().unwrap()[0] - teams[0].1).abs() < 1e-4);
 
-        let (grid, bk, bh, best) = sql_k_grid(&db, 1, 0);
-        assert!((grid[bk][bh] - best).abs() < 1e-6);
+        let kg = sql_k_grid(&db, 1, 0);
+        assert!((kg.grid[kg.best_k][kg.best_h] - kg.min_mse).abs() < 1e-6);
+        assert_eq!(kg.parity_cells, 49);
+        let mut mutated = kg.ref_grid;
+        mutated[0][0] += 0.05;
+        assert_eq!(count_k_grid_parity(&kg.grid, &mutated, 1e-4), 48);
 
         let pass_t = sql_check_towers(&db, 1, 0, false);
         assert!(pass_t.iter().all(|c| c.passed));
         let fail_t = sql_check_towers(&db, 1, 0, true);
-        assert!(!fail_t[2].passed);
+        assert!(!fail_t[1].passed);
+        assert!(fail_t[1].value_norm < pass_t[1].value_norm);
 
-        let mvp_all = sql_mvp_scores(&db, 1, 0.7, 0);
-        let mvp_cut = sql_mvp_scores(&db, 1, 0.7, 10);
-        assert!(mvp_all.len() >= mvp_cut.len());
-        assert!(!mvp_cut.is_empty());
+        // Season parameter genuinely changes MVP scores and view DAG counts.
+        let mvp_s0 = sql_mvp_scores(&db, 1, 0, 0.7, 10);
+        let mvp_s6 = sql_mvp_scores(&db, 1, 6, 0.7, 10);
+        assert!(!mvp_s0.is_empty() && !mvp_s6.is_empty());
+        assert!(mvp_s0
+            .iter()
+            .all(|r| r.rating_norm >= 0.0 && r.win_share > 0.0));
+        assert_ne!(mvp_s0[0].score.to_bits(), mvp_s6[0].score.to_bits());
 
-        let counts = sql_view_dag_counts(&db, 1);
+        let mvp_empty = sql_mvp_scores(&db, 99, 5, 0.7, 10);
+        assert!(mvp_empty.is_empty());
+
+        let counts = sql_view_dag_counts(&db, 1, 5, 10);
         assert_eq!(counts[0], 49);
-        assert_eq!(counts[6], 6);
+        assert_eq!(counts[1], counts[2]);
+        assert!(counts[4] >= counts[5]);
+
+        // Date-slot ordering is independent of input db.matches storage order.
+        let ordered = sql_date_slot_stages(&db, 1, 5);
+        let mut rev_db = db.clone();
+        rev_db.matches.reverse();
+        assert_eq!(ordered, sql_date_slot_stages(&rev_db, 1, 5));
+
+        // Unknown team IDs are skipped cleanly by both SQL CTE and f64 reference evaluators.
+        let mut bad_db = db.clone();
+        bad_db.matches.push(MatchRow {
+            id: 999_999,
+            country_id: 1,
+            league_id: 1,
+            season_idx: 0,
+            stage: 39,
+            day_index: 300,
+            match_api_id: 999_999,
+            home_team_api_id: 999_991,
+            away_team_api_id: teams[0].0,
+            home_team_goal: 4,
+            away_team_goal: 0,
+        });
+        let (_, teams_bad, _) = sql_recursive_cte_layers(&bad_db, 1, 0, 20.0, 100.0, 2);
+        assert!((teams_bad[0].1 - teams[0].1).abs() < 1e-6);
+        let ref_ok = reference_elo_mse_f64(&db, 1, 0, 20.0, 100.0);
+        let ref_bad = reference_elo_mse_f64(&bad_db, 1, 0, 20.0, 100.0);
+        assert!((ref_ok - ref_bad).abs() < 1e-6);
+        // Reversed player_attributes and unknown match teams produce identical MVP scores.
+        bad_db.player_attributes.reverse();
+        assert_eq!(sql_mvp_scores(&bad_db, 1, 0, 0.7, 10).len(), mvp_s0.len());
+        let mvp_bad = sql_mvp_scores(&bad_db, 1, 6, 0.7, 10);
+        assert_eq!(mvp_bad.len(), mvp_s6.len());
+
+        // Cover empty attributes branch for extract_league_mvp_inputs.
+        let mut no_attr = db;
+        no_attr.player_attributes.clear();
+        assert!(sql_mvp_scores(&no_attr, 1, 5, 0.7, 0).is_empty());
     }
 }

@@ -247,54 +247,58 @@ pub fn build_check_towers(cache: &C5QueryCache, p: &SceneParams, batch: &mut Sce
             20,
             [col[0], col[1], col[2], 0.88],
         );
+        batch.push_point(
+            crown.add(Vec3::new(0.0, 0.24, 0.0)),
+            [col[0], col[1], col[2], 0.92],
+        );
     }
 }
 
-/// 5. `c5-sql-k-grid` (C5 1.3.4): SQL `elo_params` 7×7 error basin with Python parity wireframe.
+/// 5. `c5-sql-k-grid` (C5 1.3.4): SQL `elo_params` 7×7 error basin with independent f64 reference wireframe.
 pub fn build_sql_k_grid(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
-    let (grid, bk, bh, min_err) = cache.k_grid;
+    let kg = &cache.k_grid;
+    let grid = &kg.grid;
+    let ref_grid = &kg.ref_grid;
+    let min_err = kg.min_mse;
     let max_err = grid
         .iter()
         .flatten()
+        .chain(ref_grid.iter().flatten())
         .copied()
         .fold(min_err + 1e-4, f32::max);
     let lift = p
         .height
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
 
-    let pt = |ki: usize, hi: usize| -> Vec3 {
+    let pt_from = |src: &[[f32; 7]; 7], ki: usize, hi: usize, bias: f32| -> Vec3 {
         let x = -2.6 + (ki as f32 / (K_GRID.len() - 1) as f32) * 5.2;
         let z = -2.6 + (hi as f32 / (HA_GRID.len() - 1) as f32) * 5.2;
-        let norm = ((grid[ki][hi] - min_err) / (max_err - min_err).max(1e-5)).clamp(0.0, 1.0);
-        Vec3::new(x, (0.35 + norm * 2.25) * lift, z)
+        let norm = ((src[ki][hi] - min_err) / (max_err - min_err).max(1e-5)).clamp(0.0, 1.0);
+        Vec3::new(x, (0.35 + norm * 2.25) * lift + bias, z)
     };
 
     for ki in 0..(K_GRID.len() - 1) {
         for hi in 0..(HA_GRID.len() - 1) {
-            let p00 = pt(ki, hi);
-            let p10 = pt(ki + 1, hi);
-            let p11 = pt(ki + 1, hi + 1);
-            let p01 = pt(ki, hi + 1);
+            let p00 = pt_from(grid, ki, hi, 0.0);
+            let p10 = pt_from(grid, ki + 1, hi, 0.0);
+            let p11 = pt_from(grid, ki + 1, hi + 1, 0.0);
+            let p01 = pt_from(grid, ki, hi + 1, 0.0);
             let avg = ((p00.y + p10.y + p11.y + p01.y) * 0.25 - 0.35).clamp(0.0, 2.25) / 2.25;
             let rgb = lerp_rgb(BLUE, AMBER, avg);
             push_terrain_quad(batch, p00, p10, p11, p01, rgb, 0.45);
-            // Floating golden parity lattice slightly above SQL surface
-            let off = Vec3::new(0.0, 0.12, 0.0);
-            batch.push_line(
-                p00.add(off),
-                p10.add(off),
-                [EMERALD[0], EMERALD[1], EMERALD[2], 0.72],
-            );
-            batch.push_line(
-                p00.add(off),
-                p01.add(off),
-                [EMERALD[0], EMERALD[1], EMERALD[2], 0.72],
-            );
+            // Independent f64 reference wireframe plotted from ref_grid (tiny z-bias only)
+            let r00 = pt_from(ref_grid, ki, hi, 0.015);
+            let r10 = pt_from(ref_grid, ki + 1, hi, 0.015);
+            let r01 = pt_from(ref_grid, ki, hi + 1, 0.015);
+            let cell_ok = (grid[ki][hi] - ref_grid[ki][hi]).abs() <= 1e-4;
+            let wc = if cell_ok { EMERALD } else { CORAL };
+            batch.push_line(r00, r10, [wc[0], wc[1], wc[2], 0.80]);
+            batch.push_line(r00, r01, [wc[0], wc[1], wc[2], 0.80]);
         }
     }
 
-    let mp = pt(bk, bh);
+    let mp = pt_from(grid, kg.best_k, kg.best_h, 0.0);
     push_sphere_lit(
         batch,
         mp.add(Vec3::new(0.0, 0.16, 0.0)),
@@ -311,6 +315,10 @@ pub fn build_sql_k_grid(cache: &C5QueryCache, p: &SceneParams, batch: &mut Scene
         0.34,
         24,
         [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.9],
+    );
+    batch.push_point(
+        mp.add(Vec3::new(0.0, 0.38, 0.0)),
+        [EMERALD[0], EMERALD[1], EMERALD[2], 0.95],
     );
 }
 

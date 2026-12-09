@@ -22,7 +22,8 @@ use dds_sim_core::queries::{
 use dds_sim_core::{SoccerDb, DEFAULT_SEED, SEASONS};
 
 pub use math3d::{
-    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
+    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, CAMERA_MAX_DISTANCE,
+    CAMERA_MIN_DISTANCE, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
 };
 pub use scenes_a::SceneParams;
 
@@ -94,8 +95,7 @@ const PRESET_META: [PresetMeta; 11] = [
     },
     PresetMeta {
         slug: "c1-parquet-columns",
-        aria_label:
-            "3D schema-derived Parquet column byte slabs showing selective column projection",
+        aria_label: "3D estimated Parquet column byte slabs showing selective column projection",
         cam: [0.42, 0.32, 8.8, 0.0, 1.35, 0.25],
         orbit_rate: 0.10,
     },
@@ -505,6 +505,7 @@ impl DdsC1Controller {
     pub fn reset(&mut self) {
         self.camera = self.preset.default_camera();
         self.params = SceneParams::default();
+        self.speed = 1.0;
         self.steps = 0;
         self.scenario_idx = 0;
         self.flags &= !FLAG_CAM_OVERRIDE;
@@ -575,7 +576,7 @@ impl DdsC1Controller {
     fn step_inner(&mut self, dt_sec: f32) {
         self.params.time_sec += dt_sec;
         self.steps = self.steps.saturating_add(1);
-        if (self.flags & FLAG_DRAGGING) == 0 {
+        if (self.flags & (FLAG_DRAGGING | FLAG_CAM_OVERRIDE)) == 0 {
             self.camera
                 .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -631,8 +632,8 @@ impl DdsC1Controller {
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
-            self.camera.distance =
-                (self.preset.default_camera().distance * num.clamp(0.25, 4.0)).clamp(2.2, 42.0);
+            self.camera.distance = (self.preset.default_camera().distance * num.clamp(0.25, 4.0))
+                .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
             self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
@@ -769,8 +770,7 @@ impl DdsC1Controller {
         }
     }
 
-    #[must_use]
-    pub fn scenario_label(&self) -> &'static str {
+    fn league_label(league_id: u16) -> &'static str {
         const LABELS: [&str; 11] = [
             "ENG · Premier",
             "ESP · Primera",
@@ -784,7 +784,75 @@ impl DdsC1Controller {
             "POL · Ekstra",
             "SUI · Alpine",
         ];
-        LABELS[usize::from(self.params.league_id.saturating_sub(1)).min(10)]
+        LABELS[usize::from(league_id.saturating_sub(1)).min(10)]
+    }
+
+    fn globe_focus_label(league_id: u16) -> &'static str {
+        const LABELS: [&str; 11] = [
+            "Focus · ENG",
+            "Focus · ESP",
+            "Focus · ITA",
+            "Focus · FRA",
+            "Focus · GER",
+            "Focus · NED",
+            "Focus · POR",
+            "Focus · BEL",
+            "Focus · SCO",
+            "Focus · POL",
+            "Focus · SUI",
+        ];
+        LABELS[usize::from(league_id.saturating_sub(1)).min(10)]
+    }
+
+    #[must_use]
+    pub fn scenario_label(&self) -> &'static str {
+        const SCHEMA_LABELS: [&str; 7] = [
+            "Hub · Match",
+            "Node · Player_Attrs",
+            "Node · Player",
+            "Node · Team_Attrs",
+            "Node · Team",
+            "Node · League",
+            "Node · Country",
+        ];
+        const SEASON_LABELS: [&str; 8] = [
+            "Season · 2008/2009",
+            "Season · 2009/2010",
+            "Season · 2010/2011",
+            "Season · 2011/2012",
+            "Season · 2012/2013",
+            "Season · 2013/2014",
+            "Season · 2014/2015",
+            "Season · 2015/2016",
+        ];
+        const SNAP_LABELS: [&str; 3] = ["Focus · Snap 1/3", "Focus · Snap 2/3", "Focus · Snap 3/3"];
+        match self.preset {
+            DdsC1Preset::GlobeLeagues => Self::globe_focus_label(self.params.league_id),
+            DdsC1Preset::SchemaGraph => SCHEMA_LABELS[self.params.highlight_idx.min(6)],
+            DdsC1Preset::ParquetColumns => {
+                if self.params.query_all_cols {
+                    "Scan · All 10 Cols"
+                } else {
+                    "Scan · 3 Projected"
+                }
+            }
+            DdsC1Preset::WhereFilterCloud => {
+                SEASON_LABELS[usize::from(self.params.season_idx).min(7)]
+            }
+            DdsC1Preset::NormalizeExplode => {
+                if self.params.highlight_idx == 0 {
+                    "Strata · All 3"
+                } else {
+                    SNAP_LABELS[self.params.highlight_idx % 3]
+                }
+            }
+            DdsC1Preset::TwoEngines
+            | DdsC1Preset::JoinParticles
+            | DdsC1Preset::FanoutCheck
+            | DdsC1Preset::GroupBars
+            | DdsC1Preset::SeasonTeamTerrain
+            | DdsC1Preset::PointsRace => Self::league_label(self.params.league_id),
+        }
     }
 
     fn fmt_parquet_bytes(cols: &[ParquetColumnFootprint; 10], all_cols: bool, s: &mut String) {
@@ -794,11 +862,18 @@ impl DdsC1Controller {
             .filter(|c| all_cols || c.queried_default)
             .map(|c| c.bytes)
             .sum();
-        s.push_str("Read ");
+        s.push_str("Est. read ");
         push_u32(s, read);
         s.push_str(" / ");
         push_u32(s, total);
         s.push_str(" B");
+    }
+
+    fn count_matching_seasons(a: &[SeasonGoalRow; 8], b: &[SeasonGoalRow; 8]) -> u32 {
+        a.iter()
+            .zip(b.iter())
+            .filter(|(lhs, rhs)| lhs == rhs)
+            .count() as u32
     }
 
     fn format_cached_1(cached: &CachedQuery, params: &SceneParams, s: &mut String) {
@@ -811,7 +886,7 @@ impl DdsC1Controller {
             }
             CachedQuery::TwoEngines(pair) => {
                 s.push_str("Agg parity: ");
-                push_u32(s, u32::from(pair.0 == pair.1) * 8);
+                push_u32(s, Self::count_matching_seasons(&pair.0, &pair.1));
                 s.push_str("/8 seasons");
             }
             CachedQuery::Schema(sc) => {
@@ -1132,9 +1207,9 @@ mod tests {
 
         // Verify every numeric and discrete override mutates its target field accurately.
         ctrl.apply_params("league=11");
-        assert_eq!(ctrl.scenario_label(), "SUI · Alpine");
+        assert_eq!(ctrl.scenario_label(), "Focus · SUI");
         ctrl.apply_params("league=FRA");
-        assert_eq!(ctrl.scenario_label(), "FRA · Ligue Un");
+        assert_eq!(ctrl.scenario_label(), "Focus · FRA");
         ctrl.apply_params(
             "preset=c1-two-engines&speed=1.5&bar_scale=0.8&plane_sweep=0.5&explode=0.7&\
              dup_plates=5&merge=0.6&height=0.9&league=GER&season=256&dropped_teams=3&\
@@ -1183,6 +1258,127 @@ mod tests {
         ctrl.reset();
         assert_eq!(ctrl.steps(), 0);
         assert_eq!(ctrl.steps_text(), "0");
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn step_deterministic_preserves_camera_override_and_matches_step_to() {
+        let mut stepped = DdsC1Controller::new(DdsC1Preset::TwoEngines, false);
+        let mut jumped = DdsC1Controller::new(DdsC1Preset::TwoEngines, false);
+        stepped.apply_params("yaw=0.1&pitch=0.05&zoom=1.1");
+        jumped.apply_params("yaw=0.1&pitch=0.05&zoom=1.1");
+        let expected_yaw = stepped.camera.yaw;
+
+        for _ in 0..120 {
+            stepped.step_deterministic(1.0 / 60.0);
+        }
+        jumped.step_to(2.0);
+
+        assert!((stepped.camera.yaw - expected_yaw).abs() < 1e-6);
+        assert!((stepped.camera.yaw - jumped.camera.yaw).abs() < 1e-6);
+        assert!((stepped.camera.pitch - jumped.camera.pitch).abs() < 1e-6);
+        assert!((stepped.camera.distance - jumped.camera.distance).abs() < 1e-6);
+
+        let (_, b_step) = stepped.prepare_scene();
+        let (_, b_jump) = jumped.prepare_scene();
+        assert_eq!(b_step.solid_tris.len(), b_jump.solid_tris.len());
+        assert_eq!(b_step.lines.len(), b_jump.lines.len());
+        assert_eq!(b_step.points.len(), b_jump.points.len());
+    }
+
+    #[test]
+    fn set_zoom_clamps_to_camera3d_bounds_without_wheel_snap() {
+        let mut ctrl = DdsC1Controller::new(DdsC1Preset::SeasonTeamTerrain, false);
+        ctrl.apply_params("zoom=4");
+        assert!((ctrl.camera.distance - CAMERA_MAX_DISTANCE).abs() < 1e-5);
+        assert!(ctrl.camera.distance >= CAMERA_MIN_DISTANCE);
+        assert!(ctrl.camera.distance <= CAMERA_MAX_DISTANCE);
+
+        // Next wheel zoom in must step smoothly from 28.0 without snapping.
+        ctrl.zoom_camera(1.0 / 1.10);
+        assert!((ctrl.camera.distance - (CAMERA_MAX_DISTANCE / 1.10)).abs() < 1e-4);
+
+        // Lower bound check on closest preset.
+        let mut close = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        close.apply_params("zoom=0.25");
+        assert!((close.camera.distance - CAMERA_MIN_DISTANCE).abs() < 1e-5);
+    }
+
+    #[test]
+    fn scenario_labels_match_every_preset_semantics() {
+        // All-league presets must return preset-specific non-league-filter labels.
+        let mut globe = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        assert_eq!(globe.scenario_label(), "Focus · ENG");
+        globe.cycle_scenario();
+        assert_eq!(globe.scenario_label(), "Focus · ESP");
+
+        let mut schema = DdsC1Controller::new(DdsC1Preset::SchemaGraph, false);
+        assert_eq!(schema.scenario_label(), "Hub · Match");
+        schema.cycle_scenario();
+        assert_eq!(schema.scenario_label(), "Node · Player_Attrs");
+        schema.cycle_scenario();
+        assert_eq!(schema.scenario_label(), "Node · Player");
+        schema.cycle_scenario();
+        assert_eq!(schema.scenario_label(), "Node · Team_Attrs");
+
+        let mut parquet = DdsC1Controller::new(DdsC1Preset::ParquetColumns, false);
+        assert_eq!(parquet.scenario_label(), "Scan · 3 Projected");
+        assert!(parquet.invariant_readout().starts_with("Est. read "));
+        parquet.cycle_scenario();
+        assert_eq!(parquet.scenario_label(), "Scan · All 10 Cols");
+        assert!(parquet.invariant_readout().starts_with("Est. read "));
+
+        let mut where_c = DdsC1Controller::new(DdsC1Preset::WhereFilterCloud, false);
+        assert_eq!(where_c.scenario_label(), "Season · 2012/2013");
+        where_c.cycle_scenario();
+        assert_eq!(where_c.scenario_label(), "Season · 2013/2014");
+
+        let mut norm = DdsC1Controller::new(DdsC1Preset::NormalizeExplode, false);
+        assert_eq!(norm.scenario_label(), "Strata · All 3");
+        norm.cycle_scenario();
+        assert_eq!(norm.scenario_label(), "Focus · Snap 2/3");
+        norm.cycle_scenario();
+        assert_eq!(norm.scenario_label(), "Focus · Snap 3/3");
+        norm.cycle_scenario();
+        assert_eq!(norm.scenario_label(), "Focus · Snap 1/3");
+
+        // League-filtered presets must return league names matching their league_id filter.
+        for preset in [
+            DdsC1Preset::TwoEngines,
+            DdsC1Preset::JoinParticles,
+            DdsC1Preset::FanoutCheck,
+            DdsC1Preset::GroupBars,
+            DdsC1Preset::SeasonTeamTerrain,
+            DdsC1Preset::PointsRace,
+        ] {
+            let mut ctrl = DdsC1Controller::new(preset, false);
+            assert_eq!(ctrl.scenario_label(), "ENG · Premier");
+            ctrl.cycle_scenario();
+            assert_eq!(ctrl.scenario_label(), "ESP · Primera");
+            ctrl.apply_params("league=11");
+            assert_eq!(ctrl.scenario_label(), "SUI · Alpine");
+        }
+    }
+
+    #[test]
+    fn two_engines_parity_readout_counts_actual_matching_seasons() {
+        let mut ctrl = DdsC1Controller::new(DdsC1Preset::TwoEngines, false);
+        assert_eq!(ctrl.invariant_readout(), "Agg parity: 8/8 seasons");
+
+        let sql = ctrl.db.goals_per_season_sql(1);
+        let mut py = ctrl.db.goals_per_season_python(1);
+
+        // Mutate a single season in one engine and verify partial parity reports 7/8 (not 0/8).
+        py[3].total_goals += 1;
+        ctrl.cached = CachedQuery::TwoEngines(Box::new((sql.clone(), py.clone())));
+        assert_eq!(ctrl.invariant_readout(), "Agg parity: 7/8 seasons");
+
+        // Mutate all remaining seasons and verify 0/8.
+        for row in &mut py {
+            row.home_goals += 1;
+        }
+        ctrl.cached = CachedQuery::TwoEngines(Box::new((sql, py)));
+        assert_eq!(ctrl.invariant_readout(), "Agg parity: 0/8 seasons");
     }
 
     #[test]

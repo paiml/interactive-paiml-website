@@ -93,7 +93,6 @@ pub fn build_sql_params_sweep(cache: &C5QueryCache, p: &SceneParams, batch: &mut
 pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.6, 0.7);
     let rows = &cache.mvp_elig;
-    let n = rows.len().min(18).max(2);
 
     // Left rail (rating_rank) and right rail (score_rank)
     push_box_lit(
@@ -113,6 +112,10 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
         0.55,
     );
 
+    let n = rows.len().min(18);
+    if n == 0 {
+        return;
+    }
     let slice = &rows[..n];
     let mut by_rat: Vec<usize> = (0..n).collect();
     crate::models::sort_small_by(&mut by_rat, |&a, &b| {
@@ -122,7 +125,7 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
     for (slot, &i) in by_rat.iter().enumerate() {
         left_slot[i] = slot;
     }
-    let denom = (n - 1) as f32;
+    let denom = n.saturating_sub(1).max(1) as f32;
 
     for (idx, r) in slice.iter().enumerate() {
         let zl = -2.1 + (left_slot[idx] as f32 / denom) * 4.2;
@@ -140,6 +143,7 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
         let _ = r.score;
         push_sphere_lit(batch, a, 0.085, 6, 8, BLUE, 1.0);
         push_sphere_lit(batch, b, 0.085, 6, 8, AMBER, 1.0);
+        batch.push_point(ctrl, [col[0], col[1], col[2], 0.85]);
         // Thick multi-strand glowing ribbon
         for off in [-0.04_f32, 0.0, 0.04] {
             let dv = Vec3::new(0.0, off, 0.0);
@@ -155,7 +159,7 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
     }
 }
 
-/// 10. `c5-score-breakdown-stacks` (C5 2.3.5): Shortlisted top-6 players split into `0.7*rating` + `0.3*win_share` blocks.
+/// 10. `c5-score-breakdown-stacks` (C5 2.3.5): Shortlisted top-6 players split into proportional `0.7*rating_norm` + `0.3*win_share` blocks.
 pub fn build_score_breakdown_stacks(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 2.2, 0.7);
     let rows = &cache.mvp_elig;
@@ -165,8 +169,8 @@ pub fn build_score_breakdown_stacks(cache: &C5QueryCache, p: &SceneParams, batch
 
     for (i, r) in rows.iter().take(6).enumerate() {
         let x = -3.25 + (i as f32) * 1.30;
-        let h_rat = (0.7 * r.rating_norm * 2.4 * grow).max(0.25);
-        let h_win = (0.3 * r.win_share * 2.4 * grow).max(0.18);
+        let h_rat = (0.7 * r.rating_norm.max(0.0) * 2.4 * grow).max(0.01);
+        let h_win = (0.3 * r.win_share.max(0.0) * 2.4 * grow).max(0.01);
         // Bottom block: 0.7 * rating (sky blue)
         push_bar_lit(batch, x, 0.0, 0.76, 0.76, 0.0, h_rat, BLUE);
         // Top block: 0.3 * win_share (amber-gold)
