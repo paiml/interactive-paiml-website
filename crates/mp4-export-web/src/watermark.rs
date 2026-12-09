@@ -61,13 +61,24 @@ pub struct WatermarkLayout {
     pub max_text_w: f64,
 }
 
+/// Longest deep-link URL label in bytes; longer URLs end in `...`.
+const LABEL_MAX: usize = 96;
+
 /// Resolve the display label for the watermark pill: prerendered deep-link URL when `show_deep_url`
 /// is true and `data_url` is non-empty, otherwise bare `interactive.paiml.com`.
 #[must_use]
 pub fn resolve_watermark_label(data_url: Option<&str>, show_deep_url: bool) -> String {
     if show_deep_url {
         if let Some(raw) = data_url {
-            let clean = sanitize_burn_text(raw, 96);
+            // Read two bytes past the limit so an over-long URL is detected, never cut silently.
+            let mut clean = sanitize_burn_text(raw, LABEL_MAX + 2);
+            if clean.len() > LABEL_MAX {
+                clean.truncate(LABEL_MAX - 3);
+                while clean.ends_with(' ') {
+                    clean.pop();
+                }
+                clean.push_str("...");
+            }
             if !clean.is_empty() {
                 return clean;
             }
@@ -163,5 +174,60 @@ mod tests {
         assert!(l1440.pill_w <= 2560.0 * 0.42 + 2.0);
         let max_hud = hud_max_text_width_scaled(2560, 1440, l1440.pill_w);
         assert!(max_hud > 1000.0);
+    }
+
+    /// `(canvas_w, canvas_h, pill chrome width, expected cap on pill width)` per tier, each
+    /// computed by hand: cap = `floor(0.42 * w)`, chrome = `2 * pad + icon + gap`.
+    const CAP_CASES: [(u32, u32, f64, f64); 3] = [
+        (1920, 1080, 62.0, 806.0),
+        (2560, 1440, 83.0, 1075.0),
+        (3840, 2160, 124.0, 1612.0),
+    ];
+
+    #[test]
+    fn long_label_clamps_the_pill_to_exactly_42_percent_of_the_canvas() {
+        for (w, h, chrome, cap) in CAP_CASES {
+            let max_text = cap - chrome;
+            let clamped = watermark_layout_scaled(w, h, 1.0e6);
+            assert_eq!(clamped.max_text_w, max_text, "{w}x{h}");
+            assert_eq!(
+                clamped.pill_w, cap,
+                "{w}x{h}: pill width is the cap, no slack"
+            );
+            // A label of exactly the cap fits unclamped; one pixel wider is clamped to the same pill.
+            assert_eq!(watermark_layout_scaled(w, h, max_text).pill_w, cap);
+            assert_eq!(watermark_layout_scaled(w, h, max_text + 1.0).pill_w, cap);
+            assert_eq!(
+                watermark_layout_scaled(w, h, max_text - 1.0).pill_w,
+                cap - 1.0
+            );
+        }
+    }
+
+    #[test]
+    fn url_longer_than_the_sanitize_limit_ends_in_an_ellipsis() {
+        let exact = "a".repeat(96);
+        assert_eq!(resolve_watermark_label(Some(&exact), true), exact);
+
+        let long = "interactive.paiml.com/simulations/".to_string() + &"x".repeat(100);
+        let label = resolve_watermark_label(Some(&long), true);
+        assert_eq!(label.len(), 96);
+        assert!(label.ends_with("..."));
+        assert!(label.starts_with("interactive.paiml.com/simulations/x"));
+
+        // One byte over the limit, and an over-limit tail hidden behind collapsed whitespace.
+        let one_over = "b".repeat(97);
+        assert_eq!(
+            resolve_watermark_label(Some(&one_over), true),
+            "b".repeat(93) + "..."
+        );
+        let spaced = "c".repeat(96) + "   tail";
+        assert!(resolve_watermark_label(Some(&spaced), true).ends_with("..."));
+        // A space at the cut is dropped, so the ellipsis never follows a blank.
+        let at_cut = "d".repeat(92) + " " + &"e".repeat(20);
+        assert_eq!(
+            resolve_watermark_label(Some(&at_cut), true),
+            "d".repeat(92) + "..."
+        );
     }
 }
