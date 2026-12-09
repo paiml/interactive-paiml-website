@@ -134,7 +134,7 @@ impl FinancePack08Controller {
 
     /// Charts for the current parameters, projected onto the valid domain first.
     pub fn panels(&self) -> [Panel; 2] {
-        let cursor = 0.5 - 0.5 * (self.phase_sec * 0.45).cos();
+        let cursor = (self.phase_sec * 0.12).fract();
         (self.model.panels)(&self.model.repair(&self.params), cursor)
     }
 

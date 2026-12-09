@@ -2892,12 +2892,13 @@ async fn verify_risk_sliders(page: &CdpPage, sim: &RiskSim) {
             "{}: spec '{after}' does not show {key}={shown}",
             sim.route
         );
+        let want: f64 = shown.parse().expect("numeric slider value");
         wait_element_text(
             page,
             sim.route,
             &format!("label[for=\"{}-{key}\"] span", sim.id),
             Duration::from_secs(3),
-            |t| t == shown,
+            |t| t.parse() == Ok(want),
         )
         .await;
         wait_invariant(page, sim.route, "OK:").await;

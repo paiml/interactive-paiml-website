@@ -170,14 +170,20 @@ fn return_bars(logs: &[f64]) -> Vec<Bar> {
     out
 }
 
+/// Wealth at a fractional year, along the drawn line between year-ends.
+fn wealth_at(path: &[f64], at: f64) -> f64 {
+    let year = (at as usize).min(path.len() - 2);
+    let part = at - year as f64;
+    path[year] * (1.0 - part) + path[year + 1] * part
+}
+
 fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
     let [loss, gain] = both_paths(p, draw_k(p));
     let logs = log_returns(p);
     let years = p[3];
     let top_y = loss.iter().chain(&gain).fold(START_K, |m, w| m.max(*w)) * 1.05;
     let peak = logs.iter().fold(0.01_f64, |m, g| m.max(g.exp_m1().abs())) * 1.1;
-    let at = (cursor * years).round();
-    let idx = at as usize;
+    let at = cursor * years;
     let zero = vec![(0.0, 0.0), (years, 0.0)];
     [
         Panel {
@@ -188,7 +194,9 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
             legend: "Coral: worst years first | Green: the same years reversed (illustrative)",
             x: (0.0, years),
             y: (0.0, top_y),
-            marks: vec![(Ink::Text, at, loss[idx]), (Ink::Text, at, gain[idx])],
+            marks: [&loss, &gain]
+                .map(|path| (Ink::Text, at, wealth_at(path, at)))
+                .to_vec(),
             lines: vec![year_line(Ink::Coral, &loss), year_line(Ink::Green, &gain)],
             bars: Vec::new(),
         },
@@ -236,6 +244,8 @@ mod tests {
         assert!(!order_holds(&p, 2.0, 1.0));
         assert!(!order_holds(&MODEL.regimes[2].1, 2.0, 1.0));
         assert_eq!(outcome(&[5.0, 0.0]), "empty in year 1");
+        assert_eq!(wealth_at(&[10.0, 20.0, 0.0], 0.5), 15.0);
+        assert_eq!(wealth_at(&[10.0, 20.0, 0.0], 2.0), 0.0);
         assert!(check_tol(false, "x").is_err());
     }
 }
