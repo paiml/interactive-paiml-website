@@ -46,6 +46,7 @@ pub fn flagship_lab_pack() -> sim_contract_core::LabPackV1 {
     LabPackV1 {
         id: "lab-webos-cgroup-hardening".into(),
         page_id: "webos-glass-kernel".into(),
+        route_slug: "glass-kernel-os".into(),
         title: "Provision cgroup Limits & Gas Metering on the Glass Kernel".into(),
         learning_objective: "Fix starved pids.max, memory.max, and command gas limits so POSIX pipelines execute cleanly without fork/OOM/gas faults.".into(),
         starter_state: starter,
@@ -82,8 +83,8 @@ pub fn flagship_lab_pack() -> sim_contract_core::LabPackV1 {
             },
             SeededQuizItem {
                 id: "webos-q2-sigpipe-gas".into(),
-                seed: 4203,
-                question: "How many deterministic gas ticks does `yes | head -n 5` consume before SIGPIPE terminates `yes`?".into(),
+                seed: 4213,
+                question: "Under seed 4213, how many deterministic gas ticks does `yes | head -n 5` consume before SIGPIPE terminates `yes`?".into(),
                 expected_value: sigpipe_gas,
                 tolerance: 1.0,
                 unit: "gas".into(),
@@ -587,6 +588,7 @@ mod tests {
             sim_contract_core::export_coursera_markdown(&pack, "https://interactive.paiml.com")
                 .expect("coursera export");
         assert!(md.contains("lab-webos-cgroup-hardening"));
+        assert!(md.contains("https://interactive.paiml.com/simulations/glass-kernel-os/#s="));
         assert!(md.contains("webos-q1-http-500-count"));
     }
 }

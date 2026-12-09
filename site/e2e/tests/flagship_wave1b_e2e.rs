@@ -388,9 +388,84 @@ async fn verify_llm_gpu_theater(page: &CdpPage, log: &CdpErrorLog, srv: &StaticS
     );
 }
 
+fn extract_route_slug(crate_rel_path: &str) -> String {
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let src = std::fs::read_to_string(repo_root.join(crate_rel_path))
+        .unwrap_or_else(|e| panic!("read {crate_rel_path}: {e}"));
+    let marker = "route_slug: \"";
+    let start = src
+        .find(marker)
+        .unwrap_or_else(|| panic!("{crate_rel_path}: missing `route_slug` in flagship_lab_pack"))
+        + marker.len();
+    let end = src[start..]
+        .find('"')
+        .unwrap_or_else(|| panic!("{crate_rel_path}: unterminated route_slug"));
+    src[start..start + end].to_string()
+}
+
+async fn http_get_status(url: &str) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let rest = url
+        .strip_prefix("http://")
+        .unwrap_or_else(|| panic!("expected http:// url, got {url}"));
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let mut stream = tokio::net::TcpStream::connect(host)
+        .await
+        .unwrap_or_else(|e| panic!("connect {host}: {e}"));
+    let req = format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(req.as_bytes())
+        .await
+        .expect("write HTTP request");
+    let mut buf = [0u8; 64];
+    let n = stream.read(&mut buf).await.expect("read HTTP status line");
+    let head = String::from_utf8_lossy(&buf[..n]);
+    head.split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or_else(|| panic!("malformed HTTP status line for {url}: {head:?}"))
+}
+
+async fn verify_coursera_lab_routes_resolve_live(srv: &StaticSiteServer, public: &std::path::Path) {
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let labs_toml = std::fs::read_to_string(repo_root.join("site/content/simulations/labs.toml"))
+        .expect("read site/content/simulations/labs.toml");
+    for (crate_src, expected_slug) in [
+        ("crates/webos-core/src/lib.rs", "glass-kernel-os"),
+        ("crates/k8s-core/src/lib.rs", "k8s-living-rack"),
+        ("crates/mlops-core/src/lib.rs", "llm-gpu-theater"),
+    ] {
+        let slug = extract_route_slug(crate_src);
+        assert_eq!(
+            slug, expected_slug,
+            "{crate_src}: Coursera launch route_slug drifted from live catalog slug"
+        );
+        assert!(
+            labs_toml.contains(&format!("slug = \"{slug}\"")),
+            "labs.toml missing slug = \"{slug}\""
+        );
+        let built_index = public.join("simulations").join(&slug).join("index.html");
+        assert!(
+            built_index.is_file(),
+            "Coursera launch target missing on built site: {}",
+            built_index.display()
+        );
+        let url = srv.url(&format!("/simulations/{slug}/"));
+        let status = http_get_status(&url).await;
+        assert_eq!(
+            status, 200,
+            "Coursera launch URL {url} did not return HTTP 200 (got {status})"
+        );
+        eprintln!("[flagship-e2e] Coursera lab launch route /simulations/{slug}/ -> HTTP 200 OK");
+    }
+}
+
 #[tokio::test]
 async fn verifies_wave1b_flagship_simulations_in_real_chrome() {
-    let srv = StaticSiteServer::start(public_dir()).await;
+    let public = public_dir();
+    let srv = StaticSiteServer::start(public.clone()).await;
+    verify_coursera_lab_routes_resolve_live(&srv, &public).await;
+
     let session = HeadlessSession::launch().await;
     let (page, log) = session.open_page().await;
     set_viewport(&page, 1280, 900, false).await;

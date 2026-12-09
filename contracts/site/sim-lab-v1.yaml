@@ -7,6 +7,7 @@ entity:
     starter_must_fail_all: true
     solution_must_pass_all: true
     forgeable_completion_codes_forbidden: true
+    route_slug_format: "lowercase-ascii-kebab-case"
 
 metadata:
   version: "1.0.0"
@@ -23,6 +24,8 @@ equations:
     invariants:
       - "Every LabPackV1 declares between 3 and 5 unique tasks with distinct check_ids"
       - "Starter and solution SimStateV1 payloads match page_id and serialize canonically"
+      - "route_slug is strict non-empty lowercase ASCII kebab-case matching a live /simulations/<route_slug>/ route"
+      - "Coursera export requires http(s):// base_url with no whitespace or parens and escapes YAML scalars"
   starter_fail_solution_pass:
     formula: "starterChecksAllFail(lb) == true && solutionChecksAllPass(lb) == true"
     domain: "lb in SimLab"

@@ -17,7 +17,7 @@ pub mod state;
 
 pub use hash::{digest_hex, sha256, sha256_hex};
 pub use lab::{
-    export_coursera_markdown, validate_lab_pack, verify_lab_pack, LabPackV1, LabTask,
+    export_coursera_markdown, validate_lab_pack, verify_lab_pack, yaml_escape, LabPackV1, LabTask,
     LabVerificationReport, SeededQuizItem, MAX_LAB_TASKS, MIN_LAB_TASKS,
 };
 pub use parity::{
@@ -818,6 +818,7 @@ mod tests {
         LabPackV1 {
             id: "lab-01".into(),
             page_id: "lab-test".into(),
+            route_slug: "lab-test-route".into(),
             title: "Track E Calibration Lab".into(),
             learning_objective: "Fix all three failing invariants from starter to solution.".into(),
             starter_state: starter,
@@ -869,9 +870,10 @@ mod tests {
         let md = export_coursera_markdown(&pack, "https://interactive.paiml.com/")
             .expect("coursera markdown");
         assert!(md.contains("# Track E Calibration Lab"));
-        assert!(md.contains("https://interactive.paiml.com/simulations/lab-test/#s="));
+        assert!(md.contains("https://interactive.paiml.com/simulations/lab-test-route/#s="));
         assert!(md.contains("quiz_bank:"));
         assert!(md.contains("expected_value: 24.0000"));
+        assert_eq!(yaml_escape("a\\b\"c\nd\re"), "a\\\\b\\\"c\\nd\\re");
 
         // Large starter state overflows URL -> emits .paimlsim attachment fallback cleanly
         let mut big = pack.clone();
@@ -960,8 +962,22 @@ mod tests {
         bad.quiz_bank[0].question = "Enter the completion code shown at the end".into();
         assert!(validate_lab_pack(&bad).is_err());
 
-        // Empty base_url refused on export
+        // Empty, non-http(s) (javascript:), whitespace, and paren base_url refused on export
         assert!(export_coursera_markdown(&base, "   ").is_err());
+        assert!(export_coursera_markdown(&base, "javascript:alert(1)").is_err());
+        assert!(export_coursera_markdown(&base, "https://").is_err());
+        assert!(export_coursera_markdown(&base, "https://example.com/bad(url)").is_err());
+        assert!(export_coursera_markdown(&base, "http://example.com with space").is_err());
+
+        // Invalid route_slug refused (uppercase, slash, leading dash, javascript:)
+        for bad_slug in ["", "Bad-Slug", "a/b", "-lead", "trail-", "javascript:1"] {
+            let mut bad = base.clone();
+            bad.route_slug = bad_slug.into();
+            assert!(
+                validate_lab_pack(&bad).is_err(),
+                "expected invalid route_slug: {bad_slug}"
+            );
+        }
 
         // Starter check unexpectedly passes -> REFUSED
         let mut starter_passes = base.clone();

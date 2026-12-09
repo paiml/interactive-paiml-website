@@ -322,9 +322,9 @@ fn draw_node_pods(ops: &mut Vec<DrawOp>, idx: usize, pods: &[&PodBrickTelemetry]
             color: col,
             width: 2.0,
         });
-        // Time-expanding coral OOMKill/CrashLoop shockwave ring
+        // Time-expanding coral OOMKill/CrashLoop shockwave ring clamped cleanly inside the 34px brick
         if pod.phase == PodPhase::CrashLoopBackOff {
-            let pulse_r = 9.0 + (sim_time_s * 22.0) % 14.0;
+            let pulse_r = 6.0 + (sim_time_s * 14.0) % 7.5;
             ops.push(DrawOp::StrokeCircle {
                 cx: x + 188.0,
                 cy: cur_y + 17.0,

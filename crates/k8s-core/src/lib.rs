@@ -43,6 +43,7 @@ pub fn flagship_lab_pack() -> sim_contract_core::LabPackV1 {
     LabPackV1 {
         id: "lab-k8s-oomkill-recovery".into(),
         page_id: "k8s-living-rack".into(),
+        route_slug: "k8s-living-rack".into(),
         title: "Diagnose and Eliminate a Kubernetes cgroup OOMKill Cascade".into(),
         learning_objective: "Bring a CrashLoopBackOff API deployment back to full readiness with zero OOMKill shockwaves.".into(),
         starter_state: starter,
@@ -79,8 +80,8 @@ pub fn flagship_lab_pack() -> sim_contract_core::LabPackV1 {
             },
             SeededQuizItem {
                 id: "k8s-q2-avg-mem-mib".into(),
-                seed: 4202,
-                question: "What is the steady-state average memory consumption per API pod in MiB?".into(),
+                seed: 4212,
+                question: "Under seed 4212, what is the steady-state average memory consumption per API pod in MiB?".into(),
                 expected_value: avg_mem_mib,
                 tolerance: 1.0,
                 unit: "MiB".into(),
@@ -613,6 +614,7 @@ mod tests {
             sim_contract_core::export_coursera_markdown(&pack, "https://interactive.paiml.com")
                 .expect("coursera export");
         assert!(md.contains("lab-k8s-oomkill-recovery"));
+        assert!(md.contains("https://interactive.paiml.com/simulations/k8s-living-rack/#s="));
         assert!(md.contains("k8s-q2-avg-mem-mib"));
     }
 }

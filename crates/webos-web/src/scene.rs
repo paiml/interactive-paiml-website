@@ -65,6 +65,13 @@ pub enum DrawOp {
         color: &'static str,
         text: String,
     },
+    CenteredText {
+        x: f64,
+        y: f64,
+        size: f64,
+        color: &'static str,
+        text: String,
+    },
 }
 
 fn hex_points(cx: f64, cy: f64, r: f64) -> Vec<(f64, f64)> {
@@ -136,16 +143,16 @@ fn draw_pid_tree(ops: &mut Vec<DrawOp>, pids: &[PidTelemetry], anim_t: f64) {
             stroke,
             width: 2.2,
         });
-        ops.push(DrawOp::Text {
-            x: cx - 18.0,
+        ops.push(DrawOp::CenteredText {
+            x: cx,
             y: cy - 3.0,
             size: 12.0,
             color: stroke,
             text: format!("P{}", proc.pid),
         });
         let short_name: String = proc.name.chars().take(7).collect();
-        ops.push(DrawOp::Text {
-            x: cx - 24.0,
+        ops.push(DrawOp::CenteredText {
+            x: cx,
             y: cy + 13.0,
             size: 11.5,
             color: TEXT_PRIMARY,

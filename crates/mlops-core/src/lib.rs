@@ -428,6 +428,7 @@ pub fn flagship_lab_pack() -> sim_contract_core::LabPackV1 {
     LabPackV1 {
         id: "lab-mlops-oom-to-qlora".into(),
         page_id: "mlops-gpu-theater".into(),
+        route_slug: "llm-gpu-theater".into(),
         title: "Rescue a 32B LLM Run from A100 OOM to Production QLoRA + Q4_K_M".into(),
         learning_objective: "Eliminate training OOM, inference KV-cache OOM, and FP32 vocab logits spikes on a single A100 80GB GPU.".into(),
         starter_state: starter,
@@ -464,8 +465,8 @@ pub fn flagship_lab_pack() -> sim_contract_core::LabPackV1 {
             },
             SeededQuizItem {
                 id: "mlops-q2-decode-tps".into(),
-                seed: 4201,
-                question: "For Qwen2.5-32B Q4_K_M (B=2, S=4096) on A100 80GB, what is the HBM-bandwidth-bound decode throughput in tok/s?".into(),
+                seed: 4211,
+                question: "Under seed 4211 for Qwen2.5-32B Q4_K_M (B=2, S=4096) on A100 80GB, what is the HBM-bandwidth-bound decode throughput in tok/s?".into(),
                 expected_value: inf.decode_tok_per_s,
                 tolerance: 1.0,
                 unit: "tok/s".into(),
@@ -1452,6 +1453,7 @@ mod tests {
             sim_contract_core::export_coursera_markdown(&pack, "https://interactive.paiml.com")
                 .expect("coursera export");
         assert!(md.contains("lab-mlops-oom-to-qlora"));
+        assert!(md.contains("https://interactive.paiml.com/simulations/llm-gpu-theater/#s="));
         assert!(md.contains("mlops-q1-train-gib"));
         assert!(starter
             .export_state()

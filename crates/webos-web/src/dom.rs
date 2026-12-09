@@ -141,6 +141,19 @@ fn draw_op(ctx: &CanvasRenderingContext2d, op: &DrawOp) {
             ctx.set_font(&format!("700 {size}px monospace"));
             let _ = ctx.fill_text(text, *x, *y);
         }
+        DrawOp::CenteredText {
+            x,
+            y,
+            size,
+            color,
+            text,
+        } => {
+            ctx.set_text_align("center");
+            ctx.set_fill_style_str(color);
+            ctx.set_font(&format!("700 {size}px monospace"));
+            let _ = ctx.fill_text(text, *x, *y);
+            ctx.set_text_align("left");
+        }
     }
 }
 

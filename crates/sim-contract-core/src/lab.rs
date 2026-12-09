@@ -46,6 +46,7 @@ pub struct SeededQuizItem {
 pub struct LabPackV1 {
     pub id: String,
     pub page_id: String,
+    pub route_slug: String,
     pub title: String,
     pub learning_objective: String,
     pub starter_state: SimStateV1,
@@ -74,6 +75,50 @@ fn require_non_empty(value: &str, invariant: &'static str) -> Result<(), Contrac
         return Err(lab_err(invariant, "<empty>"));
     }
     Ok(())
+}
+
+fn validate_route_slug(slug: &str) -> Result<(), ContractError> {
+    let valid = !slug.is_empty()
+        && !slug.starts_with('-')
+        && !slug.ends_with('-')
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !valid {
+        return Err(lab_err("invalid_route_slug", slug.to_string()));
+    }
+    Ok(())
+}
+
+fn validate_base_url(base_url: &str) -> Result<&str, ContractError> {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or_else(|| lab_err("invalid_base_url_scheme", trimmed.to_string()))?;
+    let has_forbidden = trimmed
+        .bytes()
+        .any(|b| b.is_ascii_whitespace() || b == b'(' || b == b')');
+    if rest.is_empty() || has_forbidden {
+        return Err(lab_err("invalid_base_url", trimmed.to_string()));
+    }
+    Ok(trimmed)
+}
+
+/// Escape double-quoted YAML scalar characters (`\`, `"`, `\n`, `\r`).
+#[must_use]
+pub fn yaml_escape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn validate_tasks(tasks: &[LabTask]) -> Result<(), ContractError> {
@@ -151,6 +196,7 @@ fn validate_quiz_bank(items: &[SeededQuizItem]) -> Result<(), ContractError> {
 pub fn validate_lab_pack(pack: &LabPackV1) -> Result<(), ContractError> {
     require_non_empty(&pack.id, "lab_id_empty")?;
     require_non_empty(&pack.page_id, "lab_page_id_empty")?;
+    validate_route_slug(&pack.route_slug)?;
     require_non_empty(&pack.title, "lab_title_empty")?;
     require_non_empty(&pack.learning_objective, "lab_objective_empty")?;
     if pack.starter_state.page_id != pack.page_id {
@@ -248,21 +294,20 @@ pub fn verify_lab_pack<P: SimProduct>(
 /// Export deterministic Coursera reading Markdown + starter deep-link + seed-varied YAML quiz bank.
 pub fn export_coursera_markdown(pack: &LabPackV1, base_url: &str) -> Result<String, ContractError> {
     validate_lab_pack(pack)?;
-    let trimmed_base = base_url.trim().trim_end_matches('/');
-    require_non_empty(trimmed_base, "base_url_empty")?;
+    let trimmed_base = validate_base_url(base_url)?;
 
     let launch_line = match encode_url_or_file(&pack.starter_state)? {
         EncodedState::Url(frag) => {
             format!(
                 "[Launch Interactive Starter Lab]({trimmed_base}/simulations/{}/{frag})",
-                pack.page_id
+                pack.route_slug
             )
         }
         EncodedState::File(bytes) => format!(
             "Attach starter `.paimlsim` payload (`{} B`, `sha256:{}`) and open `{trimmed_base}/simulations/{}/`.",
             bytes.len(),
             sha256_hex(&bytes),
-            pack.page_id
+            pack.route_slug
         ),
     };
 
@@ -291,13 +336,13 @@ pub fn export_coursera_markdown(pack: &LabPackV1, base_url: &str) -> Result<Stri
     for item in &pack.quiz_bank {
         out.push_str(&format!(
             "  - id: \"{}\"\n    seed: {}\n    question: \"{}\"\n    expected_value: {:.4}\n    tolerance: {:.4}\n    unit: \"{}\"\n    explanation: \"{}\"\n",
-            item.id,
+            yaml_escape(&item.id),
             item.seed,
-            item.question.replace('"', "\\\""),
+            yaml_escape(&item.question),
             item.expected_value,
             item.tolerance,
-            item.unit,
-            item.explanation.replace('"', "\\\"")
+            yaml_escape(&item.unit),
+            yaml_escape(&item.explanation)
         ));
     }
     out.push_str("```\n");
