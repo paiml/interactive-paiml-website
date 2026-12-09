@@ -567,6 +567,22 @@ mod tests {
         assert!(hist_no_attr.iter().all(Vec::is_empty));
     }
 
+    fn assert_pipeline_monotonic(db: &SoccerDb, league_id: u16, season_idx: u8, w_q: f32, ma: u8) {
+        let v = pipeline_stage_volumes(
+            db,
+            league_id,
+            season_idx,
+            w_q,
+            ma,
+            ELO_K_DEFAULT,
+            ELO_HOME_ADV_DEFAULT,
+        );
+        assert!(
+            v.windows(2).all(|w| w[0] >= w[1]),
+            "league={league_id} s={season_idx} min_app={ma} non-monotonic pipeline: {v:?}"
+        );
+    }
+
     #[test]
     fn pipeline_volumes_are_monotonic_across_leagues_and_params() {
         let db = SoccerDb::generate(DEFAULT_SEED);
@@ -580,27 +596,16 @@ mod tests {
             "default pipeline must strictly narrow across all 5 stages: {vols:?}"
         );
         for spec in &LEAGUE_SPECS {
-            for ma in [5u8, 12, 24, 34] {
-                let v = pipeline_stage_volumes(
-                    &db,
-                    spec.id,
-                    5,
-                    0.7,
-                    ma,
-                    ELO_K_DEFAULT,
-                    ELO_HOME_ADV_DEFAULT,
-                );
-                assert!(
-                    v.windows(2).all(|w| w[0] >= w[1]),
-                    "league {} min_app {ma} non-monotonic pipeline: {v:?}",
-                    spec.code
-                );
+            for ma in 5u8..=34u8 {
+                assert_pipeline_monotonic(&db, spec.id, 5, 0.7, ma);
             }
         }
-        let alt_db = SoccerDb::generate(1209);
-        let alt_v =
-            pipeline_stage_volumes(&alt_db, 10, 3, 0.6, 10, ELO_K_DEFAULT, ELO_HOME_ADV_DEFAULT);
-        assert!(alt_v.windows(2).all(|w| w[0] >= w[1]));
+        for seed in [1209u64, 1210] {
+            let alt_db = SoccerDb::generate(seed);
+            for (league_id, season_idx) in [(1u16, 0u8), (5, 3), (10, 7)] {
+                assert_pipeline_monotonic(&alt_db, league_id, season_idx, 0.6, 10);
+            }
+        }
     }
 
     #[test]

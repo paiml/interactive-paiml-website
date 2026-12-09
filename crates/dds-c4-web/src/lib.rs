@@ -303,6 +303,7 @@ const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
 const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
+const FLAG_PAUSED_BY_REDUCED: u8 = 1 << 6;
 
 /// Unified pure-Rust controller for all 11 Course 4 WebGL2 simulations.
 pub struct DdsC4Controller {
@@ -319,12 +320,12 @@ pub struct DdsC4Controller {
     last_readout_ms: f64,
 }
 
-fn parse_u32_simple(s: &str) -> Option<u32> {
-    if s.is_empty() {
+fn parse_u32_bytes(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() {
         return None;
     }
     let mut acc = 0u32;
-    for b in s.bytes() {
+    for &b in bytes {
         if !b.is_ascii_digit() {
             return None;
         }
@@ -333,13 +334,32 @@ fn parse_u32_simple(s: &str) -> Option<u32> {
     Some(acc)
 }
 
+fn parse_u32_simple(s: &str) -> Option<u32> {
+    parse_u32_bytes(s.as_bytes())
+}
+
+fn split_sign_bytes(bytes: &[u8]) -> (bool, &[u8]) {
+    match bytes.split_first() {
+        Some((b'-', r)) => (true, r),
+        Some((b'+', r)) => (false, r),
+        _ => (false, bytes),
+    }
+}
+
+fn parse_exp_i32(bytes: &[u8]) -> Option<i32> {
+    let (neg, digits) = split_sign_bytes(bytes);
+    let mag = parse_u32_bytes(digits)?.min(50) as i32;
+    Some(if neg { -mag } else { mag })
+}
+
 fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     let mut val = 0.0_f32;
-    let mut frac = 0.0_f32;
+    let mut frac = 0.1_f32;
+    let mut seen_dot = false;
     let mut seen = false;
     for &b in rest {
-        if b == b'.' && frac == 0.0 {
-            frac = 0.1;
+        if b == b'.' && !seen_dot {
+            seen_dot = true;
             continue;
         }
         if !b.is_ascii_digit() {
@@ -347,26 +367,52 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
         }
         seen = true;
         let d = f32::from(b - b'0');
-        val = if frac == 0.0 {
-            val * 10.0 + d
-        } else {
-            val + d * frac
-        };
-        if frac != 0.0 {
+        if seen_dot {
+            val += d * frac;
             frac *= 0.1;
+        } else {
+            val = val * 10.0 + d;
         }
     }
     seen.then_some(val)
 }
 
-fn parse_f32_simple(s: &str) -> Option<f32> {
-    let (neg, rest) = match s.as_bytes().split_first()? {
-        (b'-', r) => (true, r),
-        (b'+', r) => (false, r),
-        _ => (false, s.as_bytes()),
+fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    let (step, count) = if exp >= 0 {
+        (10.0_f32, exp)
+    } else {
+        (0.1_f32, -exp)
     };
-    let val = parse_unsigned_f32(rest)?;
-    Some(if neg { -val } else { val })
+    for _ in 0..count {
+        val *= step;
+    }
+    val
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = split_sign_bytes(s.as_bytes());
+    let (mantissa, exp) = match rest.iter().position(|&b| b == b'e' || b == b'E') {
+        Some(pos) => (&rest[..pos], parse_exp_i32(&rest[pos + 1..])?),
+        None => (rest, 0),
+    };
+    let base = parse_unsigned_f32(mantissa)?;
+    let scaled = scale_pow10(base, exp);
+    scaled
+        .is_finite()
+        .then_some(if neg { -scaled } else { scaled })
+}
+
+fn push_signed_2dp(dst: &mut String, val: f32) {
+    let centi = (val * 100.0).round() as i64;
+    if centi < 0 {
+        dst.push('-');
+    } else if centi > 0 {
+        dst.push('+');
+    }
+    let mag = centi.unsigned_abs();
+    push_u64(dst, mag / 100);
+    dst.push('.');
+    push_two_digits(dst, mag % 100);
 }
 
 fn push_u64(dst: &mut String, mut n: u64) {
@@ -402,7 +448,7 @@ impl DdsC4Controller {
     pub fn new(preset: DdsC4Preset, reduced_motion: bool) -> Self {
         let mut flags = FLAG_DIRTY;
         if reduced_motion {
-            flags |= FLAG_REDUCED;
+            flags |= FLAG_REDUCED | FLAG_PAUSED_BY_REDUCED;
         } else {
             flags |= FLAG_PLAYING;
         }
@@ -424,15 +470,26 @@ impl DdsC4Controller {
     }
 
     fn cache_key(&self) -> C4CacheKey {
+        let (k_bits, ha_bits, wq_bits, min_appearances) =
+            if self.preset == DdsC4Preset::KErrorSurface {
+                (0, 0, 0, 0)
+            } else {
+                (
+                    self.params.k_factor.to_bits(),
+                    self.params.home_adv.to_bits(),
+                    self.params.w_quality.unwrap_or(0.7).to_bits(),
+                    self.params.min_appearances,
+                )
+            };
         C4CacheKey {
             preset_idx: self.preset as u8,
             seed: self.db.seed,
             league_id: self.params.league_id,
             season_idx: self.params.season_idx,
-            k_bits: self.params.k_factor.to_bits(),
-            ha_bits: self.params.home_adv.to_bits(),
-            wq_bits: self.params.w_quality.unwrap_or(0.7).to_bits(),
-            min_appearances: self.params.min_appearances,
+            k_bits,
+            ha_bits,
+            wq_bits,
+            min_appearances,
         }
     }
 
@@ -455,6 +512,11 @@ impl DdsC4Controller {
     #[must_use]
     pub const fn preset(&self) -> DdsC4Preset {
         self.preset
+    }
+
+    #[must_use]
+    pub fn aria_label(&self) -> &'static str {
+        self.preset.aria_label()
     }
 
     #[must_use]
@@ -481,23 +543,32 @@ impl DdsC4Controller {
 
     pub fn play(&mut self) {
         self.flags |= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
     }
 
     pub fn pause(&mut self) {
-        self.flags &= !FLAG_PLAYING;
+        self.flags &= !(FLAG_PLAYING | FLAG_PAUSED_BY_REDUCED);
     }
 
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
         self.flags |= FLAG_DIRTY;
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if reduced {
+            if (self.flags & FLAG_PLAYING) != 0 {
+                self.flags |= FLAG_PAUSED_BY_REDUCED;
+            }
             self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            if (self.flags & FLAG_PAUSED_BY_REDUCED) != 0 {
+                self.flags &= !FLAG_PAUSED_BY_REDUCED;
+                self.flags |= FLAG_PLAYING;
+            }
             self.flags |= FLAG_DIRTY;
         }
     }
@@ -514,6 +585,9 @@ impl DdsC4Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    /// Reset simulation time, steps, speed, camera, scenario, seed, and parameters to defaults
+    /// while intentionally preserving the currently active preset (including presets selected via
+    /// `setParams("preset=...")`).
     pub fn reset(&mut self) {
         if self.db.seed != DEFAULT_SEED {
             self.db = SoccerDb::generate(DEFAULT_SEED);
@@ -574,7 +648,12 @@ impl DdsC4Controller {
         self.step_inner(dt_sec * self.speed);
     }
 
-    /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
+    /// Deterministic absolute jump to simulation time `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
+    ///
+    /// Sets `time_sec = t_sec` directly regardless of playback `speed` and records the canonical
+    /// 60 Hz frame index `steps = round(t_sec * 60.0)` for that timestamp. By contrast,
+    /// `step_deterministic(dt_sec)` increments `steps` by `1` per call while advancing `time_sec`
+    /// by `dt_sec * speed`, so `steps` differs between the two APIs when `speed != 1.0`.
     /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
@@ -641,8 +720,14 @@ impl DdsC4Controller {
 
     fn set_preset_str(&mut self, val: &str) {
         if let Some(p) = DdsC4Preset::from_attr(val) {
+            let time_sec = self.params.time_sec;
             self.preset = p;
             self.camera = p.default_camera();
+            self.params = SceneParams {
+                time_sec,
+                ..SceneParams::default()
+            };
+            self.scenario_idx = 0;
             self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
@@ -661,7 +746,9 @@ impl DdsC4Controller {
         }
     }
     fn set_league_str(&mut self, val: &str) {
-        self.params.league_id = self.db.resolve_league_id(val);
+        if let Some(id) = self.db.try_resolve_league_id(val) {
+            self.params.league_id = id;
+        }
     }
     fn set_season_str(&mut self, val: &str) {
         if let Some(idx) = parse_u32_simple(val) {
@@ -708,7 +795,6 @@ impl DdsC4Controller {
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
         type StrSetter = fn(&mut DdsC4Controller, &str);
         const TABLE: &[(&str, StrSetter)] = &[
-            ("preset", DdsC4Controller::set_preset_str),
             ("scenario", DdsC4Controller::set_scenario_str),
             ("step", DdsC4Controller::set_step_str),
             ("league", DdsC4Controller::set_league_str),
@@ -722,15 +808,33 @@ impl DdsC4Controller {
         }
     }
 
+    fn split_param_pair(pair: &str) -> Option<(&str, &str)> {
+        let (k, v) = pair.trim().split_once('=')?;
+        Some((k.trim(), v.trim()))
+    }
+
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
+    ///
+    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
+    /// keys so `league=GER&preset=c4-gap-vectors` and `preset=c4-gap-vectors&league=GER` yield
+    /// identical state.
     pub fn apply_params(&mut self, spec: &str) {
-        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
-            let Some((k, v)) = pair.trim().split_once('=') else {
-                continue;
-            };
-            let (key, val) = (k.trim(), v.trim());
-            self.apply_discrete_override(key, val);
-            self.apply_numeric_override(key, val);
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key == "preset" {
+                self.set_preset_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" {
+                self.apply_discrete_override(key, val);
+                self.apply_numeric_override(key, val);
+            }
         }
         self.sync_cache();
         self.flags |= FLAG_DIRTY;
@@ -779,17 +883,48 @@ impl DdsC4Controller {
         Self::league_label(self.params.league_id)
     }
 
+    fn format_elo_readout(&self, s: &mut String) -> bool {
+        match self.preset {
+            DdsC4Preset::EloTrajectory => {
+                let sum_delta: f32 = self
+                    .cache
+                    .elo
+                    .0
+                    .iter()
+                    .map(|t| t.elo - models::ELO_BASE)
+                    .sum();
+                s.push_str("K=");
+                push_u32(s, self.params.k_factor as u32);
+                s.push_str(" · HA=");
+                push_u32(s, self.params.home_adv as u32);
+                s.push_str(" · sum(d)=");
+                push_signed_2dp(s, sum_delta);
+                true
+            }
+            DdsC4Preset::EloUpdateVector => {
+                let (hg, ag) = self.cache.sample_goals;
+                let exp = models::elo_expected(1545.0, 1480.0, self.params.home_adv);
+                let act = models::actual_home_score(hg, ag);
+                let dh = self.params.k_factor * (act - exp);
+                s.push_str("K=");
+                push_u32(s, self.params.k_factor as u32);
+                s.push_str(" · dH=");
+                push_signed_2dp(s, dh);
+                s.push_str(" · net=");
+                push_signed_2dp(s, dh + (-dh));
+                true
+            }
+            _ => false,
+        }
+    }
+
     #[must_use]
     pub fn invariant_readout(&self) -> String {
         let mut s = String::with_capacity(48);
+        if self.format_elo_readout(&mut s) {
+            return s;
+        }
         match self.preset {
-            DdsC4Preset::EloTrajectory | DdsC4Preset::EloUpdateVector => {
-                s.push_str("K=");
-                push_u32(&mut s, self.params.k_factor as u32);
-                s.push_str(" · HA=");
-                push_u32(&mut s, self.params.home_adv as u32);
-                s.push_str(" · sum(delta)=0");
-            }
             DdsC4Preset::SeasonReplayRatingSpace | DdsC4Preset::EloVsPoints3d => {
                 s.push_str(SEASONS[usize::from(self.params.season_idx.min(7))]);
                 s.push_str(" · ");
@@ -803,15 +938,6 @@ impl DdsC4Controller {
                 s.push_str(" · HA=");
                 push_u32(&mut s, HA_GRID[bh] as u32);
             }
-            DdsC4Preset::ScoreWeightPlane
-            | DdsC4Preset::MvpSeasonLollipops
-            | DdsC4Preset::WeightSweepSurface
-            | DdsC4Preset::ScoreVsRatingRank
-            | DdsC4Preset::GapVectors => {
-                push_u32(&mut s, self.cache.players.len() as u32);
-                s.push_str(" players · min_app=");
-                push_u32(&mut s, u32::from(self.params.min_appearances));
-            }
             DdsC4Preset::PipelineFlow => {
                 let v = self.cache.pipeline;
                 push_u32(&mut s, v[0]);
@@ -819,6 +945,11 @@ impl DdsC4Controller {
                 push_u32(&mut s, v[1]);
                 s.push_str(" -> ");
                 push_u32(&mut s, v[4]);
+            }
+            _ => {
+                push_u32(&mut s, self.cache.players.len() as u32);
+                s.push_str(" players · min_app=");
+                push_u32(&mut s, u32::from(self.params.min_appearances));
             }
         }
         s
@@ -873,6 +1004,29 @@ pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
         }
     }
     (embed, chrome_zero, alpha)
+}
+
+/// Return the latest (last) intersection state in an `IntersectionObserver` callback batch.
+/// Using the last entry ensures a fast-scroll batch `[true, false]` resolves to `Some(false)`.
+#[must_use]
+pub fn latest_entry_intersecting(entries: &[bool]) -> Option<bool> {
+    entries.last().copied()
+}
+
+/// Convert a Ctrl/Cmd+wheel (or trackpad pinch) delta into a camera zoom factor.
+///
+/// Plain vertical wheel scrolling (`modifier_held == false`), horizontal-only (`0.0`),
+/// and non-finite deltas return `None` so normal page scrolling over embedded canvases is
+/// never hijacked.
+#[must_use]
+pub fn wheel_zoom_factor(dy: f64, modifier_held: bool) -> Option<f32> {
+    if !modifier_held || !dy.is_finite() || dy == 0.0 {
+        None
+    } else if dy > 0.0 {
+        Some(1.10)
+    } else {
+        Some(1.0 / 1.10)
+    }
 }
 
 /// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
@@ -965,12 +1119,20 @@ mod tests {
         ctrl.mark_frame_rendered();
         assert!(!ctrl.should_render_frame());
         ctrl.set_reduced_motion(false);
+        assert!(ctrl.is_playing(), "auto-resume after reduced-motion mount");
         assert!(ctrl.should_render_frame());
         ctrl.mark_frame_rendered();
         ctrl.set_reduced_motion(true);
+        assert!(!ctrl.is_playing());
         assert!(ctrl.should_render_frame());
+        // Manual pause while reduced prevents unwanted auto-resume on reduce -> no-preference.
+        ctrl.pause();
+        ctrl.set_reduced_motion(true);
+        ctrl.set_reduced_motion(false);
+        assert!(!ctrl.is_playing());
         ctrl.play();
         assert!(ctrl.is_playing());
+        assert_eq!(ctrl.aria_label(), DdsC4Preset::EloTrajectory.aria_label());
         ctrl.advance_frame(1.0 / 60.0);
         assert_eq!(ctrl.steps(), 1);
         assert_eq!(ctrl.steps_text(), "1");
@@ -1059,13 +1221,27 @@ mod tests {
 
     #[test]
     fn c4_parse_embed_bridge_and_boot_js() {
-        // Cover default parse helpers & edge branches
+        // Cover default parse helpers, scientific notation, >45 fractional zeros, & edge branches
         assert_eq!(parse_u32_simple(""), None);
         assert_eq!(parse_u32_simple("12a"), None);
         assert_eq!(parse_f32_simple(""), None);
         assert_eq!(parse_f32_simple("+1.25"), Some(1.25));
         assert_eq!(parse_f32_simple("-0.5"), Some(-0.5));
         assert_eq!(parse_f32_simple("1.2.3"), None);
+        assert!((parse_f32_simple("1.5e-2").unwrap() - 0.015).abs() < 1e-6);
+        assert!((parse_f32_simple("2E+2").unwrap() - 200.0).abs() < 1e-4);
+        assert_eq!(parse_f32_simple("1e"), None);
+        let many_zeros = format!("0.{}1", "0".repeat(50));
+        assert_eq!(parse_f32_simple(&many_zeros), Some(0.0));
+        let bad_second_dot = format!("0.{}.1", "0".repeat(50));
+        assert_eq!(parse_f32_simple(&bad_second_dot), None);
+        assert_eq!(latest_entry_intersecting(&[]), None);
+        assert_eq!(latest_entry_intersecting(&[true, false]), Some(false));
+        assert_eq!(wheel_zoom_factor(120.0, false), None);
+        assert_eq!(wheel_zoom_factor(0.0, true), None);
+        assert_eq!(wheel_zoom_factor(f64::NAN, true), None);
+        assert_eq!(wheel_zoom_factor(120.0, true), Some(1.10));
+        assert_eq!(wheel_zoom_factor(-120.0, true), Some(1.0 / 1.10));
 
         // Embed, manual_step, bridge canvas selection, sim query & boot_js
         assert_eq!(select_bridge_canvas_index(&[]), None);
@@ -1150,6 +1326,26 @@ mod tests {
         ctrl.reset();
         assert_eq!(ctrl.db.seed, DEFAULT_SEED);
         assert_eq!(ctrl.invariant_readout(), default_invariant);
+
+        // reset() intentionally preserves the active preset selected via setParams("preset=...").
+        ctrl.apply_params("preset=c4-gap-vectors&league=GER&t=2.5");
+        assert_eq!(ctrl.preset(), DdsC4Preset::GapVectors);
+        assert_eq!(ctrl.scenario_label(), "GER · Germany");
+        ctrl.reset();
+        assert_eq!(ctrl.preset(), DdsC4Preset::GapVectors);
+        assert_eq!(ctrl.scenario_label(), "ENG · England");
+        assert_eq!(ctrl.steps(), 0);
+
+        // apply_params processes preset= first for order independence; invalid league= leaves state.
+        let mut p1 = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        let mut p2 = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        p1.apply_params("league=GER&preset=c4-gap-vectors");
+        p2.apply_params("preset=c4-gap-vectors&league=GER");
+        assert_eq!(p1.preset(), p2.preset());
+        assert_eq!(p1.scenario_label(), "GER · Germany");
+        assert_eq!(p2.scenario_label(), "GER · Germany");
+        p1.apply_params("league=bad");
+        assert_eq!(p1.scenario_label(), "GER · Germany");
     }
 
     fn rgb_matches(v: &[f32; VERTEX_FLOATS], col: [f32; 3]) -> bool {
@@ -1176,7 +1372,7 @@ mod tests {
         goals: (u8, u8),
         k_factor: f32,
         expect_home_gain: bool,
-    ) {
+    ) -> f32 {
         let ucache = C4QueryCache {
             sample_goals: goals,
             ..C4QueryCache::default()
@@ -1220,11 +1416,13 @@ mod tests {
             (h_slab_h - a_slab_h).abs() < 1e-4,
             "unequal slabs for goals={goals:?} K={k_factor}: home={h_slab_h} away={a_slab_h}"
         );
+        h_slab_h
     }
 
     #[test]
     fn c4_round3_behavioral_and_safety_invariants() {
-        // 1. step_deterministic preserves FLAG_YAW_OVERRIDE & matches step_to; reset restores speed.
+        // 1. step_deterministic(0.5) at speed=4 reaches identical time, camera, and rendered
+        //    SceneBatch as step_to(2.0), while steps records call count (1) vs 60 Hz frame (120).
         let mut a = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
         let mut b = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
         a.apply_params("yaw=0.25&speed=4");
@@ -1232,8 +1430,21 @@ mod tests {
         let yaw_req = a.camera.yaw;
         a.step_deterministic(0.5);
         b.step_to(2.0);
+        assert!((a.params.time_sec - 2.0).abs() < 1e-6);
+        assert!((b.params.time_sec - 2.0).abs() < 1e-6);
+        assert_eq!(a.steps(), 1);
+        assert_eq!(b.steps(), 120);
         assert!((a.camera.yaw - yaw_req).abs() < 1e-6);
         assert!((b.camera.yaw - yaw_req).abs() < 1e-6);
+        let (cam_a, batch_a) = a.prepare_scene();
+        let (cam_b, batch_b) = b.prepare_scene();
+        assert_eq!(cam_a.yaw.to_bits(), cam_b.yaw.to_bits());
+        assert_eq!(cam_a.pitch.to_bits(), cam_b.pitch.to_bits());
+        assert_eq!(cam_a.distance.to_bits(), cam_b.distance.to_bits());
+        assert_eq!(batch_a.solid_tris, batch_b.solid_tris);
+        assert_eq!(batch_a.glass_tris, batch_b.glass_tris);
+        assert_eq!(batch_a.lines, batch_b.lines);
+        assert_eq!(batch_a.points, batch_b.points);
         a.reset();
         assert!((a.speed - 1.0).abs() < 1e-6);
 
@@ -1258,7 +1469,13 @@ mod tests {
         assert_eq!(sc.params.season_idx, init_season);
         assert_eq!(sc.scenario_label(), init_label);
 
-        // 4. One-entry Elo histories never panic in trajectory or replay builders.
+        // 4. Empty and one-entry Elo histories never panic in trajectory, replay, or elo-vs-points.
+        let mut batch = SceneBatch::new();
+        let params = SceneParams::default();
+        let empty_cache = C4QueryCache::default();
+        scenes_a::build_elo_trajectory(&empty_cache, &params, &mut batch);
+        scenes_a::build_season_replay_rating_space(&empty_cache, &params, &mut batch);
+        scenes_a::build_elo_vs_points_3d(&empty_cache, &params, &mut batch);
         let mut tiny_cache = C4QueryCache::default();
         tiny_cache.elo.0.push(models::TeamSeasonState {
             team_api_id: 1,
@@ -1268,10 +1485,9 @@ mod tests {
             goal_diff: 0,
             history: vec![(models::ELO_BASE, 0, 0)],
         });
-        let mut batch = SceneBatch::new();
-        let params = SceneParams::default();
         scenes_a::build_elo_trajectory(&tiny_cache, &params, &mut batch);
         scenes_a::build_season_replay_rating_space(&tiny_cache, &params, &mut batch);
+        scenes_a::build_elo_vs_points_3d(&tiny_cache, &params, &mut batch);
 
         // 5. ScoreVsRatingRank keeps ALL plotted solid/glass/point/line geometry (above the floor
         //    slab at y <= 0.0) strictly within [-2.8, 2.8].
@@ -1300,14 +1516,10 @@ mod tests {
         assert!(checked > 200, "too few plotted vertices checked: {checked}");
     }
 
-    #[test]
-    fn c4_gap_vectors_and_elo_slab_geometry_invariants() {
-        // 6. GapVectors filters by is_underrated_shortlist BEFORE taking 20, scales dynamically
-        //    without saturation for large gaps, and covers empty/small/amber/coral cases.
-        let mut custom_players = Vec::new();
-        // 15 non-shortlist players with HUGE gap (+35) but score_rank > 24 (must NOT displace shortlist!)
-        for i in 0..15u16 {
-            custom_players.push(models::PlayerValue {
+    fn build_gap_vector_fixture() -> Vec<models::PlayerValue> {
+        let mut players = Vec::new();
+        for i in 0..22u16 {
+            players.push(models::PlayerValue {
                 player_api_id: 1000 + u32::from(i),
                 quality_z: 0.0,
                 impact_z: 0.0,
@@ -1317,9 +1529,7 @@ mod tests {
                 score_rank: 30 + i,
             });
         }
-        // 2 genuine shortlist players with distinct large gaps (+20 and +10) that would have
-        // saturated under a fixed 0.14 clamp.
-        custom_players.push(models::PlayerValue {
+        players.push(models::PlayerValue {
             player_api_id: 1,
             quality_z: 0.5,
             impact_z: 1.5,
@@ -1328,7 +1538,7 @@ mod tests {
             score: 1.2,
             score_rank: 1,
         });
-        custom_players.push(models::PlayerValue {
+        players.push(models::PlayerValue {
             player_api_id: 2,
             quality_z: 0.4,
             impact_z: 1.1,
@@ -1337,18 +1547,33 @@ mod tests {
             score: 1.0,
             score_rank: 2,
         });
-        // 1 non-shortlist negative-gap contrast player (CORAL)
-        custom_players.push(models::PlayerValue {
-            player_api_id: 3,
-            quality_z: 1.0,
-            impact_z: -1.0,
+        for i in 0..7u16 {
+            players.push(models::PlayerValue {
+                player_api_id: 2000 + u32::from(i),
+                quality_z: 1.0,
+                impact_z: -1.0,
+                appearances: 25,
+                rating_rank: 5,
+                score: -0.5,
+                score_rank: 10 + i,
+            });
+        }
+        players.push(models::PlayerValue {
+            player_api_id: 2007,
+            quality_z: 0.2,
+            impact_z: 0.1,
             appearances: 25,
-            rating_rank: 5,
-            score: -0.5,
-            score_rank: 20,
+            rating_rank: 27,
+            score: 0.0,
+            score_rank: 26,
         });
+        players
+    }
+
+    #[test]
+    fn c4_gap_vectors_and_elo_slab_geometry_invariants() {
         let gcache = C4QueryCache {
-            players: custom_players,
+            players: build_gap_vector_fixture(),
             ..C4QueryCache::default()
         };
         let gparams = SceneParams {
@@ -1357,8 +1582,6 @@ mod tests {
         };
         let mut gbatch = SceneBatch::new();
         scenes_b::build_gap_vectors(&gcache, &gparams, &mut gbatch);
-        // Shortlist bars are EMERALD; verify both genuine shortlist players are drawn and have
-        // strictly distinct tip heights (gap +20 vs gap +10 -> no saturation!).
         let mut emerald_tips_by_x: Vec<(f32, f32)> = Vec::new();
         for v in gbatch.solid_tris.as_chunks::<VERTEX_FLOATS>().0 {
             if rgb_matches(v, math3d::EMERALD) {
@@ -1372,32 +1595,35 @@ mod tests {
                 }
             }
         }
-        assert_eq!(
-            emerald_tips_by_x.len(),
-            2,
-            "expected exactly the 2 genuine shortlist bars, got {emerald_tips_by_x:?}"
-        );
-        assert!(
-            (emerald_tips_by_x[0].1 - emerald_tips_by_x[1].1).abs() > 0.30,
-            "dynamic scaling must separate gap=+20 and gap=+10 without saturation: {emerald_tips_by_x:?}"
-        );
-        // Also verify empty cache emits only grid + threshold box (0 solid bar triangles).
+        emerald_tips_by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(emerald_tips_by_x.len(), 2);
+        assert!((emerald_tips_by_x[0].1 - (1.45 + 1.25)).abs() < 1e-4);
+        assert!((emerald_tips_by_x[1].1 - (1.45 + 0.625)).abs() < 1e-4);
         let mut empty_gbatch = SceneBatch::new();
         scenes_b::build_gap_vectors(&C4QueryCache::default(), &gparams, &mut empty_gbatch);
         assert!(empty_gbatch.solid_tris.is_empty());
     }
 
     #[test]
-    fn c4_elo_slabs_and_weight_sweep_seams() {
-        // 7. EloUpdateVector draws strictly equal-height, unobstructed winner & loser slabs
-        //    for BOTH home win (dh > 0), away win (dh < 0), AND high K=80!
-        assert_elo_slabs_equal_and_unobstructed((3, 0), 20.0, true);
-        assert_elo_slabs_equal_and_unobstructed((0, 3), 20.0, false);
-        assert_elo_slabs_equal_and_unobstructed((4, 0), 80.0, true);
-        assert_elo_slabs_equal_and_unobstructed((0, 4), 80.0, false);
+    fn c4_elo_slabs_equal_unobstructed_and_k_scaled() {
+        let h20 = assert_elo_slabs_equal_and_unobstructed((3, 0), 20.0, true);
+        let h40 = assert_elo_slabs_equal_and_unobstructed((3, 0), 40.0, true);
+        let h80 = assert_elo_slabs_equal_and_unobstructed((3, 0), 80.0, true);
+        assert!(h20 < h40 && h40 < h80);
+        let a20 = assert_elo_slabs_equal_and_unobstructed((0, 3), 20.0, false);
+        let a40 = assert_elo_slabs_equal_and_unobstructed((0, 3), 40.0, false);
+        let a80 = assert_elo_slabs_equal_and_unobstructed((0, 3), 80.0, false);
+        assert!(a20 < a40 && a40 < a80);
+    }
 
-        // 8. WeightSweepSurface emits seam lines along both horizontal (w_quality) and vertical
-        //    (min_appearances) winner identity flips.
+    fn has_seam_at(seams: &[(f32, f32)], tx: f32, tz: f32) -> bool {
+        seams
+            .iter()
+            .any(|&(x, z)| (x - tx).abs() < 1e-4 && (z - tz).abs() < 1e-4)
+    }
+
+    #[test]
+    fn c4_weight_sweep_seams_exact_orientations_and_coords() {
         let mut sweep_cache = C4QueryCache::default();
         sweep_cache.weight_sweep.0[1][0] = 1;
         sweep_cache.weight_sweep.0[0][1] = 2;
@@ -1407,16 +1633,118 @@ mod tests {
         };
         let mut sw_batch = SceneBatch::new();
         scenes_b::build_weight_sweep_surface(&sweep_cache, &gparams, &mut sw_batch);
-        let white_seam_verts = sw_batch
+        let mut wi_seams = Vec::new();
+        let mut mi_seams = Vec::new();
+        for seg in sw_batch
             .lines
             .as_chunks::<VERTEX_FLOATS>()
             .0
+            .as_chunks::<2>()
+            .0
+        {
+            if !rgb_matches(&seg[0], math3d::TEXT_PRIMARY) {
+                continue;
+            }
+            if (seg[0][0] - seg[1][0]).abs() < 1e-4 {
+                wi_seams.push((seg[0][0], (seg[0][2] + seg[1][2]) * 0.5));
+            } else {
+                assert!((seg[0][2] - seg[1][2]).abs() < 1e-4);
+                mi_seams.push(((seg[0][0] + seg[1][0]) * 0.5, seg[0][2]));
+            }
+        }
+        assert_eq!(wi_seams.len(), 3);
+        assert_eq!(mi_seams.len(), 3);
+        for (tx, tz) in [(-2.0, -2.0), (-1.2, -2.0), (-2.0, -1.2)] {
+            assert!(has_seam_at(&wi_seams, tx, tz));
+        }
+        for (tx, tz) in [(-2.4, -1.6), (-2.4, -0.8), (-1.6, -1.6)] {
+            assert!(has_seam_at(&mi_seams, tx, tz));
+        }
+    }
+
+    #[test]
+    fn c4_readouts_and_k_surface_invariants() {
+        let mut tr = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        assert!(tr.invariant_readout().contains("sum(d)=0.00"));
+        tr.cache.elo.0[0].elo += 1.25;
+        assert!(tr.invariant_readout().contains("sum(d)=+1.25"));
+        tr.cache.elo.0[0].elo -= 2.50;
+        assert!(tr.invariant_readout().contains("sum(d)=-1.25"));
+        let mut uv = DdsC4Controller::new(DdsC4Preset::EloUpdateVector, false);
+        let r20 = uv.invariant_readout();
+        uv.apply_params("k=40");
+        let r40 = uv.invariant_readout();
+        assert_ne!(r20, r40);
+        assert!(r40.contains("net=0.00"));
+
+        let mut ks = DdsC4Controller::new(DdsC4Preset::KErrorSurface, false);
+        let rb = ks.cache_rebuilds();
+        ks.apply_params("k=40&home_adv=120&w_quality=0.5&min_appearances=20");
+        assert_eq!(ks.cache_rebuilds(), rb);
+
+        ks.apply_params("height=0.25");
+        let (_, b_lo) = ks.prepare_scene();
+        let cols_lo: Vec<[f32; 3]> = b_lo
+            .solid_tris
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
             .iter()
-            .filter(|v| rgb_matches(v, math3d::TEXT_PRIMARY))
-            .count();
-        assert!(
-            white_seam_verts >= 4,
-            "expected horizontal & vertical winner-flip seams, got {white_seam_verts}"
+            .take(6 * 36)
+            .map(|v| [v[6], v[7], v[8]])
+            .collect();
+        ks.apply_params("height=1.0");
+        let (_, b_hi) = ks.prepare_scene();
+        let cols_hi: Vec<[f32; 3]> = b_hi
+            .solid_tris
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .take(6 * 36)
+            .map(|v| [v[6], v[7], v[8]])
+            .collect();
+        assert_eq!(cols_lo, cols_hi);
+    }
+
+    #[test]
+    fn c4_lollipops_gap_and_studio_grid_axes() {
+        let mut lcache = C4QueryCache::default();
+        lcache.season_mvps[0] = vec![(1, 1.0)];
+        lcache.season_mvps[2] = vec![(2, 1.2)];
+        let mut lbatch = SceneBatch::new();
+        scenes_b::build_mvp_season_lollipops(
+            &lcache,
+            &SceneParams {
+                progress: Some(1.0),
+                ..SceneParams::default()
+            },
+            &mut lbatch,
         );
+        for seg in lbatch
+            .lines
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .as_chunks::<2>()
+            .0
+        {
+            let crosses_gap =
+                (seg[0][0] < -2.3 && seg[1][0] > -2.2) || (seg[1][0] < -2.3 && seg[0][0] > -2.2);
+            assert!(!crosses_gap || seg[0][1] < 0.0);
+        }
+
+        let mut gb = SceneBatch::new();
+        geom3d::push_studio_grid(&mut gb, 0.0, 4.4, 3.8, 0.7);
+        let amber_axes: Vec<([f32; 3], [f32; 3])> = gb
+            .lines
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter(|s| rgb_matches(&s[0], math3d::AMBER))
+            .map(|s| ([s[0][0], s[0][1], s[0][2]], [s[1][0], s[1][1], s[1][2]]))
+            .collect();
+        assert_eq!(amber_axes.len(), 2);
+        assert!(amber_axes.iter().any(|(a, b)| a[0] == 0.0 && b[0] == 0.0));
+        assert!(amber_axes.iter().any(|(a, b)| a[2] == 0.0 && b[2] == 0.0));
     }
 }

@@ -24,8 +24,8 @@ fn push_season_lollipops(
     ranked: &[(u32, f32)],
     x: f32,
     grow: f32,
-    winner_tips: &mut Vec<Vec3>,
-) {
+) -> Option<Vec3> {
+    let mut winner_tip = None;
     for (rk, &(_pid, sc)) in ranked.iter().take(6).enumerate() {
         let z = -1.6 + (rk as f32) * 0.64;
         let h = ((0.65 + (sc + 1.2) * 0.62) * grow).clamp(0.25, 2.85);
@@ -56,9 +56,10 @@ fn push_season_lollipops(
                 18,
                 [AMBER[0], AMBER[1], AMBER[2], 0.85],
             );
-            winner_tips.push(tip);
+            winner_tip = Some(tip);
         }
     }
+    winner_tip
 }
 
 /// 7. `c4-mvp-season-lollipops` (C4 2.2.4): Top-6 MVP lollipops across 8 seasons derived from per-season snapshots and team Elo.
@@ -69,7 +70,7 @@ pub fn build_mvp_season_lollipops(cache: &C4QueryCache, p: &SceneParams, batch: 
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.5).clamp(0.2, 1.0)));
     let active_season = usize::from(p.season_idx.min(7));
 
-    let mut winner_tips: Vec<Vec3> = Vec::with_capacity(8);
+    let mut winner_tips: [Option<Vec3>; 8] = [None; 8];
     for season in 0..8usize {
         let x = -3.15 + (season as f32) * 0.90;
         if season == active_season {
@@ -82,19 +83,14 @@ pub fn build_mvp_season_lollipops(cache: &C4QueryCache, p: &SceneParams, batch: 
                 0.6,
             );
         }
-        push_season_lollipops(batch, &cache.season_mvps[season], x, grow, &mut winner_tips);
+        winner_tips[season] = push_season_lollipops(batch, &cache.season_mvps[season], x, grow);
     }
 
-    for w in winner_tips.windows(2) {
-        let mid = w[0].add(w[1]).scale(0.5).add(Vec3::new(0.0, 0.45, 0.0));
-        push_bezier_arc(
-            batch,
-            w[0],
-            w[1],
-            mid,
-            12,
-            [AMBER[0], AMBER[1], AMBER[2], 0.78],
-        );
+    for pair in winner_tips.windows(2) {
+        if let (Some(a), Some(b)) = (pair[0], pair[1]) {
+            let mid = a.add(b).scale(0.5).add(Vec3::new(0.0, 0.45, 0.0));
+            push_bezier_arc(batch, a, b, mid, 12, [AMBER[0], AMBER[1], AMBER[2], 0.78]);
+        }
     }
 }
 

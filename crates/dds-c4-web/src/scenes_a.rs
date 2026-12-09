@@ -151,13 +151,14 @@ pub fn build_elo_update_vector(cache: &C4QueryCache, p: &SceneParams, batch: &mu
 
     let h_base = 1.45_f32;
     let a_base = 1.18_f32;
-    // Clamp signed delta symmetrically against BOTH monolith bounds so the winner gain slab
-    // and loser loss slab ALWAYS have identical height (zero-sum conservation even at K=80).
+    // Scale factor across the full K=5..=80 range (max |delta| <= 80 -> 0.015*58 ≈ 0.87 < 0.93)
+    // so K=20, K=40, and K=80 stay visually distinct while clamping symmetrically against BOTH
+    // monolith bounds for zero-sum conservation.
     let max_dh = (h_base - 0.25)
         .min(2.9 - h_base)
         .min(a_base - 0.25)
         .min(2.9 - a_base);
-    let dh = (delta * 0.045 * anim).max(-max_dh).min(max_dh);
+    let dh = (delta * 0.015 * anim).max(-max_dh).min(max_dh);
 
     // Applied delta slabs (equal magnitude, opposite sign): each club's opaque base
     // monolith stops at min(base, tip) so BOTH the winner's gain slab and the loser's
@@ -300,11 +301,13 @@ pub fn build_k_error_surface(cache: &C4QueryCache, p: &SceneParams, batch: &mut 
         .height
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.2).clamp(0.25, 1.0)));
 
+    let norm = |ki: usize, hi: usize| -> f32 {
+        ((grid[ki][hi] - min_err) / (max_err - min_err).max(1e-5)).clamp(0.0, 1.0)
+    };
     let pt = |ki: usize, hi: usize| -> Vec3 {
         let x = -2.6 + (ki as f32 / (K_GRID.len() - 1) as f32) * 5.2;
         let z = -2.6 + (hi as f32 / (HA_GRID.len() - 1) as f32) * 5.2;
-        let norm = ((grid[ki][hi] - min_err) / (max_err - min_err).max(1e-5)).clamp(0.0, 1.0);
-        let y = (0.35 + norm * 2.25) * lift;
+        let y = (0.35 + norm(ki, hi) * 2.25) * lift;
         Vec3::new(x, y, z)
     };
 
@@ -314,7 +317,8 @@ pub fn build_k_error_surface(cache: &C4QueryCache, p: &SceneParams, batch: &mut 
             let p10 = pt(ki + 1, hi);
             let p11 = pt(ki + 1, hi + 1);
             let p01 = pt(ki, hi + 1);
-            let avg_n = ((p00.y + p10.y + p11.y + p01.y) * 0.25 - 0.35).clamp(0.0, 2.25) / 2.25;
+            let avg_n =
+                (norm(ki, hi) + norm(ki + 1, hi) + norm(ki + 1, hi + 1) + norm(ki, hi + 1)) * 0.25;
             let rgb = if avg_n < 0.35 {
                 lerp_rgb(EMERALD, BLUE, avg_n / 0.35)
             } else {
@@ -356,11 +360,29 @@ pub fn build_k_error_surface(cache: &C4QueryCache, p: &SceneParams, batch: &mut 
     );
 }
 
+fn push_agreement_plane(batch: &mut SceneBatch) {
+    let p_a = Vec3::new(-2.6, 0.1, -2.6);
+    let p_b = Vec3::new(2.6, 2.5, -2.6);
+    let p_c = Vec3::new(2.6, 2.5, 2.6);
+    let p_d = Vec3::new(-2.6, 0.1, 2.6);
+    let norm = Vec3::new(-0.42, 0.91, 0.0);
+    let col = [EMERALD[0], EMERALD[1], EMERALD[2], 0.18];
+    batch.push_glass_tri(p_a, p_b, p_c, norm, col);
+    batch.push_glass_tri(p_a, p_c, p_d, norm, col);
+    batch.push_line(p_a, p_b, [EMERALD[0], EMERALD[1], EMERALD[2], 0.75]);
+    batch.push_line(p_d, p_c, [EMERALD[0], EMERALD[1], EMERALD[2], 0.75]);
+}
+
 /// 5. `c4-elo-vs-points-3d` (C4 1.3.5): Points rank vs Elo rank with Spearman agreement plane.
 pub fn build_elo_vs_points_3d(cache: &C4QueryCache, _p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.4, 3.4, 0.6);
+    push_agreement_plane(batch);
+
     let states = &cache.elo.0;
-    let n = states.len().max(2);
+    let n = states.len();
+    if n == 0 {
+        return;
+    }
 
     let mut by_pts: Vec<usize> = (0..n).collect();
     sort_small_by(&mut by_pts, |&a, &b| {
@@ -380,30 +402,7 @@ pub fn build_elo_vs_points_3d(cache: &C4QueryCache, _p: &SceneParams, batch: &mu
         elo_rank[i] = r;
     }
 
-    // Translucent diagonal agreement plane (points_rank == elo_rank)
-    let p_a = Vec3::new(-2.6, 0.1, -2.6);
-    let p_b = Vec3::new(2.6, 2.5, -2.6);
-    let p_c = Vec3::new(2.6, 2.5, 2.6);
-    let p_d = Vec3::new(-2.6, 0.1, 2.6);
-    let norm = Vec3::new(-0.42, 0.91, 0.0);
-    batch.push_glass_tri(
-        p_a,
-        p_b,
-        p_c,
-        norm,
-        [EMERALD[0], EMERALD[1], EMERALD[2], 0.18],
-    );
-    batch.push_glass_tri(
-        p_a,
-        p_c,
-        p_d,
-        norm,
-        [EMERALD[0], EMERALD[1], EMERALD[2], 0.18],
-    );
-    batch.push_line(p_a, p_b, [EMERALD[0], EMERALD[1], EMERALD[2], 0.75]);
-    batch.push_line(p_d, p_c, [EMERALD[0], EMERALD[1], EMERALD[2], 0.75]);
-
-    let denom = (n - 1) as f32;
+    let denom = n.saturating_sub(1).max(1) as f32;
     for i in 0..n {
         let fx = 1.0 - (pts_rank[i] as f32) / denom;
         let fy = 1.0 - (elo_rank[i] as f32) / denom;
