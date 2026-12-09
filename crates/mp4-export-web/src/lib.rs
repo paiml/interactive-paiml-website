@@ -38,10 +38,12 @@ fn is_valid_loader_name(name: &str) -> bool {
 ///   forwards `onmessage` to `Mp4Worker.on_message`. A failed import, init or message
 ///   is an unhandled rejection, which `Worker.onerror` on main never sees, so it is
 ///   posted back as `{kind:"err"}`.
-/// - On the main thread: attaches a single delegated click listener on `document` matching
-///   `[data-mp4-export-trigger],[data-mp4-cancel]` and dynamically imports `./<loader_filename>`
-///   ONLY on first click (0 bytes WASM on initial page load), passing `import.meta.url` as
-///   the same-origin worker URL.
+/// - On the main thread: attaches delegated listeners on `document`: `click` on
+///   `[data-mp4-export-trigger],[data-mp4-cancel]` and `change` on the Preset and Quality menus
+///   (`[data-mp4-preset],[data-mp4-resolution]`). Each only forwards its target to
+///   `mp4_export_trigger`, dynamically importing `./<loader_filename>` ONLY on the first event
+///   (0 bytes WASM on initial page load) and passing `import.meta.url` as the same-origin
+///   worker URL. All preset and label logic lives in Rust.
 pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
     if !is_valid_loader_name(loader_filename) {
         return Err("loader filename must be a simple .js filename");
@@ -56,11 +58,13 @@ pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
          onmessage=async e=>(await r).on_message(e.data);\
          }else{\
          const w=import.meta.url;\
-         document.addEventListener(\"click\",async e=>{\
-         const b=e.target?.closest?.(\"[data-mp4-export-trigger],[data-mp4-cancel]\");\
+         const h=s=>async e=>{\
+         const b=e.target?.closest?.(s);\
          if(!b)return;\
          if(!m){m=await import(u);await m.default();}\
-         m.mp4_export_trigger(b,w);});}\n",
+         m.mp4_export_trigger(b,w);};\
+         document.addEventListener(\"click\",h(\"[data-mp4-export-trigger],[data-mp4-cancel]\"));\
+         document.addEventListener(\"change\",h(\"[data-mp4-preset],[data-mp4-resolution]\"));}\n",
     );
     Ok(js)
 }
@@ -79,11 +83,14 @@ mod tests {
         assert!(js.contains("import.meta.url"));
         assert!(js.contains("mp4_export_trigger"));
         assert!(js.contains("onunhandledrejection=()=>postMessage({kind:\"err\"})"));
-        assert!(js.len() < 480);
-        // The Preset menu is wired in Rust (`dom.rs`, from `framing::burn_mask_for_preset`):
-        // the script carries no preset table and no `change` listener.
-        assert!(!js.contains("change") && !js.contains("marketing"));
-        assert_eq!(js.matches("addEventListener").count(), 1);
+        assert!(js.len() < 600);
+        // The Preset and Quality menus are handled in Rust (`dom.rs`, from
+        // `framing::burn_mask_for_preset`): the script only forwards the `change` event to wasm
+        // (loading it then) and carries no preset table.
+        assert!(js.contains("[data-mp4-preset],[data-mp4-resolution]"));
+        assert_eq!(js.matches("addEventListener").count(), 2);
+        assert_eq!(js.matches("m.mp4_export_trigger(b,w)").count(), 1);
+        assert!(!js.contains("marketing") && !js.contains("checked"));
 
         assert!(boot_js("").is_err());
         assert!(boot_js("../evil.js").is_err());

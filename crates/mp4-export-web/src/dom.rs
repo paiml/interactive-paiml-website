@@ -36,14 +36,22 @@ use crate::watermark::{
     EMBLEM_GRAD_Y1, EMBLEM_GRAD_Y2, EMBLEM_MIN_X, EMBLEM_MIN_Y, PILL_BG_CSS,
 };
 
-/// Entry point invoked by the lazy `mp4_export_boot.js` listener on
-/// `[data-mp4-export-trigger]` or `[data-mp4-cancel]` click.
+/// Entry point invoked by the lazy `mp4_export_boot.js` listeners: a click on
+/// `[data-mp4-export-trigger]` or `[data-mp4-cancel]`, or a `change` of the Preset
+/// (`[data-mp4-preset]`) or Quality (`[data-mp4-resolution]`) menu.
 #[wasm_bindgen]
 pub fn mp4_export_trigger(clicked: &Element, worker_url: Option<String>) {
     let Ok(Some(bar)) = clicked.closest("[data-mp4-export-bar]") else {
         return;
     };
-    bind_preset_select(&bar);
+    if clicked.has_attribute("data-mp4-preset") {
+        sync_preset(&bar);
+        return;
+    }
+    if clicked.has_attribute("data-mp4-resolution") {
+        relabel_idle_button(&bar);
+        return;
+    }
     if clicked.has_attribute("data-mp4-cancel") {
         return;
     }
@@ -121,6 +129,16 @@ fn fill_rect_col(ctx: &CanvasRenderingContext2d, col: &str, x: f64, y: f64, w: f
 fn set_cancel_handler(bar: &Element, handler: &JsValue) {
     if let Some(btn) = qs(bar, "[data-mp4-cancel]") {
         set_prop(&btn, "onclick", handler);
+    }
+}
+
+/// A Quality change relabels the idle button at once; a running export keeps its own label.
+fn relabel_idle_button(bar: &Element) {
+    if bar.has_attribute("data-mp4-state") {
+        return;
+    }
+    if let Some(trigger) = qs(bar, "[data-mp4-export-trigger]") {
+        reset_button(bar, &trigger);
     }
 }
 
@@ -226,30 +244,11 @@ fn apply_burn_mask(bar: &Element, mask: u8) {
     }
 }
 
-/// Tick the boxes of the Preset menu's current choice (`burn_mask_for_preset`).
+/// Tick the boxes of the Preset menu's current choice (`burn_mask_for_preset`). Runs only on a
+/// Preset `change`, so boxes edited by hand afterwards are kept and read at export start.
 fn sync_preset(bar: &Element) {
     if let Some(mask) = burn_mask_for_preset(&read_select_value(bar, "[data-mp4-preset]")) {
         apply_burn_mask(bar, mask);
-    }
-}
-
-/// Wire the Preset menu: on `change`, tick the boxes it names. Bound once per bar, on the first
-/// click the boot script forwards here (the module loads lazily, so the menu may already have
-/// been changed: a choice other than the prerendered default is applied at once).
-fn bind_preset_select(bar: &Element) {
-    let Some(select) = qs(bar, "[data-mp4-preset]") else {
-        return;
-    };
-    if get_prop(&select, "onchange").is_function() {
-        return;
-    }
-    let on_bar = bar.clone();
-    let on_change = Closure::<dyn FnMut(JsValue)>::new(move |_ev: JsValue| sync_preset(&on_bar));
-    set_prop(&select, "onchange", on_change.as_ref());
-    on_change.forget();
-    let default = qs(&select, "option[selected]").and_then(|o| get_prop(&o, "value").as_string());
-    if default != get_prop(&select, "value").as_string() {
-        sync_preset(bar);
     }
 }
 
