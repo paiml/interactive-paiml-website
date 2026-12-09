@@ -69,6 +69,9 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/gate-setup
+      - name: Build site/public so coverage runs against the built site
+        working-directory: site
+        run: cargo run --locked -p site-prerender -- . public
       - name: Coverage (100% lines)
         working-directory: site
         run: cargo llvm-cov --locked --workspace --show-missing-lines --fail-under-lines 100
