@@ -22,6 +22,38 @@ use std::thread;
 
 const RECEIPT_BODY: &[u8] = b"STUDIO-PLAYBACK-001 SURFACE-7A DOWNLOAD RECEIPT SHA256-OK\n";
 
+/// One way the mock notebook misbehaves.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum NbFault {
+    #[default]
+    None,
+    /// No frame ever repeats.
+    Drift,
+    DeadScenario,
+    DeadRunAll,
+    DeadFalsify,
+    DeadRepair,
+    /// Run all draws a plot of its own.
+    WrongRunAll,
+    /// Switching the scenario back does not draw the first plot; Repair does.
+    LostWayBack,
+    ScenarioKeepsPlot,
+    FalsifyKeepsPlot,
+    /// The FALSIFIED line shows up only after a few reads.
+    SlowFalsify,
+}
+
+/// The mock notebook's state.
+#[derive(Default)]
+struct MockNotebook {
+    fault: NbFault,
+    runs: u32,
+    switched: bool,
+    rerun: bool,
+    was_switched: bool,
+    stale_reads: u32,
+}
+
 struct AllSurfaceMockDriver {
     route: String,
     steps: u64,
@@ -37,6 +69,7 @@ struct AllSurfaceMockDriver {
     viewport_w: u32,
     apr_editor_present: bool,
     apr_falsified: bool,
+    nb: MockNotebook,
     has_missing_btn: bool,
     receipt_polls: Cell<u32>,
     done_polls: Cell<u32>,
@@ -59,6 +92,7 @@ impl AllSurfaceMockDriver {
             viewport_w: 1280,
             apr_editor_present: true,
             apr_falsified: false,
+            nb: MockNotebook::default(),
             has_missing_btn: false,
             receipt_polls: Cell::new(0),
             done_polls: Cell::new(0),
@@ -88,10 +122,58 @@ impl AllSurfaceMockDriver {
         if expr.contains("data-apr-fix") {
             self.apr_falsified = false;
         }
+        self.click_notebook(expr);
         Some(json!({ "x": 50.0, "y": 50.0 }))
     }
 
-    fn eval_canvas_probe(&self) -> Value {
+    fn click_notebook(&mut self, expr: &str) {
+        let fault = self.nb.fault;
+        if expr.contains("data-nb-run-all") && fault != NbFault::DeadRunAll {
+            self.nb.runs += 1;
+            self.nb.rerun = true;
+        }
+        if expr.contains("data-nb-scenario") && fault != NbFault::DeadScenario {
+            self.nb.runs += 1;
+            self.nb.rerun = false;
+            self.nb.was_switched = true;
+            self.nb.switched = !self.nb.switched;
+        }
+        if expr.contains("data-nb-falsify") && fault != NbFault::DeadFalsify {
+            self.apr_falsified = true;
+            self.nb.stale_reads = if fault == NbFault::SlowFalsify { 5 } else { 0 };
+        }
+        if expr.contains("data-nb-repair") && fault != NbFault::DeadRepair {
+            self.apr_falsified = false;
+            self.nb.was_switched = false;
+        }
+    }
+
+    /// The plot of the mock notebook in its current state.
+    fn notebook_frame(&self) -> u8 {
+        let nb = &self.nb;
+        match nb.fault {
+            NbFault::WrongRunAll if nb.rerun => 0xdd,
+            NbFault::LostWayBack if nb.was_switched && !nb.switched && !self.apr_falsified => 0xee,
+            NbFault::FalsifyKeepsPlot if self.apr_falsified => 0xaa,
+            NbFault::ScenarioKeepsPlot if nb.switched => 0xaa,
+            _ if self.apr_falsified => 0xbb,
+            _ if nb.switched => 0xcc,
+            _ => 0xaa,
+        }
+    }
+
+    /// Frame number of the next probe. A notebook's plot depends only on its state;
+    /// every other surface animates.
+    fn next_frame(&self, expr: &str) -> u8 {
+        if expr.contains("data-notebook-preset") && self.nb.fault != NbFault::Drift {
+            return self.notebook_frame();
+        }
+        let v = self.frame.get();
+        self.frame.set(v.wrapping_add(1));
+        v
+    }
+
+    fn eval_canvas_probe(&self, expr: &str) -> Value {
         if self.fail_boot {
             return json!({
                 "ok": false, "width": 0.0, "height": 0.0,
@@ -99,8 +181,7 @@ impl AllSurfaceMockDriver {
                 "distinct_colors": 0, "non_bg_pixels": 0, "frame_hash": ""
             });
         }
-        let v = self.frame.get();
-        self.frame.set(v.wrapping_add(1));
+        let v = self.next_frame(expr);
         let colors = if self.blank_mobile && self.viewport_w < 500 {
             1
         } else {
@@ -119,8 +200,13 @@ impl AllSurfaceMockDriver {
             self.apr_falsified = true;
             return Some(json!(true));
         }
+        if expr.contains("data-nb-kpi-exec") {
+            return Some(json!(format!("#{}", self.nb.runs)));
+        }
         if expr.contains("data-sim-invariant") && expr.contains("data-apr-status") {
-            let txt = if self.apr_falsified {
+            let stale = self.nb.stale_reads > 0;
+            self.nb.stale_reads = self.nb.stale_reads.saturating_sub(1);
+            let txt = if self.apr_falsified && !stale {
                 "FALSIFIED: parse error"
             } else {
                 "OK: contract bounds satisfied"
@@ -207,6 +293,11 @@ impl CdpDriver for AllSurfaceMockDriver {
         self.human = false;
         self.bashrs_fixed = false;
         self.tab_focused = false;
+        self.apr_falsified = false;
+        self.nb = MockNotebook {
+            fault: self.nb.fault,
+            ..MockNotebook::default()
+        };
         Ok(())
     }
 
@@ -223,7 +314,7 @@ impl CdpDriver for AllSurfaceMockDriver {
             return Ok(json!(1016.6667));
         }
         if expr.contains("__studioClock.probeCanvas") {
-            return Ok(self.eval_canvas_probe());
+            return Ok(self.eval_canvas_probe(expr));
         }
         Ok(self
             .eval_dom_probe(expr)
@@ -359,7 +450,7 @@ fn spawn_all_surfaces_mock_cdp() -> (u16, thread::JoinHandle<()>) {
 }
 
 #[test]
-fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
+fn exercises_all_nine_surfaces_cdp_7a_and_playback_shacl() {
     let cfg = parse_args(&[
         "--all-surfaces".into(),
         "--max-per-surface".into(),
@@ -405,6 +496,10 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
             "<script src=\"/apr_rt/a.js\"></script>",
         ),
         ("math/fourier", "<html>no script</html>"),
+        (
+            "notebooks/anscombe-simpson-paradox",
+            "<script src=\"/nb-pack-01/n.js\"></script>",
+        ),
         ("solutions/bashrs-strict-ci-gate", "<html>bashrs</html>"),
     ] {
         let d = pub_dir.join(rel);
@@ -412,7 +507,14 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
         fs::write(d.join("index.html"), script).unwrap();
     }
     for b in [
-        "games2d", "sim", "quant", "maps", "termsim", "apr_rt", "math",
+        "games2d",
+        "sim",
+        "quant",
+        "maps",
+        "termsim",
+        "apr_rt",
+        "math",
+        "nb-pack-01",
     ] {
         fs::create_dir_all(pub_dir.join(b)).unwrap();
         fs::write(
@@ -423,8 +525,8 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     }
 
     let discovered = discover_all_surfaces(&site_dir, &pub_dir, Some(1)).expect("discover");
-    assert_eq!(discovered.targets.len(), 8);
-    assert_eq!(discovered.total_deployed, 8);
+    assert_eq!(discovered.targets.len(), 9);
+    assert_eq!(discovered.total_deployed, 9);
     let targets = discovered.targets;
     let empty_pub = tmp.join("empty-pub");
     fs::create_dir_all(&empty_pub).unwrap();
@@ -442,6 +544,7 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     assert_eq!(SurfaceKind::Models.as_str(), "models");
     assert_eq!(SurfaceKind::Math.as_str(), "math");
     assert_eq!(SurfaceKind::Bashrs.as_str(), "bashrs");
+    assert_eq!(SurfaceKind::Notebooks.as_str(), "notebooks");
 
     let srv = StaticServer::start(pub_dir.clone()).unwrap();
     let mut drv = AllSurfaceMockDriver::new();
@@ -452,13 +555,47 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
         runs.push(r);
     }
 
+    // Each notebook fault fails its own checks: [reacted, plot changes, plot returns].
+    for (fault, want) in [
+        (NbFault::None, [true, true, true]),
+        (NbFault::SlowFalsify, [true, true, true]),
+        (NbFault::Drift, [true, true, false]),
+        (NbFault::DeadScenario, [false, false, true]),
+        (NbFault::DeadRunAll, [false, true, true]),
+        (NbFault::DeadFalsify, [false, false, true]),
+        (NbFault::DeadRepair, [false, true, false]),
+        (NbFault::WrongRunAll, [true, true, false]),
+        (NbFault::LostWayBack, [true, true, false]),
+        (NbFault::ScenarioKeepsPlot, [true, false, true]),
+        (NbFault::FalsifyKeepsPlot, [true, false, true]),
+    ] {
+        drv.nb.fault = fault;
+        let r = verify_surface_target(&mut drv, &srv, &targets[7]).expect("notebook");
+        assert_eq!(r.surface, "notebooks");
+        let got = [
+            r.invariant_ok,
+            r.differential_input_ok,
+            r.deterministic_replay,
+        ];
+        assert_eq!(got, want, "{fault:?}");
+        assert_eq!(r.all_passed(), want == [true; 3], "{fault:?}");
+        assert_eq!(r.assertion_passed, want == [true; 3], "{fault:?}");
+    }
+    // The one notebook whose plot ignores its scenario may keep it.
+    drv.nb.fault = NbFault::ScenarioKeepsPlot;
+    let mut volcano = targets[7].clone();
+    volcano.slug = "rnaseq-volcano-differential-expr".into();
+    let r_volcano = verify_surface_target(&mut drv, &srv, &volcano).expect("volcano");
+    assert!(r_volcano.all_passed(), "{r_volcano:?}");
+    drv.nb.fault = NbFault::None;
+
     // Exercise no-apr-editor branch, blank mobile resize (canvas + DOM), missing button, boot error, and timeout.
     drv.apr_editor_present = false;
     drv.blank_mobile = true;
     let r_mob = verify_surface_target(&mut drv, &srv, &targets[1]).expect("mobile fail");
     assert!(!r_mob.resize_responsive);
     assert!(!r_mob.all_passed());
-    let r_dom_mob = verify_surface_target(&mut drv, &srv, &targets[7]).expect("dom mobile fail");
+    let r_dom_mob = verify_surface_target(&mut drv, &srv, &targets[8]).expect("dom mobile fail");
     assert!(!r_dom_mob.resize_responsive);
     let tbl_fail = format_playback_table(std::slice::from_ref(&r_mob), "v");
     assert!(tbl_fail.contains("FAIL"));
@@ -486,7 +623,14 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     let shapes = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../contracts/playback/studio-played.shapes.yaml");
     let wasms: Vec<WasmCheckResult> = [
-        "games2d", "sim", "quant", "maps", "termsim", "apr_rt", "math",
+        "games2d",
+        "sim",
+        "quant",
+        "maps",
+        "termsim",
+        "apr_rt",
+        "math",
+        "nb-pack-01",
     ]
     .into_iter()
     .map(|b| WasmCheckResult {
