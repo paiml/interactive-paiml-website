@@ -379,7 +379,7 @@ fn function_name(text: &str) -> Option<&str> {
     let name = text.trim();
     let plain = name
         .chars()
-        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ':'));
+        .all(|c| !c.is_ascii() || c.is_ascii_alphanumeric() || "_-:".contains(c));
     (plain && !name.is_empty()).then_some(name)
 }
 

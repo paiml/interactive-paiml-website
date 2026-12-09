@@ -232,6 +232,12 @@ impl ExecCtx {
     }
 
     /// Report why a command cannot run as typed.
+    /// Say why a built-in failed.
+    fn fail(&mut self, cmd: &str, arg: &str, why: &str) -> (Vec<u8>, i32) {
+        self.stderr.push_str(&format!("{cmd}: {arg}: {why}\n"));
+        (Vec::new(), 1)
+    }
+
     fn refuse(&mut self, why: &str) -> i32 {
         self.stderr.push_str(why);
         self.stderr.push('\n');
@@ -241,19 +247,9 @@ impl ExecCtx {
 
 enum FilterKind {
     Cat,
-    Grep {
-        pattern: String,
-        line_buf: Vec<u8>,
-    },
-    Head {
-        limit: usize,
-        line_buf: Vec<u8>,
-    },
-    Tail {
-        limit: usize,
-        lines: VecDeque<Vec<u8>>,
-        line_buf: Vec<u8>,
-    },
+    Grep { pattern: String, line_buf: Vec<u8> },
+    Head { limit: usize, line_buf: Vec<u8> },
+    Tail { limit: usize, line_buf: Vec<u8> },
     Wc(WordCount),
 }
 
@@ -1043,8 +1039,7 @@ impl GlassKernel {
                     self.zram.ingest_page(bytes);
                 }
                 Err(_) => {
-                    ctx.stderr.push_str(&format!("cat: {a}: No such file\n"));
-                    return StageKind::buffer((Vec::new(), 1));
+                    return StageKind::buffer(ctx.fail("cat", a, "No such file"));
                 }
             }
         }
@@ -1064,11 +1059,7 @@ impl GlassKernel {
         };
         match self.vfs.read_file(&Vfs::resolve_path(&self.cwd, file)) {
             Ok(bytes) => StageKind::buffer((apply_filter_kind(&mut filter, bytes, true).0, 0)),
-            Err(_) => {
-                ctx.stderr
-                    .push_str(&format!("{cmd}: {file}: No such file\n"));
-                StageKind::buffer((Vec::new(), 1))
-            }
+            Err(_) => StageKind::buffer(ctx.fail(cmd, file, "No such file")),
         }
     }
 
@@ -1114,7 +1105,7 @@ impl GlassKernel {
             _ => self.vfs.remove(&abs).is_ok(),
         };
         if !ok {
-            ctx.stderr.push_str(&format!("{cmd}: {arg}: failed\n"));
+            ctx.fail(cmd, arg, "failed");
         }
         ok
     }
@@ -1156,7 +1147,7 @@ impl GlassKernel {
 
     fn exec_arg_builtin(&mut self, cmd: &str, args: &[&str], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
         match cmd {
-            "echo" => (format!("{}\n", args.join(" ")).into_bytes(), 0),
+            "echo" => (echo_line(args).into_bytes(), 0),
             "kill" => self.exec_kill(args, ctx),
             _ => self.exec_storage_builtin(cmd, args, ctx),
         }
@@ -1218,9 +1209,7 @@ impl GlassKernel {
             self.cwd = abs;
             (Vec::new(), 0)
         } else {
-            ctx.stderr
-                .push_str(&format!("cd: {target}: Not a directory\n"));
-            (Vec::new(), 1)
+            ctx.fail("cd", target, "Not a directory")
         }
     }
 
@@ -1228,12 +1217,15 @@ impl GlassKernel {
         let target = args.first().copied().unwrap_or(self.cwd.as_str());
         let abs = Vfs::resolve_path(&self.cwd, target);
         match self.vfs.list_dir(&abs) {
-            Ok(entries) => (format!("{}\n", entries.join("\n")).into_bytes(), 0),
-            Err(_) => {
-                ctx.stderr
-                    .push_str(&format!("ls: {target}: No such directory\n"));
-                (Vec::new(), 1)
+            Ok(entries) => {
+                let mut out = String::new();
+                for entry in &entries {
+                    out.push_str(entry);
+                    out.push('\n');
+                }
+                (out.into_bytes(), 0)
             }
+            Err(_) => ctx.fail("ls", target, "No such directory"),
         }
     }
 
@@ -1271,8 +1263,7 @@ impl GlassKernel {
         let buf = vec![0u8; total];
         self.zram.ingest_page(&buf);
         if self.vfs.write_file(&abs, &buf, false).is_err() {
-            ctx.stderr.push_str(&format!("dd: cannot write: {dest}\n"));
-            return (Vec::new(), 1);
+            return ctx.fail("dd", dest, "cannot write");
         }
         (
             format!("dd: wrote {total} bytes to {abs}\n").into_bytes(),
@@ -1513,13 +1504,9 @@ fn apply_filter_kind(kind: &mut FilterKind, chunk: &[u8], eof: bool) -> (Vec<u8>
             line_buf.extend_from_slice(chunk);
             filter_head_chunk(limit, line_buf, eof)
         }
-        FilterKind::Tail {
-            limit,
-            lines,
-            line_buf,
-        } => {
+        FilterKind::Tail { limit, line_buf } => {
             line_buf.extend_from_slice(chunk);
-            (filter_tail_chunk(*limit, lines, line_buf, eof), eof)
+            (filter_tail_chunk(*limit, line_buf, eof), eof)
         }
         FilterKind::Wc(count) => (count.feed(chunk, eof), eof),
     }
@@ -1577,24 +1564,20 @@ fn filter_head_chunk(left: &mut usize, line_buf: &mut Vec<u8>, eof: bool) -> (Ve
     (emit, eof || *left == 0)
 }
 
-/// Keep the last `limit` lines, and print them at the end.
-fn filter_tail_chunk(
-    limit: usize,
-    lines: &mut VecDeque<Vec<u8>>,
-    line_buf: &mut Vec<u8>,
-    eof: bool,
-) -> Vec<u8> {
-    while let Some(line) = next_line(line_buf, eof) {
-        lines.push_back(line);
-        if lines.len() > limit {
-            lines.pop_front();
-        }
+/// Print the last `limit` lines at the end.
+fn filter_tail_chunk(limit: usize, text: &mut Vec<u8>, eof: bool) -> Vec<u8> {
+    if !eof {
+        return Vec::new();
     }
-    if eof {
-        lines.drain(..).flatten().collect()
-    } else {
-        Vec::new()
+    let mut start = text.len();
+    for _ in 0..limit.min(text.len()) {
+        let before = start.saturating_sub(1);
+        start = text[..before]
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(0, |newline| newline + 1);
     }
+    text.split_off(start)
 }
 
 const HELP_TEXT: &str = "Builtins: cd pwd ls cat echo grep head tail wc ps kill mkdir rm touch dd yes free reaper cgroup help\n";
@@ -1614,11 +1597,16 @@ fn write_outcome(sent: Result<bool, VmFault>, ctx: &mut ExecCtx) -> (bool, Optio
 
 /// The line `yes` repeats.
 fn yes_line(args: &[String]) -> String {
-    if args.is_empty() {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    if words.is_empty() {
         "y\n".to_string()
     } else {
-        format!("{}\n", args.join(" "))
+        echo_line(&words)
     }
+}
+
+fn echo_line(words: &[&str]) -> String {
+    words.join(" ") + "\n"
 }
 
 /// A command's arguments, with its options applied.
@@ -1755,7 +1743,6 @@ fn build_filter_kind(cmd: &str, args: &Args) -> Option<FilterKind> {
         }),
         "tail" => Some(FilterKind::Tail {
             limit: args.line_count,
-            lines: VecDeque::new(),
             line_buf: Vec::new(),
         }),
         "wc" => Some(FilterKind::Wc(WordCount {
