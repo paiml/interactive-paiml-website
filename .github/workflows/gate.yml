@@ -382,6 +382,8 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test --locked
+          boot_out=$(cargo run --locked --example dds_c2_boot)
+          test "${boot_out}" = "$(printf 'import init from "./dds_c2_web.js";\nvoid init();')"
           cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100
           cargo build --locked --target wasm32-unknown-unknown --release
           rm -rf /tmp/dds-c2-pkg

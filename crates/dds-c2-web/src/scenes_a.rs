@@ -265,7 +265,7 @@ pub fn build_league_box_array(boxes: &[LeagueBoxStats], p: &SceneParams, batch: 
             EMERALD
         };
 
-        let y_min = b.min * y_scale * grow;
+        let y_min = b.whisker_lo * y_scale * grow;
         let y_q1 = b.q1 * y_scale * grow;
         let y_med = b.median * y_scale * grow;
         let y_q3 = (b.q3.max(b.q1 + 0.45)) * y_scale * grow;
@@ -312,8 +312,8 @@ pub fn build_league_box_array(boxes: &[LeagueBoxStats], p: &SceneParams, batch: 
             0.5,
         );
 
-        // Floating high-scoring outlier spheres above upper whisker.
-        for (oi, &ov) in b.outliers.iter().take(4).enumerate() {
+        // Floating outlier spheres outside both lower and upper Tukey 1.5*IQR fences.
+        for (oi, &ov) in b.outliers.iter().take(8).enumerate() {
             let oy = ov * y_scale * grow * out_show + (oi as f32) * 0.05;
             let oz = z + ((oi as f32) - 1.5) * 0.10;
             push_sphere_lit(batch, Vec3::new(x, oy, oz), 0.075, 6, 8, CORAL, 1.0);

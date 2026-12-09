@@ -106,11 +106,11 @@ pub fn compute_rating_histogram(db: &SoccerDb) -> RatingHistogram {
     }
 }
 
-/// Per-league box-and-whisker summary of total goals per match (`1.5 * IQR`).
+/// Per-league box-and-whisker summary of total goals per match (symmetric Tukey `1.5 * IQR`).
 #[derive(Clone, Debug)]
 pub struct LeagueBoxStats {
     pub league_id: u16,
-    pub min: f32,
+    pub whisker_lo: f32,
     pub q1: f32,
     pub median: f32,
     pub q3: f32,
@@ -136,16 +136,16 @@ fn sort_f32(xs: &mut [f32]) {
     }
 }
 
-/// Counting histogram for `u8` goal counts (`0..=15`) used for O(N) exact quantiles.
-fn count_u8_hist(vals: &[u8]) -> [u32; 16] {
-    let mut hist = [0u32; 16];
+/// Counting histogram across all `u8` goal counts (`0..=255`) for exact O(N) quantiles.
+fn count_u8_hist(vals: &[u8]) -> [u32; 256] {
+    let mut hist = [0u32; 256];
     for &v in vals {
-        hist[usize::from(v).min(15)] += 1;
+        hist[usize::from(v)] += 1;
     }
     hist
 }
 
-fn quantile_from_hist(hist: &[u32; 16], target_rank: u32) -> f32 {
+fn quantile_from_hist(hist: &[u32; 256], target_rank: u32) -> f32 {
     let mut acc = 0u32;
     for (v, &c) in hist.iter().enumerate() {
         acc += c;
@@ -153,42 +153,71 @@ fn quantile_from_hist(hist: &[u32; 16], target_rank: u32) -> f32 {
             return v as f32;
         }
     }
-    15.0
+    0.0
 }
 
-/// Extract upper whisker (`<= fence_hi`) and up to 4 representative high-scoring outliers.
-fn extract_whisker_and_outliers(hist: &[u32; 16], q3: f32, fence_hi: f32) -> (f32, Vec<f32>) {
+/// Extract lower Tukey whisker (`>= fence_lo`) and up to 4 representative low outliers.
+fn extract_lower_whisker(
+    hist: &[u32; 256],
+    q1: f32,
+    fence_lo: f32,
+    outliers: &mut Vec<f32>,
+) -> f32 {
+    let mut whisker_lo = q1;
+    for (v, &cnt) in hist.iter().enumerate() {
+        if cnt == 0 {
+            continue;
+        }
+        let vf = v as f32;
+        if vf < fence_lo {
+            let take = (cnt as usize).min(4usize.saturating_sub(outliers.len()));
+            outliers.resize(outliers.len() + take, vf);
+        } else if vf < whisker_lo {
+            whisker_lo = vf;
+        }
+    }
+    whisker_lo
+}
+
+/// Extract upper Tukey whisker (`<= fence_hi`) and up to 4 representative high outliers.
+fn extract_upper_whisker(
+    hist: &[u32; 256],
+    q3: f32,
+    fence_hi: f32,
+    outliers: &mut Vec<f32>,
+) -> f32 {
     let mut whisker_hi = q3;
-    let mut outliers = Vec::new();
+    let max_len = outliers.len() + 4;
     for (v, &cnt) in hist.iter().enumerate().rev() {
         if cnt == 0 {
             continue;
         }
         let vf = v as f32;
         if vf > fence_hi {
-            let take = (cnt as usize).min(4 - outliers.len());
+            let take = (cnt as usize).min(max_len.saturating_sub(outliers.len()));
             outliers.resize(outliers.len() + take, vf);
         } else if vf > whisker_hi {
             whisker_hi = vf;
         }
     }
-    (whisker_hi, outliers)
+    whisker_hi
 }
 
 fn league_box_from_vals(league_id: u16, vals: &[u8]) -> LeagueBoxStats {
     let hist = count_u8_hist(vals);
     let n = vals.len().max(1) as u32;
-    let raw_min = quantile_from_hist(&hist, 0);
     let q1 = quantile_from_hist(&hist, n / 4);
     let median = quantile_from_hist(&hist, n / 2);
     let q3 = quantile_from_hist(&hist, (3 * n) / 4);
     let iqr = (q3 - q1).max(1.0);
     let fence_lo = (q1 - 1.5 * iqr).max(0.0);
-    let min = raw_min.max(fence_lo);
-    let (whisker_hi, outliers) = extract_whisker_and_outliers(&hist, q3, q3 + 1.5 * iqr);
+    let fence_hi = q3 + 1.5 * iqr;
+    let mut outliers = Vec::new();
+    let whisker_lo = extract_lower_whisker(&hist, q1, fence_lo, &mut outliers);
+    let whisker_hi = extract_upper_whisker(&hist, q3, fence_hi, &mut outliers);
     LeagueBoxStats {
         league_id,
-        min,
+        whisker_lo,
         q1,
         median,
         q3,
@@ -202,7 +231,7 @@ pub fn compute_league_boxes(db: &SoccerDb) -> Vec<LeagueBoxStats> {
     let mut by_league: [Vec<u8>; 11] = std::array::from_fn(|_| Vec::new());
     for m in &db.matches {
         let idx = usize::from(m.league_id - 1);
-        by_league[idx].push(m.home_team_goal + m.away_team_goal);
+        by_league[idx].push(m.home_team_goal.saturating_add(m.away_team_goal));
     }
     by_league
         .iter()
@@ -600,9 +629,19 @@ pub fn compute_top_player_zscores(db: &SoccerDb) -> Vec<PlayerZRow> {
         .sqrt()
         .max(1.0);
 
-    // Scan ALL latest-snapshot rows (season_idx == 6) and maintain exact top 16 without driftsort.
+    // Scan ALL latest-snapshot rows (max season_idx present) and maintain exact top 16 without driftsort.
+    let latest_season = db
+        .player_attributes
+        .iter()
+        .map(|p| p.season_idx)
+        .max()
+        .unwrap_or(0);
     let mut top = Vec::<PlayerZRow>::with_capacity(17);
-    for p in db.player_attributes.iter().filter(|p| p.season_idx == 6) {
+    for p in db
+        .player_attributes
+        .iter()
+        .filter(|p| p.season_idx == latest_season)
+    {
         let cand = PlayerZRow {
             id: p.player_api_id,
             z_overall: ((f64::from(p.overall_rating) - m_ov) / sd_ov) as f32,
@@ -791,9 +830,71 @@ mod tests {
 
         // Edge branch coverage for ols_line, quantile_from_hist, and zero-game team filter.
         assert_eq!(ols_line(&[1.0, 1.0], &[2.0, 2.0]), (0.0, 2.0));
-        assert_eq!(quantile_from_hist(&[0; 16], 1), 15.0);
+        assert_eq!(quantile_from_hist(&[0; 256], 1), 0.0);
         let mut partial = db;
         partial.matches.clear();
         assert!(compute_confounder_data(&partial).points.is_empty());
+    }
+
+    #[test]
+    fn tukey_box_uses_observed_whiskers_both_outlier_tails_and_unclamped_goals() {
+        // Case 1: Q1=2, Q3=3 => IQR=1, fence_lo=0.5, fence_hi=4.5.
+        // Observed 0-goal matches fall below fence_lo and become lower outliers;
+        // lower whisker must land on smallest observed value inside fence (1.0), NOT fence_lo (0.5).
+        let with_one = [0u8, 0, 1, 2, 2, 2, 3, 3, 3, 3, 4, 8];
+        let b1 = league_box_from_vals(1, &with_one);
+        assert_eq!(b1.q1, 2.0);
+        assert_eq!(b1.q3, 3.0);
+        assert_eq!(b1.whisker_lo, 1.0);
+        assert_eq!(b1.whisker_hi, 4.0);
+        assert_eq!(b1.outliers, vec![0.0, 0.0, 8.0]);
+
+        // Case 2: No observed value between fence_lo (0.5) and Q1 (2.0) => whisker_lo == Q1 (2.0).
+        let gap_below = [0u8, 0, 2, 2, 2, 3, 3, 3, 3];
+        let b2 = league_box_from_vals(2, &gap_below);
+        assert_eq!(b2.q1, 2.0);
+        assert_eq!(b2.q3, 3.0);
+        assert_eq!(b2.whisker_lo, 2.0);
+        assert_eq!(b2.whisker_hi, 3.0);
+        assert_eq!(b2.outliers, vec![0.0, 0.0]);
+
+        // Case 3: Goal totals >= 16 are preserved exactly (never folded into bin 15).
+        let high_scoring = [10u8, 12, 16, 17, 18, 20, 22, 35];
+        let b3 = league_box_from_vals(3, &high_scoring);
+        assert_eq!(b3.q1, 16.0);
+        assert_eq!(b3.q3, 22.0);
+        assert_eq!(b3.whisker_lo, 10.0);
+        assert_eq!(b3.whisker_hi, 22.0);
+        assert_eq!(b3.outliers, vec![35.0]);
+    }
+
+    #[test]
+    fn top_player_zscores_ranks_dynamic_maximum_season_present() {
+        let mut db = SoccerDb::generate(DEFAULT_SEED);
+        let default_max = db
+            .player_attributes
+            .iter()
+            .map(|p| p.season_idx)
+            .max()
+            .unwrap();
+        let baseline = compute_top_player_zscores(&db);
+        assert_eq!(baseline.len(), 16);
+        for row in &baseline {
+            assert!(db
+                .player_attributes
+                .iter()
+                .any(|p| p.player_api_id == row.id && p.season_idx == default_max));
+        }
+
+        // Inject a newer snapshot at default_max + 1 (e.g. season 7) and verify it is ranked.
+        let mut newest = db.player_attributes[0].clone();
+        newest.player_api_id = 999_999;
+        newest.season_idx = default_max + 1;
+        newest.overall_rating = 99;
+        newest.potential = 99;
+        db.player_attributes.push(newest);
+        let updated = compute_top_player_zscores(&db);
+        assert_eq!(updated.len(), 1);
+        assert_eq!(updated[0].id, 999_999);
     }
 }

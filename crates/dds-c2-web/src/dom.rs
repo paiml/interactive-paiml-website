@@ -232,17 +232,22 @@ fn mount_all(window: &Window, document: &Document) {
         .is_some_and(|mql| mql.matches());
 
     let mut canvases = Vec::with_capacity(nodes.length() as usize);
-    let mut primary_flags = Vec::with_capacity(nodes.length() as usize);
+    let mut candidates = Vec::with_capacity(nodes.length() as usize);
     for i in 0..nodes.length() {
         if let Some(canvas) = nodes
             .item(i)
             .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
         {
-            primary_flags.push(canvas.get_attribute("data-sim-primary").as_deref() == Some("1"));
+            let is_primary = canvas.get_attribute("data-sim-primary").as_deref() == Some("1");
+            let has_valid_attr = canvas
+                .get_attribute("data-sim-preset")
+                .and_then(|s| DdsC2Preset::from_attr(&s))
+                .is_some();
+            candidates.push((is_primary, has_valid_attr));
             canvases.push(canvas);
         }
     }
-    let target_idx = select_bridge_canvas_index(&primary_flags);
+    let target_idx = select_bridge_canvas_index(&candidates, query_preset.is_some());
     for (idx, canvas) in canvases.into_iter().enumerate() {
         let is_target = target_idx == Some(idx);
         let Some(preset) = resolve_canvas_preset(&canvas, is_target, query_preset) else {
@@ -659,9 +664,10 @@ fn stop_raf_slot(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot, epoch: u32) {
 }
 
 fn raf_step(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot, epoch: u32) {
-    let keep_going = mount
-        .try_borrow_mut()
-        .map_or(true, |mut m| m.raf_gen == epoch && m.tick());
+    let keep_going = match mount.try_borrow_mut() {
+        Ok(mut m) => m.raf_gen == epoch && m.tick(),
+        Err(_) => true,
+    };
     if keep_going {
         schedule_raf(mount, slot);
     } else {
