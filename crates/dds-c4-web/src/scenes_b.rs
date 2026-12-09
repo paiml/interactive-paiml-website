@@ -153,9 +153,12 @@ pub fn build_weight_sweep_surface(cache: &C4QueryCache, p: &SceneParams, batch: 
     }
 }
 
+const RANK_PLOT_HALF: f32 = 2.55;
+
 fn push_rank_scatter_point(batch: &mut SceneBatch, v: &crate::models::PlayerValue, max_r: f32) {
-    let x = -2.8 + (f32::from(v.rating_rank) / max_r) * 5.6;
-    let z = -2.8 + (f32::from(v.score_rank) / max_r) * 5.6;
+    let span = RANK_PLOT_HALF * 2.0;
+    let x = -RANK_PLOT_HALF + (f32::from(v.rating_rank) / max_r) * span;
+    let z = -RANK_PLOT_HALF + (f32::from(v.score_rank) / max_r) * span;
     let gap = i32::from(v.rating_rank) - i32::from(v.score_rank);
     let y = (0.85 + v.score * 0.55).clamp(0.18, 2.75);
     let underrated = is_underrated_shortlist(v);
@@ -190,22 +193,23 @@ fn push_rank_scatter_point(batch: &mut SceneBatch, v: &crate::models::PlayerValu
 }
 
 fn push_rank_threshold_planes(batch: &mut SceneBatch, max_r: f32, plane_alpha: f32) {
+    let span = RANK_PLOT_HALF * 2.0;
     // Threshold plane 1: exact score_rank <= SHORTLIST_MAX_SCORE_RANK (24) cut
-    let cut_z = -2.8 + (f32::from(SHORTLIST_MAX_SCORE_RANK).min(max_r) / max_r) * 5.6;
+    let cut_z = -RANK_PLOT_HALF + (f32::from(SHORTLIST_MAX_SCORE_RANK).min(max_r) / max_r) * span;
     push_box_lit(
         batch,
         Vec3::new(0.0, 1.35, cut_z),
-        Vec3::new(2.85, 1.35, 0.022),
+        Vec3::new(RANK_PLOT_HALF + 0.05, 1.35, 0.022),
         AMBER,
         plane_alpha,
         0.65,
     );
     // Threshold plane 2: exact diagonal cut rating_rank - score_rank == UNDERRATED_MIN_GAP (3)
-    let gap_off = (UNDERRATED_MIN_GAP as f32 / max_r).min(1.0) * 5.6;
-    let d0 = Vec3::new(-2.8 + gap_off, 0.0, -2.8);
-    let d1 = Vec3::new(2.8, 0.0, 2.8 - gap_off);
-    let d2 = Vec3::new(2.8, 2.7, 2.8 - gap_off);
-    let d3 = Vec3::new(-2.8 + gap_off, 2.7, -2.8);
+    let gap_off = (UNDERRATED_MIN_GAP as f32 / max_r).min(1.0) * span;
+    let d0 = Vec3::new(-RANK_PLOT_HALF + gap_off, 0.0, -RANK_PLOT_HALF);
+    let d1 = Vec3::new(RANK_PLOT_HALF, 0.0, RANK_PLOT_HALF - gap_off);
+    let d2 = Vec3::new(RANK_PLOT_HALF, 2.7, RANK_PLOT_HALF - gap_off);
+    let d3 = Vec3::new(-RANK_PLOT_HALF + gap_off, 2.7, -RANK_PLOT_HALF);
     let diag_n = Vec3::new(-0.707, 0.0, 0.707);
     let gc = [EMERALD[0], EMERALD[1], EMERALD[2], plane_alpha];
     batch.push_glass_tri(d0, d1, d2, diag_n, gc);
@@ -232,8 +236,8 @@ pub fn build_score_vs_rating_rank(cache: &C4QueryCache, p: &SceneParams, batch: 
 
     // Diagonal equality line on floor (rating_rank == score_rank)
     batch.push_line(
-        Vec3::new(-2.8, 0.04, -2.8),
-        Vec3::new(2.8, 0.04, 2.8),
+        Vec3::new(-RANK_PLOT_HALF, 0.04, -RANK_PLOT_HALF),
+        Vec3::new(RANK_PLOT_HALF, 0.04, RANK_PLOT_HALF),
         [BORDER[0] * 2.0, BORDER[1] * 2.0, BORDER[2] * 2.0, 0.8],
     );
 
@@ -242,21 +246,54 @@ pub fn build_score_vs_rating_rank(cache: &C4QueryCache, p: &SceneParams, batch: 
     }
 }
 
-/// 10. `c4-gap-vectors` (C4 2.3.4): Vertical rank-gap vectors highlighting the top undervalued shortlist plus lowest-gap contrast bars.
-pub fn build_gap_vectors(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
-    push_studio_grid(batch, 1.0, 4.2, 1.8, 0.7);
-    let mut vals = cache.players.clone();
-    sort_small_by(&mut vals, |a, b| {
+fn select_gap_vector_players(
+    players: &[crate::models::PlayerValue],
+) -> Vec<&crate::models::PlayerValue> {
+    let mut shortlist: Vec<&crate::models::PlayerValue> = players
+        .iter()
+        .filter(|v| is_underrated_shortlist(v))
+        .collect();
+    sort_small_by(&mut shortlist, |a, b| {
         let ga = i32::from(a.rating_rank) - i32::from(a.score_rank);
         let gb = i32::from(b.rating_rank) - i32::from(b.score_rank);
         gb.cmp(&ga).then_with(|| a.score_rank.cmp(&b.score_rank))
     });
+    shortlist.truncate(20);
+
+    let mut contrast: Vec<&crate::models::PlayerValue> = players
+        .iter()
+        .filter(|v| !is_underrated_shortlist(v))
+        .collect();
+    sort_small_by(&mut contrast, |a, b| {
+        let ga = i32::from(a.rating_rank) - i32::from(a.score_rank);
+        let gb = i32::from(b.rating_rank) - i32::from(b.score_rank);
+        ga.cmp(&gb).then_with(|| b.score_rank.cmp(&a.score_rank))
+    });
+    contrast.truncate(8);
+
+    shortlist.extend(contrast);
+    shortlist
+}
+
+/// 10. `c4-gap-vectors` (C4 2.3.4): Vertical rank-gap vectors for the top-20 undervalued shortlist plus lowest-gap contrast bars.
+pub fn build_gap_vectors(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
+    let baseline_y = 1.45_f32;
+    let span = 1.25_f32;
+    push_studio_grid(batch, baseline_y, 4.2, 1.8, 0.7);
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.2).clamp(0.2, 1.0)));
 
-    // Shortlist threshold plane at gap = +UNDERRATED_MIN_GAP (+3)
-    let thr_y = 1.0 + (UNDERRATED_MIN_GAP as f32) * 0.14;
+    let picked = select_gap_vector_players(&cache.players);
+    let max_abs_gap = picked
+        .iter()
+        .map(|v| (i32::from(v.rating_rank) - i32::from(v.score_rank)).abs())
+        .max()
+        .unwrap_or(UNDERRATED_MIN_GAP)
+        .max(UNDERRATED_MIN_GAP) as f32;
+
+    // Shortlist threshold plane at gap = +UNDERRATED_MIN_GAP (+3) aligned with dynamic scale
+    let thr_y = baseline_y + (UNDERRATED_MIN_GAP as f32 / max_abs_gap) * span;
     push_box_lit(
         batch,
         Vec3::new(0.0, thr_y, 0.0),
@@ -266,18 +303,12 @@ pub fn build_gap_vectors(cache: &C4QueryCache, p: &SceneParams, batch: &mut Scen
         0.65,
     );
 
-    let picked: Vec<&crate::models::PlayerValue> = if vals.len() <= 28 {
-        vals.iter().collect()
-    } else {
-        let tail = vals.len() - 8;
-        vals[..20].iter().chain(vals[tail..].iter()).collect()
-    };
     let show = picked.len().max(2);
     for (idx, v) in picked.iter().enumerate() {
         let gap = (i32::from(v.rating_rank) - i32::from(v.score_rank)) as f32;
         let x = -3.6 + (idx as f32 / (show - 1) as f32) * 7.2;
         let z = ((idx % 3) as f32 - 1.0) * 0.52;
-        let tip_y = (1.0 + gap * 0.14 * grow).clamp(0.12, 2.85);
+        let tip_y = baseline_y + (gap / max_abs_gap) * span * grow;
         let shortlist = is_underrated_shortlist(v);
         let col = if shortlist {
             EMERALD
@@ -286,7 +317,16 @@ pub fn build_gap_vectors(cache: &C4QueryCache, p: &SceneParams, batch: &mut Scen
         } else {
             CORAL
         };
-        push_bar_lit(batch, x, z, 0.14, 0.14, tip_y.min(1.0), tip_y.max(1.0), col);
+        push_bar_lit(
+            batch,
+            x,
+            z,
+            0.14,
+            0.14,
+            tip_y.min(baseline_y),
+            tip_y.max(baseline_y),
+            col,
+        );
         if shortlist {
             push_sphere_lit(
                 batch,

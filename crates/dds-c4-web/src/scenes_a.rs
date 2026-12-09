@@ -151,15 +151,21 @@ pub fn build_elo_update_vector(cache: &C4QueryCache, p: &SceneParams, batch: &mu
 
     let h_base = 1.45_f32;
     let a_base = 1.18_f32;
-    let dh = (delta * 0.045) * anim;
+    // Clamp signed delta symmetrically against BOTH monolith bounds so the winner gain slab
+    // and loser loss slab ALWAYS have identical height (zero-sum conservation even at K=80).
+    let max_dh = (h_base - 0.25)
+        .min(2.9 - h_base)
+        .min(a_base - 0.25)
+        .min(2.9 - a_base);
+    let dh = (delta * 0.045 * anim).max(-max_dh).min(max_dh);
 
     // Applied delta slabs (equal magnitude, opposite sign): each club's opaque base
     // monolith stops at min(base, tip) so BOTH the winner's gain slab and the loser's
     // lost-Elo slab stack cleanly above their monoliths with zero occlusion.
     let h_col = if dh >= 0.0 { EMERALD } else { CORAL };
     let a_col = if dh >= 0.0 { CORAL } else { EMERALD };
-    let h_tip = (h_base + dh).clamp(0.25, 2.9);
-    let a_tip = (a_base - dh).clamp(0.25, 2.9);
+    let h_tip = h_base + dh;
+    let a_tip = a_base - dh;
     let h_lo = h_base.min(h_tip);
     let h_hi = h_base.max(h_tip).max(h_lo + 0.03);
     let a_lo = a_base.min(a_tip);
