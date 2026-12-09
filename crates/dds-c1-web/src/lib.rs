@@ -638,8 +638,12 @@ impl DdsC1Controller {
         self.step_inner(dt_sec * self.speed);
     }
 
-    /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
-    /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
+    /// Deterministic absolute jump to simulation time `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
+    ///
+    /// Jumps directly to absolute simulation time `t_sec` regardless of playback `speed` (unlike
+    /// `step_deterministic(dt_sec)`, which scales `dt_sec` by `speed`), setting
+    /// `steps = round(t_sec * 60.0)`. Preserves custom pitch/zoom overrides and locks yaw only
+    /// when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
@@ -807,7 +811,6 @@ impl DdsC1Controller {
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
         type StrHandler = fn(&mut DdsC1Controller, &str);
         const TABLE: &[(&str, StrHandler)] = &[
-            ("preset", DdsC1Controller::set_preset_str),
             ("scenario", DdsC1Controller::set_scenario_str),
             ("league", DdsC1Controller::set_league_str),
             ("seed", DdsC1Controller::set_seed_str),
@@ -823,15 +826,33 @@ impl DdsC1Controller {
         }
     }
 
+    fn split_param_pair(pair: &str) -> Option<(&str, &str)> {
+        let (k, v) = pair.trim().split_once('=')?;
+        Some((k.trim(), v.trim()))
+    }
+
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
+    ///
+    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
+    /// keys so `league=GER&preset=c1-points-race` and `preset=c1-points-race&league=GER` yield
+    /// identical state.
     pub fn apply_params(&mut self, spec: &str) {
-        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
-            let Some((k, v)) = pair.trim().split_once('=') else {
-                continue;
-            };
-            let (key, val) = (k.trim(), v.trim());
-            self.apply_discrete_override(key, val);
-            self.apply_numeric_override(key, val);
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key == "preset" {
+                self.set_preset_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" {
+                self.apply_discrete_override(key, val);
+                self.apply_numeric_override(key, val);
+            }
         }
         self.sync_cache();
         self.flags |= FLAG_DIRTY;
@@ -1597,6 +1618,38 @@ mod tests {
         ctrl.apply_params("preset=c1-where-filter-cloud");
         assert_eq!(ctrl.scenario_idx, 0);
         assert_eq!(ctrl.scenario_label(), "Season · 2012/2013");
+    }
+
+    #[test]
+    fn apply_params_preset_is_order_independent_and_step_to_uses_absolute_time() {
+        let mut preset_first = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        let mut league_first = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        preset_first.apply_params("preset=c1-points-race&league=GER&speed=2.0");
+        league_first.apply_params("league=GER&preset=c1-points-race&speed=2.0");
+
+        assert_eq!(preset_first.preset(), DdsC1Preset::PointsRace);
+        assert_eq!(league_first.preset(), DdsC1Preset::PointsRace);
+        assert_eq!(preset_first.params.league_id, 5);
+        assert_eq!(league_first.params.league_id, 5);
+        assert_eq!(preset_first.scenario_label(), league_first.scenario_label());
+        assert_eq!(
+            preset_first.invariant_readout(),
+            league_first.invariant_readout()
+        );
+
+        // step_to(2.0) jumps to absolute simulation time 2.0s regardless of speed=2.0,
+        // matching 60 deterministic 1/60s steps at speed=2.0 (60 * 2.0 / 60.0 == 2.0s).
+        preset_first.step_to(2.0);
+        assert_eq!(preset_first.steps(), 120);
+        assert!((preset_first.params.time_sec - 2.0).abs() < 1e-6);
+        assert!(preset_first.metric_readout().starts_with("t=2.00s"));
+
+        for _ in 0..60 {
+            league_first.step_deterministic(1.0 / 60.0);
+        }
+        assert_eq!(league_first.steps(), 60);
+        assert!((league_first.params.time_sec - 2.0).abs() < 1e-4);
+        assert!(league_first.metric_readout().starts_with("t=2.00s"));
     }
 
     #[test]

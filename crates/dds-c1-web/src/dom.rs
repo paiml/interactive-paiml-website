@@ -41,14 +41,6 @@ struct DdsC1Mount {
     pending_size: Option<(u32, u32)>,
 }
 
-impl Drop for DdsC1Mount {
-    fn drop(&mut self) {
-        if let Some(id) = self.raf_id.take() {
-            let _ = self.window.cancel_animation_frame(id);
-        }
-    }
-}
-
 impl DdsC1Mount {
     fn now_ms(&self) -> f64 {
         self.window.performance().map_or(f64::NAN, |p| p.now())
@@ -773,18 +765,22 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Moun
 }
 
 fn schedule_active_raf(m: &mut DdsC1Mount) {
-    if let Some(cb) = m.active_raf.as_ref() {
-        m.raf_id = m
-            .window
+    let scheduled = m.active_raf.as_ref().and_then(|cb| {
+        m.window
             .request_animation_frame(cb.as_ref().unchecked_ref())
-            .ok();
+            .ok()
+    });
+    m.raf_id = scheduled;
+    if scheduled.is_none() {
+        m.raf_running = false;
+        m.retired_raf = m.active_raf.take();
     }
 }
 
-/// Defer dropping the currently-executing rAF `Closure` until the next loop start or mount drop
-/// so `raf_step` never frees its own active closure while still on the stack.
-/// The closure captures only `Weak<RefCell<DdsC1Mount>>` so storing it in `active_raf` /
-/// `retired_raf` creates zero `Rc` reference cycles.
+/// Defer dropping the currently-executing rAF `Closure` until the next loop start so
+/// `raf_step` never frees its own active closure while still on the stack.
+/// Capturing `Weak<RefCell<DdsC1Mount>>` avoids rAF-closure `Rc` cycles across stop/start
+/// cycles; page-lifetime DOM event listeners remain `.forget()`-ed for the document lifetime.
 fn raf_step(mount_weak: &Weak<RefCell<DdsC1Mount>>, epoch: u32) {
     let Some(mount) = mount_weak.upgrade() else {
         return;

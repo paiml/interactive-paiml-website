@@ -232,7 +232,10 @@ fn terrain_hypsometric_color(h_norm: f32) -> [f32; 3] {
 /// 10. `c1-season-team-terrain` (C1 2.3.4): Sculpted 3D Team × Season goals heightfield terrain.
 pub fn build_season_team_terrain(mat: &TeamSeasonMatrix, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.04, 4.8, 3.6, 0.6);
-    let n_teams = mat.team_names.len().max(2);
+    let n_teams = mat.team_names.len();
+    if n_teams == 0 {
+        return;
+    }
     let n_seasons = 8usize;
     let lift = p
         .height
@@ -240,16 +243,17 @@ pub fn build_season_team_terrain(mat: &TeamSeasonMatrix, p: &SceneParams, batch:
     let min_g = f32::from(mat.goals.iter().copied().min().unwrap_or(0));
     let max_g = f32::from(mat.max_goals.max(1));
     let span_g = (max_g - min_g).max(1.0);
+    let x_denom = n_teams.saturating_sub(1).max(1) as f32;
 
     let grid_pt = |ti: usize, si: usize| -> (Vec3, f32) {
-        let x = -3.8 + 7.6 * (ti as f32) / ((n_teams - 1) as f32);
+        let x = -3.8 + 7.6 * (ti as f32) / x_denom;
         let z = -2.4 + 4.8 * (si as f32) / ((n_seasons - 1) as f32);
-        let raw = f32::from(mat.goals[ti * 8 + si]);
+        let raw = f32::from(mat.goals.get(ti * 8 + si).copied().unwrap_or(0));
         let norm = ((raw - min_g) / span_g).clamp(0.0, 1.0);
         (Vec3::new(x, (0.18 + 2.45 * norm) * lift, z), norm)
     };
 
-    for ti in 0..(n_teams - 1) {
+    for ti in 0..n_teams.saturating_sub(1) {
         for si in 0..(n_seasons - 1) {
             let (p00, h00) = grid_pt(ti, si);
             let (p10, h10) = grid_pt(ti + 1, si);
@@ -266,7 +270,7 @@ pub fn build_season_team_terrain(mat: &TeamSeasonMatrix, p: &SceneParams, batch:
         let mut best_ti = 0usize;
         let mut best_g = 0u16;
         for ti in 0..n_teams {
-            let g = mat.goals[ti * 8 + si];
+            let g = mat.goals.get(ti * 8 + si).copied().unwrap_or(0);
             if g > best_g {
                 best_g = g;
                 best_ti = ti;
@@ -298,14 +302,21 @@ fn race_rank_color(rank_f: f32) -> [f32; 3] {
     }
 }
 
-/// Active season indices `(s0, s1, frac)` shared by `build_points_race` and `fmt_race`.
+/// Active season indices `(s0, s1, frac)` shared by `build_points_race` and `format_cached_3`.
+///
+/// Advances monotonically through seasons `0..=7`; on the final season (`s0 == 7`) holds at
+/// `(7, 7, 0.0)` for the closing beat instead of visually rewinding back to season `0`, then
+/// restarts cleanly at season `0` on the next loop cycle.
 #[must_use]
 pub fn active_race_state(season_idx: u8, time_sec: f32) -> (usize, usize, f32) {
     let raw_s = (f32::from(season_idx.min(7)) + time_sec.max(0.0) / 1.45) % 8.0;
-    let s0 = (raw_s.floor() as usize) % 8;
-    let s1 = (s0 + 1) % 8;
-    let frac = smoothstep(0.15, 0.85, raw_s.fract());
-    (s0, s1, frac)
+    let s0 = (raw_s.floor() as usize).min(7);
+    if s0 == 7 {
+        (7, 7, 0.0)
+    } else {
+        let frac = smoothstep(0.15, 0.85, raw_s.fract());
+        (s0, s0 + 1, frac)
+    }
 }
 
 fn push_race_bar(
@@ -556,6 +567,23 @@ mod tests {
         assert!(t_hi[1] - t_lo[1] > 1.5 && t_hi[1] > low_hi[1] + 1.0);
         assert_eq!(batch.points.len(), 8 * VERTEX_FLOATS);
         assert!(t_spread[0] > 0.3 && t_spread[1] > 0.3 && t_spread[2] > 0.3);
+        batch.clear();
+
+        // Degenerate 0-team and 1-team matrices must never panic or index out of bounds.
+        let empty_mat = db.team_season_goal_matrix(999);
+        build_season_team_terrain(&empty_mat, &p, &mut batch);
+        assert!(batch.solid_tris.is_empty() && batch.points.is_empty());
+        batch.clear();
+
+        let single_mat = TeamSeasonMatrix {
+            league_id: 999,
+            team_names: vec![String::from("SOLO")],
+            goals: vec![30; 8],
+            max_goals: 30,
+        };
+        build_season_team_terrain(&single_mat, &p, &mut batch);
+        assert_eq!(batch.solid_tris.len(), 0);
+        assert_eq!(batch.points.len(), 8 * VERTEX_FLOATS);
     }
 
     #[test]
@@ -597,5 +625,19 @@ mod tests {
         build_points_race(&race, &p_mid, &mut batch);
         assert!(batch.total_vertices() > 300 && !batch.lines.is_empty());
         assert_eq!(race_slot_and_alpha(15, 16, 12, 0.5).2, 0.0);
+        batch.clear();
+
+        // Final season (7) holds monotonically at (7, 7, 0.0) without rewinding back to season 0,
+        // then restarts cleanly at season 0 on the next loop cycle.
+        assert_eq!(active_race_state(7, 0.0), (7, 7, 0.0));
+        assert_eq!(active_race_state(7, 0.8), (7, 7, 0.0));
+        assert_eq!(active_race_state(7, 1.50).0, 0);
+        let p_final = SceneParams {
+            season_idx: 7,
+            time_sec: 0.8,
+            ..SceneParams::default()
+        };
+        build_points_race(&race, &p_final, &mut batch);
+        assert!(batch.total_vertices() > 300);
     }
 }

@@ -122,7 +122,7 @@ e2e-games: build
 	cargo run --locked --manifest-path $(MANIFEST) -p game-e2e -- --site site --public site/public --shapes contracts/games/game-played.shapes.yaml --out-nt site/target/game-played.nt
 
 # LAB (#83, owner: course-builder): opt-in byte-ceiling & wasm-bindgen 0.2.118 check.
-# Graduates to merge-blocking CI after 3 green nightly runs + operator approval.
+# #83 owns adding the nightly schedule; graduates after 3 green nightly runs + operator approval.
 dds-c1-gate:
 	cargo fmt --manifest-path $(DDS_CORE_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --all-targets -- -D warnings
@@ -163,7 +163,7 @@ dds-c1-gate:
 	  test "$$combined_gz" -le 65000'
 
 # LAB (#83, owner: course-builder): opt-in live headless-Chrome WebGL2 E2E check.
-# Graduates to merge-blocking CI after 3 green nightly runs + operator approval.
+# #83 owns adding the nightly schedule; graduates after 3 green nightly runs + operator approval.
 dds-c1-e2e:
 	cargo fmt --manifest-path $(E2E_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(E2E_MANIFEST) --all-targets -- -D warnings

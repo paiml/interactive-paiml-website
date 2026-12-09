@@ -391,6 +391,14 @@ impl SoccerDb {
             .filter(|t| t.league_id == league_id)
             .map(|t| t.team_api_id)
             .collect();
+        if league_teams.is_empty() {
+            return JoinOutcome {
+                left_rows: 0,
+                right_rows: 0,
+                matched_rows: 0,
+                unmatched_left: 0,
+            };
+        }
         let keep_count = league_teams.len().saturating_sub(dropped_teams).max(1);
         let kept = &league_teams[..keep_count];
         let mut left_rows = 0u32;
@@ -680,6 +688,16 @@ mod tests {
         assert_eq!(
             j_drop.matched_rows + j_drop.unmatched_left,
             j_drop.left_rows
+        );
+        let j_empty = db.inner_join_matches_teams(999, 4);
+        assert_eq!(
+            j_empty,
+            JoinOutcome {
+                left_rows: 0,
+                right_rows: 0,
+                matched_rows: 0,
+                unmatched_left: 0,
+            }
         );
 
         // 2.2.5 Fanout check

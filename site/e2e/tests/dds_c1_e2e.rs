@@ -92,7 +92,26 @@ impl StageBundle {
     }
 }
 
+fn assert_wasm_bindgen_version() {
+    let ver = Command::new("wasm-bindgen")
+        .arg("--version")
+        .output()
+        .expect("run wasm-bindgen --version");
+    assert!(
+        ver.status.success(),
+        "wasm-bindgen --version failed: {}",
+        String::from_utf8_lossy(&ver.stderr)
+    );
+    let out = String::from_utf8_lossy(&ver.stdout);
+    assert!(
+        out.trim().starts_with("wasm-bindgen 0.2.118"),
+        "expected wasm-bindgen 0.2.118 (matching make dds-c1-gate), got: {}",
+        out.trim()
+    );
+}
+
 fn build_and_bindgen_into(repo_root: &Path, dir: &Path) {
+    assert_wasm_bindgen_version();
     let manifest = repo_root.join("crates/dds-c1-web/Cargo.toml");
     run_checked(
         Command::new("cargo")

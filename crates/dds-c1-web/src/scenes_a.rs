@@ -72,38 +72,47 @@ fn league_tier_color(match_count: u32) -> [f32; 3] {
     }
 }
 
-/// Stylized European spherical projection centered near `(48°N, 7°E)` with `2.15×` longitudinal
-/// expansion for 3D visual legibility (not an equal-area or cartographic globe projection).
-fn europe_sphere_point(lat_deg: f32, lon_deg: f32, radius: f32) -> Vec3 {
-    let phi = (lat_deg - 24.0).to_radians();
-    let theta = (lon_deg - 7.0).to_radians() * 2.15;
+const GLOBE_REF_LAT_DEG: f32 = 24.0;
+const GLOBE_REF_LON_DEG: f32 = 7.0;
+const GLOBE_LON_SCALE: f32 = 2.15;
+
+/// Stylized spherical projection mapping `(lat_deg, lon_deg)` with visual equator shifted to
+/// `24°N` (framing Europe's `38°N–56°N` band in the upper-front hemisphere facing the studio
+/// camera) and longitude centered at `7°E` with `2.15×` longitudinal expansion for legibility.
+/// Shared by both league markers and graticule curves so markers sit directly on matching
+/// latitude/longitude grid lines.
+fn globe_point(lat_deg: f32, lon_deg: f32, radius: f32) -> Vec3 {
+    let phi = (lat_deg - GLOBE_REF_LAT_DEG)
+        .clamp(-89.5, 89.5)
+        .to_radians();
+    let theta = (lon_deg - GLOBE_REF_LON_DEG).to_radians() * GLOBE_LON_SCALE;
     sphere_dir(phi, theta).scale(radius)
 }
 
 fn push_globe_graticule(batch: &mut SceneBatch, radius: f32) {
     let grid_col = [BORDER[0] * 1.4, BORDER[1] * 1.35, BORDER[2] * 1.25, 0.55];
-    for lat in [-60, -30, 0, 30, 60] {
-        let phi = (lat as f32).to_radians();
+    let lon_span = 360.0 / GLOBE_LON_SCALE;
+    for lat_deg in [-36.0_f32, -6.0, 24.0, 48.0, 72.0] {
         let segs = 48usize;
         for i in 0..segs {
-            let t0 = TAU * (i as f32) / (segs as f32);
-            let t1 = TAU * ((i + 1) as f32) / (segs as f32);
+            let lon0 = GLOBE_REF_LON_DEG + lon_span * (i as f32) / (segs as f32);
+            let lon1 = GLOBE_REF_LON_DEG + lon_span * ((i + 1) as f32) / (segs as f32);
             batch.push_line(
-                sphere_dir(phi, t0).scale(radius),
-                sphere_dir(phi, t1).scale(radius),
+                globe_point(lat_deg, lon0, radius),
+                globe_point(lat_deg, lon1, radius),
                 grid_col,
             );
         }
     }
-    for lon in 0..12 {
-        let theta = TAU * (lon as f32) / 12.0;
-        let segs = 32usize;
+    for m in 0..12usize {
+        let lon_deg = GLOBE_REF_LON_DEG + lon_span * (m as f32) / 12.0;
+        let segs = 30usize;
         for i in 0..segs {
-            let p0 = -PI * 0.5 + PI * (i as f32) / (segs as f32);
-            let p1 = -PI * 0.5 + PI * ((i + 1) as f32) / (segs as f32);
+            let lat0 = (GLOBE_REF_LAT_DEG - 90.0) + 180.0 * (i as f32) / (segs as f32);
+            let lat1 = (GLOBE_REF_LAT_DEG - 90.0) + 180.0 * ((i + 1) as f32) / (segs as f32);
             batch.push_line(
-                sphere_dir(p0, theta).scale(radius),
-                sphere_dir(p1, theta).scale(radius),
+                globe_point(lat0, lon_deg, radius),
+                globe_point(lat1, lon_deg, radius),
                 grid_col,
             );
         }
@@ -118,7 +127,7 @@ fn push_globe_pillar(
     batch: &mut SceneBatch,
 ) -> Vec3 {
     let [radius, max_m, grow] = scale_params;
-    let base = europe_sphere_point(row.lat_deg, row.lon_deg, radius);
+    let base = globe_point(row.lat_deg, row.lon_deg, radius);
     let axis = base.normalize_or(Vec3::new(0.0, 1.0, 0.0));
     let frac = (row.match_count as f32) / max_m;
     let is_focus = row.league_id == p.league_id;
@@ -784,6 +793,29 @@ mod tests {
             .0
             .iter()
             .any(|v| v[7] > v[6] && v[7] > v[8]));
+    }
+
+    #[test]
+    fn globe_marker_projection_aligns_with_graticule_curves() {
+        let mut batch = SceneBatch::new();
+        let radius = 1.80_f32;
+        push_globe_graticule(&mut batch, radius);
+        let marker = globe_point(48.0, 7.0, radius);
+        let hits = batch
+            .lines
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .filter(|v| {
+                let d = Vec3::new(v[0] - marker.x, v[1] - marker.y, v[2] - marker.z).len();
+                d < 1e-4
+            })
+            .count();
+        // Both the 48°N parallel and the 7°E meridian pass through exact shared vertices at (48°N, 7°E).
+        assert!(
+            hits >= 4,
+            "expected parallel+meridian intersection at (48°N, 7°E), got {hits}"
+        );
     }
 
     #[test]
