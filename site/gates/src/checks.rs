@@ -1019,6 +1019,17 @@ fn expected_og_type(path: &str) -> &'static str {
     }
 }
 
+/// Width and height read from the PNG signature and IHDR chunk; `None` when the bytes are not a
+/// PNG with a leading IHDR.
+fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || &bytes[..8] != PNG_SIGNATURE || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    Some((width, height))
+}
+
 fn validate_og_png_bytes(bytes: &[u8], path: &str, url: &str, out: &mut Vec<Finding>) {
     if bytes.is_empty() || bytes.len() > MAX_OG_PNG_BYTES {
         out.push(Finding::new(
@@ -1031,16 +1042,14 @@ fn validate_og_png_bytes(bytes: &[u8], path: &str, url: &str, out: &mut Vec<Find
         ));
         return;
     }
-    if bytes.len() < 24 || &bytes[..8] != PNG_SIGNATURE || &bytes[12..16] != b"IHDR" {
+    let Some((width, height)) = png_dimensions(bytes) else {
         out.push(Finding::new(
             "og-integrity",
             path,
             format!("og:image target is not a valid PNG with IHDR header: {url}"),
         ));
         return;
-    }
-    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    };
     if width != OG_PNG_WIDTH || height != OG_PNG_HEIGHT {
         out.push(Finding::new(
             "og-integrity",
@@ -1763,7 +1772,7 @@ fn check_sim_index_asset_sha(
     sim_id: &str,
     field: &str,
     out: &mut Vec<Finding>,
-) {
+) -> Option<Vec<u8>> {
     let disk_path = built_dir.join(web_path.trim_start_matches('/'));
     let Ok(bytes) = fs::read(&disk_path) else {
         out.push(Finding::new(
@@ -1771,7 +1780,7 @@ fn check_sim_index_asset_sha(
             "api/v1/sim-index.json",
             format!("{sim_id}: {field} '{web_path}' missing on disk"),
         ));
-        return;
+        return None;
     };
     let actual = site_prerender::sim_index::sha256_hex_bytes(&bytes);
     if actual != expected_sha {
@@ -1781,14 +1790,127 @@ fn check_sim_index_asset_sha(
             format!("{sim_id}: {field} sha256 mismatch (got {actual})"),
         ));
     }
+    Some(bytes)
+}
+
+/// The poster must really be a 1200x630 PNG: read from its IHDR, not inferred from the suffix.
+fn check_sim_index_poster_dimensions(sim_id: &str, bytes: &[u8], out: &mut Vec<Finding>) {
+    let wanted = (OG_PNG_WIDTH, OG_PNG_HEIGHT);
+    match png_dimensions(bytes) {
+        Some(dims) if dims == wanted => {}
+        Some((w, h)) => out.push(Finding::new(
+            "sim-index",
+            "api/v1/sim-index.json",
+            format!(
+                "{sim_id}: poster_image is {w}x{h}, contract requires {OG_PNG_WIDTH}x{OG_PNG_HEIGHT}"
+            ),
+        )),
+        None => out.push(Finding::new(
+            "sim-index",
+            "api/v1/sim-index.json",
+            format!("{sim_id}: poster_image is not a PNG with an IHDR header"),
+        )),
+    }
+}
+
+fn check_sim_index_entry(
+    sim: &site_prerender::sim_index::SimIndexEntry,
+    built_dir: &Path,
+    out: &mut Vec<Finding>,
+) {
+    let path = "api/v1/sim-index.json";
+    let html_path = built_dir.join(format!("simulations/{}/index.html", sim.id));
+    if !html_path.is_file() {
+        out.push(Finding::new(
+            "sim-index",
+            path,
+            format!(
+                "{}: built page simulations/{}/index.html missing",
+                sim.id, sim.id
+            ),
+        ));
+    }
+    for (field, rel) in [
+        ("boot_js", sim.boot_js.as_str()),
+        ("web_js", sim.web_js.as_str()),
+    ] {
+        if !built_dir.join(rel.trim_start_matches('/')).is_file() {
+            out.push(Finding::new(
+                "sim-index",
+                path,
+                format!("{}: {field} '{rel}' missing on disk", sim.id),
+            ));
+        }
+    }
+    if let Some(poster) = check_sim_index_asset_sha(
+        built_dir,
+        &sim.poster_image,
+        &sim.poster_sha256,
+        &sim.id,
+        "poster_image",
+        out,
+    ) {
+        check_sim_index_poster_dimensions(&sim.id, &poster, out);
+    }
+    check_sim_index_asset_sha(
+        built_dir,
+        &sim.wasm_file,
+        &sim.wasm_sha256,
+        &sim.id,
+        "wasm_file",
+        out,
+    );
+}
+
+/// The index must be the one built at the commit the gate runs at, and must carry the
+/// committed retirement records verbatim.
+fn check_sim_index_provenance(
+    index: &site_prerender::sim_index::SimIndexV1,
+    ledger: &site_prerender::sim_index::PublishedLedger,
+    stamp: &site_prerender::stamp::BuildStamp,
+    out: &mut Vec<Finding>,
+) {
+    let path = "api/v1/sim-index.json";
+    if index.site_commit != stamp.commit() {
+        out.push(Finding::new(
+            "sim-index",
+            path,
+            format!(
+                "site_commit {} is not the commit being gated {}",
+                index.site_commit,
+                stamp.commit()
+            ),
+        ));
+    }
+    if index.generated_at != stamp.time() {
+        out.push(Finding::new(
+            "sim-index",
+            path,
+            format!(
+                "generated_at {} is not the committer time {} of the gated commit",
+                index.generated_at,
+                stamp.time()
+            ),
+        ));
+    }
+    if index.retired != ledger.retired {
+        out.push(Finding::new(
+            "sim-index",
+            path,
+            "retired[] differs from the committed content/sim-index/retired.toml",
+        ));
+    }
 }
 
 /// Validate `api/v1/sim-index.json` strictly (`deny_unknown_fields`), schema `1.0.0`,
-/// simulation-page coverage, required fields, behavioral fingerprints, and on-disk asset digests.
+/// simulation-page coverage, required fields, scenario and content digests, the no-silent-drop
+/// ledger, the build stamp, and on-disk asset digests and poster dimensions.
 pub fn check_sim_index(
     raw: &str,
     expected_sim_ids: &BTreeSet<String>,
     built_dir: &Path,
+    ledger: &site_prerender::sim_index::PublishedLedger,
+    stamp: &site_prerender::stamp::BuildStamp,
 ) -> Vec<Finding> {
     let path = "api/v1/sim-index.json";
     let mut out = Vec::new();
@@ -1811,50 +1933,14 @@ pub fn check_sim_index(
             return out;
         }
     };
-    if let Err(err) = site_prerender::sim_index::validate_sim_index(&index, expected_sim_ids, None)
+    if let Err(err) =
+        site_prerender::sim_index::validate_sim_index(&index, expected_sim_ids, &ledger.published)
     {
         out.push(Finding::new("sim-index", path, err));
     }
+    check_sim_index_provenance(&index, ledger, stamp, &mut out);
     for sim in &index.simulations {
-        let html_path = built_dir.join(format!("simulations/{}/index.html", sim.id));
-        if !html_path.is_file() {
-            out.push(Finding::new(
-                "sim-index",
-                path,
-                format!(
-                    "{}: built page simulations/{}/index.html missing",
-                    sim.id, sim.id
-                ),
-            ));
-        }
-        for (field, rel) in [
-            ("boot_js", sim.boot_js.as_str()),
-            ("web_js", sim.web_js.as_str()),
-        ] {
-            if !built_dir.join(rel.trim_start_matches('/')).is_file() {
-                out.push(Finding::new(
-                    "sim-index",
-                    path,
-                    format!("{}: {field} '{rel}' missing on disk", sim.id),
-                ));
-            }
-        }
-        check_sim_index_asset_sha(
-            built_dir,
-            &sim.poster_image,
-            &sim.poster_sha256,
-            &sim.id,
-            "poster_image",
-            &mut out,
-        );
-        check_sim_index_asset_sha(
-            built_dir,
-            &sim.wasm_file,
-            &sim.wasm_sha256,
-            &sim.id,
-            "wasm_file",
-            &mut out,
-        );
+        check_sim_index_entry(sim, built_dir, &mut out);
     }
     out
 }
@@ -2652,87 +2738,113 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn enforces_sim_index_v1_strict_schema_and_asset_integrity() {
-        use site_prerender::sim_index::{
-            compute_scenario_hash, compute_sim_fingerprint, sha256_hex_bytes, SimBeat,
-            SimIndexEntry, SimIndexV1, SimScenario,
-        };
+    const SIM_COMMIT: &str = "1111111111111111111111111111111111111111";
+    const SIM_TIME: &str = "2026-12-09T10:11:12-05:00";
 
-        let dir = std::env::temp_dir().join(format!("ipaiml-simidx-{}", std::process::id()));
+    /// A one-simulation built tree plus the index that matches it, for `check_sim_index` tests.
+    fn sim_index_fixture(
+        tag: &str,
+        poster: &[u8],
+    ) -> (
+        std::path::PathBuf,
+        site_prerender::sim_index::SimIndexV1,
+        site_prerender::sim_index::PublishedLedger,
+        site_prerender::stamp::BuildStamp,
+    ) {
+        use site_prerender::sim_index::{
+            compute_content_digest, compute_scenario_hash, compute_sim_fingerprint,
+            sha256_hex_bytes, PublishedLedger, SimBeat, SimIndexEntry, SimIndexV1, SimScenario,
+            FINGERPRINT_SOURCE_LEGACY,
+        };
+        let dir = std::env::temp_dir().join(format!("ipaiml-simidx-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("simulations/orb-demo")).unwrap();
         fs::create_dir_all(dir.join("posters/simulations")).unwrap();
         fs::create_dir_all(dir.join("sim")).unwrap();
         fs::write(dir.join("simulations/orb-demo/index.html"), "<html></html>").unwrap();
-        let poster_bytes = make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16);
         let wasm_bytes = b"wasm-bin";
-        fs::write(dir.join("posters/simulations/orb-demo.png"), &poster_bytes).unwrap();
+        fs::write(dir.join("posters/simulations/orb-demo.png"), poster).unwrap();
         fs::write(dir.join("sim/sim_boot.0123456789abcdef.js"), b"export {}").unwrap();
         fs::write(dir.join("sim/sim_web.0123456789abcdef.js"), b"export {}").unwrap();
         fs::write(dir.join("sim/sim_web_bg.0123456789abcdef.wasm"), wasm_bytes).unwrap();
+        let wasm_sha256 = sha256_hex_bytes(wasm_bytes);
 
         let beats = vec![SimBeat {
             at_s: 0.0,
             label: "Init".into(),
             narration: "Orbit begins".into(),
         }];
-        let sc = SimScenario {
+        let scenarios = vec![SimScenario {
             id: "baseline".into(),
             title: "Baseline".into(),
             scenario_hash: compute_scenario_hash("baseline", "Baseline", 10.0, false, &beats),
-            behavior_state_hash: "a".repeat(64),
-            behavior_frame_hash: "b".repeat(64),
+            behavior_state_hash: wasm_sha256.clone(),
             duration_s: 10.0,
             silent: false,
             beats,
-        };
-        let scenarios = vec![sc];
-        let fp = compute_sim_fingerprint(&scenarios);
-        let valid = SimIndexV1 {
+        }];
+        let simulations = vec![SimIndexEntry {
+            id: "orb-demo".into(),
+            title: "Orbital Demo".into(),
+            category: "orbital".into(),
+            difficulty: "intro".into(),
+            mechanism: "Symplectic integrator".into(),
+            concept_tags: vec![
+                "orbital-mechanics".into(),
+                "symplectic-integration".into(),
+                "astrodynamics".into(),
+            ],
+            failure_modes: vec!["Energy drift".into()],
+            presets: vec!["earth_sun".into()],
+            course_topics: vec!["Astrodynamics".into()],
+            contract: "Energy drift < 1e-9".into(),
+            crate_name: "sim-web".into(),
+            repo_commit: "2".repeat(40),
+            fingerprint: compute_sim_fingerprint(&scenarios),
+            fingerprint_source: FINGERPRINT_SOURCE_LEGACY.into(),
+            track_d_score: 80,
+            page_url: "https://interactive.paiml.com/simulations/orb-demo/".into(),
+            poster_image: "/posters/simulations/orb-demo.png".into(),
+            poster_sha256: sha256_hex_bytes(poster),
+            pack: "sim".into(),
+            boot_js: "/sim/sim_boot.0123456789abcdef.js".into(),
+            web_js: "/sim/sim_web.0123456789abcdef.js".into(),
+            wasm_file: "/sim/sim_web_bg.0123456789abcdef.wasm".into(),
+            wasm_sha256,
+            scenarios,
+        }];
+        let index = SimIndexV1 {
             schema_version: "1.0.0".into(),
-            generated_at: "2026-12-08T00:00:00Z".into(),
-            site_commit: "1".repeat(40),
-            simulations: vec![SimIndexEntry {
-                id: "orb-demo".into(),
-                title: "Orbital Demo".into(),
-                category: "orbital".into(),
-                difficulty: "intro".into(),
-                mechanism: "Symplectic integrator".into(),
-                concept_tags: vec![
-                    "orbital-mechanics".into(),
-                    "symplectic-integration".into(),
-                    "astrodynamics".into(),
-                ],
-                failure_modes: vec!["Energy drift".into()],
-                presets: vec!["earth_sun".into()],
-                course_topics: vec!["Astrodynamics".into()],
-                contract: "Energy drift < 1e-9".into(),
-                crate_name: "sim-web".into(),
-                repo_commit: "2".repeat(40),
-                fingerprint: fp,
-                fingerprint_source: "sim-product-v1".into(),
-                track_d_score: 80,
-                page_url: "https://interactive.paiml.com/simulations/orb-demo/".into(),
-                poster_image: "/posters/simulations/orb-demo.png".into(),
-                poster_sha256: sha256_hex_bytes(&poster_bytes),
-                pack: "sim".into(),
-                boot_js: "/sim/sim_boot.0123456789abcdef.js".into(),
-                web_js: "/sim/sim_web.0123456789abcdef.js".into(),
-                wasm_file: "/sim/sim_web_bg.0123456789abcdef.wasm".into(),
-                wasm_sha256: sha256_hex_bytes(wasm_bytes),
-                scenarios,
-            }],
+            generated_at: SIM_TIME.into(),
+            site_commit: SIM_COMMIT.into(),
+            content_digest: compute_content_digest(&simulations),
+            simulations,
             retired: Vec::new(),
         };
-        let expected: BTreeSet<String> = ["orb-demo".to_string()].into_iter().collect();
+        let ledger = PublishedLedger {
+            published: ["orb-demo".to_string()].into_iter().collect(),
+            retired: Vec::new(),
+        };
+        let stamp = site_prerender::stamp::BuildStamp::new(SIM_COMMIT, SIM_TIME).unwrap();
+        (dir, index, ledger, stamp)
+    }
+
+    fn orb_expected() -> BTreeSet<String> {
+        ["orb-demo".to_string()].into_iter().collect()
+    }
+
+    #[test]
+    fn enforces_sim_index_v1_strict_schema_and_asset_integrity() {
+        let poster = make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16);
+        let (dir, valid, ledger, stamp) = sim_index_fixture("assets", &poster);
+        let expected = orb_expected();
         let valid_raw = serde_json::to_string(&valid).unwrap();
-        assert!(check_sim_index(&valid_raw, &expected, &dir).is_empty());
+        assert!(check_sim_index(&valid_raw, &expected, &dir, &ledger, &stamp).is_empty());
 
         // Unknown field rejected by deny_unknown_fields + forbidden word + bad link
         let unknown_raw =
             r#"{"schema_version":"1.0.0","extra":1,"note":"proven https://example.com/"}"#;
-        let f_unk = check_sim_index(unknown_raw, &expected, &dir);
+        let f_unk = check_sim_index(unknown_raw, &expected, &dir, &ledger, &stamp);
         assert!(f_unk.iter().any(|x| x.rule == "public-links"));
         assert!(f_unk.iter().any(|x| x.rule == "proof-first"));
         assert!(f_unk
@@ -2753,7 +2865,7 @@ mod tests {
         )
         .unwrap();
         let bad_raw = serde_json::to_string(&bad).unwrap();
-        let f_bad = check_sim_index(&bad_raw, &extra_exp, &dir);
+        let f_bad = check_sim_index(&bad_raw, &extra_exp, &dir, &ledger, &stamp);
         assert!(f_bad.iter().any(|x| x.message.contains("schema_version")));
         assert!(f_bad.iter().any(|x| x
             .message
@@ -2765,6 +2877,98 @@ mod tests {
         assert!(f_bad
             .iter()
             .any(|x| x.message.contains("wasm_file") && x.message.contains("sha256 mismatch")));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sim_index_poster_must_be_1200x630_by_its_ihdr() {
+        let expected = orb_expected();
+        for (tag, poster, needle) in [
+            (
+                "small",
+                make_png_header(OG_PNG_WIDTH / 2, OG_PNG_HEIGHT / 2, 16),
+                "600x315",
+            ),
+            (
+                "junk",
+                b"not a png at all, only text bytes".to_vec(),
+                "not a PNG",
+            ),
+        ] {
+            let (dir, index, ledger, stamp) = sim_index_fixture(tag, &poster);
+            let raw = serde_json::to_string(&index).unwrap();
+            let found = check_sim_index(&raw, &expected, &dir, &ledger, &stamp);
+            assert!(
+                found
+                    .iter()
+                    .any(|f| f.rule == "sim-index" && f.message.contains(needle)),
+                "{tag}: {found:?}"
+            );
+            let _ = fs::remove_dir_all(&dir);
+        }
+        let ok = make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16);
+        assert_eq!(png_dimensions(&ok), Some((OG_PNG_WIDTH, OG_PNG_HEIGHT)));
+        assert_eq!(png_dimensions(&ok[..23]), None);
+    }
+
+    #[test]
+    fn sim_index_must_be_the_gated_commit_and_enforce_the_ledger() {
+        use site_prerender::sim_index::RetiredSim;
+        let poster = make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16);
+        let (dir, index, ledger, stamp) = sim_index_fixture("ledger", &poster);
+        let expected = orb_expected();
+        let run = |index: &site_prerender::sim_index::SimIndexV1,
+                   ledger: &site_prerender::sim_index::PublishedLedger,
+                   stamp: &site_prerender::stamp::BuildStamp| {
+            let raw = serde_json::to_string(index).unwrap();
+            check_sim_index(&raw, &expected, &dir, ledger, stamp)
+        };
+
+        // Another commit or committer time than the one being gated is refused.
+        let other_commit =
+            site_prerender::stamp::BuildStamp::new(&"9".repeat(40), SIM_TIME).unwrap();
+        assert!(run(&index, &ledger, &other_commit)
+            .iter()
+            .any(|f| f.message.contains("is not the commit being gated")));
+        let other_time =
+            site_prerender::stamp::BuildStamp::new(SIM_COMMIT, "2027-01-01T00:00:00Z").unwrap();
+        assert!(run(&index, &ledger, &other_time)
+            .iter()
+            .any(|f| f.message.contains("committer time")));
+
+        // A published id that is in neither simulations[] nor retired[] is refused.
+        let mut dropped = ledger.clone();
+        dropped.published.insert("gone-sim".into());
+        assert!(run(&index, &dropped, &stamp)
+            .iter()
+            .any(|f| f.message.contains("silent drop") && f.message.contains("gone-sim")));
+
+        // A live id that is missing from the published file is refused.
+        let mut unpublished = ledger.clone();
+        unpublished.published.clear();
+        assert!(run(&index, &unpublished, &stamp)
+            .iter()
+            .any(|f| f.message.contains("missing from published-ids")));
+
+        // A retirement recorded in the ledger must appear in the index, and vice versa.
+        let record = RetiredSim {
+            id: "gone-sim".into(),
+            retired_at: "2026-12-09T00:00:00Z".into(),
+            reason: "superseded".into(),
+            replacement_id: Some("orb-demo".into()),
+        };
+        let mut retired_ledger = dropped.clone();
+        retired_ledger.retired.push(record.clone());
+        assert!(run(&index, &retired_ledger, &stamp)
+            .iter()
+            .any(|f| f.message.contains("retired[] differs")));
+        let mut retired_index = index.clone();
+        retired_index.retired.push(record);
+        assert!(run(&retired_index, &retired_ledger, &stamp).is_empty());
+        assert!(run(&retired_index, &ledger, &stamp)
+            .iter()
+            .any(|f| f.message.contains("retired[] differs")));
 
         let _ = fs::remove_dir_all(&dir);
     }
