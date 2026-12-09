@@ -70,9 +70,9 @@ impl DdsC1Mount {
     fn sync_scenario_button(&self) {
         if let Ok(Some(btn)) = self.root.query_selector("button[data-sim-scenario]") {
             let label = self.controller.scenario_label();
-            let _ = btn.set_attribute("aria-label", label);
-            let _ = btn.set_attribute("title", label);
-            btn.set_text_content(Some(label));
+            let _ = btn.set_attribute("aria-label", &label);
+            let _ = btn.set_attribute("title", &label);
+            btn.set_text_content(Some(&label));
         }
     }
 
@@ -218,7 +218,7 @@ fn resolve_canvas_preset(
 fn mount_all(window: &Window, document: &Document) {
     let search = window.location().search().unwrap_or_default();
     let (embed, chrome_zero, alpha) = parse_embed_flags(&search);
-    let start_manual = chrome_zero || parse_manual_step_query(&search);
+    let start_manual = parse_manual_step_query(&search);
     let query_preset = parse_sim_query(&search);
     apply_embed_attrs(document, chrome_zero, alpha);
 
@@ -526,8 +526,12 @@ fn wire_pointer_up_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC
 
     let m_wheel = Rc::clone(mount);
     let on_wheel = Closure::<dyn FnMut(WheelEvent)>::new(move |ev: WheelEvent| {
+        let dy = ev.delta_y();
+        if !dy.is_finite() || dy == 0.0 {
+            return;
+        }
         ev.prevent_default();
-        let factor = if ev.delta_y() > 0.0 { 1.10 } else { 1.0 / 1.10 };
+        let factor = if dy > 0.0 { 1.10 } else { 1.0 / 1.10 };
         if let Ok(mut inner) = m_wheel.try_borrow_mut() {
             inner.controller.zoom_camera(factor);
         }

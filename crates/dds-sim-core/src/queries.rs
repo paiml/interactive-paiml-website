@@ -15,7 +15,8 @@ pub struct LeagueMatchCount {
     pub total_goals: u32,
 }
 
-/// Per-season goal aggregate for two-engine SQL vs Python parity (`c1-two-engines`).
+/// Per-season goal aggregate comparing two independent Rust reference implementations
+/// of SQL (`GROUP BY`) and pandas-style row-accumulation over `SoccerDb` (`c1-two-engines`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeasonGoalRow {
     pub season_idx: u8,
@@ -150,8 +151,8 @@ impl SoccerDb {
             .collect()
     }
 
-    /// C1 1.2.3 (single-pass grouped path): Bucket-aggregate goals per season for `league_id`
-    /// over in-memory synthetic CC0 rows (models SQL `GROUP BY season` without an external engine).
+    /// C1 1.2.3 (single-pass grouped path): Independent Rust reference implementation of SQL
+    /// `GROUP BY season` bucket aggregation over `SoccerDb` (no external SQL engine).
     #[must_use]
     pub fn goals_per_season_sql(&self, league_id: u16) -> [SeasonGoalRow; 8] {
         let mut mc = [0u32; 8];
@@ -175,8 +176,8 @@ impl SoccerDb {
         })
     }
 
-    /// C1 1.2.3 (per-season filter path): Independent filter-and-sum over in-memory synthetic CC0
-    /// rows (models Python `DataFrame` filtering without an external runtime).
+    /// C1 1.2.3 (per-season filter path): Independent Rust reference implementation of
+    /// pandas-style per-season row filtering and accumulation over `SoccerDb` (no external runtime).
     #[must_use]
     pub fn goals_per_season_python(&self, league_id: u16) -> [SeasonGoalRow; 8] {
         std::array::from_fn(|s| {
@@ -203,8 +204,9 @@ impl SoccerDb {
         })
     }
 
-    /// C1 1.2.3: Twin-algorithm parity check between single-pass bucket aggregation and per-season
-    /// filter-and-sum over the synthetic CC0 `SoccerDb` rows (not an external SQL engine).
+    /// C1 1.2.3: Self-consistency parity check comparing the two independent Rust reference
+    /// implementations (SQL `GROUP BY` bucket aggregation vs pandas-style per-season row
+    /// accumulation) over the same `SoccerDb`.
     #[must_use]
     pub fn two_engines_parity(&self, league_id: u16) -> bool {
         self.goals_per_season_sql(league_id) == self.goals_per_season_python(league_id)
