@@ -1,0 +1,9 @@
+# Structured retirement records copied verbatim into sim-index retired[].
+# A record names a simulation id that is in published-ids.toml and no longer live:
+#   [[retired]]
+#   id = "example-sim"
+#   retired_at = "2026-01-01T00:00:00Z"
+#   reason = "why it was retired"
+#   replacement_id = "live-sim-id"   # optional; must be a live simulation
+# Nothing has been retired yet.
+retired = []

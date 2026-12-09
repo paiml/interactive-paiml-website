@@ -230,7 +230,7 @@ live_edit_recovery = "Edit diffusivity past 4*alpha*dt/dx^2 > 1 -> FALSIFIED; pr
 [[item]]
 hour = "H12"
 kind = "game"
-pack = "arcade3d-pack-01"
+pack = "dracula3d"
 slug = "tunnel-runner-3d"
 title = "3D Tunnel Runner"
 renderer = "webgl2"
@@ -240,9 +240,9 @@ live_edit_recovery = "Edit obstacle density blocking all lanes -> FALSIFIED; pro
 [[item]]
 hour = "H12"
 kind = "simulation"
-pack = "sim3d-pack-01"
+pack = "sim-pack-04"
 slug = "raymarch-sdf-3d"
 title = "Raymarching SDF 3D"
-renderer = "webgl2"
+renderer = "canvas2d"
 contract = "Lipschitz step safety |nabla f| <= 1"
 live_edit_recovery = "Edit step multiplier > 1 -> FALSIFIED; project step multiplier <= 1.0"

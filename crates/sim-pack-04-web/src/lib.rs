@@ -1,6 +1,8 @@
-//! `sim-pack-04-web` — Spatial SEIR Grid in zero-JS Rust+WASM Canvas2D.
+//! `sim-pack-04-web` — Spatial SEIR Grid, 2D Heat Plate & SDF Raymarcher in zero-JS Rust+WASM Canvas2D.
 
 pub mod common;
+pub mod heat_equation;
+pub mod raymarch_sdf;
 pub mod sim;
 pub mod spatial_seir;
 

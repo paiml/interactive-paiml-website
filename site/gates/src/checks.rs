@@ -795,9 +795,17 @@ fn check_mp4_export_dom(doc: &Html, path: &str, out: &mut Vec<Finding>) {
         doc,
         path,
         &[
-            ".sim-export-bar[data-mp4-export-bar][data-mp4-canvas][data-mp4-hud-selectors]",
+            ".sim-export-bar[data-mp4-export-bar][data-mp4-canvas][data-mp4-hud-selectors][data-mp4-url]",
             "select[data-mp4-duration]",
+            "select[data-mp4-resolution]",
             "select[data-mp4-framing]",
+            "details.mp4-burnins[data-mp4-burnins]",
+            "select[data-mp4-preset]",
+            "input[type=\"checkbox\"][data-mp4-burn=\"url\"]",
+            "input[type=\"checkbox\"][data-mp4-burn=\"math\"]",
+            "input[type=\"checkbox\"][data-mp4-burn=\"static\"]",
+            "input[type=\"checkbox\"][data-mp4-burn=\"dynamic\"]",
+            "input[type=\"checkbox\"][data-mp4-burn=\"code\"]",
             "button[data-mp4-export-trigger]",
             "output[data-mp4-output]",
         ],
@@ -987,6 +995,11 @@ fn check_share_template(
     usize::from(has_logo) + link_hits
 }
 
+const PNG_SIGNATURE: &[u8; 8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+const OG_PNG_WIDTH: u32 = 1200;
+const OG_PNG_HEIGHT: u32 = 630;
+const MAX_OG_PNG_BYTES: usize = 307_200;
+
 fn meta_content<'a>(doc: &'a Html, prop: &str) -> Option<&'a str> {
     let q = format!("meta[property=\"{prop}\"]");
     doc.select(&sel(&q))
@@ -994,6 +1007,92 @@ fn meta_content<'a>(doc: &'a Html, prop: &str) -> Option<&'a str> {
         .and_then(|m| m.value().attr("content"))
         .map(str::trim)
         .filter(|s| !s.is_empty())
+}
+
+fn meta_name_content<'a>(doc: &'a Html, name: &str) -> Option<&'a str> {
+    let q = format!("meta[name=\"{name}\"]");
+    doc.select(&sel(&q))
+        .next()
+        .and_then(|m| m.value().attr("content"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn expected_og_type(path: &str) -> &'static str {
+    let trimmed = path.trim_end_matches("/index.html").trim_matches('/');
+    if trimmed.contains('/') {
+        "article"
+    } else {
+        "website"
+    }
+}
+
+/// Width and height read from the PNG signature and IHDR chunk; `None` when the bytes are not a
+/// PNG with a leading IHDR.
+fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || &bytes[..8] != PNG_SIGNATURE || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    Some((width, height))
+}
+
+fn validate_og_png_bytes(bytes: &[u8], path: &str, url: &str, out: &mut Vec<Finding>) {
+    if bytes.is_empty() || bytes.len() > MAX_OG_PNG_BYTES {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!(
+                "og:image PNG size {} B outside 1..={MAX_OG_PNG_BYTES} B: {url}",
+                bytes.len()
+            ),
+        ));
+        return;
+    }
+    let Some((width, height)) = png_dimensions(bytes) else {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!("og:image target is not a valid PNG with IHDR header: {url}"),
+        ));
+        return;
+    };
+    if width != OG_PNG_WIDTH || height != OG_PNG_HEIGHT {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!(
+                "og:image PNG dimensions {width}x{height} != {OG_PNG_WIDTH}x{OG_PNG_HEIGHT}: {url}"
+            ),
+        ));
+    }
+}
+
+fn check_og_image_target(url: &str, path: &str, built_dir: &Path, out: &mut Vec<Finding>) {
+    if !url.ends_with(".png") {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!("og:image must be a .png raster (SVG/other forbidden): {url}"),
+        ));
+        return;
+    }
+    let rel = url
+        .strip_prefix("https://interactive.paiml.com/")
+        .or_else(|| url.strip_prefix('/'))
+        .unwrap_or("");
+    let file_path = built_dir.join(rel);
+    if rel.is_empty() || !file_path.is_file() {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!("og:image target missing on disk: {url}"),
+        ));
+        return;
+    }
+    let bytes = fs::read(&file_path).unwrap_or_default();
+    validate_og_png_bytes(&bytes, path, url, out);
 }
 
 fn check_og_metadata(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Finding>) -> bool {
@@ -1007,7 +1106,7 @@ fn check_og_metadata(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Fin
     if canonical.is_none() {
         out.push(Finding::new("og-integrity", path, "missing canonical link"));
     }
-    for prop in ["og:site_name", "og:title", "og:description"] {
+    for prop in ["og:site_name", "og:title", "og:description", "og:image:alt"] {
         if meta_content(doc, prop).is_none() {
             out.push(Finding::new(
                 "og-integrity",
@@ -1015,6 +1114,30 @@ fn check_og_metadata(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Fin
                 format!("missing {prop}"),
             ));
         }
+    }
+    let want_type = expected_og_type(path);
+    if meta_content(doc, "og:type") != Some(want_type) {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!("expected og:type='{want_type}'"),
+        ));
+    }
+    if meta_name_content(doc, "twitter:card") != Some("summary_large_image") {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            "missing or invalid twitter:card (expected summary_large_image)",
+        ));
+    }
+    if meta_content(doc, "og:image:width") != Some("1200")
+        || meta_content(doc, "og:image:height") != Some("630")
+    {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            "missing or invalid og:image:width/height (expected 1200x630)",
+        ));
     }
     let og_url = meta_content(doc, "og:url");
     if og_url.is_none() || (canonical.is_some() && og_url != canonical) {
@@ -1024,24 +1147,77 @@ fn check_og_metadata(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Fin
             "missing or mismatched og:url vs canonical",
         ));
     }
-    let og_img = meta_content(doc, "og:image");
-    match og_img {
+    match meta_content(doc, "og:image") {
         None => out.push(Finding::new("og-integrity", path, "missing og:image")),
-        Some(url) => {
-            let rel = url
-                .strip_prefix("https://interactive.paiml.com/")
-                .or_else(|| url.strip_prefix('/'))
-                .unwrap_or("");
-            if rel.is_empty() || !built_dir.join(rel).is_file() {
-                out.push(Finding::new(
-                    "og-integrity",
-                    path,
-                    format!("og:image target missing on disk: {url}"),
-                ));
-            }
-        }
+        Some(url) => check_og_image_target(url, path, built_dir, out),
     }
     out.len() == before
+}
+
+fn count_sitemap_products(sitemap_xml: &str) -> usize {
+    sitemap_xml
+        .split("<loc>")
+        .skip(1)
+        .filter_map(|part| part.split_once("</loc>").map(|(u, _)| u.trim()))
+        .filter(|url| {
+            url.strip_prefix("https://interactive.paiml.com/")
+                .unwrap_or("")
+                .trim_matches('/')
+                .contains('/')
+        })
+        .count()
+}
+
+fn extract_claimed_product_count(text: &str) -> Option<usize> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(\d+)\s+reproducible Sovereign AI Stack artifacts").expect("valid regex")
+    });
+    re.captures(text)
+        .and_then(|c| c.get(1))
+        .and_then(|m| m.as_str().parse::<usize>().ok())
+}
+
+/// Assert that home page hero lede and meta description match the exact product URL count in `sitemap.xml`.
+pub fn check_home_product_count(home_html: &str, sitemap_xml: &str) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let sitemap_products = count_sitemap_products(sitemap_xml);
+    if sitemap_products == 0 {
+        out.push(Finding::new(
+            "home-count",
+            "sitemap.xml",
+            "anti-vacuity refusal: sitemap.xml contains 0 product URLs",
+        ));
+        return out;
+    }
+    let doc = Html::parse_document(home_html);
+    let desc_claimed =
+        meta_name_content(&doc, "description").and_then(extract_claimed_product_count);
+    if desc_claimed != Some(sitemap_products) {
+        out.push(Finding::new(
+            "home-count",
+            "index.html",
+            format!(
+                "home meta description claims {desc_claimed:?} artifacts, sitemap.xml has {sitemap_products} product URLs"
+            ),
+        ));
+    }
+    let hero_claimed = doc
+        .select(&sel("section#hero p.lede"))
+        .next()
+        .map(|p| p.text().collect::<String>())
+        .as_deref()
+        .and_then(extract_claimed_product_count);
+    if hero_claimed != Some(sitemap_products) {
+        out.push(Finding::new(
+            "home-count",
+            "index.html",
+            format!(
+                "home hero lede claims {hero_claimed:?} artifacts, sitemap.xml has {sitemap_products} product URLs"
+            ),
+        ));
+    }
+    out
 }
 
 /// Metrics returned for SHACL graph export on one inspected HTML page.
@@ -1094,7 +1270,12 @@ fn check_universal_csp(doc: &Html, path: &str, policy: ScriptPolicy<'_>, out: &m
     let script_safe =
         !script_src.contains("'unsafe-inline'") && !script_src.contains("'unsafe-eval'");
     let zero_ok = !matches!(policy, ScriptPolicy::Zero) || script_src == "script-src 'none'";
-    if !(base_ok && script_safe && zero_ok) {
+    let no_meta_framing = !content.contains("frame-ancestors")
+        && doc
+            .select(&sel("meta[http-equiv=\"X-Frame-Options\"]"))
+            .next()
+            .is_none();
+    if !(base_ok && script_safe && zero_ok && no_meta_framing) {
         out.push(Finding::new(
             "csp",
             path,
@@ -1592,6 +1773,186 @@ pub fn check_api_surfaces(raw: &str) -> Vec<Finding> {
     out
 }
 
+fn check_sim_index_asset_sha(
+    built_dir: &Path,
+    web_path: &str,
+    expected_sha: &str,
+    sim_id: &str,
+    field: &str,
+    out: &mut Vec<Finding>,
+) -> Option<Vec<u8>> {
+    let disk_path = built_dir.join(web_path.trim_start_matches('/'));
+    let Ok(bytes) = fs::read(&disk_path) else {
+        out.push(Finding::new(
+            "sim-index",
+            "api/v1/sim-index.json",
+            format!("{sim_id}: {field} '{web_path}' missing on disk"),
+        ));
+        return None;
+    };
+    let actual = site_prerender::sim_index::sha256_hex_bytes(&bytes);
+    if actual != expected_sha {
+        out.push(Finding::new(
+            "sim-index",
+            "api/v1/sim-index.json",
+            format!("{sim_id}: {field} sha256 mismatch (got {actual})"),
+        ));
+    }
+    Some(bytes)
+}
+
+/// The poster must really be a 1200x630 PNG: read from its IHDR, not inferred from the suffix.
+fn check_sim_index_poster_dimensions(sim_id: &str, bytes: &[u8], out: &mut Vec<Finding>) {
+    let wanted = (OG_PNG_WIDTH, OG_PNG_HEIGHT);
+    match png_dimensions(bytes) {
+        Some(dims) if dims == wanted => {}
+        Some((w, h)) => out.push(Finding::new(
+            "sim-index",
+            "api/v1/sim-index.json",
+            format!(
+                "{sim_id}: poster_image is {w}x{h}, contract requires {OG_PNG_WIDTH}x{OG_PNG_HEIGHT}"
+            ),
+        )),
+        None => out.push(Finding::new(
+            "sim-index",
+            "api/v1/sim-index.json",
+            format!("{sim_id}: poster_image is not a PNG with an IHDR header"),
+        )),
+    }
+}
+
+fn check_sim_index_entry(
+    sim: &site_prerender::sim_index::SimIndexEntry,
+    built_dir: &Path,
+    out: &mut Vec<Finding>,
+) {
+    let path = "api/v1/sim-index.json";
+    let html_path = built_dir.join(format!("simulations/{}/index.html", sim.id));
+    if !html_path.is_file() {
+        out.push(Finding::new(
+            "sim-index",
+            path,
+            format!(
+                "{}: built page simulations/{}/index.html missing",
+                sim.id, sim.id
+            ),
+        ));
+    }
+    for (field, rel) in [
+        ("boot_js", sim.boot_js.as_str()),
+        ("web_js", sim.web_js.as_str()),
+    ] {
+        if !built_dir.join(rel.trim_start_matches('/')).is_file() {
+            out.push(Finding::new(
+                "sim-index",
+                path,
+                format!("{}: {field} '{rel}' missing on disk", sim.id),
+            ));
+        }
+    }
+    if let Some(poster) = check_sim_index_asset_sha(
+        built_dir,
+        &sim.poster_image,
+        &sim.poster_sha256,
+        &sim.id,
+        "poster_image",
+        out,
+    ) {
+        check_sim_index_poster_dimensions(&sim.id, &poster, out);
+    }
+    check_sim_index_asset_sha(
+        built_dir,
+        &sim.wasm_file,
+        &sim.wasm_sha256,
+        &sim.id,
+        "wasm_file",
+        out,
+    );
+}
+
+/// The index must be the one built at the commit the gate runs at, and must carry the
+/// committed retirement records verbatim.
+fn check_sim_index_provenance(
+    index: &site_prerender::sim_index::SimIndexV1,
+    ledger: &site_prerender::sim_index::PublishedLedger,
+    stamp: &site_prerender::stamp::BuildStamp,
+    out: &mut Vec<Finding>,
+) {
+    let path = "api/v1/sim-index.json";
+    if index.site_commit != stamp.commit() {
+        out.push(Finding::new(
+            "sim-index",
+            path,
+            format!(
+                "site_commit {} is not the commit being gated {}",
+                index.site_commit,
+                stamp.commit()
+            ),
+        ));
+    }
+    if index.generated_at != stamp.time() {
+        out.push(Finding::new(
+            "sim-index",
+            path,
+            format!(
+                "generated_at {} is not the committer time {} of the gated commit",
+                index.generated_at,
+                stamp.time()
+            ),
+        ));
+    }
+    if index.retired != ledger.retired {
+        out.push(Finding::new(
+            "sim-index",
+            path,
+            "retired[] differs from the committed content/sim-index/retired.toml",
+        ));
+    }
+}
+
+/// Validate `api/v1/sim-index.json` strictly (`deny_unknown_fields`), schema `1.0.0`,
+/// simulation-page coverage, required fields, scenario and content digests, the no-silent-drop
+/// ledger, the build stamp, and on-disk asset digests and poster dimensions.
+pub fn check_sim_index(
+    raw: &str,
+    expected_sim_ids: &BTreeSet<String>,
+    built_dir: &Path,
+    ledger: &site_prerender::sim_index::PublishedLedger,
+    stamp: &site_prerender::stamp::BuildStamp,
+) -> Vec<Finding> {
+    let path = "api/v1/sim-index.json";
+    let mut out = Vec::new();
+    check_public_links(raw, path, &mut out);
+    if contains_proven_word(raw) {
+        out.push(Finding::new(
+            "proof-first",
+            path,
+            "sim-index JSON contains forbidden word 'proven'",
+        ));
+    }
+    let index = match serde_json::from_str::<site_prerender::sim_index::SimIndexV1>(raw) {
+        Ok(idx) => idx,
+        Err(err) => {
+            out.push(Finding::new(
+                "sim-index",
+                path,
+                format!("invalid sim-index-v1 JSON: {err}"),
+            ));
+            return out;
+        }
+    };
+    if let Err(err) =
+        site_prerender::sim_index::validate_sim_index(&index, expected_sim_ids, &ledger.published)
+    {
+        out.push(Finding::new("sim-index", path, err));
+    }
+    check_sim_index_provenance(&index, ledger, stamp, &mut out);
+    for sim in &index.simulations {
+        check_sim_index_entry(sim, built_dir, &mut out);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1737,7 +2098,13 @@ mod tests {
         let _ = fs::create_dir_all(tmp.join("apr"));
         let _ = fs::create_dir_all(tmp.join("arcade-pack-01"));
         fs::write(tmp.join("apr/bad.apr"), b"bytes").unwrap();
-        fs::write(tmp.join("apr/og.svg"), b"<svg/>").unwrap();
+        let mut fake_png = Vec::with_capacity(24);
+        fake_png.extend_from_slice(PNG_SIGNATURE);
+        fake_png.extend_from_slice(&13u32.to_be_bytes());
+        fake_png.extend_from_slice(b"IHDR");
+        fake_png.extend_from_slice(&OG_PNG_WIDTH.to_be_bytes());
+        fake_png.extend_from_slice(&OG_PNG_HEIGHT.to_be_bytes());
+        fs::write(tmp.join("apr/og.png"), &fake_png).unwrap();
         fs::write(
             tmp.join("arcade-pack-01/arcade_pack_01_boot.0123456789abcdef.js"),
             b"export default 0;",
@@ -1762,10 +2129,15 @@ mod tests {
              <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'\">\
              <link rel=\"canonical\" href=\"https://interactive.paiml.com/games/pac-maze-2d/\">\
              <meta property=\"og:site_name\" content=\"interactive.paiml.com\">\
+             <meta property=\"og:type\" content=\"article\">\
              <meta property=\"og:title\" content=\"Game\">\
              <meta property=\"og:description\" content=\"Live editor\">\
              <meta property=\"og:url\" content=\"https://interactive.paiml.com/games/pac-maze-2d/\">\
-             <meta property=\"og:image\" content=\"/apr/og.svg\">\
+             <meta property=\"og:image\" content=\"/apr/og.png\">\
+             <meta property=\"og:image:width\" content=\"1200\">\
+             <meta property=\"og:image:height\" content=\"630\">\
+             <meta property=\"og:image:alt\" content=\"Game\">\
+             <meta name=\"twitter:card\" content=\"summary_large_image\">\
              <script type=\"module\" src=\"/arcade-pack-01/arcade_pack_01_boot.0123456789abcdef.js\"></script>\
              </head><body><h1>Game</h1><section id=\"sim\"><h2>Stage</h2>\
              <div class=\"sim-stage-wrap\" data-sim-root tabindex=\"0\" role=\"region\" aria-label=\"Stage\">\
@@ -1958,13 +2330,13 @@ mod tests {
         let f_og = check_html_page(bad_og, "og.html", ScriptPolicy::Zero, false, dir);
         assert!(f_og
             .iter()
-            .any(|x| x.rule == "og-integrity" && x.message.contains("og:image target missing")));
+            .any(|x| x.rule == "og-integrity" && x.message.contains("must be a .png raster")));
 
-        let bad_og_rel = "<!DOCTYPE html><html><head><link rel=\"canonical\" href=\"https://interactive.paiml.com/a/\"><meta property=\"og:url\" content=\"https://interactive.paiml.com/a/\"><meta property=\"og:image\" content=\"/also-missing.svg\"></head><body><h1>Hi</h1></body></html>";
+        let bad_og_rel = "<!DOCTYPE html><html><head><link rel=\"canonical\" href=\"https://interactive.paiml.com/a/\"><meta property=\"og:url\" content=\"https://interactive.paiml.com/a/\"><meta property=\"og:image\" content=\"/also-missing.png\"></head><body><h1>Hi</h1></body></html>";
         let f_og_rel = check_html_page(bad_og_rel, "og2.html", ScriptPolicy::Zero, false, dir);
         assert!(f_og_rel
             .iter()
-            .any(|x| x.rule == "og-integrity" && x.message.contains("also-missing.svg")));
+            .any(|x| x.rule == "og-integrity" && x.message.contains("also-missing.png")));
     }
 
     #[test]
@@ -2163,6 +2535,449 @@ mod tests {
         assert!(run(&items(false, "a/"))[0].message.contains("disagrees"));
         assert!(run(&items(true, "b/"))[0].message.contains("no built page"));
         assert!(run("{bad")[0].message.contains("invalid JSON"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn make_png_header(width: u32, height: u32, extra_bytes: usize) -> Vec<u8> {
+        let mut out = Vec::with_capacity(24 + extra_bytes);
+        out.extend_from_slice(PNG_SIGNATURE);
+        out.extend_from_slice(&13u32.to_be_bytes());
+        out.extend_from_slice(b"IHDR");
+        out.extend_from_slice(&width.to_be_bytes());
+        out.extend_from_slice(&height.to_be_bytes());
+        out.resize(24 + extra_bytes, 0);
+        out
+    }
+
+    #[test]
+    fn enforces_og_twitter_cards_png_dimensions_and_home_product_count() {
+        let dir = std::env::temp_dir().join(format!("ipaiml-og-png-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("posters")).unwrap();
+        fs::write(
+            dir.join("posters/ok.png"),
+            make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("posters/bad-sig.png"),
+            b"not a png at all 12345678",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("posters/wrong-dim.png"),
+            make_png_header(640, 360, 16),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("posters/huge.png"),
+            make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, MAX_OG_PNG_BYTES),
+        )
+        .unwrap();
+
+        let page_with_og = |og_type: &str,
+                            og_img: &str,
+                            card: &str,
+                            w: &str,
+                            h: &str,
+                            alt: &str| {
+            format!(
+                "<!DOCTYPE html><html><head>\
+                 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'\">\
+                 <link rel=\"canonical\" href=\"https://interactive.paiml.com/models/\">\
+                 <meta property=\"og:site_name\" content=\"interactive.paiml.com\">\
+                 <meta property=\"og:type\" content=\"{og_type}\">\
+                 <meta property=\"og:title\" content=\"Models\">\
+                 <meta property=\"og:description\" content=\"Models index\">\
+                 <meta property=\"og:url\" content=\"https://interactive.paiml.com/models/\">\
+                 <meta property=\"og:image\" content=\"{og_img}\">\
+                 <meta property=\"og:image:width\" content=\"{w}\">\
+                 <meta property=\"og:image:height\" content=\"{h}\">\
+                 <meta property=\"og:image:alt\" content=\"{alt}\">\
+                 <meta name=\"twitter:card\" content=\"{card}\">\
+                 </head><body><h1>Models</h1></body></html>"
+            )
+        };
+
+        let ok = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/ok.png",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(!ok.iter().any(|f| f.rule == "og-integrity"));
+
+        let svg_fail = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/ok.svg",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(svg_fail
+            .iter()
+            .any(|f| f.rule == "og-integrity" && f.message.contains("must be a .png")));
+
+        let bad_sig = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/bad-sig.png",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(bad_sig
+            .iter()
+            .any(|f| f.rule == "og-integrity" && f.message.contains("valid PNG")));
+
+        let wrong_dim = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/wrong-dim.png",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(wrong_dim
+            .iter()
+            .any(|f| f.rule == "og-integrity" && f.message.contains("640x360")));
+
+        let huge = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/huge.png",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(huge
+            .iter()
+            .any(|f| f.rule == "og-integrity" && f.message.contains("outside 1..=")));
+
+        let wrong_cards = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/ok.png",
+                "summary",
+                "640",
+                "360",
+                "",
+            ),
+            "models/ols-regression/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(wrong_cards
+            .iter()
+            .any(|f| f.message.contains("og:type='article'")));
+        assert!(wrong_cards
+            .iter()
+            .any(|f| f.message.contains("twitter:card")));
+        assert!(wrong_cards
+            .iter()
+            .any(|f| f.message.contains("og:image:width/height")));
+        assert!(wrong_cards
+            .iter()
+            .any(|f| f.message.contains("missing og:image:alt")));
+
+        let bad_xfo = "<!DOCTYPE html><html><head>\
+            <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'none'; object-src 'none'\">\
+            <meta http-equiv=\"X-Frame-Options\" content=\"DENY\">\
+            </head><body><h1>X</h1></body></html>";
+        let f_xfo = check_html_page(bad_xfo, "index.html", ScriptPolicy::Zero, false, &dir);
+        assert!(f_xfo.iter().any(|f| f.rule == "csp"));
+
+        // Home product count vs sitemap.xml falsifier tests (A-01).
+        let sitemap = "<urlset>\
+            <url><loc>https://interactive.paiml.com/</loc></url>\
+            <url><loc>https://interactive.paiml.com/models/</loc></url>\
+            <url><loc>https://interactive.paiml.com/models/ols-regression/</loc></url>\
+            <url><loc>https://interactive.paiml.com/games/studio/</loc></url>\
+            <url><loc>https://interactive.paiml.com/maps/us-economic-atlas/</loc></url>\
+            </urlset>";
+        let home_ok = "<!DOCTYPE html><html><head>\
+            <meta name=\"description\" content=\"3 reproducible Sovereign AI Stack artifacts: test\">\
+            </head><body><section id=\"hero\"><p class=\"lede\">3 reproducible Sovereign AI Stack artifacts: test</p></section></body></html>";
+        assert!(check_home_product_count(home_ok, sitemap).is_empty());
+
+        let home_off_by_two = home_ok.replace("3 reproducible", "1 reproducible");
+        let f_off = check_home_product_count(&home_off_by_two, sitemap);
+        assert_eq!(f_off.len(), 2);
+        assert!(f_off.iter().all(|f| f.rule == "home-count"));
+
+        let f_vacuous = check_home_product_count(home_ok, "<urlset></urlset>");
+        assert_eq!(f_vacuous.len(), 1);
+        assert!(f_vacuous[0].message.contains("0 product URLs"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    const SIM_COMMIT: &str = "1111111111111111111111111111111111111111";
+    const SIM_TIME: &str = "2026-12-09T10:11:12-05:00";
+
+    /// A one-simulation built tree plus the index that matches it, for `check_sim_index` tests.
+    fn sim_index_fixture(
+        tag: &str,
+        poster: &[u8],
+    ) -> (
+        std::path::PathBuf,
+        site_prerender::sim_index::SimIndexV1,
+        site_prerender::sim_index::PublishedLedger,
+        site_prerender::stamp::BuildStamp,
+    ) {
+        use site_prerender::sim_index::{
+            compute_content_digest, compute_scenario_hash, compute_sim_fingerprint,
+            sha256_hex_bytes, PublishedLedger, SimBeat, SimIndexEntry, SimIndexV1, SimScenario,
+            FINGERPRINT_SOURCE_LEGACY,
+        };
+        let dir = std::env::temp_dir().join(format!("ipaiml-simidx-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("simulations/orb-demo")).unwrap();
+        fs::create_dir_all(dir.join("posters/simulations")).unwrap();
+        fs::create_dir_all(dir.join("sim")).unwrap();
+        fs::write(dir.join("simulations/orb-demo/index.html"), "<html></html>").unwrap();
+        let wasm_bytes = b"wasm-bin";
+        fs::write(dir.join("posters/simulations/orb-demo.png"), poster).unwrap();
+        fs::write(dir.join("sim/sim_boot.0123456789abcdef.js"), b"export {}").unwrap();
+        fs::write(dir.join("sim/sim_web.0123456789abcdef.js"), b"export {}").unwrap();
+        fs::write(dir.join("sim/sim_web_bg.0123456789abcdef.wasm"), wasm_bytes).unwrap();
+        let wasm_sha256 = sha256_hex_bytes(wasm_bytes);
+
+        let beats = vec![SimBeat {
+            at_s: 0.0,
+            label: "Init".into(),
+            narration: "Orbit begins".into(),
+        }];
+        let scenarios = vec![SimScenario {
+            id: "baseline".into(),
+            title: "Baseline".into(),
+            scenario_hash: compute_scenario_hash("baseline", "Baseline", 10.0, false, &beats),
+            behavior_state_hash: wasm_sha256.clone(),
+            duration_s: 10.0,
+            silent: false,
+            beats,
+        }];
+        let simulations = vec![SimIndexEntry {
+            id: "orb-demo".into(),
+            title: "Orbital Demo".into(),
+            category: "orbital".into(),
+            difficulty: "intro".into(),
+            mechanism: "Symplectic integrator".into(),
+            concept_tags: vec![
+                "orbital-mechanics".into(),
+                "symplectic-integration".into(),
+                "astrodynamics".into(),
+            ],
+            failure_modes: vec!["Energy drift".into()],
+            presets: vec!["earth_sun".into()],
+            course_topics: vec!["Astrodynamics".into()],
+            contract: "Energy drift < 1e-9".into(),
+            crate_name: "sim-web".into(),
+            repo_commit: "2".repeat(40),
+            fingerprint: compute_sim_fingerprint(&scenarios),
+            fingerprint_source: FINGERPRINT_SOURCE_LEGACY.into(),
+            track_d_score: 80,
+            page_url: "https://interactive.paiml.com/simulations/orb-demo/".into(),
+            poster_image: "/posters/simulations/orb-demo.png".into(),
+            poster_sha256: sha256_hex_bytes(poster),
+            pack: "sim".into(),
+            boot_js: "/sim/sim_boot.0123456789abcdef.js".into(),
+            web_js: "/sim/sim_web.0123456789abcdef.js".into(),
+            wasm_file: "/sim/sim_web_bg.0123456789abcdef.wasm".into(),
+            wasm_sha256,
+            scenarios,
+        }];
+        let index = SimIndexV1 {
+            schema_version: "1.0.0".into(),
+            generated_at: SIM_TIME.into(),
+            site_commit: SIM_COMMIT.into(),
+            content_digest: compute_content_digest(&simulations),
+            simulations,
+            retired: Vec::new(),
+        };
+        let ledger = PublishedLedger {
+            published: ["orb-demo".to_string()].into_iter().collect(),
+            retired: Vec::new(),
+        };
+        let stamp = site_prerender::stamp::BuildStamp::new(SIM_COMMIT, SIM_TIME).unwrap();
+        (dir, index, ledger, stamp)
+    }
+
+    fn orb_expected() -> BTreeSet<String> {
+        ["orb-demo".to_string()].into_iter().collect()
+    }
+
+    #[test]
+    fn enforces_sim_index_v1_strict_schema_and_asset_integrity() {
+        let poster = make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16);
+        let (dir, valid, ledger, stamp) = sim_index_fixture("assets", &poster);
+        let expected = orb_expected();
+        let valid_raw = serde_json::to_string(&valid).unwrap();
+        assert!(check_sim_index(&valid_raw, &expected, &dir, &ledger, &stamp).is_empty());
+
+        // Unknown field rejected by deny_unknown_fields + forbidden word + bad link
+        let unknown_raw =
+            r#"{"schema_version":"1.0.0","extra":1,"note":"proven https://example.com/"}"#;
+        let f_unk = check_sim_index(unknown_raw, &expected, &dir, &ledger, &stamp);
+        assert!(f_unk.iter().any(|x| x.rule == "public-links"));
+        assert!(f_unk.iter().any(|x| x.rule == "proof-first"));
+        assert!(f_unk
+            .iter()
+            .any(|x| x.rule == "sim-index" && x.message.contains("invalid sim-index-v1")));
+
+        // Wrong schema_version & missing expected sim & tampered/missing on-disk assets
+        let mut bad = valid;
+        bad.schema_version = "0.9.0".into();
+        let mut extra_exp = expected.clone();
+        extra_exp.insert("missing-sim".into());
+        fs::remove_file(dir.join("simulations/orb-demo/index.html")).unwrap();
+        fs::remove_file(dir.join("sim/sim_boot.0123456789abcdef.js")).unwrap();
+        fs::remove_file(dir.join("posters/simulations/orb-demo.png")).unwrap();
+        fs::write(
+            dir.join("sim/sim_web_bg.0123456789abcdef.wasm"),
+            b"tampered",
+        )
+        .unwrap();
+        let bad_raw = serde_json::to_string(&bad).unwrap();
+        let f_bad = check_sim_index(&bad_raw, &extra_exp, &dir, &ledger, &stamp);
+        assert!(f_bad.iter().any(|x| x.message.contains("schema_version")));
+        assert!(f_bad.iter().any(|x| x
+            .message
+            .contains("built page simulations/orb-demo/index.html missing")));
+        assert!(f_bad.iter().any(|x| x.message.contains("boot_js")));
+        assert!(f_bad
+            .iter()
+            .any(|x| x.message.contains("poster_image") && x.message.contains("missing on disk")));
+        assert!(f_bad
+            .iter()
+            .any(|x| x.message.contains("wasm_file") && x.message.contains("sha256 mismatch")));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sim_index_poster_must_be_1200x630_by_its_ihdr() {
+        let expected = orb_expected();
+        for (tag, poster, needle) in [
+            (
+                "small",
+                make_png_header(OG_PNG_WIDTH / 2, OG_PNG_HEIGHT / 2, 16),
+                "600x315",
+            ),
+            (
+                "junk",
+                b"not a png at all, only text bytes".to_vec(),
+                "not a PNG",
+            ),
+        ] {
+            let (dir, index, ledger, stamp) = sim_index_fixture(tag, &poster);
+            let raw = serde_json::to_string(&index).unwrap();
+            let found = check_sim_index(&raw, &expected, &dir, &ledger, &stamp);
+            assert!(
+                found
+                    .iter()
+                    .any(|f| f.rule == "sim-index" && f.message.contains(needle)),
+                "{tag}: {found:?}"
+            );
+            let _ = fs::remove_dir_all(&dir);
+        }
+        let ok = make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16);
+        assert_eq!(png_dimensions(&ok), Some((OG_PNG_WIDTH, OG_PNG_HEIGHT)));
+        assert_eq!(png_dimensions(&ok[..23]), None);
+    }
+
+    #[test]
+    fn sim_index_must_be_the_gated_commit_and_enforce_the_ledger() {
+        use site_prerender::sim_index::RetiredSim;
+        let poster = make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16);
+        let (dir, index, ledger, stamp) = sim_index_fixture("ledger", &poster);
+        let expected = orb_expected();
+        let run = |index: &site_prerender::sim_index::SimIndexV1,
+                   ledger: &site_prerender::sim_index::PublishedLedger,
+                   stamp: &site_prerender::stamp::BuildStamp| {
+            let raw = serde_json::to_string(index).unwrap();
+            check_sim_index(&raw, &expected, &dir, ledger, stamp)
+        };
+
+        // Another commit or committer time than the one being gated is refused.
+        let other_commit =
+            site_prerender::stamp::BuildStamp::new(&"9".repeat(40), SIM_TIME).unwrap();
+        assert!(run(&index, &ledger, &other_commit)
+            .iter()
+            .any(|f| f.message.contains("is not the commit being gated")));
+        let other_time =
+            site_prerender::stamp::BuildStamp::new(SIM_COMMIT, "2027-01-01T00:00:00Z").unwrap();
+        assert!(run(&index, &ledger, &other_time)
+            .iter()
+            .any(|f| f.message.contains("committer time")));
+
+        // A published id that is in neither simulations[] nor retired[] is refused.
+        let mut dropped = ledger.clone();
+        dropped.published.insert("gone-sim".into());
+        assert!(run(&index, &dropped, &stamp)
+            .iter()
+            .any(|f| f.message.contains("silent drop") && f.message.contains("gone-sim")));
+
+        // A live id that is missing from the published file is refused.
+        let mut unpublished = ledger.clone();
+        unpublished.published.clear();
+        assert!(run(&index, &unpublished, &stamp)
+            .iter()
+            .any(|f| f.message.contains("missing from published-ids")));
+
+        // A retirement recorded in the ledger must appear in the index, and vice versa.
+        let record = RetiredSim {
+            id: "gone-sim".into(),
+            retired_at: "2026-12-09T00:00:00Z".into(),
+            reason: "superseded".into(),
+            replacement_id: Some("orb-demo".into()),
+        };
+        let mut retired_ledger = dropped.clone();
+        retired_ledger.retired.push(record.clone());
+        assert!(run(&index, &retired_ledger, &stamp)
+            .iter()
+            .any(|f| f.message.contains("retired[] differs")));
+        let mut retired_index = index.clone();
+        retired_index.retired.push(record);
+        assert!(run(&retired_index, &retired_ledger, &stamp).is_empty());
+        assert!(run(&retired_index, &ledger, &stamp)
+            .iter()
+            .any(|f| f.message.contains("retired[] differs")));
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

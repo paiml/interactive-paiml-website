@@ -65,6 +65,15 @@ const DEMO_PRESETS: &[(&str, &str)] = &[
     ("sir_epidemic", "SIR Epidemic"),
 ];
 
+fn og_type_for_url(origin: &str, url: &str) -> &'static str {
+    let rel = url.strip_prefix(origin).unwrap_or("");
+    let mut parts = rel.split('/').filter(|s| !s.is_empty());
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(_), Some(_), None) => "article",
+        _ => "website",
+    }
+}
+
 fn default_og_image(origin: &str, url: &str) -> String {
     let rel = url.strip_prefix(origin).unwrap_or("");
     let mut parts = rel.split('/').filter(|s| !s.is_empty());
@@ -81,11 +90,12 @@ fn default_og_image(origin: &str, url: &str) -> String {
                     | "terminals"
                     | "maps"
                     | "finance"
+                    | "notebooks"
             ) =>
         {
-            format!("{origin}posters/{sec}/{slug}.svg")
+            format!("{origin}posters/{sec}/{slug}.png")
         }
-        _ => format!("{origin}img/paiml-logo.svg"),
+        _ => format!("{origin}posters/site-og.png"),
     }
 }
 
@@ -151,6 +161,11 @@ fn head(
         )
         .child(
             el("meta")
+                .attr("property", "og:type")
+                .attr("content", og_type_for_url(&c.site.origin, url)),
+        )
+        .child(
+            el("meta")
                 .attr("property", "og:title")
                 .attr("content", title),
         )
@@ -164,6 +179,26 @@ fn head(
             el("meta")
                 .attr("property", "og:image")
                 .attr("content", default_og_image(&c.site.origin, url)),
+        )
+        .child(
+            el("meta")
+                .attr("property", "og:image:width")
+                .attr("content", crate::poster::OG_PNG_WIDTH.to_string()),
+        )
+        .child(
+            el("meta")
+                .attr("property", "og:image:height")
+                .attr("content", crate::poster::OG_PNG_HEIGHT.to_string()),
+        )
+        .child(
+            el("meta")
+                .attr("property", "og:image:alt")
+                .attr("content", title),
+        )
+        .child(
+            el("meta")
+                .attr("name", "twitter:card")
+                .attr("content", "summary_large_image"),
         )
         .maybe_child(script_el)
         .maybe_child(extra_script_el)
@@ -419,24 +454,127 @@ pub(crate) fn shell_with_export(
     )
 }
 
-/// Render the dedicated `.sim-export-bar` wrapping flex row below `.sim-controls`
-/// for universal 1080p MP4 export (`VIDEO-EXPORT-001`).
-pub(crate) fn mp4_export_bar(
+/// Prerendered page-specific metadata for the client-side `mp4-export-web` bar
+/// (`VIDEO-EXPORT-002` / `NASA-ERS-EXPORT-001`).
+pub(crate) struct Mp4ExportMeta<'a> {
+    pub url: &'a str,
+    pub math: &'a str,
+    pub static_contract: &'a str,
+    pub code_link: &'a str,
+}
+
+pub(crate) fn strip_url_scheme(raw: &str) -> &str {
+    raw.strip_prefix("https://")
+        .or_else(|| raw.strip_prefix("http://"))
+        .unwrap_or(raw)
+}
+
+fn mp4_burn_checkbox(slug: &str, key: &str, label: &str, checked: bool) -> El {
+    let id = format!("mp4-burn-{key}-{slug}");
+    let mut input = el("input")
+        .attr("type", "checkbox")
+        .attr("id", &id)
+        .attr("data-mp4-burn", key);
+    if checked {
+        input = input.attr("checked", "");
+    }
+    el("span")
+        .class("mp4-burn-opt")
+        .child(input)
+        .child(el("label").attr("for", &id).text(label))
+}
+
+/// The `.sim-export-bar` container with its `data-mp4-*` page metadata.
+fn mp4_bar_shell(
     slug: &str,
     title: &str,
     canvas_selector: &str,
     hud_selectors: &str,
+    meta: &Mp4ExportMeta<'_>,
 ) -> El {
-    let dur_id = format!("mp4-dur-{slug}");
-    let frame_id = format!("mp4-frame-{slug}");
-    el("div")
+    let mut bar = el("div")
         .class("sim-export-bar")
         .attr("data-mp4-export-bar", "")
         .attr("data-mp4-slug", slug)
         .attr("data-mp4-title", title)
         .attr("data-mp4-canvas", canvas_selector)
         .attr("data-mp4-hud-selectors", hud_selectors)
-        .child(el("label").attr("for", &dur_id).text("Clip"))
+        .attr("data-mp4-url", strip_url_scheme(meta.url));
+    if !meta.math.trim().is_empty() {
+        bar = bar.attr("data-mp4-math", meta.math.trim());
+    }
+    if !meta.static_contract.trim().is_empty() {
+        bar = bar.attr("data-mp4-static-contract", meta.static_contract.trim());
+    }
+    if !meta.code_link.trim().is_empty() {
+        bar = bar.attr(
+            "data-mp4-code-link",
+            strip_url_scheme(meta.code_link.trim()),
+        );
+    }
+    bar
+}
+
+/// The collapsed Overlays panel: Preset select and the five burn-in checkboxes.
+fn mp4_burnins(slug: &str, preset_id: &str) -> El {
+    el("details")
+        .class("mp4-burnins")
+        .attr("data-mp4-burnins", "")
+        .child(el("summary").text("Overlays"))
+        .child(
+            el("div")
+                .class("mp4-burnin-panel")
+                .child(el("label").attr("for", preset_id).text("Preset"))
+                .child(
+                    el("select")
+                        .attr("id", preset_id)
+                        .attr("data-mp4-preset", "")
+                        .child(
+                            el("option")
+                                .attr("value", "marketing")
+                                .attr("selected", "")
+                                .text("Marketing (URL + Live Telemetry + Code Link)"),
+                        )
+                        .child(
+                            el("option")
+                                .attr("value", "learner")
+                                .text("Learner (URL + Math + Code Link)"),
+                        )
+                        .child(el("option").attr("value", "nasa").text(
+                            "NASA (URL + Math + Static Contract + Live Telemetry + Code Link)",
+                        ))
+                        .child(
+                            el("option")
+                                .attr("value", "clean")
+                                .text("Clean (brand wordmark only)"),
+                        ),
+                )
+                .child(
+                    el("div")
+                        .class("mp4-burnin-checks")
+                        .child(mp4_burn_checkbox(slug, "url", "Page URL", true))
+                        .child(mp4_burn_checkbox(slug, "math", "Math", false))
+                        .child(mp4_burn_checkbox(slug, "static", "Static Contract", false))
+                        .child(mp4_burn_checkbox(slug, "dynamic", "Live Telemetry", true))
+                        .child(mp4_burn_checkbox(slug, "code", "Code Link", true)),
+                ),
+        )
+}
+
+/// Render the dedicated `.sim-export-bar` wrapping flex row below `.sim-controls`
+/// for universal 1440p60 MP4 export (`VIDEO-EXPORT-002` / `NASA-ERS-EXPORT-001`).
+pub(crate) fn mp4_export_bar(
+    slug: &str,
+    title: &str,
+    canvas_selector: &str,
+    hud_selectors: &str,
+    meta: Mp4ExportMeta<'_>,
+) -> El {
+    let dur_id = format!("mp4-dur-{slug}");
+    let res_id = format!("mp4-res-{slug}");
+    let frame_id = format!("mp4-frame-{slug}");
+    let bar = mp4_bar_shell(slug, title, canvas_selector, hud_selectors, &meta);
+    bar.child(el("label").attr("for", &dur_id).text("Clip"))
         .child(
             el("select")
                 .attr("id", &dur_id)
@@ -452,6 +590,20 @@ pub(crate) fn mp4_export_bar(
                 .child(el("option").attr("value", "30").text("30s"))
                 .child(el("option").attr("value", "manual").text("Manual")),
         )
+        .child(el("label").attr("for", &res_id).text("Quality"))
+        .child(
+            el("select")
+                .attr("id", &res_id)
+                .attr("data-mp4-resolution", "")
+                .child(
+                    el("option")
+                        .attr("value", "1440p60")
+                        .attr("selected", "")
+                        .text("1440p 60fps"),
+                )
+                .child(el("option").attr("value", "4k60").text("4K 60fps"))
+                .child(el("option").attr("value", "1080p60").text("1080p 60fps")),
+        )
         .child(el("label").attr("for", &frame_id).text("Framing"))
         .child(
             el("select")
@@ -466,14 +618,15 @@ pub(crate) fn mp4_export_bar(
                 .child(
                     el("option")
                         .attr("value", "full")
-                        .text("Full Frame (Watermarked)"),
+                        .text("Full Frame (Watermark Strip)"),
                 ),
         )
+        .child(mp4_burnins(slug, &format!("mp4-preset-{slug}")))
         .child(
             el("button")
                 .attr("type", "button")
                 .attr("data-mp4-export-trigger", "")
-                .text("Download MP4 (1080p)"),
+                .text("Download MP4 (1440p60)"),
         )
         .child(
             el("button")
@@ -496,7 +649,7 @@ pub(crate) fn mp4_export_bar(
             el("output")
                 .attr("aria-live", "polite")
                 .attr("data-mp4-output", "")
-                .text("1080p 30fps ready"),
+                .text("1440p60 ready"),
         )
 }
 
@@ -1340,6 +1493,18 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "epidemic_seir_spatial",
         "beta=0.720\nsigma=0.320\ngamma=0.140\ndiff=0.180\ndt=0.250",
     ),
+    (
+        "heat_runner_2d",
+        "diffusion=0.20\ncooling=0.03\nburn=0.60\nsource_heat=0.10",
+    ),
+    (
+        "heat_equation_2d",
+        "alpha=0.180\ndt=0.500\ndx=1.000\nt_min=0.000\nt_max=100.000",
+    ),
+    (
+        "raymarch_sdf_3d",
+        "step_mult=0.900\nradius=0.900\nblend=0.400\nspin=0.600",
+    ),
 ];
 
 fn default_apr_spec(preset: &str) -> &'static str {
@@ -1535,7 +1700,24 @@ fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<
     } else {
         "[data-sim-readout=\"sim-days\"],[data-sim-readout=\"energy-drift\"]"
     };
-    let export_bar = mp4_export_bar(&s.slug, &s.title, "canvas[data-sim-canvas]", hud_sel);
+    let page_url = format!("interactive.paiml.com/simulations/{}/", s.slug);
+    let static_contract = format!("{} | {}", s.experiment_id, s.emc_ref);
+    let code_link = s.apr_blob.as_deref().map_or_else(
+        || format!("paiml/aprender ({})", s.bundle),
+        |b| format!("games-apr/{b}"),
+    );
+    let export_bar = mp4_export_bar(
+        &s.slug,
+        &s.title,
+        "canvas[data-sim-canvas]",
+        hud_sel,
+        Mp4ExportMeta {
+            url: &page_url,
+            math: &s.equation_label,
+            static_contract: &static_contract,
+            code_link: &code_link,
+        },
+    );
     let mut root = el("div").attr("data-sim-root", "");
     if is_sim_pack {
         root = root.class("sim-stage-wrap");
@@ -2141,12 +2323,22 @@ pub fn math_detail_page(c: &Content, m: &MathEntry, math_boot: &str, mp4_boot: &
                 )
                 .child(action_btn),
         )
-        .child(mp4_export_bar(
-            &m.slug,
-            &m.title,
-            "canvas[data-sim-canvas]",
-            "[data-sim-invariant],[data-sim-metric]",
-        ))
+        .child({
+            let page_url = format!("interactive.paiml.com/math/{}/", m.slug);
+            let static_contract = format!("{} | {}", m.math_id, m.contract);
+            mp4_export_bar(
+                &m.slug,
+                &m.title,
+                "canvas[data-sim-canvas]",
+                "[data-sim-invariant],[data-sim-metric]",
+                Mp4ExportMeta {
+                    url: &page_url,
+                    math: &m.equation_label,
+                    static_contract: &static_contract,
+                    code_link: &m.upstream_url,
+                },
+            )
+        })
         .child(
             el("div")
                 .class("sim-readouts")
@@ -2406,7 +2598,9 @@ fn game_touch_pad_for(preset: &str) -> El {
         ("centipede_2d", "FIRE", "Fire laser bolt", None),
         ("flappy_physics_2d", "FLAP", "Flap impulse upward", None),
         ("galaga_2d", "FIRE", "Fire plasma shot", None),
+        ("heat_runner_2d", "NEXT", "Start next round", None),
         ("grid_2048", "STEP", "Step optimal merge", None),
+        ("tunnel_runner_3d", "FOLD", "Fold or unfold the probe", None),
         (
             "minesweeper_2d",
             "REVEAL",
@@ -2439,12 +2633,30 @@ fn game_detail_stage(g: &GameEntry, poster_src: &str, apr_sha: Option<&str>) -> 
         .child(game_detail_canvas(g, poster_src, apr_sha))
         .child(game_touch_pad_for(&g.preset))
         .child(controls)
-        .child(mp4_export_bar(
-            &g.slug,
-            &g.title,
-            "canvas[data-sim-canvas]",
-            "[data-sim-invariant],[data-sim-metric]",
-        ))
+        .child({
+            let page_url = format!("interactive.paiml.com/games/{}/", g.slug);
+            let static_contract = if g.emc_ref.is_empty() {
+                format!("{} | {}", g.game_id, g.contract)
+            } else {
+                format!("{} | {}", g.emc_ref, g.contract)
+            };
+            let code_link = g.apr_blob.as_deref().map_or_else(
+                || format!("paiml/aprender ({})", g.bundle),
+                |b| format!("games-apr/{b}"),
+            );
+            mp4_export_bar(
+                &g.slug,
+                &g.title,
+                "canvas[data-sim-canvas]",
+                "[data-sim-invariant],[data-sim-metric]",
+                Mp4ExportMeta {
+                    url: &page_url,
+                    math: &g.equation_label,
+                    static_contract: &static_contract,
+                    code_link: &code_link,
+                },
+            )
+        })
         .child(
             el("div")
                 .class("kbd-legend")
@@ -2744,12 +2956,23 @@ fn terminal_stage(t: &TerminalEntry) -> El {
                 ),
         )
         .child(terminal_controls())
-        .child(mp4_export_bar(
-            &t.slug,
-            &t.title,
-            "canvas[data-sim-canvas]",
-            "[data-sim-readout],[data-sim-metric]",
-        ))
+        .child({
+            let page_url = format!("interactive.paiml.com/terminals/{}/", t.slug);
+            let static_contract = format!("TERM | {} | exit={}", t.tool, t.exit_code);
+            let code_link = format!("$ {}", t.command);
+            mp4_export_bar(
+                &t.slug,
+                &t.title,
+                "canvas[data-sim-canvas]",
+                "[data-sim-readout],[data-sim-metric]",
+                Mp4ExportMeta {
+                    url: &page_url,
+                    math: "",
+                    static_contract: &static_contract,
+                    code_link: &code_link,
+                },
+            )
+        })
         .child(terminal_readouts())
 }
 
@@ -2950,12 +3173,26 @@ fn finance_live_stage(f: &FinanceEntry, poster_src: &str) -> El {
         .attr("data-sim-root", "")
         .child(stage)
         .child(controls)
-        .child(mp4_export_bar(
-            &f.slug,
-            &f.title,
-            "canvas[data-sim-canvas]",
-            "[data-sim-invariant],[data-sim-metric]",
-        ))
+        .child({
+            let page_url = format!("interactive.paiml.com/finance/{}/", f.slug);
+            let static_contract = format!("{} | {}", f.finance_id, f.contract);
+            let code_link = f.citations.iter().find(|c| !c.url.is_empty()).map_or_else(
+                || format!("{} | {}", f.license_spdx, f.vintage_date),
+                |c| c.url.clone(),
+            );
+            mp4_export_bar(
+                &f.slug,
+                &f.title,
+                "canvas[data-sim-canvas]",
+                "[data-sim-invariant],[data-sim-metric]",
+                Mp4ExportMeta {
+                    url: &page_url,
+                    math: &f.equation_label,
+                    static_contract: &static_contract,
+                    code_link: &code_link,
+                },
+            )
+        })
         .child(readouts)
         .child(apr_editor(&f.default_spec, "Repair Financial Contract"))
 }
@@ -3496,12 +3733,21 @@ pub fn studio_page(c: &Content, game_aprs: &AprAssets, studio_boot: &str, mp4_bo
                         )
                         .child(fullscreen_button()),
                 )
-                .child(mp4_export_bar(
-                    &g.slug,
-                    &g.title,
-                    "canvas[data-sim-canvas]",
-                    "[data-sim-invariant],[data-sim-metric]",
-                ))
+                .child({
+                    let static_contract = format!("{} | {}", g.studio_id, g.contract);
+                    mp4_export_bar(
+                        &g.slug,
+                        &g.title,
+                        "canvas[data-sim-canvas]",
+                        "[data-sim-invariant],[data-sim-metric]",
+                        Mp4ExportMeta {
+                            url: "interactive.paiml.com/games/studio/",
+                            math: &g.equation_label,
+                            static_contract: &static_contract,
+                            code_link: "github.com/paiml/aprender (gamestudio)",
+                        },
+                    )
+                })
                 .child(
                     el("div")
                         .class("sim-readouts")
@@ -3831,12 +4077,24 @@ fn maps_atlas_stage_col(m: &MapsDatasetLock) -> El {
     el("div")
         .class("maps-stage-col")
         .child(maps_atlas_controls(m))
-        .child(mp4_export_bar(
-            "us-economic-atlas",
-            "U.S. Economic Atlas",
-            "[data-maps-atlas] canvas",
-            "[data-maps-status],[data-maps-stats]",
-        ))
+        .child({
+            let static_contract = format!(
+                "APR-MAP-001 | {} | {}-{}",
+                m.projection, m.year_range[0], m.year_range[1]
+            );
+            mp4_export_bar(
+                "us-economic-atlas",
+                "U.S. Economic Atlas",
+                "[data-maps-atlas] canvas",
+                "[data-maps-status],[data-maps-stats]",
+                Mp4ExportMeta {
+                    url: "interactive.paiml.com/maps/us-economic-atlas/",
+                    math: "Albers Equal-Area Conic (US-Gov-PD, n=51)",
+                    static_contract: &static_contract,
+                    code_link: "github.com/paiml/aprender (maps)",
+                },
+            )
+        })
         .child(stage)
         .child(
             el("p").class("notice maps-disclosure").text(format!(
@@ -4028,17 +4286,7 @@ fn push_section_urls<'a>(
 
 /// Render `/sitemap.xml` listing all canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
-    let cap = 12
-        + c.models.len()
-        + c.simulations.len()
-        + c.solutions.len()
-        + c.cheatsheets.len()
-        + c.math.len()
-        + c.games.len()
-        + c.terminals.len()
-        + c.finance.len()
-        + c.notebooks.len()
-        + 1;
+    let cap = 11 + c.product_count();
     let mut urls = Vec::with_capacity(cap);
     let o = &c.site.origin;
     urls.push(o.clone());
@@ -4201,7 +4449,12 @@ mod tests {
         assert!(games_idx.contains("games/dracula-boss-3d/"));
         assert!(games_idx.contains("LIVE CANVAS2D"));
         assert!(games_idx
-            .contains("og:image\" content=\"https://interactive.paiml.com/img/paiml-logo.svg\""));
+            .contains("og:image\" content=\"https://interactive.paiml.com/posters/site-og.png\""));
+        assert!(games_idx.contains("og:type\" content=\"website\""));
+        assert!(games_idx.contains("twitter:card\" content=\"summary_large_image\""));
+        assert!(games_idx.contains("og:image:width\" content=\"1200\""));
+        assert!(games_idx.contains("og:image:height\" content=\"630\""));
+        assert!(games_idx.contains("og:image:alt\" content=\""));
         let g3d = c.games.iter().find(|g| g.is_3d()).unwrap();
         let g2d = c
             .games
@@ -4222,6 +4475,16 @@ mod tests {
         assert!(d_html.contains("/gd"));
         assert!(
             g2_html.contains("og:image\" content=\"https://interactive.paiml.com/posters/games/")
+        );
+        assert!(g2_html.contains(".png\""));
+        assert!(g2_html.contains("og:type\" content=\"article\""));
+        let nb_og = default_og_image(
+            &c.site.origin,
+            "https://interactive.paiml.com/notebooks/anscombe-simpson-paradox/",
+        );
+        assert_eq!(
+            nb_og,
+            "https://interactive.paiml.com/posters/notebooks/anscombe-simpson-paradox.png"
         );
         let gapr_html =
             crate::html::render_doc(&game_detail_page(&c, g_apr, &boots, Some(&"a".repeat(64))));
@@ -4248,6 +4511,9 @@ mod tests {
             ("astar_dijkstra_lab", "mud_cost="),
             ("pinball_2d", "restitution="),
             ("epidemic_seir_spatial", "diff="),
+            ("heat_runner_2d", "source_heat="),
+            ("heat_equation_2d", "alpha="),
+            ("raymarch_sdf_3d", "step_mult="),
         ] {
             assert!(
                 default_apr_spec(preset).contains(needle),
@@ -4286,7 +4552,9 @@ mod tests {
             ("centipede_2d", &[">FIRE</button>"]),
             ("flappy_physics_2d", &[">FLAP</button>"]),
             ("galaga_2d", &[">FIRE</button>"]),
+            ("heat_runner_2d", &[">NEXT</button>"]),
             ("grid_2048", &[">STEP</button>"]),
+            ("tunnel_runner_3d", &[">FOLD</button>"]),
             ("minesweeper_2d", &[">REVEAL</button>", ">FLAG</button>"]),
             (
                 "tower_defense_2d",
@@ -4308,5 +4576,21 @@ mod tests {
                 assert!(html.contains(tok), "{preset} missing {tok}");
             }
         }
+        let minimal_bar = crate::html::render_doc(&mp4_export_bar(
+            "minimal-sim",
+            "Minimal",
+            "canvas",
+            "",
+            Mp4ExportMeta {
+                url: "https://interactive.paiml.com/simulations/minimal/",
+                math: "",
+                static_contract: "",
+                code_link: "",
+            },
+        ));
+        assert!(minimal_bar.contains("data-mp4-url=\"interactive.paiml.com/simulations/minimal/\""));
+        assert!(!minimal_bar.contains("data-mp4-math"));
+        assert!(!minimal_bar.contains("data-mp4-static-contract"));
+        assert!(!minimal_bar.contains("data-mp4-code-link"));
     }
 }

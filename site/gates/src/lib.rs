@@ -6,15 +6,15 @@ pub mod shacl;
 
 use checks::{
     check_api_catalog, check_api_surfaces, check_cheatsheet_detail, check_embed_capable,
-    check_marketing_feed, check_mobile_game_css, check_palette_colors, check_svg_poster, gz_len,
-    inspect_html_page, Finding, ScriptPolicy,
+    check_home_product_count, check_marketing_feed, check_mobile_game_css, check_palette_colors,
+    check_sim_index, check_svg_poster, gz_len, inspect_html_page, Finding, ScriptPolicy,
 };
 use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use shacl::{
     validate_site, AprFact, BundleFact, BundleTier, FinancePageFact, NotebookPageFact, PageFact,
-    PosterFact, ReceiptFact, SiteTelemetry,
+    PosterFact, ReceiptFact, SimIndexFact, SiteTelemetry,
 };
 use site_prerender::content::{self, Content, ReceiptLockEntry};
 use site_prerender::feed::{
@@ -268,12 +268,15 @@ fn compare_trees(
 }
 
 /// Verify byte-identical determinism across two independent builds.
-pub fn check_determinism(site_dir: &Path) -> Result<Vec<Finding>, String> {
+pub fn check_determinism(
+    site_dir: &Path,
+    stamp: &site_prerender::stamp::BuildStamp,
+) -> Result<Vec<Finding>, String> {
     let pid = std::process::id();
     let dir_a = std::env::temp_dir().join(format!("ipaiml-det-a-{pid}"));
     let dir_b = std::env::temp_dir().join(format!("ipaiml-det-b-{pid}"));
-    site_prerender::build(site_dir, &dir_a)?;
-    site_prerender::build(site_dir, &dir_b)?;
+    site_prerender::build(site_dir, &dir_a, stamp)?;
+    site_prerender::build(site_dir, &dir_b, stamp)?;
     let mut tree_a = BTreeMap::new();
     let mut tree_b = BTreeMap::new();
     collect_tree(&dir_a, &dir_a, &mut tree_a)?;
@@ -799,6 +802,25 @@ fn verify_terminals(
     Ok(())
 }
 
+/// Per-simulation facts for SHACL, read back from the built index (empty when it does not parse;
+/// `check_sim_index` already reports that).
+fn sim_index_facts(raw: &str) -> Vec<SimIndexFact> {
+    serde_json::from_str::<site_prerender::sim_index::SimIndexV1>(raw)
+        .map(|index| {
+            index
+                .simulations
+                .iter()
+                .map(|s| SimIndexFact {
+                    id: s.id.clone(),
+                    scenario_count: s.scenarios.len(),
+                    concept_tag_count: s.concept_tags.len(),
+                    track_d_score: u64::from(s.track_d_score),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Run the complete conformance gate over `built_dir` against `site_dir/content`.
 pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String> {
     verify_with_nt(site_dir, built_dir, None)
@@ -846,16 +868,7 @@ pub fn verify_with_nt(
     verify_terminals(&c, &mut acc, &wasm_gz)?;
 
     let feed_raw = read_text(&built_dir.join("marketing-feed.json"))?;
-    let expected_feed = c.models.len()
-        + c.simulations.len()
-        + c.solutions.len()
-        + c.cheatsheets.len()
-        + c.math.len()
-        + c.games.len()
-        + c.terminals.len()
-        + c.finance.len()
-        + c.notebooks.len()
-        + 2;
+    let expected_feed = c.product_count();
     let (feed_items, feed_findings) = check_marketing_feed(&feed_raw, expected_feed);
     acc.findings.extend(feed_findings);
 
@@ -864,6 +877,17 @@ pub fn verify_with_nt(
         .extend(check_api_catalog(&api_catalog_raw, expected_feed));
     let api_surfaces_raw = read_text(&built_dir.join("api/v1/surfaces.json"))?;
     acc.findings.extend(check_api_surfaces(&api_surfaces_raw));
+    let sim_index_raw = read_text(&built_dir.join("api/v1/sim-index.json"))?;
+    let expected_sim_ids: BTreeSet<String> = c.simulations.iter().map(|s| s.slug.clone()).collect();
+    let ledger = site_prerender::sim_index::load_published_ledger(&site_dir.join("content"))?;
+    let stamp = site_prerender::stamp::BuildStamp::from_git(site_dir)?;
+    acc.findings.extend(check_sim_index(
+        &sim_index_raw,
+        &expected_sim_ids,
+        built_dir,
+        &ledger,
+        &stamp,
+    ));
     for (name, raw) in [
         ("marketing-feed.json", &feed_raw),
         ("api/v1/catalog.json", &api_catalog_raw),
@@ -873,8 +897,12 @@ pub fn verify_with_nt(
     }
 
     let (sitemap_urls, robots_valid) = check_sitemap(built_dir, &c, &mut acc.findings)?;
+    let home_html = read_text(&built_dir.join("index.html"))?;
+    let sitemap_raw = read_text(&built_dir.join("sitemap.xml"))?;
+    acc.findings
+        .extend(check_home_product_count(&home_html, &sitemap_raw));
     let links = verify_links_lock(site_dir, &acc.ext_urls, &mut acc.findings)?;
-    let det_findings = check_determinism(site_dir)?;
+    let det_findings = check_determinism(site_dir, &stamp)?;
     let feed_deterministic =
         det_findings.is_empty() && feed_raw == site_prerender::feed::render_marketing_feed(&c);
     acc.findings.extend(det_findings);
@@ -890,6 +918,7 @@ pub fn verify_with_nt(
         links,
         receipts: acc.receipts,
         aprs,
+        sim_index: sim_index_facts(&sim_index_raw),
     };
     acc.findings.extend(validate_site(&telemetry, nt_out)?);
     Ok(acc.findings)
@@ -903,11 +932,26 @@ mod tests {
     fn real_site_passes_all_gates_and_determinism() {
         let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let out = std::env::temp_dir().join(format!("ipaiml-gate-ok-{}", std::process::id()));
-        site_prerender::build(&site, &out).expect("build succeeds");
+        let stamp = site_prerender::stamp::BuildStamp::from_git(&site).expect("git stamp");
+        site_prerender::build(&site, &out, &stamp).expect("build succeeds");
         let findings = verify(&site, &out).expect("verify runs");
         assert!(findings.is_empty(), "unexpected findings: {findings:?}");
-        let det = check_determinism(&site).expect("determinism runs");
+        let det = check_determinism(&site, &stamp).expect("determinism runs");
         assert!(det.is_empty(), "determinism findings: {det:?}");
+
+        // An index built at another commit than the one being gated is refused.
+        let idx_path = out.join("api/v1/sim-index.json");
+        let idx_ok = fs::read_to_string(&idx_path).unwrap();
+        assert!(
+            idx_ok.contains(stamp.commit()),
+            "index carries the real commit"
+        );
+        fs::write(&idx_path, idx_ok.replace(stamp.commit(), &"e".repeat(40))).unwrap();
+        let moved = verify(&site, &out).expect("verify runs");
+        assert!(moved
+            .iter()
+            .any(|f| f.message.contains("is not the commit being gated")));
+        fs::write(&idx_path, idx_ok).unwrap();
 
         // Exercise failure paths cleanly.
         assert!(read_text(&out.join("missing.html")).is_err());
@@ -985,6 +1029,7 @@ mod tests {
         let bad = verify(&site, &out).expect("verify runs");
         assert!(bad.iter().any(|x| x.path == "robots.txt"));
         assert!(bad.iter().any(|x| x.rule == "sitemap"));
+        assert!(bad.iter().any(|x| x.rule == "home-count"));
         assert!(bad.iter().any(|x| x.path == "math2"));
         assert!(bad.iter().any(|x| x.path == "games2d"));
         assert!(bad.iter().any(|x| x.path == "games3d"));

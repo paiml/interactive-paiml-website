@@ -272,3 +272,35 @@ contract = "Escape radius R >= 2.000 (in [2.000, 16.000]) guarantees |z_{k+1}| =
 falsification = "Falsified if escape_radius < 2.000 allows bounded orbits like c = -2 to falsely trigger escape, or bounds leave valid ranges; project_and_recover projects escape_radius >= 2.000 and re-renders the fractal field."
 equation_label = "Quadratic Escape-Radius Bound & Smooth Potential"
 equation_mathml = "<math display=\"block\"><mrow><msub><mi>z</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msubsup><mi>z</mi><mi>n</mi><mn>2</mn></msubsup><mo>+</mo><mi>c</mi><mo>,</mo><mspace width=\"0.5em\"/><mo>|</mo><msub><mi>z</mi><mi>k</mi></msub><mo>|</mo><mo>&gt;</mo><mi>R</mi><mo>&#x2265;</mo><mn>2</mn><mo>&#x27F9;</mo><mo>|</mo><msub><mi>z</mi><mi>n</mi></msub><mo>|</mo><mo>&#x2192;</mo><mo>&#x221E;</mo></mrow></math>"
+
+[[simulation]]
+slug = "heat-equation-2d"
+experiment_id = "SIM-DYN-018"
+title = "2D Heat Plate"
+domain = "dynamical"
+bundle = "sim-pack-04"
+preset = "heat_equation_2d"
+seed = 5018
+featured = true
+summary = "Explicit 2D FTCS thermal diffusion plate across Hot Core, Split Dipole, and Twin Hotspots boundary scenarios enforcing the 2D discrete maximum principle min <= T <= max."
+emc_ref = "EMC-DYN-018 (2D FTCS stability 4*alpha*dt/dx^2 <= 1 & discrete maximum principle)"
+contract = "2D Fourier stability number 4*alpha*dt/dx^2 <= 1.000 guarantees every interior temperature update is a convex combination of neighbors, preserving t_min <= T(x, y, t) <= t_max for all steps."
+falsification = "Falsified if diffusivity alpha or step dt pushes 4*alpha*dt/dx^2 > 1.000 causing FTCS overshoot, or any cell leaves [t_min, t_max]; project_and_recover projects alpha inside the stability bound and clamps T back into [t_min, t_max]."
+equation_label = "2D Heat PDE & Discrete Maximum Principle"
+equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mo>&#x2202;</mo><mi>T</mi></mrow><mrow><mo>&#x2202;</mo><mi>t</mi></mrow></mfrac><mo>=</mo><mi>&#x3B1;</mi><msup><mo>&#x2207;</mo><mn>2</mn></msup><mi>T</mi><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mrow><mn>4</mn><mi>&#x3B1;</mi><mi>&#x0394;</mi><mi>t</mi></mrow><mrow><mi>&#x0394;</mi><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac><mo>&#x2264;</mo><mn>1</mn><mo>&#x27F9;</mo><msub><mi>T</mi><mi>min</mi></msub><mo>&#x2264;</mo><mi>T</mi><mo>&#x2264;</mo><msub><mi>T</mi><mi>max</mi></msub></mrow></math>"
+
+[[simulation]]
+slug = "raymarch-sdf-3d"
+experiment_id = "SIM-DYN-019"
+title = "SDF Raymarcher"
+domain = "dynamical"
+bundle = "sim-pack-04"
+preset = "raymarch_sdf_3d"
+seed = 5019
+featured = true
+summary = "Sphere tracing of a spinning 3D signed distance field across Blended Orbs, Ring & Cube, and Carved Block scenes, with a live step trace showing why |grad f| <= 1 makes each step safe."
+emc_ref = "EMC-DYN-019 (Lipschitz |grad f| <= 1 sphere-tracing step safety)"
+contract = "With |grad f| <= 1, a step of m*f(p) with step multiplier m <= 1.000 cannot cross a surface: every ray keeps f >= 0 up to the hit tolerance, and the largest measured slope of f along the rays stays <= 1.000."
+falsification = "Falsified if step_mult > 1.000, if any ray steps through a surface, or if the measured slope of f along a ray exceeds 1.000; project_and_recover projects step_mult back to <= 1.000 and re-renders the frame."
+equation_label = "Lipschitz Bound & Safe Sphere-Tracing Step"
+equation_mathml = "<math display=\"block\"><mrow><mo>&#x2225;</mo><mo>&#x2207;</mo><mi>f</mi><mo>&#x2225;</mo><mo>&#x2264;</mo><mn>1</mn><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>t</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>t</mi><mi>k</mi></msub><mo>+</mo><mi>m</mi><mi>f</mi><mo>(</mo><mi>p</mi><mo>(</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mi>m</mi><mo>&#x2264;</mo><mn>1</mn></mrow></math>"

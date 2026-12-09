@@ -4,6 +4,7 @@ pub mod cdp_fixture;
 pub mod common;
 pub mod maps_terminals;
 pub mod models_math_bashrs;
+pub mod notebooks;
 pub mod sim_finance;
 
 use crate::catalog::{discover_games, discover_wasm_files, GameTarget};
@@ -31,9 +32,10 @@ pub enum SurfaceKind {
     Models,
     Math,
     Bashrs,
+    Notebooks,
 }
 
-const SURFACE_NAMES: [&str; 8] = [
+const SURFACE_NAMES: [&str; 9] = [
     "games",
     "simulations",
     "finance",
@@ -42,6 +44,7 @@ const SURFACE_NAMES: [&str; 8] = [
     "models",
     "math",
     "bashrs",
+    "notebooks",
 ];
 
 impl SurfaceKind {
@@ -177,7 +180,7 @@ fn check_non_empty_surface(name: &str, count: usize, enforce: bool) -> Result<()
     Ok(())
 }
 
-/// Discover all interactive targets across all 8 deployed surfaces under `site_dir`/`public_dir`.
+/// Discover all interactive targets across all 9 deployed surfaces under `site_dir`/`public_dir`.
 pub fn discover_all_surfaces(
     site_dir: &Path,
     public_dir: &Path,
@@ -204,6 +207,7 @@ pub fn discover_all_surfaces(
         ("terminals", SurfaceKind::Terminals, "termsim"),
         ("models", SurfaceKind::Models, "apr_rt"),
         ("math", SurfaceKind::Math, "math"),
+        ("notebooks", SurfaceKind::Notebooks, "nb-pack-01"),
     ] {
         let (found, count) = discover_dir_surface(public_dir, dir, kind, fb, max_per_surface)?;
         check_non_empty_surface(dir, count, enforce_non_empty)?;
@@ -268,7 +272,7 @@ fn verify_game_as_playback(
 type SurfaceHandler =
     fn(&mut dyn CdpDriver, &StaticServer, &SurfaceTarget) -> Result<PlaybackRunTelemetry, String>;
 
-const SURFACE_HANDLERS: [SurfaceHandler; 8] = [
+const SURFACE_HANDLERS: [SurfaceHandler; 9] = [
     verify_game_as_playback,
     sim_finance::verify_sim_or_finance,
     sim_finance::verify_sim_or_finance,
@@ -277,6 +281,7 @@ const SURFACE_HANDLERS: [SurfaceHandler; 8] = [
     models_math_bashrs::verify_model,
     models_math_bashrs::verify_math,
     models_math_bashrs::verify_bashrs,
+    notebooks::verify_notebook,
 ];
 
 /// Dispatch one `SurfaceTarget` to its surface adapter and return unified `PlaybackRunTelemetry`.

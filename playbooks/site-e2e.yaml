@@ -1,6 +1,6 @@
 version: "1.0"
 name: "interactive-paiml-e2e"
-description: "Sovereign E2E state-machine playbook covering home, simulations, solutions, math, cheatsheets, models, and games."
+description: "Sovereign E2E state-machine playbook covering home, simulations, solutions, math, cheatsheets, models, games, and notebooks."
 
 machine:
   id: "interactive-paiml-site"
@@ -195,6 +195,14 @@ machine:
           condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_heat_runner_stage:
+      id: "game_heat_runner_stage"
+      description: "Live Heat Field Runner WASM stage (/games/heat-field-runner-2d/) enforcing explicit diffusion stability 4k <= 1 and T in [0,1], >=48px touch D-pad + NEXT, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Heat Field Runner runs live canvas, >=48px touch D-pad + NEXT, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     sim_coupled_oscillators_stage:
       id: "sim_coupled_oscillators_stage"
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
@@ -275,6 +283,22 @@ machine:
           condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    sim_heat_equation_stage:
+      id: "sim_heat_equation_stage"
+      description: "Live 2D Heat Plate WASM stage (/simulations/heat-equation-2d/) verifying 2D FTCS stability 4*alpha*dt/dx^2 <= 1 and discrete maximum principle min <= T <= max with apr-editor manifold recovery"
+      invariants:
+        - description: "2D Heat Plate preserves min <= T <= max and supports unstable diffusivity falsification and stability projection"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_raymarch_sdf_stage:
+      id: "sim_raymarch_sdf_stage"
+      description: "Live SDF raymarcher WASM stage (/simulations/raymarch-sdf-3d/) verifying Lipschitz-safe steps with apr-editor manifold recovery"
+      invariants:
+        - description: "A step multiplier <= 1 never tunnels; above 1 is falsified and projected back"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     game_3d_stage:
       id: "game_3d_stage"
       description: "Live Battlezone 3D WebGL2 wireframe tank stage (/games/battlezone-3d/)"
@@ -283,14 +307,38 @@ machine:
           condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_tunnel_runner_stage:
+      id: "game_tunnel_runner_stage"
+      description: "Live Plumbline Survey WebGL2 conduit flight stage (/games/tunnel-runner-3d/)"
+      invariants:
+        - description: "Plumbline Survey keeps the lane navigable and the probe inside the corridor"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     game_studio_stage:
       id: "game_studio_stage"
       description: "Declarative Dual-Pane Game Studio WebGL2 + APR1 brain stage (/games/studio/)"
-      final_state: true
       invariants:
         - description: "Game Studio mounts, dismisses poster, and renders non-blank WebGL2 viewport"
           condition: "script_count >= 1 && script_count <= 2 && studio_mounted == true && poster_hidden == true && canvas_non_blank == true"
           severity: error
+
+    notebooks_index:
+      id: "notebooks_index"
+      description: "Reactive notebooks catalog (/notebooks/)"
+
+    notebook_stage:
+      id: "notebook_stage"
+      description: "Live notebook plot (/notebooks/anscombe-simpson-paradox/) with a runtime assertion"
+
+    notebook_falsified:
+      id: "notebook_falsified"
+      description: "Notebook after Falsify: the assertion reports FALSIFIED"
+
+    notebook_repaired:
+      id: "notebook_repaired"
+      description: "Notebook after Repair: the assertion holds again (notebooks_e2e checks the redrawn plot)"
+      final_state: true
 
   transitions:
     - id: "home_to_simulations"
@@ -397,8 +445,26 @@ machine:
           selector: "canvas[data-sim-canvas][data-sim-preset=\"epidemic_seir_spatial\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "spatial_seir_to_solutions"
+    - id: "spatial_seir_to_heat_equation"
       from: "sim_spatial_seir_stage"
+      to: "sim_heat_equation_stage"
+      event: "open_heat_equation_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"heat_equation_2d\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "heat_equation_to_raymarch_sdf"
+      from: "sim_heat_equation_stage"
+      to: "sim_raymarch_sdf_stage"
+      event: "open_raymarch_sdf_3d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"raymarch_sdf_3d\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "raymarch_sdf_to_solutions"
+      from: "sim_raymarch_sdf_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -578,20 +644,80 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "pinball_to_battlezone"
+    - id: "pinball_to_heat_runner"
       from: "game_pinball_stage"
+      to: "game_heat_runner_stage"
+      event: "open_heat_runner_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"heat_runner_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"ArrowLeft\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "heat_runner_to_battlezone"
+      from: "game_heat_runner_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:
         - type: element_exists
           selector: "canvas[data-sim-canvas]"
-    - id: "battlezone_to_studio"
+    - id: "battlezone_to_tunnel_runner"
       from: "game_3d_stage"
+      to: "game_tunnel_runner_stage"
+      event: "open_tunnel_runner_3d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"tunnel_runner_3d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+    - id: "tunnel_runner_to_studio"
+      from: "game_tunnel_runner_stage"
       to: "game_studio_stage"
       event: "open_game_studio"
       assertions:
         - type: element_exists
           selector: "[data-studio-app] canvas[data-sim-canvas]"
+    - id: "studio_to_notebooks"
+      from: "game_studio_stage"
+      to: "notebooks_index"
+      event: "navigate_notebooks"
+      assertions:
+        - type: element_exists
+          selector: "a[href=\"/notebooks/anscombe-simpson-paradox/\"]"
+    - id: "notebooks_to_stage"
+      from: "notebooks_index"
+      to: "notebook_stage"
+      event: "open_anscombe_notebook"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-notebook-preset]"
+        - type: element_exists
+          selector: "[data-nb-act=\"exp-json\"]"
+    - id: "notebook_to_falsified"
+      from: "notebook_stage"
+      to: "notebook_falsified"
+      event: "click_falsify"
+      assertions:
+        - type: text_contains
+          selector: "[data-nb-assertion]"
+          substring: "FALSIFIED:"
+        - type: text_equals
+          selector: "[data-nb-kpi-status]"
+          expected: "FALSIFIED"
+    - id: "falsified_to_repaired"
+      from: "notebook_falsified"
+      to: "notebook_repaired"
+      event: "click_repair"
+      assertions:
+        - type: text_contains
+          selector: "[data-nb-assertion]"
+          substring: "OK:"
+        - type: text_equals
+          selector: "[data-nb-kpi-status]"
+          expected: "OK"
 
   forbidden:
     - from: "home"

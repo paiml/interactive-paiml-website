@@ -7,12 +7,16 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimPreset {
     EpidemicSeirSpatial,
+    HeatEquation2d,
+    RaymarchSdf3d,
 }
 
 impl SimPreset {
     pub fn from_attr(s: &str) -> Option<Self> {
         match s.trim() {
             "epidemic_seir_spatial" => Some(Self::EpidemicSeirSpatial),
+            "heat_equation_2d" => Some(Self::HeatEquation2d),
+            "raymarch_sdf_3d" => Some(Self::RaymarchSdf3d),
             _ => None,
         }
     }
@@ -20,6 +24,8 @@ impl SimPreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::EpidemicSeirSpatial => "SPATIAL SEIR GRID",
+            Self::HeatEquation2d => "2D HEAT PLATE (FTCS)",
+            Self::RaymarchSdf3d => "SDF RAYMARCHER",
         }
     }
 }
@@ -339,10 +345,23 @@ mod tests {
             SimPreset::from_attr("epidemic_seir_spatial"),
             Some(SimPreset::EpidemicSeirSpatial)
         );
+        assert_eq!(
+            SimPreset::from_attr("heat_equation_2d"),
+            Some(SimPreset::HeatEquation2d)
+        );
+        assert_eq!(
+            SimPreset::from_attr("raymarch_sdf_3d"),
+            Some(SimPreset::RaymarchSdf3d)
+        );
+        assert_eq!(SimPreset::RaymarchSdf3d.hud_title(), "SDF RAYMARCHER");
         assert_eq!(SimPreset::from_attr("other"), None);
         assert_eq!(
             SimPreset::EpidemicSeirSpatial.hud_title(),
             "SPATIAL SEIR GRID"
+        );
+        assert_eq!(
+            SimPreset::HeatEquation2d.hud_title(),
+            "2D HEAT PLATE (FTCS)"
         );
 
         assert_eq!(fmt_fixed2(-1.234), "-1.23");

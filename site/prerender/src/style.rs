@@ -95,6 +95,15 @@ pub fn render_css(t: &Tokens) -> String {
          .sim-export-bar progress.mp4-progress {{ flex: 1 1 160px; min-width: 120px; max-width: 100%; height: 10px; accent-color: var(--accent); background: var(--bg-elev); border: 1px solid var(--border-subtle); border-radius: 999px; overflow: hidden; }}\n\
          .sim-export-bar button:focus-visible, .sim-export-bar select:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
          .sim-export-bar output {{ color: var(--text-secondary); font-size: 0.82rem; }}\n\
+         details.mp4-burnins {{ display: inline-flex; flex-direction: column; gap: 8px; max-width: 100%; }}\n\
+         details.mp4-burnins > summary {{ min-height: 44px; min-width: 44px; padding: 8px 12px; display: inline-flex; align-items: center; background: var(--bg-elev); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; font-size: 0.84rem; font-weight: 700; cursor: pointer; list-style: none; }}\n\
+         details.mp4-burnins > summary:hover, details.mp4-burnins > summary:focus-visible {{ border-color: var(--accent); color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }}\n\
+         .mp4-burnin-panel {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; background: var(--bg-ground); border: 1px solid var(--border-subtle); border-radius: 6px; max-width: 100%; }}\n\
+         .mp4-burnin-checks {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }}\n\
+         .mp4-burn-opt {{ display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }}\n\
+         .mp4-burn-opt input[type=\"checkbox\"] {{ width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; margin: 0; }}\n\
+         .mp4-burn-opt label {{ color: var(--text-secondary); font-size: 0.82rem; cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }}\n\
+         .sim-stage canvas[data-notebook-preset] {{ aspect-ratio: auto; max-height: 460px; object-fit: contain; }}\n\
          .sim-stage canvas.nb-pan, .nb-pan {{ touch-action: pan-y; }}\n\
          .sim-stage canvas.nb-brush, .nb-brush {{ touch-action: none; }}\n\
          .nb-controls button {{ min-height: 44px; min-width: 44px; }}\n\
@@ -415,6 +424,7 @@ mod tests {
         assert!(css.contains("input[data-nb-share]"));
         assert!(css.contains(".table-scroll table { width: 100%; table-layout: fixed;"));
         assert!(css.contains(".sim-export-bar"));
+        assert!(css.contains("details.mp4-burnins"));
         assert!(css.contains("[data-embed-chrome=\"0\"]"));
         assert!(css.contains("[data-embed-alpha=\"1\"]"));
     }
