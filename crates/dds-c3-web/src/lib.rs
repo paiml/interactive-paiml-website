@@ -121,7 +121,7 @@ const PRESET_META: [PresetMeta; 11] = [
     },
     PresetMeta {
         slug: "c3-residual-wall",
-        aria_label: "3D OLS residual histogram wall spanning -14 to +14 rating points with clamped edge bins across 11 leagues",
+        aria_label: "3D OLS residual histogram wall of 15 two-point bins spanning -15 to +15 rating points (centers -14 to +14, clamped edge bins) across 11 leagues",
         cam: [0.54, 0.42, 11.4, 0.0, 1.15, 0.0],
         orbit_rate: 0.14,
     },
@@ -322,6 +322,12 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
 }
 
 fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    if exp > 40 {
+        return if val == 0.0 { 0.0 } else { f32::INFINITY };
+    }
+    if exp < -45 {
+        return 0.0;
+    }
     let (step, count) = if exp >= 0 {
         (10.0_f32, exp)
     } else {
@@ -688,6 +694,9 @@ impl DdsC3Controller {
         if let Some(p) = DdsC3Preset::from_attr(val) {
             let time_sec = self.params.time_sec;
             let reduced_motion = self.is_reduced_motion();
+            if self.db.seed != DEFAULT_SEED {
+                self.db = SoccerDb::generate(DEFAULT_SEED);
+            }
             self.preset = p;
             self.camera = p.default_camera();
             self.params = SceneParams {
@@ -769,9 +778,12 @@ impl DdsC3Controller {
 
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
     ///
-    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
-    /// keys so `league=GER&preset=c3-form-trails` and `preset=c3-form-trails&league=GER` yield
-    /// identical state.
+    /// Any `preset=` key is applied first (resetting preset-specific defaults and `db.seed`)
+    /// before remaining keys so `league=GER&preset=c3-form-trails` and
+    /// `preset=c3-form-trails&league=GER` yield identical state. Remaining keys apply
+    /// left-to-right with standard last-write-wins semantics (e.g. `merge=0.8&mode=clean` ends in
+    /// Clean mode, whereas `mode=clean&merge=0.8` ends in Leaky mode at `merge=0.8`, keeping
+    /// `clean_mode`, `merge`, `scenario_label()`, and beam geometry synchronized in both orders).
     pub fn apply_params(&mut self, spec: &str) {
         for (key, val) in spec
             .split(['&', ';', ',', '\n', ' '])
@@ -1168,7 +1180,10 @@ mod tests {
                 let mut peak = DdsC3Controller::new(preset, false);
                 peak.apply_params("merge=1.0");
                 let (_, b_peak) = peak.prepare_scene();
-                assert_eq!(rm_lines, b_peak.lines);
+                assert_eq!(rm_solid, b_peak.solid_tris, "{slug} rm solid != peak");
+                assert_eq!(rm_glass, b_peak.glass_tris, "{slug} rm glass != peak");
+                assert_eq!(rm_lines, b_peak.lines, "{slug} rm lines != peak");
+                assert_eq!(rm_pts, b_peak.points, "{slug} rm points != peak");
             } else {
                 let mut final_ctrl = DdsC3Controller::new(preset, false);
                 final_ctrl.step_to(10.0);
@@ -1256,6 +1271,10 @@ mod tests {
         ctrl.apply_params("merge=0.8&mode=clean");
         assert_eq!(ctrl.scenario_label(), "Mode · Clean");
         assert_eq!(ctrl.prepare_scene().1.lines.len(), clean_lines_cnt);
+        // Last-write-wins: mode=clean followed by merge=0.8 re-enables leaky beams & label.
+        ctrl.apply_params("mode=clean&merge=0.8");
+        assert_eq!(ctrl.scenario_label(), "Mode · Leaky");
+        assert_eq!(ctrl.prepare_scene().1.lines.len(), merge_lines_cnt);
         ctrl.apply_params("merge=0");
         assert_eq!(ctrl.scenario_label(), "Mode · Clean");
         assert_eq!(ctrl.prepare_scene().1.lines.len(), clean_lines_cnt);
@@ -1749,6 +1768,22 @@ mod tests {
         a.apply_params("scenario=bad&league=INVALID&league=");
         assert_eq!(a.scenario_label(), "GER · Germany");
 
+        // Switching preset resets scenario-modified db.seed back to DEFAULT_SEED so scenario_idx
+        // and seed stay aligned, while explicit seed= in the same call still applies in pass 2.
+        let mut seed_sw = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        seed_sw.apply_params("scenario=2");
+        assert_eq!(seed_sw.db.seed, 1210);
+        assert_eq!(seed_sw.scenario_label(), "EUR · Seed 1210");
+        seed_sw.apply_params("preset=c3-rating-plane-fit");
+        assert_eq!(seed_sw.db.seed, DEFAULT_SEED);
+        assert_eq!(seed_sw.scenario_label(), "EUR · Seed 1208");
+        seed_sw.cycle_scenario();
+        assert_eq!(seed_sw.db.seed, 1209);
+        assert_eq!(seed_sw.scenario_label(), "EUR · Seed 1209");
+        seed_sw.apply_params("preset=c3-rating-plane-fit&seed=1210");
+        assert_eq!(seed_sw.db.seed, 1210);
+        assert_eq!(seed_sw.scenario_label(), "EUR · Seed 1210");
+
         // reset() intentionally preserves the active preset selected via setParams("preset=...").
         a.step_to(3.0);
         a.reset();
@@ -1790,6 +1825,10 @@ mod tests {
         assert_eq!(parse_f32_simple("1e1a"), None);
         assert_eq!(parse_f32_simple("."), None);
         assert_eq!(parse_f32_simple("1e999"), None);
+        // Extreme exponents must return in O(1) without spinning (DoS guard).
+        assert_eq!(parse_f32_simple("1e2147483647"), None);
+        assert_eq!(parse_f32_simple("0e2147483647"), Some(0.0));
+        assert_eq!(parse_f32_simple("1e-2147483647"), Some(0.0));
 
         // wheel_zoom_factor & latest_entry_intersecting.
         assert_eq!(wheel_zoom_factor(120.0, false), None);

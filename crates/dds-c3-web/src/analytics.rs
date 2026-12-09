@@ -582,7 +582,8 @@ pub fn compute_rating_ols(db: &SoccerDb) -> RatingOlsData {
         let res = y - pred;
         sq_err += f64::from(res) * f64::from(res);
         if let Some(league_idx) = player_league_idx(db, &player_idx, &team_idx, r.player_api_id) {
-            // 15 bins of width 2 rating points spanning [-14..=+14] (bin 7 centered at 0; tails clamp to edge bins).
+            // 15 two-point bins spanning [-15, +15) (bin 0: < -13, bin 7: [-1, +1) centered at 0,
+            // bin 14: >= +13; bin centers -14..=+14, tails clamped to edge bins).
             let bin = (f32::midpoint(res, 15.0).floor() as i32).clamp(0, 14) as usize;
             residual_wall[league_idx][bin] += 1;
         }
