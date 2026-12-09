@@ -338,10 +338,13 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
 }
 
 fn scale_pow10(mut val: f32, exp: i32) -> f32 {
-    if exp > 40 {
-        return if val == 0.0 { 0.0 } else { f32::INFINITY };
+    if val == 0.0 {
+        return 0.0;
     }
-    if exp < -45 {
+    if exp > 85 {
+        return f32::INFINITY;
+    }
+    if exp < -85 {
         return 0.0;
     }
     let (step, count) = if exp >= 0 {
@@ -363,9 +366,11 @@ fn parse_f32_simple(s: &str) -> Option<f32> {
     };
     let base = parse_unsigned_f32(mantissa)?;
     let scaled = scale_pow10(base, exp);
-    scaled
-        .is_finite()
-        .then_some(if neg { -scaled } else { scaled })
+    scaled.is_finite().then_some(if neg && scaled != 0.0 {
+        -scaled
+    } else {
+        scaled
+    })
 }
 
 fn push_u64(dst: &mut String, mut n: u64) {
@@ -477,6 +482,11 @@ impl DdsC2Controller {
         self.flags &= !(FLAG_PLAYING | FLAG_PAUSED_BY_REDUCED);
     }
 
+    /// Toggle play/pause state.
+    ///
+    /// User-initiated playback explicitly overrides `prefers-reduced-motion: reduce` (leaving
+    /// `is_reduced_motion()` true so reduced-motion geometry cues stay active while allowing
+    /// the learner to animate on demand).
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
         self.flags &= !FLAG_PAUSED_BY_REDUCED;
@@ -533,6 +543,18 @@ impl DdsC2Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    const fn is_seed_scenario_preset(&self) -> bool {
+        matches!(
+            self.preset,
+            DdsC2Preset::PercentileStaircase
+                | DdsC2Preset::SkewTailsHist
+                | DdsC2Preset::RunningRateRibbon
+                | DdsC2Preset::PoissonFitBars
+                | DdsC2Preset::SeasonMonteCarloCloud
+                | DdsC2Preset::BootstrapCloud
+        )
+    }
+
     fn apply_scenario(&mut self, idx: u8) {
         let s = idx % 4;
         self.scenario_idx = s;
@@ -553,15 +575,7 @@ impl DdsC2Controller {
         } else {
             Some(weights[usize::from(s)])
         };
-        if matches!(
-            self.preset,
-            DdsC2Preset::PercentileStaircase
-                | DdsC2Preset::SkewTailsHist
-                | DdsC2Preset::RunningRateRibbon
-                | DdsC2Preset::PoissonFitBars
-                | DdsC2Preset::SeasonMonteCarloCloud
-                | DdsC2Preset::BootstrapCloud
-        ) {
+        if self.is_seed_scenario_preset() {
             let new_seed = DEFAULT_SEED + u64::from(s);
             if self.db.seed != new_seed {
                 self.db = SoccerDb::generate(new_seed);
@@ -572,8 +586,15 @@ impl DdsC2Controller {
     }
 
     /// Cycle interactive learner scenario.
+    ///
+    /// On seed-cycling presets, if an explicit `seed=` parameter already selected the next
+    /// scenario's seed, advance one extra slot so every Scenario click visibly transitions.
     pub fn cycle_scenario(&mut self) {
-        self.apply_scenario((self.scenario_idx + 1) % 4);
+        let mut next = (self.scenario_idx + 1) % 4;
+        if self.is_seed_scenario_preset() && self.db.seed == DEFAULT_SEED + u64::from(next) {
+            next = (next + 1) % 4;
+        }
+        self.apply_scenario(next);
     }
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
@@ -645,11 +666,15 @@ impl DdsC2Controller {
     }
 
     fn set_season_count(&mut self, num: f32) {
-        self.params.bar_scale = Some((num / 1000.0).clamp(0.001, 1.0));
+        if self.preset == DdsC2Preset::SeasonMonteCarloCloud {
+            self.params.bar_scale = Some((num / 1000.0).clamp(0.001, 1.0));
+        }
     }
 
     fn set_points(&mut self, num: f32) {
-        self.params.bar_scale = Some((num / 2000.0).clamp(0.01, 1.0));
+        if self.preset == DdsC2Preset::BootstrapCloud {
+            self.params.bar_scale = Some((num / 2000.0).clamp(0.01, 1.0));
+        }
     }
 
     fn set_plane_sweep(&mut self, num: f32) {
@@ -1300,7 +1325,7 @@ mod tests {
     }
 
     #[test]
-    fn controller_lifecycle_params_embed_and_boot_js() {
+    fn controller_lifecycle_and_scenario_cycling() {
         let mut ctrl = DdsC2Controller::new(DdsC2Preset::PercentileStaircase, true);
         assert!(ctrl.is_reduced_motion());
         assert!(!ctrl.is_playing());
@@ -1995,5 +2020,38 @@ mod tests {
         assert_eq!(latest_entry_intersecting(&[]), None);
         assert_eq!(latest_entry_intersecting(&[true, false]), Some(false));
         assert_eq!(latest_entry_intersecting(&[false, true]), Some(true));
+    }
+
+    #[test]
+    fn scientific_exponent_edges_preset_param_isolation_and_seed_cycle_skip() {
+        // Mantissa-aware exponent scaling up to +-85 handles representable f32 extremes & avoids -0.0.
+        let big = parse_f32_simple("0.001e41").unwrap();
+        assert!(big.is_finite() && big > 9e37);
+        let mid = parse_f32_simple("0.00001e41").unwrap();
+        assert!(mid.is_finite() && (mid - 1e36).abs() / 1e36 < 1e-4);
+        let sub = parse_f32_simple("1000e-46").unwrap();
+        assert!(sub > 0.0 && sub < 1e-42);
+        let neg_under = parse_f32_simple("-1e-50").unwrap();
+        assert_eq!(neg_under, 0.0);
+        assert!(!neg_under.is_sign_negative());
+        assert_eq!(parse_f32_simple("1e2147483647"), None);
+        assert_eq!(parse_f32_simple("0e2147483647"), Some(0.0));
+        assert_eq!(parse_f32_simple("1e-2147483647"), Some(0.0));
+
+        // season_count= and points= only mutate bar_scale on their owning presets.
+        let mut mc = DdsC2Controller::new(DdsC2Preset::SeasonMonteCarloCloud, false);
+        mc.apply_params("points=200");
+        assert!(mc.params.bar_scale.is_none());
+        let mut boot = DdsC2Controller::new(DdsC2Preset::BootstrapCloud, false);
+        boot.apply_params("season_count=100");
+        assert!(boot.params.bar_scale.is_none());
+
+        // Explicit seed=1209 at scenario 0 causes next cycle_scenario() to skip 1209 -> 1210.
+        let mut sc = DdsC2Controller::new(DdsC2Preset::PercentileStaircase, false);
+        sc.apply_params("seed=1209");
+        assert_eq!(sc.db.seed, 1209);
+        sc.cycle_scenario();
+        assert_eq!(sc.db.seed, 1210);
+        assert_eq!(sc.scenario_label(), "EUR · Seed 1210");
     }
 }

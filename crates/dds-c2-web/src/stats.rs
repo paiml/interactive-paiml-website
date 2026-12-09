@@ -3,7 +3,8 @@
 
 use dds_sim_core::{SoccerDb, SplitMix64};
 
-/// Exact Wilson 95% confidence interval `(lo, center, hi)` for `k` successes in `n` trials.
+/// Exact Wilson 95% confidence bounds `(lo, p, hi)` for `k` successes in `n` trials,
+/// returning the observed proportion `p = k / n` alongside the Wilson interval `[lo, hi]`.
 #[must_use]
 pub fn wilson_95(k: u32, n: u32) -> (f32, f32, f32) {
     if n == 0 {
