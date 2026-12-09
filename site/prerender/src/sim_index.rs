@@ -489,9 +489,13 @@ pub fn load_published_ledger(content_dir: &Path) -> Result<PublishedLedger, Stri
     })
 }
 
-fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str]) {
-    match domain {
-        "orbital" => (
+/// A domain's base concept tags and course topics, in that order.
+type DomainMeta = (&'static [&'static str], &'static [&'static str]);
+
+const DOMAIN_META: &[(&str, DomainMeta)] = &[
+    (
+        "orbital",
+        (
             &[
                 "orbital-mechanics",
                 "symplectic-integration",
@@ -503,7 +507,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Astrodynamics",
             ],
         ),
-        "queueing" => (
+    ),
+    (
+        "queueing",
+        (
             &["queueing-theory", "latency-tail", "operations-research"],
             &[
                 "Queueing Theory",
@@ -511,7 +518,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Systems Performance",
             ],
         ),
-        "optimization" => (
+    ),
+    (
+        "optimization",
+        (
             &[
                 "combinatorial-optimization",
                 "search-algorithms",
@@ -519,7 +529,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
             ],
             &["Combinatorial Optimization", "Algorithms", "Metaheuristics"],
         ),
-        "montecarlo" => (
+    ),
+    (
+        "montecarlo",
+        (
             &[
                 "monte-carlo",
                 "stochastic-processes",
@@ -531,7 +544,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Stochastic Simulation",
             ],
         ),
-        "dynamical" => (
+    ),
+    (
+        "dynamical",
+        (
             &[
                 "dynamical-systems",
                 "differential-equations",
@@ -543,7 +559,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Computational Physics",
             ],
         ),
-        "labs" => (
+    ),
+    (
+        "labs",
+        (
             &["sovereign-stack", "deterministic-runtime", "wasm-systems"],
             &[
                 "Sovereign AI Stack",
@@ -551,11 +570,17 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Deterministic Computing",
             ],
         ),
-        "energy" => (
+    ),
+    (
+        "energy",
+        (
             &["power-systems", "grid-control", "energy-engineering"],
             &["Power Systems", "Energy Engineering", "Control Theory"],
         ),
-        "bio" => (
+    ),
+    (
+        "bio",
+        (
             &[
                 "bioinformatics",
                 "in-silico-modeling",
@@ -567,15 +592,24 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Pharmacokinetics",
             ],
         ),
-        _ => (
-            &[
-                "aerospace-engineering",
-                "fluid-dynamics",
-                "trajectory-optimization",
-            ],
-            &["Aerospace Engineering", "Fluid Dynamics", "Swarm Systems"],
-        ),
-    }
+    ),
+];
+
+/// Used for every domain that is not in `DOMAIN_META`.
+const DEFAULT_DOMAIN_META: DomainMeta = (
+    &[
+        "aerospace-engineering",
+        "fluid-dynamics",
+        "trajectory-optimization",
+    ],
+    &["Aerospace Engineering", "Fluid Dynamics", "Swarm Systems"],
+);
+
+fn domain_meta(domain: &str) -> DomainMeta {
+    DOMAIN_META
+        .iter()
+        .find(|(name, _)| *name == domain)
+        .map_or(DEFAULT_DOMAIN_META, |(_, meta)| *meta)
 }
 
 /// Split text into lowercase tokens: maximal runs of ASCII letters and digits.
@@ -725,6 +759,26 @@ fn scenario_templates_for_sim(s: &SimulationEntry) -> Vec<ScenarioTemplate> {
     ]
 }
 
+/// The committed behavior state hash for one scenario, refused when the lock has no entry for it
+/// or was taken from a different scenario definition.
+fn locked_behavior_state_hash(
+    slug: &str,
+    locks: &BTreeMap<String, LockedScenarioFingerprint>,
+    scenario_id: &str,
+    scenario_hash: &str,
+) -> Result<String, String> {
+    let locked = locks.get(scenario_id).ok_or_else(|| {
+        format!("{slug}: committed fingerprint lock missing scenario '{scenario_id}'")
+    })?;
+    if locked.scenario_hash != scenario_hash {
+        return Err(format!(
+            "{slug}/{scenario_id}: committed scenario_hash '{}' disagrees with canonical '{scenario_hash}'",
+            locked.scenario_hash
+        ));
+    }
+    Ok(locked.behavior_state_hash.clone())
+}
+
 fn resolve_scenarios_for_sim(
     s: &SimulationEntry,
     wasm_sha256: &str,
@@ -749,21 +803,7 @@ fn resolve_scenarios_for_sim(
         let scenario_hash =
             compute_scenario_hash(tpl.id, &tpl.title, tpl.duration_s, false, &tpl.beats);
         let behavior_state_hash = match sim_locks {
-            Some(locks) => {
-                let locked = locks.get(tpl.id).ok_or_else(|| {
-                    format!(
-                        "{}: committed fingerprint lock missing scenario '{}'",
-                        s.slug, tpl.id
-                    )
-                })?;
-                if locked.scenario_hash != scenario_hash {
-                    return Err(format!(
-                        "{}/{}: committed scenario_hash '{}' disagrees with canonical '{scenario_hash}'",
-                        s.slug, tpl.id, locked.scenario_hash
-                    ));
-                }
-                locked.behavior_state_hash.clone()
-            }
+            Some(locks) => locked_behavior_state_hash(&s.slug, locks, tpl.id, &scenario_hash)?,
             None => wasm_sha256.to_string(),
         };
         scenarios.push(SimScenario {
@@ -935,7 +975,7 @@ fn validate_scenario(
     Ok(())
 }
 
-fn validate_sim_scalars(sim: &SimIndexEntry) -> Result<(), String> {
+fn validate_sim_required_fields(sim: &SimIndexEntry) -> Result<(), String> {
     for (field, val) in [
         ("id", sim.id.as_str()),
         ("title", sim.title.as_str()),
@@ -958,6 +998,11 @@ fn validate_sim_scalars(sim: &SimIndexEntry) -> Result<(), String> {
     ] {
         require_non_empty(val, field, &sim.id)?;
     }
+    Ok(())
+}
+
+fn validate_sim_scalars(sim: &SimIndexEntry) -> Result<(), String> {
+    validate_sim_required_fields(sim)?;
     if !DIFFICULTY_LEVELS.contains(&sim.difficulty.as_str()) {
         return Err(format!(
             "{}: invalid difficulty '{}' (expected intro|practitioner|production)",

@@ -500,29 +500,50 @@ fn stamp_digest_and_schema_are_validated() {
 
 // ---- no silent drop ----
 
-#[test]
-fn silent_drop_is_refused_in_both_directions_and_retirement_is_accepted() {
-    let (base, _, published) = real_index();
-
-    // Direction 1: a published id in neither simulations[] nor retired[] is refused.
-    let mut dropped = base.clone();
-    let removed = dropped.simulations.pop().expect("non-empty");
+/// The real index with its last simulation dropped and the hashes fixed up: the index, the
+/// dropped id, the ids still live and the published ledger.
+fn dropped_index() -> (SimIndexV1, String, BTreeSet<String>, BTreeSet<String>) {
+    let (mut dropped, _, published) = real_index();
+    let removed = dropped.simulations.pop().expect("non-empty").id;
     refix(&mut dropped);
-    let live: BTreeSet<String> = dropped.simulations.iter().map(|s| s.id.clone()).collect();
+    let live = dropped.simulations.iter().map(|s| s.id.clone()).collect();
+    (dropped, removed, live, published)
+}
+
+fn retire(id: &str, replacement: &str) -> RetiredSim {
+    RetiredSim {
+        id: id.to_string(),
+        retired_at: "2026-12-09T00:00:00Z".into(),
+        reason: "superseded".into(),
+        replacement_id: Some(replacement.to_string()),
+    }
+}
+
+#[test]
+fn silent_drop_is_refused_and_retirement_is_accepted() {
+    // A published id in neither simulations[] nor retired[] is refused.
+    let (mut dropped, removed, live, published) = dropped_index();
     let err = refuses(&dropped, &live, &published);
     assert!(
-        err.contains("silent drop") && err.contains(&removed.id),
+        err.contains("silent drop") && err.contains(&removed),
         "{err}"
     );
 
     // Recording the retirement makes it valid.
-    dropped.retired.push(RetiredSim {
-        id: removed.id.clone(),
-        retired_at: "2026-12-09T00:00:00Z".into(),
-        reason: "superseded".into(),
-        replacement_id: Some(dropped.simulations[0].id.clone()),
-    });
+    let replacement = dropped.simulations[0].id.clone();
+    dropped.retired.push(retire(&removed, &replacement));
     validate_sim_index(&dropped, &live, &published).expect("explicit retirement accepted");
+
+    // The replacement is optional.
+    dropped.retired[0].replacement_id = None;
+    validate_sim_index(&dropped, &live, &published).expect("replacement is optional");
+}
+
+#[test]
+fn malformed_retired_entries_are_refused() {
+    let (mut dropped, removed, live, published) = dropped_index();
+    let replacement = dropped.simulations[0].id.clone();
+    dropped.retired.push(retire(&removed, &replacement));
 
     // Duplicate retired id refused.
     let dup = dropped.retired[0].clone();
@@ -542,10 +563,8 @@ fn silent_drop_is_refused_in_both_directions_and_retirement_is_accepted() {
 
     // Replacement must be live.
     let mut bad_rep = dropped.clone();
-    bad_rep.retired[0].replacement_id = Some(removed.id.clone());
+    bad_rep.retired[0].replacement_id = Some(removed.clone());
     assert!(refuses(&bad_rep, &live, &published).contains("replacement_id"));
-    bad_rep.retired[0].replacement_id = None;
-    validate_sim_index(&bad_rep, &live, &published).expect("replacement is optional");
 
     // Empty retired fields refused.
     for field in 0..3 {
@@ -557,8 +576,12 @@ fn silent_drop_is_refused_in_both_directions_and_retirement_is_accepted() {
         }
         assert!(refuses(&blank, &live, &published).contains("empty required field"));
     }
+}
 
-    // Direction 2: a live id that is missing from the published file is refused.
+#[test]
+fn unpublished_live_ids_and_unindexed_routes_are_refused() {
+    // A live id that is missing from the published file is refused.
+    let (base, _, published) = real_index();
     let mut short = published.clone();
     short.remove(&base.simulations[0].id);
     let all: BTreeSet<String> = base.simulations.iter().map(|s| s.id.clone()).collect();
