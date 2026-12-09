@@ -235,8 +235,11 @@ fn compile_shader(gl: &Gl, kind: u32, source: &str) -> Result<WebGlShader, Strin
     if ok {
         Ok(shader)
     } else {
+        let log = gl.get_shader_info_log(&shader).unwrap_or_default();
         gl.delete_shader(Some(&shader));
-        Err("shader compile failed".to_string())
+        let mut msg = String::from("shader compile failed: ");
+        msg.push_str(&log);
+        Err(msg)
     }
 }
 
@@ -270,7 +273,10 @@ fn link_program(gl: &Gl, vert_src: &str, frag_src: &str) -> Result<WebGlProgram,
     if ok {
         Ok(program)
     } else {
+        let log = gl.get_program_info_log(&program).unwrap_or_default();
         gl.delete_program(Some(&program));
-        Err("program link failed".to_string())
+        let mut msg = String::from("program link failed: ");
+        msg.push_str(&log);
+        Err(msg)
     }
 }

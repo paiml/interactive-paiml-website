@@ -256,7 +256,7 @@ pub fn push_terrain_quad(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::math3d::{BLUE, EMERALD};
+    use crate::math3d::{BLUE, EMERALD, VERTEX_FLOATS};
 
     #[test]
     fn geometry_builders_emit_valid_lit_primitives() {
@@ -323,8 +323,11 @@ mod tests {
             AMBER,
             0.0,
         );
-        assert!(b.solid_tris.len() > 200);
-        assert!(b.glass_tris.len() > 50);
-        assert!(b.lines.len() > 50);
+        assert_eq!(b.solid_tris.len() % (VERTEX_FLOATS * 3), 0);
+        assert_eq!(b.glass_tris.len() % (VERTEX_FLOATS * 3), 0);
+        assert_eq!(b.lines.len() % (VERTEX_FLOATS * 2), 0);
+        assert!(b.solid_tris.len() / VERTEX_FLOATS > 200);
+        assert!(b.glass_tris.len() / VERTEX_FLOATS > 150);
+        assert!(b.lines.len() / VERTEX_FLOATS > 80);
     }
 }

@@ -862,9 +862,9 @@ impl DdsC6Controller {
 
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
     ///
-    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
-    /// keys so `scenario=2&preset=c6-drift-rollback-stairs` and
-    /// `preset=c6-drift-rollback-stairs&scenario=2` yield identical state.
+    /// Processes `preset=` in pass 1 (resetting preset defaults) and `scenario=` in pass 2 before
+    /// all remaining overrides in pass 3, so `scenario=2&preset=c6-drift-rollback-stairs`,
+    /// `fail_day=5&scenario=2`, and their reversed forms yield identical state.
     pub fn apply_params(&mut self, spec: &str) {
         for (key, val) in spec
             .split(['&', ';', ',', '\n', ' '])
@@ -878,7 +878,15 @@ impl DdsC6Controller {
             .split(['&', ';', ',', '\n', ' '])
             .filter_map(Self::split_param_pair)
         {
-            if key != "preset" {
+            if key == "scenario" {
+                self.set_scenario_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" && key != "scenario" {
                 self.apply_discrete_override(key, val);
                 self.apply_numeric_override(key, val);
             }
@@ -1640,5 +1648,14 @@ mod tests {
         assert_eq!(ctrl.scenario_idx, 0);
         ctrl.apply_params("seed=1211&preset=c6-proposal-shells");
         assert_eq!(ctrl.db.seed, 1211);
+        for (i, spec) in PRESET_SPECS.iter().enumerate() {
+            assert_eq!(spec.preset as usize, i);
+        }
+        let mut o1 = DdsC6Controller::new(DdsC6Preset::ScoreVsComply, false);
+        let mut o2 = DdsC6Controller::new(DdsC6Preset::ScoreVsComply, false);
+        o1.apply_params("fail_day=5&scenario=2");
+        o2.apply_params("scenario=2&fail_day=5");
+        assert_eq!(o1.params.fail_day, 5);
+        assert_eq!(o2.params.fail_day, 5);
     }
 }

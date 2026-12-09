@@ -118,6 +118,10 @@ impl DdsC6Mount {
         false
     }
 
+    /// Repaint immediately for paused interactive canvases (`!raf_running`).
+    /// Under `?manual_step=1` (`SIM-BRIDGE-001` deterministic headless capture), `step`, `stepTo`,
+    /// `setParams`, and `setSize` update controller state and DOM readouts without auto-painting
+    /// until the caller explicitly invokes `window.__paimlSim.render()`.
     fn repaint_if_idle(&mut self) {
         if !self.raf_running && !self.manual_step {
             self.render_current_frame();
@@ -245,11 +249,11 @@ fn apply_embed_attrs(document: &Document, chrome_zero: bool, alpha: bool) {
     }
 }
 
+/// Collect only canvases whose `data-sim-preset` belongs to `dds-c6-web` so `?sim=` never
+/// hijacks canvases owned by other courses on a multi-simulation page.
 fn collect_mountable_canvases(
     nodes: &web_sys::NodeList,
-    query_preset: Option<DdsC6Preset>,
-) -> Vec<(HtmlCanvasElement, Option<DdsC6Preset>, bool)> {
-    let mut all = Vec::with_capacity(nodes.length() as usize);
+) -> Vec<(HtmlCanvasElement, DdsC6Preset, bool)> {
     let mut mountable = Vec::with_capacity(nodes.length() as usize);
     for i in 0..nodes.length() {
         let Some(canvas) = nodes
@@ -258,19 +262,14 @@ fn collect_mountable_canvases(
         else {
             continue;
         };
-        let is_primary = canvas.get_attribute("data-sim-primary").as_deref() == Some("1");
-        let attr = canvas
+        let Some(preset) = canvas
             .get_attribute("data-sim-preset")
-            .and_then(|s| DdsC6Preset::from_attr(&s));
-        if attr.is_some() || (is_primary && query_preset.is_some()) {
-            mountable.push((canvas.clone(), attr, is_primary));
-        }
-        all.push((canvas, attr, is_primary));
-    }
-    if mountable.is_empty() && query_preset.is_some() {
-        if let Some(first) = all.into_iter().next() {
-            mountable.push(first);
-        }
+            .and_then(|s| DdsC6Preset::from_attr(&s))
+        else {
+            continue;
+        };
+        let is_primary = canvas.get_attribute("data-sim-primary").as_deref() == Some("1");
+        mountable.push((canvas, preset, is_primary));
     }
     mountable
 }
@@ -291,17 +290,15 @@ fn mount_all(window: &Window, document: &Document) {
         .flatten()
         .is_some_and(|mql| mql.matches());
 
-    let mountable = collect_mountable_canvases(&nodes, query_preset);
+    let mountable = collect_mountable_canvases(&nodes);
     let primary_flags: Vec<bool> = mountable.iter().map(|(_, _, p)| *p).collect();
     let target_idx = select_bridge_canvas_index(&primary_flags);
     for (idx, (canvas, attr, _)) in mountable.into_iter().enumerate() {
         let is_target = target_idx == Some(idx);
-        let Some(preset) = (if is_target {
-            query_preset.or(attr)
+        let preset = if is_target {
+            query_preset.unwrap_or(attr)
         } else {
             attr
-        }) else {
-            continue;
         };
         mount_canvas(
             window,
@@ -809,6 +806,11 @@ fn schedule_active_raf(m: &mut DdsC6Mount) {
 /// Capturing only `Weak<RefCell<DdsC6Mount>>` avoids rAF-closure `Rc` cycles across
 /// stop/start cycles; page-lifetime DOM event listeners remain `.forget()`-ed for the
 /// document lifetime.
+///
+/// Browser `requestAnimationFrame` callbacks run at the top of a single-threaded event-loop
+/// turn when no JS/WASM `RefCell` borrow is active, so `try_borrow_mut()` cannot observe a
+/// live borrow in normal execution; returning without speculatively rescheduling avoids
+/// orphaned rAF handles without a valid `raf_id`.
 fn raf_step(mount_weak: &Weak<RefCell<DdsC6Mount>>, epoch: u32) {
     let Some(mount) = mount_weak.upgrade() else {
         return;

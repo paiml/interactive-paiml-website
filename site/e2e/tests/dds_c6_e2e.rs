@@ -59,7 +59,7 @@ impl StageBundle {
         let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let dir = std::env::temp_dir().join(format!("ipaiml-dds-c6-e2e-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create dds-c5 e2e staging dir");
+        std::fs::create_dir_all(&dir).expect("create dds-c6 e2e staging dir");
 
         if let Some(pkg_dir) = std::env::var_os("DDS_C6_PKG_DIR").map(PathBuf::from) {
             for name in ["dds_c6_web.js", "dds_c6_web_bg.wasm", "dds_c6_boot.js"] {
@@ -90,7 +90,7 @@ impl StageBundle {
     }
 }
 
-/// Enforces `wasm-bindgen 0.2.118` (matching `make dds-c5-gate`) on the default source-build
+/// Enforces `wasm-bindgen 0.2.118` (matching `make dds-c6-gate`) on the default source-build
 /// path when `DDS_C6_PKG_DIR` is unset.
 fn assert_wasm_bindgen_version() {
     let ver = Command::new("wasm-bindgen")
@@ -106,7 +106,7 @@ fn assert_wasm_bindgen_version() {
     assert_eq!(
         out.trim(),
         "wasm-bindgen 0.2.118",
-        "expected exact wasm-bindgen 0.2.118 (matching make dds-c5-gate)"
+        "expected exact wasm-bindgen 0.2.118 (matching make dds-c6-gate)"
     );
 }
 
@@ -549,20 +549,32 @@ async fn verify_offscreen_pause_and_context_loss(
 
     let loss_state = eval_json(
         page,
-        r#"(() => {
+        r#"new Promise(resolve => {
             const c = document.querySelector('canvas[data-sim-preset]');
             const p = document.querySelector('[data-sim-poster]');
-            const ev = new WebGLContextEvent('webglcontextlost', { cancelable: true });
-            c.dispatchEvent(ev);
-            return {
-                prevented: ev.defaultPrevented,
-                posterHidden: p.hidden,
-                posterDisplay: getComputedStyle(p).display,
-                canvasAriaHidden: c.getAttribute('aria-hidden'),
-            };
-        })()"#,
+            const gl = c.getContext('webgl2');
+            const ext = gl && gl.getExtension('WEBGL_lose_context');
+            window.__ddsLoseExt = ext;
+            let prevented = false;
+            c.addEventListener('webglcontextlost', (ev) => {
+                prevented = ev.defaultPrevented;
+                queueMicrotask(() => resolve({
+                    realLoss: Boolean(ext && gl.isContextLost()),
+                    prevented,
+                    posterHidden: p.hidden,
+                    posterDisplay: getComputedStyle(p).display,
+                    canvasAriaHidden: c.getAttribute('aria-hidden'),
+                }));
+            }, { once: true });
+            if (ext) {
+                ext.loseContext();
+            } else {
+                c.dispatchEvent(new WebGLContextEvent('webglcontextlost', { cancelable: true }));
+            }
+        })"#,
     )
     .await;
+    assert_eq!(loss_state["realLoss"], serde_json::json!(true));
     assert_eq!(loss_state["prevented"], serde_json::json!(true));
     assert_eq!(loss_state["posterHidden"], serde_json::json!(false));
     assert_ne!(loss_state["posterDisplay"], serde_json::json!("none"));
@@ -579,7 +591,15 @@ async fn verify_offscreen_pause_and_context_loss(
 
     eval_json(
         page,
-        "document.querySelector('canvas[data-sim-preset]').dispatchEvent(new Event('webglcontextrestored'))",
+        r#"new Promise(resolve => {
+            const c = document.querySelector('canvas[data-sim-preset]');
+            c.addEventListener('webglcontextrestored', () => queueMicrotask(() => resolve(true)), { once: true });
+            if (window.__ddsLoseExt) {
+                window.__ddsLoseExt.restoreContext();
+            } else {
+                c.dispatchEvent(new Event('webglcontextrestored'));
+            }
+        })"#,
     )
     .await;
     wait_poster_hidden(page, route, "[data-sim-poster]", Duration::from_secs(5)).await;

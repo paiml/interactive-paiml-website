@@ -227,8 +227,9 @@ fn league_non_zero_rates(db: &SoccerDb) -> [f32; 11] {
 }
 
 /// S06: Per-league quality scores (0..100) derived from per-league `db.matches` scoring
-/// baselines plus a synthetic `day` (0..=7) null-odds defect injection on leagues 2, 5, and 8
-/// to demonstrate the `98` warn band and `95` hard comply-block gate.
+/// baselines plus a synthetic `day` (0..=7) null-odds defect injection on 0-based league indices
+/// `2`, `5`, and `8` (`league_id` 3, 6, and 9) to demonstrate the `98` warn band and `95` hard
+/// comply-block gate.
 #[must_use]
 pub fn league_quality_scores(db: &SoccerDb, day: u8) -> [f32; 11] {
     let rates = league_non_zero_rates(db);
