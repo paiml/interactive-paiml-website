@@ -1,3 +1,10 @@
+---
+epic: null
+status: historical
+vendors: []
+# These seven lines were added on 2026-12-09 so the repository's spec front-matter check can
+# read this file. Everything after the closing line is the original, byte for byte (SHA-256 in SPEC-LEDGER.md).
+---
 # Rebuild Plan: `interactive.paiml.com` (`paiml/interactive-paiml-website`)
 
 ## Approved Architecture (Noah, 2026-12-06)

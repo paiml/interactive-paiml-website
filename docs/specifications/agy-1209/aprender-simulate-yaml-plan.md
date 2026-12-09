@@ -1,3 +1,10 @@
+---
+epic: null
+status: historical
+vendors: []
+# These seven lines were added on 2026-12-09 so the repository's spec front-matter check can
+# read this file. Everything after the closing line is the original, byte for byte (SHA-256 in SPEC-LEDGER.md).
+---
 # `aprender-simulate-yaml` — Declarative Provable Simulations & Games Plan (v3)
 
 > **Status:** Revision v3 — incorporates all 5 `/grill-me` decisions AND resolves all Neon Round 1 & Round 2 blockers. Ready for Neon Round 3 sign-off (`VERDICT: PASS`).

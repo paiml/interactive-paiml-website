@@ -1,3 +1,10 @@
+---
+epic: null
+status: historical
+vendors: []
+# These seven lines were added on 2026-12-09 so the repository's spec front-matter check can
+# read this file. Everything after the closing line is the original, byte for byte (SHA-256 in SPEC-LEDGER.md).
+---
 # `HOURLY-100-FACTORY-001` — Carbon Architecture Plan v3: Hourly Pareto-Optimal Game + Simulation Factory (100+ Client-Editable Verified Artifacts)
 
 **Date:** `2026-12-06`  

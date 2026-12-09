@@ -1,3 +1,10 @@
+---
+epic: null
+status: historical
+vendors: []
+# These seven lines were added on 2026-12-09 so the repository's spec front-matter check can
+# read this file. Everything after the closing line is the original, byte for byte (SHA-256 in SPEC-LEDGER.md).
+---
 # Carbon Architecture Plan — Wave 1 & Wave 2 Rust+WASM Expansions
 
 Locked via **Carbon (`pro` Architect Reviewer)** + `/grill-me` (2026-12-06).

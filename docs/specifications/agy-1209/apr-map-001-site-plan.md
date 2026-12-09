@@ -1,3 +1,10 @@
+---
+epic: null
+status: historical
+vendors: []
+# These seven lines were added on 2026-12-09 so the repository's spec front-matter check can
+# read this file. Everything after the closing line is the original, byte for byte (SHA-256 in SPEC-LEDGER.md).
+---
 # `APR-MAP-001` (`MAP-9` Closure + `/maps/us-economic-atlas/`) Plan (v2)
 
 > **Status:** **v2 — Ready for Implementation.** Locked via `/grill-me` (4/4 decisions signed off) and hardened against all 3 independent reviews:
