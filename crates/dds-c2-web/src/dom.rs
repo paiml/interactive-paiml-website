@@ -528,7 +528,7 @@ fn wire_resize(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
     let on_resize = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
         if let Ok(mut inner) = m.try_borrow_mut() {
             inner.controller.mark_dirty();
-            if !inner.manual_step && inner.renderer.is_some() {
+            if !inner.manual_step && inner.in_view && inner.renderer.is_some() {
                 inner.render_current_frame();
             }
         }
@@ -738,6 +738,8 @@ fn apply_intersection_visibility(
     }
     if inner.renderer.is_none() {
         inner.init_renderer();
+    } else if !inner.manual_step && inner.controller.should_render_frame() {
+        inner.render_current_frame();
     }
     inner.last_tick_ms = None;
     !inner.manual_step && inner.controller.is_playing()

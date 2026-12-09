@@ -338,6 +338,12 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
 }
 
 fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    if exp > 40 {
+        return if val == 0.0 { 0.0 } else { f32::INFINITY };
+    }
+    if exp < -45 {
+        return 0.0;
+    }
     let (step, count) = if exp >= 0 {
         (10.0_f32, exp)
     } else {
@@ -729,6 +735,9 @@ impl DdsC2Controller {
         if let Some(p) = DdsC2Preset::from_attr(val) {
             let time_sec = self.params.time_sec;
             let reduced_motion = self.is_reduced_motion();
+            if self.db.seed != DEFAULT_SEED {
+                self.db = SoccerDb::generate(DEFAULT_SEED);
+            }
             self.preset = p;
             self.camera = p.default_camera();
             self.params = SceneParams {
@@ -966,7 +975,12 @@ impl DdsC2Controller {
         }
     }
 
-    fn format_cached_2(cached: &CachedData, league_idx: usize, s: &mut String) {
+    fn format_cached_2(
+        cached: &CachedData,
+        league_idx: usize,
+        params: &SceneParams,
+        s: &mut String,
+    ) {
         match cached {
             CachedData::Ribbon(r) => Self::format_ribbon_readout(r, s),
             CachedData::Poisson(po) => {
@@ -975,7 +989,8 @@ impl DdsC2Controller {
                 s.push_str(" (0..6,7+)");
             }
             CachedData::MonteCarlo(mc) => {
-                s.push_str("1000 seasons · HW=");
+                push_u32(s, scenes_b::monte_carlo_shown(mc, params) as u32);
+                s.push_str(" seasons · HW=");
                 push_fixed2(s, mc.mean_hw);
                 s.push_str(" ±");
                 push_fixed2(s, mc.sd_hw);
@@ -1025,7 +1040,7 @@ impl DdsC2Controller {
             }
             CachedData::Bootstrap(b) => {
                 s.push_str("B=");
-                push_u32(s, b.samples.len() as u32);
+                push_u32(s, scenes_b::bootstrap_shown(b, params) as u32);
                 s.push_str(" (n=");
                 push_u32(s, b.draw_n);
                 s.push_str(") CI [");
@@ -1043,7 +1058,7 @@ impl DdsC2Controller {
         let li = usize::from(self.params.league_id.saturating_sub(1)).min(10);
         let mut s = String::with_capacity(56);
         Self::format_cached_1(&self.cached, li, &mut s);
-        Self::format_cached_2(&self.cached, li, &mut s);
+        Self::format_cached_2(&self.cached, li, &self.params, &mut s);
         Self::format_cached_3(&self.cached, li, &self.params, &mut s);
         s
     }
@@ -1707,7 +1722,12 @@ mod tests {
         scenes_a::build_running_rate_ribbon(&[], &SceneParams::default(), &mut empty_batch);
         assert!(empty_batch.total_vertices() > 0);
         let mut empty_str = String::new();
-        DdsC2Controller::format_cached_2(&CachedData::Ribbon(Vec::new()), 0, &mut empty_str);
+        DdsC2Controller::format_cached_2(
+            &CachedData::Ribbon(Vec::new()),
+            0,
+            &SceneParams::default(),
+            &mut empty_str,
+        );
         assert_eq!(empty_str, "");
     }
 
@@ -1730,14 +1750,34 @@ mod tests {
         let mut mc = DdsC2Controller::new(DdsC2Preset::SeasonMonteCarloCloud, false);
         mc.apply_params("season_count=100");
         assert_eq!(mc.prepare_scene().1.points.len() / VERTEX_FLOATS, 100);
+        assert!(
+            mc.invariant_readout().starts_with("100 seasons · "),
+            "mc readout must reflect rendered season_count=100: {}",
+            mc.invariant_readout()
+        );
         mc.apply_params("season_count=1000");
         assert_eq!(mc.prepare_scene().1.points.len() / VERTEX_FLOATS, 1000);
+        assert!(
+            mc.invariant_readout().starts_with("1000 seasons · "),
+            "mc readout must reflect rendered season_count=1000: {}",
+            mc.invariant_readout()
+        );
 
         let mut boot = DdsC2Controller::new(DdsC2Preset::BootstrapCloud, false);
         boot.apply_params("points=200");
         assert_eq!(boot.prepare_scene().1.points.len() / VERTEX_FLOATS, 200);
+        assert!(
+            boot.invariant_readout().starts_with("B=200 (n=380)"),
+            "bootstrap readout must reflect rendered points=200: {}",
+            boot.invariant_readout()
+        );
         boot.apply_params("points=2000");
         assert_eq!(boot.prepare_scene().1.points.len() / VERTEX_FLOATS, 2000);
+        assert!(
+            boot.invariant_readout().starts_with("B=2000 (n=380)"),
+            "bootstrap readout must reflect rendered points=2000: {}",
+            boot.invariant_readout()
+        );
     }
 
     #[test]
@@ -1802,6 +1842,10 @@ mod tests {
         assert_eq!(parse_f32_simple("1e1a"), None);
         assert_eq!(parse_f32_simple("."), None);
         assert_eq!(parse_f32_simple("1e999"), None);
+        // Extreme exponents must return in O(1) without spinning (DoS guard).
+        assert_eq!(parse_f32_simple("1e2147483647"), None);
+        assert_eq!(parse_f32_simple("0e2147483647"), Some(0.0));
+        assert_eq!(parse_f32_simple("1e-2147483647"), Some(0.0));
     }
 
     #[test]
@@ -1892,6 +1936,22 @@ mod tests {
         // Malformed scenario/league ignored.
         a.apply_params("scenario=bad&league=INVALID&league=");
         assert_eq!(a.scenario_label(), "Z · GER");
+
+        // Switching preset resets scenario-modified db.seed back to DEFAULT_SEED so scenario_idx
+        // and seed stay aligned, while explicit seed= in the same call still applies in pass 2.
+        let mut seed_sw = DdsC2Controller::new(DdsC2Preset::PercentileStaircase, false);
+        seed_sw.apply_params("scenario=2");
+        assert_eq!(seed_sw.db.seed, 1210);
+        assert_eq!(seed_sw.scenario_label(), "EUR · Seed 1210");
+        seed_sw.apply_params("preset=c2-poisson-fit-bars");
+        assert_eq!(seed_sw.db.seed, DEFAULT_SEED);
+        assert_eq!(seed_sw.scenario_label(), "EUR · Seed 1208");
+        seed_sw.cycle_scenario();
+        assert_eq!(seed_sw.db.seed, 1209);
+        assert_eq!(seed_sw.scenario_label(), "EUR · Seed 1209");
+        seed_sw.apply_params("preset=c2-poisson-fit-bars&seed=1210");
+        assert_eq!(seed_sw.db.seed, 1210);
+        assert_eq!(seed_sw.scenario_label(), "EUR · Seed 1210");
 
         // reset() intentionally preserves the active preset selected via setParams("preset=...").
         a.step_to(3.0);

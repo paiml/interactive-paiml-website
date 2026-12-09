@@ -60,6 +60,16 @@ fn mc_point_color(idx: usize, maha: f32) -> [f32; 4] {
     [col[0], col[1], col[2], if idx == 0 { 1.0 } else { 0.82 }]
 }
 
+/// Number of Monte Carlo seasons currently rendered on canvas (shared by scene & readout).
+#[must_use]
+pub(crate) fn monte_carlo_shown(mc: &MonteCarloSeasons, p: &SceneParams) -> usize {
+    let frac = anim_smooth(p.bar_scale, p.reduced_motion, p.time_sec, 0.0, 4.0, 0.55);
+    let len = mc.seasons.len();
+    (((len as f32) * frac).round() as usize)
+        .clamp(1, len.max(1))
+        .min(len)
+}
+
 /// 7. `c2-season-monte-carlo-cloud` (C2 2.2.5): 1,000 seeded Poisson seasons on the `hw + dr + aw = 380` simplex plane with correlated 2D covariance ellipses.
 pub fn build_season_monte_carlo_cloud(
     mc: &MonteCarloSeasons,
@@ -67,11 +77,9 @@ pub fn build_season_monte_carlo_cloud(
     batch: &mut SceneBatch,
 ) {
     push_studio_grid(batch, -0.2, 4.2, 4.2, 0.7);
-    let frac = anim_smooth(p.bar_scale, p.reduced_motion, p.time_sec, 0.0, 4.0, 0.55);
     let ell_show = anim_smooth(p.explode, p.reduced_motion, p.time_sec, 1.8, 4.2, 0.45);
 
-    let shown =
-        (((mc.seasons.len() as f32) * frac).round() as usize).clamp(1, mc.seasons.len().max(1));
+    let shown = monte_carlo_shown(mc, p);
     let center = Vec3::new(0.0, 1.55, 0.0);
     let scale = 0.075_f32;
 
@@ -413,14 +421,22 @@ fn sample_in_ci(sample: [f32; 3], boot: &BootstrapCloud) -> bool {
     (0..3).all(|k| sample[k] >= boot.ci_lo[k] && sample[k] <= boot.ci_hi[k])
 }
 
+/// Number of bootstrap resamples currently rendered on canvas (shared by scene & readout).
+#[must_use]
+pub(crate) fn bootstrap_shown(boot: &BootstrapCloud, p: &SceneParams) -> usize {
+    let frac = anim_smooth(p.bar_scale, p.reduced_motion, p.time_sec, 0.0, 3.8, 0.55);
+    let len = boot.samples.len();
+    (((len as f32) * frac).round() as usize)
+        .clamp(20, len.max(20))
+        .min(len)
+}
+
 /// 11. `c2-bootstrap-cloud` (C2 3.1.4): 2,000 bootstrap resamples + 3D 95% confidence bounding box.
 pub fn build_bootstrap_cloud(boot: &BootstrapCloud, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.2, 4.2, 4.2, 0.7);
-    let frac = anim_smooth(p.bar_scale, p.reduced_motion, p.time_sec, 0.0, 3.8, 0.55);
     let box_in = anim_smooth(p.explode, p.reduced_motion, p.time_sec, 1.8, 4.2, 0.45);
 
-    let shown = (((boot.samples.len() as f32) * frac).round() as usize)
-        .clamp(20, boot.samples.len().max(20));
+    let shown = bootstrap_shown(boot, p);
     let origin = Vec3::new(0.0, 1.65, 0.0);
     let map = |pt: [f32; 3]| -> Vec3 {
         Vec3::new(
