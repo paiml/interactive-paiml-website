@@ -1,7 +1,5 @@
-//! Universal client-side 1440p60 MP4 exporter (`VIDEO-EXPORT-002` / `NASA-ERS-EXPORT-001`).
-//!
-//! Deep-link page URL watermark, composable burn-in presets/toggles, and
-//! `window.__paimlSim` deterministic synergy.
+//! Universal client-side 1440p60 MP4 exporter (`VIDEO-EXPORT-002` / `NASA-ERS-EXPORT-001`) with
+//! a mandatory PAIML watermark pill and `window.__paimlSim` deterministic synergy.
 //!
 //! Pure-Rust modules (`muxer`, `framing`, `cadence`, `watermark`) have zero
 //! `web_sys_unstable_apis` dependencies and are verified at 100% LLVM line coverage
@@ -33,21 +31,22 @@ fn is_valid_loader_name(name: &str) -> bool {
     !name.is_empty() && is_js && !name.contains("..") && safe_chars
 }
 
-/// Emit the tiny lazy ES module booter (~320 B gz) that ALSO serves as the
+/// Emit the tiny lazy ES module booter (~260 B gz) that ALSO serves as the
 /// same-origin Dedicated Web Worker entry point (`worker-src 'self'`).
 ///
 /// - In a Dedicated Worker (no `self.document`): imports `./<loader_filename>` once and
-///   forwards `onmessage` to `Mp4Worker.on_message`.
-/// - On the main thread:
-///   1. Delegated `click` listener on `[data-mp4-export-trigger],[data-mp4-cancel]` lazily
-///      loads WASM only on first export click (0 B WASM on initial page load).
-///   2. Delegated `change` listener on `[data-mp4-preset]` syncs the 5 burn-in checkboxes
-///      instantly without loading WASM (clean=0, learner=19, nasa=31, marketing=25).
+///   forwards `onmessage` to `Mp4Worker.on_message`. A failed import, init or message
+///   is an unhandled rejection, which `Worker.onerror` on main never sees, so it is
+///   posted back as `{kind:"err"}`.
+/// - On the main thread: attaches a single delegated click listener on `document` matching
+///   `[data-mp4-export-trigger],[data-mp4-cancel]` and dynamically imports `./<loader_filename>`
+///   ONLY on first click (0 bytes WASM on initial page load), passing `import.meta.url` as
+///   the same-origin worker URL.
 pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
     if !is_valid_loader_name(loader_filename) {
         return Err("loader filename must be a simple .js filename");
     }
-    let mut js = String::with_capacity(600 + loader_filename.len());
+    let mut js = String::with_capacity(420 + loader_filename.len());
     js.push_str("let m;const u=\"./");
     js.push_str(loader_filename);
     js.push_str(
@@ -56,11 +55,7 @@ pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
          const r=import(u).then(async x=>{await x.default();return new x.Mp4Worker();});\
          onmessage=async e=>(await r).on_message(e.data);\
          }else{\
-         const w=import.meta.url,P={clean:0,learner:19,nasa:31,marketing:25},K={url:1,math:2,static:4,dynamic:8,code:16};\
-         document.addEventListener(\"change\",e=>{\
-         const s=e.target?.closest?.(\"[data-mp4-preset]\"),v=s&&P[s.value];\
-         if(v===undefined)return;\
-         s.closest(\"[data-mp4-export-bar]\")?.querySelectorAll(\"[data-mp4-burn]\").forEach(c=>{c.checked=!!(v&K[c.dataset.mp4Burn]);});});\
+         const w=import.meta.url;\
          document.addEventListener(\"click\",async e=>{\
          const b=e.target?.closest?.(\"[data-mp4-export-trigger],[data-mp4-cancel]\");\
          if(!b)return;\
@@ -80,13 +75,15 @@ mod tests {
         assert_eq!(js.matches(DEFAULT_LOADER_FILENAME).count(), 1);
         assert!(js.contains("data-mp4-export-trigger"));
         assert!(js.contains("data-mp4-cancel"));
-        assert!(js.contains("data-mp4-preset"));
-        assert!(js.contains("data-mp4-burn"));
         assert!(js.contains("Mp4Worker"));
         assert!(js.contains("import.meta.url"));
         assert!(js.contains("mp4_export_trigger"));
         assert!(js.contains("onunhandledrejection=()=>postMessage({kind:\"err\"})"));
-        assert!(js.len() < 900);
+        assert!(js.len() < 480);
+        // The Preset menu is wired in Rust (`dom.rs`, from `framing::burn_mask_for_preset`):
+        // the script carries no preset table and no `change` listener.
+        assert!(!js.contains("change") && !js.contains("marketing"));
+        assert_eq!(js.matches("addEventListener").count(), 1);
 
         assert!(boot_js("").is_err());
         assert!(boot_js("../evil.js").is_err());

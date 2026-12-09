@@ -17,7 +17,7 @@ use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, Document, Element, HtmlCanvasElement, Path2d, Window};
 
 use crate::cadence::{
-    cap_reached_for, format_progress_telemetry_for, progress_percent_for, push_u64,
+    cap_reached_for, format_progress_telemetry_for, progress_percent_for, push_u64, replace_guard,
     BackpressureGate, CaptureDuration, ExportTier, MAX_IN_FLIGHT,
 };
 use crate::encoder::{
@@ -25,10 +25,10 @@ use crate::encoder::{
     JsBlob, MediaRecorderSession, WebCodecsSession,
 };
 use crate::framing::{
-    band_geometry, burn_mask_for_preset, clip_hud_text, export_filename_for, fit_stage_rect_in,
-    format_hud_line, sanitize_burn_text, telemetry_status, BandGeometry, FramingMode, ACCENT_HEX,
-    BG_GROUND_HEX, BORDER_SUBTLE_HEX, BURN_CODE, BURN_DYNAMIC, BURN_MATH, BURN_STATIC, BURN_URL,
-    HUD_BG_HEX, TEXT_PRIMARY_HEX, TEXT_SECONDARY_HEX,
+    burn_mask_for_preset, clip_hud_text, export_filename_for, fit_stage_rect_in, format_hud_line,
+    frame_bands, sanitize_burn_text, shows_telemetry, telemetry_status, visible_top_items,
+    BandGeometry, FramingMode, ACCENT_HEX, BG_GROUND_HEX, BORDER_SUBTLE_HEX, BURN_CODE,
+    BURN_CONTROLS, BURN_DYNAMIC, BURN_URL, HUD_BG_HEX, TEXT_PRIMARY_HEX, TEXT_SECONDARY_HEX,
 };
 use crate::watermark::{
     hud_max_text_width_scaled, resolve_watermark_label, watermark_layout_scaled, WatermarkLayout,
@@ -43,6 +43,7 @@ pub fn mp4_export_trigger(clicked: &Element, worker_url: Option<String>) {
     let Ok(Some(bar)) = clicked.closest("[data-mp4-export-bar]") else {
         return;
     };
+    bind_preset_select(&bar);
     if clicked.has_attribute("data-mp4-cancel") {
         return;
     }
@@ -59,7 +60,7 @@ pub fn mp4_export_trigger(clicked: &Element, worker_url: Option<String>) {
         let _ = bar.remove_attribute("data-mp4-state");
         set_progress(&bar, false, None);
         set_err_output(&bar, err);
-        reset_button(clicked);
+        reset_button(&bar, clicked);
     }
 }
 
@@ -123,9 +124,11 @@ fn set_cancel_handler(bar: &Element, handler: &JsValue) {
     }
 }
 
-fn reset_button(trigger: &Element) {
+/// Restore the idle button, labelled with the tier currently selected in the Quality menu.
+fn reset_button(bar: &Element, trigger: &Element) {
+    let tier = ExportTier::from_value(&read_select_value(bar, "[data-mp4-resolution]"));
     set_prop(trigger, "disabled", &JsValue::FALSE);
-    trigger.set_text_content(Some("Download MP4 (1440p60)"));
+    trigger.set_text_content(Some(&tier.download_label()));
 }
 
 struct SimBridgeGuard {
@@ -214,16 +217,46 @@ fn read_select_value(bar: &Element, selector: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Check or uncheck the five burn-in boxes to match `mask` (the table is `BURN_CONTROLS`).
+fn apply_burn_mask(bar: &Element, mask: u8) {
+    for (sel, bit) in BURN_CONTROLS {
+        if let Some(el) = qs(bar, sel) {
+            set_prop(&el, "checked", &JsValue::from_bool((mask & bit) != 0));
+        }
+    }
+}
+
+/// Tick the boxes of the Preset menu's current choice (`burn_mask_for_preset`).
+fn sync_preset(bar: &Element) {
+    if let Some(mask) = burn_mask_for_preset(&read_select_value(bar, "[data-mp4-preset]")) {
+        apply_burn_mask(bar, mask);
+    }
+}
+
+/// Wire the Preset menu: on `change`, tick the boxes it names. Bound once per bar, on the first
+/// click the boot script forwards here (the module loads lazily, so the menu may already have
+/// been changed: a choice other than the prerendered default is applied at once).
+fn bind_preset_select(bar: &Element) {
+    let Some(select) = qs(bar, "[data-mp4-preset]") else {
+        return;
+    };
+    if get_prop(&select, "onchange").is_function() {
+        return;
+    }
+    let on_bar = bar.clone();
+    let on_change = Closure::<dyn FnMut(JsValue)>::new(move |_ev: JsValue| sync_preset(&on_bar));
+    set_prop(&select, "onchange", on_change.as_ref());
+    on_change.forget();
+    let default = qs(&select, "option[selected]").and_then(|o| get_prop(&o, "value").as_string());
+    if default != get_prop(&select, "value").as_string() {
+        sync_preset(bar);
+    }
+}
+
 fn read_burn_mask(bar: &Element) -> u8 {
     let mut mask = 0u8;
     let mut found_any = false;
-    for &(sel, bit) in &[
-        ("[data-mp4-burn=\"url\"]", BURN_URL),
-        ("[data-mp4-burn=\"math\"]", BURN_MATH),
-        ("[data-mp4-burn=\"static\"]", BURN_STATIC),
-        ("[data-mp4-burn=\"dynamic\"]", BURN_DYNAMIC),
-        ("[data-mp4-burn=\"code\"]", BURN_CODE),
-    ] {
+    for (sel, bit) in BURN_CONTROLS {
         if let Some(el) = qs(bar, sel) {
             found_any = true;
             if get_prop(&el, "checked").as_bool().unwrap_or(false) {
@@ -239,10 +272,7 @@ fn read_burn_mask(bar: &Element) -> u8 {
 
 fn collect_telemetry(doc: &Document, selectors_csv: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for raw in selectors_csv.as_bytes().split(|&b| b == b',') {
-        let Ok(sel) = core::str::from_utf8(raw) else {
-            continue;
-        };
+    for sel in selectors_csv.split(',') {
         let sel = sel.trim_ascii();
         if sel.is_empty() {
             continue;
@@ -309,7 +339,6 @@ impl CachedBurnIns {
         ctx: &CanvasRenderingContext2d,
         bar: &Element,
         tier: ExportTier,
-        framing: FramingMode,
         burn_mask: u8,
     ) -> Self {
         let (w, h) = tier.dims();
@@ -319,12 +348,9 @@ impl CachedBurnIns {
         let static_raw = read_sanitized_attr(bar, "data-mp4-static-contract", 96);
         let code_raw = read_sanitized_attr(bar, "data-mp4-code-link", 96);
 
-        let show_math = (burn_mask & BURN_MATH) != 0 && !math_raw.is_empty();
-        let show_static = (burn_mask & BURN_STATIC) != 0 && !static_raw.is_empty();
-        let has_top = show_math || show_static;
-        let has_bottom =
-            framing == FramingMode::HudWatermark || (burn_mask & BURN_DYNAMIC) != 0 || has_top;
-        let bands = band_geometry(h, has_top, has_bottom);
+        let (show_math, show_static) =
+            visible_top_items(burn_mask, !math_raw.is_empty(), !static_raw.is_empty());
+        let bands = frame_bands(h, show_math || show_static);
 
         // Pre-clip URL watermark pill (<= 42% of canvas width)
         ctx.set_font(pill_font);
@@ -488,12 +514,14 @@ impl ExportJob {
         let (w, h) = tier.dims();
         self.offscreen.set_width(w);
         self.offscreen.set_height(h);
-        self.sim_bridge = SimBridgeGuard::try_engage(&self.window, w, h);
+        // Release the old guard BEFORE engaging the new one: its Drop would undo the new setSize.
+        replace_guard(&mut self.sim_bridge, || {
+            SimBridgeGuard::try_engage(&self.window, w, h)
+        });
         self.cached = Some(CachedBurnIns::build(
             &self.ctx,
             &self.bar,
             tier,
-            self.framing,
             self.burn_mask,
         ));
         let now = now_ms(&self.window);
@@ -869,7 +897,15 @@ fn report_progress(j: &ExportJob, backend_tag: &str) {
     let mode_tag = join2(j.actual_tier.tag(), backend_tag);
     set_output(
         &j.bar,
-        &format_progress_telemetry_for(j.duration, fps, j.frame_idx, elapsed, bytes, &mode_tag),
+        &format_progress_telemetry_for(
+            j.duration,
+            fps,
+            j.frame_idx,
+            elapsed,
+            bytes,
+            &mode_tag,
+            j.actual_tier.manual_limit_secs(),
+        ),
     );
 }
 
@@ -956,7 +992,7 @@ fn end_job(j: &mut ExportJob) -> bool {
     set_progress(&j.bar, false, None);
     set_cancel_handler(&j.bar, &JsValue::NULL);
     j.on_cancel = None;
-    reset_button(&j.trigger);
+    reset_button(&j.bar, &j.trigger);
     true
 }
 
@@ -1088,9 +1124,7 @@ fn compose_frame(j: &mut ExportJob) {
         fill_rect_col(&j.ctx, HUD_BG_HEX, 0.0, strip_y, wf, bh);
         fill_rect_col(&j.ctx, BORDER_SUBTLE_HEX, 0.0, strip_y, wf, 1.0);
 
-        let show_dynamic =
-            (j.burn_mask & BURN_DYNAMIC) != 0 || j.framing == FramingMode::HudWatermark;
-        if show_dynamic {
+        if shows_telemetry(j.framing, j.burn_mask) {
             let telemetry = collect_telemetry(&j.doc, &j.hud_selectors);
             let raw_line = format_hud_line(&j.title, &telemetry);
             let mut text_x = bands.margin;

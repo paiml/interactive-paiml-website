@@ -45,6 +45,16 @@ pub const BURN_STATIC: u8 = 1 << 2;
 pub const BURN_DYNAMIC: u8 = 1 << 3;
 pub const BURN_CODE: u8 = 1 << 4;
 
+/// The five burn-in toggle controls: `(CSS selector, mask bit)`. The one table behind both
+/// reading the checkboxes and applying a preset to them.
+pub const BURN_CONTROLS: [(&str, u8); 5] = [
+    ("[data-mp4-burn=\"url\"]", BURN_URL),
+    ("[data-mp4-burn=\"math\"]", BURN_MATH),
+    ("[data-mp4-burn=\"static\"]", BURN_STATIC),
+    ("[data-mp4-burn=\"dynamic\"]", BURN_DYNAMIC),
+    ("[data-mp4-burn=\"code\"]", BURN_CODE),
+];
+
 /// Map a NASA-ERS-EXPORT-001 preset value (`clean`, `learner`, `nasa`, `marketing`) to its
 /// 5-bit burn-in mask, or `None` for `custom`.
 #[must_use]
@@ -78,6 +88,13 @@ impl FramingMode {
             _ => Self::HudWatermark,
         }
     }
+}
+
+/// True when the bottom strip carries live telemetry: the HUD framing always does, Full Frame
+/// only when the Live Telemetry toggle is on.
+#[must_use]
+pub fn shows_telemetry(framing: FramingMode, burn_mask: u8) -> bool {
+    framing == FramingMode::HudWatermark || (burn_mask & BURN_DYNAMIC) != 0
 }
 
 /// Exact NASA-ERS-EXPORT-001 §2 even-pixel non-occluding band geometry for any 16:9 tier.
@@ -121,6 +138,22 @@ pub fn band_geometry(canvas_h: u32, has_top_band: bool, has_bottom_band: bool) -
         margin,
         scale,
     }
+}
+
+/// Which top-band items are drawn `(math, static_contract)`: toggled on AND present on the page.
+#[must_use]
+pub fn visible_top_items(burn_mask: u8, math_present: bool, static_present: bool) -> (bool, bool) {
+    (
+        (burn_mask & BURN_MATH) != 0 && math_present,
+        (burn_mask & BURN_STATIC) != 0 && static_present,
+    )
+}
+
+/// Bands of one export frame. The URL watermark pill is drawn in every framing and every burn
+/// mask, so the bottom band that holds it is always reserved: no burn-in covers the stage.
+#[must_use]
+pub fn frame_bands(canvas_h: u32, has_top_band: bool) -> BandGeometry {
+    band_geometry(canvas_h, has_top_band, true)
 }
 
 /// Destination rectangle on the offscreen canvas.
@@ -354,6 +387,118 @@ mod tests {
             (g_none.top_h, g_none.bottom_h, g_none.stage_h),
             (0, 0, 1080)
         );
+    }
+
+    fn overlaps(a: &DrawRect, b: &DrawRect) -> bool {
+        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    }
+
+    #[test]
+    fn burn_controls_are_one_table_covering_every_bit() {
+        let mut union = 0u8;
+        for (sel, bit) in BURN_CONTROLS {
+            assert_eq!(bit.count_ones(), 1, "{sel}");
+            assert_eq!(union & bit, 0, "{sel} repeats a bit");
+            union |= bit;
+        }
+        assert_eq!(union, 31);
+        for preset in ["clean", "learner", "nasa", "marketing"] {
+            assert!(burn_mask_for_preset(preset).is_some_and(|m| m <= 31));
+        }
+        assert!(shows_telemetry(FramingMode::HudWatermark, 0));
+        assert!(!shows_telemetry(
+            FramingMode::FullFrameWatermarked,
+            BURN_URL
+        ));
+        assert!(shows_telemetry(
+            FramingMode::FullFrameWatermarked,
+            BURN_DYNAMIC
+        ));
+        assert_eq!(visible_top_items(BURN_MATH, true, true), (true, false));
+        assert_eq!(visible_top_items(BURN_STATIC, true, true), (false, true));
+        assert_eq!(visible_top_items(31, false, false), (false, false));
+    }
+
+    #[test]
+    fn no_burn_in_ever_covers_the_stage() {
+        use crate::cadence::ExportTier;
+        use crate::watermark::watermark_layout_scaled;
+
+        let tiers = [
+            ExportTier::Uhd4k60,
+            ExportTier::Qhd1440p60,
+            ExportTier::Hd1080p60,
+            ExportTier::Hd1080p30,
+        ];
+        let mut cases = 0;
+        for framing in [FramingMode::HudWatermark, FramingMode::FullFrameWatermarked] {
+            for mask in 0u8..32 {
+                for (math_on, static_on) in
+                    [(false, false), (true, false), (false, true), (true, true)]
+                {
+                    for tier in tiers {
+                        let (w, h) = tier.dims();
+                        let (show_math, show_static) = visible_top_items(mask, math_on, static_on);
+                        let bands = frame_bands(h, show_math || show_static);
+                        let stage = DrawRect {
+                            x: 0.0,
+                            y: f64::from(bands.stage_y),
+                            w: f64::from(w),
+                            h: f64::from(bands.stage_h),
+                        };
+                        assert_eq!(bands.top_h + bands.stage_h + bands.bottom_h, h);
+                        assert!(
+                            bands.bottom_h > 0,
+                            "{framing:?} mask {mask}: no bottom band"
+                        );
+                        let strip_y = f64::from(h - bands.bottom_h);
+                        // Every label width, from empty to far over the 42% cap.
+                        for label_w in [0.0, 300.0, 1.0e6] {
+                            let wm = watermark_layout_scaled(w, h, label_w);
+                            let pill = DrawRect {
+                                x: wm.pill_x,
+                                y: wm.pill_y,
+                                w: wm.pill_w,
+                                h: wm.pill_h,
+                            };
+                            assert!(!overlaps(&pill, &stage), "{framing:?} {mask} {tier:?}");
+                            assert!(pill.y >= strip_y && pill.y + pill.h <= f64::from(h));
+                            assert!(pill.x >= 0.0 && pill.x + pill.w <= f64::from(w));
+                            // The Code Link pill sits left of the URL pill, at the same height.
+                            let code_w = (f64::from(w) * 0.24).floor();
+                            let code = DrawRect {
+                                x: wm.pill_x - code_w - 14.0,
+                                ..pill
+                            };
+                            assert!(!overlaps(&code, &stage), "{framing:?} {mask} {tier:?}");
+                            cases += 1;
+                        }
+                        for (sw, sh) in [(1, 1), (4, 3), (16, 9), (21, 9), (0, 0)] {
+                            let fit = fit_stage_rect_in(sw, sh, w, bands.stage_h, bands.stage_y);
+                            assert!(fit.y >= stage.y && fit.y + fit.h <= stage.y + stage.h);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 2 * 32 * 4 * 4 * 3);
+
+        // Without a reserved bottom band the pill WOULD sit on the stage (the defect).
+        let wm = watermark_layout_scaled(1920, 1080, 300.0);
+        let bare = band_geometry(1080, false, false);
+        let stage = DrawRect {
+            x: 0.0,
+            y: f64::from(bare.stage_y),
+            w: 1920.0,
+            h: f64::from(bare.stage_h),
+        };
+        let pill = DrawRect {
+            x: wm.pill_x,
+            y: wm.pill_y,
+            w: wm.pill_w,
+            h: wm.pill_h,
+        };
+        assert!(overlaps(&pill, &stage));
     }
 
     #[test]

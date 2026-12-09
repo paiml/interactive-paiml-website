@@ -167,6 +167,27 @@ impl ExportTier {
         self.spec().probes
     }
 
+    /// Idle export-button label for this tier, e.g. `Download MP4 (1440p60)`.
+    #[must_use]
+    pub fn download_label(self) -> String {
+        let mut s = String::from("Download MP4 (");
+        s.push_str(self.tag());
+        s.push(')');
+        s
+    }
+
+    /// Longest `Manual` recording in whole seconds at this tier's target bitrate: the
+    /// `MAX_MANUAL_SECS` cap or the `MAX_MANUAL_BYTES` cap, whichever binds first.
+    #[must_use]
+    pub const fn manual_limit_secs(self) -> u32 {
+        let by_bytes = (MAX_MANUAL_BYTES as u64 * 8 / self.bitrate_bps() as u64) as u32;
+        if by_bytes < MAX_MANUAL_SECS {
+            by_bytes
+        } else {
+            MAX_MANUAL_SECS
+        }
+    }
+
     /// Next lower fallback tier when WebCodecs rejects this tier.
     #[must_use]
     pub const fn fallback(self) -> Option<Self> {
@@ -298,6 +319,15 @@ impl BackpressureGate {
     }
 }
 
+/// Replace the guard in `slot` with one made by `engage`, releasing the OLD guard first.
+///
+/// A guard's `Drop` undoes what its `engage` did. Assigning `*slot = engage()` would engage the
+/// new guard and only then run the old one's `Drop`, which would undo the new guard's work.
+pub fn replace_guard<G>(slot: &mut Option<G>, engage: impl FnOnce() -> Option<G>) {
+    drop(slot.take());
+    *slot = engage();
+}
+
 /// True if recording must stop because frame count or the 128 MiB WASM memory cap was reached.
 #[must_use]
 pub const fn cap_reached_for(
@@ -343,6 +373,7 @@ pub const fn progress_percent_for(duration: CaptureDuration, fps: u32, frames: u
 }
 
 /// Format an ASCII-only progress status line with live fps, MB, and ETA (zero `core::fmt::float`).
+/// `limit_secs` is the real `Manual` limit (`ExportTier::manual_limit_secs`).
 #[must_use]
 pub fn format_progress_telemetry_for(
     duration: CaptureDuration,
@@ -351,6 +382,7 @@ pub fn format_progress_telemetry_for(
     elapsed_ms: u64,
     payload_bytes: usize,
     mode_tag: &str,
+    limit_secs: u32,
 ) -> String {
     let f = u64::from(fps.max(1));
     let tenths = u64::from(frames) * 10 / f;
@@ -384,8 +416,8 @@ pub fn format_progress_telemetry_for(
             push_u64(&mut out, secs_whole);
             out.push('.');
             push_u64(&mut out, secs_frac);
-            out.push_str("s (max ");
-            push_u64(&mut out, u64::from(MAX_MANUAL_SECS));
+            out.push_str("s (max ~");
+            push_u64(&mut out, u64::from(limit_secs));
             out.push_str("s)");
         }
     }
@@ -560,6 +592,7 @@ mod tests {
             5_000,
             3 * 1024 * 1024,
             "1440p60 MP4 (Worker)",
+            59,
         );
         assert!(t.is_ascii());
         assert!(t.contains("300/600 (50%)"));
@@ -567,9 +600,17 @@ mod tests {
         assert!(t.contains("3.0 MB"));
         assert!(t.contains("ETA 5s"));
 
-        let tm =
-            format_progress_telemetry_for(CaptureDuration::Manual, 60, 90, 50, 0, "1440p60 MP4");
+        let tm = format_progress_telemetry_for(
+            CaptureDuration::Manual,
+            60,
+            90,
+            50,
+            0,
+            "1440p60 MP4",
+            ExportTier::Qhd1440p60.manual_limit_secs(),
+        );
         assert!(tm.contains("90 frames"));
+        assert!(tm.ends_with("s (max ~59s)"), "{tm}");
         assert!(!tm.contains("fps"));
         assert!(!tm.contains("MB"));
 
@@ -580,8 +621,65 @@ mod tests {
             5_000,
             1024 * 1024,
             "1440p60 MP4",
+            59,
         );
         assert!(td.contains("600/600 (100%)"));
         assert!(!td.contains("ETA"));
+    }
+
+    struct LogGuard(&'static str, std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+
+    impl Drop for LogGuard {
+        fn drop(&mut self) {
+            self.1.borrow_mut().push(format!("release {}", self.0));
+        }
+    }
+
+    #[test]
+    fn replacing_a_guard_releases_the_old_one_before_engaging_the_new_one() {
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut slot = Some(LogGuard("old", log.clone()));
+        let l = log.clone();
+        replace_guard(&mut slot, || {
+            l.borrow_mut().push("engage new".to_string());
+            Some(LogGuard("new", l.clone()))
+        });
+        assert_eq!(*log.borrow(), ["release old", "engage new"]);
+        assert_eq!(slot.as_ref().map(|g| g.0), Some("new"));
+
+        // An engage that finds no bridge leaves the slot empty, after releasing the old guard.
+        replace_guard(&mut slot, || None);
+        assert_eq!(*log.borrow(), ["release old", "engage new", "release new"]);
+        assert!(slot.is_none());
+
+        // An empty slot just engages.
+        replace_guard(&mut slot, || Some(LogGuard("third", log.clone())));
+        assert_eq!(log.borrow().len(), 3);
+        assert!(slot.is_some());
+    }
+
+    #[test]
+    fn manual_limit_is_whichever_cap_binds_first() {
+        // 128 MiB at the target bitrate: 4K60 36 Mbps, 1440p60 18 Mbps, 1080p60 10 Mbps.
+        assert_eq!(
+            ExportTier::Qhd1440p60.download_label(),
+            "Download MP4 (1440p60)"
+        );
+        assert_eq!(ExportTier::Uhd4k60.download_label(), "Download MP4 (4k60)");
+        assert_eq!(ExportTier::Uhd4k60.manual_limit_secs(), 29);
+        assert_eq!(ExportTier::Qhd1440p60.manual_limit_secs(), 59);
+        assert_eq!(ExportTier::Hd1080p60.manual_limit_secs(), 107);
+        // 1080p30 at 6 Mbps would take 178 s to fill 128 MiB, so the 120 s cap binds.
+        assert_eq!(ExportTier::Hd1080p30.manual_limit_secs(), MAX_MANUAL_SECS);
+        for t in [
+            ExportTier::Uhd4k60,
+            ExportTier::Qhd1440p60,
+            ExportTier::Hd1080p60,
+            ExportTier::Hd1080p30,
+        ] {
+            let bytes_at_limit = u64::from(t.manual_limit_secs()) * u64::from(t.bitrate_bps()) / 8;
+            assert!(bytes_at_limit <= MAX_MANUAL_BYTES as u64);
+            assert!(t.manual_limit_secs() <= MAX_MANUAL_SECS);
+        }
     }
 }
