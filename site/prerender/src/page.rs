@@ -498,15 +498,21 @@ pub(crate) fn mp4_export_bar(
                             el("option")
                                 .attr("value", "marketing")
                                 .attr("selected", "")
-                                .text("Marketing (URL + Live)"),
+                                .text("Marketing (URL + Live Telemetry + Code Link)"),
                         )
                         .child(
                             el("option")
                                 .attr("value", "learner")
-                                .text("Learner (Math + Code)"),
+                                .text("Learner (URL + Math + Code Link)"),
                         )
-                        .child(el("option").attr("value", "nasa").text("NASA (All)"))
-                        .child(el("option").attr("value", "clean").text("Clean (Brand)")),
+                        .child(el("option").attr("value", "nasa").text(
+                            "NASA (URL + Math + Static Contract + Live Telemetry + Code Link)",
+                        ))
+                        .child(
+                            el("option")
+                                .attr("value", "clean")
+                                .text("Clean (brand wordmark only)"),
+                        ),
                 )
                 .child(
                     el("div")
@@ -562,7 +568,7 @@ pub(crate) fn mp4_export_bar(
                 .child(
                     el("option")
                         .attr("value", "full")
-                        .text("Full Frame (Watermarked)"),
+                        .text("Full Frame (Watermark Strip)"),
                 ),
         )
         .child(burnins)
