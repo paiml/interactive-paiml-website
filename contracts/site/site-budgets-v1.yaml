@@ -4,7 +4,8 @@ entity:
   properties:
     bundle_count: 22
     max_wasm_gz_bytes: 66560
-    max_heavy_sim_wasm_gz_bytes: 153600
+    max_heavy_sim_wasm_gz_bytes: 122880
+    max_rack_sim_wasm_gz_bytes: 153600
     max_poster_bytes: 4000
     max_og_png_bytes: 307200
 
@@ -27,7 +28,8 @@ equations:
     domain: "b in WasmBundle"
     invariants:
       - "All StandardWasmBundle packs fit within 65 KB gzipped (66560 B)"
-      - "Flagship HeavySimBundle packs (webos, k8s, mlops) fit within 150 KB gzipped (153600 B)"
+      - "HeavySimBundle packs (webos, mlops) fit within 120 KB gzipped (122880 B)"
+      - "The RackSimBundle pack (k8s) fits within 150 KB gzipped (153600 B)"
       - "Compact bundles fit within 50 KB gzipped (51200 B)"
       - "games2d WASM fits within 55 KB gzipped and total .js+.wasm fits within 65000 B"
       - "games3d WASM fits within 57 KB gzipped and total .js+.wasm fits within 65000 B"
@@ -45,8 +47,8 @@ proof_obligations:
     formal: "∀p ∈ Page: pageBytes(p) <= 819200"
   - id: PO-SITE-BUDGETS-002
     type: bound
-    property: "WASM gzipped bundles respect standard (65 KB), compact (50 KB), arcade (55/57 KB), and heavy-sim (150 KB) tier ceilings"
-    formal: "∀b ∈ WasmBundle: wasmGzBytes(b) <= 153600 ∧ (b ∈ StandardWasmBundle → wasmGzBytes(b) <= 66560) ∧ (b ∈ CompactWasmBundle → wasmGzBytes(b) <= 51200)"
+    property: "WASM gzipped bundles respect standard (65 KB), compact (50 KB), arcade (55/57 KB), heavy-sim (120 KB), and rack-sim (150 KB) tier ceilings"
+    formal: "∀b ∈ WasmBundle: wasmGzBytes(b) <= 153600 ∧ (b ∈ StandardWasmBundle → wasmGzBytes(b) <= 66560) ∧ (b ∈ HeavySimBundle → wasmGzBytes(b) <= 122880) ∧ (b ∈ CompactWasmBundle → wasmGzBytes(b) <= 51200)"
   - id: PO-SITE-BUDGETS-003
     type: bound
     property: "Catalog poster SVGs remain compact and deterministic under 4,000 B"

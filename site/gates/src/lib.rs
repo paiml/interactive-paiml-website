@@ -27,7 +27,8 @@ use std::path::Path;
 
 const MAX_PAGE_GZ: usize = 800 * 1024;
 const MAX_WASM_GZ: usize = 65 * 1024;
-const MAX_HEAVY_SIM_WASM_GZ: usize = 150 * 1024;
+const MAX_HEAVY_SIM_WASM_GZ: usize = 120 * 1024;
+const MAX_RACK_SIM_WASM_GZ: usize = 150 * 1024;
 const MAX_MATH2_WASM_GZ: usize = 50 * 1024;
 const MAX_GAMES2D_WASM_GZ: usize = 55 * 1024;
 const MAX_GAMES3D_WASM_GZ: usize = 57 * 1024;
@@ -48,14 +49,19 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
     check_io(path, fs::read(path))
 }
 
+/// Largest gzipped WASM a pack may ship.
+fn wasm_gz_limit(pack: &str) -> usize {
+    match pack_tier(pack) {
+        BundleTier::HeavySim => MAX_HEAVY_SIM_WASM_GZ,
+        BundleTier::RackSim => MAX_RACK_SIM_WASM_GZ,
+        _ => MAX_WASM_GZ,
+    }
+}
+
 /// Gzipped size of one bundle's WASM, with a finding when it is over its pack's limit.
 fn check_wasm_budget(p: &Path, pack: &str, bytes: &[u8], findings: &mut Vec<Finding>) -> usize {
     let gz = gz_len(bytes);
-    let limit = if HEAVY_SIM_PACKS.contains(&pack) {
-        MAX_HEAVY_SIM_WASM_GZ
-    } else {
-        MAX_WASM_GZ
-    };
+    let limit = wasm_gz_limit(pack);
     if gz > limit {
         findings.push(Finding::new(
             "budget",
@@ -629,7 +635,15 @@ const COMPACT_PACKS: &[&str] = &[
     "mp4-export",
 ];
 const GAMES3D_PACKS: &[&str] = &["games3d", "dracula3d", "maps"];
-const HEAVY_SIM_PACKS: &[&str] = &["webos", "k8s", "mlops"];
+
+/// Tier of a flagship simulation engine, or the standard tier for every other pack.
+fn flagship_tier(pack: &str) -> BundleTier {
+    match pack {
+        "webos" | "mlops" => BundleTier::HeavySim,
+        "k8s" => BundleTier::RackSim,
+        _ => BundleTier::Standard,
+    }
+}
 
 fn pack_tier(pack: &str) -> BundleTier {
     if COMPACT_PACKS.contains(&pack) {
@@ -638,10 +652,8 @@ fn pack_tier(pack: &str) -> BundleTier {
         BundleTier::Games2d
     } else if GAMES3D_PACKS.contains(&pack) || pack.starts_with("nb-pack-") {
         BundleTier::Games3d
-    } else if HEAVY_SIM_PACKS.contains(&pack) {
-        BundleTier::HeavySim
     } else {
-        BundleTier::Standard
+        flagship_tier(pack)
     }
 }
 
@@ -941,6 +953,40 @@ pub fn verify_with_nt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn incompressible(len: usize) -> Vec<u8> {
+        let mut state: u64 = 0x1234_5678_9abc_def0;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect()
+    }
+
+    /// Findings for a bundle of `pack` whose WASM gzips to about `gz` bytes.
+    fn wasm_findings(pack: &str, gz: usize) -> usize {
+        let mut f = Vec::new();
+        check_wasm_budget(Path::new("x.wasm"), pack, &incompressible(gz), &mut f);
+        f.len()
+    }
+
+    #[test]
+    fn each_pack_is_held_to_its_own_wasm_tier() {
+        for (pack, limit) in [
+            ("webos", 120 * 1024),
+            ("mlops", 120 * 1024),
+            ("k8s", 150 * 1024),
+            ("aero", 65 * 1024),
+            ("games2d", 65 * 1024),
+            ("math2", 65 * 1024),
+        ] {
+            assert_eq!(wasm_findings(pack, limit - 1024), 0, "{pack} under {limit}");
+            assert_eq!(wasm_findings(pack, limit + 1), 1, "{pack} over {limit}");
+        }
+    }
 
     #[test]
     fn real_site_passes_all_gates_and_determinism() {

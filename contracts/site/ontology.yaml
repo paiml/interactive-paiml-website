@@ -20,7 +20,9 @@ concepts:
   StandardWasmBundle:
     doc: "Standard WebAssembly bundle constrained to <= 65 KB gzipped."
   HeavySimBundle:
-    doc: "Flagship pure-Rust engine WASM bundle (webos, k8s, mlops) constrained to <= 150 KB gzipped."
+    doc: "Flagship simulation engine WASM bundle (webos, mlops) constrained to <= 120 KB gzipped."
+  RackSimBundle:
+    doc: "Kubernetes rack simulation engine WASM bundle (k8s) constrained to <= 150 KB gzipped."
   CompactWasmBundle:
     doc: "Compact WebAssembly bundle constrained to <= 50 KB gzipped."
   Games2dBundle:
@@ -58,6 +60,8 @@ subsumes:
   - sub: StandardWasmBundle
     sup: WasmBundle
   - sub: HeavySimBundle
+    sup: WasmBundle
+  - sub: RackSimBundle
     sup: WasmBundle
   - sub: CompactWasmBundle
     sup: WasmBundle

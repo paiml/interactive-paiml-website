@@ -193,6 +193,14 @@ shapes:
       - path: site:wasmGzBytes
         datatype: xsd:integer
         minCount: 1
+        maxInclusive: 122880
+
+  - id: site-rack-sim-bundle
+    targetClass: ont:RackSimBundle
+    properties:
+      - path: site:wasmGzBytes
+        datatype: xsd:integer
+        minCount: 1
         maxInclusive: 153600
 
   - id: site-compact-wasm-bundle
