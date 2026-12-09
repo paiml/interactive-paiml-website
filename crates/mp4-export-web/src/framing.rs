@@ -193,27 +193,29 @@ fn clean_ws(raw: &str, max_len: usize, ascii_only: bool) -> String {
     out
 }
 
-fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack
-        .windows(needle.len())
-        .any(|w| w.eq_ignore_ascii_case(needle))
+/// True if any alphanumeric token of `line` equals one of `words` (ASCII case-insensitive), so
+/// "Finance" or "Nano" never match "nan".
+fn has_token(line: &str, words: &[&str]) -> bool {
+    line.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|t| words.iter().any(|w| t.eq_ignore_ascii_case(w)))
 }
 
-/// Classify live HUD invariant text into NASA-ERS-EXPORT-001 triple-encoded `(label, hex_color)`.
+/// Classify live HUD telemetry text into NASA-ERS-EXPORT-001 triple-encoded `(label, hex_color)`.
 #[must_use]
 pub fn classify_telemetry_status(line: &str) -> (&'static str, &'static str) {
-    let b = line.as_bytes();
-    if contains_ascii_ci(b, b"fail")
-        || contains_ascii_ci(b, b"falsif")
-        || contains_ascii_ci(b, b"nan")
-        || contains_ascii_ci(b, b"violation")
-    {
+    if has_token(line, &["fail", "failed", "falsified", "nan", "violation"]) {
         ("\u{25A0} FAIL", STATUS_FAIL_HEX)
-    } else if contains_ascii_ci(b, b"warn") || contains_ascii_ci(b, b"clamp") {
+    } else if has_token(line, &["warn", "warning", "clamp", "clamped"]) {
         ("\u{25B2} WARN", STATUS_WARN_HEX)
     } else {
         ("\u{25CF} PASS", STATUS_PASS_HEX)
     }
+}
+
+/// Status of the live telemetry fragments alone: the page title is never classified.
+#[must_use]
+pub fn telemetry_status(telemetry: &[String]) -> (&'static str, &'static str) {
+    classify_telemetry_status(&format_hud_line("", telemetry))
 }
 
 fn collapse_ascii_ws(text: &str) -> String {
@@ -400,6 +402,27 @@ mod tests {
             classify_telemetry_status("FALSIFIED: contract"),
             ("\u{25A0} FAIL", STATUS_FAIL_HEX)
         );
+
+        let pass = ("\u{25CF} PASS", STATUS_PASS_HEX);
+        let fail = ("\u{25A0} FAIL", STATUS_FAIL_HEX);
+        let warn = ("\u{25B2} WARN", STATUS_WARN_HEX);
+        // Whole tokens only: "nan" in Finance/Nano and "fail"/"warn" in other words never match.
+        assert_eq!(classify_telemetry_status("Finance | Invariant: OK"), pass);
+        assert_eq!(classify_telemetry_status("Nano | drift 0.1"), pass);
+        assert_eq!(classify_telemetry_status("Failsafe | Warnings: 0"), pass);
+        assert_eq!(
+            classify_telemetry_status("Violations: 0 | Clamping ok"),
+            pass
+        );
+        assert_eq!(classify_telemetry_status("energy: NaN"), fail);
+        assert_eq!(classify_telemetry_status("energy:nan;drift 0"), fail);
+        assert_eq!(classify_telemetry_status("check=fail"), fail);
+        assert_eq!(classify_telemetry_status("step clamp"), warn);
+        // The status is read from telemetry only, never from the page title.
+        let ok = ["Invariant: OK".to_string()];
+        assert_eq!(telemetry_status(&ok), pass);
+        assert_eq!(telemetry_status(&[]), pass);
+        assert_eq!(telemetry_status(&["energy: NaN".to_string()]), fail);
 
         let mono = |s: &str| (s.len() as f64) * 10.0;
         assert_eq!(clip_hud_text("Hello world", 200.0, mono), "Hello world");

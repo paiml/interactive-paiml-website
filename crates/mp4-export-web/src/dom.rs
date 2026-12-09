@@ -25,10 +25,10 @@ use crate::encoder::{
     JsBlob, MediaRecorderSession, WebCodecsSession,
 };
 use crate::framing::{
-    band_geometry, burn_mask_for_preset, classify_telemetry_status, clip_hud_text,
-    export_filename_for, fit_stage_rect_in, format_hud_line, sanitize_burn_text, BandGeometry,
-    FramingMode, ACCENT_HEX, BG_GROUND_HEX, BORDER_SUBTLE_HEX, BURN_CODE, BURN_DYNAMIC, BURN_MATH,
-    BURN_STATIC, BURN_URL, HUD_BG_HEX, TEXT_PRIMARY_HEX, TEXT_SECONDARY_HEX,
+    band_geometry, burn_mask_for_preset, clip_hud_text, export_filename_for, fit_stage_rect_in,
+    format_hud_line, sanitize_burn_text, telemetry_status, BandGeometry, FramingMode, ACCENT_HEX,
+    BG_GROUND_HEX, BORDER_SUBTLE_HEX, BURN_CODE, BURN_DYNAMIC, BURN_MATH, BURN_STATIC, BURN_URL,
+    HUD_BG_HEX, TEXT_PRIMARY_HEX, TEXT_SECONDARY_HEX,
 };
 use crate::watermark::{
     hud_max_text_width_scaled, resolve_watermark_label, watermark_layout_scaled, WatermarkLayout,
@@ -1097,7 +1097,7 @@ fn compose_frame(j: &mut ExportJob) {
             let mut avail_w = cached.hud_max_w;
             // Triple-encoded WCAG >= 7:1 status cue when Dynamic Live Contract is enabled!
             if (j.burn_mask & BURN_DYNAMIC) != 0 {
-                let (status_label, status_hex) = classify_telemetry_status(&raw_line);
+                let (status_label, status_hex) = telemetry_status(&telemetry);
                 let bh_badge = (32.0 * bands.scale).round();
                 let bw_badge = (94.0 * bands.scale).round();
                 fill_pill(
