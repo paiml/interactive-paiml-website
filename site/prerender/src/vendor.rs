@@ -114,7 +114,10 @@ struct Manifest {
 pub struct Bundle {
     pub files: BTreeMap<String, Vec<u8>>,
     pub boot: String,
+    pub web: String,
+    pub wasm_file: String,
     pub wasm_sha256: String,
+    pub repo_commit: String,
 }
 
 fn io_err(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
@@ -219,7 +222,10 @@ pub fn load(site_dir: &Path, spec: &Spec<'_>) -> Result<Bundle, String> {
     Ok(Bundle {
         files: out,
         boot: format!("{}/{boot_out}", spec.out_dir),
+        web: format!("{}/{web_out}", spec.out_dir),
+        wasm_file: format!("{}/{wasm_out}", spec.out_dir),
         wasm_sha256,
+        repo_commit: manifest.aprender_rev,
     })
 }
 

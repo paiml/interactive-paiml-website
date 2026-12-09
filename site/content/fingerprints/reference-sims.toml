@@ -1,0 +1,27 @@
+# Committed per-scenario fingerprints for simulations whose real crate is in this repository.
+#
+# Only epidemic-seir-spatial is locked: its crate is crates/sim-pack-04-web. A unit test in
+# site/prerender (locked_state_hashes_are_recomputed_from_the_real_crate) recomputes every
+# behavior_state_hash below from that crate and fails on a mismatch; the build refuses a
+# scenario_hash that is not the canonical hash of the scenario beats.
+#
+# behavior_state_hash is a hash of the NATIVE crate's simulation state (every grid cell's
+# S,E,I,R plus time and step count) at each beat boundary, stepping the crate in 0.05 s
+# frames. It is not a hash of the shipped wasm bytes and not a hash of rendered frames.
+# Scenario mapping: baseline = CentralOutbreak, falsification-probe = VaccinationBarrier.
+#
+# Simulations without an entry here (every vendored prebuilt pack whose source is not in this
+# repository) are labelled pack-wasm-legacy: their state hash is the pack wasm sha256, a build
+# identity, not a behavioral measurement. No lock entry exists for a hash nothing recomputes.
+schema_version = "1.0.0"
+
+[[simulation]]
+id = "epidemic-seir-spatial"
+[[simulation.scenario]]
+id = "baseline"
+scenario_hash = "30808345fdf0a300bf0ec1a1efeb0e2447c45cd8506855b57922f87ad15c958b"
+behavior_state_hash = "ac5ae94154db614199e927d2c6970466564f3ab8098122e67a3f07c48f46bf86"
+[[simulation.scenario]]
+id = "falsification-probe"
+scenario_hash = "70af8d964f6b1cc9f13839b0b41cd218e61697eea28772ba268ff79ddb815718"
+behavior_state_hash = "840a0498a59c375f00e04c278f671e5cc103042b5a2065760efdb5f97e731a4e"

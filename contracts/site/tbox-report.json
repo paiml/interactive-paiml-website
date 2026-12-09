@@ -15,7 +15,7 @@
     "refused": []
   },
   "consistent": true,
-  "classes": 13,
+  "classes": 16,
   "entailed_subsumptions": [
     [
       "CompactWasmBundle",
@@ -28,6 +28,14 @@
     [
       "Games3dBundle",
       "WasmBundle"
+    ],
+    [
+      "NotebookPage",
+      "Page"
+    ],
+    [
+      "NotebookPage",
+      "ScriptedPage"
     ],
     [
       "ScriptedPage",
