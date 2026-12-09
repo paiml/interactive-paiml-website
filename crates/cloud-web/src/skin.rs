@@ -16,6 +16,10 @@ pub enum StageSkinId {
     UcModelRegistry,
     MlflowLineage,
     PmatTdgGate,
+    AiPlayground,
+    RagPipeline,
+    PmatRagFusion,
+    TokenizationBpe,
 }
 
 /// Distinct 3D payload geometry silhouette rendered per skin.
@@ -78,9 +82,22 @@ const SKIN_ALIASES: &[(&[&str], StageSkinId)] = &[
         &["pmat-tdg-gate", "pmat-tdg", "pmat", "tdg"],
         StageSkinId::PmatTdgGate,
     ),
+    (&["ai-playground", "playground"], StageSkinId::AiPlayground),
+    (
+        &["rag-pipeline", "rag", "ai-search"],
+        StageSkinId::RagPipeline,
+    ),
+    (
+        &["pmat-rag-fusion", "pmat-rag", "rrf"],
+        StageSkinId::PmatRagFusion,
+    ),
+    (
+        &["tokenization-bpe", "tokenization", "bpe"],
+        StageSkinId::TokenizationBpe,
+    ),
 ];
 
-const SKIN_PRESETS: [StageSkin; 7] = [
+const SKIN_PRESETS: [StageSkin; 11] = [
     StageSkin {
         id: StageSkinId::AwsAlbJar,
         slug: "aws-alb-jar",
@@ -214,6 +231,82 @@ const SKIN_PRESETS: [StageSkin; 7] = [
         service_rate_per_target: 8.0,
         target_height_scale: 0.82,
     },
+    StageSkin {
+        id: StageSkinId::AiPlayground,
+        slug: "ai-playground",
+        beat_title: "Databricks AI Playground",
+        core_label: "AI Playground",
+        tier2_labels: ["Model Compare", "System Prompt", "UC Tools"],
+        payload_tag: "prompt · tool",
+        payload_shape: PayloadShape::TokenBlock,
+        primary_color: [0.486, 0.769, 1.0, 1.0],
+        secondary_color: [1.0, 0.690, 0.0, 1.0],
+        payload_primary: [0.486, 0.769, 1.0, 1.0],
+        payload_secondary: [1.0, 0.78, 0.25, 1.0],
+        rim_tint: [0.78, 0.92, 1.0],
+        accent_hex: "#7cc4ff",
+        secondary_hex: "#ffb000",
+        arrival_rate: 20.0,
+        service_rate_per_target: 5.5,
+        target_height_scale: 0.92,
+    },
+    StageSkin {
+        id: StageSkinId::RagPipeline,
+        slug: "rag-pipeline",
+        beat_title: "Databricks RAG Pipeline",
+        core_label: "RAG Orchestrator",
+        tier2_labels: ["LLM Grounding", "Chunk & Embed", "AI Search L2"],
+        payload_tag: "vec · chunk",
+        payload_shape: PayloadShape::HexPrism,
+        primary_color: [1.0, 0.690, 0.0, 1.0],
+        secondary_color: [0.486, 0.769, 1.0, 1.0],
+        payload_primary: [1.0, 0.690, 0.0, 1.0],
+        payload_secondary: [0.486, 0.769, 1.0, 1.0],
+        rim_tint: [1.0, 0.88, 0.70],
+        accent_hex: "#ffb000",
+        secondary_hex: "#7cc4ff",
+        arrival_rate: 19.0,
+        service_rate_per_target: 4.8,
+        target_height_scale: 0.96,
+    },
+    StageSkin {
+        id: StageSkinId::PmatRagFusion,
+        slug: "pmat-rag-fusion",
+        beat_title: "PMAT-RAG Hybrid Fusion",
+        core_label: "RRF Fusion Core",
+        tier2_labels: ["TDG Weight", "Code AST", "Git History"],
+        payload_tag: "RRF · AST",
+        payload_shape: PayloadShape::AerodynamicChevron,
+        primary_color: [0.420, 0.851, 0.408, 1.0],
+        secondary_color: [0.486, 0.769, 1.0, 1.0],
+        payload_primary: [1.0, 0.690, 0.0, 1.0],
+        payload_secondary: [0.420, 0.851, 0.408, 1.0],
+        rim_tint: [0.80, 0.98, 0.86],
+        accent_hex: "#6bd968",
+        secondary_hex: "#7cc4ff",
+        arrival_rate: 25.0,
+        service_rate_per_target: 8.5,
+        target_height_scale: 0.84,
+    },
+    StageSkin {
+        id: StageSkinId::TokenizationBpe,
+        slug: "tokenization-bpe",
+        beat_title: "BPE Tokenization Pipeline",
+        core_label: "BPE Tokenizer",
+        tier2_labels: ["Vocab IDs", "Byte Pairs", "Merge Table"],
+        payload_tag: "subword · id",
+        payload_shape: PayloadShape::TokenBlock,
+        primary_color: [1.0, 0.690, 0.0, 1.0],
+        secondary_color: [1.0, 0.478, 0.271, 1.0],
+        payload_primary: [1.0, 0.78, 0.25, 1.0],
+        payload_secondary: [0.486, 0.769, 1.0, 1.0],
+        rim_tint: [1.0, 0.86, 0.68],
+        accent_hex: "#ffb000",
+        secondary_hex: "#ff7a45",
+        arrival_rate: 23.0,
+        service_rate_per_target: 6.2,
+        target_height_scale: 0.88,
+    },
 ];
 
 impl StageSkin {
@@ -245,8 +338,7 @@ impl StageSkin {
                 format!("{:.0} tok/s · Guard OK", (rps * 7.8).clamp(48.0, 320.0))
             }
             StageSkinId::UcModelRegistry => format_uc_spotlight(promo),
-            StageSkinId::MlflowLineage => "lineage · 100% traced".to_string(),
-            StageSkinId::PmatTdgGate => "TDG 95.4 · Grade A+".to_string(),
+            _ => static_spotlight(self.id).to_string(),
         }
     }
 
@@ -269,6 +361,17 @@ fn format_alb_spotlight(id: StageSkinId, p99_ms: f64) -> String {
         _ => ("axum.rs", 0.008, 2.0, 12.0),
     };
     format!("{tag} · p99 {:.0}ms", (p99_ms * scale).clamp(lo, hi))
+}
+
+fn static_spotlight(id: StageSkinId) -> &'static str {
+    match id {
+        StageSkinId::MlflowLineage => "lineage · 100% traced",
+        StageSkinId::PmatTdgGate => "TDG 95.4 · Grade A+",
+        StageSkinId::AiPlayground => "side-by-side · UC tools",
+        StageSkinId::RagPipeline => "L2 dist · 1/(1+d^2)",
+        StageSkinId::PmatRagFusion => "RRF + TDG · MCP stream",
+        _ => "Llama 2 32K · Llama 3 128K",
+    }
 }
 
 fn format_uc_spotlight(promo: &ChampionPromotion) -> String {
@@ -421,6 +524,22 @@ mod tests {
             StageSkin::from_query("pmat-tdg-gate").id,
             StageSkinId::PmatTdgGate
         );
+        assert_eq!(
+            StageSkin::from_query("ai-playground").id,
+            StageSkinId::AiPlayground
+        );
+        assert_eq!(
+            StageSkin::from_query("rag-pipeline").id,
+            StageSkinId::RagPipeline
+        );
+        assert_eq!(
+            StageSkin::from_query("pmat-rag-fusion").id,
+            StageSkinId::PmatRagFusion
+        );
+        assert_eq!(
+            StageSkin::from_query("tokenization-bpe").id,
+            StageSkinId::TokenizationBpe
+        );
         assert_eq!(StageSkin::from_query("unknown").id, StageSkinId::AwsAlbRust);
         assert_eq!(StageSkin::default().id, StageSkinId::AwsAlbRust);
     }
@@ -447,6 +566,18 @@ mod tests {
         assert!(StageSkin::for_id(StageSkinId::PmatTdgGate)
             .format_spotlight(20.0, 20.0, &promo)
             .contains("Grade A+"));
+        assert!(StageSkin::for_id(StageSkinId::AiPlayground)
+            .format_spotlight(20.0, 20.0, &promo)
+            .contains("UC tools"));
+        assert!(StageSkin::for_id(StageSkinId::RagPipeline)
+            .format_spotlight(20.0, 20.0, &promo)
+            .contains("1/(1+d^2)"));
+        assert!(StageSkin::for_id(StageSkinId::PmatRagFusion)
+            .format_spotlight(20.0, 20.0, &promo)
+            .contains("MCP stream"));
+        assert!(StageSkin::for_id(StageSkinId::TokenizationBpe)
+            .format_spotlight(20.0, 20.0, &promo)
+            .contains("128K"));
 
         let uc = StageSkin::for_id(StageSkinId::UcModelRegistry);
         assert_eq!(uc.format_spotlight(20.0, 18.0, &promo), "@champion -> v2");
