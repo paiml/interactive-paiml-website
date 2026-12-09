@@ -1484,23 +1484,10 @@ mod tests {
 
         // Verify H01+ shipped pack matching, bundle mismatch rejection, and slug collision rejection.
         let mut shipped = c.clone();
-        let next_g = unshipped
-            .iter()
-            .find(|b| b.kind == "game")
-            .expect("next game");
-        let mut g_next = c.games[0].clone();
-        g_next.slug = next_g.slug.clone();
-        g_next.bundle = next_g.pack.clone();
-        shipped.games.push(g_next);
-        let next_s = unshipped
-            .iter()
-            .find(|b| b.kind != "game")
-            .expect("next sim");
-        let mut s_next = c.simulations[0].clone();
-        s_next.slug = next_s.slug.clone();
-        s_next.bundle = next_s.pack.clone();
-        shipped.simulations.push(s_next);
-        assert!(unshipped_backlog(&shipped, &backlog).unwrap().len() < unshipped.len());
+        shipped.games.retain(|g| g.slug != "tunnel-runner-3d");
+        shipped.simulations.retain(|s| s.slug != "raymarch-sdf-3d");
+        let held_back = unshipped_backlog(&shipped, &backlog).expect("backlog aligned");
+        assert_eq!(held_back.len(), unshipped.len() + 2);
 
         shipped
             .games

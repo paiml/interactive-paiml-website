@@ -13,7 +13,7 @@ const PILLAR_HEIGHT: f32 = 5.2;
 const WALL_HEIGHT: f32 = 6.2;
 
 #[derive(Clone, Copy)]
-struct LineStyle {
+pub(crate) struct LineStyle {
     rgb: [f32; 3],
     alpha: f32,
     bg: bool,
@@ -21,7 +21,7 @@ struct LineStyle {
 }
 
 impl LineStyle {
-    const fn fg(rgb: [f32; 3], alpha: f32, bias_depth: f32) -> Self {
+    pub(crate) const fn fg(rgb: [f32; 3], alpha: f32, bias_depth: f32) -> Self {
         Self {
             rgb,
             alpha,
@@ -30,7 +30,7 @@ impl LineStyle {
         }
     }
 
-    const fn bg(rgb: [f32; 3], alpha: f32) -> Self {
+    pub(crate) const fn bg(rgb: [f32; 3], alpha: f32) -> Self {
         Self {
             rgb,
             alpha,
@@ -103,7 +103,7 @@ impl SceneBatch {
         buf.extend_from_slice(&[v.x, v.y, v.z, v.w, rgb[0], rgb[1], rgb[2], alpha]);
     }
 
-    fn emit_3d_line(&mut self, cam: &CameraFps, a: Vec3, b: Vec3, style: LineStyle) {
+    pub(crate) fn emit_3d_line(&mut self, cam: &CameraFps, a: Vec3, b: Vec3, style: LineStyle) {
         let ca = cam.world_to_cam(a);
         let cb = cam.world_to_cam(b);
         let Some((pa, pb)) = clip_segment_cam(ca, cb) else {
@@ -137,7 +137,7 @@ impl SceneBatch {
         }
     }
 
-    fn emit_opaque_quad(&mut self, cam: &CameraFps, quad: [Vec3; 4], rgb: [f32; 3]) {
+    pub(crate) fn emit_opaque_quad(&mut self, cam: &CameraFps, quad: [Vec3; 4], rgb: [f32; 3]) {
         let cam_pts = [
             cam.world_to_cam(quad[0]),
             cam.world_to_cam(quad[1]),
@@ -177,7 +177,15 @@ impl SceneBatch {
         Self::push_clip_vert(&mut self.hud_lines, vb, rgb, alpha);
     }
 
-    fn emit_hud_rect(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, rgb: [f32; 3], alpha: f32) {
+    pub(crate) fn emit_hud_rect(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        rgb: [f32; 3],
+        alpha: f32,
+    ) {
         let a = Vec4::new(x0, y0, 0.0, 1.0);
         let b = Vec4::new(x1, y0, 0.0, 1.0);
         let c = Vec4::new(x1, y1, 0.0, 1.0);
@@ -187,7 +195,7 @@ impl SceneBatch {
         }
     }
 
-    fn emit_hud_box_outline(
+    pub(crate) fn emit_hud_box_outline(
         &mut self,
         x0: f32,
         y0: f32,
@@ -203,15 +211,32 @@ impl SceneBatch {
     }
 }
 
+/// `aspect`, or 16:9 when it is unusable.
+pub(crate) fn safe_aspect(aspect: f32) -> f32 {
+    if aspect.is_finite() && aspect > 0.05 {
+        aspect
+    } else {
+        16.0 / 9.0
+    }
+}
+
+/// Painter-sort `Canvas2D` primitives far-to-near using compact insertion sort
+/// (avoids pulling ~20 KB of `core::slice::driftsort` into wasm32).
+pub(crate) fn painter_sort(prims: &mut [C2dPrim]) {
+    for i in 1..prims.len() {
+        let mut j = i;
+        while j > 0 && prim_sort_key(&prims[j - 1]) < prim_sort_key(&prims[j]) {
+            prims.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+}
+
 /// Populate `batch` for `game` using `pal` and viewport `aspect`.
 pub fn build_scene(game: &DraculaGame, pal: &Palette, aspect: f32, batch: &mut SceneBatch) {
     batch.clear();
     let eye = Vec3::new(game.player_x, EYE_HEIGHT, game.player_z);
-    let safe_aspect = if aspect.is_finite() && aspect > 0.05 {
-        aspect
-    } else {
-        16.0 / 9.0
-    };
+    let safe_aspect = safe_aspect(aspect);
     let cam = CameraFps::new(eye, game.player_yaw, safe_aspect);
 
     emit_nave_architecture(&cam, pal, batch);
@@ -222,15 +247,7 @@ pub fn build_scene(game: &DraculaGame, pal: &Palette, aspect: f32, batch: &mut S
     emit_dracula(game, &cam, pal, batch);
     emit_beam(game, &cam, pal, batch);
 
-    // Painter-sort Canvas2D primitives far-to-near using compact insertion sort
-    // (avoids pulling ~20 KB of core::slice::driftsort into wasm32).
-    for i in 1..batch.c2d_3d.len() {
-        let mut j = i;
-        while j > 0 && prim_sort_key(&batch.c2d_3d[j - 1]) < prim_sort_key(&batch.c2d_3d[j]) {
-            batch.c2d_3d.swap(j - 1, j);
-            j -= 1;
-        }
-    }
+    painter_sort(&mut batch.c2d_3d);
 
     emit_crosshair_and_bars(game, pal, safe_aspect, batch);
     emit_mini_radar(game, pal, safe_aspect, batch);

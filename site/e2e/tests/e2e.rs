@@ -1,5 +1,6 @@
 //! Headless Chrome E2E verification across core routes and WASM stages.
 
+use chromiumoxide::cdp::browser_protocol::input::{DispatchKeyEventParams, DispatchKeyEventType};
 use chromiumoxide::page::Page as CdpPage;
 use site_e2e::{
     assert_canvas_animates, assert_canvas_non_blank, assert_no_horizontal_overflow,
@@ -267,6 +268,8 @@ async fn verifies_static_indexes_and_live_wasm_canvases() {
     verify_hour10_viewport(&page, &log, &srv, 375, 812, true).await;
     verify_hour11_viewport(&page, &log, &srv, 1440, 900, false).await;
     verify_hour11_viewport(&page, &log, &srv, 375, 812, true).await;
+    verify_hour12_viewport(&page, &log, &srv, 1440, 900, false).await;
+    verify_hour12_viewport(&page, &log, &srv, 375, 812, true).await;
 
     session.close().await;
 }
@@ -2489,6 +2492,225 @@ async fn verify_hour11_viewport(
 ) {
     set_viewport(page, width, height, mobile).await;
     verify_heat_equation_stage(page, log, srv, width).await;
+}
+
+async fn wait_text_contains(page: &CdpPage, route: &str, sel: &str, want: &str) {
+    wait_element_text(page, route, sel, Duration::from_secs(5), |t| {
+        t.contains(want)
+    })
+    .await;
+}
+
+/// Click pause then resume and check the button's label follows.
+async fn verify_pause_button(page: &CdpPage, route: &str) {
+    for want in ["Play", "Pause"] {
+        click_element(page, route, "button[data-sim-toggle]").await;
+        wait_text_contains(page, route, "button[data-sim-toggle]", want).await;
+    }
+}
+
+async fn verify_raymarch_sdf_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/simulations/raymarch-sdf-3d/";
+    let mounted = ("canvas[data-sim-canvas]", "data-sim-mounted", "1");
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(mounted),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_text_contains(page, route, "[data-sim-invariant]", "OK: step=").await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    let touch_pads = page
+        .find_elements("[data-touch-pad]")
+        .await
+        .expect("query touch-pad on sim");
+    assert!(
+        touch_pads.is_empty(),
+        "{route}: SDF raymarcher must not render [data-touch-pad]"
+    );
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    verify_pause_button(page, route).await;
+    for label in ["Ring & Cube", "Carved Block", "Blended Orbs"] {
+        click_element(page, route, "button[data-sim-scenario]").await;
+        wait_text_contains(page, route, "button[data-sim-scenario]", label).await;
+        wait_text_contains(page, route, "[data-sim-invariant]", "OK: step=").await;
+    }
+    click_element(page, route, "button[data-sim-reset]").await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_text_contains(
+        page,
+        route,
+        "button[data-apr-fix]",
+        "Project to Verified Manifold",
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "step_mult=1.600\nradius=0.900\nblend=0.400\nspin=0.600",
+        "Lipschitz step unsafe",
+        "step_mult=1.000",
+        mounted,
+    )
+    .await;
+    wait_text_contains(page, route, "[data-sim-invariant]", "OK: step=").await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn send_key(page: &CdpPage, kind: DispatchKeyEventType, key: &str, code: &str) {
+    let event = DispatchKeyEventParams::builder()
+        .r#type(kind)
+        .key(key)
+        .code(code)
+        .build()
+        .expect("build key event");
+    page.execute(event).await.expect("dispatch key event");
+}
+
+async fn tap_key(page: &CdpPage, key: &str, code: &str) {
+    send_key(page, DispatchKeyEventType::RawKeyDown, key, code).await;
+    send_key(page, DispatchKeyEventType::KeyUp, key, code).await;
+}
+
+/// The number after `name` (such as `x=`) in a metric readout, or 0.
+fn metric_value(text: &str, name: &str) -> f64 {
+    text.split_whitespace()
+        .find_map(|word| word.strip_prefix(name)?.parse().ok())
+        .unwrap_or(0.0)
+}
+
+/// Restart the run and hold one steering key until the probe has moved that way.
+async fn verify_steering_key(page: &CdpPage, route: &str, key: &str, axis: &str, sign: f64) {
+    let code = match key.len() {
+        1 => format!("Key{}", key.to_uppercase()),
+        _ => key.to_string(),
+    };
+    tap_key(page, "r", "KeyR").await;
+    send_key(page, DispatchKeyEventType::RawKeyDown, key, &code).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-metric]",
+        Duration::from_secs(5),
+        |t| metric_value(t, axis) * sign > 0.8,
+    )
+    .await;
+    send_key(page, DispatchKeyEventType::KeyUp, key, &code).await;
+}
+
+async fn wait_canvas_unfocused(page: &CdpPage, route: &str) {
+    let start = Instant::now();
+    while page
+        .find_elements("canvas[data-sim-canvas]:focus")
+        .await
+        .is_ok_and(|found| !found.is_empty())
+    {
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "{route}: Escape must release canvas focus"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Every key the page lists: arrows, WASD, Space, P, M and Escape (R restarts each check).
+async fn verify_tunnel_runner_keys(page: &CdpPage, route: &str) {
+    let mode = "button[data-sim-scenario]";
+    click_element(page, route, "canvas[data-sim-canvas]").await;
+    for (key, axis, sign) in [
+        ("ArrowRight", "x=", 1.0),
+        ("ArrowLeft", "x=", -1.0),
+        ("ArrowUp", "y=", 1.0),
+        ("ArrowDown", "y=", -1.0),
+        ("d", "x=", 1.0),
+        ("a", "x=", -1.0),
+        ("w", "y=", 1.0),
+        ("s", "y=", -1.0),
+    ] {
+        verify_steering_key(page, route, key, axis, sign).await;
+    }
+    wait_text_contains(page, route, mode, "Human").await;
+    for bound in ["<= 2.70", "<= 2.40"] {
+        tap_key(page, " ", "Space").await;
+        wait_text_contains(page, route, "[data-sim-invariant]", bound).await;
+    }
+    for want in ["Play", "Pause"] {
+        tap_key(page, "p", "KeyP").await;
+        wait_text_contains(page, route, "button[data-sim-toggle]", want).await;
+    }
+    tap_key(page, "m", "KeyM").await;
+    wait_text_contains(page, route, mode, "AI Attract").await;
+    tap_key(page, "Escape", "Escape").await;
+    wait_canvas_unfocused(page, route).await;
+}
+
+async fn verify_tunnel_runner_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/games/tunnel-runner-3d/";
+    let mode = "button[data-sim-scenario]";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-games-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_text_contains(page, route, "[data-sim-invariant]", "OK: |x|").await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    assert_touch_pad_geometry(page, width as f64, route).await;
+    for key in ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"] {
+        wait_text_contains(page, route, mode, "AI Attract").await;
+        click_element(page, route, &format!("[data-touch-key=\"{key}\"]")).await;
+        wait_text_contains(page, route, mode, "Human").await;
+        click_element(page, route, mode).await;
+    }
+    verify_pause_button(page, route).await;
+    click_element(page, route, "button[data-sim-reset]").await;
+    wait_text_contains(page, route, "[data-sim-metric]", "bulkhead=0/24").await;
+    verify_tunnel_runner_keys(page, route).await;
+    verify_fullscreen_toggle(page, route).await;
+    wait_text_contains(page, route, "[data-sim-invariant]", "OK: |x|").await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_hour12_viewport(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+    height: i64,
+    mobile: bool,
+) {
+    set_viewport(page, width, height, mobile).await;
+    verify_raymarch_sdf_stage(page, log, srv, width).await;
+    verify_tunnel_runner_stage(page, log, srv, width).await;
 }
 
 async fn assert_hydrated_controls_have_explicit_labels(page: &CdpPage, route: &str) {

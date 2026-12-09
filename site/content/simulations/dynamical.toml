@@ -288,3 +288,19 @@ contract = "2D Fourier stability number 4*alpha*dt/dx^2 <= 1.000 guarantees ever
 falsification = "Falsified if diffusivity alpha or step dt pushes 4*alpha*dt/dx^2 > 1.000 causing FTCS overshoot, or any cell leaves [t_min, t_max]; project_and_recover projects alpha inside the stability bound and clamps T back into [t_min, t_max]."
 equation_label = "2D Heat PDE & Discrete Maximum Principle"
 equation_mathml = "<math display=\"block\"><mrow><mfrac><mrow><mo>&#x2202;</mo><mi>T</mi></mrow><mrow><mo>&#x2202;</mo><mi>t</mi></mrow></mfrac><mo>=</mo><mi>&#x3B1;</mi><msup><mo>&#x2207;</mo><mn>2</mn></msup><mi>T</mi><mo>,</mo><mspace width=\"0.5em\"/><mfrac><mrow><mn>4</mn><mi>&#x3B1;</mi><mi>&#x0394;</mi><mi>t</mi></mrow><mrow><mi>&#x0394;</mi><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac><mo>&#x2264;</mo><mn>1</mn><mo>&#x27F9;</mo><msub><mi>T</mi><mi>min</mi></msub><mo>&#x2264;</mo><mi>T</mi><mo>&#x2264;</mo><msub><mi>T</mi><mi>max</mi></msub></mrow></math>"
+
+[[simulation]]
+slug = "raymarch-sdf-3d"
+experiment_id = "SIM-DYN-019"
+title = "SDF Raymarcher"
+domain = "dynamical"
+bundle = "sim-pack-04"
+preset = "raymarch_sdf_3d"
+seed = 5019
+featured = true
+summary = "Sphere tracing of a spinning 3D signed distance field across Blended Orbs, Ring & Cube, and Carved Block scenes, with a live step trace showing why |grad f| <= 1 makes each step safe."
+emc_ref = "EMC-DYN-019 (Lipschitz |grad f| <= 1 sphere-tracing step safety)"
+contract = "With |grad f| <= 1, a step of m*f(p) with step multiplier m <= 1.000 cannot cross a surface: every ray keeps f >= 0 up to the hit tolerance, and the largest measured slope of f along the rays stays <= 1.000."
+falsification = "Falsified if step_mult > 1.000, if any ray steps through a surface, or if the measured slope of f along a ray exceeds 1.000; project_and_recover projects step_mult back to <= 1.000 and re-renders the frame."
+equation_label = "Lipschitz Bound & Safe Sphere-Tracing Step"
+equation_mathml = "<math display=\"block\"><mrow><mo>&#x2225;</mo><mo>&#x2207;</mo><mi>f</mi><mo>&#x2225;</mo><mo>&#x2264;</mo><mn>1</mn><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>t</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>t</mi><mi>k</mi></msub><mo>+</mo><mi>m</mi><mi>f</mi><mo>(</mo><mi>p</mi><mo>(</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mi>m</mi><mo>&#x2264;</mo><mn>1</mn></mrow></math>"
