@@ -5,8 +5,9 @@ pub mod links;
 pub mod shacl;
 
 use checks::{
-    check_cheatsheet_detail, check_marketing_feed, check_mobile_game_css, check_palette_colors,
-    check_svg_poster, gz_len, inspect_html_page, Finding, ScriptPolicy,
+    check_api_catalog, check_api_surfaces, check_cheatsheet_detail, check_embed_capable,
+    check_marketing_feed, check_mobile_game_css, check_palette_colors, check_svg_poster, gz_len,
+    inspect_html_page, Finding, ScriptPolicy,
 };
 use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
@@ -854,9 +855,22 @@ pub fn verify_with_nt(
         + c.terminals.len()
         + c.finance.len()
         + c.notebooks.len()
-        + 1;
+        + 2;
     let (feed_items, feed_findings) = check_marketing_feed(&feed_raw, expected_feed);
     acc.findings.extend(feed_findings);
+
+    let api_catalog_raw = read_text(&built_dir.join("api/v1/catalog.json"))?;
+    acc.findings
+        .extend(check_api_catalog(&api_catalog_raw, expected_feed));
+    let api_surfaces_raw = read_text(&built_dir.join("api/v1/surfaces.json"))?;
+    acc.findings.extend(check_api_surfaces(&api_surfaces_raw));
+    for (name, raw) in [
+        ("marketing-feed.json", &feed_raw),
+        ("api/v1/catalog.json", &api_catalog_raw),
+    ] {
+        acc.findings
+            .extend(check_embed_capable(raw, name, built_dir));
+    }
 
     let (sitemap_urls, robots_valid) = check_sitemap(built_dir, &c, &mut acc.findings)?;
     let links = verify_links_lock(site_dir, &acc.ext_urls, &mut acc.findings)?;

@@ -262,6 +262,14 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         "marketing-feed.json".into(),
         feed::render_marketing_feed(&c).into_bytes(),
     );
+    files.insert(
+        "api/v1/catalog.json".into(),
+        feed::render_api_catalog(&c).into_bytes(),
+    );
+    files.insert(
+        "api/v1/surfaces.json".into(),
+        feed::render_api_surfaces(&c).into_bytes(),
+    );
 
     files.insert(
         "index.html".into(),
@@ -478,6 +486,16 @@ mod tests {
             .join("solutions/bashrs-strict-ci-gate/index.html")
             .exists());
         assert!(out_a.join("marketing-feed.json").exists());
+        assert!(out_a.join("api/v1/catalog.json").exists());
+        assert!(out_a.join("api/v1/surfaces.json").exists());
+        assert_eq!(
+            fs::read(out_a.join("api/v1/catalog.json")).unwrap(),
+            fs::read(out_b.join("api/v1/catalog.json")).unwrap()
+        );
+        assert_eq!(
+            fs::read(out_a.join("api/v1/surfaces.json")).unwrap(),
+            fs::read(out_b.join("api/v1/surfaces.json")).unwrap()
+        );
         assert!(out_a.join("cheatsheets/claude-code/index.html").exists());
         let qdir = std::env::temp_dir().join(format!("ipaiml-queue-{}", std::process::id()));
         assert!(out_a
@@ -581,7 +599,7 @@ mod tests {
             + loaded.terminals.len()
             + loaded.finance.len()
             + loaded.notebooks.len()
-            + 1;
+            + 2;
         assert_eq!(count, expected_items);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();

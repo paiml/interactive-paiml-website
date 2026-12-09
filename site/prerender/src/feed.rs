@@ -2,8 +2,8 @@
 //! and human-in-the-loop Markdown draft queue generator (`render_marketing_drafts`).
 
 use crate::content::{
-    CheatSheetEntry, Content, FinanceEntry, GameEntry, GameStudioEntry, MathEntry, ModelEntry,
-    NotebookEntry, SimulationEntry, SolutionEntry, TerminalEntry,
+    CheatSheetEntry, Content, FinanceEntry, GameEntry, GameStudioEntry, MapsDatasetLock, MathEntry,
+    ModelEntry, NotebookEntry, SimulationEntry, SolutionEntry, TerminalEntry,
 };
 use crate::html::url_encode;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,8 @@ struct FeedItem {
     poster_url: String,
     contract: String,
     receipt_sha256: String,
+    embed_capable: bool,
+    pack: String,
     share_x_url: String,
     share_linkedin_url: String,
     cta_links: CtaLinks,
@@ -45,6 +47,46 @@ struct MarketingFeed {
     schema_version: String,
     generated_by: String,
     items: Vec<FeedItem>,
+}
+
+#[derive(Serialize)]
+struct ApiCatalog {
+    schema_version: String,
+    api_version: String,
+    origin: String,
+    generated_by: String,
+    item_count: usize,
+    embed_capable_count: usize,
+    kinds: BTreeMap<String, usize>,
+    items: Vec<FeedItem>,
+}
+
+#[derive(Serialize)]
+struct SurfaceDescriptor {
+    id: String,
+    transport: String,
+    protocol: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    protocol_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    binary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crate_name: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    endpoints: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    commands: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct ApiSurfaces {
+    schema_version: String,
+    api_version: String,
+    origin: String,
+    generated_by: String,
+    surfaces: Vec<SurfaceDescriptor>,
 }
 
 fn sha256_hex(parts: &[&str]) -> String {
@@ -116,6 +158,8 @@ fn model_item(origin: &str, m: &ModelEntry) -> FeedItem {
         url,
         contract: m.contract.clone(),
         receipt_sha256: sha256_hex(&[&m.model_id, &m.format, &m.cli_run, &m.contract]),
+        embed_capable: true,
+        pack: "apr_rt".into(),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -136,6 +180,8 @@ fn sim_item(origin: &str, s: &SimulationEntry) -> FeedItem {
         url,
         contract: s.contract.clone(),
         receipt_sha256: sha256_hex(&[&s.experiment_id, &s.emc_ref, &seed, &s.contract]),
+        embed_capable: true,
+        pack: s.bundle.clone(),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -155,6 +201,12 @@ fn solution_item(origin: &str, s: &SolutionEntry) -> FeedItem {
         url,
         contract: s.contract_yaml.clone(),
         receipt_sha256: solution_receipt_sha256(s),
+        embed_capable: false,
+        pack: if s.slug == "bashrs-strict-ci-gate" {
+            "bashrs".into()
+        } else {
+            "static".into()
+        },
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -174,6 +226,8 @@ fn cheatsheet_item(origin: &str, s: &CheatSheetEntry) -> FeedItem {
         url,
         contract: s.contract_toml.clone(),
         receipt_sha256: cheatsheet_receipt_sha256(s),
+        embed_capable: false,
+        pack: "static".into(),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -207,6 +261,8 @@ fn math_item(origin: &str, m: &MathEntry) -> FeedItem {
         url,
         contract: m.contract.clone(),
         receipt_sha256: math_receipt_sha256(m),
+        embed_capable: true,
+        pack: m.bundle.clone(),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -228,6 +284,8 @@ fn game_item(origin: &str, g: &GameEntry) -> FeedItem {
         url,
         contract: g.contract.clone(),
         receipt_sha256: sha256_hex(&[&g.game_id, ref_tag, &seed, &g.contract]),
+        embed_capable: true,
+        pack: g.bundle.clone(),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -260,6 +318,8 @@ fn studio_item(origin: &str, g: &GameStudioEntry) -> FeedItem {
         url,
         contract: g.contract.clone(),
         receipt_sha256: studio_receipt_sha256(g),
+        embed_capable: true,
+        pack: "gamestudio".into(),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -282,6 +342,8 @@ fn terminal_item(origin: &str, t: &TerminalEntry) -> FeedItem {
         url,
         contract: format!("command: {} | exit_code: {}", t.command, t.exit_code),
         receipt_sha256: t.sha256.clone(),
+        embed_capable: true,
+        pack: "termsim".into(),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -307,6 +369,8 @@ fn finance_item(origin: &str, f: &FinanceEntry) -> FeedItem {
             &f.dataset_sha256,
             &f.contract,
         ]),
+        embed_capable: true,
+        pack: f.bundle.clone(),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
@@ -332,14 +396,56 @@ fn notebook_item(origin: &str, n: &NotebookEntry) -> FeedItem {
             &n.dataset_sha256,
             &n.contract,
         ]),
+        embed_capable: true,
+        pack: n.bundle.clone(),
         share_x_url,
         share_linkedin_url,
         cta_links: ctas(),
     }
 }
 
-/// Emit deterministic `marketing-feed.json` covering all canonical catalog items.
-pub fn render_marketing_feed(c: &Content) -> String {
+fn maps_item(origin: &str, m: &MapsDatasetLock) -> FeedItem {
+    let title = format!(
+        "U.S. Economic Atlas ({}-{})",
+        m.year_range[0], m.year_range[1]
+    );
+    let url = format!("{origin}maps/us-economic-atlas/");
+    let (share_x_url, share_linkedin_url) = share_urls(&title, &url);
+    FeedItem {
+        kind: "map".into(),
+        id: "APR-MAP-001".into(),
+        slug: "us-economic-atlas".into(),
+        title,
+        summary: format!(
+            "Pure-Rust WASM {} hex choropleth across {} U.S. jurisdictions ({}-{}) with {} US-Gov-PD lenses, OKLab palettes, Alaska {:.2}x inset disclosure, and ecological fallacy methodology.",
+            m.projection,
+            m.jurisdiction_count,
+            m.year_range[0],
+            m.year_range[1],
+            m.lens.len(),
+            m.alaska_inset_linear_scale,
+        ),
+        poster_url: format!("{origin}posters/maps/us-economic-atlas.svg"),
+        url,
+        contract: format!(
+            "{} | {}..={} | {} jurisdictions | {}",
+            m.projection, m.year_range[0], m.year_range[1], m.jurisdiction_count, m.series_mode
+        ),
+        receipt_sha256: sha256_hex(&[
+            &m.atlas_route,
+            &m.source_table_sha256,
+            &m.wasm_sha256,
+            &m.bundle_sha256,
+        ]),
+        embed_capable: true,
+        pack: "maps".into(),
+        share_x_url,
+        share_linkedin_url,
+        cta_links: ctas(),
+    }
+}
+
+fn collect_feed_items(c: &Content) -> Vec<FeedItem> {
     let origin = &c.site.origin;
     let cap = c.models.len()
         + c.simulations.len()
@@ -350,7 +456,7 @@ pub fn render_marketing_feed(c: &Content) -> String {
         + c.terminals.len()
         + c.finance.len()
         + c.notebooks.len()
-        + 1;
+        + 2;
     let mut items = Vec::with_capacity(cap);
     items.extend(c.models.iter().map(|m| model_item(origin, m)));
     items.extend(c.simulations.iter().map(|s| sim_item(origin, s)));
@@ -362,12 +468,136 @@ pub fn render_marketing_feed(c: &Content) -> String {
     items.extend(c.finance.iter().map(|f| finance_item(origin, f)));
     items.extend(c.notebooks.iter().map(|n| notebook_item(origin, n)));
     items.push(studio_item(origin, &c.game_studio));
+    items.push(maps_item(origin, &c.maps_atlas));
+    items
+}
+
+/// Emit deterministic `marketing-feed.json` covering all canonical catalog items.
+pub fn render_marketing_feed(c: &Content) -> String {
     let feed = MarketingFeed {
         schema_version: "1.0".into(),
         generated_by: "site-prerender".into(),
-        items,
+        items: collect_feed_items(c),
     };
     let mut json = serde_json::to_string_pretty(&feed).expect("feed serializes");
+    json.push('\n');
+    json
+}
+
+/// Emit deterministic `api/v1/catalog.json` with counts, kinds summary, and enriched items.
+pub fn render_api_catalog(c: &Content) -> String {
+    let items = collect_feed_items(c);
+    let item_count = items.len();
+    let embed_capable_count = items.iter().filter(|i| i.embed_capable).count();
+    let mut kinds = BTreeMap::new();
+    for item in &items {
+        *kinds.entry(item.kind.clone()).or_insert(0) += 1;
+    }
+    let catalog = ApiCatalog {
+        schema_version: "1.0".into(),
+        api_version: "v1".into(),
+        origin: c.site.origin.clone(),
+        generated_by: "site-prerender".into(),
+        item_count,
+        embed_capable_count,
+        kinds,
+        items,
+    };
+    let mut json = serde_json::to_string_pretty(&catalog).expect("catalog serializes");
+    json.push('\n');
+    json
+}
+
+/// Emit deterministic `api/v1/surfaces.json` describing the public API surfaces.
+pub fn render_api_surfaces(c: &Content) -> String {
+    let surfaces = vec![
+        SurfaceDescriptor {
+            id: "static-json".into(),
+            transport: "https".into(),
+            protocol: "json".into(),
+            protocol_version: None,
+            binary: None,
+            crate_name: None,
+            endpoints: vec![
+                "/api/v1/catalog.json".into(),
+                "/api/v1/surfaces.json".into(),
+                "/marketing-feed.json".into(),
+            ],
+            commands: Vec::new(),
+            tools: Vec::new(),
+        },
+        SurfaceDescriptor {
+            id: "cli".into(),
+            transport: "process".into(),
+            protocol: "cli".into(),
+            protocol_version: None,
+            binary: Some("interactive-paiml".into()),
+            crate_name: None,
+            endpoints: Vec::new(),
+            commands: vec![
+                "catalog list".into(),
+                "catalog get".into(),
+                "embed-url".into(),
+                "audit".into(),
+                "serve".into(),
+                "mcp".into(),
+            ],
+            tools: Vec::new(),
+        },
+        SurfaceDescriptor {
+            id: "http-rest".into(),
+            transport: "http".into(),
+            protocol: "rest-json".into(),
+            protocol_version: None,
+            binary: None,
+            crate_name: None,
+            endpoints: vec![
+                "GET /api/v1/catalog.json".into(),
+                "GET /api/v1/surfaces.json".into(),
+                "GET /api/v1/items".into(),
+                "GET /api/v1/items/{slug}".into(),
+                "GET /api/v1/embed-url".into(),
+                "GET /api/v1/health".into(),
+            ],
+            commands: Vec::new(),
+            tools: Vec::new(),
+        },
+        SurfaceDescriptor {
+            id: "mcp".into(),
+            transport: "stdio".into(),
+            protocol: "jsonrpc-2.0".into(),
+            protocol_version: Some("2024-11-05".into()),
+            binary: Some("interactive-paiml".into()),
+            crate_name: None,
+            endpoints: Vec::new(),
+            commands: Vec::new(),
+            tools: vec![
+                "catalog_list".into(),
+                "catalog_get".into(),
+                "embed_url".into(),
+                "audit_site".into(),
+            ],
+        },
+        SurfaceDescriptor {
+            id: "rust-sdk".into(),
+            transport: "in-process".into(),
+            protocol: "rust".into(),
+            protocol_version: None,
+            binary: None,
+            crate_name: Some("interactive-paiml-sdk".into()),
+            endpoints: Vec::new(),
+            commands: Vec::new(),
+            tools: Vec::new(),
+        },
+    ];
+    let manifest = ApiSurfaces {
+        schema_version: "1.0".into(),
+        api_version: "v1".into(),
+        origin: c.site.origin.clone(),
+        generated_by: "site-prerender".into(),
+        surfaces,
+    };
+    let mut json = serde_json::to_string_pretty(&manifest).expect("surfaces serialize");
     json.push('\n');
     json
 }
@@ -593,8 +823,8 @@ mod tests {
             + c.terminals.len()
             + c.finance.len()
             + c.notebooks.len()
-            + 1;
-        assert!(expected >= 174);
+            + 2;
+        assert!(expected >= 175);
         assert_eq!(v["items"].as_array().unwrap().len(), expected);
 
         let drafts = render_marketing_drafts(&a, "2026-12-06").expect("drafts build");
@@ -650,6 +880,8 @@ mod tests {
                 poster_url: "https://interactive.paiml.com/p.svg".into(),
                 contract: "C".into(),
                 receipt_sha256: rsha.into(),
+                embed_capable: true,
+                pack: "apr_rt".into(),
                 share_x_url: "https://x.com/".into(),
                 share_linkedin_url: "https://linkedin.com/".into(),
                 cta_links: ctas(),
@@ -666,6 +898,8 @@ mod tests {
                     poster_url: "https://interactive.paiml.com/p.svg".into(),
                     contract: "C".into(),
                     receipt_sha256: rsha.into(),
+                    embed_capable: true,
+                    pack: "apr_rt".into(),
                     share_x_url: "https://x.com/".into(),
                     share_linkedin_url: "https://linkedin.com/".into(),
                     cta_links: ctas(),
@@ -690,5 +924,36 @@ mod tests {
         assert!(
             render_marketing_drafts(&make_feed("ok-slug", "short", false), "2026-12-06").is_err()
         );
+    }
+
+    #[test]
+    fn emits_deterministic_api_v1_catalog_and_surfaces() {
+        let content_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let c = load(&content_dir).expect("loads");
+        let api_cat = render_api_catalog(&c);
+        assert_eq!(api_cat, render_api_catalog(&c));
+        let cv: serde_json::Value = serde_json::from_str(&api_cat).expect("valid catalog");
+        assert_eq!(cv["api_version"], "v1");
+        let citems = cv["items"].as_array().unwrap();
+        assert_eq!(cv["item_count"], citems.len());
+        assert!(citems.iter().any(|i| {
+            i["slug"] == "us-economic-atlas"
+                && i["kind"] == "map"
+                && i["pack"] == "maps"
+                && i["embed_capable"] == true
+        }));
+        assert!(citems.iter().any(|i| {
+            i["kind"] == "studio" && i["pack"] == "gamestudio" && i["embed_capable"] == true
+        }));
+        assert!(citems.iter().any(|i| {
+            i["slug"] == "bashrs-strict-ci-gate"
+                && i["pack"] == "bashrs"
+                && i["embed_capable"] == false
+        }));
+        let api_surf = render_api_surfaces(&c);
+        assert_eq!(api_surf, render_api_surfaces(&c));
+        let sv: serde_json::Value = serde_json::from_str(&api_surf).expect("valid surfaces");
+        assert_eq!(sv["api_version"], "v1");
+        assert!(sv["surfaces"].as_array().unwrap().len() >= 4);
     }
 }

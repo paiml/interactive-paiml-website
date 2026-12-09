@@ -1,0 +1,10 @@
+[package]
+name = "interactive-paiml-sdk"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Typed Rust SDK for interactive.paiml.com catalog, embed URLs, and site audits"
+
+[dependencies]
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.145"
