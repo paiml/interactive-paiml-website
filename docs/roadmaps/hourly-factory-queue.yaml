@@ -126,11 +126,11 @@ finance_queue:
     slug: sequence-of-returns-risk
     pack: finance-pack-08
     route: /finance/sequence-of-returns-risk/
-    title: "Sequence-of-Returns Risk in Retirement Drawdowns (Shiller 1871-2024)"
-    dataset: "Shiller S&P Composite + BLS CPI-U (Academic-Public-Dataset + US-Gov-PD)"
-    license_spdx: "Academic-Public-Dataset + US-Gov-PD"
+    title: "Sequence-of-Returns Risk in Retirement Drawdowns"
+    dataset: "Illustrative synthetic return path (no market data)"
+    license_spdx: "CC0-1.0"
     contract: "Identical geometric mean returns under reversed sequences yield divergent terminal wealth with withdrawals."
-    status: queued
+    status: shipped
   - id: F16
     slug: kelly-criterion-log-growth
     pack: finance-pack-08
@@ -138,17 +138,17 @@ finance_queue:
     title: "Kelly Criterion, Fractional Kelly & Ruin Probability"
     dataset: "Synthetic pedagogical exact geometric growth model"
     license_spdx: "CC0-1.0"
-    contract: "f* = p/a - q/b maximizes E[ln(1 + f*X)]; overbetting f > 2*f* yields negative asymptotic log growth."
-    status: queued
+    contract: "f* = p/a - q/b maximizes E[ln(1 + f*X)]; overbetting past the break-even fraction yields negative asymptotic log growth."
+    status: shipped
   - id: F17
     slug: corporate-credit-spreads-baa
-    pack: finance-pack-09
+    pack: finance-pack-08
     route: /finance/corporate-credit-spreads-baa/
-    title: "Moody's Baa-Treasury Credit Spreads & Default Cycles (FRED)"
-    dataset: "FRED BAA10YM, AAA10YM (US-Gov-PD / Federal Reserve H.15)"
-    license_spdx: "US-Gov-PD"
+    title: "Baa & Aaa Credit Spreads and Implied Default"
+    dataset: "Illustrative synthetic spreads (no market data)"
+    license_spdx: "CC0-1.0"
     contract: "Baa spread >= Aaa spread >= 0 monotonicity; hazard-rate implied default probability bound."
-    status: queued
+    status: shipped
   - id: F18
     slug: dollar-cost-averaging-vs-lump-sum
     pack: finance-pack-09

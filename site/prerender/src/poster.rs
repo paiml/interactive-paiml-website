@@ -1069,11 +1069,51 @@ fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
     }
 }
 
+/// Poster strokes `(colour, path)` for the risk simulations of `finance-pack-08`.
+fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'static str); 4]> {
+    let strokes = match slug {
+        "sequence-of-returns-risk" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.coral, "M 104 148 Q 200 206 300 214 T 536 248"),
+            (&t.green, "M 104 148 Q 220 84 340 108 T 536 168"),
+            (&t.accent, "M 104 148 H 128"),
+        ],
+        "kelly-criterion-log-growth" => [
+            (&t.text_muted, "M 104 208 H 536"),
+            (&t.accent, "M 104 208 Q 250 -12 380 208 Q 400 242 410 264"),
+            (&t.green, "M 246 98 V 264"),
+            (&t.blue, "M 380 196 V 220"),
+        ],
+        "corporate-credit-spreads-baa" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.blue, "M 104 248 L 500 88"),
+            (&t.coral, "M 104 248 Q 300 169 536 124"),
+            (&t.green, "M 104 248 Q 320 206 536 182"),
+        ],
+        _ => return None,
+    };
+    Some(strokes.map(|(ink, path)| (ink.as_str(), path)))
+}
+
+fn finance_risk_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    let strokes: String = finance_risk_strokes(slug, t)?
+        .iter()
+        .map(|(ink, path)| {
+            format!("<path d=\"{path}\" fill=\"none\" stroke=\"{ink}\" stroke-width=\"2.8\"/>")
+        })
+        .collect();
+    Some(format!(
+        "<rect x=\"72\" y=\"84\" width=\"496\" height=\"184\" rx=\"6\" fill=\"{}\" stroke=\"{}\"/>{strokes}",
+        t.bg_elev, t.border_subtle
+    ))
+}
+
 /// Generate a deterministic SVG poster for a cited financial simulation (`<= 4,000 B`).
 pub fn finance_poster(f: &FinanceEntry, t: &Tokens) -> String {
     let body = finance_core_graphic(&f.slug, t)
         .or_else(|| finance_macro_graphic(&f.slug, t))
         .or_else(|| finance_portfolio_graphic(&f.slug, t))
+        .or_else(|| finance_risk_graphic(&f.slug, t))
         .unwrap_or_else(|| finance_rates_graphic(&f.slug, t));
     let badge = format!("{} // CITED FINANCE ({})", f.finance_id, f.license_spdx);
     let footer = format!("vintage: {} | pack: {}", f.vintage_date, f.bundle);

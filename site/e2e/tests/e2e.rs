@@ -2449,17 +2449,21 @@ async fn assert_zero_csp_violations(page: &CdpPage, route: &str) {
     );
 }
 
+async fn install_csp_listener(page: &CdpPage) {
+    page.evaluate_on_new_document(
+        "window.__qa120CspViolations = []; document.addEventListener('securitypolicyviolation', (e) => window.__qa120CspViolations.push(`${e.violatedDirective}: ${e.blockedURI || 'inline'}`));",
+    )
+    .await
+    .expect("install CSP violation listener");
+}
+
 #[tokio::test]
 async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     let public = public_dir();
     let srv = StaticSiteServer::start(public).await;
     let session = HeadlessSession::launch().await;
     let (page, log) = session.open_page().await;
-    page.evaluate_on_new_document(
-        "window.__qa120CspViolations = []; document.addEventListener('securitypolicyviolation', (e) => window.__qa120CspViolations.push(`${e.violatedDirective}: ${e.blockedURI || 'inline'}`));",
-    )
-    .await
-    .expect("install CSP violation listener");
+    install_csp_listener(&page).await;
     set_viewport(&page, 1440, 900, false).await;
 
     // 1. QA-069: /games/dracula-boss-3d/ canvas tabindex="0" & 0px scroll on Space + ArrowDown
@@ -2694,5 +2698,240 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     assert_zero_csp_violations(&page, mp4_route).await;
     assert_no_network_or_console_errors(&log, &srv, mp4_route);
 
+    session.close().await;
+}
+
+/// One F15-F17 simulation: its sliders and an out-of-contract spec with its expected outcome.
+struct RiskSim {
+    route: &'static str,
+    id: &'static str,
+    keys: [&'static str; 4],
+    bad_spec: &'static str,
+    bad_text: &'static str,
+    fixed_text: &'static str,
+}
+
+const RISK_SIMS: [RiskSim; 3] = [
+    RiskSim {
+        route: "/finance/sequence-of-returns-risk/",
+        id: "f15",
+        keys: ["withdraw_pct", "mean_pct", "spread_pct", "years"],
+        bad_spec: "withdraw_pct=4.0000\nmean_pct=5.0000\nspread_pct=35.0000\nyears=30",
+        bad_text: "spread_pct must be",
+        fixed_text: "spread_pct=20.0000",
+    },
+    RiskSim {
+        route: "/finance/kelly-criterion-log-growth/",
+        id: "f16",
+        keys: ["win_prob_pct", "gain_pct", "loss_pct", "kelly_mult"],
+        bad_spec: "win_prob_pct=55.0000\ngain_pct=100.0000\nloss_pct=100.0000\nkelly_mult=5.0000",
+        bad_text: "kelly_mult must be",
+        fixed_text: "kelly_mult=3.0000",
+    },
+    RiskSim {
+        route: "/finance/corporate-credit-spreads-baa/",
+        id: "f17",
+        keys: ["aaa_bp", "baa_bp", "recovery_pct", "years"],
+        bad_spec: "aaa_bp=250\nbaa_bp=100\nrecovery_pct=40.0000\nyears=10",
+        bad_text: "Baa spread is below Aaa spread",
+        fixed_text: "baa_bp=250",
+    },
+];
+
+async fn value_of(page: &CdpPage, route: &str, sel: &str) -> String {
+    page.find_element(sel)
+        .await
+        .unwrap_or_else(|e| panic!("{route}: missing '{sel}': {e}"))
+        .property("value")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(ToString::to_string))
+        .unwrap_or_default()
+}
+
+/// Focus `sel` and press `key`, then wait for its value to become something other than `before`.
+async fn press_until_changed(page: &CdpPage, route: &str, sel: &str, key: &str) -> String {
+    let before = value_of(page, route, sel).await;
+    let el = page
+        .find_element(sel)
+        .await
+        .unwrap_or_else(|e| panic!("{route}: missing '{sel}': {e}"));
+    el.scroll_into_view().await.expect("scroll control");
+    el.focus().await.expect("focus control");
+    el.press_key(key).await.expect("press key on control");
+    let start = Instant::now();
+    loop {
+        let now = value_of(page, route, sel).await;
+        if now != before {
+            return now;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{route}: '{sel}' stayed at '{before}' after {key}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn wait_invariant(page: &CdpPage, route: &str, prefix: &str) -> String {
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with(prefix),
+    )
+    .await
+}
+
+async fn verify_risk_sliders(page: &CdpPage, sim: &RiskSim) {
+    let spec = "textarea[data-apr-spec]";
+    let original = value_of(page, sim.route, spec).await;
+    for key in sim.keys {
+        let sel = format!("#{}-{key}", sim.id);
+        let arrow = if key == "loss_pct" {
+            "ArrowLeft"
+        } else {
+            "ArrowRight"
+        };
+        let before = value_of(page, sim.route, spec).await;
+        let shown = press_until_changed(page, sim.route, &sel, arrow).await;
+        let after = value_of(page, sim.route, spec).await;
+        assert_ne!(
+            after, before,
+            "{}: {sel} did not change the spec",
+            sim.route
+        );
+        assert!(
+            after.contains(&format!("{key}={shown}")),
+            "{}: spec '{after}' does not show {key}={shown}",
+            sim.route
+        );
+        wait_element_text(
+            page,
+            sim.route,
+            &format!("label[for=\"{}-{key}\"] span", sim.id),
+            Duration::from_secs(3),
+            |t| t == shown,
+        )
+        .await;
+        wait_invariant(page, sim.route, "OK:").await;
+    }
+    click_element(page, sim.route, "button[data-sim-reset]").await;
+    wait_invariant(page, sim.route, "OK:").await;
+    assert_eq!(value_of(page, sim.route, spec).await, original);
+}
+
+async fn verify_risk_presets(page: &CdpPage, sim: &RiskSim) {
+    let sel = format!("#{}-regime-select", sim.id);
+    let mut seen = vec![value_of(page, sim.route, "textarea[data-apr-spec]").await];
+    for want in ["1", "2", "3", "4"] {
+        let got = press_until_changed(page, sim.route, &sel, "ArrowDown").await;
+        assert_eq!(got, want, "{}: preset select", sim.route);
+        wait_invariant(page, sim.route, "OK:").await;
+        let spec = value_of(page, sim.route, "textarea[data-apr-spec]").await;
+        assert!(
+            !seen.contains(&spec),
+            "{}: preset {want} repeats",
+            sim.route
+        );
+        seen.push(spec);
+    }
+    click_element(page, sim.route, "button[data-sim-scenario]").await;
+    wait_invariant(page, sim.route, "OK:").await;
+    assert_eq!(value_of(page, sim.route, &sel).await, "0");
+    assert_eq!(
+        value_of(page, sim.route, "textarea[data-apr-spec]").await,
+        seen[0]
+    );
+}
+
+async fn verify_risk_toggle(page: &CdpPage, route: &str) {
+    let toggle = "button[data-sim-toggle]";
+    for (label, pressed) in [("Play", "false"), ("Pause", "true")] {
+        click_element(page, route, toggle).await;
+        wait_element_text(page, route, toggle, Duration::from_secs(3), |t| t == label).await;
+        wait_element_attr(
+            page,
+            route,
+            toggle,
+            "aria-pressed",
+            pressed,
+            Duration::from_secs(3),
+        )
+        .await;
+    }
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+}
+
+async fn verify_risk_tap_targets(page: &CdpPage, route: &str) {
+    for sel in [
+        ".sim-controls button",
+        ".sim-controls select",
+        "input.studio-slider",
+    ] {
+        for el in page.find_elements(sel).await.expect("query controls") {
+            let b = el.bounding_box().await.expect("control box");
+            assert!(b.height >= 44.0, "{route}: '{sel}' is {} px tall", b.height);
+        }
+    }
+}
+
+async fn verify_risk_sim(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer, sim: &RiskSim) {
+    let route = sim.route;
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-invariant]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-sim-mounted", "1")),
+        },
+        |t| t.starts_with("OK:"),
+    )
+    .await;
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    assert_hydrated_controls_have_explicit_labels(page, route).await;
+    verify_risk_tap_targets(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    verify_risk_sliders(page, sim).await;
+    verify_risk_presets(page, sim).await;
+    verify_risk_toggle(page, route).await;
+    verify_fullscreen_toggle(page, route).await;
+    click_element(page, route, "button[data-sim-falsify]").await;
+    wait_invariant(page, route, "FALSIFIED:").await;
+    click_element(page, route, "button[data-apr-fix]").await;
+    wait_invariant(page, route, "OK:").await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        sim.bad_spec,
+        sim.bad_text,
+        sim.fixed_text,
+        ("canvas[data-sim-canvas]", "data-sim-mounted", "1"),
+    )
+    .await;
+    assert_zero_csp_violations(page, route).await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+#[tokio::test]
+async fn verifies_every_control_of_the_risk_simulations() {
+    let srv = StaticSiteServer::start(public_dir()).await;
+    let session = HeadlessSession::launch().await;
+    let (page, log) = session.open_page().await;
+    install_csp_listener(&page).await;
+    for (width, height, mobile) in [(1440, 900, false), (375, 812, true)] {
+        set_viewport(&page, width, height, mobile).await;
+        for sim in &RISK_SIMS {
+            verify_risk_sim(&page, &log, &srv, sim).await;
+            assert_no_horizontal_overflow(&page, width as f64, sim.route).await;
+        }
+    }
     session.close().await;
 }
