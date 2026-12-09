@@ -3,7 +3,7 @@ name = "sim-pack-04-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Hourly Pareto simulation pack 04 (Spatial SEIR Grid, 2D Heat Plate) in standalone zero-JS Rust+WASM Canvas2D"
+description = "Hourly Pareto simulation pack 04 (Spatial SEIR Grid, 2D Heat Plate, SDF Raymarcher) in standalone zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 

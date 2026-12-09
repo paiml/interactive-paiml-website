@@ -121,13 +121,10 @@ impl DraculaMount {
     fn update_readouts(&self) {
         self.set_text(
             "[data-sim-steps]",
-            &crate::math3d::fmt_u64(self.controller.game.steps),
+            &crate::math3d::fmt_u64(self.controller.steps()),
         );
-        self.set_text(
-            "[data-sim-invariant]",
-            &self.controller.game.invariant_readout(),
-        );
-        self.set_text("[data-sim-metric]", &self.controller.game.metric_readout());
+        self.set_text("[data-sim-invariant]", &self.controller.invariant_readout());
+        self.set_text("[data-sim-metric]", &self.controller.metric_readout());
     }
 
     fn render_current_frame(&mut self) -> bool {
@@ -243,7 +240,9 @@ pub fn start() {
 fn mount_all(window: &Window, document: &Document) {
     let selector = concat!(
         "canvas[data-sim-preset=\"dracula_boss_3d\"], ",
-        "canvas[data-sim-preset=\"dracula-boss-3d\"]"
+        "canvas[data-sim-preset=\"dracula-boss-3d\"], ",
+        "canvas[data-sim-preset=\"tunnel_runner_3d\"], ",
+        "canvas[data-sim-preset=\"tunnel-runner-3d\"]"
     );
     let Ok(nodes) = document.query_selector_all(selector) else {
         return;
@@ -585,6 +584,7 @@ fn wire_fullscreen_click(root: &Element, mount: &Rc<RefCell<DraculaMount>>) {
 }
 
 fn wire_fullscreen_escape(document: &Document, mount: &Rc<RefCell<DraculaMount>>) {
+    let noop_cb = Closure::<dyn FnMut(JsValue)>::new(|_: JsValue| {});
     let m_esc = Rc::clone(mount);
     let on_esc = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
         if ev.key() != "Escape" && ev.code() != "Escape" {
@@ -593,13 +593,8 @@ fn wire_fullscreen_escape(document: &Document, mount: &Rc<RefCell<DraculaMount>>
         let Ok(mut inner) = m_esc.try_borrow_mut() else {
             return;
         };
-        if inner.document.fullscreen_element().is_none()
-            && inner.root.class_list().contains("is-fullscreen")
-        {
-            let _ = inner.root.class_list().remove_1("is-fullscreen");
-            sync_fullscreen_ui(&inner.document, &inner.root);
-            inner.controller.mark_dirty();
-            inner.render_current_frame();
+        if is_fullscreen_active(&inner.document, &inner.root) {
+            toggle_fullscreen_state(&mut inner, &noop_cb);
         }
     });
     let _ = document.add_event_listener_with_callback("keydown", on_esc.as_ref().unchecked_ref());

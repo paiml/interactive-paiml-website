@@ -1501,6 +1501,10 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "heat_equation_2d",
         "alpha=0.180\ndt=0.500\ndx=1.000\nt_min=0.000\nt_max=100.000",
     ),
+    (
+        "raymarch_sdf_3d",
+        "step_mult=0.900\nradius=0.900\nblend=0.400\nspin=0.600",
+    ),
 ];
 
 fn default_apr_spec(preset: &str) -> &'static str {
@@ -2887,6 +2891,7 @@ fn game_touch_pad_for(preset: &str) -> El {
         ("galaga_2d", "FIRE", "Fire plasma shot", None),
         ("heat_runner_2d", "NEXT", "Start next round", None),
         ("grid_2048", "STEP", "Step optimal merge", None),
+        ("tunnel_runner_3d", "FOLD", "Fold or unfold the probe", None),
         (
             "minesweeper_2d",
             "REVEAL",
@@ -4799,6 +4804,7 @@ mod tests {
             ("epidemic_seir_spatial", "diff="),
             ("heat_runner_2d", "source_heat="),
             ("heat_equation_2d", "alpha="),
+            ("raymarch_sdf_3d", "step_mult="),
         ] {
             assert!(
                 default_apr_spec(preset).contains(needle),
@@ -4839,6 +4845,7 @@ mod tests {
             ("galaga_2d", &[">FIRE</button>"]),
             ("heat_runner_2d", &[">NEXT</button>"]),
             ("grid_2048", &[">STEP</button>"]),
+            ("tunnel_runner_3d", &[">FOLD</button>"]),
             ("minesweeper_2d", &[">REVEAL</button>", ">FLAG</button>"]),
             (
                 "tower_defense_2d",

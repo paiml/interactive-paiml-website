@@ -3,7 +3,7 @@ name = "dracula3d-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Dracula Vanish: First-person 3D WebGL2 Gothic arena boss game in pure Rust+WASM"
+description = "Plumbline Survey and Dracula Vanish: First-person 3D WebGL2 Gothic arena boss game in pure Rust+WASM"
 
 # Standalone workspace so isolated builds on gx10 and local tests stay self-contained.
 [workspace]

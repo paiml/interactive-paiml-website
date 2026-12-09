@@ -1,5 +1,5 @@
-//! Dracula Vanish (`dracula-boss-3d`): First-person 3D WebGL2 + `Canvas2D` fallback
-//! Gothic boss arena in zero-JS Rust+WASM (`game-dracula-v1`).
+//! First-person 3D WebGL2 + `Canvas2D` fallback games in zero-JS Rust+WASM: Dracula Vanish
+//! (`dracula-boss-3d`, `game-dracula-v1`) and Plumbline Survey (`tunnel-runner-3d`).
 
 pub mod ai;
 pub mod game;
@@ -7,6 +7,8 @@ pub mod math3d;
 pub mod physics;
 pub mod scene;
 pub mod shaders;
+pub mod tunnel;
+pub mod tunnel_scene;
 
 #[cfg(target_arch = "wasm32")]
 mod dom;
@@ -20,6 +22,8 @@ pub use ai::InputState;
 pub use game::{DraculaGame, GameState, FIXED_DT};
 pub use math3d::{bounded_canvas_dims, capped_dpr, Palette, NEAR_PLANE, VERTEX_FLOATS};
 pub use scene::{build_scene, SceneBatch};
+use tunnel::TunnelGame;
+use tunnel_scene::build_tunnel_scene;
 
 /// Default `wasm-bindgen --target web` loader filename.
 pub const DEFAULT_LOADER_FILENAME: &str = "dracula3d_web.js";
@@ -37,6 +41,7 @@ pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 250.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DraculaPreset {
     DraculaBoss3d,
+    TunnelRunner3d,
 }
 
 impl DraculaPreset {
@@ -45,6 +50,7 @@ impl DraculaPreset {
     pub fn from_attr(attr: &str) -> Option<Self> {
         match attr.trim() {
             "dracula_boss_3d" | "dracula-boss-3d" => Some(Self::DraculaBoss3d),
+            "tunnel_runner_3d" | "tunnel-runner-3d" => Some(Self::TunnelRunner3d),
             _ => None,
         }
     }
@@ -54,6 +60,7 @@ impl DraculaPreset {
     pub const fn aria_label(self) -> &'static str {
         match self {
             Self::DraculaBoss3d => "Dracula Vanish interactive Gothic nave",
+            Self::TunnelRunner3d => "Plumbline Survey interactive conduit flight",
         }
     }
 }
@@ -105,6 +112,8 @@ fn map_move_bit(key: &str, code: &str) -> Option<(u8, bool)> {
 /// Pure-Rust simulation controller bridging keyboard/controls, fixed-timestep loop, and rendering.
 pub struct DraculaController {
     pub game: DraculaGame,
+    /// Present only for the `tunnel_runner_3d` preset; it then replaces `game`.
+    pub tunnel: Option<Box<TunnelGame>>,
     pub palette: Palette,
     pub batch: SceneBatch,
     held_mask: u8,
@@ -115,9 +124,9 @@ pub struct DraculaController {
 }
 
 impl DraculaController {
-    /// Create a new controller for `preset` seeded at `202691`, honoring `prefers-reduced-motion`.
+    /// Create a new seeded controller for `preset`, honoring `prefers-reduced-motion`.
     #[must_use]
-    pub fn new(_preset: DraculaPreset, reduced_motion: bool) -> Self {
+    pub fn new(preset: DraculaPreset, reduced_motion: bool) -> Self {
         let mut flags = FLAG_DIRTY;
         if reduced_motion {
             flags |= FLAG_REDUCED;
@@ -126,6 +135,8 @@ impl DraculaController {
         }
         Self {
             game: DraculaGame::new(202_691, true),
+            tunnel: (preset == DraculaPreset::TunnelRunner3d)
+                .then(|| Box::new(TunnelGame::new(202_812, true))),
             palette: Palette::default(),
             batch: SceneBatch::new(),
             held_mask: 0,
@@ -182,15 +193,59 @@ impl DraculaController {
         self.pending_fire = false;
     }
 
+    const fn ai_mode(&self) -> bool {
+        match &self.tunnel {
+            Some(t) => t.ai_mode,
+            None => self.game.ai_mode,
+        }
+    }
+
+    fn set_ai_mode(&mut self, on: bool) {
+        match &mut self.tunnel {
+            Some(t) => t.ai_mode = on,
+            None => self.game.ai_mode = on,
+        }
+    }
+
+    fn step_game(&mut self, input: InputState) {
+        match &mut self.tunnel {
+            Some(t) => t.step_fixed(input),
+            None => self.game.step_fixed(input),
+        }
+    }
+
+    /// Fixed steps simulated so far.
+    #[must_use]
+    pub fn steps(&self) -> u64 {
+        self.tunnel.as_ref().map_or(self.game.steps, |t| t.steps)
+    }
+
+    #[must_use]
+    pub fn invariant_readout(&self) -> String {
+        self.tunnel
+            .as_ref()
+            .map_or_else(|| self.game.invariant_readout(), |t| t.invariant_readout())
+    }
+
+    #[must_use]
+    pub fn metric_readout(&self) -> String {
+        self.tunnel
+            .as_ref()
+            .map_or_else(|| self.game.metric_readout(), |t| t.metric_readout())
+    }
+
     pub fn reset(&mut self) {
-        self.game.reset();
+        match &mut self.tunnel {
+            Some(t) => t.reset(),
+            None => self.game.reset(),
+        }
         self.clear_input();
         self.accum_sec = 0.0;
         self.flags |= FLAG_DIRTY;
     }
 
     pub fn toggle_human_mode(&mut self) {
-        self.game.ai_mode = !self.game.ai_mode;
+        self.set_ai_mode(!self.ai_mode());
         self.clear_input();
         self.flags |= FLAG_DIRTY;
     }
@@ -249,8 +304,8 @@ impl DraculaController {
     }
 
     fn human_key_outcome(&mut self, prevent: bool, pressed: bool) -> KeyOutcome {
-        let effect = if pressed && self.game.ai_mode {
-            self.game.ai_mode = false;
+        let effect = if pressed && self.ai_mode() {
+            self.set_ai_mode(false);
             KeyEffect::ModeChanged
         } else {
             KeyEffect::None
@@ -287,7 +342,7 @@ impl DraculaController {
         for _ in 0..ticks {
             let mut input = self.current_human_input();
             input.fire |= std::mem::take(&mut self.pending_fire);
-            self.game.step_fixed(input);
+            self.step_game(input);
         }
         self.flags |= FLAG_DIRTY;
     }
@@ -316,7 +371,7 @@ impl DraculaController {
 
     #[must_use]
     pub const fn scenario_label(&self) -> &'static str {
-        if self.game.ai_mode {
+        if self.ai_mode() {
             "Mode: AI Attract"
         } else {
             "Mode: Human"
@@ -325,7 +380,11 @@ impl DraculaController {
 
     #[must_use]
     pub fn prepare_scene(&mut self, aspect: f32) -> &SceneBatch {
-        build_scene(&self.game, &self.palette, aspect, &mut self.batch);
+        let (pal, batch) = (&self.palette, &mut self.batch);
+        match &self.tunnel {
+            Some(t) => build_tunnel_scene(t, pal, aspect, batch),
+            None => build_scene(&self.game, pal, aspect, batch),
+        }
         &self.batch
     }
 }
@@ -460,6 +519,43 @@ mod tests {
         assert!(ctrl.is_reduced_motion());
         ctrl.set_reduced_motion(false);
         ctrl.reset();
+    }
+    #[test]
+    fn tunnel_preset_drives_its_own_game_through_the_shared_controls() {
+        for attr in ["tunnel_runner_3d", "tunnel-runner-3d"] {
+            assert_eq!(
+                DraculaPreset::from_attr(attr),
+                Some(DraculaPreset::TunnelRunner3d)
+            );
+        }
+        assert!(DraculaPreset::TunnelRunner3d
+            .aria_label()
+            .contains("Plumbline"));
+
+        let mut ctrl = DraculaController::new(DraculaPreset::TunnelRunner3d, false);
+        assert_eq!(ctrl.scenario_label(), "Mode: AI Attract");
+        assert!(ctrl.invariant_readout().starts_with("OK:"));
+        assert!(ctrl.metric_readout().starts_with("FLYING"));
+        let key = ctrl.handle_key("ArrowRight", "ArrowRight", true, false);
+        assert_eq!(key.effect, KeyEffect::ModeChanged);
+        let _ = ctrl.handle_key("ArrowUp", "ArrowUp", true, false);
+        let _ = ctrl.handle_key(" ", "Space", true, false);
+        ctrl.advance_frame(0.05);
+        assert_eq!(ctrl.steps(), 3);
+        assert_eq!(ctrl.game.steps, 0);
+        let t = ctrl.tunnel.as_ref().expect("tunnel game");
+        assert!(t.x > 0.0 && t.y > 0.0 && t.folded);
+        assert!(ctrl.prepare_scene(1.5).lines_clip.len() > 100);
+        ctrl.toggle_human_mode();
+        assert_eq!(ctrl.scenario_label(), "Mode: AI Attract");
+        ctrl.reset();
+        assert_eq!(ctrl.steps(), 0);
+
+        let boss = DraculaController::new(DraculaPreset::DraculaBoss3d, false);
+        assert!(boss.tunnel.is_none());
+        assert_eq!(boss.steps(), 0);
+        assert!(boss.invariant_readout().starts_with("OK"));
+        assert!(boss.metric_readout().starts_with("PLAY"));
     }
 
     #[test]

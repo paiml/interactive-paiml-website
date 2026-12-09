@@ -66,6 +66,7 @@ ids = [
     "pong-rl-agent",
     "priority-queue-mm1pr",
     "quasi-mc-sobol",
+    "raymarch-sdf-3d",
     "reaction-diffusion-gs",
     "rocket-ascent-3d",
     "ruchy-repl",

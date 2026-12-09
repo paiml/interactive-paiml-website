@@ -1,9 +1,10 @@
-//! Unified controller for `sim-pack-04-web` managing Spatial SEIR Grid, 2D Heat Plate, and apr-editor recovery.
+//! Unified controller for `sim-pack-04-web` managing Spatial SEIR Grid, 2D Heat Plate, SDF Raymarcher, and apr-editor recovery.
 
 use crate::common::{base64url_decode, base64url_encode, SimPreset};
 use crate::heat_equation::{
     project_and_recover as fix_heat, HeatEquationSim, HeatParams, HeatScenario,
 };
+use crate::raymarch_sdf::{project_and_recover as fix_sdf, RaymarchSdfSim, SdfParams, SdfScenario};
 use crate::spatial_seir::{
     project_and_recover as fix_spatial_seir, SeirParams, SeirScenario, SpatialSeirSim,
 };
@@ -14,6 +15,7 @@ pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 pub enum SimKind {
     SpatialSeir(Box<SpatialSeirSim>),
     HeatPlate(Box<HeatEquationSim>),
+    RaymarchSdf(Box<RaymarchSdfSim>),
 }
 
 impl SimKind {
@@ -25,6 +27,9 @@ impl SimKind {
             SimPreset::HeatEquation2d => Self::HeatPlate(Box::new(HeatEquationSim::new(
                 HeatScenario::HotCenterColdRim,
             ))),
+            SimPreset::RaymarchSdf3d => {
+                Self::RaymarchSdf(Box::new(RaymarchSdfSim::new(SdfScenario::BlendedOrbs)))
+            }
         }
     }
 
@@ -32,6 +37,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.reset(),
             Self::HeatPlate(s) => s.reset(),
+            Self::RaymarchSdf(s) => s.reset(),
         }
     }
 
@@ -39,6 +45,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.cycle_scenario(),
             Self::HeatPlate(s) => s.cycle_scenario(),
+            Self::RaymarchSdf(s) => s.cycle_scenario(),
         }
     }
 
@@ -46,6 +53,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.scenario.label(),
             Self::HeatPlate(s) => s.scenario.label(),
+            Self::RaymarchSdf(s) => s.scenario.label(),
         }
     }
 
@@ -53,6 +61,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => SeirParams::from_spec(raw).map(|p| s.apply_params(p)),
             Self::HeatPlate(s) => HeatParams::from_spec(raw).map(|p| s.apply_params(p)),
+            Self::RaymarchSdf(s) => SdfParams::from_spec(raw).map(|p| s.apply_params(p)),
         }
     }
 
@@ -60,6 +69,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.params.bounds_valid(),
             Self::HeatPlate(s) => s.params.bounds_valid(),
+            Self::RaymarchSdf(s) => s.params.bounds_valid(),
         }
     }
 
@@ -67,6 +77,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.invariant_ok(),
             Self::HeatPlate(s) => s.invariant_ok(),
+            Self::RaymarchSdf(s) => s.invariant_ok(),
         }
     }
 
@@ -82,6 +93,11 @@ impl SimKind {
                 fix_heat(&mut p, s);
                 p.to_spec()
             }
+            Self::RaymarchSdf(s) => {
+                let mut p = s.params;
+                fix_sdf(&mut p, s);
+                p.to_spec()
+            }
         }
     }
 
@@ -89,6 +105,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.params.to_spec(),
             Self::HeatPlate(s) => s.params.to_spec(),
+            Self::RaymarchSdf(s) => s.params.to_spec(),
         }
     }
 
@@ -96,6 +113,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.invariant_text(),
             Self::HeatPlate(s) => s.invariant_text(),
+            Self::RaymarchSdf(s) => s.invariant_text(),
         }
     }
 
@@ -103,6 +121,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.metric_text(),
             Self::HeatPlate(s) => s.metric_text(),
+            Self::RaymarchSdf(s) => s.metric_text(),
         }
     }
 
@@ -110,6 +129,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.steps,
             Self::HeatPlate(s) => s.steps,
+            Self::RaymarchSdf(s) => s.steps,
         }
     }
 
@@ -117,6 +137,7 @@ impl SimKind {
         match self {
             Self::SpatialSeir(s) => s.step(dt_sec),
             Self::HeatPlate(s) => s.step(dt_sec),
+            Self::RaymarchSdf(s) => s.step(dt_sec),
         }
     }
 }
@@ -359,6 +380,28 @@ mod tests {
         assert!(ctrl.metric_text().contains("mean="));
         ctrl.cycle_scenario();
         assert!(ctrl.scenario_label().contains("Split Dipole"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+    }
+
+    #[test]
+    fn controller_drives_raymarch_sdf_live_edit_and_recovery() {
+        let mut ctrl = SimPack04Controller::new(SimPreset::RaymarchSdf3d, false);
+        assert!(ctrl.invariant_text().starts_with("OK: step=0.900"));
+        assert!(ctrl.spec_text().contains("step_mult=0.900"));
+        assert!(ctrl.apply_shared_spec("step_mult=1.000\nradius=0.900\nblend=0.400\nspin=0.600"));
+        assert!(!ctrl.apply_shared_spec("step_mult=1.600\nradius=0.900\nblend=0.400\nspin=0.600"));
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("step_mult=1.000"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        ctrl.advance_frame(1.0 / 60.0);
+        assert_eq!(ctrl.steps(), 1);
+        assert!(ctrl.metric_text().contains("rays="));
+        ctrl.cycle_scenario();
+        assert!(ctrl.scenario_label().contains("Ring & Cube"));
         ctrl.reset();
         assert!(ctrl.invariant_text().starts_with("OK:"));
     }
