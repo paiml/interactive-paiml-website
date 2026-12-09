@@ -194,6 +194,7 @@ const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
 const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
+const FLAG_PAUSED_BY_REDUCED: u8 = 1 << 6;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct CacheKey {
@@ -423,7 +424,7 @@ impl DdsC1Controller {
     pub fn new(preset: DdsC1Preset, reduced_motion: bool) -> Self {
         let mut flags = FLAG_DIRTY;
         if reduced_motion {
-            flags |= FLAG_REDUCED;
+            flags |= FLAG_REDUCED | FLAG_PAUSED_BY_REDUCED;
         } else {
             flags |= FLAG_PLAYING;
         }
@@ -479,6 +480,11 @@ impl DdsC1Controller {
     }
 
     #[must_use]
+    pub const fn aria_label(&self) -> &'static str {
+        self.preset.aria_label()
+    }
+
+    #[must_use]
     pub const fn is_playing(&self) -> bool {
         (self.flags & FLAG_PLAYING) != 0
     }
@@ -502,23 +508,32 @@ impl DdsC1Controller {
 
     pub fn play(&mut self) {
         self.flags |= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
     }
 
     pub fn pause(&mut self) {
-        self.flags &= !FLAG_PLAYING;
+        self.flags &= !(FLAG_PLAYING | FLAG_PAUSED_BY_REDUCED);
     }
 
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
         self.flags |= FLAG_DIRTY;
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if reduced {
+            if (self.flags & FLAG_PLAYING) != 0 {
+                self.flags |= FLAG_PAUSED_BY_REDUCED;
+            }
             self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            if (self.flags & FLAG_PAUSED_BY_REDUCED) != 0 {
+                self.flags &= !FLAG_PAUSED_BY_REDUCED;
+                self.flags |= FLAG_PLAYING;
+            }
             self.flags |= FLAG_DIRTY;
         }
     }
@@ -1102,11 +1117,14 @@ pub fn latest_entry_intersecting(entries: &[bool]) -> Option<bool> {
     entries.last().copied()
 }
 
-/// Convert a wheel event's vertical delta (`deltaY`) into a multiplicative camera distance factor.
-/// Returns `None` for horizontal-only (`0.0`) or non-finite deltas so page scrolling is not hijacked.
+/// Convert a Ctrl/Cmd+wheel (or trackpad pinch) delta into a camera zoom factor.
+///
+/// Plain vertical wheel scrolling (`modifier_held == false`), horizontal-only (`0.0`),
+/// and non-finite deltas return `None` so normal page scrolling over embedded canvases is
+/// never hijacked.
 #[must_use]
-pub fn wheel_zoom_factor(dy: f64) -> Option<f32> {
-    if !dy.is_finite() || dy == 0.0 {
+pub fn wheel_zoom_factor(dy: f64, modifier_held: bool) -> Option<f32> {
+    if !modifier_held || !dy.is_finite() || dy == 0.0 {
         None
     } else if dy > 0.0 {
         Some(1.10)
@@ -1271,6 +1289,7 @@ mod tests {
              query=all&step=2&seed=1209",
         );
         assert_eq!(ctrl.preset(), DdsC1Preset::TwoEngines);
+        assert_eq!(ctrl.aria_label(), DdsC1Preset::TwoEngines.aria_label());
         assert!((ctrl.speed - 1.5).abs() < 1e-5);
         assert!((ctrl.params.bar_scale.unwrap() - 0.8).abs() < 1e-5);
         assert!((ctrl.params.plane_sweep.unwrap() - 0.5).abs() < 1e-5);
@@ -1566,14 +1585,57 @@ mod tests {
     }
 
     #[test]
-    fn wheel_zoom_factor_guards_zero_and_non_finite_deltas() {
-        assert_eq!(wheel_zoom_factor(0.0), None);
-        assert_eq!(wheel_zoom_factor(-0.0), None);
-        assert_eq!(wheel_zoom_factor(f64::NAN), None);
-        assert_eq!(wheel_zoom_factor(f64::INFINITY), None);
-        assert_eq!(wheel_zoom_factor(f64::NEG_INFINITY), None);
-        assert_eq!(wheel_zoom_factor(10.0), Some(1.10));
-        assert_eq!(wheel_zoom_factor(-10.0), Some(1.0 / 1.10));
+    fn wheel_zoom_factor_requires_modifier_and_guards_non_finite_deltas() {
+        assert_eq!(wheel_zoom_factor(120.0, false), None);
+        assert_eq!(wheel_zoom_factor(-120.0, false), None);
+        assert_eq!(wheel_zoom_factor(0.0, true), None);
+        assert_eq!(wheel_zoom_factor(-0.0, true), None);
+        assert_eq!(wheel_zoom_factor(f64::NAN, true), None);
+        assert_eq!(wheel_zoom_factor(f64::INFINITY, true), None);
+        assert_eq!(wheel_zoom_factor(f64::NEG_INFINITY, true), None);
+        assert_eq!(wheel_zoom_factor(10.0, true), Some(1.10));
+        assert_eq!(wheel_zoom_factor(-10.0, true), Some(1.0 / 1.10));
+    }
+
+    #[test]
+    fn reduced_motion_restores_playback_only_when_previously_playing() {
+        // Playing -> reduced=true -> reduced=false auto-resumes.
+        let mut playing = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        assert!(playing.is_playing());
+        playing.set_reduced_motion(true);
+        assert!(playing.is_reduced_motion());
+        assert!(!playing.is_playing());
+        playing.set_reduced_motion(false);
+        assert!(!playing.is_reduced_motion());
+        assert!(playing.is_playing());
+
+        // Paused -> reduced=true -> reduced=false stays paused.
+        let mut paused = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        paused.pause();
+        assert!(!paused.is_playing());
+        paused.set_reduced_motion(true);
+        assert!(paused.is_reduced_motion());
+        assert!(!paused.is_playing());
+        paused.set_reduced_motion(false);
+        assert!(!paused.is_reduced_motion());
+        assert!(!paused.is_playing());
+
+        // Explicit pause while reduced clears deferred resume.
+        let mut explicit_pause = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        explicit_pause.set_reduced_motion(true);
+        explicit_pause.pause();
+        explicit_pause.set_reduced_motion(false);
+        assert!(!explicit_pause.is_playing());
+
+        // Mounted under reduced motion -> reduced=false resumes playback.
+        let mut mounted_reduced = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, true);
+        assert_eq!(
+            mounted_reduced.aria_label(),
+            DdsC1Preset::GlobeLeagues.aria_label()
+        );
+        assert!(!mounted_reduced.is_playing());
+        mounted_reduced.set_reduced_motion(false);
+        assert!(mounted_reduced.is_playing());
     }
 
     #[test]

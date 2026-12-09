@@ -1,15 +1,20 @@
 //! Live headless Chrome WebGL2 E2E verification for all 11 `dds-c1-web` simulations.
 //!
 //! Exercises the compiled `wasm-bindgen --target web` bundle and Rust-generated 2-line
-//! `dds_c1_boot.js` (zero hand-written JS) across:
+//! `dds_c1_boot.js` (zero hand-written JS in the shipped site/loader; this E2E harness uses
+//! CDP `Runtime.evaluate` expressions to dispatch synthetic DOM events and query
+//! `window.__paimlSim`) across:
 //! - all 11 presets mounting, dismissing posters, rendering non-blank WebGL2 frames, and
 //!   populating live readouts with 0 console/page/network errors;
-//! - Play/Pause toggle, Reset, Scenario cycling across all 7 `SchemaGraph` nodes,
-//!   pointer-drag orbit, and wheel `deltaY == 0` vs `deltaY != 0` guard;
+//! - Play/Pause round-trip (pause + resume advancing steps), Reset, Scenario cycling across
+//!   all 7 `SchemaGraph` nodes, pointer-drag orbit pixel diff, plain-wheel scroll non-hijack,
+//!   and Ctrl/Cmd+wheel zoom pixel diff;
 //! - `IntersectionObserver` off-screen rAF pause and on-screen resume;
-//! - `webglcontextlost` + `webglcontextrestored` recovery;
-//! - `window.__paimlSim` (`SIM-BRIDGE-001`) embed mode (`?embed=1&chrome=0&alpha=1&manual_step=1`);
-//! - `prefers-reduced-motion: reduce` static first-frame mount.
+//! - `webglcontextlost` (poster becomes visible) + `webglcontextrestored` (poster hides, resumes);
+//! - `window.__paimlSim` (`SIM-BRIDGE-001`) embed mode (`?embed=1&chrome=0&alpha=1&manual_step=1`),
+//!   including `preset=` syncing `aria-label` and readouts;
+//! - `prefers-reduced-motion` dynamic toggle (reduce pauses -> no-preference resumes) and static
+//!   reduced-motion initial mount.
 
 use chromiumoxide::cdp::browser_protocol::emulation::{MediaFeature, SetEmulatedMediaParams};
 use chromiumoxide::cdp::js_protocol::runtime::EvaluateParams;
@@ -218,6 +223,30 @@ async fn wait_steps_gt(page: &CdpPage, min_steps: u64, timeout: Duration, label:
     }
 }
 
+async fn canvas_png_data_url(page: &CdpPage) -> String {
+    let val = eval_json(
+        page,
+        "new Promise(r => requestAnimationFrame(() => \
+         r(document.querySelector('canvas[data-sim-preset]').toDataURL('image/png'))))",
+    )
+    .await;
+    let s = val.as_str().expect("canvas toDataURL string").to_string();
+    assert!(
+        s.starts_with("data:image/png;base64,"),
+        "invalid canvas PNG data URL"
+    );
+    s
+}
+
+async fn set_reduced_motion_media(page: &CdpPage, value: &str) {
+    let media = SetEmulatedMediaParams::builder()
+        .features(vec![MediaFeature::new("prefers-reduced-motion", value)])
+        .build();
+    page.execute(media)
+        .await
+        .expect("set prefers-reduced-motion media");
+}
+
 async fn verify_all_11_presets(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer) {
     for slug in PRESETS {
         let route = format!("/{slug}.html");
@@ -258,22 +287,8 @@ async fn verify_all_11_presets(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSi
     }
 }
 
-async fn verify_controls_drag_and_wheel(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer) {
-    let route = "/c1-schema-graph.html";
-    open_and_check_clean(page, log, srv, route).await;
-    wait_element_attr(
-        page,
-        route,
-        "canvas[data-sim-preset]",
-        "data-dds-c1-mounted",
-        "1",
-        Duration::from_secs(10),
-    )
-    .await;
-    wait_poster_hidden(page, route, "[data-sim-poster]", Duration::from_secs(10)).await;
-    wait_steps_gt(page, 2, Duration::from_secs(5), "schema running").await;
-
-    // Play/Pause toggle stops stepping.
+async fn verify_play_pause_round_trip(page: &CdpPage, route: &str) {
+    // Pause via Play/Pause button: aria-pressed="false" and steps freeze.
     click_element(page, route, "[data-sim-toggle]").await;
     wait_element_attr(
         page,
@@ -292,6 +307,121 @@ async fn verify_controls_drag_and_wheel(page: &CdpPage, log: &CdpErrorLog, srv: 
         paused_steps,
         "paused sim must not advance steps"
     );
+
+    // Resume via Play/Pause button: aria-pressed="true" and steps advance again.
+    click_element(page, route, "[data-sim-toggle]").await;
+    wait_element_attr(
+        page,
+        route,
+        "[data-sim-toggle]",
+        "aria-pressed",
+        "true",
+        Duration::from_secs(3),
+    )
+    .await;
+    wait_steps_gt(
+        page,
+        paused_steps,
+        Duration::from_secs(5),
+        "play button resume",
+    )
+    .await;
+
+    // Pause again so subsequent drag/zoom pixel comparisons run on a stationary frame.
+    click_element(page, route, "[data-sim-toggle]").await;
+    wait_element_attr(
+        page,
+        route,
+        "[data-sim-toggle]",
+        "aria-pressed",
+        "false",
+        Duration::from_secs(3),
+    )
+    .await;
+}
+
+async fn verify_drag_and_wheel_visuals(page: &CdpPage) {
+    // Pointer drag must visibly change the rendered WebGL2 frame while paused.
+    let before_drag = canvas_png_data_url(page).await;
+    eval_json(
+        page,
+        r#"(() => {
+            const c = document.querySelector('canvas[data-sim-preset]');
+            c.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 160, clientY: 180, buttons: 1 }));
+            c.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 320, clientY: 120, buttons: 1 }));
+            c.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 320, clientY: 120, buttons: 0 }));
+        })()"#,
+    )
+    .await;
+    let after_drag = canvas_png_data_url(page).await;
+    assert_ne!(
+        before_drag, after_drag,
+        "pointer drag must visibly orbit the 3D scene while paused"
+    );
+
+    // Plain vertical wheel must NOT preventDefault (no scroll trap); Ctrl/Cmd+wheel MUST zoom and change pixels.
+    let before_zoom = canvas_png_data_url(page).await;
+    let wheel_res = eval_json(
+        page,
+        r#"(() => {
+            const c = document.querySelector('canvas[data-sim-preset]');
+            const plain = new WheelEvent('wheel', { deltaY: 120, ctrlKey: false, metaKey: false, cancelable: true });
+            const zeroCtrl = new WheelEvent('wheel', { deltaY: 0, ctrlKey: true, cancelable: true });
+            const ctrlIn1 = new WheelEvent('wheel', { deltaY: -120, ctrlKey: true, cancelable: true });
+            const ctrlIn2 = new WheelEvent('wheel', { deltaY: -120, ctrlKey: true, cancelable: true });
+            const ctrlIn3 = new WheelEvent('wheel', { deltaY: -120, ctrlKey: true, cancelable: true });
+            c.dispatchEvent(plain);
+            c.dispatchEvent(zeroCtrl);
+            c.dispatchEvent(ctrlIn1);
+            c.dispatchEvent(ctrlIn2);
+            c.dispatchEvent(ctrlIn3);
+            return [plain.defaultPrevented, zeroCtrl.defaultPrevented, ctrlIn1.defaultPrevented];
+        })()"#,
+    )
+    .await;
+    assert_eq!(
+        wheel_res,
+        serde_json::json!([false, false, true]),
+        "plain vertical wheel and deltaY=0 must not preventDefault; Ctrl+wheel must preventDefault"
+    );
+    let after_zoom = canvas_png_data_url(page).await;
+    assert_ne!(
+        before_zoom, after_zoom,
+        "Ctrl+wheel zoom must visibly change the 3D scene while paused"
+    );
+    let meta_res = eval_json(
+        page,
+        r#"(() => {
+            const c = document.querySelector('canvas[data-sim-preset]');
+            const ev = new WheelEvent('wheel', { deltaY: 120, metaKey: true, cancelable: true });
+            c.dispatchEvent(ev);
+            return ev.defaultPrevented;
+        })()"#,
+    )
+    .await;
+    assert_eq!(
+        meta_res,
+        serde_json::json!(true),
+        "Cmd/Meta+wheel must preventDefault"
+    );
+}
+
+async fn verify_controls_drag_and_wheel(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer) {
+    let route = "/c1-schema-graph.html";
+    open_and_check_clean(page, log, srv, route).await;
+    wait_element_attr(
+        page,
+        route,
+        "canvas[data-sim-preset]",
+        "data-dds-c1-mounted",
+        "1",
+        Duration::from_secs(10),
+    )
+    .await;
+    wait_poster_hidden(page, route, "[data-sim-poster]", Duration::from_secs(10)).await;
+    wait_steps_gt(page, 2, Duration::from_secs(5), "schema running").await;
+
+    verify_play_pause_round_trip(page, route).await;
 
     // Scenario cycling visits all 7 SchemaGraph nodes and wraps to Hub · Match.
     for expected in SCHEMA_LABELS {
@@ -327,29 +457,7 @@ async fn verify_controls_drag_and_wheel(page: &CdpPage, log: &CdpErrorLog, srv: 
     .await;
     assert_eq!(read_steps(page).await, 0, "reset must zero steps");
 
-    // Pointer drag + wheel guard (`deltaY=0` must NOT preventDefault; `deltaY=±120` MUST).
-    let wheel_res = eval_json(
-        page,
-        r#"(() => {
-            const c = document.querySelector('canvas[data-sim-preset]');
-            c.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 200, clientY: 180, buttons: 1 }));
-            c.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 290, clientY: 140, buttons: 1 }));
-            c.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 290, clientY: 140, buttons: 0 }));
-            const w0 = new WheelEvent('wheel', { deltaY: 0, cancelable: true });
-            const wPos = new WheelEvent('wheel', { deltaY: 120, cancelable: true });
-            const wNeg = new WheelEvent('wheel', { deltaY: -120, cancelable: true });
-            c.dispatchEvent(w0);
-            c.dispatchEvent(wPos);
-            c.dispatchEvent(wNeg);
-            return [w0.defaultPrevented, wPos.defaultPrevented, wNeg.defaultPrevented];
-        })()"#,
-    )
-    .await;
-    assert_eq!(
-        wheel_res,
-        serde_json::json!([false, true, true]),
-        "wheel guard must ignore deltaY=0 and preventDefault on non-zero deltaY"
-    );
+    verify_drag_and_wheel_visuals(page).await;
     assert_canvas_non_blank(page, "canvas[data-sim-preset]", route).await;
     assert_no_network_or_console_errors(log, srv, route);
 }
@@ -393,18 +501,35 @@ async fn verify_offscreen_pause_and_context_loss(
     )
     .await;
 
-    // Synthetic WebGL context loss + restore must preventDefault, show poster, then recover.
-    let prevented = eval_json(
+    // Synthetic WebGL context loss + restore must preventDefault, show poster visibly, then recover.
+    let loss_state = eval_json(
         page,
         r#"(() => {
             const c = document.querySelector('canvas[data-sim-preset]');
+            const p = document.querySelector('[data-sim-poster]');
             const ev = new WebGLContextEvent('webglcontextlost', { cancelable: true });
             c.dispatchEvent(ev);
-            return ev.defaultPrevented;
+            return {
+                prevented: ev.defaultPrevented,
+                posterHidden: p.hidden,
+                posterDisplay: getComputedStyle(p).display,
+                canvasAriaHidden: c.getAttribute('aria-hidden'),
+            };
         })()"#,
     )
     .await;
-    assert_eq!(prevented, serde_json::json!(true));
+    assert_eq!(loss_state["prevented"], serde_json::json!(true));
+    assert_eq!(
+        loss_state["posterHidden"],
+        serde_json::json!(false),
+        "poster must become visible on webglcontextlost"
+    );
+    assert_ne!(
+        loss_state["posterDisplay"],
+        serde_json::json!("none"),
+        "poster display must not be none on webglcontextlost"
+    );
+    assert_eq!(loss_state["canvasAriaHidden"], serde_json::json!("true"));
     wait_element_attr(
         page,
         route,
@@ -434,11 +559,7 @@ async fn verify_offscreen_pause_and_context_loss(
     assert_no_network_or_console_errors(log, srv, route);
 }
 
-async fn verify_embed_bridge_and_reduced_motion(
-    page: &CdpPage,
-    log: &CdpErrorLog,
-    srv: &StaticSiteServer,
-) {
+async fn verify_embed_bridge(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer) {
     let route = "/c1-two-engines.html?embed=1&chrome=0&alpha=1&manual_step=1";
     open_and_check_clean(page, log, srv, route).await;
     wait_element_attr(
@@ -454,6 +575,7 @@ async fn verify_embed_bridge_and_reduced_motion(
         page,
         r#"(() => {
             const html = document.documentElement;
+            const c = document.querySelector('canvas[data-sim-preset]');
             const s = window.__paimlSim;
             if (!s) return { ok: false };
             s.setSize(640, 360);
@@ -465,13 +587,19 @@ async fn verify_embed_bridge_and_reduced_motion(
             s.stepTo(2.5);
             s.step(0.02);
             s.render();
+            const metric = document.querySelector('[data-sim-metric]').textContent;
+            s.setParams('preset=c1-points-race');
+            s.render();
             return {
                 ok: true,
                 chrome: html.getAttribute('data-embed-chrome'),
                 alpha: html.getAttribute('data-embed-alpha'),
                 afterEsp,
                 afterBad,
-                metric: document.querySelector('[data-sim-metric]').textContent,
+                metric,
+                switchedSlug: c.getAttribute('data-sim-preset'),
+                switchedAria: c.getAttribute('aria-label'),
+                switchedInv: document.querySelector('[data-sim-invariant]').textContent,
             };
         })()"#,
     )
@@ -487,15 +615,82 @@ async fn verify_embed_bridge_and_reduced_motion(
             .is_some_and(|m| m.starts_with("t=2.52s")),
         "unexpected metric: {bridge_ok:?}"
     );
+    assert_eq!(
+        bridge_ok["switchedSlug"],
+        serde_json::json!("c1-points-race")
+    );
+    assert!(
+        bridge_ok["switchedAria"]
+            .as_str()
+            .is_some_and(|a| a.contains("points leaderboard bar race")),
+        "preset switch must sync canvas aria-label: {bridge_ok:?}"
+    );
+    assert!(
+        bridge_ok["switchedInv"]
+            .as_str()
+            .is_some_and(|i| i.contains("pts")),
+        "preset switch must sync invariant readout: {bridge_ok:?}"
+    );
     assert_canvas_non_blank(page, "canvas[data-sim-preset]", route).await;
     assert_no_network_or_console_errors(log, srv, route);
+}
 
-    // Emulate prefers-reduced-motion: reduce and verify static first-frame mount.
-    let media = SetEmulatedMediaParams::builder()
-        .features(vec![MediaFeature::new("prefers-reduced-motion", "reduce")])
-        .build();
-    page.execute(media).await.expect("set reduced-motion media");
+async fn verify_reduced_motion(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer) {
+    // Dynamic media-query toggle: playing -> reduce pauses -> no-preference resumes rAF.
     let rm_route = "/c1-globe-leagues.html";
+    set_reduced_motion_media(page, "no-preference").await;
+    open_and_check_clean(page, log, srv, rm_route).await;
+    wait_element_attr(
+        page,
+        rm_route,
+        "canvas[data-sim-preset]",
+        "data-dds-c1-mounted",
+        "1",
+        Duration::from_secs(10),
+    )
+    .await;
+    wait_poster_hidden(page, rm_route, "[data-sim-poster]", Duration::from_secs(10)).await;
+    wait_steps_gt(page, 2, Duration::from_secs(5), "pre-reduced running").await;
+
+    set_reduced_motion_media(page, "reduce").await;
+    wait_element_attr(
+        page,
+        rm_route,
+        "[data-sim-toggle]",
+        "aria-pressed",
+        "false",
+        Duration::from_secs(3),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let paused_steps = read_steps(page).await;
+    tokio::time::sleep(Duration::from_millis(450)).await;
+    assert_eq!(
+        read_steps(page).await,
+        paused_steps,
+        "enabling prefers-reduced-motion must pause rAF"
+    );
+
+    set_reduced_motion_media(page, "no-preference").await;
+    wait_element_attr(
+        page,
+        rm_route,
+        "[data-sim-toggle]",
+        "aria-pressed",
+        "true",
+        Duration::from_secs(3),
+    )
+    .await;
+    wait_steps_gt(
+        page,
+        paused_steps,
+        Duration::from_secs(5),
+        "reduced-motion off auto-resume",
+    )
+    .await;
+
+    // Initial mount under prefers-reduced-motion: reduce renders static frame 0 without rAF.
+    set_reduced_motion_media(page, "reduce").await;
     open_and_check_clean(page, log, srv, rm_route).await;
     wait_element_attr(
         page,
@@ -527,6 +722,7 @@ async fn verify_embed_bridge_and_reduced_motion(
 }
 
 #[tokio::test]
+#[ignore = "opt-in local/nightly WebGL2 E2E requiring wasm-bindgen 0.2.118; run via make dds-c1-e2e"]
 async fn dds_c1_webgl2_e2e_all_presets_controls_bridge_and_lifecycle() {
     let bundle = StageBundle::build();
     let srv = StaticSiteServer::start(bundle.dir.clone()).await;
@@ -536,7 +732,8 @@ async fn dds_c1_webgl2_e2e_all_presets_controls_bridge_and_lifecycle() {
     verify_all_11_presets(&page, &log, &srv).await;
     verify_controls_drag_and_wheel(&page, &log, &srv).await;
     verify_offscreen_pause_and_context_loss(&page, &log, &srv).await;
-    verify_embed_bridge_and_reduced_motion(&page, &log, &srv).await;
+    verify_embed_bridge(&page, &log, &srv).await;
+    verify_reduced_motion(&page, &log, &srv).await;
 
     session.close().await;
 }

@@ -34,9 +34,15 @@ impl SplitMix64 {
         (bits as f64) * (1.0 / 9_007_199_254_740_992.0)
     }
 
+    /// Convert a raw `u64` into a uniform `f32` strictly in `[0.0, 1.0)` using the top 24 bits.
+    #[inline]
+    fn u64_to_unit_f32(raw: u64) -> f32 {
+        ((raw >> 40) as f32) * (1.0_f32 / 16_777_216.0_f32)
+    }
+
     /// Uniform `f32` in `[0.0, 1.0)`.
     pub fn next_f32(&mut self) -> f32 {
-        self.next_f64() as f32
+        Self::u64_to_unit_f32(self.next_u64())
     }
 
     /// Uniform integer in `[0, bound)` (returns `0` if `bound == 0`).
@@ -78,8 +84,15 @@ mod tests {
         }
 
         let mut zero_seed = SplitMix64::new(0);
-        let v = zero_seed.next_f32();
-        assert!((0.0..1.0).contains(&v));
+        for _ in 0..256 {
+            let v = zero_seed.next_f32();
+            assert!((0.0_f32..1.0_f32).contains(&v));
+            assert!(v < 1.0_f32);
+        }
+        assert!((SplitMix64::u64_to_unit_f32(0) - 0.0_f32).abs() < f32::EPSILON);
+        let max_f32 = SplitMix64::u64_to_unit_f32(u64::MAX);
+        assert!((0.0_f32..1.0_f32).contains(&max_f32));
+        assert!(max_f32 < 1.0_f32);
         assert_eq!(zero_seed.next_usize(0), 0);
         assert!(zero_seed.next_usize(11) < 11);
 

@@ -77,6 +77,15 @@ impl DdsC1Mount {
         }
     }
 
+    fn sync_preset_attrs(&self) {
+        let _ = self
+            .canvas
+            .set_attribute("data-sim-preset", self.controller.preset().slug());
+        let _ = self
+            .canvas
+            .set_attribute("aria-label", self.controller.aria_label());
+    }
+
     fn set_text(&self, selector: &str, value: &str) {
         if let Ok(Some(el)) = self.root.query_selector(selector) {
             el.set_text_content(Some(value));
@@ -394,7 +403,11 @@ fn bind_params_and_steps(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC1Mount>
     let m_params = Rc::clone(mount);
     let set_params = Closure::<dyn FnMut(String)>::new(move |spec: String| {
         if let Ok(mut inner) = m_params.try_borrow_mut() {
+            let prev = inner.controller.preset();
             inner.controller.apply_params(&spec);
+            if inner.controller.preset() != prev {
+                inner.sync_preset_attrs();
+            }
             inner.sync_scenario_button();
             inner.update_readouts();
         }
@@ -454,10 +467,19 @@ fn wire_reduced_motion(window: &Window, mount: &Rc<RefCell<DdsC1Mount>>) {
     let mql_cb = mql.clone();
     let m = Rc::clone(mount);
     let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-        if let Ok(mut inner) = m.try_borrow_mut() {
+        let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
             inner.controller.set_reduced_motion(mql_cb.matches());
             inner.sync_toggle_button();
             inner.render_current_frame();
+            if inner.controller.is_playing() && !inner.manual_step && inner.in_view {
+                inner.last_tick_ms = None;
+                true
+            } else {
+                false
+            }
+        });
+        if should_run {
+            start_raf_loop(&m);
         }
     });
     let _ = mql.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
@@ -545,7 +567,7 @@ fn wire_pointer_up_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC
 
     let m_wheel = Rc::clone(mount);
     let on_wheel = Closure::<dyn FnMut(WheelEvent)>::new(move |ev: WheelEvent| {
-        let Some(factor) = wheel_zoom_factor(ev.delta_y()) else {
+        let Some(factor) = wheel_zoom_factor(ev.delta_y(), ev.ctrl_key() || ev.meta_key()) else {
             return;
         };
         ev.prevent_default();
