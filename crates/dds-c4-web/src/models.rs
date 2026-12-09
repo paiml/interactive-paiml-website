@@ -593,11 +593,7 @@ mod tests {
         let db = SoccerDb::generate(DEFAULT_SEED);
         let vols = pipeline_stage_volumes(&db, 1, 5, 0.7, 12, ELO_K_DEFAULT, ELO_HOME_ADV_DEFAULT);
         assert!(
-            vols[0] > vols[1]
-                && vols[1] > vols[2]
-                && vols[2] > vols[3]
-                && vols[3] > vols[4]
-                && vols[4] > 0,
+            vols.windows(2).all(|w| w[0] > w[1]) && vols[4] > 0,
             "default pipeline must strictly narrow across all 5 stages: {vols:?}"
         );
         for spec in &LEAGUE_SPECS {
@@ -605,6 +601,10 @@ mod tests {
                 assert_pipeline_monotonic(&db, spec.id, 5, 0.7, ma);
             }
         }
+    }
+
+    #[test]
+    fn pipeline_volumes_are_monotonic_across_alt_seeds() {
         for seed in [1209u64, 1210] {
             let alt_db = SoccerDb::generate(seed);
             for (league_id, season_idx) in [(1u16, 0u8), (5, 3), (10, 7)] {
