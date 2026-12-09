@@ -343,6 +343,7 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test --locked
           cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
+      # Applies existing per-crate R321 lint/test/coverage gate (matching nb-pack-01..06-web & mp4-export-web), not a new policy gate.
       - name: DDS Sim Core Check, Clippy, Tests & Coverage (100% lines & functions)
         working-directory: crates/dds-sim-core
         run: |

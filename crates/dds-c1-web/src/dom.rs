@@ -18,9 +18,6 @@ use crate::{
     select_bridge_canvas_index, wheel_zoom_factor, DdsC1Controller, DdsC1Preset,
 };
 
-type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
-type WeakRafSlot = Weak<RefCell<Option<Closure<dyn FnMut()>>>>;
-
 #[allow(clippy::struct_excessive_bools)]
 struct DdsC1Mount {
     window: Window,
@@ -28,8 +25,8 @@ struct DdsC1Mount {
     canvas: HtmlCanvasElement,
     controller: DdsC1Controller,
     renderer: Option<WebGl2Renderer>,
-    active_raf: Option<RafSlot>,
-    retired_raf: Option<RafSlot>,
+    active_raf: Option<Closure<dyn FnMut()>>,
+    retired_raf: Option<Closure<dyn FnMut()>>,
     raf_id: Option<i32>,
     last_tick_ms: Option<f64>,
     last_pointer: Option<(f64, f64)>,
@@ -778,19 +775,12 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Moun
     }
 }
 
-fn schedule_slot(window: &Window, slot: &RafSlot) -> Option<i32> {
-    let guard = slot.try_borrow().ok()?;
-    let cb = guard.as_ref()?;
-    window
-        .request_animation_frame(cb.as_ref().unchecked_ref())
-        .ok()
-}
-
 fn schedule_active_raf(m: &mut DdsC1Mount) {
-    let scheduled = m
-        .active_raf
-        .as_ref()
-        .and_then(|slot| schedule_slot(&m.window, slot));
+    let scheduled = m.active_raf.as_ref().and_then(|cb| {
+        m.window
+            .request_animation_frame(cb.as_ref().unchecked_ref())
+            .ok()
+    });
     m.raf_id = scheduled;
     if scheduled.is_none() {
         m.raf_running = false;
@@ -800,22 +790,14 @@ fn schedule_active_raf(m: &mut DdsC1Mount) {
 
 /// Defer dropping the currently-executing rAF `Closure` until the next loop start so
 /// `raf_step` never frees its own active closure while still on the stack.
-/// Capturing only `Weak` references (`mount_weak` + `slot_weak`) avoids rAF-closure `Rc`
-/// cycles across stop/start cycles while still allowing clean re-scheduling on a re-entrant
-/// borrow; page-lifetime DOM event listeners remain `.forget()`-ed for the document lifetime.
-fn raf_step(
-    mount_weak: &Weak<RefCell<DdsC1Mount>>,
-    slot_weak: &WeakRafSlot,
-    window: &Window,
-    epoch: u32,
-) {
+/// Capturing only `Weak<RefCell<DdsC1Mount>>` avoids rAF-closure `Rc` cycles across
+/// stop/start cycles; page-lifetime DOM event listeners remain `.forget()`-ed for the
+/// document lifetime.
+fn raf_step(mount_weak: &Weak<RefCell<DdsC1Mount>>, epoch: u32) {
     let Some(mount) = mount_weak.upgrade() else {
         return;
     };
     let Ok(mut m) = mount.try_borrow_mut() else {
-        if let Some(slot) = slot_weak.upgrade() {
-            let _ = schedule_slot(window, &slot);
-        }
         return;
     };
     m.raf_id = None;
@@ -838,15 +820,9 @@ fn start_raf_loop(mount: &Rc<RefCell<DdsC1Mount>>) {
     m.raf_running = true;
     m.raf_gen = m.raf_gen.wrapping_add(1);
     let epoch = m.raf_gen;
-    let slot: RafSlot = Rc::new(RefCell::new(None));
-    let slot_weak = Rc::downgrade(&slot);
-    let mount_weak = Rc::downgrade(mount);
-    let win_cb = m.window.clone();
-    if let Ok(mut guard) = slot.try_borrow_mut() {
-        *guard = Some(Closure::new(move || {
-            raf_step(&mount_weak, &slot_weak, &win_cb, epoch);
-        }));
-    }
-    m.active_raf = Some(slot);
+    let weak = Rc::downgrade(mount);
+    m.active_raf = Some(Closure::new(move || {
+        raf_step(&weak, epoch);
+    }));
     schedule_active_raf(&mut m);
 }

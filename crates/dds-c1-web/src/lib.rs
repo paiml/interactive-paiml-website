@@ -570,6 +570,9 @@ impl DdsC1Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    /// Reset simulation time, steps, speed, camera, scenario, and parameters to defaults while
+    /// intentionally preserving the currently active preset (including presets selected via
+    /// `setParams("preset=...")`).
     pub fn reset(&mut self) {
         if self.db.seed != DEFAULT_SEED {
             self.db = SoccerDb::generate(DEFAULT_SEED);
@@ -1461,6 +1464,18 @@ mod tests {
         ctrl.reset();
         assert_eq!(ctrl.db.seed, DEFAULT_SEED);
         assert_eq!(ctrl.invariant_readout(), default_invariant);
+
+        // Switching preset via setParams then calling reset() preserves the active preset while
+        // restoring its default camera, scenario, time, speed, and parameters.
+        ctrl.apply_params("preset=c1-points-race&league=GER&t=4.0&speed=2.0");
+        ctrl.cycle_scenario();
+        ctrl.reset();
+        assert_eq!(ctrl.preset(), DdsC1Preset::PointsRace);
+        assert_eq!(ctrl.steps(), 0);
+        assert_eq!(ctrl.scenario_idx, 0);
+        assert_eq!(ctrl.params.league_id, 1);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+        assert_eq!(ctrl.scenario_label(), "ENG · England");
     }
 
     #[test]

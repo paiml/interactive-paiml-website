@@ -105,10 +105,10 @@ fn assert_wasm_bindgen_version() {
         String::from_utf8_lossy(&ver.stderr)
     );
     let out = String::from_utf8_lossy(&ver.stdout);
-    assert!(
-        out.trim().starts_with("wasm-bindgen 0.2.118"),
-        "expected wasm-bindgen 0.2.118 (matching make dds-c1-gate), got: {}",
-        out.trim()
+    assert_eq!(
+        out.trim(),
+        "wasm-bindgen 0.2.118",
+        "expected exact wasm-bindgen 0.2.118 (matching make dds-c1-gate)"
     );
 }
 
