@@ -3,7 +3,7 @@
 .ONESHELL:
 .SHELLFLAGS := -eu -c
 
-.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c1-gate test sovereign-gate clean
+.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c1-gate dds-c1-e2e test sovereign-gate clean
 
 MANIFEST := site/Cargo.toml
 E2E_MANIFEST := site/e2e/Cargo.toml
@@ -156,6 +156,11 @@ dds-c1-gate:
 	  test "$$wasm_gz" -gt 0; \
 	  test "$$wasm_gz" -le 58368; \
 	  test "$$combined_gz" -le 65000'
+
+dds-c1-e2e:
+	cargo fmt --manifest-path $(E2E_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(E2E_MANIFEST) --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(E2E_MANIFEST) --test dds_c1_e2e
 
 test: build gate dds-c1-gate
 	cargo fmt --manifest-path $(MANIFEST) --all -- --check

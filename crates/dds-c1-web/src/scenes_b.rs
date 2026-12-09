@@ -101,18 +101,28 @@ pub fn build_join_particles(
     batch.point_size = 10.5;
 }
 
+/// Scale `dup_keys / total_keys` proportionally onto `lanes` visual lanes (rounded to nearest).
+#[must_use]
+pub fn fanout_dup_lanes(dup_keys: u32, total_keys: u32, lanes: usize) -> usize {
+    if dup_keys == 0 || total_keys == 0 || lanes == 0 {
+        return 0;
+    }
+    let num = u64::from(dup_keys) * (lanes as u64) + u64::from(total_keys) / 2;
+    ((num / u64::from(total_keys)) as usize).clamp(1, lanes)
+}
+
 /// 8. `c1-fanout-check` (C1 2.2.5): Stacked plate explosion on duplicate join keys + pre/post towers.
 pub fn build_fanout_check(stats: &FanoutStats, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.8, 3.4, 0.6);
-    let dup_keys = stats.dup_keys as usize;
     let fan_t = p
         .explode
         .unwrap_or_else(|| smoothstep(0.6, 3.6, (p.time_sec + 1.1) % 6.6));
 
     let lanes = 10usize;
+    let dup_lanes = fanout_dup_lanes(stats.dup_keys, stats.total_keys, lanes);
     for i in 0..lanes {
         let x = -3.6 + (i as f32) * 0.62;
-        let is_dup = i < dup_keys;
+        let is_dup = i < dup_lanes;
         // Base row plate (Amber-Gold).
         push_box_lit(
             batch,
@@ -446,6 +456,11 @@ mod tests {
         batch.clear();
 
         let fan = db.fanout_simulation(p.league_id, 4, p.dup_factor);
+        assert_eq!(fanout_dup_lanes(fan.dup_keys, fan.total_keys, 10), 2);
+        assert_eq!(fanout_dup_lanes(4, 10, 10), 4);
+        assert_eq!(fanout_dup_lanes(0, 20, 10), 0);
+        assert_eq!(fanout_dup_lanes(1, 20, 10), 1);
+        assert_eq!(fanout_dup_lanes(20, 20, 10), 10);
         build_fanout_check(&fan, &p, &mut batch);
         assert!(batch.total_vertices() > 200);
         batch.clear();

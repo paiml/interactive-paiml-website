@@ -549,14 +549,22 @@ impl DdsC1Controller {
         self.sync_cache();
     }
 
+    const fn scenario_count(&self) -> u8 {
+        match self.preset {
+            DdsC1Preset::SchemaGraph => 7,
+            _ => 4,
+        }
+    }
+
     fn apply_scenario(&mut self, idx: u8) {
-        let s = idx % 4;
+        let s = idx % self.scenario_count();
         self.scenario_idx = s;
         let leagues = [1u16, 2, 5, 3];
-        self.params.league_id = leagues[usize::from(s)];
-        self.params.season_idx = if s == 0 { 4 } else { (7 - s * 2).min(7) };
-        self.params.dup_factor = if s == 0 { 3 } else { 2 + u32::from(s) };
-        self.params.dropped_teams = if s == 0 { 4 } else { usize::from(s) * 2 + 2 };
+        let s4 = s % 4;
+        self.params.league_id = leagues[usize::from(s4)];
+        self.params.season_idx = if s4 == 0 { 4 } else { (7 - s4 * 2).min(7) };
+        self.params.dup_factor = if s4 == 0 { 3 } else { 2 + u32::from(s4) };
+        self.params.dropped_teams = if s4 == 0 { 4 } else { usize::from(s4) * 2 + 2 };
         self.params.query_all_cols = s % 2 == 1;
         self.params.highlight_idx = usize::from(s);
         self.flags |= FLAG_DIRTY;
@@ -565,7 +573,8 @@ impl DdsC1Controller {
 
     /// Cycle interactive learner scenario (league, season, highlight, or query mode).
     pub fn cycle_scenario(&mut self) {
-        self.apply_scenario((self.scenario_idx + 1) % 4);
+        let next = (self.scenario_idx + 1) % self.scenario_count();
+        self.apply_scenario(next);
     }
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
@@ -707,12 +716,15 @@ impl DdsC1Controller {
 
     fn set_scenario_str(&mut self, val: &str) {
         if let Some(idx) = parse_u32_simple(val) {
-            self.apply_scenario((idx % 4) as u8);
+            let count = u32::from(self.scenario_count());
+            self.apply_scenario((idx % count) as u8);
         }
     }
 
     fn set_league_str(&mut self, val: &str) {
-        self.params.league_id = self.db.resolve_league_id(val);
+        if let Some(id) = self.db.try_resolve_league_id(val) {
+            self.params.league_id = id;
+        }
     }
 
     fn set_seed_str(&mut self, val: &str) {
@@ -908,7 +920,7 @@ impl DdsC1Controller {
                 s.push_str(" matches");
             }
             CachedQuery::TwoEngines(pair) => {
-                s.push_str("Agg parity: ");
+                s.push_str("Algo parity: ");
                 push_u32(s, Self::count_matching_seasons(&pair.0, &pair.1));
                 s.push_str("/8 seasons");
             }
@@ -1081,6 +1093,13 @@ pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
         }
     }
     (embed, chrome_zero, alpha)
+}
+
+/// Return the latest (last) intersection state in an `IntersectionObserver` callback batch.
+/// Using the last entry ensures a fast-scroll batch `[true, false]` resolves to `Some(false)`.
+#[must_use]
+pub fn latest_entry_intersecting(entries: &[bool]) -> Option<bool> {
+    entries.last().copied()
 }
 
 /// Convert a wheel event's vertical delta (`deltaY`) into a multiplicative camera distance factor.
@@ -1409,13 +1428,24 @@ mod tests {
         assert_eq!(globe.scenario_label(), "Focus · ESP");
 
         let mut schema = DdsC1Controller::new(DdsC1Preset::SchemaGraph, false);
+        let expected_schema = [
+            "Hub · Match",
+            "Node · Player_Attrs",
+            "Node · Player",
+            "Node · Team_Attrs",
+            "Node · Team",
+            "Node · League",
+            "Node · Country",
+        ];
+        for label in expected_schema {
+            assert_eq!(schema.scenario_label(), label);
+            schema.cycle_scenario();
+        }
         assert_eq!(schema.scenario_label(), "Hub · Match");
-        schema.cycle_scenario();
-        assert_eq!(schema.scenario_label(), "Node · Player_Attrs");
-        schema.cycle_scenario();
-        assert_eq!(schema.scenario_label(), "Node · Player");
-        schema.cycle_scenario();
-        assert_eq!(schema.scenario_label(), "Node · Team_Attrs");
+        for (idx, label) in expected_schema.iter().enumerate() {
+            schema.apply_params(&format!("scenario={idx}"));
+            assert_eq!(schema.scenario_label(), *label);
+        }
 
         let mut parquet = DdsC1Controller::new(DdsC1Preset::ParquetColumns, false);
         assert_eq!(parquet.scenario_label(), "Scan · 3 Projected");
@@ -1483,7 +1513,7 @@ mod tests {
     #[test]
     fn two_engines_parity_readout_counts_actual_matching_seasons() {
         let mut ctrl = DdsC1Controller::new(DdsC1Preset::TwoEngines, false);
-        assert_eq!(ctrl.invariant_readout(), "Agg parity: 8/8 seasons");
+        assert_eq!(ctrl.invariant_readout(), "Algo parity: 8/8 seasons");
 
         let sql = ctrl.db.goals_per_season_sql(1);
         let mut py = ctrl.db.goals_per_season_python(1);
@@ -1491,14 +1521,14 @@ mod tests {
         // Mutate a single season in one engine and verify partial parity reports 7/8 (not 0/8).
         py[3].total_goals += 1;
         ctrl.cached = CachedQuery::TwoEngines(Box::new((sql.clone(), py.clone())));
-        assert_eq!(ctrl.invariant_readout(), "Agg parity: 7/8 seasons");
+        assert_eq!(ctrl.invariant_readout(), "Algo parity: 7/8 seasons");
 
         // Mutate all remaining seasons and verify 0/8.
         for row in &mut py {
             row.home_goals += 1;
         }
         ctrl.cached = CachedQuery::TwoEngines(Box::new((sql, py)));
-        assert_eq!(ctrl.invariant_readout(), "Agg parity: 0/8 seasons");
+        assert_eq!(ctrl.invariant_readout(), "Algo parity: 0/8 seasons");
     }
 
     #[test]
@@ -1547,6 +1577,15 @@ mod tests {
     }
 
     #[test]
+    fn latest_entry_intersecting_uses_final_batch_state() {
+        assert_eq!(latest_entry_intersecting(&[]), None);
+        assert_eq!(latest_entry_intersecting(&[true, false]), Some(false));
+        assert_eq!(latest_entry_intersecting(&[false, true]), Some(true));
+        assert_eq!(latest_entry_intersecting(&[true]), Some(true));
+        assert_eq!(latest_entry_intersecting(&[false]), Some(false));
+    }
+
+    #[test]
     fn malformed_scenario_ignored_and_scientific_notation_parsed() {
         let mut ctrl = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
         ctrl.apply_params("scenario=2");
@@ -1557,10 +1596,12 @@ mod tests {
         assert!(!ctrl.params.query_all_cols);
         assert_eq!(ctrl.params.highlight_idx, 2);
 
-        // Malformed or empty scenario values must leave all params untouched.
+        // Malformed or empty scenario and league values must leave all params untouched.
         ctrl.apply_params("scenario=bad");
         ctrl.apply_params("scenario=");
         ctrl.apply_params("scenario=-1");
+        ctrl.apply_params("league=bad");
+        ctrl.apply_params("league=");
         assert_eq!(ctrl.params.league_id, 5);
         assert_eq!(ctrl.params.season_idx, 3);
         assert_eq!(ctrl.params.dup_factor, 4);

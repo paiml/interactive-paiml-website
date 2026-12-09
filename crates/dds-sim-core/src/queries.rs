@@ -89,6 +89,7 @@ pub struct JoinOutcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FanoutStats {
     pub base_rows: u32,
+    pub total_keys: u32,
     pub dup_keys: u32,
     pub dup_factor: u32,
     pub output_rows: u32,
@@ -445,6 +446,7 @@ impl SoccerDb {
         }
         FanoutStats {
             base_rows,
+            total_keys: league_teams.len() as u32,
             dup_keys: dup_n as u32,
             dup_factor: factor,
             output_rows,
@@ -659,6 +661,7 @@ mod tests {
         // 2.2.5 Fanout check
         let f1 = db.fanout_simulation(1, 4, 3);
         assert!(f1.output_rows > f1.base_rows);
+        assert_eq!(f1.total_keys, 20);
         assert_eq!(f1.dup_keys, 4);
         assert_eq!(f1.dup_factor, 3);
 

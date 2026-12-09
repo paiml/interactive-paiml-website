@@ -1,9 +1,11 @@
 //! Deterministic 100% synthetic CC0 7-table European-Soccer schema and generator.
 //!
-//! Matches the exact 7-table schema of `databricks-data-science` (`Country`, `League`,
+//! Compact 7-table relational schema modeled on `databricks-data-science` (`Country`, `League`,
 //! `Team`, `Team_Attributes`, `Player`, `Player_Attributes`, `Match`) across 11 leagues
-//! and 8 seasons (`2008/2009`..`2015/2016`), using entirely synthetic CC0 club and player
-//! identifiers with zero third-party data or network dependencies.
+//! and 8 seasons (`2008/2009`..`2015/2016`), using compact integer columns (`season_idx`,
+//! `day_index`, `birth_year`) and entirely synthetic CC0 club and player identifiers with zero
+//! third-party data or network dependencies. `schema_summary` reports the 7 core join FKs shown
+//! in the ERD (omitting the helper links `TeamRow.league_id` and `PlayerRow.team_api_id`).
 
 use crate::rng::SplitMix64;
 
@@ -186,7 +188,7 @@ pub struct LeagueRow {
     pub team_count: u8,
 }
 
-/// Table 3: `Team` (`id`, `team_api_id`, `team_long_name`, `team_short_name`).
+/// Table 3: `Team` (`id`, `team_api_id`, `league_id`, `team_long_name`, `team_short_name`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TeamRow {
     pub id: u32,
@@ -197,7 +199,7 @@ pub struct TeamRow {
     pub strength: f32,
 }
 
-/// Table 4: `Team_Attributes` (`id`, `team_api_id`, `date`, `buildUpPlaySpeed`).
+/// Table 4: `Team_Attributes` (`id`, `team_api_id`, `season_idx`, `build_up_play_speed`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TeamAttributesRow {
     pub id: u32,
@@ -206,7 +208,7 @@ pub struct TeamAttributesRow {
     pub build_up_play_speed: u8,
 }
 
-/// Table 5: `Player` (`id`, `player_api_id`, `player_name`, `birthday`, `height`, `weight`).
+/// Table 5: `Player` (`id`, `player_api_id`, `team_api_id`, `player_name`, `birth_year`, `height_cm`, `weight_kg`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerRow {
     pub id: u32,
@@ -218,7 +220,7 @@ pub struct PlayerRow {
     pub weight_kg: u8,
 }
 
-/// Table 6: `Player_Attributes` (`id`, `player_api_id`, `date`, `overall_rating`, `potential`, skills).
+/// Table 6: `Player_Attributes` (`id`, `player_api_id`, `season_idx`, `overall_rating`, `potential`, skills).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerAttributesRow {
     pub id: u32,
@@ -233,7 +235,7 @@ pub struct PlayerAttributesRow {
     pub stamina: Option<u8>,
 }
 
-/// Table 7: `Match` (`id`, `country_id`, `league_id`, `season`, `stage`, `date`, `match_api_id`, teams, goals).
+/// Table 7: `Match` (`id`, `country_id`, `league_id`, `season_idx`, `stage`, `day_index`, `match_api_id`, teams, goals).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchRow {
     pub id: u32,
@@ -513,19 +515,29 @@ impl SoccerDb {
         }
     }
 
-    /// Look up a league ID by short code (case-insensitive) or numeric ID string, defaulting to 1 (ENG).
+    /// Look up a league ID by short code (case-insensitive) or numeric ID string.
+    /// Returns `None` for empty or unrecognized inputs instead of silently defaulting.
     #[must_use]
-    pub fn resolve_league_id(&self, token: &str) -> u16 {
+    pub fn try_resolve_league_id(&self, token: &str) -> Option<u16> {
         let up = token.trim().to_ascii_uppercase();
+        if up.is_empty() {
+            return None;
+        }
         let mut id_buf = String::with_capacity(4);
         for l in &self.leagues {
             id_buf.clear();
             push_u32_ascii(&mut id_buf, u32::from(l.id));
             if l.code == up || id_buf == up {
-                return l.id;
+                return Some(l.id);
             }
         }
-        1
+        None
+    }
+
+    /// Look up a league ID by short code (case-insensitive) or numeric ID string, defaulting to 1 (ENG).
+    #[must_use]
+    pub fn resolve_league_id(&self, token: &str) -> u16 {
+        self.try_resolve_league_id(token).unwrap_or(1)
     }
 }
 
@@ -582,6 +594,11 @@ mod tests {
         assert!(a.player_attributes.iter().any(|p| p.stamina.is_none()));
         assert!(a.player_attributes.iter().any(|p| p.stamina.is_some()));
 
+        assert_eq!(a.try_resolve_league_id("ENG"), Some(1));
+        assert_eq!(a.try_resolve_league_id("ger"), Some(5));
+        assert_eq!(a.try_resolve_league_id("11"), Some(11));
+        assert_eq!(a.try_resolve_league_id("UNKNOWN"), None);
+        assert_eq!(a.try_resolve_league_id(""), None);
         assert_eq!(a.resolve_league_id("ENG"), 1);
         assert_eq!(a.resolve_league_id("ger"), 5);
         assert_eq!(a.resolve_league_id("11"), 11);

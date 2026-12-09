@@ -14,8 +14,8 @@ use web_sys::{
 
 use crate::webgl::WebGl2Renderer;
 use crate::{
-    parse_embed_flags, parse_manual_step_query, parse_sim_query, select_bridge_canvas_index,
-    wheel_zoom_factor, DdsC1Controller, DdsC1Preset,
+    latest_entry_intersecting, parse_embed_flags, parse_manual_step_query, parse_sim_query,
+    select_bridge_canvas_index, wheel_zoom_factor, DdsC1Controller, DdsC1Preset,
 };
 
 type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
@@ -626,13 +626,14 @@ fn wire_controls(root: &Element, mount: &Rc<RefCell<DdsC1Mount>>) {
     }
 }
 
-fn any_entry_intersecting(entries: &js_sys::Array) -> bool {
-    (0..entries.length()).any(|idx| {
-        entries
-            .get(idx)
-            .dyn_into::<IntersectionObserverEntry>()
-            .is_ok_and(|entry| entry.is_intersecting())
-    })
+fn latest_js_entry_intersecting(entries: &js_sys::Array) -> Option<bool> {
+    let mut states = Vec::with_capacity(entries.length() as usize);
+    for idx in 0..entries.length() {
+        if let Ok(entry) = entries.get(idx).dyn_into::<IntersectionObserverEntry>() {
+            states.push(entry.is_intersecting());
+        }
+    }
+    latest_entry_intersecting(&states)
 }
 
 fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Mount>>) {
@@ -642,7 +643,9 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Moun
     let m_cb = Rc::clone(mount);
     let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
         move |entries: js_sys::Array, observer: IntersectionObserver| {
-            let visible = any_entry_intersecting(&entries);
+            let Some(visible) = latest_js_entry_intersecting(&entries) else {
+                return;
+            };
             let should_run = m_cb.try_borrow_mut().is_ok_and(|mut inner| {
                 if !inner.canvas.is_connected() {
                     observer.disconnect();
