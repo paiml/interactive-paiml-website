@@ -31,7 +31,7 @@ fn is_valid_loader_name(name: &str) -> bool {
     !name.is_empty() && is_js && !name.contains("..") && safe_chars
 }
 
-/// Emit the tiny lazy ES module booter (~260 B gz) that ALSO serves as the
+/// Emit the tiny lazy ES module booter (~360 B gz) that ALSO serves as the
 /// same-origin Dedicated Web Worker entry point (`worker-src 'self'`).
 ///
 /// - In a Dedicated Worker (no `self.document`): imports `./<loader_filename>` once and
@@ -61,7 +61,7 @@ pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
          const h=s=>async e=>{\
          const b=e.target?.closest?.(s);\
          if(!b)return;\
-         p??=import(u).then(async x=>(await x.default(),x));\
+         p??=import(u).then(async x=>(await x.default(),x)).catch(e=>{p=null;throw e});\
          (await p).mp4_export_trigger(b,w);};\
          document.addEventListener(\"click\",h(\"[data-mp4-export-trigger],[data-mp4-cancel]\"));\
          document.addEventListener(\"change\",h(\"[data-mp4-preset],[data-mp4-resolution]\"));}\n",
@@ -83,13 +83,15 @@ mod tests {
         assert!(js.contains("import.meta.url"));
         assert!(js.contains("mp4_export_trigger"));
         assert!(js.contains("onunhandledrejection=()=>postMessage({kind:\"err\"})"));
-        assert!(js.len() < 600);
+        assert!(js.len() < 640);
         // The Preset and Quality menus are handled in Rust (`dom.rs`, from
         // `framing::burn_mask_for_preset`): the script only forwards the `change` event to wasm
         // (loading it then) and carries no preset table.
         assert!(js.contains("[data-mp4-preset],[data-mp4-resolution]"));
         assert_eq!(js.matches("addEventListener").count(), 2);
         assert_eq!(js.matches("(await p).mp4_export_trigger(b,w)").count(), 1);
+        // A rejected load is not cached: the next event retries it.
+        assert!(js.contains(".catch(e=>{p=null;throw e})"));
         assert!(!js.contains("marketing") && !js.contains("checked"));
 
         assert!(boot_js("").is_err());
