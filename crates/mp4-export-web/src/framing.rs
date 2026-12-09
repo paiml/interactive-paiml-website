@@ -226,49 +226,55 @@ fn clean_ws(raw: &str, max_len: usize, ascii_only: bool) -> String {
     out
 }
 
-/// True if a token of `line` equals one of `words` (ASCII case-insensitive), so "Finance" or
-/// "Nano" never match "nan". A word directly followed by a count ("Violations: 0") counts only
-/// when the count is non-zero.
-fn has_token(line: &str, words: &[&str]) -> bool {
+/// Flag words `(word, severity)`. A plural counter word (violations, failures, warnings) followed by an
+/// all-zero integer is clean ("Violations: 0"); every other flag word flags whatever follows it.
+const FLAGS: [(&str, u8); 13] = [
+    ("fail", 2),
+    ("failed", 2),
+    ("failure", 2),
+    ("failures", 2),
+    ("falsified", 2),
+    ("nan", 2),
+    ("violation", 2),
+    ("violations", 2),
+    ("warn", 1),
+    ("warning", 1),
+    ("warnings", 1),
+    ("clamp", 1),
+    ("clamped", 1),
+];
+
+/// Worst severity (2 fail, 1 warn, 0 clean) over the whole-token flag words of `line`, ASCII
+/// case-insensitive, so "Finance" or "Nano" never match "nan". Tokens keep inner dots, so
+/// "0.003" is one non-zero number.
+fn line_severity(line: &str) -> u8 {
+    let mut worst = 0;
     let mut toks = line
-        .split(|c: char| !c.is_ascii_alphanumeric())
+        .as_bytes()
+        .split(|c| !(c.is_ascii_alphanumeric() || *c == b'.'))
+        .map(|t| t.strip_suffix(b".").unwrap_or(t))
         .filter(|t| !t.is_empty())
         .peekable();
     while let Some(t) = toks.next() {
-        if words.iter().any(|w| t.eq_ignore_ascii_case(w))
-            && !toks.peek().is_some_and(|n| n.bytes().all(|b| b == b'0'))
+        if let Some(&(w, sev)) = FLAGS
+            .iter()
+            .find(|f| t.eq_ignore_ascii_case(f.0.as_bytes()))
         {
-            return true;
+            if !(w.ends_with('s') && toks.peek().is_some_and(|n| n.iter().all(|b| *b == b'0'))) {
+                worst = worst.max(sev);
+            }
         }
     }
-    false
+    worst
 }
 
 /// Classify live HUD telemetry text into NASA-ERS-EXPORT-001 triple-encoded `(label, hex_color)`.
 #[must_use]
 pub fn classify_telemetry_status(line: &str) -> (&'static str, &'static str) {
-    if has_token(
-        line,
-        &[
-            "fail",
-            "fails",
-            "failed",
-            "failure",
-            "failures",
-            "falsified",
-            "nan",
-            "violation",
-            "violations",
-        ],
-    ) {
-        ("\u{25A0} FAIL", STATUS_FAIL_HEX)
-    } else if has_token(
-        line,
-        &["warn", "warns", "warning", "warnings", "clamp", "clamped"],
-    ) {
-        ("\u{25B2} WARN", STATUS_WARN_HEX)
-    } else {
-        ("\u{25CF} PASS", STATUS_PASS_HEX)
+    match line_severity(line) {
+        2 => ("\u{25A0} FAIL", STATUS_FAIL_HEX),
+        1 => ("\u{25B2} WARN", STATUS_WARN_HEX),
+        _ => ("\u{25CF} PASS", STATUS_PASS_HEX),
     }
 }
 
@@ -526,6 +532,24 @@ mod tests {
             h: wm.pill_h,
         };
         assert!(overlaps(&pill, &stage));
+    }
+
+    #[test]
+    fn counter_words_are_zero_clean_other_flags_are_not() {
+        let pass = ("\u{25CF} PASS", STATUS_PASS_HEX);
+        let fail = ("\u{25A0} FAIL", STATUS_FAIL_HEX);
+        let warn = ("\u{25B2} WARN", STATUS_WARN_HEX);
+        // Only counter words may be zero-clean; a decimal is never zero; any other flag word
+        // flags whatever follows it.
+        assert_eq!(classify_telemetry_status("Violations: 0.5"), fail);
+        assert_eq!(classify_telemetry_status("Warnings: 0.5"), warn);
+        assert_eq!(classify_telemetry_status("energy nan 0.003"), fail);
+        assert_eq!(classify_telemetry_status("NaN 0.0%"), fail);
+        assert_eq!(classify_telemetry_status("clamp 0.25"), warn);
+        assert_eq!(classify_telemetry_status("fail 0"), fail);
+        assert_eq!(classify_telemetry_status("clamp 0"), warn);
+        assert_eq!(classify_telemetry_status("energy: NaN."), fail);
+        assert_eq!(classify_telemetry_status("Violations: 0."), pass);
     }
 
     #[test]
