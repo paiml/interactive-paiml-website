@@ -635,4 +635,52 @@ mod tests {
         assert!(md.contains("https://interactive.paiml.com/simulations/glass-kernel-os/#s="));
         assert!(md.contains("webos-q1-http-500-count"));
     }
+
+    #[test]
+    fn utf8_survives_parsing_and_expansion() {
+        let mut k = GlassKernel::new(21);
+        for (cmd, want) in [
+            ("echo café", "café\n"),
+            ("echo 'naïve 日本'", "naïve 日本\n"),
+            ("echo \"é \\é $USER ü\"", "é é sovereign ü\n"),
+            ("X=ñandú; echo ${X}é", "ñandúé\n"),
+            ("echo café | grep fé", "café\n"),
+        ] {
+            assert_eq!(k.exec_command(cmd).stdout, want, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn redirects_after_subshells_and_functions_take_effect() {
+        let mut k = GlassKernel::new(22);
+        let out = k.exec_command("(echo one; echo two) > /tmp/sub.txt");
+        assert_eq!((out.stdout.as_str(), out.exit_code), ("", 0));
+        assert_eq!(k.exec_command("cat /tmp/sub.txt").stdout, "one\ntwo\n");
+        let _ = k.exec_command("echo kept; (echo three) >> /tmp/sub.txt");
+        assert_eq!(
+            k.exec_command("cat /tmp/sub.txt").stdout,
+            "one\ntwo\nthree\n"
+        );
+        let out = k.exec_command("echo kept; (echo x) > /tmp/y.txt; echo after");
+        assert_eq!(out.stdout, "kept\nafter\n");
+        let out = k.exec_command("f() { echo fn }; f > /tmp/f.txt");
+        assert_eq!(out.stdout, "");
+        assert_eq!(k.exec_command("cat /tmp/f.txt").stdout, "fn\n");
+        assert_eq!(k.exec_command("(cat /missing) > /tmp/z.txt").exit_code, 1);
+    }
+
+    #[test]
+    fn unsupported_subshell_syntax_is_an_error() {
+        let mut k = GlassKernel::new(23);
+        for (cmd, msg) in [
+            ("(echo a) b", "unexpected word after ')'"),
+            ("(echo a) (echo b)", "unexpected word after ')'"),
+            ("(wc -l) < /var/log/access.log", "not supported with ( )"),
+            ("(echo a) | wc -l", "not supported with ( )"),
+        ] {
+            let out = k.exec_command(cmd);
+            assert_eq!(out.exit_code, 2, "{cmd}");
+            assert!(out.stderr.contains(msg), "{cmd}: {}", out.stderr);
+        }
+    }
 }

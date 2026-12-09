@@ -111,16 +111,18 @@ pub struct TrainingVramReport {
 /// `L * sum_{m in targets} (d_in_m + d_out_m) * r`.
 #[must_use]
 pub fn lora_trainable_params(model: &ModelSpec, rank: usize, target_all_linear: bool) -> f64 {
-    let h = model.hidden_size;
-    let q_dim = model.num_heads * model.head_dim;
-    let kv_dim = model.num_kv_heads * model.head_dim;
+    // f64 throughout: these products pass 2^32, where `usize` wraps on wasm32.
+    let h = model.hidden_size as f64;
+    let rank = rank as f64;
+    let q_dim = model.num_heads as f64 * model.head_dim as f64;
+    let kv_dim = model.num_kv_heads as f64 * model.head_dim as f64;
     let attn_per_layer = ((h + q_dim) + (h + kv_dim) + (h + kv_dim) + (q_dim + h)) * rank;
     let mlp_per_layer = if target_all_linear {
-        3 * (h + model.intermediate_size) * rank
+        3.0 * (h + model.intermediate_size as f64) * rank
     } else {
-        0
+        0.0
     };
-    (model.num_layers * (attn_per_layer + mlp_per_layer)) as f64
+    model.num_layers as f64 * (attn_per_layer + mlp_per_layer)
 }
 
 /// What a training method loads and trains.
@@ -216,7 +218,7 @@ fn activation_bytes(model: &ModelSpec, cfg: &TrainingConfig, b: f64) -> f64 {
     }
 }
 
-/// Compute exact training / fine-tuning VRAM breakdown in GiB.
+/// Estimate the training / fine-tuning VRAM breakdown in GiB.
 #[must_use]
 pub fn compute_training_vram(
     model: &ModelSpec,
@@ -383,7 +385,9 @@ fn collective_comm_gb(
     };
     let tp_comm_gb = if tp > 1.0 {
         4.0 * model.num_layers as f64
-            * (train_cfg.micro_batch_size * train_cfg.seq_len * model.hidden_size) as f64
+            * (train_cfg.micro_batch_size as f64
+                * train_cfg.seq_len as f64
+                * model.hidden_size as f64)
             * 2.0
             / 1e9
             * m
@@ -433,10 +437,7 @@ pub fn compute_distributed_plan(
     // Estimate MFU from compute time vs comm time + pipeline bubble
     let step_flops = 6.0
         * (model.active_params_b * 1e9)
-        * (train_cfg.micro_batch_size
-            * train_cfg.seq_len
-            * dist.num_microbatches.max(1)
-            * dist.dp.max(1)) as f64;
+        * (train_cfg.micro_batch_size as f64 * train_cfg.seq_len as f64 * m * dp);
     let ideal_compute_s = step_flops / (world_size as f64 * gpu.bf16_tflops * 1e12).max(1.0);
     let comm_s = collective_comm_gb_per_step / dist.interconnect.bw_gb_s();
     let compute_eff = (ideal_compute_s / (ideal_compute_s + comm_s * 0.45)).clamp(0.10, 0.72);
@@ -525,13 +526,13 @@ fn avg_seq_tokens(model: &ModelSpec, cfg: &InferenceConfig) -> (f64, f64) {
 /// Exact GQA / MQA / DeepSeek-MLA KV-cache bytes per token across all layers.
 fn kv_bytes_per_token(model: &ModelSpec, cfg: &InferenceConfig) -> f64 {
     let elems = match model.mla_kv_dim {
-        Some(mla_dim) => model.num_layers * mla_dim,
-        None => 2 * model.num_layers * model.num_kv_heads * model.head_dim,
+        Some(mla_dim) => model.num_layers as f64 * mla_dim as f64,
+        None => 2.0 * model.num_layers as f64 * model.num_kv_heads as f64 * model.head_dim as f64,
     };
-    elems as f64 * cfg.kv_dtype.bytes_per_elem()
+    elems * cfg.kv_dtype.bytes_per_elem()
 }
 
-/// Compute exact inference Roofline (Prefill TTFT vs Decode TPOT) & PagedAttention KV-Cache.
+/// Estimate the inference Roofline (Prefill TTFT vs Decode TPOT) & PagedAttention KV-Cache.
 #[must_use]
 pub fn compute_inference_roofline(
     model: &ModelSpec,
@@ -561,7 +562,7 @@ pub fn compute_inference_roofline(
     // Naive MHA baseline (for MLA / GQA savings comparison)
     let naive_mha_kv_bytes = (cfg.batch_size as f64)
         * avg_alloc_tokens
-        * (2 * model.num_layers * model.num_heads * model.head_dim) as f64
+        * (2.0 * model.num_layers as f64 * model.num_heads as f64 * model.head_dim as f64)
         * cfg.kv_dtype.bytes_per_elem();
     let naive_mha_kv_gib = naive_mha_kv_bytes / GIB;
 

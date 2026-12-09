@@ -352,7 +352,7 @@ async fn verify_llm_gpu_theater(page: &CdpPage, log: &CdpErrorLog, srv: &StaticS
         route,
         "[data-mlops-hf-status]",
         Duration::from_secs(5),
-        |t| t.contains("Loaded HF Custom"),
+        |t| t.contains("Loaded HF Custom (mixtral 46.70B)"),
     )
     .await;
 

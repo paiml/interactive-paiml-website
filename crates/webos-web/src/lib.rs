@@ -117,9 +117,11 @@ impl WebOsApp {
         self.terminal_log.push_str(&block);
         if self.terminal_log.len() > MAX_LOG_CHARS {
             let cut = self.terminal_log.len() - MAX_LOG_CHARS;
-            let split = self.terminal_log[cut..]
-                .find('\n')
-                .map_or(cut, |o| cut + o + 1);
+            // Search bytes: `cut` may fall inside a multi-byte char, a newline never does.
+            let split = self.terminal_log.as_bytes()[cut..]
+                .iter()
+                .position(|b| *b == b'\n')
+                .map_or(0, |o| cut + o + 1);
             self.terminal_log.drain(..split);
         }
     }
@@ -412,5 +414,30 @@ mod tests {
         assert_ne!(bs1, fs1);
         assert_ne!(bf1, ff1);
         eprintln!("FP webos baseline={bs1}:{bf1} probe={fs1}:{ff1}");
+    }
+
+    /// A log of multi-byte output longer than the limit is trimmed at a line, never inside a char.
+    #[test]
+    fn non_ascii_log_trims_without_a_panic() {
+        let mut app = WebOsApp::new(7001);
+        for pad in 0..60 {
+            app.run_command(&format!("echo {}{}", "a".repeat(pad), "日é".repeat(200)));
+        }
+        assert!(app.terminal_log.len() <= MAX_LOG_CHARS);
+        assert!(app.terminal_log.ends_with('\n'));
+        assert!(app.terminal_log.contains("日é日é"));
+    }
+
+    #[test]
+    fn scene_says_the_zram_is_simulated() {
+        let app = WebOsApp::new(7001);
+        let texts = app
+            .scene()
+            .into_iter()
+            .filter(|op| format!("{op:?}").contains("ZRAM"))
+            .map(|op| format!("{op:?}").to_lowercase())
+            .collect::<Vec<_>>();
+        assert_eq!(texts.len(), 2);
+        assert!(texts.iter().all(|t| t.contains("simulated zram")));
     }
 }

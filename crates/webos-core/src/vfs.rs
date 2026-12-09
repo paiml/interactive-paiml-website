@@ -1,4 +1,4 @@
-//! Deterministic BTreeMap VFS with inode accounting, PageCache, and ZRAM compression slab.
+//! Deterministic BTreeMap VFS with inode accounting, PageCache, and simulated ZRAM compression slab.
 
 use std::collections::BTreeMap;
 

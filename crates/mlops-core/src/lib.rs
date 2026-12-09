@@ -1066,7 +1066,10 @@ mod tests {
         sim.infer_cfg.kv_dtype = KvCacheDtype::Fp16;
         assert!(sim.export_run_pack().vllm_serve_cmd.contains("auto"));
         sim.infer_cfg.kv_dtype = KvCacheDtype::Int8;
-        assert!(sim.export_run_pack().vllm_serve_cmd.contains("int8"));
+        assert!(sim
+            .export_run_pack()
+            .vllm_serve_cmd
+            .contains("--kv-cache-dtype auto"));
 
         // ManifestCap full coverage
         let diff = sim
@@ -1493,5 +1496,86 @@ mod tests {
             .patches
             .as_ref()
             .is_some_and(|p| p.get("chunked_ce").map(String::as_str) == Some("true")));
+    }
+
+    #[test]
+    fn hf_config_sizes_out_of_range_are_refused() {
+        let cfg = |layers: &str, extra: &str| {
+            parse_hf_config_json(&format!(
+                r#"{{"num_hidden_layers": {layers}, "hidden_size": 4096, "num_attention_heads": 32{extra}}}"#
+            ))
+        };
+        assert!(cfg("32", "").is_ok());
+        for bad in [
+            "4000000000",
+            "18446744073709551615",
+            "99999999999999999999999",
+        ] {
+            let err = cfg(bad, "").expect_err(bad);
+            assert!(err.contains("num_hidden_layers"), "{err}");
+            let err = cfg("32", &format!(", \"vocab_size\": {bad}")).expect_err(bad);
+            assert!(err.contains("vocab_size"), "{err}");
+            let err = cfg("32", &format!(", \"kv_lora_rank\": {bad}")).expect_err(bad);
+            assert!(err.contains("kv_lora_rank"), "{err}");
+        }
+        // The largest accepted sizes go through every estimate without overflow.
+        let max = r#"16777216"#;
+        let big = parse_hf_config_json(&format!(
+            r#"{{"num_hidden_layers":{max},"hidden_size":{max},"num_attention_heads":{max},"head_dim":{max},"intermediate_size":{max},"vocab_size":{max},"num_local_experts":{max},"num_experts_per_tok":{max}}}"#
+        ))
+        .expect("largest sizes");
+        let mut sim = MlopsPreFlightSim::new(1);
+        sim.model = big;
+        assert!(sim.export_run_pack().finops_receipt_md.contains("SHA-256"));
+    }
+
+    #[test]
+    fn exported_commands_use_values_their_tools_accept() {
+        let mut sim = MlopsPreFlightSim::new(1);
+        // vLLM serves a Hugging Face repository; `--kv-cache-dtype` has no `int8`.
+        let pack = sim.export_run_pack();
+        assert!(pack.vllm_serve_cmd.starts_with("vllm serve Qwen/Qwen2.5-"));
+        sim.infer_cfg.kv_dtype = KvCacheDtype::Int8;
+        assert!(sim
+            .export_run_pack()
+            .vllm_serve_cmd
+            .contains("--kv-cache-dtype auto "));
+        for m in model_presets() {
+            sim.model = m;
+            assert!(sim.export_run_pack().vllm_serve_cmd.contains('/'));
+        }
+        // A Kubernetes name holds only lower-case letters, digits and '-'.
+        sim.model = parse_hf_config_json(
+            r#"{"model_type": "Qwen2_MoE\n", "num_hidden_layers": 2, "hidden_size": 64, "num_attention_heads": 4}"#,
+        )
+        .expect("config");
+        let pack = sim.export_run_pack();
+        let name = pack
+            .k8s_gpu_job_yaml
+            .lines()
+            .find_map(|l| l.strip_prefix("  name: "))
+            .expect("name");
+        assert!(name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'));
+        assert!(pack.vllm_serve_cmd.starts_with("vllm serve path/to/model "));
+        // The image is for the reader to fill in: there is no public training image.
+        assert!(pack.k8s_gpu_job_yaml.contains("image: YOUR_REGISTRY/"));
+        // Each training method names its own TRL trainer.
+        sim.train_cfg.method = TrainMethod::FullFt;
+        assert!(sim.export_run_pack().trl_sft_python.contains("SFTConfig("));
+        sim.train_cfg.method = TrainMethod::Dpo {
+            rank: 8,
+            use_lora_ref_disable: true,
+        };
+        let dpo = sim.export_run_pack().trl_sft_python;
+        assert!(dpo.contains("DPOConfig(") && dpo.contains("    max_length="));
+        sim.train_cfg.method = TrainMethod::Grpo {
+            rank: 8,
+            group_size: 2,
+            use_lora_ref_disable: true,
+        };
+        let grpo = sim.export_run_pack().trl_sft_python;
+        assert!(grpo.contains("GRPOConfig(") && grpo.contains("    max_completion_length="));
     }
 }

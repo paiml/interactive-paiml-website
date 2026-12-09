@@ -112,12 +112,19 @@ fn scan_subshell(input: &str, bytes: &[u8], i: &mut usize) -> Tok {
     Tok::Word(input[start..*i].to_string())
 }
 
-fn scan_single_quoted(bytes: &[u8], i: &mut usize, word: &mut String) {
+/// Push the whole char at byte `i`, which is always a char boundary, and step past it.
+pub(crate) fn push_char(input: &str, i: &mut usize, word: &mut String) {
+    let c = input[*i..].chars().next().unwrap_or_default();
+    word.push(c);
+    *i += c.len_utf8();
+}
+
+fn scan_single_quoted(input: &str, i: &mut usize, word: &mut String) {
+    let bytes = input.as_bytes();
     word.push('\x01');
     *i += 1;
     while *i < bytes.len() && bytes[*i] != b'\'' {
-        word.push(bytes[*i] as char);
-        *i += 1;
+        push_char(input, i, word);
     }
     if *i < bytes.len() {
         *i += 1;
@@ -125,14 +132,14 @@ fn scan_single_quoted(bytes: &[u8], i: &mut usize, word: &mut String) {
     word.push('\x01');
 }
 
-fn scan_double_quoted(bytes: &[u8], i: &mut usize, word: &mut String) {
+fn scan_double_quoted(input: &str, i: &mut usize, word: &mut String) {
+    let bytes = input.as_bytes();
     *i += 1;
     while *i < bytes.len() && bytes[*i] != b'"' {
         if bytes[*i] == b'\\' && *i + 1 < bytes.len() {
             *i += 1;
         }
-        word.push(bytes[*i] as char);
-        *i += 1;
+        push_char(input, i, word);
     }
     if *i < bytes.len() {
         *i += 1;
@@ -146,16 +153,14 @@ fn is_tok_delim(c: u8) -> bool {
     )
 }
 
-fn scan_word(bytes: &[u8], i: &mut usize) -> Tok {
+fn scan_word(input: &str, i: &mut usize) -> Tok {
+    let bytes = input.as_bytes();
     let mut word = String::new();
     while *i < bytes.len() && !is_tok_delim(bytes[*i]) {
         match bytes[*i] {
-            b'\'' => scan_single_quoted(bytes, i, &mut word),
-            b'"' => scan_double_quoted(bytes, i, &mut word),
-            c => {
-                word.push(c as char);
-                *i += 1;
-            }
+            b'\'' => scan_single_quoted(input, i, &mut word),
+            b'"' => scan_double_quoted(input, i, &mut word),
+            _ => push_char(input, i, &mut word),
         }
     }
     Tok::Word(word)
@@ -179,7 +184,7 @@ fn tokenize(input: &str) -> Vec<Tok> {
         } else if b == b'(' {
             out.push(scan_subshell(input, bytes, &mut i));
         } else {
-            out.push(scan_word(bytes, &mut i));
+            out.push(scan_word(input, &mut i));
         }
     }
     out
@@ -313,7 +318,20 @@ fn parse_pipeline(tokens: &[Tok]) -> Result<Pipeline, String> {
         return Err("syntax error near trailing '|'".to_string());
     }
     stages.push(parse_simple(&cur)?);
+    check_subshell_use(&stages)?;
     Ok(Pipeline { stages, background })
+}
+
+/// A subshell stands alone and may redirect only its output; say so rather than ignore the rest.
+fn check_subshell_use(stages: &[SimpleCommand]) -> Result<(), String> {
+    let alone = stages.len() == 1;
+    if stages
+        .iter()
+        .any(|s| s.is_subshell && !(alone && s.redir.stdin_file.is_none()))
+    {
+        return Err("'|' and '<' are not supported with ( )".to_string());
+    }
+    Ok(())
 }
 
 fn parse_simple_word(
@@ -346,7 +364,7 @@ fn parse_simple(tokens: &[&Tok]) -> Result<SimpleCommand, String> {
     };
 
     let mut i = 0;
-    while i < tokens.len() && !cmd.is_subshell {
+    while i < tokens.len() {
         if parse_redirect(tokens[i], tokens.get(i + 1), &mut cmd.redir)? {
             i += 2;
             continue;
@@ -354,6 +372,9 @@ fn parse_simple(tokens: &[&Tok]) -> Result<SimpleCommand, String> {
         let Tok::Word(w) = tokens[i] else {
             return Err("unexpected operator in command".to_string());
         };
+        if cmd.is_subshell {
+            return Err("syntax error: unexpected word after ')'".to_string());
+        }
         cmd.subshell_body = parse_simple_word(w, &mut cmd.assigns, &mut cmd.words);
         cmd.is_subshell = cmd.subshell_body.is_some();
         i += 1;

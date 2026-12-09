@@ -9,7 +9,7 @@ use sim_contract_core::{
     SimProduct, SimStateV1,
 };
 
-use crate::parser::{parse_line, ChainOp, Pipeline, SimpleCommand, Stmt};
+use crate::parser::{parse_line, push_char, ChainOp, Pipeline, SimpleCommand, Stmt};
 use crate::vfs::{PageCache, Vfs, VfsError, ZramSlab, MAX_INODES, MAX_VFS_BYTES};
 
 pub const MAX_GAS_PER_CMD: u32 = 200_000;
@@ -628,8 +628,7 @@ impl GlassKernel {
                     self.cgroup.oom_kills += 1;
                     return Err(VmFault::OutOfMemory);
                 }
-                out.push(bytes[i] as char);
-                i += 1;
+                push_char(raw, &mut i, &mut out);
             }
         }
         Ok(out)
@@ -695,7 +694,9 @@ impl GlassKernel {
         ctx: &mut ExecCtx,
     ) -> Option<i32> {
         if cmd.is_subshell {
-            return Some(self.eval_subshell(cmd.subshell_body.as_deref().unwrap_or(""), ctx));
+            let mark = ctx.stdout.len();
+            let rc = self.eval_subshell(cmd.subshell_body.as_deref().unwrap_or(""), ctx);
+            return Some(self.redirect_since(mark, cmd, rc, ctx));
         }
         if cmd.words.is_empty() {
             return Some(self.eval_assignments(&cmd.assigns, ctx));
@@ -709,7 +710,24 @@ impl GlassKernel {
             }
         };
         let body = self.functions.get(&first).cloned()?;
-        Some(self.eval_function_call(&first, &body, background, ctx))
+        let mark = ctx.stdout.len();
+        let rc = self.eval_function_call(&first, &body, background, ctx);
+        Some(self.redirect_since(mark, cmd, rc, ctx))
+    }
+
+    /// Send what a subshell or function printed after `mark` to the file `cmd` redirects to.
+    fn redirect_since(
+        &mut self,
+        mark: usize,
+        cmd: &SimpleCommand,
+        rc: i32,
+        ctx: &mut ExecCtx,
+    ) -> i32 {
+        if cmd.redir.stdout_file.is_none() {
+            return rc;
+        }
+        let out = ctx.stdout.split_off(mark);
+        self.flush_pipeline_output(cmd.redir.stdout_file.as_ref(), out.as_bytes(), rc, ctx)
     }
 
     fn eval_function_pipeline(

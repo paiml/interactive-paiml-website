@@ -1897,9 +1897,9 @@ fn mlops_workbench() -> El {
         ("accelerate", "HF accelerate_config.yaml"),
         ("trl", "trl SFTConfig / LoraConfig (Python)"),
         ("vllm", "vllm serve CLI Command"),
-        ("entrenar", "entrenar / apr TOML Config"),
+        ("entrenar", "Training settings summary (TOML)"),
         ("k8s", "Kubernetes GPU Job YAML"),
-        ("receipt", "Signed SHA-256 FinOps Receipt (.md)"),
+        ("receipt", "SHA-256 FinOps Receipt (.md)"),
         ("classic", "Classic MLOps: Eval Leakage & Feature Store"),
     ];
     let hf_details = el("details")
@@ -4876,5 +4876,17 @@ mod tests {
         assert!(!minimal_bar.contains("data-mp4-math"));
         assert!(!minimal_bar.contains("data-mp4-static-contract"));
         assert!(!minimal_bar.contains("data-mp4-code-link"));
+    }
+
+    /// The flagship pages claim no more than their simulations do.
+    #[test]
+    fn flagship_text_matches_what_the_simulations_do() {
+        let bench = crate::html::render_doc(&mlops_workbench());
+        assert!(bench.contains("SHA-256 FinOps Receipt"));
+        assert!(!bench.contains("Signed"), "the receipt hash has no key");
+        let labs = include_str!("../../content/simulations/labs.toml");
+        assert!(!labs.contains("bin-packing"), "the scheduler spreads pods");
+        assert!(!labs.contains("Exact GiB"), "memory sizes are estimates");
+        assert!(labs.contains("simulated ZRAM"));
     }
 }

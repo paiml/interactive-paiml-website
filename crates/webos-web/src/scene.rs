@@ -235,7 +235,7 @@ fn draw_zram_and_vfs(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
         298.0,
         450.0,
         222.0,
-        "VFS PAGE CACHE -> ZRAM SLAB",
+        "VFS PAGE CACHE -> SIMULATED ZRAM SLAB",
     );
     let cache_w = (snap.page_cache_hit_ratio.clamp(0.0, 1.0) * 380.0).max(8.0);
     ops.push(DrawOp::Text {
@@ -270,7 +270,7 @@ fn draw_zram_and_vfs(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
         y: 412.0,
         size: 11.5,
         color: TEXT_SECONDARY,
-        text: format!("ZRAM Hydraulic Compression: {:.2}x", comp),
+        text: format!("Simulated ZRAM Compression: {:.2}x", comp),
     });
     ops.push(DrawOp::FillRect {
         x: 38.0,

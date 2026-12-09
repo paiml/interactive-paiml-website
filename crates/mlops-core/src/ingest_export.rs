@@ -13,62 +13,97 @@ use crate::llm_math::{
 };
 use crate::presets::{GpuSpec, ModelSpec};
 
+/// The largest size a `config.json` may give: far above any real model, and products of two
+/// such sizes stay exact in `f64`.
+const MAX_CONFIG_SIZE: u64 = 1 << 24;
+
+/// A size `config.json` may leave out.
+fn optional_size(json: &str, key: &str) -> Result<Option<usize>, String> {
+    let Some(digits) = extract_json_digits(json, key) else {
+        return Ok(None);
+    };
+    match digits.parse::<u64>() {
+        Ok(n) if n <= MAX_CONFIG_SIZE => Ok(Some(n as usize)),
+        _ => Err(format!("{key} is over {MAX_CONFIG_SIZE} in config.json")),
+    }
+}
+
+fn required_size(json: &str, key: &str) -> Result<usize, String> {
+    optional_size(json, key)?.ok_or_else(|| format!("missing {key} in config.json"))
+}
+
+/// Number of experts and experts active per token (1 and 1 for a dense model).
+fn expert_counts(json: &str) -> Result<(usize, usize), String> {
+    let local = optional_size(json, "num_local_experts")?;
+    let routed = optional_size(json, "n_routed_experts")?;
+    let total = local.or(routed).unwrap_or(1).max(1);
+    let active = optional_size(json, "num_experts_per_tok")?.unwrap_or(1);
+    Ok((total, active.clamp(1, total)))
+}
+
+/// DeepSeek MLA compressed KV dimension, when the model has one.
+fn mla_kv_dim(json: &str) -> Result<Option<usize>, String> {
+    let rope = optional_size(json, "qk_rope_head_dim")?.unwrap_or(64);
+    Ok(optional_size(json, "kv_lora_rank")?.map(|rank| rank + rope))
+}
+
+/// Estimated parameters with `experts` feed-forward experts per layer. In `f64`: a 7B model's
+/// count already passes 2^32, where `usize` wraps on wasm32.
+fn param_count(m: &ModelSpec, experts: usize) -> f64 {
+    let hidden = m.hidden_size as f64;
+    let q_dim = m.num_heads as f64 * m.head_dim as f64;
+    let kv_dim = m.num_kv_heads as f64 * m.head_dim as f64;
+    let attn_layer = 2.0 * hidden * (q_dim + kv_dim);
+    let ffn_layer = 3.0 * hidden * m.intermediate_size as f64 * experts as f64;
+    m.num_layers as f64 * (attn_layer + ffn_layer) + m.embed_and_head_params()
+}
+
 /// Parse a Hugging Face `config.json` string (dense, GQA, MLA, or MoE) into a `ModelSpec`.
 pub fn parse_hf_config_json(json: &str) -> Result<ModelSpec, String> {
-    let layers = extract_json_usize(json, "num_hidden_layers")
-        .ok_or_else(|| "missing num_hidden_layers in config.json".to_string())?;
-    let hidden = extract_json_usize(json, "hidden_size")
-        .ok_or_else(|| "missing hidden_size in config.json".to_string())?;
-    let heads = extract_json_usize(json, "num_attention_heads")
-        .ok_or_else(|| "missing num_attention_heads in config.json".to_string())?;
-    let kv_heads = extract_json_usize(json, "num_key_value_heads").unwrap_or(heads);
-    let inter = extract_json_usize(json, "intermediate_size").unwrap_or(hidden * 4);
-    let vocab = extract_json_usize(json, "vocab_size").unwrap_or(32_000);
-    let head_dim = extract_json_usize(json, "head_dim").unwrap_or_else(|| hidden / heads.max(1));
+    let layers = required_size(json, "num_hidden_layers")?;
+    let hidden = required_size(json, "hidden_size")?;
+    let heads = required_size(json, "num_attention_heads")?;
     let tie = json.contains("\"tie_word_embeddings\":true")
         || json.contains("\"tie_word_embeddings\": true");
-    let mla_kv_dim = extract_json_usize(json, "kv_lora_rank")
-        .map(|r| r + extract_json_usize(json, "qk_rope_head_dim").unwrap_or(64));
-    let sliding_window = extract_json_usize(json, "sliding_window");
     let model_type = extract_json_str(json, "model_type").unwrap_or_else(|| "custom".to_string());
+    let (num_experts, active_experts) = expert_counts(json)?;
 
-    // MoE support (`num_local_experts` or `n_routed_experts` + `num_experts_per_tok`)
-    let num_experts = extract_json_usize(json, "num_local_experts")
-        .or_else(|| extract_json_usize(json, "n_routed_experts"))
-        .unwrap_or(1)
-        .max(1);
-    let active_experts = extract_json_usize(json, "num_experts_per_tok")
-        .unwrap_or(1)
-        .clamp(1, num_experts);
-
-    let q_dim = heads * head_dim;
-    let kv_dim = kv_heads * head_dim;
-    let attn_layer = (hidden * q_dim) + 2 * (hidden * kv_dim) + (q_dim * hidden);
-    let ffn_single = 3 * (hidden * inter);
-    let embed_mult = if tie { 1 } else { 2 };
-    let embed_params = (embed_mult * vocab * hidden) as f64;
-    let total_params = (layers * (attn_layer + num_experts * ffn_single)) as f64 + embed_params;
-    let active_params = (layers * (attn_layer + active_experts * ffn_single)) as f64 + embed_params;
-
-    Ok(ModelSpec {
-        id: format!("hf-{model_type}"),
-        display_name: format!("HF Custom ({model_type} {:.2}B)", total_params / 1e9),
-        total_params_b: total_params / 1e9,
-        active_params_b: active_params / 1e9,
+    let mut model = ModelSpec {
+        id: format!("hf-{}", dns_name(&model_type)),
+        display_name: String::new(),
+        total_params_b: 0.0,
+        active_params_b: 0.0,
         num_layers: layers,
         hidden_size: hidden,
         num_heads: heads,
-        num_kv_heads: kv_heads,
-        head_dim,
-        intermediate_size: inter,
-        vocab_size: vocab,
+        num_kv_heads: optional_size(json, "num_key_value_heads")?.unwrap_or(heads),
+        head_dim: optional_size(json, "head_dim")?.unwrap_or(hidden / heads.max(1)),
+        intermediate_size: optional_size(json, "intermediate_size")?.unwrap_or(hidden * 4),
+        vocab_size: optional_size(json, "vocab_size")?.unwrap_or(32_000),
         tie_word_embeddings: tie,
-        mla_kv_dim,
-        sliding_window,
-    })
+        mla_kv_dim: mla_kv_dim(json)?,
+        sliding_window: optional_size(json, "sliding_window")?,
+    };
+    model.total_params_b = param_count(&model, num_experts) / 1e9;
+    model.active_params_b = param_count(&model, active_experts) / 1e9;
+    model.display_name = format!("HF Custom ({model_type} {:.2}B)", model.total_params_b);
+    Ok(model)
 }
 
-fn extract_json_usize(json: &str, key: &str) -> Option<usize> {
+/// `name` with only the characters a Kubernetes name allows.
+fn dns_name(name: &str) -> String {
+    let mapped: String = name
+        .chars()
+        .map(|c| match c.to_ascii_lowercase() {
+            l @ ('a'..='z' | '0'..='9') => l,
+            _ => '-',
+        })
+        .collect();
+    mapped.trim_matches('-').to_string()
+}
+
+/// The digits of the number `key` gives, if it gives one.
+fn extract_json_digits<'a>(json: &'a str, key: &str) -> Option<&'a str> {
     let needle = format!("\"{key}\"");
     let idx = json.find(&needle)?;
     let rest = &json[idx + needle.len()..];
@@ -77,10 +112,7 @@ fn extract_json_usize(json: &str, key: &str) -> Option<usize> {
     let end = after
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(after.len());
-    if end == 0 {
-        return None;
-    }
-    after[..end].parse::<usize>().ok()
+    (end > 0).then(|| &after[..end])
 }
 
 fn extract_json_str(json: &str, key: &str) -> Option<String> {
@@ -259,6 +291,36 @@ fn read_gguf_string(buf: &[u8], pos: &mut usize) -> Option<String> {
     Some(String::from_utf8_lossy(slice).into_owned())
 }
 
+/// Hugging Face repository of each preset; anything else is a placeholder to fill in.
+const HF_REPOS: [(&str, &str); 10] = [
+    ("qwen2.5-7b", "Qwen/Qwen2.5-7B"),
+    ("qwen2.5-32b", "Qwen/Qwen2.5-32B"),
+    ("qwen2.5-72b", "Qwen/Qwen2.5-72B"),
+    ("llama-3.1-8b", "meta-llama/Llama-3.1-8B"),
+    ("llama-3.1-70b", "meta-llama/Llama-3.1-70B"),
+    ("deepseek-v3", "deepseek-ai/DeepSeek-V3"),
+    ("mistral-7b-v0.3", "mistralai/Mistral-7B-v0.3"),
+    ("mixtral-8x7b", "mistralai/Mixtral-8x7B-v0.1"),
+    ("gemma-2-9b", "google/gemma-2-9b"),
+    ("whisper-large-v3", "openai/whisper-large-v3"),
+];
+
+fn hf_repo(model_id: &str) -> &'static str {
+    HF_REPOS
+        .iter()
+        .find(|(id, _)| *id == model_id)
+        .map_or("path/to/model", |(_, repo)| repo)
+}
+
+/// The TRL trainer of a method and its name for the sequence length limit.
+fn trl_trainer(method: &TrainMethod) -> (&'static str, &'static str) {
+    match method {
+        TrainMethod::Dpo { .. } => ("DPO", "max_length"),
+        TrainMethod::Grpo { .. } => ("GRPO", "max_completion_length"),
+        _ => ("SFT", "max_length"),
+    }
+}
+
 /// Complete actionable Export Run Pack derived deterministically from pre-flight config.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportRunPack {
@@ -368,22 +430,25 @@ fn build_trl_python(model: &ModelSpec, train_cfg: &TrainingConfig) -> String {
         train_cfg.checkpoint,
         ActivationCheckpoint::NoneStandard | ActivationCheckpoint::NoneFlash
     );
+    let (trainer, max_len_arg) = trl_trainer(&train_cfg.method);
     format!(
         concat!(
-            "from trl import SFTConfig, SFTTrainer\n",
-            "{}",
-            "cfg = SFTConfig(\n",
-            "    output_dir=\"out/{}\",\n",
-            "    per_device_train_batch_size={},\n",
-            "    max_length={},\n",
+            "from trl import {0}Config, {0}Trainer\n",
+            "{1}",
+            "cfg = {0}Config(\n",
+            "    output_dir=\"out/{2}\",\n",
+            "    per_device_train_batch_size={3},\n",
+            "    {4}={5},\n",
             "    bf16=True,\n",
-            "    gradient_checkpointing={},\n",
-            "    use_liger_kernel={},\n",
+            "    gradient_checkpointing={6},\n",
+            "    use_liger_kernel={7},\n",
             ")\n"
         ),
+        trainer,
         lora_python(&train_cfg.method),
         model.id,
         train_cfg.micro_batch_size,
+        max_len_arg,
         train_cfg.seq_len,
         py_bool(grad_ckpt),
         py_bool(train_cfg.chunked_ce)
@@ -415,7 +480,7 @@ fn build_k8s_gpu_job_yaml(model_id: &str, world_size: usize) -> String {
             "      restartPolicy: Never\n",
             "      containers:\n",
             "        - name: trainer\n",
-            "          image: ghcr.io/paiml/entrenar:latest\n",
+            "          image: YOUR_REGISTRY/trainer:latest\n",
             "          env:\n",
             "            - name: NCCL_DEBUG\n",
             "              value: WARN\n",
@@ -454,17 +519,18 @@ pub fn generate_export_run_pack(
     let trl_sft_python = build_trl_python(model, train_cfg);
     let vllm_serve_cmd = format!(
         "vllm serve {} --tensor-parallel-size {} --max-model-len {} --kv-cache-dtype {} --gpu-memory-utilization 0.90",
-        model.id,
+        hf_repo(&model.id),
         dist.tp.max(1),
         infer_cfg.seq_len,
         match infer_cfg.kv_dtype {
-            KvCacheDtype::Fp16 => "auto",
             KvCacheDtype::Fp8 => "fp8",
-            KvCacheDtype::Int8 => "int8",
+            // vLLM has no `int8` KV cache type.
+            KvCacheDtype::Fp16 | KvCacheDtype::Int8 => "auto",
         }
     );
     let entrenar_apr_toml = format!(
         concat!(
+            "# Settings summary. entrenar reads its own YAML spec, not this file.\n",
             "[model]\n",
             "id = \"{}\"\n",
             "quant = \"{}\"\n\n",

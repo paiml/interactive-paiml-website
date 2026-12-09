@@ -169,7 +169,7 @@ bundle = "webos"
 preset = "glass_kernel_os"
 seed = 7001
 featured = true
-summary = "Pure-Rust metered POSIX-subset shell and micro-kernel cutaway with bounded 4 KB glass pipes, cooperative SIGPIPE, cgroup v2 ceilings, ZRAM compression slab, and reaper watchdog."
+summary = "Pure-Rust metered POSIX-subset shell and micro-kernel cutaway with bounded 4 KB glass pipes, cooperative SIGPIPE, cgroup v2 ceilings, simulated ZRAM compression slab, and reaper watchdog."
 emc_ref = "EMC-LAB-011 (Deterministic gas-metered POSIX micro-kernel)"
 contract = "Identical command stream yields bit-identical SHA-256 kernel state; fork bombs, infinite loops, deadlocks, and 512 MB VFS bombs halt cleanly before unbounded allocation."
 falsification = "Falsified if an infinite loop exceeds gas cap, yes | head -n 5 fails SIGPIPE, or dd 512 MB allocates past the 4 MiB VFS ceiling."
@@ -185,7 +185,7 @@ bundle = "k8s"
 preset = "k8s_living_rack"
 seed = 7002
 featured = true
-summary = "Deterministic pure-Rust Kubernetes control plane cutaway featuring revisioned etcd, LeastAllocated + GPU bin-packing scheduler, HPA surge waves, zero-drop rolling updates, PDB deadlocks, and OOMKill CrashLoopBackOff."
+summary = "Deterministic pure-Rust Kubernetes control plane cutaway featuring revisioned etcd, LeastAllocated CPU, memory and GPU scheduler, HPA surge waves, zero-drop rolling updates, PDB deadlocks, and OOMKill CrashLoopBackOff."
 emc_ref = "EMC-LAB-012 (Deterministic etcd reconciliation & zero-drop drainage)"
 contract = "Rolling updates with maxUnavailable=0 maintain ready quorum with zero dropped requests; cgroup OOMKill doubles CrashLoopBackOff 10s -> 20s -> 40s; PDB minAvailable blocks unsafe evictions."
 falsification = "Falsified if maxUnavailable=0 drops in-flight traffic, a 4-GPU pod schedules onto a 2-GPU node, or CrashLoopBackOff fails exponential doubling."
@@ -201,9 +201,9 @@ bundle = "mlops"
 preset = "llm_gpu_theater"
 seed = 7003
 featured = true
-summary = "Zero-toy-math LLM training/inference VRAM tower, Megatron-LM activation and vocab logits peak calculator, Roofline prefill/decode glider, 1F1B pipeline wave, HF config.json ingest, and 6-artifact Run Pack exporter."
-emc_ref = "EMC-LAB-013 (Exact GiB HBM strata, Roofline ridge & step-function AP)"
-contract = "AMP AdamW full fine-tuning accounts for 16-18 B/param plus Megatron activations and FP32 logits peak; QLoRA keeps embeddings/lm_head in BF16; exports reflect exact cluster sharding and world size."
+summary = "Analytic LLM training/inference VRAM tower, Megatron-LM activation and vocab logits peak calculator, Roofline prefill/decode glider, 1F1B pipeline wave, HF config.json ingest, and 6-artifact Run Pack exporter."
+emc_ref = "EMC-LAB-013 (Estimated GiB HBM strata, Roofline ridge & step-function AP)"
+contract = "AMP AdamW full fine-tuning accounts for 16-18 B/param plus Megatron activations and FP32 logits peak; QLoRA keeps embeddings/lm_head in BF16; exports reflect the chosen cluster sharding and world size."
 falsification = "Falsified if 7B Full FT claims to fit 1xA100 80GB, DeepSeek-V3 MLA KV fails >10x reduction vs MHA, or step-function AP exceeds trapezoidal PR-AUC."
 equation_label = "Roofline Ridge & Megatron Activation Memory"
 equation_mathml = "<math display=\"block\"><mrow><msup><mi>I</mi><mo>*</mo></msup><mo>=</mo><mfrac><msub><mi>P</mi><mi>peak</mi></msub><msub><mi>BW</mi><mi>HBM</mi></msub></mfrac><mo>,</mo><mspace width=\"0.5em\"/><msub><mi>M</mi><mi>logits</mi></msub><mo>=</mo><mn>4</mn><mi>B</mi><mi>S</mi><mi>V</mi></mrow></math>"
