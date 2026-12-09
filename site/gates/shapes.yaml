@@ -257,3 +257,20 @@ shapes:
         datatype: xsd:boolean
         minCount: 1
         hasValue: true
+
+  - id: site-sim-index-entry
+    targetClass: ont:SimIndexEntry
+    properties:
+      - path: site:simScenarioCount
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 1
+      - path: site:simConceptTagCount
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 3
+      - path: site:simTrackDScore
+        datatype: xsd:integer
+        minCount: 1
+        minInclusive: 27
+        maxInclusive: 125

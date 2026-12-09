@@ -5,7 +5,8 @@ use std::process::Command;
 fn cli_covers_exit_0_1_and_2() {
     let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let out = std::env::temp_dir().join(format!("ipaiml-cli-gate-{}", std::process::id()));
-    site_prerender::build(&site, &out).expect("build");
+    let stamp = site_prerender::stamp::BuildStamp::from_git(&site).expect("git stamp");
+    site_prerender::build(&site, &out, &stamp).expect("build");
     let bin = env!("CARGO_BIN_EXE_site-gates");
 
     let ok = Command::new(bin).arg(&site).arg(&out).status().expect("ok");

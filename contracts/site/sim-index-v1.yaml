@@ -1,0 +1,92 @@
+entity:
+  type: sim-index
+  ref: "site/public/api/v1/sim-index.json"
+  properties:
+    schema_version: "1.0.0"
+    min_concept_tags: 3
+    min_failure_modes: 1
+    min_scenarios: 1
+    min_track_d_score: 27
+    max_track_d_score: 125
+    poster_width_px: 1200
+    poster_height_px: 630
+
+metadata:
+  version: "1.0.0"
+  description: "Track F sim-index-v1 discovery index for api/v1/sim-index.json: every value is computed from the shipped artefact, read from a hash-checked file, or labelled as not measured. Build stamp (real commit and committer time, no wall clock), content_digest, native-recomputed or honestly-labelled legacy fingerprints, whole-token controlled concept_tags, track_d_score as a catalog-flag heuristic (27..=125, not a measurement), 1200x630 PNG posters read by IHDR, and the two-way no-silent-drop ledger."
+  references:
+    - "CLAUDE.md"
+    - "site/prerender/src/sim_index.rs"
+    - "site/content/fingerprints/reference-sims.toml"
+    - "site/content/sim-index/published-ids.toml"
+    - "site/content/sim-index/retired.toml"
+    - "site/prerender/src/stamp.rs"
+    - "site/gates/src/checks.rs"
+  kind: pattern
+
+equations:
+  schema_envelope:
+    formula: "simIndexSchemaValid(e) == true"
+    domain: "e in SimIndexEntry"
+    invariants:
+      - "Top-level document carries schema_version == '1.0.0', generated_at, site_commit, content_digest, non-empty simulations[], and retired[]"
+      - "site_commit is the 40-lowercase-hex git commit the site was built at and generated_at is that commit's strict ISO 8601 committer time; both are build inputs (SITE_COMMIT, SITE_COMMIT_TIME), site-prerender refuses to write the index when either is absent or malformed, and site-gates refuses an index whose commit or time differs from the commit it runs at; no wall clock is read"
+      - "content_digest is a 64-hex sha256 over the sorted simulation content (the former pseudo-commit digest, kept under its true name); it is not a commit"
+      - "Strict deserialization with deny_unknown_fields refuses unknown top-level, simulation, scenario, beat, or retired keys"
+      - "Every simulation page in the route manifest has exactly one matching record in simulations[] with unique id"
+  simulation_record_completeness:
+    formula: "simIndexRecordComplete(e) == true && simIndexTagCount(e) >= 3 && simIndexFailureModeCount(e) >= 1 && simIndexScenarioCount(e) >= 1"
+    domain: "e in SimIndexEntry"
+    invariants:
+      - "Each simulation record populates non-empty id, title, category, difficulty ('intro' | 'practitioner' | 'production'), mechanism, concept_tags (>= 3 unique entries from CONTROLLED_CONCEPT_TAGS), failure_modes (>= 1), presets (>= 1), course_topics (>= 1), contract, crate_name, repo_commit, fingerprint, fingerprint_source ('crate-native-state-v1' | 'pack-wasm-legacy'), track_d_score (heuristic product share_pull * teach_value * build_cost of three catalog-flag factors, each 3..=5, so 27..=125; it is not a measurement), page_url, poster_image, poster_sha256, pack, boot_js, web_js, wasm_file, wasm_sha256, and scenarios[] (>= 1)"
+      - "poster_image, boot_js, web_js, and wasm_file resolve to built files on disk with matching poster_sha256 and wasm_sha256; poster_image is a PNG whose IHDR (read from the built file) is exactly 1200x630, a 600x315 PNG is refused"
+      - "concept_tags are matched as whole tokens (runs of ASCII letters and digits) of the slug, title or equation label, never as substrings: an epidemic title is not control-theory, 'Rapid' is not control-theory, a PID controller title is; crate_name is derived from the shipped wasm file name"
+  scenario_and_beat_contract:
+    formula: "simIndexScenarioValid(s) == true"
+    domain: "s in SimScenario"
+    invariants:
+      - "Each scenario carries id, title, scenario_hash, behavior_state_hash, duration_s > 0, silent, and non-empty beats[]"
+      - "site-gates recomputes scenario_hash from the scenario's beats (compute_scenario_hash) and refuses a mismatch; there is no frame hash in the index"
+      - "Each beat carries at_s in [0, duration_s], non-empty label, and narration; narration may be empty ONLY when silent == true"
+  behavioral_fingerprint_and_retirement:
+    formula: "simIndexFingerprintValid(e) == true && simIndexNoSilentDrop(e) == true"
+    domain: "e in SimIndexEntry"
+    invariants:
+      - "fingerprint equals compute_sim_fingerprint(scenarios) derived from per-scenario scenario_hash and behavior_state_hash"
+      - "crate-native-state-v1 is declared only for simulations whose Rust crate is in this repository and callable natively (today epidemic-seir-spatial, crates/sim-pack-04-web); its behavior_state_hash is a hash of the simulation state at the beat boundaries and the committed lock site/content/fingerprints/reference-sims.toml is recomputed from that crate by the unit test locked_state_hashes_are_recomputed_from_the_real_crate, which fails on mismatch; lock entries for ids not in the catalog are refused"
+      - "every other simulation declares fingerprint_source == 'pack-wasm-legacy', where behavior_state_hash is the pack wasm sha256: a build identity, NOT a behavioral measurement; no hash in the lock is one that no repo check recomputes"
+      - "Editing one scenario's source changes only that scenario's hashes (editing_one_scenario_source_changes_only_that_scenario)"
+      - "site/content/sim-index/published-ids.toml is a strictly sorted, unique list of every published id and site/content/sim-index/retired.toml lists retired records; the gate fails when a published id is in neither simulations[] nor retired[], when a current id is missing from the published file, and when a retired[] entry names a live simulation; the index retired[] equals the committed retired.toml"
+      - "Each retired[] record carries id, retired_at, reason, and replacement_id"
+
+proof_obligations:
+  - id: PO-SIM-INDEX-001
+    type: completeness
+    property: "Every built simulation page has a complete, unique sim-index-v1 record with controlled concept_tags (>= 3), difficulty, presets, Track D heuristic score (27..=125), >= 1 failure_modes, and >= 1 scenarios"
+    formal: "∀e ∈ SimIndexEntry: simIndexSchemaValid(e) == true ∧ simIndexRecordComplete(e) == true ∧ simIndexTagCount(e) >= 3 ∧ simIndexFailureModeCount(e) >= 1 ∧ simIndexScenarioCount(e) >= 1"
+  - id: PO-SIM-INDEX-002
+    type: invariant
+    property: "Every simulation scenario carries a recomputed scenario_hash, a 64-hex behavior_state_hash and narration rules (empty narration permitted only when silent == true)"
+    formal: "∀s ∈ SimScenario: simIndexScenarioValid(s) == true"
+  - id: PO-SIM-INDEX-003
+    type: determinism
+    property: "Fingerprints carry their true provenance (crate-native-state-v1 recomputed from the in-repo crate, or pack-wasm-legacy) and a published simulation id cannot be dropped without a retired[] entry"
+    formal: "∀e ∈ SimIndexEntry: simIndexFingerprintValid(e) == true ∧ simIndexNoSilentDrop(e) == true"
+
+falsification_tests:
+  - id: FALSIFY-SIM-INDEX-001
+    rule: "non_empty_index"
+    prediction: "An empty simulations[] array or missing route-manifest simulation id fails validate_sim_index and site-gates"
+    if_fails: "sim-index.json accepted empty catalog or dropped a live simulation page"
+  - id: FALSIFY-SIM-INDEX-002
+    rule: "required_fields_and_taxonomy"
+    prediction: "A simulation with 0 scenarios, uncontrolled or < 3 concept_tags, invalid difficulty, empty presets, track_d_score outside 27..=125, or empty beat narration when silent == false is refused"
+    if_fails: "Incomplete simulation metadata, raw slug tag garbage, or silent narration gap passed validation"
+  - id: FALSIFY-SIM-INDEX-003
+    rule: "unique_ids_and_structured_retirement"
+    prediction: "Duplicate simulation id, an id in published-ids.toml missing from both simulations[] and retired[], a current id missing from published-ids.toml, or a retired[] entry naming a live simulation is refused"
+    if_fails: "Duplicate id or silent simulation removal bypassed retirement provenance"
+  - id: FALSIFY-SIM-INDEX-004
+    rule: "tf1_behavioral_provenance_and_isolation"
+    prediction: "A lock whose state hashes differ from the in-repo crate recomputation, a scenario_hash that is not the hash of its beats, or a lock entry for an id outside the catalog is refused; editing one scenario's source leaves the other scenario's hashes unchanged"
+    if_fails: "A fingerprint was accepted that no repo check recomputes, or cross-scenario leakage went undetected"
