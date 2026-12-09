@@ -521,6 +521,7 @@ pub fn render_api_surfaces(c: &Content) -> String {
             endpoints: vec![
                 "/api/v1/catalog.json".into(),
                 "/api/v1/surfaces.json".into(),
+                "/api/v1/sim-index.json".into(),
                 "/marketing-feed.json".into(),
             ],
             commands: Vec::new(),

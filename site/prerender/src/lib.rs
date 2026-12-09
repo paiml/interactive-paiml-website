@@ -7,6 +7,8 @@ pub mod models_page;
 pub mod notebooks_page;
 pub mod page;
 pub mod poster;
+pub mod sim_index;
+pub mod stamp;
 pub mod style;
 pub mod termtape;
 pub mod vendor;
@@ -249,8 +251,9 @@ fn emit_notebooks(
     Ok(())
 }
 
-/// Build the complete deterministic `interactive.paiml.com` output into `out_dir`.
-pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
+/// Build the complete deterministic `interactive.paiml.com` output into `out_dir`,
+/// stamped with the real commit and committer time the build is made at.
+pub fn build(site_dir: &Path, out_dir: &Path, stamp: &stamp::BuildStamp) -> Result<(), String> {
     let c = content::load(&site_dir.join("content"))?;
     let apr_assets = vendor::load_apr_assets(site_dir)?;
     let game_apr_assets = vendor::load_game_apr_assets(site_dir)?;
@@ -263,9 +266,20 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut boots_map: BTreeMap<String, String> = BTreeMap::new();
     let mut wasm_shas: BTreeMap<String, String> = BTreeMap::new();
+    let mut pack_meta: BTreeMap<String, sim_index::PackAssetMeta> = BTreeMap::new();
     for pack in &active {
         let bundle = vendor::load_pack(site_dir, pack)?;
         files.extend(bundle.files);
+        pack_meta.insert(
+            pack.clone(),
+            sim_index::PackAssetMeta {
+                boot: bundle.boot.clone(),
+                web: bundle.web,
+                wasm_file: bundle.wasm_file,
+                wasm_sha256: bundle.wasm_sha256.clone(),
+                repo_commit: bundle.repo_commit,
+            },
+        );
         boots_map.insert(pack.clone(), bundle.boot);
         wasm_shas.insert(pack.clone(), bundle.wasm_sha256);
     }
@@ -310,6 +324,18 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         html::render_doc(&page::not_found_page(&c)).into_bytes(),
     );
     emit_models_and_sims(&c, &boots, &apr_assets.hashes, &game_apr_assets, &mut files)?;
+    let fp_locks = sim_index::load_fingerprint_locks(&site_dir.join("content"))?;
+    let ledger = sim_index::load_published_ledger(&site_dir.join("content"))?;
+    let inputs = sim_index::SimIndexInputs {
+        packs: &pack_meta,
+        locks: &fp_locks,
+        ledger: &ledger,
+        stamp,
+    };
+    files.insert(
+        "api/v1/sim-index.json".into(),
+        sim_index::render_sim_index(&c, &inputs, &files)?.into_bytes(),
+    );
     emit_solutions_sheets_math(&c, &boots, &mut files)?;
 
     files.insert(
@@ -502,9 +528,10 @@ mod tests {
         let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let out_a = std::env::temp_dir().join(format!("ipaiml-build-a-{}", std::process::id()));
         let out_b = std::env::temp_dir().join(format!("ipaiml-build-b-{}", std::process::id()));
-        build(&site, &out_a).expect("first build succeeds");
-        build(&site, &out_a).expect("rebuild overwrites cleanly");
-        build(&site, &out_b).expect("second build succeeds");
+        let stamp = stamp::BuildStamp::from_git(&site).expect("tests run inside a git checkout");
+        build(&site, &out_a, &stamp).expect("first build succeeds");
+        build(&site, &out_a, &stamp).expect("rebuild overwrites cleanly");
+        build(&site, &out_b, &stamp).expect("second build succeeds");
 
         assert_eq!(
             fs::read(out_a.join("index.html")).unwrap(),
@@ -526,6 +553,7 @@ mod tests {
         assert!(out_a.join("marketing-feed.json").exists());
         assert!(out_a.join("api/v1/catalog.json").exists());
         assert!(out_a.join("api/v1/surfaces.json").exists());
+        assert!(out_a.join("api/v1/sim-index.json").exists());
         assert_eq!(
             fs::read(out_a.join("api/v1/catalog.json")).unwrap(),
             fs::read(out_b.join("api/v1/catalog.json")).unwrap()
@@ -533,6 +561,10 @@ mod tests {
         assert_eq!(
             fs::read(out_a.join("api/v1/surfaces.json")).unwrap(),
             fs::read(out_b.join("api/v1/surfaces.json")).unwrap()
+        );
+        assert_eq!(
+            fs::read(out_a.join("api/v1/sim-index.json")).unwrap(),
+            fs::read(out_b.join("api/v1/sim-index.json")).unwrap()
         );
         assert!(out_a.join("cheatsheets/claude-code/index.html").exists());
         let qdir = std::env::temp_dir().join(format!("ipaiml-queue-{}", std::process::id()));

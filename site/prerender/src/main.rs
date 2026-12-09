@@ -1,4 +1,4 @@
-//! `site-prerender SITE_DIR OUT_DIR`
+//! `site-prerender SITE_DIR OUT_DIR` (needs `SITE_COMMIT` and `SITE_COMMIT_TIME`; refuses without them)
 //! `site-prerender --queue|--pick SITE_DIR QUEUE_DIR YYYY-MM-DD`
 //! `site-prerender --export-verify SITE_DIR WORK_DIR`
 
@@ -7,7 +7,10 @@ use std::process::ExitCode;
 
 fn run(args: &[String]) -> Result<(), String> {
     match args {
-        [site, out] => site_prerender::build(Path::new(site), Path::new(out)),
+        [site, out] => {
+            let stamp = site_prerender::stamp::BuildStamp::from_env()?;
+            site_prerender::build(Path::new(site), Path::new(out), &stamp)
+        }
         [flag, site, work] if flag == "--export-verify" => {
             site_prerender::export_verify_artifacts(Path::new(site), Path::new(work)).map(|_| ())
         }
