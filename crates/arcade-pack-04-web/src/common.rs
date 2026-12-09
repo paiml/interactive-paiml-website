@@ -7,6 +7,7 @@ pub const ARENA_H: f64 = 360.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GamePreset {
     Pinball2d,
+    HeatRunner2d,
 }
 
 impl GamePreset {
@@ -14,6 +15,7 @@ impl GamePreset {
     pub fn from_attr(s: &str) -> Option<Self> {
         match s.trim() {
             "pinball_2d" => Some(Self::Pinball2d),
+            "heat_runner_2d" => Some(Self::HeatRunner2d),
             _ => None,
         }
     }
@@ -22,6 +24,7 @@ impl GamePreset {
     pub fn default_seed(self) -> u64 {
         match self {
             Self::Pinball2d => 8017,
+            Self::HeatRunner2d => 8018,
         }
     }
 
@@ -29,13 +32,14 @@ impl GamePreset {
     pub fn hud_title(self) -> &'static str {
         match self {
             Self::Pinball2d => "PINBALL BUMPER PHYSICS",
+            Self::HeatRunner2d => "HEAT FIELD RUNNER",
         }
     }
 
     /// Direct canvas drag axes supported on touch devices.
     pub fn drag_axes(self) -> DragAxes {
         match self {
-            Self::Pinball2d => DragAxes::Cardinal2D,
+            Self::Pinball2d | Self::HeatRunner2d => DragAxes::Cardinal2D,
         }
     }
 }
@@ -562,6 +566,13 @@ mod tests {
         assert_eq!(GamePreset::Pinball2d.default_seed(), 8017);
         assert_eq!(GamePreset::Pinball2d.hud_title(), "PINBALL BUMPER PHYSICS");
         assert_eq!(GamePreset::Pinball2d.drag_axes(), DragAxes::Cardinal2D);
+        assert_eq!(
+            GamePreset::from_attr("heat_runner_2d"),
+            Some(GamePreset::HeatRunner2d)
+        );
+        assert_eq!(GamePreset::HeatRunner2d.default_seed(), 8018);
+        assert_eq!(GamePreset::HeatRunner2d.hud_title(), "HEAT FIELD RUNNER");
+        assert_eq!(GamePreset::HeatRunner2d.drag_axes(), DragAxes::Cardinal2D);
 
         let mut rng = Rng::new(42);
         let a = rng.next_f64();

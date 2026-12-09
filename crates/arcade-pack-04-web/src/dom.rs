@@ -3,13 +3,13 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use js_sys::{Function, Promise, Reflect};
+use js_sys::{Function, Promise, Reflect, Uint8Array};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     Document, Element, Event, HtmlCanvasElement, HtmlElement, HtmlInputElement,
     HtmlTextAreaElement, IntersectionObserver, IntersectionObserverEntry, KeyboardEvent,
-    PointerEvent, Window,
+    PointerEvent, Response, Window,
 };
 
 use crate::common::{parse_css_color, DragDirs, DragTracker, GamePreset, Palette};
@@ -228,6 +228,7 @@ fn mount_one(
     mounted.sync_ui(true, 0.0);
 
     let state = Rc::new(RefCell::new(mounted));
+    fetch_apr_policy_if_present(window, &canvas, &state);
     bind_buttons(&scope, &state);
     bind_apr_editor(&scope, &state);
     let touch_btns = wire_touch_pad(&scope, &state);
@@ -244,6 +245,75 @@ fn set_opt_text(el: &Option<Element>, text: &str) {
     if let Some(node) = el {
         node.set_text_content(Some(text));
     }
+}
+
+fn finish_apr_load(state: &Rc<RefCell<MountedSim>>, res: Result<Vec<u8>, &'static str>, sha: &str) {
+    if let Ok(mut m) = state.try_borrow_mut() {
+        match res {
+            Ok(bytes) => m.ctrl.apply_apr_bytes(&bytes, sha),
+            Err(msg) => m.ctrl.apply_apr_error(msg),
+        }
+        m.render();
+        m.sync_ui(true, 0.0);
+    }
+}
+
+fn attach_promise_handlers(
+    prom: &Promise,
+    mut on_ok: impl FnMut(JsValue) + 'static,
+    mut on_err: impl FnMut(JsValue) + 'static,
+) {
+    let c_ok = Closure::new(move |val: JsValue| on_ok(val));
+    let c_err = Closure::new(move |val: JsValue| on_err(val));
+    let _ = prom.then2(&c_ok, &c_err);
+    c_ok.forget();
+    c_err.forget();
+}
+
+fn handle_apr_response(val: JsValue, state: &Rc<RefCell<MountedSim>>, sha: &str) {
+    let Ok(resp) = val.dyn_into::<Response>() else {
+        finish_apr_load(state, Err("APR1 invalid response"), sha);
+        return;
+    };
+    if !resp.ok() {
+        finish_apr_load(state, Err("APR1 HTTP error"), sha);
+        return;
+    }
+    let Ok(prom) = resp.array_buffer() else {
+        finish_apr_load(state, Err("APR1 buffer error"), sha);
+        return;
+    };
+    let (st_ok, st_err) = (Rc::clone(state), Rc::clone(state));
+    let (sha_ok, sha_err) = (sha.to_string(), sha.to_string());
+    attach_promise_handlers(
+        &prom,
+        move |buf| finish_apr_load(&st_ok, Ok(Uint8Array::new(&buf).to_vec()), &sha_ok),
+        move |_| finish_apr_load(&st_err, Err("APR1 fetch failed"), &sha_err),
+    );
+}
+
+fn fetch_apr_policy_if_present(
+    window: &Window,
+    canvas: &HtmlCanvasElement,
+    state: &Rc<RefCell<MountedSim>>,
+) {
+    let Some(url) = canvas.get_attribute("data-apr-url") else {
+        return;
+    };
+    let Some(sha) = canvas.get_attribute("data-apr-sha256") else {
+        return;
+    };
+    if url.trim().is_empty() || sha.trim().is_empty() {
+        return;
+    }
+    let (st_ok, st_fe) = (Rc::clone(state), Rc::clone(state));
+    let (sha_ok, sha_fe) = (sha.clone(), sha);
+    let prom = window.fetch_with_str(&url);
+    attach_promise_handlers(
+        &prom,
+        move |val| handle_apr_response(val, &st_ok, &sha_ok),
+        move |_| finish_apr_load(&st_fe, Err("APR1 network error"), &sha_fe),
+    );
 }
 
 fn init_spec_from_url_or_dom(m: &mut MountedSim) -> String {

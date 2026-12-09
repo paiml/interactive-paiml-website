@@ -694,3 +694,50 @@ action = "Toggle Human or AI"
 [[game.controls]]
 key = "Esc"
 action = "Release focus"
+
+[[game]]
+slug = "heat-field-runner-2d"
+game_id = "GAME-2D-018"
+title = "Heat Field Runner"
+category = "games2d"
+bundle = "arcade-pack-04"
+preset = "heat_runner_2d"
+seed = 8018
+featured = false
+apr_blob = "heat-runner.apr"
+summary = "Two runners race across a grid whose floor is the hazard: seeded heat sources switch on, one explicit diffusion step per tick spreads the heat, and coolant tokens score a point while cooling their surroundings. The rival rolls the field forward for each candidate move and scores it with a SHA-256-verified 412 B APR1 PolicyMlp, with touch D-pad steering and live client-side manifold projection."
+emc_ref = "EMC-GAME-018 (Explicit diffusion stability 4k <= 1 & APR1 PolicyMlp lookahead)"
+contract = "The explicit diffusion step is stable and heat-bounded: 4k <= 1 with k in [0.02, 0.25] keeps every cell temperature in [0.00, 1.00] and conserves heat on insulated edges, cooling lies in [0.00, 0.20], the burn threshold in [0.30, 0.90], source heat in [0.02, 0.40], and the APR1 policy blob verifies against its SHA-256."
+falsification = "Falsified if diffusion k > 0.25 makes 4k exceed 1.00, any cell leaves [0.00, 1.00], a parameter leaves its range, or the APR1 blob fails to verify; project_and_recover clamps parameters onto the stable range and clamps the temperature field."
+equation_label = "Explicit Diffusion Stability & Cooling"
+equation_mathml = "<math display=\"block\"><mrow><msubsup><mi>T</mi><mi>i</mi><mo>'</mo></msubsup><mo>=</mo><mo>(</mo><mn>1</mn><mo>-</mo><mi>c</mi><mo>)</mo><mo>(</mo><msub><mi>T</mi><mi>i</mi></msub><mo>+</mo><mi>k</mi><munder><mo>&#x2211;</mo><mrow><mi>j</mi><mo>&#x223C;</mo><mi>i</mi></mrow></munder><mo>(</mo><msub><mi>T</mi><mi>j</mi></msub><mo>-</mo><msub><mi>T</mi><mi>i</mi></msub><mo>)</mo><mo>)</mo><mo>,</mo><mspace width=\"0.5em\"/><mn>4</mn><mi>k</mi><mo>&#x2264;</mo><mn>1</mn></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Move one cell per tick"
+
+[[game.controls]]
+key = "Tap grid"
+action = "Step toward the tapped cell"
+
+[[game.controls]]
+key = "Space"
+action = "Start next round"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset round"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"
