@@ -2,5 +2,5 @@ aprender_rev = "8ba81f303bfc0bb971cd0c7d4aaad97ca8e2cc57"
 
 [sha256]
 "cloud_boot.js" = "dca0d69aa8a6a98a8f5d06568a5ec03f643abc27dd5a68cf82310f1518e67a1b"
-"cloud_web.js" = "a8ed4923753f5bb952bd1dc74255e1d4d16e6de41c504887a78c20d84f0df66e"
-"cloud_web_bg.wasm" = "7bd702d995d88f3f43f63ce69f1c2ee59097b96ebda328f18e160701f671138b"
+"cloud_web.js" = "10d1f234f2188d6d691c3fddbcc8fe33bbf52456cd21e045b239492c59dd96b7"
+"cloud_web_bg.wasm" = "45d10808d546857fe7a033216448ae88130f08e31e61f96968f34cf2ac87b939"

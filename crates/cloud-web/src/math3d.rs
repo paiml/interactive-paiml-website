@@ -250,10 +250,10 @@ impl OrbitCamera {
         let clamped_pitch = pitch.clamp(-0.25, 1.25);
         let clamped_dist = distance.clamp(4.5, 18.0);
         if !duration_s.is_finite() || duration_s <= 0.01 {
-            self.yaw = yaw;
+            self.yaw = wrap_angle(yaw);
             self.pitch = clamped_pitch;
             self.distance = clamped_dist;
-            self.base_yaw = yaw;
+            self.base_yaw = self.yaw;
             self.base_dist = clamped_dist;
             self.tween = None;
             return;
@@ -283,7 +283,8 @@ impl OrbitCamera {
             self.pitch = tw.from_pitch + (tw.to_pitch - tw.from_pitch) * k;
             self.distance = tw.from_dist + (tw.to_dist - tw.from_dist) * k;
             if tw.elapsed_s >= tw.duration_s {
-                self.base_yaw = tw.to_yaw;
+                self.yaw = wrap_angle(tw.to_yaw);
+                self.base_yaw = self.yaw;
                 self.base_dist = tw.to_dist;
                 self.breathe_t = 0.0;
                 self.tween = None;
@@ -297,7 +298,7 @@ impl OrbitCamera {
             self.yaw = self.base_yaw + 0.10 * (self.breathe_t * 0.42).sin();
             self.distance = self.base_dist - 0.18 * (self.breathe_t * 0.28).sin();
         } else {
-            self.yaw += self.auto_orbit_speed * step;
+            self.yaw = wrap_angle(self.yaw + self.auto_orbit_speed * step);
         }
     }
 
@@ -307,7 +308,7 @@ impl OrbitCamera {
             return;
         }
         self.tween = None;
-        self.yaw -= dx * 0.008;
+        self.yaw = wrap_angle(self.yaw - dx * 0.008);
         self.pitch = (self.pitch + dy * 0.006).clamp(-0.25, 1.25);
         self.base_yaw = self.yaw;
     }
@@ -340,6 +341,12 @@ impl OrbitCamera {
         let view = Mat4::look_at(self.eye(), self.target, Vec3::new(0.0, 1.0, 0.0));
         proj.mul_mat4(view)
     }
+}
+
+/// The same angle within half a turn of zero, where `f32` is precise.
+fn wrap_angle(angle: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (angle + PI).rem_euclid(TAU) - PI
 }
 
 impl Default for OrbitCamera {
@@ -389,6 +396,48 @@ mod tests {
         );
         let mid = Vec3::new(0.0, 0.0, 0.0).lerp(Vec3::new(2.0, 4.0, 6.0), 0.5);
         assert_eq!(mid, Vec3::new(1.0, 2.0, 3.0));
+    }
+
+    #[test]
+    fn orbit_camera_ignores_non_finite_inputs() {
+        for mut cam in [OrbitCamera::new(), OrbitCamera::cinema()] {
+            let (yaw, pitch, distance) = (cam.yaw, cam.pitch, cam.distance);
+            for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                cam.drag(bad, bad);
+                cam.drag(1.0, bad);
+                cam.drag(bad, 1.0);
+                cam.tick(bad, false);
+                cam.zoom(bad);
+                cam.animate_to(bad, 0.4, 10.0, 0.5);
+                cam.animate_to(0.4, bad, 10.0, 0.5);
+                cam.animate_to(0.4, 0.4, bad, 0.5);
+            }
+            assert_eq!((cam.yaw, cam.pitch, cam.distance), (yaw, pitch, distance));
+            assert!(cam.tween.is_none());
+            assert!(cam.view_projection(1.5).m.iter().all(|v| v.is_finite()));
+        }
+    }
+
+    /// Hours of auto-orbit, dragging or scripted moves must not grow the angle: a large `f32`
+    /// loses the precision a smooth orbit needs.
+    #[test]
+    fn yaw_stays_within_one_turn() {
+        let one_turn = std::f32::consts::PI + 1e-4;
+        let mut cam = OrbitCamera::new();
+        for _ in 0..1_000 {
+            cam.tick(0.2, false);
+            assert!(cam.yaw.abs() <= one_turn, "auto-orbit {}", cam.yaw);
+        }
+        for _ in 0..100 {
+            cam.drag(-500.0, 0.0);
+            assert!(cam.yaw.abs() <= one_turn, "drag {}", cam.yaw);
+        }
+        cam.animate_to(40.0, 0.4, 10.0, 0.0);
+        assert!(cam.yaw.abs() <= one_turn, "jump {}", cam.yaw);
+        cam.animate_to(40.0, 0.4, 10.0, 0.2);
+        cam.tick(0.2, false);
+        assert!(cam.yaw.abs() <= one_turn, "tween {}", cam.yaw);
+        assert!((cam.yaw.sin() - 40.0_f32.sin()).abs() < 1e-3);
     }
 
     #[test]

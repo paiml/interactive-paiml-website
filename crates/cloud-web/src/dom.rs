@@ -28,6 +28,7 @@ const SEL_FAILOVER: &str = "button[data-sim-failover]";
 const SEL_STEPS: &str = "[data-sim-steps], [data-sim-readout='sim-days']";
 const SEL_INVARIANT: &str = "[data-sim-invariant], [data-sim-readout='energy-drift']";
 const SEL_METRIC: &str = "[data-sim-metric], [data-sim-readout='angular-momentum-drift']";
+const SEL_SEED: &str = ".sim-readouts p, .meta-grid .meta-item";
 const SEL_POSTER: &str = "[data-sim-poster]";
 
 struct QueryConfig {
@@ -36,6 +37,8 @@ struct QueryConfig {
     width: u32,
     height: u32,
     seed: u64,
+    /// The visitor asked the system for less motion.
+    reduced_motion: bool,
     skin: StageSkin,
 }
 
@@ -52,6 +55,7 @@ impl QueryConfig {
                 .get_attribute("data-sim-seed")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(DEFAULT_SEED),
+            reduced_motion: prefers_reduced_motion(window),
             skin: StageSkin::default(),
         };
         for pair in search.trim_start_matches('?').split('&') {
@@ -85,6 +89,11 @@ impl QueryConfig {
     }
 }
 
+fn prefers_reduced_motion(window: &Window) -> bool {
+    let query = window.match_media("(prefers-reduced-motion: reduce)");
+    query.ok().flatten().is_some_and(|m| m.matches())
+}
+
 fn is_truthy(v: &str) -> bool {
     v == "1" || v.eq_ignore_ascii_case("true")
 }
@@ -108,6 +117,9 @@ struct AppState {
     locked_size: (u32, u32),
     seed: u64,
     running: bool,
+    reduced_motion: bool,
+    /// The WebGL context is lost: nothing is drawn and the poster stands in.
+    context_lost: bool,
     dragging: bool,
     last_x: f32,
     last_y: f32,
@@ -116,6 +128,9 @@ struct AppState {
     steps_el: Option<Element>,
     invariant_el: Option<Element>,
     metric_el: Option<Element>,
+    toggle_btn: Option<Element>,
+    failover_btn: Option<Element>,
+    poster: Option<HtmlElement>,
 }
 
 impl AppState {
@@ -144,8 +159,8 @@ impl AppState {
             let dpr = self.device_pixel_ratio();
             let rect = self.canvas.get_bounding_client_rect();
             (
-                ((rect.width().max(300.0)) * dpr) as u32,
-                ((rect.height().max(220.0)) * dpr) as u32,
+                ((rect.width().max(1.0)) * dpr) as u32,
+                ((rect.height().max(1.0)) * dpr) as u32,
             )
         };
         if self.canvas.width() != w || self.canvas.height() != h {
@@ -166,21 +181,32 @@ impl AppState {
             el.set_text_content(Some(&self.sim.steps.to_string()));
         }
         if let Some(el) = &self.invariant_el {
-            let err = self.sim.littles_law_abs_error();
-            let res = self.sim.littles_law_residual() * 100.0;
-            let text = format!("|L - λW| = {err:.3} ({res:.1}%)");
+            let text = if self.sim.total_completed == 0 {
+                "|L - λW| = —".to_string()
+            } else {
+                let err = self.sim.littles_law_abs_error();
+                let res = self.sim.littles_law_residual() * 100.0;
+                format!("|L - λW| = {err:.3} ({res:.1}%)")
+            };
             el.set_text_content(Some(&text));
         }
         if let Some(el) = &self.metric_el {
             let healthy = self.sim.healthy_az_count();
-            let rps = self.sim.throughput_lambda();
-            let p99 = self.sim.p99_ms();
-            let text = format!("AZs {healthy}/3 · {rps:.1} req/s · p99 {p99:.0} ms");
+            let text = self.sim.measured_p99_ms().map_or_else(
+                || format!("AZs {healthy}/3 · — req/s · p99 —"),
+                |p99| {
+                    let rps = self.sim.throughput_lambda();
+                    format!("AZs {healthy}/3 · {rps:.1} req/s · p99 {p99:.0} ms")
+                },
+            );
             el.set_text_content(Some(&text));
         }
     }
 
     fn render_frame(&mut self) {
+        if self.context_lost {
+            return;
+        }
         let (w, h) = self.sync_canvas_size();
         let aspect = (w as f32) / (h.max(1) as f32);
         let eye = self.camera.eye();
@@ -239,16 +265,79 @@ impl AppState {
         self.sim.reset(self.seed);
         let cur_skin = self.skin;
         self.apply_skin(cur_skin);
-        self.camera = if self.cinema_only {
-            OrbitCamera::cinema()
-        } else {
-            OrbitCamera::new()
+        self.prepare_opening();
+    }
+
+    /// The opening camera, plus live traffic already in flight on the video stage.
+    fn prepare_opening(&mut self) {
+        if self.cinema_only {
+            self.camera = OrbitCamera::cinema();
+            for _ in 0..60 {
+                self.sim.step(1.0 / 30.0);
+            }
+            return;
+        }
+        self.camera = OrbitCamera::new();
+        if self.reduced_motion {
+            self.camera.auto_orbit_speed = 0.0;
+        }
+    }
+
+    /// Visitors who ask for less motion start, and restart, on a still scene.
+    fn autoplays(&self) -> bool {
+        !self.manual_step && !(self.reduced_motion && !self.cinema_only)
+    }
+
+    /// Makes the buttons say what a click on them does now.
+    fn sync_buttons(&self) {
+        if let Some(btn) = &self.toggle_btn {
+            btn.set_text_content(Some(if self.running { "Pause" } else { "Play" }));
+            let _ = btn.set_attribute("aria-pressed", if self.running { "false" } else { "true" });
+        }
+        if let Some(btn) = &self.failover_btn {
+            let (label, pressed) = match self.sim.azs[FAILOVER_AZ_INDEX].health {
+                AzHealth::Tripped => ("Recover AZ-1c", "true"),
+                AzHealth::Healthy => ("Trip AZ-1c Failover", "false"),
+            };
+            btn.set_text_content(Some(label));
+            let _ = btn.set_attribute("aria-pressed", pressed);
+        }
+    }
+
+    /// Shows the scene and its labels, or the poster in their place.
+    fn show_scene(&self, visible: bool) {
+        if let Some(poster) = &self.poster {
+            let _ = if visible {
+                poster.set_attribute("hidden", "")
+            } else {
+                poster.remove_attribute("hidden")
+            };
+            set_displayed(poster, !visible);
+        }
+        if let Some(overlay) = &self.overlay_canvas {
+            set_displayed(overlay, visible);
+        }
+    }
+
+    fn lose_context(&mut self) {
+        self.context_lost = true;
+        self.show_scene(false);
+    }
+
+    fn restore_context(&mut self) {
+        let Ok(renderer) = WebGlRenderer::new(&self.canvas) else {
+            return;
         };
+        self.renderer = renderer;
+        self.context_lost = false;
+        self.render_frame();
+        self.show_scene(true);
     }
 
     fn trigger_event(&mut self, name: &str) {
         let key = name.trim().to_ascii_lowercase();
         self.dispatch_event(&key);
+        self.sync_buttons();
         self.render_frame();
         self.update_readouts();
     }
@@ -293,12 +382,18 @@ impl AppState {
         };
         self.last_timestamp_ms = Some(timestamp_ms);
 
+        if self.context_lost {
+            return;
+        }
         if self.running && !self.manual_step {
             self.step_deterministic(dt);
-        } else {
-            self.camera.tick(dt as f32, self.dragging);
-            self.render_frame();
+            return;
         }
+        // Paused is still: only a scripted camera move still runs, and dragging still works.
+        if !self.manual_step && self.camera.tween.is_some() {
+            self.camera.tick(dt as f32, self.dragging);
+        }
+        self.render_frame();
     }
 }
 
@@ -335,16 +430,41 @@ fn find_scoped(scope: &Option<Element>, document: &Document, selector: &str) -> 
     document.query_selector(selector).ok().flatten()
 }
 
-fn hide_poster(canvas: &HtmlCanvasElement, scope: &Option<Element>, document: &Document) {
+fn find_poster(
+    canvas: &HtmlCanvasElement,
+    scope: &Option<Element>,
+    document: &Document,
+) -> Option<HtmlElement> {
     let stage = canvas.closest(".sim-stage").ok().flatten();
-    let poster = stage
+    stage
         .as_ref()
         .and_then(|el| el.query_selector(SEL_POSTER).ok().flatten())
-        .or_else(|| find_scoped(scope, document, SEL_POSTER));
-    if let Some(el) = poster {
-        let _ = el.set_attribute("hidden", "");
-        if let Ok(html) = el.dyn_into::<HtmlElement>() {
-            let _ = html.style().set_property("display", "none");
+        .or_else(|| find_scoped(scope, document, SEL_POSTER))
+        .and_then(|el| el.dyn_into::<HtmlElement>().ok())
+}
+
+fn set_displayed(el: &HtmlElement, shown: bool) {
+    let _ = if shown {
+        el.style().remove_property("display").map(|_| ())
+    } else {
+        el.style().set_property("display", "none")
+    };
+}
+
+/// The page prints the seed it was built with; `?seed=` runs another one, so print that.
+fn print_seed(document: &Document, seed: u64) {
+    let Ok(rows) = document.query_selector_all(SEL_SEED) else {
+        return;
+    };
+    for i in 0..rows.length() {
+        let Some(row) = rows.item(i).and_then(|n| n.dyn_into::<Element>().ok()) else {
+            continue;
+        };
+        if !row.text_content().unwrap_or_default().contains("Seed") {
+            continue;
+        }
+        if let Ok(Some(value)) = row.query_selector("span, dd") {
+            value.set_text_content(Some(&seed.to_string()));
         }
     }
 }
@@ -459,6 +579,18 @@ fn draw_overlay_2d(ctx: &CanvasRenderingContext2d, w: f64, h: f64, layout: &Over
     let _ = ctx.fill_text(layout.title, layout.title_x as f64, layout.title_y as f64);
     ctx.restore();
 
+    if !layout.note.is_empty() {
+        ctx.save();
+        ctx.set_font(&format!(
+            "500 {:.0}px 'IBM Plex Sans', 'Inter', system-ui, sans-serif",
+            layout.note_px
+        ));
+        ctx.set_fill_style_str("#ebe7dd");
+        ctx.set_text_baseline("alphabetic");
+        let _ = ctx.fill_text(layout.note, layout.title_x as f64, layout.note_y as f64);
+        ctx.restore();
+    }
+
     for pill in &layout.pills {
         draw_pill(ctx, pill, scale);
     }
@@ -547,13 +679,13 @@ fn mount_canvas(window: &Window, document: &Document, canvas: HtmlCanvasElement)
         apply_canvas_only_chrome(document, &canvas, &overlay_canvas);
     }
 
+    if canvas.get_attribute("data-sim-seed") != Some(cfg.seed.to_string()) {
+        print_seed(document, cfg.seed);
+    }
+
     let mut app = AppState {
         sim: LoadBalancerSim::new(cfg.seed),
-        camera: if cfg.canvas_only {
-            OrbitCamera::cinema()
-        } else {
-            OrbitCamera::new()
-        },
+        camera: OrbitCamera::new(),
         geom: SceneGeometry::new(),
         renderer,
         canvas: canvas.clone(),
@@ -565,7 +697,9 @@ fn mount_canvas(window: &Window, document: &Document, canvas: HtmlCanvasElement)
         manual_step: cfg.manual_step,
         locked_size: (cfg.width, cfg.height),
         seed: cfg.seed,
-        running: !cfg.manual_step,
+        running: false,
+        reduced_motion: cfg.reduced_motion,
+        context_lost: false,
         dragging: false,
         last_x: 0.0,
         last_y: 0.0,
@@ -574,22 +708,24 @@ fn mount_canvas(window: &Window, document: &Document, canvas: HtmlCanvasElement)
         steps_el: find_scoped(&scope, document, SEL_STEPS),
         invariant_el: find_scoped(&scope, document, SEL_INVARIANT),
         metric_el: find_scoped(&scope, document, SEL_METRIC),
+        toggle_btn: find_scoped(&scope, document, SEL_TOGGLE),
+        failover_btn: find_scoped(&scope, document, SEL_FAILOVER),
+        poster: find_poster(&canvas, &scope, document),
     };
     app.apply_skin(cfg.skin);
-
-    // Pre-warm 60 steps in cinema mode so frame 0 opens with live in-flight packets!
-    if cfg.canvas_only {
-        for _ in 0..60 {
-            app.sim.step(1.0 / 30.0);
-        }
+    app.prepare_opening();
+    app.running = app.autoplays();
+    if cfg.reduced_motion {
+        app.sync_buttons();
     }
 
     app.render_frame();
     app.update_readouts();
-    hide_poster(&canvas, &scope, document);
+    app.show_scene(true);
 
     let state = Rc::new(RefCell::new(app));
     install_paiml_sim_bridge(window, &state);
+    wire_context_loss(&canvas, &state);
     if !cfg.canvas_only {
         wire_pointer_controls(&canvas, &state);
         wire_button_controls(&scope, document, &state);
@@ -651,12 +787,13 @@ fn install_paiml_sim_bridge(window: &Window, state: &Rc<RefCell<AppState>>) {
     let info_fn = Closure::<dyn FnMut() -> String>::new(move || {
         if let Ok(s) = st_info.try_borrow() {
             format!(
-                "{{\"skin\":\"{}\",\"steps\":{},\"packets\":{},\"healthy_azs\":{},\"p99_ms\":{:.1}}}",
+                "{{\"skin\":\"{}\",\"steps\":{},\"packets\":{},\"healthy_azs\":{},\"p99_ms\":{:.1},\"yaw\":{:.4}}}",
                 s.skin.slug,
                 s.sim.steps,
                 s.sim.packets.len(),
                 s.sim.healthy_az_count(),
-                s.sim.p99_ms()
+                s.sim.p99_ms(),
+                s.camera.yaw
             )
         } else {
             "{}".to_string()
@@ -668,7 +805,34 @@ fn install_paiml_sim_bridge(window: &Window, state: &Rc<RefCell<AppState>>) {
     let _ = Reflect::set(window, &JsValue::from_str("__paimlSim"), &api);
 }
 
+/// A lost context leaves an empty canvas: show the poster instead, and rebuild the renderer if
+/// the browser gives the context back (it only does so when the loss event is cancelled).
+fn wire_context_loss(canvas: &HtmlCanvasElement, state: &Rc<RefCell<AppState>>) {
+    for lost in [true, false] {
+        let st = Rc::clone(state);
+        let cb = Closure::<dyn FnMut(Event)>::new(move |ev: Event| {
+            ev.prevent_default();
+            if let Ok(mut s) = st.try_borrow_mut() {
+                if lost {
+                    s.lose_context();
+                } else {
+                    s.restore_context();
+                }
+            }
+        });
+        let name = if lost {
+            "webglcontextlost"
+        } else {
+            "webglcontextrestored"
+        };
+        let _ = canvas.add_event_listener_with_callback(name, cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+}
+
 fn wire_pointer_controls(canvas: &HtmlCanvasElement, state: &Rc<RefCell<AppState>>) {
+    // The site turns touch gestures off on stage canvases; a vertical swipe must still scroll.
+    let _ = canvas.style().set_property("touch-action", "pan-y");
     wire_pointer_down(canvas, state);
     wire_pointer_move(canvas, state);
     wire_pointer_release(canvas, state);
@@ -728,9 +892,14 @@ fn wire_pointer_release(canvas: &HtmlCanvasElement, state: &Rc<RefCell<AppState>
     }
 }
 
+/// Ctrl+wheel (and a trackpad pinch, which browsers report the same way) zooms; a plain wheel
+/// is left to scroll the page.
 fn wire_wheel_zoom(canvas: &HtmlCanvasElement, state: &Rc<RefCell<AppState>>) {
     let st_wheel = Rc::clone(state);
     let on_wheel = Closure::<dyn FnMut(WheelEvent)>::new(move |ev: WheelEvent| {
+        if !ev.ctrl_key() && !ev.meta_key() {
+            return;
+        }
         ev.prevent_default();
         if let Ok(mut s) = st_wheel.try_borrow_mut() {
             s.camera.zoom(ev.delta_y() as f32);
@@ -745,73 +914,35 @@ fn wire_button_controls(
     document: &Document,
     state: &Rc<RefCell<AppState>>,
 ) {
-    let toggle_btn = find_scoped(scope, document, SEL_TOGGLE);
-    let failover_btn = find_scoped(scope, document, SEL_FAILOVER);
-    if let Some(btn) = &toggle_btn {
-        wire_toggle_button(btn, state);
-    }
-    if let Some(btn) = &failover_btn {
-        wire_failover_button(btn, state);
-    }
-    if let Some(btn) = find_scoped(scope, document, SEL_RESET) {
-        wire_reset_button(&btn, state, toggle_btn, failover_btn);
-    }
-}
-
-fn wire_toggle_button(btn: &Element, state: &Rc<RefCell<AppState>>) {
-    let st = Rc::clone(state);
-    let btn_clone = btn.clone();
-    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-        if let Ok(mut s) = st.try_borrow_mut() {
-            s.running = !s.running;
-            btn_clone.set_text_content(Some(if s.running { "Pause" } else { "Play" }));
-            let _ =
-                btn_clone.set_attribute("aria-pressed", if s.running { "false" } else { "true" });
-        }
+    wire_button(scope, document, SEL_TOGGLE, state, |s| {
+        s.running = !s.running
     });
-    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-    cb.forget();
-}
-
-fn wire_failover_button(btn: &Element, state: &Rc<RefCell<AppState>>) {
-    let st = Rc::clone(state);
-    let btn_clone = btn.clone();
-    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-        if let Ok(mut s) = st.try_borrow_mut() {
-            let health = s.sim.toggle_az_failover(FAILOVER_AZ_INDEX);
-            let (label, pressed) = match health {
-                AzHealth::Tripped => ("Recover AZ-1c", "true"),
-                AzHealth::Healthy => ("Trip AZ-1c Failover", "false"),
-            };
-            btn_clone.set_text_content(Some(label));
-            let _ = btn_clone.set_attribute("aria-pressed", pressed);
-            s.update_readouts();
-        }
+    wire_button(scope, document, SEL_FAILOVER, state, |s| {
+        s.sim.toggle_az_failover(FAILOVER_AZ_INDEX);
+        s.update_readouts();
     });
-    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-    cb.forget();
+    wire_button(scope, document, SEL_RESET, state, |s| {
+        s.trigger_event("reset");
+        s.running = s.autoplays();
+        s.last_timestamp_ms = None;
+    });
 }
 
-fn wire_reset_button(
-    btn: &Element,
+fn wire_button(
+    scope: &Option<Element>,
+    document: &Document,
+    selector: &str,
     state: &Rc<RefCell<AppState>>,
-    toggle_reset: Option<Element>,
-    failover_reset: Option<Element>,
+    act: fn(&mut AppState),
 ) {
+    let Some(btn) = find_scoped(scope, document, selector) else {
+        return;
+    };
     let st = Rc::clone(state);
     let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
         if let Ok(mut s) = st.try_borrow_mut() {
-            s.trigger_event("reset");
-            s.running = true;
-            s.last_timestamp_ms = None;
-        }
-        if let Some(t_btn) = &toggle_reset {
-            t_btn.set_text_content(Some("Pause"));
-            let _ = t_btn.set_attribute("aria-pressed", "false");
-        }
-        if let Some(f_btn) = &failover_reset {
-            f_btn.set_text_content(Some("Trip AZ-1c Failover"));
-            let _ = f_btn.set_attribute("aria-pressed", "false");
+            act(&mut s);
+            s.sync_buttons();
         }
     });
     let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());

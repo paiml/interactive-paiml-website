@@ -50,7 +50,6 @@ pub struct StageSkin {
     pub beat_title: &'static str,
     pub core_label: &'static str,
     pub tier2_labels: [&'static str; 3],
-    pub payload_tag: &'static str,
     pub payload_shape: PayloadShape,
     pub primary_color: [f32; 4],
     pub secondary_color: [f32; 4],
@@ -122,7 +121,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "AWS ALB · Java Microservices",
         core_label: "AWS ALB",
         tier2_labels: ["us-east-1a", "us-east-1b", "us-east-1c"],
-        payload_tag: "app.jar",
         payload_shape: PayloadShape::HexPrism,
         primary_color: [1.0, 0.690, 0.0, 1.0],
         secondary_color: [1.0, 0.478, 0.271, 1.0],
@@ -131,9 +129,9 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         rim_tint: [1.0, 0.84, 0.62],
         accent_hex: "#ffb000",
         secondary_hex: "#ff7a45",
-        arrival_rate: 16.0,
-        service_rate_per_target: 3.4,
-        target_height_scale: 1.25,
+        arrival_rate: 18.0,
+        service_rate_per_target: 4.5,
+        target_height_scale: 0.85,
     },
     StageSkin {
         id: StageSkinId::AwsAlbPython,
@@ -141,7 +139,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "AWS ALB · Python FastAPI Fleet",
         core_label: "AWS ALB",
         tier2_labels: ["us-east-1a", "us-east-1b", "us-east-1c"],
-        payload_tag: "fastapi.py",
         payload_shape: PayloadShape::TwinRingCapsule,
         primary_color: [0.486, 0.769, 1.0, 1.0],
         secondary_color: [1.0, 0.690, 0.0, 1.0],
@@ -150,9 +147,9 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         rim_tint: [0.76, 0.90, 1.0],
         accent_hex: "#7cc4ff",
         secondary_hex: "#ffb000",
-        arrival_rate: 19.0,
-        service_rate_per_target: 4.2,
-        target_height_scale: 1.0,
+        arrival_rate: 18.0,
+        service_rate_per_target: 4.5,
+        target_height_scale: 0.85,
     },
     StageSkin {
         id: StageSkinId::AwsAlbRust,
@@ -160,7 +157,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "AWS ALB · Rust Axum Fleet",
         core_label: "AWS ALB",
         tier2_labels: ["us-east-1a", "us-east-1b", "us-east-1c"],
-        payload_tag: "axum.rs",
         payload_shape: PayloadShape::AerodynamicChevron,
         primary_color: [1.0, 0.624, 0.110, 1.0],
         secondary_color: [0.420, 0.851, 0.408, 1.0],
@@ -169,17 +165,16 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         rim_tint: [1.0, 0.86, 0.64],
         accent_hex: "#ff9f1c",
         secondary_hex: "#6bd968",
-        arrival_rate: 28.0,
-        service_rate_per_target: 11.0,
-        target_height_scale: 0.68,
+        arrival_rate: 18.0,
+        service_rate_per_target: 4.5,
+        target_height_scale: 0.85,
     },
     StageSkin {
         id: StageSkinId::DatabricksAiGateway,
         slug: "databricks-ai-gateway",
         beat_title: "Databricks AI Gateway",
         core_label: "AI Gateway",
-        tier2_labels: ["Rate Limit", "Guardrails", "Usage Log"],
-        payload_tag: "prompt · tok",
+        tier2_labels: ["Rate Limit", "Routing", "Usage Log"],
         payload_shape: PayloadShape::TokenBlock,
         primary_color: [1.0, 0.690, 0.0, 1.0],
         secondary_color: [0.420, 0.851, 0.408, 1.0],
@@ -198,7 +193,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "Unity Catalog Model Registry",
         core_label: "main.ml.fare_model",
         tier2_labels: ["v1 · retired", "v2 · @champion", "v3 · @challenger"],
-        payload_tag: "@champion",
         payload_shape: PayloadShape::ChampionRing,
         primary_color: [1.0, 0.690, 0.0, 1.0],
         secondary_color: [0.486, 0.769, 1.0, 1.0],
@@ -217,7 +211,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "MLflow Experiment Lineage",
         core_label: "MLflow Tracking",
         tier2_labels: ["Delta Datasets", "Feature Pipeline", "Trained Models"],
-        payload_tag: "run · trace",
         payload_shape: PayloadShape::TokenBlock,
         primary_color: [1.0, 0.690, 0.0, 1.0],
         secondary_color: [0.486, 0.769, 1.0, 1.0],
@@ -235,8 +228,7 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         slug: "pmat-tdg-gate",
         beat_title: "PMAT TDG Quality Gate",
         core_label: "PMAT TDG Gate",
-        tier2_labels: ["Complexity", "Coverage", "SATD = 0"],
-        payload_tag: "TDG A+",
+        tier2_labels: ["Complexity", "Coverage", "SATD"],
         payload_shape: PayloadShape::AerodynamicChevron,
         primary_color: [0.420, 0.851, 0.408, 1.0],
         secondary_color: [1.0, 0.690, 0.0, 1.0],
@@ -255,7 +247,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "Databricks AI Playground",
         core_label: "AI Playground",
         tier2_labels: ["Model Compare", "System Prompt", "UC Tools"],
-        payload_tag: "prompt · tool",
         payload_shape: PayloadShape::TokenBlock,
         primary_color: [0.486, 0.769, 1.0, 1.0],
         secondary_color: [1.0, 0.690, 0.0, 1.0],
@@ -274,7 +265,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "Databricks RAG Pipeline",
         core_label: "RAG Orchestrator",
         tier2_labels: ["LLM Grounding", "Chunk & Embed", "AI Search L2"],
-        payload_tag: "vec · chunk",
         payload_shape: PayloadShape::HexPrism,
         primary_color: [1.0, 0.690, 0.0, 1.0],
         secondary_color: [0.486, 0.769, 1.0, 1.0],
@@ -293,7 +283,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "PMAT-RAG Hybrid Fusion",
         core_label: "RRF Fusion Core",
         tier2_labels: ["TDG Weight", "Code AST", "Git History"],
-        payload_tag: "RRF · AST",
         payload_shape: PayloadShape::AerodynamicChevron,
         primary_color: [0.420, 0.851, 0.408, 1.0],
         secondary_color: [0.486, 0.769, 1.0, 1.0],
@@ -312,7 +301,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "BPE Tokenization Pipeline",
         core_label: "BPE Tokenizer",
         tier2_labels: ["Vocab IDs", "Byte Pairs", "Merge Table"],
-        payload_tag: "subword · id",
         payload_shape: PayloadShape::TokenBlock,
         primary_color: [1.0, 0.690, 0.0, 1.0],
         secondary_color: [1.0, 0.478, 0.271, 1.0],
@@ -331,7 +319,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "Lakehouse Medallion Architecture",
         core_label: "Delta Lakehouse",
         tier2_labels: ["Gold Curated", "Bronze Raw", "Silver Clean"],
-        payload_tag: "parquet · acid",
         payload_shape: PayloadShape::HexPrism,
         primary_color: [1.0, 0.690, 0.0, 1.0],
         secondary_color: [0.486, 0.769, 1.0, 1.0],
@@ -350,7 +337,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "Databricks Control & Compute Planes",
         core_label: "Control Plane",
         tier2_labels: ["Cloud Storage", "Classic Compute", "Serverless"],
-        payload_tag: "job · cluster",
         payload_shape: PayloadShape::TwinRingCapsule,
         primary_color: [0.486, 0.769, 1.0, 1.0],
         secondary_color: [0.420, 0.851, 0.408, 1.0],
@@ -369,7 +355,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "Delta Lake ACID Transactions",
         core_label: "_delta_log",
         tier2_labels: ["Schema Guard", "Atomic Commit", "MVCC Isolation"],
-        payload_tag: "txn · commit",
         payload_shape: PayloadShape::AerodynamicChevron,
         primary_color: [0.420, 0.851, 0.408, 1.0],
         secondary_color: [1.0, 0.690, 0.0, 1.0],
@@ -388,7 +373,6 @@ const SKIN_PRESETS: [StageSkin; 15] = [
         beat_title: "AWS ALB · Multi-AZ",
         core_label: "AWS ALB",
         tier2_labels: ["us-east-1a", "us-east-1b", "us-east-1c"],
-        payload_tag: "request",
         payload_shape: PayloadShape::AerodynamicChevron,
         primary_color: [1.0, 0.624, 0.110, 1.0],
         secondary_color: [0.420, 0.851, 0.408, 1.0],
@@ -421,18 +405,23 @@ impl StageSkin {
         SKIN_PRESETS[id as usize]
     }
 
-    /// Formats the spotlight metric pill text for the current simulation telemetry.
+    /// Formats the spotlight pill: the simulation's own p99, or a dash before there is one.
     #[must_use]
-    pub fn format_spotlight(&self, p99_ms: f64, rps: f64, promo: &ChampionPromotion) -> String {
-        match self.id {
-            // Every number is the simulation's own measurement, as in the page readouts.
-            StageSkinId::AwsAlb => format!("p99 {p99_ms:.0} ms"),
-            StageSkinId::AwsAlbJar | StageSkinId::AwsAlbPython | StageSkinId::AwsAlbRust => {
-                format!("{} · p99 {p99_ms:.0} ms", self.payload_tag)
-            }
-            StageSkinId::DatabricksAiGateway => format!("{rps:.1} req/s · guardrails"),
-            StageSkinId::UcModelRegistry => format_uc_spotlight(promo),
-            _ => static_spotlight(self.id).to_string(),
+    pub fn format_spotlight(&self, p99_ms: Option<f64>, promo: &ChampionPromotion) -> String {
+        if self.id == StageSkinId::UcModelRegistry {
+            return format_uc_spotlight(promo);
+        }
+        p99_ms.map_or_else(|| "p99 —".to_string(), |ms| format!("p99 {ms:.0} ms"))
+    }
+
+    /// On-screen mark for a lesson skin: its labels name a concept, while everything that moves
+    /// is the load-balancer simulation. Empty for the lab itself.
+    #[must_use]
+    pub fn disclaimer(&self) -> &'static str {
+        if self.id == StageSkinId::AwsAlb {
+            ""
+        } else {
+            "Illustrative labels · simulated traffic"
         }
     }
 
@@ -446,28 +435,6 @@ impl StageSkin {
             self.tier2_labels
         }
     }
-}
-
-const STATIC_SPOTLIGHTS: &[(StageSkinId, &str)] = &[
-    (StageSkinId::MlflowLineage, "runs · params · metrics"),
-    (StageSkinId::PmatTdgGate, "complexity · coverage · SATD"),
-    (StageSkinId::AiPlayground, "side-by-side · UC tools"),
-    (StageSkinId::RagPipeline, "L2 dist · 1/(1+d^2)"),
-    (StageSkinId::PmatRagFusion, "reciprocal rank fusion"),
-    (StageSkinId::TokenizationBpe, "Llama 2 32K · Llama 3 128K"),
-    (
-        StageSkinId::LakehouseMedallion,
-        "ACID · Schema · Open Parquet",
-    ),
-    (StageSkinId::DatabricksPlanes, "AWS · Azure · GCP"),
-    (StageSkinId::DeltaLakeAcid, "Delta Default · Time Travel"),
-];
-
-fn static_spotlight(id: StageSkinId) -> &'static str {
-    STATIC_SPOTLIGHTS
-        .iter()
-        .find_map(|&(skin, label)| (skin == id).then_some(label))
-        .unwrap_or("Delta Default · Time Travel")
 }
 
 fn format_uc_spotlight(promo: &ChampionPromotion) -> String {
@@ -658,58 +625,43 @@ mod tests {
         }
     }
 
+    /// The three language skins are one load balancer with different paint: any difference in
+    /// traffic, service rate or target height would read as a benchmark nobody ran.
+    #[test]
+    fn language_skins_imply_no_comparison() {
+        let neutral = StageSkin::default();
+        for name in ["jar", "python", "rust"] {
+            let skin = StageSkin::from_query(name);
+            assert_eq!(skin.arrival_rate, neutral.arrival_rate, "{name}");
+            assert_eq!(
+                skin.service_rate_per_target, neutral.service_rate_per_target,
+                "{name}"
+            );
+            assert_eq!(
+                skin.target_height_scale, neutral.target_height_scale,
+                "{name}"
+            );
+        }
+    }
+
     #[test]
     fn spotlight_and_labels_cover_every_skin_and_promotion_phase() {
         let mut promo = ChampionPromotion::default();
         assert!(!promo.in_flight());
-        // Spotlight numbers are the measured inputs, never scaled or clamped.
-        assert_eq!(
-            StageSkin::default().format_spotlight(812.4, 18.0, &promo),
-            "p99 812 ms"
-        );
-        assert_eq!(
-            StageSkin::for_id(StageSkinId::AwsAlbJar).format_spotlight(812.4, 16.0, &promo),
-            "app.jar · p99 812 ms"
-        );
-        assert!(StageSkin::for_id(StageSkinId::AwsAlbPython)
-            .format_spotlight(34.0, 19.0, &promo)
-            .contains("fastapi.py"));
-        assert!(StageSkin::for_id(StageSkinId::AwsAlbRust)
-            .format_spotlight(24.0, 28.0, &promo)
-            .contains("axum.rs"));
-        assert!(StageSkin::for_id(StageSkinId::DatabricksAiGateway)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("20.0 req/s"));
-        assert!(StageSkin::for_id(StageSkinId::MlflowLineage)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("params"));
-        assert!(StageSkin::for_id(StageSkinId::PmatTdgGate)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("coverage"));
-        assert!(StageSkin::for_id(StageSkinId::AiPlayground)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("UC tools"));
-        assert!(StageSkin::for_id(StageSkinId::RagPipeline)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("1/(1+d^2)"));
-        assert!(StageSkin::for_id(StageSkinId::PmatRagFusion)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("rank fusion"));
-        assert!(StageSkin::for_id(StageSkinId::TokenizationBpe)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("128K"));
-        assert!(StageSkin::for_id(StageSkinId::LakehouseMedallion)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("Open Parquet"));
-        assert!(StageSkin::for_id(StageSkinId::DatabricksPlanes)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("AWS"));
-        assert!(StageSkin::for_id(StageSkinId::DeltaLakeAcid)
-            .format_spotlight(20.0, 20.0, &promo)
-            .contains("Time Travel"));
+        for preset in SKIN_PRESETS {
+            if preset.id == StageSkinId::UcModelRegistry {
+                continue;
+            }
+            // The simulation's number and nothing else, on every skin.
+            let text = preset.format_spotlight(Some(812.4), &promo);
+            assert_eq!(text, "p99 812 ms", "{}", preset.slug);
+            assert_eq!(preset.format_spotlight(None, &promo), "p99 —");
+        }
 
         let uc = StageSkin::for_id(StageSkinId::UcModelRegistry);
-        assert_eq!(uc.format_spotlight(20.0, 18.0, &promo), "@champion -> v2");
+        assert_eq!(uc.format_spotlight(None, &promo), "@champion -> v2");
+        assert_eq!(StageSkin::default().disclaimer(), "");
+        assert!(uc.disclaimer().starts_with("Illustrative"));
         assert_eq!(uc.effective_tier2_labels(&promo)[1], "v2 · @champion");
 
         let positions = [
@@ -723,7 +675,7 @@ mod tests {
         promo.trigger_promote();
         assert!(promo.in_flight());
         assert_eq!(
-            uc.format_spotlight(20.0, 18.0, &promo),
+            uc.format_spotlight(None, &promo),
             "Promoting @champion -> v3"
         );
         promo.step(f32::NAN);
@@ -739,7 +691,7 @@ mod tests {
         promo.step(0.30);
         assert!(!promo.in_flight());
         assert!(promo.lock_flash > 0.0);
-        assert_eq!(uc.format_spotlight(20.0, 18.0, &promo), "@champion -> v3");
+        assert_eq!(uc.format_spotlight(None, &promo), "@champion -> v3");
         assert_eq!(uc.effective_tier2_labels(&promo)[2], "v3 · @champion");
 
         promo.step(0.25);

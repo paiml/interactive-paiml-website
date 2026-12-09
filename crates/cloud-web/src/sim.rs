@@ -174,6 +174,12 @@ impl LoadBalancerSim {
         *self = Self::new(seed);
     }
 
+    /// p99 latency in milliseconds, or `None` until a request has completed.
+    #[must_use]
+    pub fn measured_p99_ms(&self) -> Option<f64> {
+        (self.total_completed > 0).then(|| self.p99_ms())
+    }
+
     /// Toggles circuit-breaker failover for the specified AZ (`0..AZ_COUNT`).
     /// Never allows all AZs to be tripped simultaneously (at least 1 stays healthy).
     pub fn toggle_az_failover(&mut self, az_idx: usize) -> AzHealth {

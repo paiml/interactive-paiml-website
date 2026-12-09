@@ -63,6 +63,10 @@ pub struct OverlayLayout {
     pub title_x: f32,
     pub title_y: f32,
     pub title_px: f32,
+    /// Says a lesson skin is illustrative; empty on the lab itself.
+    pub note: &'static str,
+    pub note_y: f32,
+    pub note_px: f32,
     pub pills: Vec<DiegeticPill>,
 }
 
@@ -93,6 +97,11 @@ impl OverlayStyle {
     /// Live page canvas of `width x height` bitmap pixels at device pixel ratio `dpr`.
     #[must_use]
     pub fn interactive(width: f32, height: f32, dpr: f32) -> Self {
+        let dpr = if dpr.is_finite() {
+            dpr.clamp(1.0, 4.0)
+        } else {
+            1.0
+        };
         Self {
             scale: (height / 1080.0).clamp(Self::LEGIBLE_SCALE * dpr, 2.0),
             compact: width / dpr < Self::COMPACT_CSS_WIDTH,
@@ -162,6 +171,13 @@ pub fn build_overlay_layout(
         title_x: bounds.x_min,
         title_y: 82.0 * bounds.scale,
         title_px: 42.0 * bounds.scale,
+        note: skin.disclaimer(),
+        note_y: if style.compact {
+            height - 9.0 * bounds.scale
+        } else {
+            116.0 * bounds.scale
+        },
+        note_px: 22.0 * bounds.scale,
         pills,
     }
 }
@@ -306,14 +322,15 @@ fn build_spotlight_pill(
         (format!("{} TRIPPED · Rerouting", labels[idx]), "#ff5d3b")
     } else {
         (
-            skin.format_spotlight(sim.p99_ms(), sim.throughput_lambda(), promo),
+            skin.format_spotlight(sim.measured_p99_ms(), promo),
             skin.accent_hex,
         )
     };
     let spot_font = 24.0 * b.scale;
     let (sw, sh) = estimate_pill_size(&spot_text, spot_font, b.scale);
     let sx = (b.x_max - sw).max(b.x_min);
-    let sy = (56.0 * b.scale).clamp(44.0 * b.scale, b.y_max - sh);
+    let top = 44.0 * b.scale;
+    let sy = (56.0 * b.scale).clamp(top, (b.y_max - sh).max(top));
     DiegeticPill {
         role: PillRole::SpotlightMetric,
         text: spot_text,
@@ -514,6 +531,85 @@ mod tests {
         let spot = layout.pills.last().expect("spotlight");
         assert_eq!(spot.role, PillRole::SpotlightMetric);
         assert!(spot.box_x > 480.0);
+    }
+
+    /// `?skin=` is public, so every lesson skin says on screen that it is illustrative, at
+    /// desktop and phone sizes, clear of the labels.
+    #[test]
+    fn every_lesson_skin_is_marked_illustrative() {
+        let sim = LoadBalancerSim::new(6010);
+        let promo = ChampionPromotion::new();
+        for (w, h, dpr) in [(1160.0, 652.0, 1.0), (700.0, 394.0, 2.0)] {
+            let style = OverlayStyle::interactive(w, h, dpr);
+            let vp = OrbitCamera::new().view_projection(w / h);
+            for name in [
+                "aws-alb",
+                "jar",
+                "gateway",
+                "uc",
+                "pmat",
+                "bpe",
+                "control-plane",
+            ] {
+                let skin = StageSkin::from_query(name);
+                let layout = build_overlay_layout(&sim, &skin, &promo, &vp, (w, h), style);
+                let marked = layout.note.starts_with("Illustrative");
+                assert_eq!(marked, name != "aws-alb", "{name}");
+                assert!(layout.note_px >= 11.0 * dpr && layout.note_y < h);
+                let top = layout.note_y - layout.note_px;
+                for p in &layout.pills {
+                    let left_half = p.box_x < w * 0.5;
+                    let clear = p.box_y >= layout.note_y || p.box_y + p.box_h <= top;
+                    assert!(
+                        clear || !left_half,
+                        "{name} {w}: {} {} {} note {top}",
+                        p.text,
+                        p.box_y,
+                        p.box_h
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tiny_canvases_and_odd_pixel_ratios_never_panic() {
+        let sim = LoadBalancerSim::new(6010);
+        let vp = OrbitCamera::new().view_projection(1.0);
+        for dpr in [f32::NAN, 0.0, 0.5, 1.0, 4.0, 9.0] {
+            for (w, h) in [(1.0, 1.0), (640.0, 40.0), (900.0, 60.0), (4000.0, 90.0)] {
+                let style = OverlayStyle::interactive(w, h, dpr);
+                for skin in [StageSkin::default(), StageSkin::from_query("uc")] {
+                    let promo = ChampionPromotion::new();
+                    let layout = build_overlay_layout(&sim, &skin, &promo, &vp, (w, h), style);
+                    assert!(layout.scale.is_finite());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn spotlight_shows_a_dash_until_a_request_completes() {
+        let mut sim = LoadBalancerSim::new(6010);
+        let vp = OrbitCamera::cinema().view_projection(16.0 / 9.0);
+        let spot = |sim: &LoadBalancerSim| {
+            let layout = build_overlay_layout(
+                sim,
+                &StageSkin::default(),
+                &ChampionPromotion::new(),
+                &vp,
+                (1920.0, 1080.0),
+                OverlayStyle::cinema(1080.0),
+            );
+            layout.pills.last().expect("spotlight").text.clone()
+        };
+        assert_eq!(spot(&sim), "p99 —");
+        while sim.total_completed == 0 {
+            assert_eq!(spot(&sim), "p99 —");
+            sim.step(0.02);
+        }
+        assert_eq!(spot(&sim), format!("p99 {:.0} ms", sim.p99_ms()));
+        assert!(sim.p99_ms() > 0.0);
     }
 
     #[test]
