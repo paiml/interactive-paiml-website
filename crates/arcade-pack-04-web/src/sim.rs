@@ -490,7 +490,9 @@ mod tests {
         ctrl.apply_apr_error("APR1 HTTP error");
         assert_eq!(ctrl.invariant_text(), "FALSIFIED: APR1 HTTP error");
         ctrl.reset();
-        assert!(ctrl.invariant_text().starts_with("OK:"));
+        assert_eq!(ctrl.invariant_text(), "FALSIFIED: APR1 HTTP error");
+        ctrl.apply_apr_bytes(&brain.encode_apr(), &brain.file_sha256_hex());
+        assert!(ctrl.invariant_text().ends_with("APR1=OK"));
 
         ctrl.apply_spec_str("diffusion=0.40\ncooling=0.03\nburn=0.60\nsource_heat=0.10");
         assert!(ctrl.invariant_text().starts_with("FALSIFIED: 4k=1.60"));

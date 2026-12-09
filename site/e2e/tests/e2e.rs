@@ -2326,7 +2326,7 @@ async fn verify_heat_runner_stage(
         route,
         "[data-sim-invariant]",
         Duration::from_secs(5),
-        |t| t.starts_with("OK: 4k=0.80<=1.00"),
+        |t| t.starts_with("OK: 4k=0.80<=1.00") && t.contains("APR1=OK"),
     )
     .await;
     assert_no_horizontal_overflow(page, width as f64, route).await;

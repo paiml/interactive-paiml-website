@@ -403,7 +403,6 @@ impl HeatGame {
         self.seed = seed;
         self.round += 1;
         self.steps = 0;
-        self.apr_error = None;
         self.begin();
     }
 
@@ -604,10 +603,15 @@ impl HeatGame {
         }
         if self.tick >= ROUND_TICKS || self.runners.iter().any(|r| r.out) {
             self.status = GameStatus::GameOver;
-            self.winner = match self.runners[0].score.cmp(&self.runners[1].score) {
-                core::cmp::Ordering::Greater => Winner::Player,
-                core::cmp::Ordering::Less => Winner::Rival,
-                core::cmp::Ordering::Equal => Winner::Draw,
+            let [a, b] = self.runners;
+            self.winner = match (a.out, b.out) {
+                (true, false) => Winner::Rival,
+                (false, true) => Winner::Player,
+                _ => match a.score.cmp(&b.score) {
+                    core::cmp::Ordering::Greater => Winner::Player,
+                    core::cmp::Ordering::Less => Winner::Rival,
+                    core::cmp::Ordering::Equal => Winner::Draw,
+                },
             };
         }
     }
@@ -815,6 +819,8 @@ mod tests {
         assert_eq!(g.invariant_text(), "FALSIFIED: APR1 HTTP error");
         assert!(!g.invariant_ok());
         g.reset(8018);
+        assert!(!g.invariant_ok());
+        g.apply_apr_result(Ok(default_policy()));
         assert!(g.invariant_ok());
         g.apply_params(HeatParams {
             diffusion: 0.5,
@@ -936,6 +942,45 @@ mod tests {
         cool.tick(Move::Stay);
         assert_eq!(cool.runners[0].integrity, 1.0);
         assert!(!cool.runners[0].out);
+    }
+
+    #[test]
+    fn a_burned_out_runner_loses_to_a_survivor_whatever_the_score() {
+        for (hp, score, want) in [
+            ([0.1, 5.0], [9, 0], Winner::Rival),
+            ([5.0, 0.1], [0, 9], Winner::Player),
+            ([0.1, 0.1], [1, 2], Winner::Rival),
+            ([0.1, 0.1], [2, 1], Winner::Player),
+            ([0.1, 0.1], [2, 2], Winner::Draw),
+        ] {
+            let mut g = quiet_game();
+            g.field.t.fill(1.0);
+            for i in 0..2 {
+                g.runners[i].integrity = hp[i];
+                g.runners[i].score = score[i];
+            }
+            g.tick(Move::Stay);
+            assert_eq!(g.status, GameStatus::GameOver);
+            assert_eq!(g.winner, want);
+        }
+        let mut g = quiet_game();
+        g.runners[0].score = 0;
+        g.runners[1].score = 3;
+        g.tick(Move::Stay);
+        assert_eq!(g.status, GameStatus::Playing);
+        assert!(!g.runners[0].out && !g.runners[1].out);
+    }
+
+    #[test]
+    fn reset_keeps_a_falsified_policy_until_a_verified_one_loads() {
+        let mut g = quiet_game();
+        g.apply_apr_result(Err("APR1 sha mismatch"));
+        g.reset(8018);
+        assert_eq!(g.invariant_text(), "FALSIFIED: APR1 sha mismatch");
+        assert!(!g.invariant_ok());
+        g.apply_apr_result(Ok(default_policy()));
+        g.reset(8018);
+        assert!(g.invariant_text().ends_with("APR1=OK"));
     }
 
     #[test]

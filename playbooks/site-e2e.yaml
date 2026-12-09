@@ -599,8 +599,8 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "pinball_to_battlezone"
-      from: "game_pinball_stage"
+    - id: "heat_runner_to_battlezone"
+      from: "game_heat_runner_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:
