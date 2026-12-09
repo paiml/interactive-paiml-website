@@ -112,7 +112,7 @@ fn scan_subshell(input: &str, i: &mut usize) -> Result<Tok, String> {
             return Ok(Tok::Subshell(input[start..at].trim().to_string()));
         }
     }
-    Err("syntax error: '(' is not closed".to_string())
+    Err(unclosed('('))
 }
 
 /// Push the whole char at byte `i`, which is always a char boundary, and step past it.
@@ -158,7 +158,7 @@ fn scan_double_quoted(input: &str, i: &mut usize, word: &mut String) -> Result<(
 fn scan_escape(input: &str, i: &mut usize, word: &mut String) -> Result<(), String> {
     *i += 1;
     if matches!(input.as_bytes().get(*i), None | Some(b'\n')) {
-        return Err("syntax error: nothing follows '\\'".to_string());
+        return Err(unsupported('\\'));
     }
     word.push('\x01');
     push_char(input, i, word);
@@ -187,13 +187,13 @@ fn scan_variable(input: &str, i: &mut usize, word: &mut String) -> Result<(), St
 }
 
 fn is_name(name: &str) -> bool {
-    !name.starts_with(|c: char| c.is_ascii_digit())
-        && !name.is_empty()
+    !name.is_empty()
+        && !name.as_bytes()[0].is_ascii_digit()
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn unsupported(c: char) -> String {
-    format!("syntax error: {c} is not supported here; quote it to use it as text")
+    format!("syntax error: {c} is not supported; quote it")
 }
 
 fn is_tok_delim(c: u8) -> bool {
@@ -300,7 +300,7 @@ fn split_chain_segments(tokens: Vec<Tok>) -> Result<Vec<ChainSegment>, String> {
     if !cur_toks.is_empty() {
         segments.push((cur_op, cur_toks));
     } else if needs_command(cur_op) {
-        return Err("syntax error: nothing follows '&&' or '||'".to_string());
+        return Err("syntax error: missing command".to_string());
     }
     Ok(segments)
 }
@@ -331,7 +331,7 @@ fn parse_chain_segments(segments: Vec<ChainSegment>) -> Result<Stmt, String> {
 
 /// Parse a POSIX-subset command line into a `Stmt`.
 pub fn parse_line(input: &str) -> Result<Option<Stmt>, String> {
-    if input.contains('\x01') {
+    if input.bytes().any(|b| b == b'\x01') {
         return Err("syntax error: control character".to_string());
     }
     let trimmed = input.trim();
@@ -358,12 +358,13 @@ pub fn parse_line(input: &str) -> Result<Option<Stmt>, String> {
 
 /// A leading `name() { body }` and what follows it, which must be a new command.
 fn try_parse_func_def(s: &str) -> Option<(Stmt, &str)> {
-    let (name, after) = s.split_once("()")?;
+    let (name, after) = s.split_once('(')?;
+    let after = after.strip_prefix(')')?;
     let name = function_name(name)?;
     let open = after.trim_start().strip_prefix('{')?;
     let close = body_end(open)?;
     let rest = open[close + 1..].trim_start_matches([' ', '\t', '\r']);
-    if !rest.is_empty() && !rest.starts_with([';', '\n', '#']) {
+    if !matches!(rest.bytes().next(), None | Some(b';' | b'\n' | b'#')) {
         return None;
     }
     Some((
@@ -379,7 +380,7 @@ fn function_name(text: &str) -> Option<&str> {
     let name = text.trim();
     let plain = name
         .chars()
-        .all(|c| !c.is_ascii() || c.is_ascii_alphanumeric() || "_-:".contains(c));
+        .all(|c| !c.is_ascii() || c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':'));
     (plain && !name.is_empty()).then_some(name)
 }
 
@@ -401,11 +402,11 @@ fn try_parse_while_true(s: &str) -> Option<&str> {
     let after = after.strip_prefix("true")?.trim_start();
     let after = after.strip_prefix(';')?.trim_start();
     let after = after.strip_prefix("do")?;
-    if !after.starts_with([' ', '\t', '\n']) {
+    if !after.starts_with(char::is_whitespace) {
         return None;
     }
-    let body = after.strip_suffix("done")?.trim_end_matches([' ', '\t']);
-    Some(body.strip_suffix([';', '\n'])?.trim())
+    let body = after.strip_suffix("done")?.trim_end();
+    Some(body.strip_suffix(';')?.trim())
 }
 
 fn parse_pipeline(tokens: &[Tok]) -> Result<Pipeline, String> {
@@ -460,10 +461,10 @@ fn check_redirects(stages: &[SimpleCommand]) -> Result<(), String> {
     }
     let before_last = &stages[..stages.len() - 1];
     if before_last.iter().any(|s| s.redir.stdout_file.is_some()) {
-        return Err("'>' is only supported on the last command of a pipeline".to_string());
+        return Err("'>' only works on the last command".to_string());
     }
     if stages[1..].iter().any(|s| s.redir.stdin_file.is_some()) {
-        return Err("'<' is only supported on the first command of a pipeline".to_string());
+        return Err("'<' only works on the first command".to_string());
     }
     check_dd_input(stages)
 }
@@ -557,7 +558,7 @@ fn parse_redirect(tok: &Tok, next: Option<&&Tok>, redir: &mut Redir) -> Result<b
         _ => return Ok(false),
     };
     if twice {
-        return Err("a command can redirect its input and its output only once".to_string());
+        return Err("duplicate redirection".to_string());
     }
     Ok(true)
 }

@@ -232,6 +232,17 @@ impl ExecCtx {
     }
 
     /// Report why a command cannot run as typed.
+    /// Make `input`, when there is one, what commands read, and give back what they read before.
+    fn swap_stdin(&mut self, input: Option<Vec<u8>>) -> Option<Option<Vec<u8>>> {
+        input.map(|input| self.stdin.replace(input))
+    }
+
+    fn restore_stdin(&mut self, outer: Option<Option<Vec<u8>>>) {
+        if let Some(outer) = outer {
+            self.stdin = outer;
+        }
+    }
+
     /// Say why a built-in failed.
     fn fail(&mut self, cmd: &str, arg: &str, why: &str) -> (Vec<u8>, i32) {
         self.stderr.push_str(&format!("{cmd}: {arg}: {why}\n"));
@@ -733,9 +744,9 @@ impl GlassKernel {
         };
         let body = self.functions[name].clone();
         let mark = ctx.stdout.len();
-        let rc = with_stdin(input, ctx, |ctx| {
-            self.eval_function_call(name, &body, background, ctx)
-        });
+        let outer = ctx.swap_stdin(input);
+        let rc = self.eval_function_call(name, &body, background, ctx);
+        ctx.restore_stdin(outer);
         self.redirect_since(mark, cmd, rc, ctx)
     }
 
@@ -762,12 +773,14 @@ impl GlassKernel {
         loop {
             let mark = ctx.stdout.len();
             let (part, after) = rest.split_at(self.part_len(rest));
-            let rc = with_stdin(input.take(), ctx, |ctx| match part {
+            let outer = ctx.swap_stdin(input.take());
+            let rc = match part {
                 [(words, cmd)] if self.is_function(words) => {
                     self.eval_function_stage(words, cmd, background, ctx)
                 }
                 _ => self.run_cooperative_pipeline(part, ctx),
-            });
+            };
+            ctx.restore_stdin(outer);
             if after.is_empty() || ctx.fault.is_some() {
                 return rc;
             }
@@ -1219,9 +1232,8 @@ impl GlassKernel {
         match self.vfs.list_dir(&abs) {
             Ok(entries) => {
                 let mut out = String::new();
-                for entry in &entries {
-                    out.push_str(entry);
-                    out.push('\n');
+                for entry in entries {
+                    out += &(entry + "\n");
                 }
                 (out.into_bytes(), 0)
             }
@@ -1239,9 +1251,7 @@ impl GlassKernel {
 
     fn exec_dd(&mut self, args: &[&str], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
         if let Some(bad) = args.iter().find(|arg| !is_dd_operand(arg)) {
-            let rc = ctx.refuse(&format!(
-                "dd: {bad}: only if=/dev/zero, of=FILE, bs=N and count=N are supported"
-            ));
+            let rc = ctx.refuse(&format!("dd: {bad}: not supported"));
             return (Vec::new(), rc);
         }
         let number = |key| dd_value(args, key).and_then(whole_number);
@@ -1477,21 +1487,6 @@ fn first_stdin(kind: &StageKind, file: Option<Vec<u8>>, ctx: &mut ExecCtx) -> Op
     }
 }
 
-/// Run `body` with `input`, when there is one, for its commands to read.
-fn with_stdin(
-    input: Option<Vec<u8>>,
-    ctx: &mut ExecCtx,
-    body: impl FnOnce(&mut ExecCtx) -> i32,
-) -> i32 {
-    if input.is_none() {
-        return body(ctx);
-    }
-    let outer = std::mem::replace(&mut ctx.stdin, input);
-    let rc = body(ctx);
-    ctx.stdin = outer;
-    rc
-}
-
 /// What a filter prints for `chunk`, and whether it is done.
 fn apply_filter_kind(kind: &mut FilterKind, chunk: &[u8], eof: bool) -> (Vec<u8>, bool) {
     match kind {
@@ -1544,9 +1539,12 @@ fn next_line(line_buf: &mut Vec<u8>, eof: bool) -> Option<Vec<u8>> {
 fn filter_grep_chunk(pattern: &str, line_buf: &mut Vec<u8>, eof: bool) -> Vec<u8> {
     let mut emit = Vec::new();
     while let Some(line) = next_line(line_buf, eof) {
-        if String::from_utf8_lossy(&line).contains(pattern) {
-            emit.extend_from_slice(line.strip_suffix(b"\n").unwrap_or(&line));
-            emit.push(b'\n');
+        let mut parts = line.windows(pattern.len().max(1));
+        if pattern.is_empty() || parts.any(|part| part == pattern.as_bytes()) {
+            emit.extend(line);
+            if !emit.ends_with(b"\n") {
+                emit.push(b'\n');
+            }
         }
     }
     emit
@@ -1638,8 +1636,8 @@ impl<'a> Args<'a> {
 
     /// `grep` looks for plain text, so it refuses what a real one reads as a pattern.
     fn check_pattern(&self, cmd: &str) -> Result<(), String> {
-        if cmd == "grep" && self.operands[0].contains(['*', '^', '$', '[', '\\']) {
-            return Err("only plain text can be searched for".to_string());
+        if cmd == "grep" && self.operands[0].bytes().any(|b| b"*^$[\\".contains(&b)) {
+            return Err("patterns are not supported".to_string());
         }
         Ok(())
     }
@@ -1647,7 +1645,7 @@ impl<'a> Args<'a> {
     fn check_count(&self, least: usize, most: usize) -> Result<(), String> {
         match self.operands.len() {
             n if n < least => Err("missing operand".to_string()),
-            n if n > most => Err(format!("too many operands (it takes {most})")),
+            n if n > most => Err("too many operands".to_string()),
             _ => Ok(()),
         }
     }
