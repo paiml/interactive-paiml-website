@@ -97,6 +97,7 @@ pub const CONTROLLED_CONCEPT_TAGS: &[&str] = &[
 /// letters and digits) of the slug, title or equation label, never as a substring.
 const KEYWORD_CONCEPT_TAGS: &[(&str, &str)] = &[
     ("kepler", "n-body-dynamics"),
+    ("keplerian", "n-body-dynamics"),
     ("lagrange", "n-body-dynamics"),
     ("n-body", "n-body-dynamics"),
     ("three-body", "n-body-dynamics"),
@@ -129,6 +130,7 @@ const KEYWORD_CONCEPT_TAGS: &[(&str, &str)] = &[
     ("boids", "swarm-intelligence"),
     ("load-balancer", "cloud-reliability"),
     ("agent", "agentic-systems"),
+    ("agentic", "agentic-systems"),
     ("pid", "control-theory"),
     ("cfl", "numerical-stability"),
 ];
