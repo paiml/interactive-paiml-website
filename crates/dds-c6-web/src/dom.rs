@@ -1,7 +1,7 @@
 //! Browser DOM mount, interactive learner controls, `embed=1&chrome=0&alpha=1`,
 //! and `SIM-BRIDGE-001` `window.__paimlSim` deterministic frame-step host (`wasm32` only).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use wasm_bindgen::closure::Closure;
@@ -18,6 +18,24 @@ use crate::{
     select_bridge_canvas_index, wheel_zoom_factor, DdsC6Controller, DdsC6Preset,
 };
 
+/// Interior-mutable rAF lifecycle state stored behind an `Rc` so `raf_step` can safely check
+/// epochs and clear `running`/`id` even if `RefCell<DdsC6Mount>` is temporarily borrowed.
+struct RafState {
+    running: Cell<bool>,
+    id: Cell<Option<i32>>,
+    gen: Cell<u32>,
+}
+
+impl RafState {
+    fn new() -> Self {
+        Self {
+            running: Cell::new(false),
+            id: Cell::new(None),
+            gen: Cell::new(0),
+        }
+    }
+}
+
 #[allow(clippy::struct_excessive_bools)]
 struct DdsC6Mount {
     window: Window,
@@ -27,15 +45,13 @@ struct DdsC6Mount {
     renderer: Option<WebGl2Renderer>,
     active_raf: Option<Closure<dyn FnMut()>>,
     retired_raf: Option<Closure<dyn FnMut()>>,
-    raf_id: Option<i32>,
+    raf_state: Rc<RafState>,
     last_tick_ms: Option<f64>,
     last_pointer: Option<(f64, f64)>,
     paused_by_context_loss: bool,
-    raf_running: bool,
     in_view: bool,
     needs_poster_hide: bool,
     author_aria_override: bool,
-    raf_gen: u32,
     alpha_mode: bool,
     manual_step: bool,
     pending_size: Option<(u32, u32)>,
@@ -123,7 +139,7 @@ impl DdsC6Mount {
     /// `setParams`, and `setSize` update controller state and DOM readouts without auto-painting
     /// until the caller explicitly invokes `window.__paimlSim.render()`.
     fn repaint_if_idle(&mut self) {
-        if !self.raf_running && !self.manual_step {
+        if !self.raf_state.running.get() && !self.manual_step {
             self.render_current_frame();
         }
     }
@@ -161,17 +177,19 @@ impl DdsC6Mount {
             self.update_readouts();
             self.sync_toggle_button();
         }
-        self.raf_running = false;
+        self.raf_state.running.set(false);
         self.last_tick_ms = None;
         false
     }
 
     fn cancel_pending_raf(&mut self) {
-        if let Some(id) = self.raf_id.take() {
+        if let Some(id) = self.raf_state.id.take() {
             let _ = self.window.cancel_animation_frame(id);
         }
-        self.raf_running = false;
-        self.raf_gen = self.raf_gen.wrapping_add(1);
+        self.raf_state.running.set(false);
+        self.raf_state
+            .gen
+            .set(self.raf_state.gen.get().wrapping_add(1));
         self.retired_raf = self.active_raf.take();
     }
 
@@ -300,12 +318,14 @@ fn mount_all(window: &Window, document: &Document) {
         } else {
             attr
         };
+        // Only bind `?manual_step=1` to the bridge-targeted canvas so secondary canvases on a
+        // multi-sim page remain interactive rather than freezing without a `__paimlSim` handle.
         mount_canvas(
             window,
             &canvas,
             preset,
             reduced,
-            (embed, start_manual, alpha, is_target),
+            (embed, start_manual && is_target, alpha, is_target),
         );
     }
 }
@@ -365,15 +385,13 @@ fn mount_canvas(
         renderer: None,
         active_raf: None,
         retired_raf: None,
-        raf_id: None,
+        raf_state: Rc::new(RafState::new()),
         last_tick_ms: None,
         last_pointer: None,
         paused_by_context_loss: false,
-        raf_running: false,
         in_view: embed,
         needs_poster_hide: true,
         author_aria_override,
-        raf_gen: 0,
         alpha_mode,
         manual_step: start_manual,
         pending_size: None,
@@ -494,6 +512,10 @@ fn bind_render_bridge(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC6Mount>>) 
     render_fn.forget();
 }
 
+/// Expose `SIM-BRIDGE-001` deterministic host API on `window.__paimlSim`.
+///
+/// Under `manual_step=1`, rAF is stopped and handler/bridge mutations mark the controller dirty
+/// without auto-painting until the caller explicitly invokes `render()` / `renderFrame()`.
 fn expose_sim_bridge(window: &Window, mount: &Rc<RefCell<DdsC6Mount>>) {
     let bridge = js_sys::Object::new();
     bind_manual_and_size(&bridge, mount);
@@ -513,7 +535,9 @@ fn wire_reduced_motion(window: &Window, mount: &Rc<RefCell<DdsC6Mount>>) {
         let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
             inner.controller.set_reduced_motion(mql_cb.matches());
             inner.sync_toggle_button();
-            inner.render_current_frame();
+            if !inner.manual_step && inner.in_view {
+                inner.render_current_frame();
+            }
             inner.update_readouts();
             if inner.controller.is_playing() && !inner.manual_step && inner.in_view {
                 inner.last_tick_ms = None;
@@ -584,7 +608,7 @@ fn wire_pointer_move(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC6Mount>>
                 -((cur.0 - prev.0) as f32) * 0.008,
                 ((cur.1 - prev.1) as f32) * 0.008,
             );
-            if !inner.raf_running && !inner.manual_step {
+            if !inner.raf_state.running.get() && !inner.manual_step {
                 inner.render_current_frame();
             }
         }
@@ -617,7 +641,7 @@ fn wire_pointer_up_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC
         ev.prevent_default();
         if let Ok(mut inner) = m_wheel.try_borrow_mut() {
             inner.controller.zoom_camera(factor);
-            if !inner.raf_running && !inner.manual_step {
+            if !inner.raf_state.running.get() && !inner.manual_step {
                 inner.render_current_frame();
             }
         }
@@ -676,7 +700,9 @@ fn wire_reset_button(root: &Element, mount: &Rc<RefCell<DdsC6Mount>>) {
         if let Ok(mut inner) = m.try_borrow_mut() {
             inner.paused_by_context_loss = false;
             inner.controller.reset();
-            inner.render_current_frame();
+            if !inner.manual_step && inner.in_view {
+                inner.render_current_frame();
+            }
             inner.sync_toggle_button();
             inner.sync_scenario_button();
             inner.update_readouts();
@@ -694,7 +720,9 @@ fn wire_scenario_button(root: &Element, mount: &Rc<RefCell<DdsC6Mount>>) {
     let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
         if let Ok(mut inner) = m.try_borrow_mut() {
             inner.controller.cycle_scenario();
-            inner.render_current_frame();
+            if !inner.manual_step && inner.in_view {
+                inner.render_current_frame();
+            }
             inner.sync_scenario_button();
             inner.update_readouts();
         }
@@ -794,35 +822,36 @@ fn schedule_active_raf(m: &mut DdsC6Mount) {
             .request_animation_frame(cb.as_ref().unchecked_ref())
             .ok()
     });
-    m.raf_id = scheduled;
+    m.raf_state.id.set(scheduled);
     if scheduled.is_none() {
-        m.raf_running = false;
+        m.raf_state.running.set(false);
         m.retired_raf = m.active_raf.take();
     }
 }
 
 /// Defer dropping the currently-executing rAF `Closure` until the next loop start so
 /// `raf_step` never frees its own active closure while still on the stack.
-/// Capturing only `Weak<RefCell<DdsC6Mount>>` avoids rAF-closure `Rc` cycles across
-/// stop/start cycles; page-lifetime DOM event listeners remain `.forget()`-ed for the
-/// document lifetime.
-///
-/// Browser `requestAnimationFrame` callbacks run at the top of a single-threaded event-loop
-/// turn when no JS/WASM `RefCell` borrow is active, so `try_borrow_mut()` cannot observe a
-/// live borrow in normal execution; returning without speculatively rescheduling avoids
-/// orphaned rAF handles without a valid `raf_id`.
-fn raf_step(mount_weak: &Weak<RefCell<DdsC6Mount>>, epoch: u32) {
+/// Capturing only `Weak<RefCell<DdsC6Mount>>` + `Rc<RafState>` avoids rAF-closure `Rc` cycles
+/// across stop/start cycles and guarantees by construction that stale-epoch callbacks never touch
+/// the live `raf_id`, while a failed `try_borrow_mut()` still clears `raf_state.running` and
+/// `raf_state.id` so subsequent interactions can always restart the loop.
+fn raf_step(mount_weak: &Weak<RefCell<DdsC6Mount>>, raf_state: &Rc<RafState>, epoch: u32) {
+    if raf_state.gen.get() != epoch {
+        return;
+    }
+    raf_state.id.set(None);
     let Some(mount) = mount_weak.upgrade() else {
+        raf_state.running.set(false);
         return;
     };
     let Ok(mut m) = mount.try_borrow_mut() else {
+        raf_state.running.set(false);
         return;
     };
-    m.raf_id = None;
-    if m.raf_gen == epoch && m.tick() {
+    if raf_state.gen.get() == epoch && m.tick() {
         schedule_active_raf(&mut m);
-    } else if m.raf_gen == epoch {
-        m.raf_running = false;
+    } else if raf_state.gen.get() == epoch {
+        raf_state.running.set(false);
         m.retired_raf = m.active_raf.take();
     }
 }
@@ -831,16 +860,17 @@ fn start_raf_loop(mount: &Rc<RefCell<DdsC6Mount>>) {
     let Ok(mut m) = mount.try_borrow_mut() else {
         return;
     };
-    if m.raf_running || m.renderer.is_none() || !m.canvas.is_connected() {
+    if m.raf_state.running.get() || m.renderer.is_none() || !m.canvas.is_connected() {
         return;
     }
     m.retired_raf = None;
-    m.raf_running = true;
-    m.raf_gen = m.raf_gen.wrapping_add(1);
-    let epoch = m.raf_gen;
+    m.raf_state.running.set(true);
+    let epoch = m.raf_state.gen.get().wrapping_add(1);
+    m.raf_state.gen.set(epoch);
     let weak = Rc::downgrade(mount);
+    let raf_state = Rc::clone(&m.raf_state);
     m.active_raf = Some(Closure::new(move || {
-        raf_step(&weak, epoch);
+        raf_step(&weak, &raf_state, epoch);
     }));
     schedule_active_raf(&mut m);
 }

@@ -604,6 +604,11 @@ impl DdsC6Controller {
         self.flags &= !(FLAG_PLAYING | FLAG_PAUSED_BY_REDUCED);
     }
 
+    /// Toggle play/pause state.
+    ///
+    /// User-initiated playback is an explicit override of `prefers-reduced-motion: reduce`:
+    /// pressing Play resumes time advancement and camera auto-orbit in `step_inner` while keeping
+    /// `is_reduced_motion()` true so reduced-motion cues remain active.
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
         self.flags &= !FLAG_PAUSED_BY_REDUCED;
@@ -665,7 +670,7 @@ impl DdsC6Controller {
         self.params.gate_margin = def.gate_margin;
     }
 
-    /// Cycle interactive learner scenario across all 12 presets.
+    /// Cycle the 4 interactive learner scenarios within the active preset.
     /// Index 0 matches `SceneParams::default()` so cycling 4 times returns to the initial state.
     pub fn cycle_scenario(&mut self) {
         const SCENARIO_DAYS: [u8; 4] = [7, 2, 4, 6];
@@ -862,9 +867,12 @@ impl DdsC6Controller {
 
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
     ///
-    /// Processes `preset=` in pass 1 (resetting preset defaults) and `scenario=` in pass 2 before
-    /// all remaining overrides in pass 3, so `scenario=2&preset=c6-drift-rollback-stairs`,
-    /// `fail_day=5&scenario=2`, and their reversed forms yield identical state.
+    /// Processes `preset=` in pass 1 (resetting preset defaults and `db.seed`) and `scenario=` in
+    /// pass 2 before all remaining overrides in pass 3, so `scenario=2&preset=c6-drift-rollback-stairs`,
+    /// `fail_day=5&scenario=2`, and their reversed forms yield identical state. Pass-3 keys
+    /// (including `speed=`, `t=`/`time=`, and `step=`) apply left-to-right with standard
+    /// last-write-wins semantics (pass `speed=` before `step=` and `t=` before `step=` when
+    /// combining them).
     pub fn apply_params(&mut self, spec: &str) {
         for (key, val) in spec
             .split(['&', ';', ',', '\n', ' '])
