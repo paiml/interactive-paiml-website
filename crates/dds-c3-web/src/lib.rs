@@ -17,7 +17,7 @@ mod dom;
 #[cfg(target_arch = "wasm32")]
 mod webgl;
 
-use dds_sim_core::{SoccerDb, DEFAULT_SEED};
+use dds_sim_core::{LeagueSpec, SoccerDb, DEFAULT_SEED, LEAGUE_SPECS};
 
 pub use math3d::{
     bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, CAMERA_MAX_DISTANCE,
@@ -73,7 +73,7 @@ struct PresetMeta {
 const PRESET_META: [PresetMeta; 11] = [
     PresetMeta {
         slug: "c3-null-voids",
-        aria_label: "3D player attribute rating grid with missing null values dropping out as glowing voids",
+        aria_label: "3D 18x8 grid of 144 sampled player stamina records with missing null values dropping out as glowing voids",
         cam: [0.44, 0.60, 10.4, 0.0, 0.35, 0.0],
         orbit_rate: 0.14,
     },
@@ -241,7 +241,7 @@ const FLAG_REDUCED: u8 = 1 << 1;
 const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
-const FLAG_CAM_OVERRIDE: u8 = 1 << 5;
+const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
 
 /// Unified pure-Rust controller for all 11 Course 3 WebGL2 simulations.
 pub struct DdsC3Controller {
@@ -451,13 +451,14 @@ impl DdsC3Controller {
             self.db = SoccerDb::generate(DEFAULT_SEED);
         }
         self.cached = CachedData::build(self.preset, &self.db, self.params.league_id, 0);
-        self.flags &= !FLAG_CAM_OVERRIDE;
+        self.flags &= !FLAG_YAW_OVERRIDE;
         self.flags |= FLAG_DIRTY;
     }
 
     fn apply_scenario(&mut self, idx: u8) {
         let s = idx % 4;
         self.scenario_idx = s;
+        self.params.merge = None;
         let leagues = [1u16, 2, 5, 3];
         self.params.league_id = leagues[usize::from(s)];
         self.params.clean_mode = !s.is_multiple_of(2);
@@ -486,12 +487,12 @@ impl DdsC3Controller {
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         self.camera.orbit(d_yaw, d_pitch);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_YAW_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn zoom_camera(&mut self, factor: f32) {
         self.camera.zoom(factor);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_DIRTY;
     }
 
     pub fn advance_frame(&mut self, dt_sec: f32) {
@@ -510,14 +511,14 @@ impl DdsC3Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
-    /// Preserves custom camera overrides (`yaw`/`pitch`/`zoom`/`orbit_deg`) when active.
+    /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
         self.params.time_sec = t_sec;
-        if (self.flags & FLAG_CAM_OVERRIDE) == 0 {
-            self.camera = self.preset.default_camera();
+        if (self.flags & FLAG_YAW_OVERRIDE) == 0 {
+            self.camera.yaw = self.preset.default_camera().yaw;
             self.camera
                 .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -528,9 +529,10 @@ impl DdsC3Controller {
     fn step_inner(&mut self, dt_sec: f32) {
         self.params.time_sec += dt_sec;
         self.steps = self.steps.saturating_add(1);
-        if (self.flags & (FLAG_DRAGGING | FLAG_CAM_OVERRIDE)) == 0 {
+        if (self.flags & (FLAG_DRAGGING | FLAG_YAW_OVERRIDE)) == 0 {
+            self.camera.yaw = self.preset.default_camera().yaw;
             self.camera
-                .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
+                .orbit(self.params.time_sec * self.preset.auto_orbit_rate(), 0.0);
         }
         self.flags |= FLAG_DIRTY;
     }
@@ -556,7 +558,11 @@ impl DdsC3Controller {
     }
 
     fn set_merge(&mut self, num: f32) {
-        self.params.merge = Some(num.clamp(0.0, 1.0));
+        let clamped = num.clamp(0.0, 1.0);
+        self.params.merge = Some(clamped);
+        if self.preset == DdsC3Preset::LeakageBeams {
+            self.params.clean_mode = clamped <= 0.03;
+        }
     }
 
     fn set_height(&mut self, num: f32) {
@@ -565,24 +571,22 @@ impl DdsC3Controller {
 
     fn set_orbit_deg(&mut self, num: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + num.to_radians();
-        self.flags |= FLAG_CAM_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
 
     fn set_yaw(&mut self, num: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + num;
-        self.flags |= FLAG_CAM_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
 
     fn set_pitch(&mut self, num: f32) {
         self.camera.pitch = (self.preset.default_camera().pitch + num).clamp(-1.35, 1.35);
-        self.flags |= FLAG_CAM_OVERRIDE;
     }
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
             self.camera.distance = (self.preset.default_camera().distance * num.clamp(0.25, 4.0))
                 .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
-            self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
 
@@ -625,7 +629,7 @@ impl DdsC3Controller {
             self.preset = p;
             self.camera = p.default_camera();
             self.cached = CachedData::build(p, &self.db, self.params.league_id, self.scenario_idx);
-            self.flags &= !FLAG_CAM_OVERRIDE;
+            self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
 
@@ -661,6 +665,7 @@ impl DdsC3Controller {
 
     fn set_mode_str(&mut self, val: &str) {
         self.params.clean_mode = val.eq_ignore_ascii_case("clean");
+        self.params.merge = None;
     }
 
     fn set_step_str(&mut self, val: &str) {
@@ -721,6 +726,22 @@ impl DdsC3Controller {
         }
     }
 
+    fn league_spec(league_id: u16) -> &'static LeagueSpec {
+        LEAGUE_SPECS
+            .iter()
+            .find(|s| s.id == league_id)
+            .unwrap_or(&LEAGUE_SPECS[0])
+    }
+
+    fn league_label(league_id: u16) -> String {
+        let spec = Self::league_spec(league_id);
+        let mut s = String::with_capacity(spec.code.len() + 5 + spec.country.len());
+        s.push_str(spec.code);
+        s.push_str(" · ");
+        s.push_str(spec.country);
+        s
+    }
+
     fn seed_label(seed: u64) -> &'static str {
         match seed {
             1208 => "EUR · Seed 1208",
@@ -732,20 +753,7 @@ impl DdsC3Controller {
     }
 
     #[must_use]
-    pub fn scenario_label(&self) -> &'static str {
-        const LEAGUES: [&str; 11] = [
-            "ENG · Premier",
-            "ESP · Primera",
-            "ITA · Serie Uno",
-            "FRA · Ligue Un",
-            "GER · Federal",
-            "NED · Eerste",
-            "POR · Liga Norte",
-            "BEL · Pro League",
-            "SCO · Highland",
-            "POL · Ekstra",
-            "SUI · Alpine",
-        ];
+    pub fn scenario_label(&self) -> String {
         const FIXTURES: [&str; 4] = [
             "Fixture · Base",
             "Fixture · Burst",
@@ -753,13 +761,15 @@ impl DdsC3Controller {
             "Fixture · Heavy",
         ];
         match self.preset {
-            DdsC3Preset::DuplicateStacks => FIXTURES[usize::from(self.scenario_idx % 4)],
-            DdsC3Preset::LeakageBeams if self.params.clean_mode => "Mode · Clean",
-            DdsC3Preset::LeakageBeams => "Mode · Leaky",
-            DdsC3Preset::FormTrails | DdsC3Preset::RestSurface => {
-                LEAGUES[usize::from(self.params.league_id.saturating_sub(1)).min(10)]
+            DdsC3Preset::DuplicateStacks => {
+                String::from(FIXTURES[usize::from(self.scenario_idx % 4)])
             }
-            _ => Self::seed_label(self.db.seed),
+            DdsC3Preset::LeakageBeams if self.params.clean_mode => String::from("Mode · Clean"),
+            DdsC3Preset::LeakageBeams => String::from("Mode · Leaky"),
+            DdsC3Preset::FormTrails | DdsC3Preset::RestSurface => {
+                Self::league_label(self.params.league_id)
+            }
+            _ => String::from(Self::seed_label(self.db.seed)),
         }
     }
 
@@ -1114,9 +1124,26 @@ mod tests {
         ctrl.step_to(5.5);
         let _ = ctrl.prepare_scene();
         ctrl.apply_params("mode=clean");
-        let _ = ctrl.prepare_scene();
+        let clean_lines_cnt = ctrl.prepare_scene().1.lines.len();
+        assert_eq!(ctrl.scenario_label(), "Mode · Clean");
         ctrl.apply_params("merge=0.8");
-        let _ = ctrl.prepare_scene();
+        assert_eq!(ctrl.scenario_label(), "Mode · Leaky");
+        let merge_lines_cnt = ctrl.prepare_scene().1.lines.len();
+        assert!(
+            merge_lines_cnt > clean_lines_cnt,
+            "merge=0.8 must draw leakage beams"
+        );
+        // Switching to clean mode via Scenario button or mode=clean MUST clear merge and remove beams!
+        ctrl.cycle_scenario();
+        assert_eq!(ctrl.scenario_label(), "Mode · Clean");
+        assert_eq!(ctrl.params.merge, None);
+        assert_eq!(ctrl.prepare_scene().1.lines.len(), clean_lines_cnt);
+        ctrl.apply_params("merge=0.8&mode=clean");
+        assert_eq!(ctrl.scenario_label(), "Mode · Clean");
+        assert_eq!(ctrl.prepare_scene().1.lines.len(), clean_lines_cnt);
+        ctrl.apply_params("merge=0");
+        assert_eq!(ctrl.scenario_label(), "Mode · Clean");
+        assert_eq!(ctrl.prepare_scene().1.lines.len(), clean_lines_cnt);
 
         assert!(ctrl.should_update_readout(0.0));
         assert!(!ctrl.should_update_readout(100.0));
@@ -1124,9 +1151,6 @@ mod tests {
         assert!(!ctrl.should_update_readout(f64::NAN));
         assert_ne!(ctrl.steps_text(), "");
 
-        assert_eq!(ctrl.scenario_label(), "Mode · Clean");
-        ctrl.cycle_scenario();
-        assert_eq!(ctrl.scenario_label(), "Mode · Clean");
         ctrl.cycle_scenario();
         assert_eq!(ctrl.scenario_label(), "Mode · Leaky");
 
@@ -1134,11 +1158,11 @@ mod tests {
         let mut ft_ctrl = DdsC3Controller::new(DdsC3Preset::FormTrails, false);
         let eng_lines = ft_ctrl.prepare_scene().1.lines.clone();
         ft_ctrl.cycle_scenario();
-        assert_eq!(ft_ctrl.scenario_label(), "ESP · Primera");
+        assert_eq!(ft_ctrl.scenario_label(), "ESP · Spain");
         let esp_lines = ft_ctrl.prepare_scene().1.lines.clone();
         assert_ne!(eng_lines, esp_lines);
         ft_ctrl.reset();
-        assert_eq!(ft_ctrl.scenario_label(), "ENG · Premier");
+        assert_eq!(ft_ctrl.scenario_label(), "ENG · England");
         assert_eq!(ft_ctrl.prepare_scene().1.lines, eng_lines);
     }
 
@@ -1152,7 +1176,7 @@ mod tests {
              &orbit_deg=30&yaw=+0.1&pitch=-0.05&zoom=1.1&zoom=0&step=3&seed=1209&bad=xyz&noop",
         );
         assert_eq!(ctrl.preset(), DdsC3Preset::FormTrails);
-        assert_eq!(ctrl.scenario_label(), "FRA · Ligue Un");
+        assert_eq!(ctrl.scenario_label(), "FRA · France");
         assert!((ctrl.speed - 2.0).abs() < 1e-5);
         assert!((ctrl.params.bar_scale.unwrap() - 0.8).abs() < 1e-5);
         assert!((ctrl.params.plane_sweep.unwrap() - 0.6).abs() < 1e-5);
@@ -1178,6 +1202,7 @@ mod tests {
         assert!(b.total_vertices() > 100);
         assert!(parse_manual_step_query("?embed=1&manual_step=1"));
         assert!(!parse_manual_step_query("?embed=1"));
+        assert!(!parse_manual_step_query("?embed=1&chrome=0&alpha=1"));
         ctrl.reset();
         assert_eq!(ctrl.steps(), 0);
         assert_eq!(ctrl.steps_text(), "0");
@@ -1295,7 +1320,14 @@ mod tests {
             Some(DdsC3Preset::CalibrationSurface)
         );
         assert_eq!(parse_sim_query("?foo=1"), None);
-        assert!(boot_js(DEFAULT_LOADER_FILENAME).is_ok());
+        assert_eq!(
+            boot_js(DEFAULT_LOADER_FILENAME).unwrap(),
+            "import init from \"./dds_c3_web.js\";\nvoid init();\n"
+        );
+        assert_eq!(
+            boot_js("dds_c3_web.mjs").unwrap(),
+            "import init from \"./dds_c3_web.mjs\";\nvoid init();\n"
+        );
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("bad/name.js").is_err());
@@ -1321,8 +1353,111 @@ mod tests {
 
         let (_, b_step) = stepped.prepare_scene();
         let (_, b_jump) = jumped.prepare_scene();
-        assert_eq!(b_step.solid_tris.len(), b_jump.solid_tris.len());
-        assert_eq!(b_step.lines.len(), b_jump.lines.len());
+        for (lhs, rhs) in [
+            (&b_step.solid_tris, &b_jump.solid_tris),
+            (&b_step.glass_tris, &b_jump.glass_tris),
+            (&b_step.lines, &b_jump.lines),
+            (&b_step.points, &b_jump.points),
+        ] {
+            assert_eq!(lhs.len(), rhs.len());
+            for (&a, &b) in lhs.iter().zip(rhs.iter()) {
+                assert!((a - b).abs() < 1e-4, "vertex mismatch: {a} vs {b}");
+            }
+        }
+
+        // Non-override auto-orbit path: step(dt) * N matches stepTo(N * dt) in yaw & vertex geometry.
+        let mut free_step = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        let mut free_jump = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        for _ in 0..120 {
+            free_step.step_deterministic(1.0 / 60.0);
+        }
+        free_jump.step_to(2.0);
+        assert!(
+            (free_step.camera.yaw - free_jump.camera.yaw).abs() < 1e-5,
+            "non-override yaw drift: {} vs {}",
+            free_step.camera.yaw,
+            free_jump.camera.yaw
+        );
+        let (_, free_step_batch) = free_step.prepare_scene();
+        let (_, free_jump_batch) = free_jump.prepare_scene();
+        for (lhs, rhs) in [
+            (&free_step_batch.solid_tris, &free_jump_batch.solid_tris),
+            (&free_step_batch.glass_tris, &free_jump_batch.glass_tris),
+            (&free_step_batch.lines, &free_jump_batch.lines),
+            (&free_step_batch.points, &free_jump_batch.points),
+        ] {
+            assert_eq!(lhs.len(), rhs.len());
+            for (&a, &b) in lhs.iter().zip(rhs.iter()) {
+                assert!(
+                    (a - b).abs() < 1e-4,
+                    "non-override vertex mismatch: {a} vs {b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn camera_zoom_and_pitch_overrides_are_order_independent_with_step_to() {
+        let mut a = DdsC3Controller::new(DdsC3Preset::RestSurface, false);
+        let mut b = DdsC3Controller::new(DdsC3Preset::RestSurface, false);
+
+        a.step_to(5.0);
+        a.apply_params("zoom=1.1&pitch=0.05");
+
+        b.apply_params("zoom=1.1&pitch=0.05");
+        b.step_to(5.0);
+
+        assert_eq!(a.camera.yaw.to_bits(), b.camera.yaw.to_bits());
+        assert_eq!(a.camera.pitch.to_bits(), b.camera.pitch.to_bits());
+        assert_eq!(a.camera.distance.to_bits(), b.camera.distance.to_bits());
+
+        let (_, ba) = a.prepare_scene();
+        let (_, bb) = b.prepare_scene();
+        assert_eq!(ba.solid_tris, bb.solid_tris);
+        assert_eq!(ba.glass_tris, bb.glass_tris);
+        assert_eq!(ba.lines, bb.lines);
+        assert_eq!(ba.points, bb.points);
+
+        // Ambient orbit remains active after wheel zoom or zoom/pitch setParams (no yaw lock).
+        let yaw_before = a.camera.yaw;
+        a.zoom_camera(1.10);
+        a.step_deterministic(1.0);
+        assert!((a.camera.yaw - yaw_before).abs() > 0.05);
+    }
+
+    #[test]
+    fn reset_restores_default_seed_and_league_labels_match_specs() {
+        let mut ctrl = DdsC3Controller::new(DdsC3Preset::RatingPlaneFit, false);
+        let default_metric = ctrl.metric_readout();
+        let default_invariant = ctrl.invariant_readout();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+
+        ctrl.apply_params("seed=1209&t=3.0&speed=2.0");
+        assert_eq!(ctrl.db.seed, 1209);
+        assert!(ctrl.metric_readout().contains("seed=1209"));
+
+        ctrl.reset();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert_eq!(ctrl.metric_readout(), default_metric);
+        assert_eq!(ctrl.invariant_readout(), default_invariant);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+
+        // Verify ALL 11 league IDs & codes match LEAGUE_SPECS (catching POL=9 / SCO=10).
+        let mut rest = DdsC3Controller::new(DdsC3Preset::RestSurface, false);
+        let mut trails = DdsC3Controller::new(DdsC3Preset::FormTrails, false);
+        for spec in &LEAGUE_SPECS {
+            let expected = format!("{} · {}", spec.code, spec.country);
+            for param in [
+                format!("league={}", spec.id),
+                format!("league={}", spec.code),
+            ] {
+                rest.apply_params(&param);
+                assert_eq!(rest.scenario_label(), expected, "rest {param}");
+                trails.apply_params(&param);
+                assert_eq!(trails.scenario_label(), expected, "trails {param}");
+            }
+        }
+        assert_eq!(DdsC3Controller::league_label(0), "ENG · England");
     }
 
     #[test]
@@ -1462,5 +1597,24 @@ mod tests {
             (max_glass_x - expected_part_x).abs() < 1e-4,
             "partial zone right edge {max_glass_x} != expected {expected_part_x}"
         );
+
+        // Short trails (len 0 and len 1) must never panic when rendered.
+        let edge_trails = analytics::FormTrailsData {
+            trails: vec![vec![], vec![6], vec![3, 6, 9]],
+            partial_cutoff: 4,
+        };
+        let mut edge_batch = SceneBatch::new();
+        scenes_a::build_form_trails(&edge_trails, &params, &mut edge_batch);
+        assert!(edge_batch.total_vertices() > 50);
+        for buf in [
+            &edge_batch.solid_tris,
+            &edge_batch.glass_tris,
+            &edge_batch.lines,
+            &edge_batch.points,
+        ] {
+            for &v in buf {
+                assert!(v.is_finite());
+            }
+        }
     }
 }

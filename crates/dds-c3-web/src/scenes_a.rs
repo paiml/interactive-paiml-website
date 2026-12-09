@@ -80,7 +80,7 @@ pub(crate) fn anim_smooth(
     })
 }
 
-/// 1. `c3-null-voids` (C3 1.2.2): 3D Player × Attribute matrix where null cells drop out as glowing coral voids.
+/// 1. `c3-null-voids` (C3 1.2.2): 3D `18 × 8` grid of 144 evenly-spaced `Player_Attributes.stamina` records where missing NULL values drop out as glowing coral voids.
 pub fn build_null_voids(grid: &NullGridData, params: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 0.0, 4.8, 3.0, 0.7);
     let drop = anim_smooth(
@@ -264,14 +264,23 @@ pub fn build_form_trails(data: &FormTrailsData, params: &SceneParams, batch: &mu
 
     let palette = [AMBER, EMERALD, BLUE, TEXT_PRIMARY];
     for (ti, trail) in data.trails.iter().enumerate() {
+        if trail.is_empty() {
+            continue;
+        }
         let z = z0 + (ti as f32) * z_step;
-        let max_len = trail.len().max(2);
-        let shown = (((max_len as f32) * trail_frac).round() as usize).clamp(2, max_len);
         let base_col = palette[ti % palette.len()];
+        let len = trail.len();
+        if len == 1 {
+            let ly = 0.18 + (f32::from(trail[0]) / 15.0) * 2.75;
+            push_sphere_lit(batch, Vec3::new(x0, ly, z), 0.085, 6, 8, base_col, 1.0);
+            continue;
+        }
+        let shown = (((len as f32) * trail_frac).round() as usize).clamp(2, len);
+        let span_denom = (len - 1) as f32;
 
         for i in 0..(shown - 1) {
-            let xa = x0 + (i as f32 / (max_len - 1) as f32) * x_span;
-            let xb = x0 + ((i + 1) as f32 / (max_len - 1) as f32) * x_span;
+            let xa = x0 + (i as f32 / span_denom) * x_span;
+            let xb = x0 + ((i + 1) as f32 / span_denom) * x_span;
             let ya = 0.18 + (f32::from(trail[i]) / 15.0) * 2.75;
             let yb = 0.18 + (f32::from(trail[i + 1]) / 15.0) * 2.75;
             let is_partial = i < data.partial_cutoff;
@@ -295,7 +304,7 @@ pub fn build_form_trails(data: &FormTrailsData, params: &SceneParams, batch: &mu
             }
         }
         let last = shown - 1;
-        let lx = x0 + (last as f32 / (max_len - 1) as f32) * x_span;
+        let lx = x0 + (last as f32 / span_denom) * x_span;
         let ly = 0.18 + (f32::from(trail[last]) / 15.0) * 2.75;
         push_sphere_lit(batch, Vec3::new(lx, ly, z), 0.085, 6, 8, base_col, 1.0);
     }
@@ -368,11 +377,11 @@ pub fn build_rest_surface(data: &RestSurfaceData, params: &SceneParams, batch: &
 }
 
 fn compute_leak_strength(params: &SceneParams) -> f32 {
-    if let Some(m) = params.merge {
-        return m;
-    }
     if params.clean_mode {
         return 0.0;
+    }
+    if let Some(m) = params.merge {
+        return m;
     }
     if params.reduced_motion {
         return 1.0;

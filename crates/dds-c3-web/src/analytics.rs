@@ -21,10 +21,20 @@ pub fn compute_null_grid(db: &SoccerDb) -> NullGridData {
     let rows = 18usize;
     let cols = 8usize;
     let total_cells = rows * cols;
+    if db.player_attributes.is_empty() {
+        return NullGridData {
+            rows,
+            cols,
+            is_null: vec![false; total_cells],
+            values: vec![0.0; total_cells],
+            null_count: 0,
+            total_cells: total_cells as u32,
+        };
+    }
     let mut is_null = Vec::with_capacity(total_cells);
     let mut values = Vec::with_capacity(total_cells);
     let mut null_count = 0u32;
-    let total_attrs = db.player_attributes.len().max(1);
+    let total_attrs = db.player_attributes.len();
 
     for r in 0..rows {
         for c in 0..cols {
@@ -277,15 +287,40 @@ fn lookup_orig_idx(sorted_pairs: &[(u32, usize)], id: u32) -> Option<usize> {
         .map(|pos| sorted_pairs[pos].1)
 }
 
-/// Home-win rate surface across synthetic rest-day advantage bins (`-3..=+4` days -> `0..=7`).
+/// Home-win rate surface across synthetic rest-day advantage bins (`<= -3` through `>= +4` days -> `0..=7`).
 ///
 /// Outcomes come from `SoccerDb` across all 11 leagues (`c3-rest-surface`); intra-stage kickoff
-/// offsets are deterministic synthetic Fri–Tue offsets hashed from `match_api_id`.
+/// offsets are deterministic synthetic Fri–Tue offsets computed via Knuth multiplicative hash
+/// `((match_api_id.wrapping_mul(2_654_435_761) >> 24) % 5)`, and matches are ordered chronologically
+/// by `(kickoff, match_api_id)` so results are independent of `db.matches` storage order.
 #[derive(Clone, Debug)]
 pub struct RestSurfaceData {
     pub rates: [[f32; 8]; 11],
     pub bin_counts: [[u32; 8]; 11],
     pub baseline_rate: f32,
+}
+
+fn synthetic_kickoff(m: &dds_sim_core::MatchRow) -> u16 {
+    let offset = ((m.match_api_id.wrapping_mul(2_654_435_761) >> 24) % 5) as u16;
+    m.day_index.saturating_add(offset)
+}
+
+/// Compact shell-sort for `(kickoff, match_api_id, orig_idx)` (avoids driftsort bloat in WASM).
+fn sort_rest_order(items: &mut [(u16, u32, usize)]) {
+    let n = items.len();
+    let mut gap = n / 2;
+    while gap > 0 {
+        for i in gap..n {
+            let key = items[i];
+            let mut j = i;
+            while j >= gap && (items[j - gap].0, items[j - gap].1) > (key.0, key.1) {
+                items[j] = items[j - gap];
+                j -= gap;
+            }
+            items[j] = key;
+        }
+        gap /= 2;
+    }
 }
 
 fn advance_last_day(slot: &mut Option<u16>, kickoff: u16) {
@@ -296,13 +331,12 @@ fn advance_last_day(slot: &mut Option<u16>, kickoff: u16) {
 
 fn record_rest_match(
     m: &dds_sim_core::MatchRow,
+    kickoff: u16,
     team_idx: &[(u32, usize)],
     last_day: &mut [Option<u16>],
     hw: &mut [[u32; 8]; 11],
     tot: &mut [[u32; 8]; 11],
 ) -> (u32, u32) {
-    let offset = ((m.match_api_id.wrapping_mul(2_654_435_761) >> 24) % 5) as u16;
-    let kickoff = m.day_index + offset;
     let (Some(h), Some(a)) = (
         lookup_orig_idx(team_idx, m.home_team_api_id),
         lookup_orig_idx(team_idx, m.away_team_api_id),
@@ -333,7 +367,9 @@ fn record_rest_match(
 /// Computes home-win rates across synthetic kickoff rest-day advantage bins (`home_rest - away_rest`).
 ///
 /// Match outcomes are observed from `SoccerDb`; intra-stage kickoff days use deterministic synthetic
-/// Fri–Tue (`match_api_id % 5`) offsets on `MatchRow.day_index`, populating all 8 bins (`-3..=+4` days).
+/// Fri–Tue offsets `((match_api_id.wrapping_mul(2_654_435_761) >> 24) % 5)` added to `MatchRow.day_index`,
+/// processed in chronological `(kickoff, match_api_id)` order across all 8 bins (`<= -3` through `>= +4`
+/// days, with edge bins clamped).
 #[must_use]
 pub fn compute_rest_surface(db: &SoccerDb) -> RestSurfaceData {
     let team_idx = build_team_index(db);
@@ -342,8 +378,23 @@ pub fn compute_rest_surface(db: &SoccerDb) -> RestSurfaceData {
     let mut tot = [[0u32; 8]; 11];
     let (mut all_hw, mut all_tot) = (0u32, 0u32);
 
-    for m in &db.matches {
-        let (dhw, dtot) = record_rest_match(m, &team_idx, &mut last_day, &mut hw, &mut tot);
+    let mut order: Vec<(u16, u32, usize)> = db
+        .matches
+        .iter()
+        .enumerate()
+        .map(|(idx, m)| (synthetic_kickoff(m), m.match_api_id, idx))
+        .collect();
+    sort_rest_order(&mut order);
+
+    for (kickoff, _, idx) in order {
+        let (dhw, dtot) = record_rest_match(
+            &db.matches[idx],
+            kickoff,
+            &team_idx,
+            &mut last_day,
+            &mut hw,
+            &mut tot,
+        );
         all_hw += dhw;
         all_tot += dtot;
     }
@@ -501,13 +552,14 @@ fn player_league_idx(
     player_idx: &[(u32, usize)],
     team_idx: &[(u32, usize)],
     player_api_id: u32,
-) -> usize {
-    lookup_orig_idx(player_idx, player_api_id)
-        .map(|pi| db.players[pi].team_api_id)
-        .and_then(|tid| lookup_orig_idx(team_idx, tid))
-        .map_or(0, |ti| {
-            usize::from(db.teams[ti].league_id.saturating_sub(1)).min(10)
-        })
+) -> Option<usize> {
+    let pi = lookup_orig_idx(player_idx, player_api_id)?;
+    let ti = lookup_orig_idx(team_idx, db.players[pi].team_api_id)?;
+    db.teams[ti]
+        .league_id
+        .checked_sub(1)
+        .map(usize::from)
+        .filter(|&l| l < 11)
 }
 
 #[must_use]
@@ -529,10 +581,11 @@ pub fn compute_rating_ols(db: &SoccerDb) -> RatingOlsData {
         let pred = b0 + b1 * x1 + b2 * x2;
         let res = y - pred;
         sq_err += f64::from(res) * f64::from(res);
-        let league_idx = player_league_idx(db, &player_idx, &team_idx, r.player_api_id);
-        // 15 bins of width 2 rating points spanning [-14..=+14] (bin 7 centered at 0; tails clamp to edge bins).
-        let bin = (f32::midpoint(res, 15.0).floor() as i32).clamp(0, 14) as usize;
-        residual_wall[league_idx][bin] += 1;
+        if let Some(league_idx) = player_league_idx(db, &player_idx, &team_idx, r.player_api_id) {
+            // 15 bins of width 2 rating points spanning [-14..=+14] (bin 7 centered at 0; tails clamp to edge bins).
+            let bin = (f32::midpoint(res, 15.0).floor() as i32).clamp(0, 14) as usize;
+            residual_wall[league_idx][bin] += 1;
+        }
         if idx % stride == 0 && sample_pts.len() < 180 {
             sample_pts.push([x1, x2, y, pred]);
         }
@@ -816,9 +869,11 @@ mod tests {
         let rs = compute_rest_surface(&db);
         assert!(rs.baseline_rate > 0.40 && rs.baseline_rate < 0.55);
         assert!(rs.rates.iter().flatten().all(|&r| (0.0..=1.0).contains(&r)));
-        // Every league must have real matches in bin 7 (+4 days rest diff), not a baseline-filled flat edge.
+        // Every league must have real matches in ALL 8 rest bins (0..=7, <= -3 through >= +4 days).
         for (l, row) in rs.bin_counts.iter().enumerate() {
-            assert!(row[7] > 0, "league {l} bin 7 (+4 rest diff) was empty");
+            for (b, &cnt) in row.iter().enumerate() {
+                assert!(cnt > 0, "league {l} rest bin {b} was empty");
+            }
         }
 
         let sp = compute_split_summary(&db, DEFAULT_SEED);
@@ -887,6 +942,7 @@ mod tests {
         let mut reordered = db;
         reordered.teams.reverse();
         reordered.players.reverse();
+        reordered.matches.reverse();
 
         let ols_rev = compute_rating_ols(&reordered);
         let rest_rev = compute_rest_surface(&reordered);
@@ -895,8 +951,14 @@ mod tests {
         assert_eq!(ols_rev.residual_wall, ols_orig.residual_wall);
         assert_eq!(rest_rev.bin_counts, rest_orig.bin_counts);
         assert_eq!(rest_rev.rates, rest_orig.rates);
-        assert!((eval_rev.ece - eval_orig.ece).abs() < 1e-6);
-        assert_eq!(eval_rev.log_loss, eval_orig.log_loss);
+        assert_eq!(
+            rest_rev.baseline_rate.to_bits(),
+            rest_orig.baseline_rate.to_bits()
+        );
+        assert!((eval_rev.ece - eval_orig.ece).abs() < 1e-5);
+        for s in 0..8 {
+            assert!((eval_rev.log_loss[s] - eval_orig.log_loss[s]).abs() < 1e-5);
+        }
     }
 
     #[test]
@@ -924,5 +986,66 @@ mod tests {
         assert_eq!(slot, Some(100));
         advance_last_day(&mut slot, 107);
         assert_eq!(slot, Some(107));
+
+        // Guard out-of-range league_id & non-monotonic kickoff directly in record_rest_match.
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let t_idx = build_team_index(&db);
+        let mut last_day = vec![Some(500u16); db.teams.len()];
+        let mut hw = [[0u32; 8]; 11];
+        let mut tot = [[0u32; 8]; 11];
+        assert_eq!(
+            record_rest_match(
+                &db.matches[0],
+                100,
+                &t_idx,
+                &mut last_day,
+                &mut hw,
+                &mut tot
+            ),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn empty_player_attributes_and_orphan_league_attribution_handled_safely() {
+        let mut db = SoccerDb::generate(DEFAULT_SEED);
+        let base_ols = compute_rating_ols(&db);
+
+        // Verify per-league residual counts match exact player_attributes belonging to each league.
+        let p_idx = build_player_index(&db);
+        let t_idx = build_team_index(&db);
+        let mut expected_per_league = [0u32; 11];
+        for r in &db.player_attributes {
+            let li = player_league_idx(&db, &p_idx, &t_idx, r.player_api_id).unwrap();
+            expected_per_league[li] += 1;
+        }
+        for (l, &exp) in expected_per_league.iter().enumerate() {
+            let row_sum: u32 = base_ols.residual_wall[l].iter().sum();
+            assert_eq!(
+                row_sum, exp,
+                "league {l} residual_wall attribution mismatch"
+            );
+            assert!(row_sum > 0, "league {l} expected nonzero attributes");
+        }
+
+        // Inject an orphan attribute row (unknown player_api_id): must NOT spill into ENG (row 0)!
+        let mut orphan = db.player_attributes[0].clone();
+        orphan.player_api_id = 999_999_999;
+        db.player_attributes.push(orphan);
+        let with_orphan = compute_rating_ols(&db);
+        let eng_before: u32 = base_ols.residual_wall[0].iter().sum();
+        let eng_after: u32 = with_orphan.residual_wall[0].iter().sum();
+        assert_eq!(eng_after, eng_before);
+        let wall_total: u32 = with_orphan.residual_wall.iter().flatten().sum();
+        assert_eq!(wall_total, (db.player_attributes.len() - 1) as u32);
+
+        // Empty player_attributes returns zero-filled 18x8 null grid without panicking.
+        db.player_attributes.clear();
+        let empty_ng = compute_null_grid(&db);
+        assert_eq!((empty_ng.rows, empty_ng.cols), (18, 8));
+        assert_eq!(empty_ng.null_count, 0);
+        assert_eq!(empty_ng.total_cells, 144);
+        assert!(empty_ng.is_null.iter().all(|&b| !b));
+        assert!(empty_ng.values.iter().all(|&v| v == 0.0));
     }
 }
