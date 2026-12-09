@@ -228,8 +228,9 @@ fn clean_ws(raw: &str, max_len: usize, ascii_only: bool) -> String {
 
 /// Flag words `(word, severity)`. A plural counter word (violations, failures, warnings) followed by an
 /// all-zero integer is clean ("Violations: 0"); every other flag word flags whatever follows it.
-const FLAGS: [(&str, u8); 13] = [
+const FLAGS: [(&str, u8); 15] = [
     ("fail", 2),
+    ("fails", 2),
     ("failed", 2),
     ("failure", 2),
     ("failures", 2),
@@ -238,30 +239,36 @@ const FLAGS: [(&str, u8); 13] = [
     ("violation", 2),
     ("violations", 2),
     ("warn", 1),
+    ("warns", 1),
     ("warning", 1),
     ("warnings", 1),
     ("clamp", 1),
     ("clamped", 1),
 ];
 
-/// Worst severity (2 fail, 1 warn, 0 clean) over the whole-token flag words of `line`, ASCII
-/// case-insensitive, so "Finance" or "Nano" never match "nan". Tokens keep inner dots, so
-/// "0.003" is one non-zero number.
+/// Worst severity (2 fail, 1 warn, 0 clean) over the flag words of `line`, ASCII case-insensitive.
+/// Words are whole tokens split on punctuation and dots, so "Finance" or "Nano" never match "nan"
+/// but "NaN.0%" does. A counter is zero when the next token is made of `0` and `.` only ("0",
+/// "00", "0.0"); "0.5" is not.
 fn line_severity(line: &str) -> u8 {
     let mut worst = 0;
     let mut toks = line
         .as_bytes()
         .split(|c| !(c.is_ascii_alphanumeric() || *c == b'.'))
-        .map(|t| t.strip_suffix(b".").unwrap_or(t))
         .filter(|t| !t.is_empty())
         .peekable();
     while let Some(t) = toks.next() {
-        if let Some(&(w, sev)) = FLAGS
-            .iter()
-            .find(|f| t.eq_ignore_ascii_case(f.0.as_bytes()))
-        {
-            if !(w.ends_with('s') && toks.peek().is_some_and(|n| n.iter().all(|b| *b == b'0'))) {
-                worst = worst.max(sev);
+        let zero = toks
+            .peek()
+            .is_some_and(|n| n.contains(&b'0') && n.iter().all(|b| matches!(b, b'0' | b'.')));
+        for w in t.split(|b| *b == b'.') {
+            if let Some(&(f, sev)) = FLAGS
+                .iter()
+                .find(|f| w.eq_ignore_ascii_case(f.0.as_bytes()))
+            {
+                if !(f.ends_with('s') && zero) {
+                    worst = worst.max(sev);
+                }
             }
         }
     }
@@ -550,6 +557,25 @@ mod tests {
         assert_eq!(classify_telemetry_status("clamp 0"), warn);
         assert_eq!(classify_telemetry_status("energy: NaN."), fail);
         assert_eq!(classify_telemetry_status("Violations: 0."), pass);
+        // Any all-zero number is zero; the plural verbs flag too; dots split flag words.
+        for zero in ["0", "00", "0.0", "0.00"] {
+            assert_eq!(
+                classify_telemetry_status(&format!("Violations: {zero}")),
+                pass
+            );
+            assert_eq!(
+                classify_telemetry_status(&format!("Warnings: {zero} | ok")),
+                pass
+            );
+        }
+        assert_eq!(classify_telemetry_status("Violations: 0.01"), fail);
+        assert_eq!(classify_telemetry_status("solver fails"), fail);
+        assert_eq!(classify_telemetry_status("3 fails"), fail);
+        assert_eq!(classify_telemetry_status("integrator warns"), warn);
+        assert_eq!(classify_telemetry_status("error=NaN.0"), fail);
+        assert_eq!(classify_telemetry_status("NaN.0%"), fail);
+        assert_eq!(classify_telemetry_status("x.nan"), fail);
+        assert_eq!(classify_telemetry_status("Finance 0.5 Nano"), pass);
     }
 
     #[test]
