@@ -454,7 +454,7 @@ fn push_parquet_slab(
     }
 }
 
-/// 4. `c1-parquet-columns` (C1 1.3.3): Columnar Parquet byte slabs + selective column read.
+/// 4. `c1-parquet-columns` (C1 1.3.3): Estimated columnar Parquet byte slabs + selective column projection.
 pub fn build_parquet_columns(
     cols: &[ParquetColumnFootprint; 10],
     p: &SceneParams,

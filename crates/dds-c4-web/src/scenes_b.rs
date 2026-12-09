@@ -13,25 +13,11 @@ use crate::math3d::{
     ease_out_cubic, lerp_rgb, smoothstep, SceneBatch, Vec3, AMBER, BLUE, BORDER, CORAL, EMERALD,
     TEXT_PRIMARY,
 };
-use crate::models::{sort_small_by, C4QueryCache};
+use crate::models::{
+    is_underrated_shortlist, sort_small_by, C4QueryCache, SHORTLIST_MAX_SCORE_RANK,
+    UNDERRATED_MIN_GAP,
+};
 use crate::scenes_a::SceneParams;
-
-fn rank_season_scores(base: &[crate::models::PlayerValue], season: usize) -> Vec<(u32, f32)> {
-    let w_s = 0.58 + 0.04 * ((season % 4) as f32);
-    let mut ranked: Vec<(u32, f32)> = base
-        .iter()
-        .take(18)
-        .map(|v| {
-            let jitter = ((v.player_api_id as usize + season * 7) % 11) as f32 * 0.035;
-            (
-                v.player_api_id,
-                w_s * v.quality_z + (1.0 - w_s) * v.impact_z + jitter,
-            )
-        })
-        .collect();
-    sort_small_by(&mut ranked, |a, b| b.1.total_cmp(&a.1));
-    ranked
-}
 
 fn push_season_lollipops(
     batch: &mut SceneBatch,
@@ -75,19 +61,28 @@ fn push_season_lollipops(
     }
 }
 
-/// 7. `c4-mvp-season-lollipops` (C4 2.2.4): Top-10 MVP lollipops across 8 seasons.
+/// 7. `c4-mvp-season-lollipops` (C4 2.2.4): Top-6 MVP lollipops across 8 seasons derived from per-season snapshots and team Elo.
 pub fn build_mvp_season_lollipops(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.8, 0.7);
-    let base = &cache.players;
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.5).clamp(0.2, 1.0)));
+    let active_season = usize::from(p.season_idx.min(7));
 
     let mut winner_tips: Vec<Vec3> = Vec::with_capacity(8);
     for season in 0..8usize {
         let x = -3.15 + (season as f32) * 0.90;
-        let ranked = rank_season_scores(base, season);
-        push_season_lollipops(batch, &ranked, x, grow, &mut winner_tips);
+        if season == active_season {
+            push_box_lit(
+                batch,
+                Vec3::new(x, 0.03, 0.0),
+                Vec3::new(0.36, 0.02, 1.95),
+                AMBER,
+                0.28,
+                0.6,
+            );
+        }
+        push_season_lollipops(batch, &cache.season_mvps[season], x, grow, &mut winner_tips);
     }
 
     for w in winner_tips.windows(2) {
@@ -163,7 +158,7 @@ fn push_rank_scatter_point(batch: &mut SceneBatch, v: &crate::models::PlayerValu
     let z = -2.8 + (f32::from(v.score_rank) / max_r) * 5.6;
     let gap = i32::from(v.rating_rank) - i32::from(v.score_rank);
     let y = (0.85 + v.score * 0.55).clamp(0.18, 2.75);
-    let underrated = gap >= 2 && v.score_rank <= 24;
+    let underrated = is_underrated_shortlist(v);
     let col = if underrated {
         EMERALD
     } else if gap > 0 {
@@ -194,36 +189,48 @@ fn push_rank_scatter_point(batch: &mut SceneBatch, v: &crate::models::PlayerValu
     batch.push_line(pos, Vec3::new(x, 0.0, z), [col[0], col[1], col[2], 0.35]);
 }
 
-/// 9. `c4-score-vs-rating-rank` (C4 2.3.2): Rating rank vs score rank with two threshold planes.
-pub fn build_score_vs_rating_rank(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
-    push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
-    let vals = &cache.players;
-    let n = vals.len().clamp(1, 56);
-    let max_r = n as f32;
-    let plane_alpha = 0.22 * smoothstep(0.0, 2.8, p.time_sec + 1.0);
-
-    // Threshold plane 1: TOP_SCORE_RANK cutoff (z cut)
-    let cut_z = -2.8 + (16.0 / max_r) * 5.6;
+fn push_rank_threshold_planes(batch: &mut SceneBatch, max_r: f32, plane_alpha: f32) {
+    // Threshold plane 1: exact score_rank <= SHORTLIST_MAX_SCORE_RANK (24) cut
+    let cut_z = -2.8 + (f32::from(SHORTLIST_MAX_SCORE_RANK).min(max_r) / max_r) * 5.6;
     push_box_lit(
         batch,
         Vec3::new(0.0, 1.35, cut_z),
-        Vec3::new(2.9, 1.35, 0.025),
+        Vec3::new(2.85, 1.35, 0.022),
         AMBER,
         plane_alpha,
         0.65,
     );
-    // Threshold plane 2: RANK_GAP diagonal cut (rating_rank - score_rank >= 6)
-    let cut_x = -2.8 + (22.0 / max_r) * 5.6;
-    push_box_lit(
-        batch,
-        Vec3::new(cut_x, 1.35, 0.0),
-        Vec3::new(0.025, 1.35, 2.9),
-        EMERALD,
-        plane_alpha,
-        0.65,
-    );
+    // Threshold plane 2: exact diagonal cut rating_rank - score_rank == UNDERRATED_MIN_GAP (3)
+    let gap_off = (UNDERRATED_MIN_GAP as f32 / max_r).min(1.0) * 5.6;
+    let d0 = Vec3::new(-2.8 + gap_off, 0.0, -2.8);
+    let d1 = Vec3::new(2.8, 0.0, 2.8 - gap_off);
+    let d2 = Vec3::new(2.8, 2.7, 2.8 - gap_off);
+    let d3 = Vec3::new(-2.8 + gap_off, 2.7, -2.8);
+    let diag_n = Vec3::new(-0.707, 0.0, 0.707);
+    let gc = [EMERALD[0], EMERALD[1], EMERALD[2], plane_alpha];
+    batch.push_glass_tri(d0, d1, d2, diag_n, gc);
+    batch.push_glass_tri(d0, d2, d3, diag_n, gc);
+    batch.push_line(d0, d1, [EMERALD[0], EMERALD[1], EMERALD[2], 0.85]);
+    batch.push_line(d3, d2, [EMERALD[0], EMERALD[1], EMERALD[2], 0.85]);
+}
 
-    // Diagonal equality line on floor
+/// 9. `c4-score-vs-rating-rank` (C4 2.3.2): Rating rank vs score rank with two aligned threshold planes.
+pub fn build_score_vs_rating_rank(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, -0.02, 3.6, 3.6, 0.6);
+    let vals = &cache.players;
+    let n = vals.len().min(56);
+    let max_r = f32::from(
+        vals.iter()
+            .take(n)
+            .map(|v| v.rating_rank.max(v.score_rank))
+            .max()
+            .unwrap_or(1)
+            .max(1),
+    );
+    let plane_alpha = 0.22 * smoothstep(0.0, 2.8, p.time_sec + 1.0);
+    push_rank_threshold_planes(batch, max_r, plane_alpha);
+
+    // Diagonal equality line on floor (rating_rank == score_rank)
     batch.push_line(
         Vec3::new(-2.8, 0.04, -2.8),
         Vec3::new(2.8, 0.04, 2.8),
@@ -235,21 +242,21 @@ pub fn build_score_vs_rating_rank(cache: &C4QueryCache, p: &SceneParams, batch: 
     }
 }
 
-/// 10. `c4-gap-vectors` (C4 2.3.4): Vertical rank-gap vectors highlighting undervalued shortlist.
+/// 10. `c4-gap-vectors` (C4 2.3.4): Vertical rank-gap vectors highlighting the top undervalued shortlist plus lowest-gap contrast bars.
 pub fn build_gap_vectors(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, 1.0, 4.2, 1.8, 0.7);
     let mut vals = cache.players.clone();
     sort_small_by(&mut vals, |a, b| {
         let ga = i32::from(a.rating_rank) - i32::from(a.score_rank);
         let gb = i32::from(b.rating_rank) - i32::from(b.score_rank);
-        gb.cmp(&ga)
+        gb.cmp(&ga).then_with(|| a.score_rank.cmp(&b.score_rank))
     });
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.2).clamp(0.2, 1.0)));
 
-    // Shortlist threshold plane at gap = +3
-    let thr_y = 1.0 + 3.0 * 0.14;
+    // Shortlist threshold plane at gap = +UNDERRATED_MIN_GAP (+3)
+    let thr_y = 1.0 + (UNDERRATED_MIN_GAP as f32) * 0.14;
     push_box_lit(
         batch,
         Vec3::new(0.0, thr_y, 0.0),
@@ -259,16 +266,19 @@ pub fn build_gap_vectors(cache: &C4QueryCache, p: &SceneParams, batch: &mut Scen
         0.65,
     );
 
-    let total = vals.len();
-    let step = (total / 28).max(1);
-    let picked: Vec<&crate::models::PlayerValue> = vals.iter().step_by(step).take(28).collect();
+    let picked: Vec<&crate::models::PlayerValue> = if vals.len() <= 28 {
+        vals.iter().collect()
+    } else {
+        let tail = vals.len() - 8;
+        vals[..20].iter().chain(vals[tail..].iter()).collect()
+    };
     let show = picked.len().max(2);
     for (idx, v) in picked.iter().enumerate() {
         let gap = (i32::from(v.rating_rank) - i32::from(v.score_rank)) as f32;
         let x = -3.6 + (idx as f32 / (show - 1) as f32) * 7.2;
         let z = ((idx % 3) as f32 - 1.0) * 0.52;
         let tip_y = (1.0 + gap * 0.14 * grow).clamp(0.12, 2.85);
-        let shortlist = gap >= 3.0;
+        let shortlist = is_underrated_shortlist(v);
         let col = if shortlist {
             EMERALD
         } else if gap >= 0.0 {

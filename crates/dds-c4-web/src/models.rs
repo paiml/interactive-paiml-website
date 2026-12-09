@@ -7,6 +7,19 @@ pub const ELO_BASE: f32 = 1500.0;
 pub const ELO_K_DEFAULT: f32 = 20.0;
 pub const ELO_HOME_ADV_DEFAULT: f32 = 100.0;
 
+/// Shared minimum rank gap (`rating_rank - score_rank`) for the undervalued shortlist.
+pub const UNDERRATED_MIN_GAP: i32 = 3;
+
+/// Shared maximum composite `score_rank` cutoff for the undervalued shortlist.
+pub const SHORTLIST_MAX_SCORE_RANK: u16 = 24;
+
+/// True when a player meets both undervalued-shortlist thresholds (`gap >= 3 && score_rank <= 24`).
+#[must_use]
+pub const fn is_underrated_shortlist(v: &PlayerValue) -> bool {
+    let gap = (v.rating_rank as i32) - (v.score_rank as i32);
+    gap >= UNDERRATED_MIN_GAP && v.score_rank <= SHORTLIST_MAX_SCORE_RANK
+}
+
 /// Expected home win score under logistic Elo formula (`10^x == exp(x * ln 10)`).
 #[must_use]
 pub fn elo_expected(home_r: f32, away_r: f32, home_adv: f32) -> f32 {
@@ -77,14 +90,16 @@ pub fn replay_season_elo(
         if m.league_id != league_id || m.season_idx != clamped {
             continue;
         }
-        let hi = states
-            .iter()
-            .position(|s| s.team_api_id == m.home_team_api_id)
-            .unwrap_or(0);
-        let ai = states
-            .iter()
-            .position(|s| s.team_api_id == m.away_team_api_id)
-            .unwrap_or(0);
+        let (Some(hi), Some(ai)) = (
+            states
+                .iter()
+                .position(|s| s.team_api_id == m.home_team_api_id),
+            states
+                .iter()
+                .position(|s| s.team_api_id == m.away_team_api_id),
+        ) else {
+            continue;
+        };
         let exp = elo_expected(states[hi].elo, states[ai].elo, home_adv);
         let act = actual_home_score(m.home_team_goal, m.away_team_goal);
         let err = act - exp;
@@ -269,18 +284,140 @@ pub fn compute_player_values(
     vals
 }
 
-/// Measured row volumes across the 5-stage Course 4 pipeline (`c4-pipeline-flow`).
+fn latest_player_attr_for_season(
+    db: &SoccerDb,
+    player_api_id: u32,
+    season_idx: u8,
+) -> Option<&dds_sim_core::PlayerAttributesRow> {
+    db.player_attributes
+        .iter()
+        .filter(|a| a.player_api_id == player_api_id && a.season_idx <= season_idx)
+        .max_by_key(|a| a.season_idx)
+}
+
+fn rank_single_season_mvp(
+    db: &SoccerDb,
+    league_players: &[(u32, u32)],
+    team_elos: &[(u32, f32)],
+    season_idx: u8,
+    w_quality: f32,
+) -> Vec<(u32, f32)> {
+    let mut raw: Vec<(u32, f32, f32)> = Vec::with_capacity(league_players.len());
+    for &(pid, tid) in league_players {
+        let Some(a) = latest_player_attr_for_season(db, pid, season_idx) else {
+            continue;
+        };
+        let team_elo = team_elos
+            .iter()
+            .find(|&&(t, _)| t == tid)
+            .map_or(ELO_BASE, |&(_, e)| e);
+        let q = f32::from(a.overall_rating);
+        let imp = f32::from(a.finishing) * 0.45
+            + f32::from(a.dribbling) * 0.35
+            + (team_elo - ELO_BASE) * 0.12;
+        raw.push((pid, q, imp));
+    }
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    let n = raw.len() as f32;
+    let mq = raw.iter().map(|r| r.1).sum::<f32>() / n;
+    let mi = raw.iter().map(|r| r.2).sum::<f32>() / n;
+    let sq = (raw.iter().map(|r| (r.1 - mq).powi(2)).sum::<f32>() / n)
+        .sqrt()
+        .max(0.01);
+    let si = (raw.iter().map(|r| (r.2 - mi).powi(2)).sum::<f32>() / n)
+        .sqrt()
+        .max(0.01);
+    let w_imp = 1.0 - w_quality;
+    let mut ranked: Vec<(u32, f32)> = raw
+        .iter()
+        .map(|&(pid, q, imp)| (pid, w_quality * (q - mq) / sq + w_imp * (imp - mi) / si))
+        .collect();
+    sort_small_by(&mut ranked, |a, b| {
+        b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+    });
+    ranked.truncate(6);
+    ranked
+}
+
+/// Compute genuine per-season Top-6 MVP rankings across all 8 seasons from per-season
+/// `Player_Attributes` snapshots (`season_idx <= s`) and end-of-season team Elo ratings.
 #[must_use]
-pub fn pipeline_stage_volumes(db: &SoccerDb, league_id: u16) -> [u32; 5] {
+pub fn compute_season_mvp_history(
+    db: &SoccerDb,
+    league_id: u16,
+    w_quality: f32,
+    min_appearances: u8,
+    k_factor: f32,
+    home_adv: f32,
+) -> [Vec<(u32, f32)>; 8] {
+    let league_team_ids: Vec<u32> = db
+        .teams
+        .iter()
+        .filter(|t| t.league_id == league_id)
+        .map(|t| t.team_api_id)
+        .collect();
+    let league_players: Vec<(u32, u32)> = db
+        .players
+        .iter()
+        .filter(|p| {
+            let apps = (10 + (p.player_api_id % 28)) as u8;
+            league_team_ids.contains(&p.team_api_id) && apps >= min_appearances
+        })
+        .map(|p| (p.player_api_id, p.team_api_id))
+        .collect();
+    std::array::from_fn(|s| {
+        let (states, _) = replay_season_elo(db, league_id, s as u8, k_factor, home_adv);
+        let team_elos: Vec<(u32, f32)> = states.iter().map(|st| (st.team_api_id, st.elo)).collect();
+        rank_single_season_mvp(db, &league_players, &team_elos, s as u8, w_quality)
+    })
+}
+
+/// Measured strictly-narrowing row volumes across the 5-stage Course 4 pipeline (`c4-pipeline-flow`):
+/// `[total_matches, league_matches, league_attr_snapshots, qualifying_players, undervalued_shortlist]`.
+#[must_use]
+pub fn pipeline_stage_volumes(
+    db: &SoccerDb,
+    league_id: u16,
+    w_quality: f32,
+    min_appearances: u8,
+) -> [u32; 5] {
     let total_matches = db.matches.len() as u32;
     let league_matches = db
         .matches
         .iter()
         .filter(|m| m.league_id == league_id)
         .count() as u32;
-    let league_teams = db.teams.iter().filter(|t| t.league_id == league_id).count() as u32;
-    let players = compute_player_values(db, league_id, 0.7, 10).len() as u32;
-    [total_matches, league_matches, league_teams, players, 10]
+    let league_teams: Vec<u32> = db
+        .teams
+        .iter()
+        .filter(|t| t.league_id == league_id)
+        .map(|t| t.team_api_id)
+        .collect();
+    let league_player_ids: Vec<u32> = db
+        .players
+        .iter()
+        .filter(|p| league_teams.contains(&p.team_api_id))
+        .map(|p| p.player_api_id)
+        .collect();
+    let attr_snapshots = db
+        .player_attributes
+        .iter()
+        .filter(|a| league_player_ids.contains(&a.player_api_id))
+        .count() as u32;
+    let players = compute_player_values(db, league_id, w_quality, min_appearances);
+    let shortlist = players
+        .iter()
+        .filter(|v| is_underrated_shortlist(v))
+        .count() as u32;
+    [
+        total_matches,
+        league_matches,
+        attr_snapshots,
+        players.len() as u32,
+        shortlist,
+    ]
 }
 
 /// Precomputed `(w_quality, min_appearances)` winner plateau grid (`c4-weight-sweep-surface`).
@@ -332,6 +469,7 @@ pub struct C4QueryCache {
     pub elo: (Vec<TeamSeasonState>, f32),
     pub k_surface: ([[f32; 7]; 7], usize, usize, f32),
     pub players: Vec<PlayerValue>,
+    pub season_mvps: [Vec<(u32, f32)>; 8],
     pub weight_sweep: ([[usize; 6]; 7], [[f32; 6]; 7]),
     pub pipeline: [u32; 5],
     pub sample_goals: (u8, u8),
@@ -380,7 +518,56 @@ mod tests {
         let empty = compute_player_values(&db, 99, 0.7, 10);
         assert!(empty.is_empty());
 
-        let vols = pipeline_stage_volumes(&db, 1);
-        assert!(vols[0] > vols[1] && vols[1] > vols[2] && vols[4] == 10);
+        let vols = pipeline_stage_volumes(&db, 1, 0.7, 12);
+        assert!(
+            vols[0] > vols[1]
+                && vols[1] > vols[2]
+                && vols[2] > vols[3]
+                && vols[3] > vols[4]
+                && vols[4] > 0,
+            "pipeline must strictly narrow across all 5 stages: {vols:?}"
+        );
+
+        // Verify unknown team IDs in matches are skipped instead of corrupting team 0.
+        let mut bad_db = db.clone();
+        bad_db.matches.push(dds_sim_core::MatchRow {
+            id: 999_999,
+            country_id: 1,
+            league_id: 1,
+            season_idx: 0,
+            stage: 39,
+            day_index: 300,
+            match_api_id: 999_999,
+            home_team_api_id: 999_991,
+            away_team_api_id: states[0].team_api_id,
+            home_team_goal: 5,
+            away_team_goal: 0,
+        });
+        let (states_bad, _) = replay_season_elo(&bad_db, 1, 0, ELO_K_DEFAULT, ELO_HOME_ADV_DEFAULT);
+        assert!((states_bad[0].elo - states[0].elo).abs() < 1e-6);
+        assert_eq!(states_bad[0].points, states[0].points);
+
+        // Verify per-season MVP history reads per-season data and respects w_quality.
+        let hist_a =
+            compute_season_mvp_history(&db, 1, 0.7, 12, ELO_K_DEFAULT, ELO_HOME_ADV_DEFAULT);
+        let hist_b =
+            compute_season_mvp_history(&db, 1, 0.25, 12, ELO_K_DEFAULT, ELO_HOME_ADV_DEFAULT);
+        assert!(hist_a.iter().all(|s| s.len() == 6));
+        assert_ne!(hist_a[0][0], hist_a[6][0]);
+        assert_ne!(hist_a[5], hist_b[5]);
+        let hist_empty =
+            compute_season_mvp_history(&db, 99, 0.7, 12, ELO_K_DEFAULT, ELO_HOME_ADV_DEFAULT);
+        assert!(hist_empty.iter().all(Vec::is_empty));
+        let mut attrless_db = db;
+        attrless_db.player_attributes.clear();
+        let hist_no_attr = compute_season_mvp_history(
+            &attrless_db,
+            1,
+            0.7,
+            12,
+            ELO_K_DEFAULT,
+            ELO_HOME_ADV_DEFAULT,
+        );
+        assert!(hist_no_attr.iter().all(Vec::is_empty));
     }
 }

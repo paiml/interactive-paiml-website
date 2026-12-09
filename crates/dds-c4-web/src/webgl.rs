@@ -1,4 +1,4 @@
-//! Lit 4-pass WebGL2 renderer for `dds-c1-web` (`wasm32` only).
+//! Lit 4-pass WebGL2 renderer for `dds-c4-web` (`wasm32` only).
 //!
 //! Renders solid PBR-inspired lit meshes (`depth_mask(true)`), translucent glass volumes,
 //! luminous architectural lines, and radial bokeh particles, with `preserveDrawingBuffer: true`
@@ -29,12 +29,12 @@ pub struct WebGl2Renderer {
 }
 
 impl WebGl2Renderer {
-    /// Acquire a WebGL2 context (`preserveDrawingBuffer: true`, `antialias: true`, `alpha: true`).
+    /// Acquire a WebGL2 context (`preserveDrawingBuffer: true`, `antialias: true`, `alpha: alpha_mode`).
     pub fn new(canvas: &HtmlCanvasElement, alpha_mode: bool) -> Result<Self, String> {
         let attrs = WebGlContextAttributes::new();
         attrs.set_preserve_drawing_buffer(true);
         attrs.set_antialias(true);
-        attrs.set_alpha(true);
+        attrs.set_alpha(alpha_mode);
         attrs.set_depth(true);
         let ctx = canvas
             .get_context_with_context_options("webgl2", &attrs)
@@ -106,7 +106,9 @@ impl WebGl2Renderer {
 
     fn sync_viewport(&self, canvas: &HtmlCanvasElement, dpr: f64) -> (f32, f32) {
         let (w, h, scale) = if let Some((ow, oh)) = self.override_size {
-            (ow, oh, (f64::from(ow) / 960.0).clamp(1.0, 2.0))
+            let cw = ow.clamp(1, 4096);
+            let ch = oh.clamp(1, 4096);
+            (cw, ch, (f64::from(cw) / 960.0).clamp(1.0, 2.0))
         } else {
             let rect = canvas.get_bounding_client_rect();
             bounded_canvas_dims(rect.width(), rect.height(), dpr)
@@ -122,25 +124,17 @@ impl WebGl2Renderer {
     }
 
     fn set_standard_blend(&self) {
-        if self.alpha_mode {
-            self.gl.blend_func_separate(
-                Gl::SRC_ALPHA,
-                Gl::ONE_MINUS_SRC_ALPHA,
-                Gl::ONE,
-                Gl::ONE_MINUS_SRC_ALPHA,
-            );
-        } else {
-            self.gl.blend_func(Gl::SRC_ALPHA, Gl::ONE_MINUS_SRC_ALPHA);
-        }
+        self.gl.blend_func_separate(
+            Gl::SRC_ALPHA,
+            Gl::ONE_MINUS_SRC_ALPHA,
+            Gl::ONE,
+            Gl::ONE_MINUS_SRC_ALPHA,
+        );
     }
 
     fn set_glow_blend(&self) {
-        if self.alpha_mode {
-            self.gl
-                .blend_func_separate(Gl::SRC_ALPHA, Gl::ONE, Gl::ONE, Gl::ONE_MINUS_SRC_ALPHA);
-        } else {
-            self.gl.blend_func(Gl::SRC_ALPHA, Gl::ONE);
-        }
+        self.gl
+            .blend_func_separate(Gl::SRC_ALPHA, Gl::ONE, Gl::ONE, Gl::ONE_MINUS_SRC_ALPHA);
     }
 
     /// Execute the 4-pass lit WebGL2 render.

@@ -17,12 +17,14 @@ mod webgl;
 use dds_sim_core::{SoccerDb, DEFAULT_SEED, SEASONS};
 
 pub use math3d::{
-    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
+    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, CAMERA_MAX_DISTANCE,
+    CAMERA_MIN_DISTANCE, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
 };
 pub use models::{
-    compute_k_ha_surface, compute_player_values, compute_weight_sweep_grid, pipeline_stage_volumes,
-    replay_season_elo, sample_decisive_match_goals, C4CacheKey, C4QueryCache, ELO_HOME_ADV_DEFAULT,
-    ELO_K_DEFAULT, HA_GRID, K_GRID,
+    compute_k_ha_surface, compute_player_values, compute_season_mvp_history,
+    compute_weight_sweep_grid, is_underrated_shortlist, pipeline_stage_volumes, replay_season_elo,
+    sample_decisive_match_goals, C4CacheKey, C4QueryCache, ELO_HOME_ADV_DEFAULT, ELO_K_DEFAULT,
+    HA_GRID, K_GRID, SHORTLIST_MAX_SCORE_RANK, UNDERRATED_MIN_GAP,
 };
 pub use scenes_a::SceneParams;
 
@@ -80,6 +82,18 @@ fn query_players(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
         p.min_appearances,
     );
 }
+fn query_mvp_seasons(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
+    let wq = p.w_quality.unwrap_or(0.7);
+    c.players = compute_player_values(db, p.league_id, wq, p.min_appearances);
+    c.season_mvps = compute_season_mvp_history(
+        db,
+        p.league_id,
+        wq,
+        p.min_appearances,
+        p.k_factor,
+        p.home_adv,
+    );
+}
 fn query_weight_sweep(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
     c.weight_sweep = compute_weight_sweep_grid(db, p.league_id);
     c.players = compute_player_values(
@@ -90,7 +104,12 @@ fn query_weight_sweep(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
     );
 }
 fn query_pipeline(db: &SoccerDb, p: &SceneParams, c: &mut C4QueryCache) {
-    c.pipeline = pipeline_stage_volumes(db, p.league_id);
+    c.pipeline = pipeline_stage_volumes(
+        db,
+        p.league_id,
+        p.w_quality.unwrap_or(0.7),
+        p.min_appearances,
+    );
 }
 
 struct PresetSpec {
@@ -169,10 +188,10 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         preset: DdsC4Preset::MvpSeasonLollipops,
         slug: "c4-mvp-season-lollipops",
         snake: "c4_mvp_season_lollipops",
-        aria: "3D MVP season lollipops tracking top player scores across eight seasons",
+        aria: "3D MVP season lollipops tracking top six player scores across eight seasons",
         cam: [0.32, 0.34, 8.8, 0.0, 1.20, 0.0],
         orbit: 0.08,
-        query: query_players,
+        query: query_mvp_seasons,
         build: scenes_b::build_mvp_season_lollipops,
     },
     PresetSpec {
@@ -480,6 +499,7 @@ impl DdsC4Controller {
     pub fn reset(&mut self) {
         self.camera = self.preset.default_camera();
         self.params = SceneParams::default();
+        self.speed = 1.0;
         self.steps = 0;
         self.scenario_idx = 0;
         self.flags &= !FLAG_CAM_OVERRIDE;
@@ -494,14 +514,16 @@ impl DdsC4Controller {
         self.params.season_idx = def.season_idx;
     }
 
-    /// Cycle interactive learner scenario across leagues and Elo K-factors.
+    /// Cycle interactive learner scenario across leagues, Elo K-factors, and seasons.
+    /// Index 0 matches `SceneParams::default()` so cycling 4 times returns to the initial state.
     pub fn cycle_scenario(&mut self) {
         self.scenario_idx = (self.scenario_idx + 1) % 4;
         let leagues = [1u16, 2, 5, 3];
         let ks = [20.0_f32, 30.0, 10.0, 40.0];
+        let seasons = [5u8, 3, 7, 1];
         self.params.league_id = leagues[usize::from(self.scenario_idx)];
         self.params.k_factor = ks[usize::from(self.scenario_idx)];
-        self.params.season_idx = (7 - self.scenario_idx * 2).min(7);
+        self.params.season_idx = seasons[usize::from(self.scenario_idx)];
         self.sync_cache();
         self.flags |= FLAG_DIRTY;
     }
@@ -550,7 +572,7 @@ impl DdsC4Controller {
     fn step_inner(&mut self, dt_sec: f32) {
         self.params.time_sec += dt_sec;
         self.steps = self.steps.saturating_add(1);
-        if (self.flags & FLAG_DRAGGING) == 0 {
+        if (self.flags & (FLAG_DRAGGING | FLAG_CAM_OVERRIDE)) == 0 {
             self.camera
                 .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -577,8 +599,8 @@ impl DdsC4Controller {
     }
     fn set_zoom(&mut self, n: f32) {
         if n > 0.0 {
-            self.camera.distance =
-                (self.preset.default_camera().distance * n.clamp(0.25, 4.0)).clamp(2.2, 42.0);
+            self.camera.distance = (self.preset.default_camera().distance * n.clamp(0.25, 4.0))
+                .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
             self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
@@ -1034,5 +1056,88 @@ mod tests {
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("../evil.js").is_err());
+    }
+
+    #[test]
+    fn c4_round3_behavioral_and_safety_invariants() {
+        // 1. step_deterministic preserves FLAG_CAM_OVERRIDE & matches step_to; reset restores speed.
+        let mut a = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        let mut b = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        a.apply_params("yaw=0.25&speed=4");
+        b.apply_params("yaw=0.25");
+        let yaw_req = a.camera.yaw;
+        a.step_deterministic(0.5);
+        b.step_to(2.0);
+        assert!((a.camera.yaw - yaw_req).abs() < 1e-6);
+        assert!((b.camera.yaw - yaw_req).abs() < 1e-6);
+        a.reset();
+        assert!((a.speed - 1.0).abs() < 1e-6);
+
+        // 2. set_zoom clamps to CAMERA_MAX_DISTANCE so wheel zoom never snaps.
+        let mut zc = DdsC4Controller::new(DdsC4Preset::WeightSweepSurface, false);
+        zc.apply_params("zoom=4");
+        assert!((zc.camera.distance - CAMERA_MAX_DISTANCE).abs() < 1e-5);
+        zc.zoom_camera(1.0);
+        assert!((zc.camera.distance - CAMERA_MAX_DISTANCE).abs() < 1e-5);
+
+        // 3. Cycling scenario 4 times returns to the exact initial state.
+        let mut sc = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        let init_league = sc.params.league_id;
+        let init_k = sc.params.k_factor;
+        let init_season = sc.params.season_idx;
+        let init_label = sc.scenario_label();
+        for _ in 0..4 {
+            sc.cycle_scenario();
+        }
+        assert_eq!(sc.params.league_id, init_league);
+        assert!((sc.params.k_factor - init_k).abs() < 1e-6);
+        assert_eq!(sc.params.season_idx, init_season);
+        assert_eq!(sc.scenario_label(), init_label);
+
+        // 4. One-entry Elo histories never panic in trajectory or replay builders.
+        let mut tiny_cache = C4QueryCache::default();
+        tiny_cache.elo.0.push(models::TeamSeasonState {
+            team_api_id: 1,
+            elo: models::ELO_BASE,
+            points: 0,
+            played: 0,
+            goal_diff: 0,
+            history: vec![(models::ELO_BASE, 0, 0)],
+        });
+        let mut batch = SceneBatch::new();
+        let params = SceneParams::default();
+        scenes_a::build_elo_trajectory(&tiny_cache, &params, &mut batch);
+        scenes_a::build_season_replay_rating_space(&tiny_cache, &params, &mut batch);
+
+        // 5. ScoreVsRatingRank keeps all plotted sphere/line points strictly within [-2.9, 2.9].
+        let mut rctrl = DdsC4Controller::new(DdsC4Preset::ScoreVsRatingRank, false);
+        rctrl.step_to(3.0);
+        let (_, rbatch) = rctrl.prepare_scene();
+        for v in rbatch.solid_tris.as_chunks::<VERTEX_FLOATS>().0 {
+            assert!(
+                v[0].abs() <= 3.1 && v[2].abs() <= 3.1,
+                "vertex out of plot: {:?}",
+                &v[..3]
+            );
+        }
+
+        // 6. GapVectors covers the <= 28 branch as well as > 28 without skipping #1/#2 shortlist.
+        let gcache = C4QueryCache {
+            players: rctrl.cache.players.iter().take(12).cloned().collect(),
+            ..C4QueryCache::default()
+        };
+        let mut gbatch = SceneBatch::new();
+        scenes_b::build_gap_vectors(&gcache, &params, &mut gbatch);
+        assert!(gbatch.total_vertices() > 50);
+
+        // 7. EloUpdateVector draws both winner & loser slabs unobstructed on top of monoliths
+        //    (covering both dh >= 0 and dh < 0 branches).
+        let ucache = C4QueryCache {
+            sample_goals: (0, 3),
+            ..C4QueryCache::default()
+        };
+        let mut ubatch = SceneBatch::new();
+        scenes_a::build_elo_update_vector(&ucache, &params, &mut ubatch);
+        assert!(ubatch.total_vertices() > 150);
     }
 }

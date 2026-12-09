@@ -57,7 +57,10 @@ fn push_elo_team_track(
     col: [f32; 3],
     z: f32,
 ) {
-    let max_steps = hist.len().max(2);
+    if hist.len() < 2 {
+        return;
+    }
+    let max_steps = hist.len();
     let vis = (((max_steps - 1) as f32 * prog).round() as usize).clamp(1, max_steps - 1);
     let mut prev = Vec3::new(-3.4, 1.25, z);
     for s in 0..=vis {
@@ -150,35 +153,25 @@ pub fn build_elo_update_vector(cache: &C4QueryCache, p: &SceneParams, batch: &mu
     let a_base = 1.18_f32;
     let dh = (delta * 0.045) * anim;
 
-    // Two club rating monoliths
-    push_bar_lit(batch, -1.55, 0.0, 0.85, 0.85, 0.0, h_base, BLUE);
-    push_bar_lit(batch, 1.55, 0.0, 0.85, 0.85, 0.0, a_base, AMBER);
-
-    // Applied delta slabs (equal magnitude, opposite sign)
+    // Applied delta slabs (equal magnitude, opposite sign): each club's opaque base
+    // monolith stops at min(base, tip) so BOTH the winner's gain slab and the loser's
+    // lost-Elo slab stack cleanly above their monoliths with zero occlusion.
     let h_col = if dh >= 0.0 { EMERALD } else { CORAL };
     let a_col = if dh >= 0.0 { CORAL } else { EMERALD };
     let h_tip = (h_base + dh).clamp(0.25, 2.9);
     let a_tip = (a_base - dh).clamp(0.25, 2.9);
-    push_bar_lit(
-        batch,
-        -1.55,
-        0.0,
-        0.64,
-        0.64,
-        h_base.min(h_tip),
-        h_base.max(h_tip) + 0.05,
-        h_col,
-    );
-    push_bar_lit(
-        batch,
-        1.55,
-        0.0,
-        0.64,
-        0.64,
-        a_base.min(a_tip),
-        a_base.max(a_tip) + 0.05,
-        a_col,
-    );
+    let h_lo = h_base.min(h_tip);
+    let h_hi = h_base.max(h_tip).max(h_lo + 0.03);
+    let a_lo = a_base.min(a_tip);
+    let a_hi = a_base.max(a_tip).max(a_lo + 0.03);
+
+    // Two club rating monoliths (stopping at post-update floor for the losing side)
+    push_bar_lit(batch, -1.55, 0.0, 0.85, 0.85, 0.0, h_lo, BLUE);
+    push_bar_lit(batch, 1.55, 0.0, 0.85, 0.85, 0.0, a_lo, AMBER);
+
+    // Unoccluded equal-height delta slabs sitting cleanly above each monolith
+    push_bar_lit(batch, -1.55, 0.0, 0.80, 0.80, h_lo, h_hi, h_col);
+    push_bar_lit(batch, 1.55, 0.0, 0.80, 0.80, a_lo, a_hi, a_col);
 
     // Opposed vector shafts + arrowheads
     let dir_h = if dh >= 0.0 { 1.0 } else { -1.0 };
@@ -256,7 +249,10 @@ pub fn build_season_replay_rating_space(
         .unwrap_or_else(|| smoothstep(0.0, 8.0, (p.time_sec + 2.4) % 9.5));
 
     for (ti, st) in states.iter().enumerate() {
-        let len = st.history.len().max(2);
+        if st.history.len() < 2 {
+            continue;
+        }
+        let len = st.history.len();
         let vis = (((len - 1) as f32 * prog).round() as usize).clamp(1, len - 1);
         let rank_t = (ti as f32) / (states.len().max(2) - 1) as f32;
         let col = replay_tier_color(ti);
