@@ -706,7 +706,7 @@ pub fn build_sim_index(
         let pack = packs
             .get(&s.bundle)
             .ok_or_else(|| format!("{}: missing pack asset metadata '{}'", s.slug, s.bundle))?;
-        let poster_rel = format!("posters/simulations/{}.svg", s.slug);
+        let poster_rel = format!("posters/simulations/{}.png", s.slug);
         let poster_bytes = files
             .get(&poster_rel)
             .ok_or_else(|| format!("{}: missing built poster '{poster_rel}'", s.slug))?;
@@ -884,6 +884,12 @@ fn validate_sim_scalars(sim: &SimIndexEntry) -> Result<(), String> {
             sim.id, sim.track_d_score
         ));
     }
+    if !sim.poster_image.ends_with(".png") {
+        return Err(format!(
+            "{}: poster_image '{}' must reference a 1200x630 .png poster",
+            sim.id, sim.poster_image
+        ));
+    }
     if !is_hex_len(&sim.repo_commit, 40)
         || !is_hex_len(&sim.fingerprint, 64)
         || !is_hex_len(&sim.poster_sha256, 64)
@@ -1047,10 +1053,10 @@ mod tests {
         }
         let mut files = BTreeMap::new();
         for s in &c.simulations {
-            files.insert(
-                format!("posters/simulations/{}.svg", s.slug),
-                poster::sim_poster(s, &c.tokens).into_bytes(),
-            );
+            let svg = poster::sim_poster(s, &c.tokens);
+            let png = poster::rasterize_svg_to_og_png(&svg, &c.tokens.bg_ground)
+                .expect("poster png rasterizes");
+            files.insert(format!("posters/simulations/{}.png", s.slug), png);
         }
         let json_a = render_sim_index(&c, &packs, &files, &locks).expect("render 1");
         let json_b = render_sim_index(&c, &packs, &files, &locks).expect("render 2");
@@ -1394,7 +1400,11 @@ mod tests {
             compute_sim_fingerprint(&fake_legacy.simulations[leg_idx].scenarios);
         assert!(validate_sim_index(&fake_legacy, &expected, None).is_err());
 
-        // Invalid hex digest length & fingerprint mismatch refused
+        // Invalid hex digest length, non-PNG poster_image, & fingerprint mismatch refused
+        let mut bad_poster = base.clone();
+        bad_poster.simulations[0].poster_image = "/posters/simulations/x.svg".into();
+        assert!(validate_sim_index(&bad_poster, &expected, None).is_err());
+
         let mut bad_hex = base.clone();
         bad_hex.simulations[0].wasm_sha256 = "not-hex".into();
         assert!(validate_sim_index(&bad_hex, &expected, None).is_err());

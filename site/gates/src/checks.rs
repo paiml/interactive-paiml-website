@@ -2665,9 +2665,9 @@ mod tests {
         fs::create_dir_all(dir.join("posters/simulations")).unwrap();
         fs::create_dir_all(dir.join("sim")).unwrap();
         fs::write(dir.join("simulations/orb-demo/index.html"), "<html></html>").unwrap();
-        let poster_bytes = b"<svg></svg>";
+        let poster_bytes = make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16);
         let wasm_bytes = b"wasm-bin";
-        fs::write(dir.join("posters/simulations/orb-demo.svg"), poster_bytes).unwrap();
+        fs::write(dir.join("posters/simulations/orb-demo.png"), &poster_bytes).unwrap();
         fs::write(dir.join("sim/sim_boot.0123456789abcdef.js"), b"export {}").unwrap();
         fs::write(dir.join("sim/sim_web.0123456789abcdef.js"), b"export {}").unwrap();
         fs::write(dir.join("sim/sim_web_bg.0123456789abcdef.wasm"), wasm_bytes).unwrap();
@@ -2714,8 +2714,8 @@ mod tests {
                 fingerprint_source: "sim-product-v1".into(),
                 track_d_score: 80,
                 page_url: "https://interactive.paiml.com/simulations/orb-demo/".into(),
-                poster_image: "/posters/simulations/orb-demo.svg".into(),
-                poster_sha256: sha256_hex_bytes(poster_bytes),
+                poster_image: "/posters/simulations/orb-demo.png".into(),
+                poster_sha256: sha256_hex_bytes(&poster_bytes),
                 pack: "sim".into(),
                 boot_js: "/sim/sim_boot.0123456789abcdef.js".into(),
                 web_js: "/sim/sim_web.0123456789abcdef.js".into(),
@@ -2746,7 +2746,7 @@ mod tests {
         extra_exp.insert("missing-sim".into());
         fs::remove_file(dir.join("simulations/orb-demo/index.html")).unwrap();
         fs::remove_file(dir.join("sim/sim_boot.0123456789abcdef.js")).unwrap();
-        fs::remove_file(dir.join("posters/simulations/orb-demo.svg")).unwrap();
+        fs::remove_file(dir.join("posters/simulations/orb-demo.png")).unwrap();
         fs::write(
             dir.join("sim/sim_web_bg.0123456789abcdef.wasm"),
             b"tampered",
