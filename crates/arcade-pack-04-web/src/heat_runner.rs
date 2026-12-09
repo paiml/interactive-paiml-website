@@ -588,14 +588,7 @@ impl HeatGame {
             (r.x, r.y) = dest(r.x, r.y, m, GRID_W, GRID_H);
             self.collect(who);
         }
-        let p = self.params;
-        let active = self.active_sources(self.tick);
-        self.field
-            .step(p.diffusion, p.cooling, &active, p.source_heat);
-        for r in &mut self.runners {
-            r.integrity = (r.integrity - burn_drain(self.field.at(r.x, r.y), p.burn)).max(0.0);
-            r.out = r.integrity <= 0.0;
-        }
+        self.diffuse_and_burn();
         self.tick += 1;
         self.steps += 1;
         if self.tick.is_multiple_of(COOLANT_EVERY) && self.coolant.len() < MAX_COOLANT {
@@ -603,16 +596,19 @@ impl HeatGame {
         }
         if self.tick >= ROUND_TICKS || self.runners.iter().any(|r| r.out) {
             self.status = GameStatus::GameOver;
-            let [a, b] = self.runners;
-            self.winner = match (a.out, b.out) {
-                (true, false) => Winner::Rival,
-                (false, true) => Winner::Player,
-                _ => match a.score.cmp(&b.score) {
-                    core::cmp::Ordering::Greater => Winner::Player,
-                    core::cmp::Ordering::Less => Winner::Rival,
-                    core::cmp::Ordering::Equal => Winner::Draw,
-                },
-            };
+            self.winner = decide_winner(&self.runners);
+        }
+    }
+
+    /// One explicit diffusion step, then each runner loses integrity on a hot cell.
+    fn diffuse_and_burn(&mut self) {
+        let p = self.params;
+        let active = self.active_sources(self.tick);
+        self.field
+            .step(p.diffusion, p.cooling, &active, p.source_heat);
+        for r in &mut self.runners {
+            r.integrity = (r.integrity - burn_drain(self.field.at(r.x, r.y), p.burn)).max(0.0);
+            r.out = r.integrity <= 0.0;
         }
     }
 
@@ -643,14 +639,45 @@ impl HeatGame {
         }
         let dx = cx as i64 - self.runners[0].x as i64;
         let dy = cy as i64 - self.runners[0].y as i64;
-        self.queued = match (dx, dy) {
-            (0, 0) => Move::Stay,
-            _ if dx.abs() >= dy.abs() && dx > 0 => Move::Right,
-            _ if dx.abs() >= dy.abs() => Move::Left,
-            _ if dy > 0 => Move::Down,
-            _ => Move::Up,
-        };
+        self.queued = tap_move(dx, dy);
         true
+    }
+}
+
+/// Dominant-axis step toward a tapped cell offset `(dx, dy)`; the horizontal axis wins ties.
+fn tap_move(dx: i64, dy: i64) -> Move {
+    if (dx, dy) == (0, 0) {
+        Move::Stay
+    } else if dx.abs() >= dy.abs() {
+        axis_move(dx, Move::Right, Move::Left)
+    } else {
+        axis_move(dy, Move::Down, Move::Up)
+    }
+}
+
+fn axis_move(offset: i64, positive: Move, negative: Move) -> Move {
+    if offset > 0 {
+        positive
+    } else {
+        negative
+    }
+}
+
+/// Round result: a burned-out runner loses; otherwise the higher score wins.
+fn decide_winner(runners: &[Runner; 2]) -> Winner {
+    let [a, b] = *runners;
+    match (a.out, b.out) {
+        (true, false) => Winner::Rival,
+        (false, true) => Winner::Player,
+        _ => score_winner(a.score, b.score),
+    }
+}
+
+fn score_winner<T: Ord>(player: T, rival: T) -> Winner {
+    match player.cmp(&rival) {
+        core::cmp::Ordering::Greater => Winner::Player,
+        core::cmp::Ordering::Less => Winner::Rival,
+        core::cmp::Ordering::Equal => Winner::Draw,
     }
 }
 

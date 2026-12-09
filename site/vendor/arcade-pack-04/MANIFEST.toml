@@ -4,4 +4,4 @@ aprender_rev = "72176b50f174b32a4964310396f832101694f91f"
 [sha256]
 "arcade_pack_04_boot.js" = "ead8ee3b5a35a1bec748ed240f17fa0691797c0be1b42a9c10380106f7972fec"
 "arcade_pack_04_web.js" = "2a5a6f96a92ea21a8af374eb3484b8918ca30688cb0c62379a858fb12587d93d"
-"arcade_pack_04_web_bg.wasm" = "609500ccb5de7b31072da7e861b55ef5b1f420ad85135377b6133ed973b07c0c"
+"arcade_pack_04_web_bg.wasm" = "7bea73cbe80268ab6791a8c17d520e519004f92f661a8809a4fd8fe240bf2814"

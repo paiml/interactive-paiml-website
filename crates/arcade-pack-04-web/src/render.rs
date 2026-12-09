@@ -189,17 +189,19 @@ fn draw_ball_and_trail(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &Pinbal
     ctx.fill();
 }
 
-fn draw_heat_field(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) {
-    let cell = |x: usize, y: usize| {
-        (
-            GRID_LEFT + x as f64 * CELL_PX,
-            GRID_TOP + y as f64 * CELL_PX,
-        )
-    };
+/// Top-left pixel of grid cell `(x, y)`.
+fn cell_origin(x: usize, y: usize) -> (f64, f64) {
+    (
+        GRID_LEFT + x as f64 * CELL_PX,
+        GRID_TOP + y as f64 * CELL_PX,
+    )
+}
+
+fn draw_heat_cells(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) {
     for y in 0..GRID_H {
         for x in 0..GRID_W {
             let t = g.field.at(x, y);
-            let (px, py) = cell(x, y);
+            let (px, py) = cell_origin(x, y);
             ctx.set_fill_style_str(&heat_color(pal, t).css_rgb());
             ctx.fill_rect(px, py, CELL_PX - 1.0, CELL_PX - 1.0);
             if t > g.params.burn {
@@ -209,8 +211,11 @@ fn draw_heat_field(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) 
             }
         }
     }
+}
+
+fn draw_heat_sources(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) {
     for s in &g.sources {
-        let (px, py) = cell(s.x, s.y);
+        let (px, py) = cell_origin(s.x, s.y);
         let on = s.on <= g.tick;
         ctx.begin_path();
         let _ = ctx.arc(px + CELL_PX / 2.0, py + CELL_PX / 2.0, 5.0, 0.0, TAU);
@@ -218,17 +223,23 @@ fn draw_heat_field(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) 
         ctx.set_line_width(2.0);
         ctx.stroke();
     }
+}
+
+fn draw_coolant_and_runners(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) {
     ctx.set_fill_style_str(&pal.green.css_rgb());
     for &(x, y) in &g.coolant {
-        let (px, py) = cell(x, y);
+        let (px, py) = cell_origin(x, y);
         ctx.fill_rect(px + 11.0, py + 11.0, 11.0, 11.0);
     }
     for (r, col) in g.runners.iter().zip([pal.text_primary, pal.green]) {
-        let (px, py) = cell(r.x, r.y);
+        let (px, py) = cell_origin(r.x, r.y);
         ctx.set_stroke_style_str(&col.css_rgb());
         ctx.set_line_width(3.0);
         ctx.stroke_rect(px + 4.0, py + 4.0, CELL_PX - 9.0, CELL_PX - 9.0);
     }
+}
+
+fn draw_heat_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) {
     let y = GRID_TOP + GRID_H as f64 * CELL_PX + 14.0;
     for (i, r) in g.runners.iter().enumerate() {
         let x = GRID_LEFT + i as f64 * 290.0;
@@ -246,6 +257,13 @@ fn draw_heat_field(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) 
         ctx.set_fill_style_str(&pal.text_primary.css_rgb());
         let _ = ctx.fill_text(g.win_label(), GRID_LEFT + GRID_W as f64 * CELL_PX, 42.0);
     }
+}
+
+fn draw_heat_field(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) {
+    draw_heat_cells(ctx, pal, g);
+    draw_heat_sources(ctx, pal, g);
+    draw_coolant_and_runners(ctx, pal, g);
+    draw_heat_hud(ctx, pal, g);
 }
 
 fn draw_meter_row(
