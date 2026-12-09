@@ -49,7 +49,7 @@ pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
         return Err("loader filename must be a simple .js filename");
     }
     let mut js = String::with_capacity(420 + loader_filename.len());
-    js.push_str("let m;const u=\"./");
+    js.push_str("let p;const u=\"./");
     js.push_str(loader_filename);
     js.push_str(
         "\";if(!self.document){\
@@ -61,8 +61,8 @@ pub fn boot_js(loader_filename: &str) -> Result<String, &'static str> {
          const h=s=>async e=>{\
          const b=e.target?.closest?.(s);\
          if(!b)return;\
-         if(!m){m=await import(u);await m.default();}\
-         m.mp4_export_trigger(b,w);};\
+         p??=import(u).then(async x=>(await x.default(),x));\
+         (await p).mp4_export_trigger(b,w);};\
          document.addEventListener(\"click\",h(\"[data-mp4-export-trigger],[data-mp4-cancel]\"));\
          document.addEventListener(\"change\",h(\"[data-mp4-preset],[data-mp4-resolution]\"));}\n",
     );
@@ -89,7 +89,7 @@ mod tests {
         // (loading it then) and carries no preset table.
         assert!(js.contains("[data-mp4-preset],[data-mp4-resolution]"));
         assert_eq!(js.matches("addEventListener").count(), 2);
-        assert_eq!(js.matches("m.mp4_export_trigger(b,w)").count(), 1);
+        assert_eq!(js.matches("(await p).mp4_export_trigger(b,w)").count(), 1);
         assert!(!js.contains("marketing") && !js.contains("checked"));
 
         assert!(boot_js("").is_err());
