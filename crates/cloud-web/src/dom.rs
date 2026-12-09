@@ -5,11 +5,11 @@
 
 use crate::geometry::SceneGeometry;
 use crate::math3d::OrbitCamera;
-use crate::overlay::{build_overlay_layout, DiegeticPill, OverlayLayout};
+use crate::overlay::{build_overlay_layout, DiegeticPill, OverlayLayout, OverlayStyle};
 use crate::renderer::WebGlRenderer;
 use crate::sim::{AzHealth, LoadBalancerSim};
 use crate::skin::{ChampionPromotion, StageSkin, StageSkinId};
-use js_sys::{Function, Object, Reflect};
+use js_sys::{Object, Reflect};
 use std::cell::RefCell;
 use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
@@ -40,15 +40,19 @@ struct QueryConfig {
 }
 
 impl QueryConfig {
-    fn from_window(window: &Window) -> Self {
+    fn from_page(window: &Window, canvas: &HtmlCanvasElement) -> Self {
         let search = window.location().search().unwrap_or_default();
         let mut cfg = Self {
             canvas_only: false,
             manual_step: false,
             width: 1920,
             height: 1080,
-            seed: DEFAULT_SEED,
-            skin: StageSkin::for_id(StageSkinId::AwsAlbRust),
+            // The page prints this seed, so the simulation must run on it.
+            seed: canvas
+                .get_attribute("data-sim-seed")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(DEFAULT_SEED),
+            skin: StageSkin::default(),
         };
         for pair in search.trim_start_matches('?').split('&') {
             cfg.apply_pair(pair);
@@ -127,13 +131,17 @@ impl AppState {
         }
     }
 
+    fn device_pixel_ratio(&self) -> f64 {
+        web_sys::window()
+            .map_or(1.0, |w| w.device_pixel_ratio())
+            .clamp(1.0, 2.0)
+    }
+
     fn sync_canvas_size(&self) -> (i32, i32) {
         let (w, h) = if self.cinema_only {
             self.locked_size
         } else {
-            let dpr = web_sys::window()
-                .map_or(1.0, |w| w.device_pixel_ratio())
-                .clamp(1.0, 2.0);
+            let dpr = self.device_pixel_ratio();
             let rect = self.canvas.get_bounding_client_rect();
             (
                 ((rect.width().max(300.0)) * dpr) as u32,
@@ -189,8 +197,19 @@ impl AppState {
             &self.geom,
         );
         if let Some(ctx) = &self.overlay_ctx {
-            let layout =
-                build_overlay_layout(&self.sim, &self.skin, &self.promo, &mvp, w as f32, h as f32);
+            let style = if self.cinema_only {
+                OverlayStyle::cinema(h as f32)
+            } else {
+                OverlayStyle::interactive(w as f32, h as f32, self.device_pixel_ratio() as f32)
+            };
+            let layout = build_overlay_layout(
+                &self.sim,
+                &self.skin,
+                &self.promo,
+                &mvp,
+                (w as f32, h as f32),
+                style,
+            );
             draw_overlay_2d(ctx, w as f64, h as f64, &layout);
         }
     }
@@ -423,7 +442,7 @@ fn create_overlay_canvas(
 
 fn draw_overlay_2d(ctx: &CanvasRenderingContext2d, w: f64, h: f64, layout: &OverlayLayout) {
     ctx.clear_rect(0.0, 0.0, w, h);
-    let scale = (h / 1080.0).clamp(0.45, 2.0);
+    let scale = f64::from(layout.scale);
 
     // Top-left Lesson Beat Title (Obsidian alabaster #ebe7dd, crisp drop shadow)
     ctx.save();
@@ -513,7 +532,7 @@ fn rounded_rect_path(ctx: &CanvasRenderingContext2d, x: f64, y: f64, w: f64, h: 
 }
 
 fn mount_canvas(window: &Window, document: &Document, canvas: HtmlCanvasElement) {
-    let cfg = QueryConfig::from_window(window);
+    let cfg = QueryConfig::from_page(window, &canvas);
     let Ok(renderer) = WebGlRenderer::new(&canvas) else {
         return;
     };
@@ -645,7 +664,6 @@ fn install_paiml_sim_bridge(window: &Window, state: &Rc<RefCell<AppState>>) {
     info_fn.forget();
 
     let _ = Reflect::set(window, &JsValue::from_str("__paimlSim"), &api);
-    let _ = Function::new_no_args("");
 }
 
 fn wire_pointer_controls(canvas: &HtmlCanvasElement, state: &Rc<RefCell<AppState>>) {

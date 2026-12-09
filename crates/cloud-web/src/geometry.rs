@@ -55,7 +55,7 @@ impl SceneGeometry {
         self.fx_quads.clear();
     }
 
-    /// Backwards-compatible default build using `AwsAlbRust` skin and cinema eye.
+    /// Backwards-compatible default build using the neutral `AwsAlb` skin and cinema eye.
     pub fn build(&mut self, sim: &LoadBalancerSim) {
         let skin = StageSkin::default();
         let promo = ChampionPromotion::new();
@@ -693,6 +693,7 @@ mod tests {
         let eye = Vec3::new(6.4, 4.2, 9.6);
 
         for id in [
+            StageSkinId::AwsAlb,
             StageSkinId::AwsAlbJar,
             StageSkinId::AwsAlbPython,
             StageSkinId::AwsAlbRust,

@@ -56,11 +56,48 @@ pub struct DiegeticPill {
 /// Complete per-frame 2D diegetic overlay specification.
 #[derive(Debug, Clone)]
 pub struct OverlayLayout {
+    /// Title text; empty when the canvas is too narrow to carry it.
     pub title: &'static str,
+    /// Canvas pixels per 1080p design pixel.
+    pub scale: f32,
     pub title_x: f32,
     pub title_y: f32,
     pub title_px: f32,
     pub pills: Vec<DiegeticPill>,
+}
+
+/// Sizing of the overlay for one canvas.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverlayStyle {
+    /// Canvas pixels per 1080p design pixel.
+    pub scale: f32,
+    /// Narrow canvas: zone labels only, the page already prints title and metrics.
+    pub compact: bool,
+}
+
+impl OverlayStyle {
+    /// Below this CSS width the title and spotlight pill no longer fit side by side.
+    const COMPACT_CSS_WIDTH: f32 = 600.0;
+    /// Smallest scale that keeps the 22px pill font at or above 11 CSS pixels.
+    const LEGIBLE_SCALE: f32 = 0.5;
+
+    /// Fixed-size video stage, scaled by height alone.
+    #[must_use]
+    pub fn cinema(height: f32) -> Self {
+        Self {
+            scale: (height / 1080.0).clamp(0.45, 2.0),
+            compact: false,
+        }
+    }
+
+    /// Live page canvas of `width x height` bitmap pixels at device pixel ratio `dpr`.
+    #[must_use]
+    pub fn interactive(width: f32, height: f32, dpr: f32) -> Self {
+        Self {
+            scale: (height / 1080.0).clamp(Self::LEGIBLE_SCALE * dpr, 2.0),
+            compact: width / dpr < Self::COMPACT_CSS_WIDTH,
+        }
+    }
 }
 
 /// Projects a 3D world coordinate through `mvp` onto a `width x height` canvas.
@@ -94,23 +131,25 @@ pub fn build_overlay_layout(
     skin: &StageSkin,
     promo: &ChampionPromotion,
     mvp: &Mat4,
-    width: f32,
-    height: f32,
+    (width, height): (f32, f32),
+    style: OverlayStyle,
 ) -> OverlayLayout {
-    let bounds = SafeBounds::for_viewport(width, height);
+    let bounds = SafeBounds::for_viewport(width, height, style);
     let mut pills = Vec::with_capacity(5);
     if let Some(hero) = build_hero_pill(sim, skin, mvp, bounds) {
         pills.push(hero);
     }
     let tier2_labels = skin.effective_tier2_labels(promo);
     push_tier2_pills(&mut pills, sim, skin, promo, &tier2_labels, mvp, bounds);
-    pills.push(build_spotlight_pill(
-        sim,
-        skin,
-        promo,
-        &tier2_labels,
-        bounds,
-    ));
+    if !style.compact {
+        pills.push(build_spotlight_pill(
+            sim,
+            skin,
+            promo,
+            &tier2_labels,
+            bounds,
+        ));
+    }
     resolve_overlaps(
         &mut pills,
         bounds.y_min,
@@ -118,7 +157,8 @@ pub fn build_overlay_layout(
         OVERLAP_GAP_PX * bounds.scale,
     );
     OverlayLayout {
-        title: skin.beat_title,
+        title: if style.compact { "" } else { skin.beat_title },
+        scale: bounds.scale,
         title_x: bounds.x_min,
         title_y: 82.0 * bounds.scale,
         title_px: 42.0 * bounds.scale,
@@ -138,15 +178,20 @@ struct SafeBounds {
 }
 
 impl SafeBounds {
-    fn for_viewport(width: f32, height: f32) -> Self {
-        let scale = (height / 1080.0).clamp(0.45, 2.0);
+    fn for_viewport(width: f32, height: f32, style: OverlayStyle) -> Self {
+        let scale = style.scale;
+        let (margin_x, min_y) = if style.compact {
+            (16.0, 16.0)
+        } else {
+            (SAFE_MARGIN_X, SAFE_MIN_Y)
+        };
         Self {
             width,
             height,
             scale,
-            x_min: SAFE_MARGIN_X * scale,
-            x_max: width - SAFE_MARGIN_X * scale,
-            y_min: SAFE_MIN_Y * scale,
+            x_min: margin_x * scale,
+            x_max: width - margin_x * scale,
+            y_min: min_y * scale,
             y_max: (SAFE_MAX_Y * scale).min(height - 32.0 * scale),
         }
     }
@@ -382,7 +427,14 @@ mod tests {
             StageSkinId::UcModelRegistry,
         ] {
             let skin = StageSkin::for_id(id);
-            let layout = build_overlay_layout(&sim, &skin, &promo, &vp, 1920.0, 1080.0);
+            let layout = build_overlay_layout(
+                &sim,
+                &skin,
+                &promo,
+                &vp,
+                (1920.0, 1080.0),
+                OverlayStyle::cinema(1080.0),
+            );
             assert_eq!(layout.pills.len(), 5);
             for p in &layout.pills {
                 assert!(p.box_x >= SAFE_MARGIN_X - 0.1);
@@ -395,7 +447,8 @@ mod tests {
         // Verify tripped AZ switches spotlight pill to crimson alert text.
         sim.toggle_az_failover(2);
         let rust_skin = StageSkin::for_id(StageSkinId::AwsAlbRust);
-        let alert = build_overlay_layout(&sim, &rust_skin, &promo, &vp, 1920.0, 1080.0);
+        let full = OverlayStyle::cinema(1080.0);
+        let alert = build_overlay_layout(&sim, &rust_skin, &promo, &vp, (1920.0, 1080.0), full);
         let spot = alert
             .pills
             .iter()
@@ -406,8 +459,61 @@ mod tests {
 
         // Zero matrix -> projections return None, only spotlight pill emitted.
         let zero = Mat4 { m: [0.0; 16] };
-        let empty = build_overlay_layout(&sim, &rust_skin, &promo, &zero, 1920.0, 1080.0);
+        let empty = build_overlay_layout(&sim, &rust_skin, &promo, &zero, (1920.0, 1080.0), full);
         assert_eq!(empty.pills.len(), 1);
+    }
+
+    /// On a phone the labels stay readable (11 CSS px) and inside the canvas at every camera
+    /// angle; the title and spotlight, which the page prints anyway, are dropped.
+    #[test]
+    fn phone_overlay_is_legible_inside_the_canvas_and_never_overlaps() {
+        let sim = LoadBalancerSim::new(6010);
+        let promo = ChampionPromotion::new();
+        let skin = StageSkin::default();
+        for (css_w, css_h) in [(328.0_f32, 220.0_f32), (358.0, 220.0), (398.0, 224.0)] {
+            let (w, h, dpr) = (css_w * 2.0, css_h * 2.0, 2.0);
+            let style = OverlayStyle::interactive(w, h, dpr);
+            assert!(style.compact);
+            let mut cam = OrbitCamera::new();
+            for _ in 0..40 {
+                cam.tick(0.2, false);
+                cam.yaw += 0.15;
+                let vp = cam.view_projection(w / h);
+                let layout = build_overlay_layout(&sim, &skin, &promo, &vp, (w, h), style);
+                assert!(layout.title.is_empty());
+                assert_eq!(layout.pills.len(), 4);
+                for (i, p) in layout.pills.iter().enumerate() {
+                    assert!(p.font_px / dpr >= 11.0 - 1e-3, "{} CSS px", p.font_px / dpr);
+                    assert!(p.box_x >= 0.0 && p.box_x + p.box_w <= w, "{}", p.text);
+                    assert!(p.box_y >= 0.0 && p.box_y + p.box_h <= h, "{}", p.text);
+                    for q in &layout.pills[i + 1..] {
+                        assert!(!boxes_overlap(p, q, 0.0), "{} / {}", p.text, q.text);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn desktop_overlay_keeps_title_and_spotlight_apart() {
+        let style = OverlayStyle::interactive(960.0, 540.0, 1.0);
+        assert!(!style.compact);
+        assert_eq!(style.scale, 0.5);
+        assert_eq!(OverlayStyle::cinema(100.0).scale, 0.45);
+        let sim = LoadBalancerSim::new(6010);
+        let vp = OrbitCamera::new().view_projection(16.0 / 9.0);
+        let layout = build_overlay_layout(
+            &sim,
+            &StageSkin::default(),
+            &ChampionPromotion::new(),
+            &vp,
+            (960.0, 540.0),
+            style,
+        );
+        assert_eq!(layout.title, "AWS ALB · Multi-AZ");
+        let spot = layout.pills.last().expect("spotlight");
+        assert_eq!(spot.role, PillRole::SpotlightMetric);
+        assert!(spot.box_x > 480.0);
     }
 
     #[test]

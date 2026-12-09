@@ -23,6 +23,8 @@ pub enum StageSkinId {
     LakehouseMedallion,
     DatabricksPlanes,
     DeltaLakeAcid,
+    /// Neutral lab default: the load balancer itself, no backend language.
+    AwsAlb,
 }
 
 /// Distinct 3D payload geometry silhouette rendered per skin.
@@ -63,6 +65,7 @@ pub struct StageSkin {
 }
 
 const SKIN_ALIASES: &[(&[&str], StageSkinId)] = &[
+    (&["aws-alb", "alb"], StageSkinId::AwsAlb),
     (&["aws-alb-jar", "jar", "java"], StageSkinId::AwsAlbJar),
     (
         &["aws-alb-python", "python", "py"],
@@ -112,7 +115,7 @@ const SKIN_ALIASES: &[(&[&str], StageSkinId)] = &[
     ),
 ];
 
-const SKIN_PRESETS: [StageSkin; 14] = [
+const SKIN_PRESETS: [StageSkin; 15] = [
     StageSkin {
         id: StageSkinId::AwsAlbJar,
         slug: "aws-alb-jar",
@@ -379,6 +382,25 @@ const SKIN_PRESETS: [StageSkin; 14] = [
         service_rate_per_target: 7.5,
         target_height_scale: 0.86,
     },
+    StageSkin {
+        id: StageSkinId::AwsAlb,
+        slug: "aws-alb",
+        beat_title: "AWS ALB · Multi-AZ",
+        core_label: "AWS ALB",
+        tier2_labels: ["us-east-1a", "us-east-1b", "us-east-1c"],
+        payload_tag: "request",
+        payload_shape: PayloadShape::AerodynamicChevron,
+        primary_color: [1.0, 0.624, 0.110, 1.0],
+        secondary_color: [0.420, 0.851, 0.408, 1.0],
+        payload_primary: [1.0, 0.690, 0.0, 1.0],
+        payload_secondary: [0.420, 0.851, 0.408, 1.0],
+        rim_tint: [1.0, 0.86, 0.64],
+        accent_hex: "#ff9f1c",
+        secondary_hex: "#6bd968",
+        arrival_rate: 18.0,
+        service_rate_per_target: 4.5,
+        target_height_scale: 0.85,
+    },
 ];
 
 impl StageSkin {
@@ -389,7 +411,7 @@ impl StageSkin {
         let id = SKIN_ALIASES
             .iter()
             .find_map(|(names, skin_id)| names.contains(&key.as_str()).then_some(*skin_id))
-            .unwrap_or(StageSkinId::AwsAlbRust);
+            .unwrap_or(StageSkinId::AwsAlb);
         Self::for_id(id)
     }
 
@@ -403,12 +425,12 @@ impl StageSkin {
     #[must_use]
     pub fn format_spotlight(&self, p99_ms: f64, rps: f64, promo: &ChampionPromotion) -> String {
         match self.id {
+            // Every number is the simulation's own measurement, as in the page readouts.
+            StageSkinId::AwsAlb => format!("p99 {p99_ms:.0} ms"),
             StageSkinId::AwsAlbJar | StageSkinId::AwsAlbPython | StageSkinId::AwsAlbRust => {
-                format_alb_spotlight(self.id, p99_ms)
+                format!("{} · p99 {p99_ms:.0} ms", self.payload_tag)
             }
-            StageSkinId::DatabricksAiGateway => {
-                format!("{:.0} tok/s · Guard OK", (rps * 7.8).clamp(48.0, 320.0))
-            }
+            StageSkinId::DatabricksAiGateway => format!("{rps:.1} req/s · guardrails"),
             StageSkinId::UcModelRegistry => format_uc_spotlight(promo),
             _ => static_spotlight(self.id).to_string(),
         }
@@ -426,21 +448,12 @@ impl StageSkin {
     }
 }
 
-fn format_alb_spotlight(id: StageSkinId, p99_ms: f64) -> String {
-    let (tag, scale, lo, hi) = match id {
-        StageSkinId::AwsAlbJar => ("app.jar", 0.055, 24.0, 95.0),
-        StageSkinId::AwsAlbPython => ("fastapi.py", 0.036, 16.0, 68.0),
-        _ => ("axum.rs", 0.008, 2.0, 12.0),
-    };
-    format!("{tag} · p99 {:.0}ms", (p99_ms * scale).clamp(lo, hi))
-}
-
 const STATIC_SPOTLIGHTS: &[(StageSkinId, &str)] = &[
-    (StageSkinId::MlflowLineage, "lineage · 100% traced"),
-    (StageSkinId::PmatTdgGate, "TDG 95.4 · Grade A+"),
+    (StageSkinId::MlflowLineage, "runs · params · metrics"),
+    (StageSkinId::PmatTdgGate, "complexity · coverage · SATD"),
     (StageSkinId::AiPlayground, "side-by-side · UC tools"),
     (StageSkinId::RagPipeline, "L2 dist · 1/(1+d^2)"),
-    (StageSkinId::PmatRagFusion, "RRF + TDG · MCP stream"),
+    (StageSkinId::PmatRagFusion, "reciprocal rank fusion"),
     (StageSkinId::TokenizationBpe, "Llama 2 32K · Llama 3 128K"),
     (
         StageSkinId::LakehouseMedallion,
@@ -469,7 +482,7 @@ fn format_uc_spotlight(promo: &ChampionPromotion) -> String {
 
 impl Default for StageSkin {
     fn default() -> Self {
-        Self::for_id(StageSkinId::AwsAlbRust)
+        Self::for_id(StageSkinId::AwsAlb)
     }
 }
 
@@ -576,7 +589,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skin_query_parses_all_five_presets_and_fallback() {
+    fn skin_query_parses_every_preset_and_fallback() {
         assert_eq!(
             StageSkin::from_query("aws-alb-jar").id,
             StageSkinId::AwsAlbJar
@@ -635,17 +648,29 @@ mod tests {
             StageSkin::from_query("delta-lake-acid").id,
             StageSkinId::DeltaLakeAcid
         );
-        assert_eq!(StageSkin::from_query("unknown").id, StageSkinId::AwsAlbRust);
-        assert_eq!(StageSkin::default().id, StageSkinId::AwsAlbRust);
+        assert_eq!(StageSkin::from_query("rust").id, StageSkinId::AwsAlbRust);
+        assert_eq!(StageSkin::from_query("alb").id, StageSkinId::AwsAlb);
+        assert_eq!(StageSkin::from_query("unknown").id, StageSkinId::AwsAlb);
+        assert_eq!(StageSkin::default().id, StageSkinId::AwsAlb);
+        for (idx, preset) in SKIN_PRESETS.iter().enumerate() {
+            assert_eq!(preset.id as usize, idx, "{} is out of order", preset.slug);
+            assert_eq!(StageSkin::from_query(preset.slug).id, preset.id);
+        }
     }
 
     #[test]
     fn spotlight_and_labels_cover_every_skin_and_promotion_phase() {
         let mut promo = ChampionPromotion::default();
         assert!(!promo.in_flight());
-        assert!(StageSkin::for_id(StageSkinId::AwsAlbJar)
-            .format_spotlight(48.0, 16.0, &promo)
-            .contains("app.jar"));
+        // Spotlight numbers are the measured inputs, never scaled or clamped.
+        assert_eq!(
+            StageSkin::default().format_spotlight(812.4, 18.0, &promo),
+            "p99 812 ms"
+        );
+        assert_eq!(
+            StageSkin::for_id(StageSkinId::AwsAlbJar).format_spotlight(812.4, 16.0, &promo),
+            "app.jar · p99 812 ms"
+        );
         assert!(StageSkin::for_id(StageSkinId::AwsAlbPython)
             .format_spotlight(34.0, 19.0, &promo)
             .contains("fastapi.py"));
@@ -654,13 +679,13 @@ mod tests {
             .contains("axum.rs"));
         assert!(StageSkin::for_id(StageSkinId::DatabricksAiGateway)
             .format_spotlight(20.0, 20.0, &promo)
-            .contains("Guard OK"));
+            .contains("20.0 req/s"));
         assert!(StageSkin::for_id(StageSkinId::MlflowLineage)
             .format_spotlight(20.0, 20.0, &promo)
-            .contains("100% traced"));
+            .contains("params"));
         assert!(StageSkin::for_id(StageSkinId::PmatTdgGate)
             .format_spotlight(20.0, 20.0, &promo)
-            .contains("Grade A+"));
+            .contains("coverage"));
         assert!(StageSkin::for_id(StageSkinId::AiPlayground)
             .format_spotlight(20.0, 20.0, &promo)
             .contains("UC tools"));
@@ -669,7 +694,7 @@ mod tests {
             .contains("1/(1+d^2)"));
         assert!(StageSkin::for_id(StageSkinId::PmatRagFusion)
             .format_spotlight(20.0, 20.0, &promo)
-            .contains("MCP stream"));
+            .contains("rank fusion"));
         assert!(StageSkin::for_id(StageSkinId::TokenizationBpe)
             .format_spotlight(20.0, 20.0, &promo)
             .contains("128K"));
