@@ -165,6 +165,27 @@ pub fn build_permission_lattice(cache: &C6QueryCache, p: &SceneParams, batch: &m
     }
 }
 
+fn push_se_crossing_markers(
+    batch: &mut SceneBatch,
+    grid: &[[f32; 10]; 11],
+    target_se: f32,
+    thr_y: f32,
+    lift: f32,
+) {
+    for (li, row) in grid.iter().enumerate() {
+        let (x_frac, crossed) = se_threshold_crossing(row, target_se);
+        let z = -2.4 + (li as f32 / 10.0) * 4.8;
+        let pos = if crossed {
+            Vec3::new(-2.8 + x_frac * 5.6, thr_y + 0.06, z)
+        } else {
+            let end_y = (row[N_GRID.len() - 1] * 6.2 * lift).clamp(0.10, 2.85);
+            Vec3::new(2.8, end_y + 0.06, z)
+        };
+        let col = if crossed { AMBER } else { CORAL };
+        push_sphere_lit(batch, pos, 0.095, 8, 10, col, 1.0);
+    }
+}
+
 /// S03 (`c6-context-knee`): Analytic SE surface (`sd / sqrt(n)`) across `rows_read × 11 leagues`
 /// sliced by the target SE threshold plane with computed per-league crossing markers.
 pub fn build_context_knee(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
@@ -210,18 +231,7 @@ pub fn build_context_knee(cache: &C6QueryCache, p: &SceneParams, batch: &mut Sce
         0.22,
         0.78,
     );
-    for (li, row) in grid.iter().enumerate() {
-        let (x_frac, crossed) = se_threshold_crossing(row, target_se);
-        let z = -2.4 + (li as f32 / 10.0) * 4.8;
-        let pos = if crossed {
-            Vec3::new(-2.8 + x_frac * 5.6, thr_y + 0.06, z)
-        } else {
-            let end_p = pt(li, N_GRID.len() - 1);
-            Vec3::new(end_p.x, end_p.y + 0.06, z)
-        };
-        let col = if crossed { AMBER } else { CORAL };
-        push_sphere_lit(batch, pos, 0.095, 8, 10, col, 1.0);
-    }
+    push_se_crossing_markers(batch, &grid, target_se, thr_y, lift);
 }
 
 fn stage_hold_node_colors(scenario_idx: u8) -> ([[f32; 3]; 5], Option<usize>) {

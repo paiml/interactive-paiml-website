@@ -23,12 +23,16 @@ pub use math3d::{
     CAMERA_MIN_DISTANCE, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
 };
 pub use models::{
-    baseline_beat_surface, context_se_surface, gate_detection_surface, league_quality_scores,
-    leakage_split_clouds, permission_lattice_grid, se_threshold_crossing, season_psi_and_versions,
-    simulate_proposal_stream, C6CacheKey, C6QueryCache, ShellVerdict,
+    baseline_beat_surface, context_se_surface, drift_rollback_indices, gate_detection_surface,
+    league_quality_scores, leakage_split_clouds, permission_lattice_grid, se_threshold_crossing,
+    season_psi_and_versions, simulate_proposal_stream, C6CacheKey, C6QueryCache, PermDecision,
+    ShellVerdict, BRIER_GATE_LIMIT,
 };
 pub use scenes_a::{context_target_se, SceneParams};
-pub use scenes_b::{find_baseline_grid_peak, leakage_acc_to_y};
+pub use scenes_b::{
+    find_baseline_grid_peak, leakage_acc_to_axis, leakage_acc_to_y, LEAKAGE_ACC_MIN,
+    LEAKAGE_ACC_SPAN,
+};
 
 /// Default `wasm-bindgen --target web` loader filename.
 pub const DEFAULT_LOADER_FILENAME: &str = "dds_c6_web.js";
@@ -74,7 +78,7 @@ fn query_proposals(db: &SoccerDb, p: &SceneParams, c: &mut C6QueryCache) {
     c.proposals = simulate_proposal_stream(db, p.swap_shells, p.gate_margin);
 }
 fn query_perm(db: &SoccerDb, p: &SceneParams, c: &mut C6QueryCache) {
-    c.perm_grid = permission_lattice_grid(db.seed, p.flip_allow);
+    c.perm_grid = permission_lattice_grid(db.seed, p.scenario_idx, p.flip_allow);
 }
 fn query_se(db: &SoccerDb, _p: &SceneParams, c: &mut C6QueryCache) {
     c.se_grid = context_se_surface(db);
@@ -103,11 +107,12 @@ struct PresetSpec {
     slug: &'static str,
     snake: &'static str,
     aria: &'static str,
-    readout: &'static str,
+    scenario_labels: [&'static str; 4],
     cam: [f32; 6],
     orbit: f32,
     query: fn(&SoccerDb, &SceneParams, &mut C6QueryCache),
     build: fn(&C6QueryCache, &SceneParams, &mut SceneBatch),
+    readout: fn(&DdsC6Controller, &mut String),
 }
 
 const PRESET_SPECS: [PresetSpec; 12] = [
@@ -116,132 +121,204 @@ const PRESET_SPECS: [PresetSpec; 12] = [
         slug: "c6-proposal-shells",
         snake: "c6_proposal_shells",
         aria: "3D concentric harness filter shells around a soccer proposal stream",
-        readout: "",
+        scenario_labels: [
+            "Shells · Base",
+            "Shells · Swapped",
+            "Gate · Strict 0.08",
+            "Swapped · Strict",
+        ],
         cam: [0.45, 0.42, 8.6, 0.0, 1.25, 0.0],
         orbit: 0.14,
         query: query_proposals,
         build: scenes_a::build_proposal_shells,
+        readout: DdsC6Controller::format_proposal_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::PermissionLattice,
         slug: "c6-permission-lattice",
         snake: "c6_permission_lattice",
         aria: "3D 5x4 permission lattice highlighting allow, ask, deny, and policy gap cells",
-        readout: "5x4 lattice · 3 gaps · deny>ask>allow",
+        scenario_labels: [
+            "Lattice · Base",
+            "Allow · Dev+1",
+            "Lock · Prod Deny",
+            "Fill · Gap Audit",
+        ],
         cam: [0.50, 0.56, 8.6, 0.0, 0.95, 0.0],
         orbit: 0.11,
         query: query_perm,
         build: scenes_a::build_permission_lattice,
+        readout: DdsC6Controller::format_perm_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::ContextKnee,
         slug: "c6-context-knee",
         snake: "c6_context_knee",
         aria: "3D analytic standard error surface across sample sizes and 11 leagues sliced by target SE plane",
-        readout: "",
+        scenario_labels: [
+            "SE Target · 0.08",
+            "SE Target · 0.06",
+            "SE Target · 0.10",
+            "SE Target · 0.12",
+        ],
         cam: [0.62, 0.46, 8.8, 0.0, 1.05, 0.0],
         orbit: 0.14,
         query: query_se,
         build: scenes_a::build_context_knee,
+        readout: DdsC6Controller::format_context_se_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::StageHoldDag,
         slug: "c6-stage-hold-dag",
         snake: "c6_stage_hold_dag",
         aria: "3D five-node pipeline DAG showing failed stage red, held dependents amber, and healthy stages green",
-        readout: "",
+        scenario_labels: [
+            "Fault · team_form",
+            "Fault · match",
+            "Fault · season_tbl",
+            "DAG · All Green",
+        ],
         cam: [0.28, 0.42, 9.2, 0.0, 1.05, 0.0],
         orbit: 0.07,
         query: query_noop,
         build: scenes_a::build_stage_hold_dag,
+        readout: DdsC6Controller::format_stage_hold_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::GateDetectionSurface,
         slug: "c6-gate-detection-surface",
         snake: "c6_gate_detection_surface",
         aria: "3D analytic defect detection probability surface contrasting full scan with 5 percent sample",
-        readout: "",
+        scenario_labels: [
+            "N · 1 Season",
+            "N · 2 Seasons",
+            "N · 4 Seasons",
+            "N · 8 Seasons",
+        ],
         cam: [-2.45, 0.44, 8.6, 0.0, 1.15, 0.0],
         orbit: 0.14,
         query: query_det,
         build: scenes_a::build_gate_detection_surface,
+        readout: DdsC6Controller::format_gate_det_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::ScoreVsComply,
         slug: "c6-score-vs-comply",
         snake: "c6_score_vs_comply",
         aria: "3D league quality score bars with amber warn band and red comply blocking plane",
-        readout: "",
+        scenario_labels: [
+            "Gate · Day 7",
+            "Gate · Day 2",
+            "Gate · Day 4",
+            "Gate · Day 6",
+        ],
         cam: [0.22, 0.28, 9.0, 0.0, 1.20, 0.0],
         orbit: 0.07,
         query: query_scores,
         build: scenes_a::build_score_vs_comply,
+        readout: DdsC6Controller::format_comply_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::ReceiptForkTree,
         slug: "c6-receipt-fork-tree",
         snake: "c6_receipt_fork_tree",
         aria: "3D hashed receipt cube tree forking on a single edited input row",
-        readout: "1 edited row -> 2 immutable receipts",
+        scenario_labels: [
+            "Fork · Season 3",
+            "Fork · Season 2",
+            "Fork · Season 4",
+            "Fork · Season 5",
+        ],
         cam: [0.32, 0.58, 8.8, 0.2, 1.10, 0.0],
         orbit: 0.07,
         query: query_noop,
         build: scenes_b::build_receipt_fork_tree,
+        readout: DdsC6Controller::format_receipt_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::AndonParallelLines,
         slug: "c6-andon-parallel-lines",
         snake: "c6_andon_parallel_lines",
-        aria: "3D three parallel conveyor lines with line 2 halted by andon while lines 1 and 3 continue",
-        readout: "Line 2 stopped · Lines 1 & 3 running",
+        aria: "3D three parallel conveyor lines showing andon halt isolation on the faulted line",
+        scenario_labels: [
+            "Andon · Line 2",
+            "Andon · Line 1",
+            "Andon · Line 3",
+            "Andon · All Green",
+        ],
         cam: [0.32, 0.42, 9.2, 0.0, 0.95, 0.0],
         orbit: 0.07,
         query: query_noop,
         build: scenes_b::build_andon_parallel_lines,
+        readout: DdsC6Controller::format_andon_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::NestedEvalLoops,
         slug: "c6-nested-eval-loops",
         snake: "c6_nested_eval_loops",
         aria: "3D six concentric evaluation loop rings where each outer ring verifies the inner ring",
-        readout: "6 rings L0..L4 · outside verifiers",
+        scenario_labels: [
+            "Focus · All L0..L4",
+            "Focus · L1 Unit",
+            "Focus · L2 Gate",
+            "Focus · L4 Drift",
+        ],
         cam: [0.42, 0.62, 8.8, 0.0, 0.95, 0.0],
         orbit: 0.11,
         query: query_noop,
         build: scenes_b::build_nested_eval_loops,
+        readout: DdsC6Controller::format_nested_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::LeakageGapCloud,
         slug: "c6-leakage-gap-cloud",
         snake: "c6_leakage_gap_cloud",
-        aria: "3D scatter showing leaky split accuracy floating systematically above the clean diagonal",
-        readout: "120 splits · systematic leaky offset",
+        aria: "3D scatter comparing clean splits below the train-test diagonal against leaky splits collapsed onto the diagonal at elevated test accuracy",
+        scenario_labels: [
+            "Split · All 8s",
+            "Split · Early 0..3",
+            "Split · Late 4..7",
+            "Split · Top 5 Lgs",
+        ],
         cam: [-0.48, 0.42, 8.4, 0.0, 1.20, 0.0],
         orbit: 0.11,
         query: query_leakage,
         build: scenes_b::build_leakage_gap_cloud,
+        readout: DdsC6Controller::format_leakage_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::BaselineBeatRegion,
         slug: "c6-baseline-beat-region",
         snake: "c6_baseline_beat_region",
-        aria: "3D held-out accuracy surface over complexity and data fraction sliced by baseline plane",
-        readout: "8x8 grid · red cells lose to baseline",
+        aria: "3D strict past-only held-out accuracy surface over shrinkage and data fraction sliced by majority-class baseline plane",
+        scenario_labels: [
+            "Eval · 2015/2016",
+            "Eval · 2013/2014",
+            "Eval · 2011/2012",
+            "Eval · 2009/2010",
+        ],
         cam: [0.60, 0.48, 8.8, 0.0, 1.10, 0.0],
         orbit: 0.14,
         query: query_baseline,
         build: scenes_b::build_baseline_beat_region,
+        readout: DdsC6Controller::format_baseline_readout,
     },
     PresetSpec {
         preset: DdsC6Preset::DriftRollbackStairs,
         slug: "c6-drift-rollback-stairs",
         snake: "c6_drift_rollback_stairs",
-        aria: "3D PSI drift ribbon above model version stairs with rollback arc from v4 to v3",
-        readout: "v4 red -> rollback to v3 green",
+        aria: "3D PSI drift ribbon above Brier-scaled model version stairs with dynamic rollback arc from breaching release to best prior version",
+        scenario_labels: [
+            "Ref · 2008/2009",
+            "Ref · 2009/2010",
+            "Ref · 2010/2011",
+            "Ref · 2011/2012",
+        ],
         cam: [0.26, 0.34, 9.0, 0.0, 1.15, 0.0],
         orbit: 0.07,
         query: query_drift,
         build: scenes_b::build_drift_rollback_stairs,
+        readout: DdsC6Controller::format_drift_readout,
     },
 ];
 
@@ -291,8 +368,7 @@ const FLAG_REDUCED: u8 = 1 << 1;
 const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
-const FLAG_CAM_OVERRIDE: u8 = 1 << 5;
-const FLAG_YAW_OVERRIDE: u8 = 1 << 6;
+const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
 
 /// Unified pure-Rust controller for all 12 Course 6 WebGL2 simulations.
 pub struct DdsC6Controller {
@@ -504,12 +580,15 @@ impl DdsC6Controller {
     }
 
     pub fn reset(&mut self) {
+        if self.db.seed != DEFAULT_SEED {
+            self.db = SoccerDb::generate(DEFAULT_SEED);
+        }
         self.camera = self.preset.default_camera();
         self.params = SceneParams::default();
         self.speed = 1.0;
         self.steps = 0;
         self.scenario_idx = 0;
-        self.flags &= !(FLAG_CAM_OVERRIDE | FLAG_YAW_OVERRIDE);
+        self.flags &= !FLAG_YAW_OVERRIDE;
         self.sync_cache();
         self.flags |= FLAG_DIRTY;
     }
@@ -531,7 +610,7 @@ impl DdsC6Controller {
         self.scenario_idx = (self.scenario_idx + 1) % 4;
         self.params.scenario_idx = self.scenario_idx;
         self.params.swap_shells = self.scenario_idx % 2 == 1;
-        self.params.flip_allow = self.scenario_idx >= 2;
+        self.params.flip_allow = self.scenario_idx == 1 || self.scenario_idx == 3;
         self.params.fail_day = SCENARIO_DAYS[usize::from(self.scenario_idx)];
         self.params.gate_margin = SCENARIO_MARGINS[usize::from(self.scenario_idx)];
         self.sync_cache();
@@ -540,12 +619,12 @@ impl DdsC6Controller {
 
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         self.camera.orbit(d_yaw, d_pitch);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_YAW_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_YAW_OVERRIDE | FLAG_DIRTY;
     }
 
     pub fn zoom_camera(&mut self, factor: f32) {
         self.camera.zoom(factor);
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_DIRTY;
+        self.flags |= FLAG_DIRTY;
     }
 
     pub fn advance_frame(&mut self, dt_sec: f32) {
@@ -564,20 +643,14 @@ impl DdsC6Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
-    /// Always computes deterministic `yaw` from `t_sec` unless `yaw`/`orbit_deg` was explicitly
-    /// overridden, while preserving custom `pitch`/`zoom` overrides.
+    /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
             return;
         }
         self.params.time_sec = t_sec;
-        let def = self.preset.default_camera();
-        if (self.flags & FLAG_CAM_OVERRIDE) == 0 {
-            self.camera = def;
-            self.camera
-                .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
-        } else if (self.flags & FLAG_YAW_OVERRIDE) == 0 {
-            self.camera.yaw = def.yaw;
+        if (self.flags & FLAG_YAW_OVERRIDE) == 0 {
+            self.camera.yaw = self.preset.default_camera().yaw;
             self.camera
                 .orbit(t_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -588,7 +661,7 @@ impl DdsC6Controller {
     fn step_inner(&mut self, dt_sec: f32) {
         self.params.time_sec += dt_sec;
         self.steps = self.steps.saturating_add(1);
-        if (self.flags & (FLAG_DRAGGING | FLAG_CAM_OVERRIDE)) == 0 {
+        if (self.flags & (FLAG_DRAGGING | FLAG_YAW_OVERRIDE)) == 0 {
             self.camera
                 .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -603,21 +676,19 @@ impl DdsC6Controller {
     }
     fn set_orbit_deg(&mut self, n: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + n.to_radians();
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_YAW_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
     fn set_yaw(&mut self, n: f32) {
         self.camera.yaw = self.preset.default_camera().yaw + n;
-        self.flags |= FLAG_CAM_OVERRIDE | FLAG_YAW_OVERRIDE;
+        self.flags |= FLAG_YAW_OVERRIDE;
     }
     fn set_pitch(&mut self, n: f32) {
         self.camera.pitch = (self.preset.default_camera().pitch + n).clamp(-1.35, 1.35);
-        self.flags |= FLAG_CAM_OVERRIDE;
     }
     fn set_zoom(&mut self, n: f32) {
         if n > 0.0 {
             self.camera.distance = (self.preset.default_camera().distance * n.clamp(0.25, 4.0))
                 .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
-            self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
     fn set_gate_margin(&mut self, n: f32) {
@@ -634,7 +705,7 @@ impl DdsC6Controller {
         if let Some(p) = DdsC6Preset::from_attr(val) {
             self.preset = p;
             self.camera = p.default_camera();
-            self.flags &= !(FLAG_CAM_OVERRIDE | FLAG_YAW_OVERRIDE);
+            self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
     fn set_scenario_str(&mut self, val: &str) {
@@ -745,81 +816,7 @@ impl DdsC6Controller {
 
     #[must_use]
     pub fn scenario_label(&self) -> &'static str {
-        let i = usize::from(self.scenario_idx % 4);
-        match self.preset {
-            DdsC6Preset::ProposalShells => [
-                "Shells · Base",
-                "Shells · Swapped",
-                "Gate · Strict 0.08",
-                "Swapped · Strict",
-            ][i],
-            DdsC6Preset::PermissionLattice => [
-                "Lattice · Base",
-                "Lattice · Base",
-                "Allow · Dev+1",
-                "Allow · Dev+1",
-            ][i],
-            DdsC6Preset::ContextKnee => [
-                "SE Target · 0.08",
-                "SE Target · 0.06",
-                "SE Target · 0.10",
-                "SE Target · 0.12",
-            ][i],
-            DdsC6Preset::StageHoldDag => [
-                "Fault · team_form",
-                "Fault · match",
-                "Fault · season_tbl",
-                "DAG · All Green",
-            ][i],
-            DdsC6Preset::GateDetectionSurface => [
-                "N · 1 Season",
-                "N · 2 Seasons",
-                "N · 4 Seasons",
-                "N · 8 Seasons",
-            ][i],
-            DdsC6Preset::ScoreVsComply => [
-                "Gate · Day 7",
-                "Gate · Day 2",
-                "Gate · Day 4",
-                "Gate · Day 6",
-            ][i],
-            DdsC6Preset::ReceiptForkTree => [
-                "Fork · Season 3",
-                "Fork · Season 2",
-                "Fork · Season 4",
-                "Fork · Season 5",
-            ][i],
-            DdsC6Preset::AndonParallelLines => [
-                "Andon · Line 2",
-                "Andon · Line 1",
-                "Andon · Line 3",
-                "Andon · All Green",
-            ][i],
-            DdsC6Preset::NestedEvalLoops => [
-                "Focus · All L0..L4",
-                "Focus · L1 Unit",
-                "Focus · L2 Gate",
-                "Focus · L4 Drift",
-            ][i],
-            DdsC6Preset::LeakageGapCloud => [
-                "Split · All 8s",
-                "Split · Early 0..3",
-                "Split · Late 4..7",
-                "Split · Top 5 Lgs",
-            ][i],
-            DdsC6Preset::BaselineBeatRegion => [
-                "Eval · 2015/2016",
-                "Eval · 2013/2014",
-                "Eval · 2011/2012",
-                "Eval · 2009/2010",
-            ][i],
-            DdsC6Preset::DriftRollbackStairs => [
-                "Ref · 2008/2009",
-                "Ref · 2009/2010",
-                "Ref · 2010/2011",
-                "Ref · 2011/2012",
-            ][i],
-        }
+        self.preset.spec().scenario_labels[usize::from(self.scenario_idx % 4)]
     }
 
     fn format_gate_det_readout(&self, s: &mut String) {
@@ -847,55 +844,138 @@ impl DdsC6Controller {
         push_two_digits(s, hs);
     }
 
+    fn format_perm_readout(&self, s: &mut String) {
+        let mut allow = 0u32;
+        let mut gaps = 0u32;
+        for row in &self.cache.perm_grid {
+            for &(dec, cnt) in row {
+                if dec == PermDecision::Allow {
+                    allow += 1;
+                }
+                if cnt == 0 {
+                    gaps += 1;
+                }
+            }
+        }
+        s.push_str("5x4: ");
+        push_u32(s, allow);
+        s.push_str(" allow · ");
+        push_u32(s, gaps);
+        s.push_str(" gaps");
+    }
+
+    fn format_leakage_readout(&self, s: &mut String) {
+        let pts = &self.cache.leakage_pts;
+        let (mut c_sum, mut c_n, mut l_sum, mut l_n) = (0.0_f32, 0u32, 0.0_f32, 0u32);
+        for &(_, te, leaky) in pts {
+            if leaky {
+                l_sum += te;
+                l_n += 1;
+            } else {
+                c_sum += te;
+                c_n += 1;
+            }
+        }
+        let c_m = c_sum / (c_n.max(1) as f32);
+        let l_m = l_sum / (l_n.max(1) as f32);
+        let diff_pp = ((l_m - c_m).abs() * 100.0).round() as u32;
+        push_u32(s, pts.len() as u32);
+        s.push_str(" splits · leaky test ");
+        s.push(if l_m >= c_m { '+' } else { '-' });
+        push_u32(s, diff_pp);
+        s.push_str("pp vs clean");
+    }
+
+    fn format_baseline_readout(&self, s: &mut String) {
+        let (grid, base) = self.cache.baseline_grid;
+        let beats = grid.iter().flatten().filter(|&&v| v >= base).count() as u32;
+        s.push_str("8x8: ");
+        push_u32(s, beats);
+        s.push_str("/64 beat base (");
+        push_u32(s, (base * 100.0).round() as u32);
+        s.push_str("%)");
+    }
+
+    fn format_drift_readout(&self, s: &mut String) {
+        let (_, brier) = self.cache.drift;
+        let (bi, ri, bc) = drift_rollback_indices(&brier);
+        push_u32(s, bc);
+        s.push_str(" breach (v");
+        push_u32(s, (bi + 1) as u32);
+        s.push_str(">0.25) -> v");
+        push_u32(s, (ri + 1) as u32);
+    }
+
+    fn format_receipt_readout(&self, s: &mut String) {
+        let trunk = [3u32, 2, 4, 5][usize::from(self.scenario_idx % 4)];
+        s.push_str("Fork @ s");
+        push_u32(s, trunk);
+        s.push_str(" · ");
+        push_u32(s, trunk);
+        s.push_str(" shared + ");
+        push_u32(s, 8 - trunk);
+        s.push_str(" recomputed");
+    }
+
+    fn format_nested_readout(&self, s: &mut String) {
+        let txt = [
+            "6 rings L0..L4 · focus=All",
+            "6 rings L0..L4 · focus=L1 Unit",
+            "6 rings L0..L4 · focus=L2 Gate",
+            "6 rings L0..L4 · focus=L4 Drift",
+        ][usize::from(self.scenario_idx % 4)];
+        s.push_str(txt);
+    }
+
+    fn format_proposal_readout(&self, s: &mut String) {
+        let items = &self.cache.proposals;
+        let surv = items
+            .iter()
+            .filter(|p| p.verdict == ShellVerdict::Survived)
+            .count() as u32;
+        push_u32(s, surv);
+        s.push_str(" / ");
+        push_u32(s, items.len() as u32);
+        s.push_str(" survived");
+    }
+
+    fn format_stage_hold_readout(&self, s: &mut String) {
+        let txt = [
+            "5 nodes: 1 failed · 2 held · 2 green",
+            "5 nodes: 1 failed · 3 held · 1 green",
+            "5 nodes: 1 failed · 1 held · 3 green",
+            "5 nodes: 0 failed · 0 held · 5 green",
+        ][usize::from(self.scenario_idx % 4)];
+        s.push_str(txt);
+    }
+
+    fn format_comply_readout(&self, s: &mut String) {
+        let blocked = self
+            .cache
+            .league_scores
+            .iter()
+            .filter(|&&v| v < 95.0)
+            .count() as u32;
+        s.push_str("Day ");
+        push_u32(s, u32::from(self.params.fail_day));
+        s.push_str(" · blocked=");
+        push_u32(s, blocked);
+    }
+
+    fn format_andon_readout(&self, s: &mut String) {
+        let txt = [
+            "Line 2 stopped · Lines 1 & 3 running",
+            "Line 1 stopped · Lines 2 & 3 running",
+            "Line 3 stopped · Lines 1 & 2 running",
+            "All 3 lines running · 0 andon halts",
+        ][usize::from(self.scenario_idx % 4)];
+        s.push_str(txt);
+    }
+
     #[must_use]
     pub fn invariant_readout(&self) -> String {
         let mut s = String::with_capacity(48);
-        match self.preset {
-            DdsC6Preset::ProposalShells => {
-                let items = &self.cache.proposals;
-                let surv = items
-                    .iter()
-                    .filter(|p| p.verdict == ShellVerdict::Survived)
-                    .count() as u32;
-                push_u32(&mut s, surv);
-                s.push_str(" / ");
-                push_u32(&mut s, items.len() as u32);
-                s.push_str(" survived");
-            }
-            DdsC6Preset::ContextKnee => self.format_context_se_readout(&mut s),
-            DdsC6Preset::StageHoldDag => {
-                let txt = [
-                    "5 nodes: 1 failed · 2 held · 2 green",
-                    "5 nodes: 1 failed · 3 held · 1 green",
-                    "5 nodes: 1 failed · 1 held · 3 green",
-                    "5 nodes: 0 failed · 0 held · 5 green",
-                ][usize::from(self.scenario_idx % 4)];
-                s.push_str(txt);
-            }
-            DdsC6Preset::GateDetectionSurface => self.format_gate_det_readout(&mut s),
-            DdsC6Preset::ScoreVsComply => {
-                let blocked = self
-                    .cache
-                    .league_scores
-                    .iter()
-                    .filter(|&&v| v < 95.0)
-                    .count() as u32;
-                s.push_str("Day ");
-                push_u32(&mut s, u32::from(self.params.fail_day));
-                s.push_str(" · blocked=");
-                push_u32(&mut s, blocked);
-            }
-            DdsC6Preset::AndonParallelLines => {
-                let txt = [
-                    "Line 2 stopped · Lines 1 & 3 running",
-                    "Line 1 stopped · Lines 2 & 3 running",
-                    "Line 3 stopped · Lines 1 & 2 running",
-                    "All 3 lines running · 0 andon halts",
-                ][usize::from(self.scenario_idx % 4)];
-                s.push_str(txt);
-            }
-            _ => s.push_str(self.preset.spec().readout),
-        }
+        (self.preset.spec().readout)(self, &mut s);
         s
     }
 
@@ -1130,6 +1210,7 @@ mod tests {
         assert!(parse_manual_step_query("?manual_step=1"));
         assert!(parse_manual_step_query("?embed=1&manual_step=true"));
         assert!(!parse_manual_step_query("?manual_step=0"));
+        assert!(!parse_manual_step_query("?embed=1&chrome=0&alpha=1"));
         assert!(!parse_manual_step_query(""));
 
         assert_eq!(
@@ -1142,28 +1223,110 @@ mod tests {
             Some(DdsC6Preset::NestedEvalLoops)
         );
         assert_eq!(parse_sim_query("?x=1"), None);
-        assert!(boot_js("dds_c6_web.js").unwrap().contains("dds_c6_web.js"));
-        assert!(boot_js("dds_c6_web.mjs").is_ok());
+        assert_eq!(
+            boot_js("dds_c6_web.js").unwrap(),
+            "import init from \"./dds_c6_web.js\";\nvoid init();\n"
+        );
+        assert_eq!(
+            boot_js("dds_c6_web.mjs").unwrap(),
+            "import init from \"./dds_c6_web.mjs\";\nvoid init();\n"
+        );
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("../evil.js").is_err());
     }
 
     #[test]
-    fn c6_round3_behavioral_and_safety_invariants() {
-        // 1. stepTo is strictly deterministic even after playback + pitch/zoom-only override.
+    fn camera_zoom_and_pitch_overrides_match_step_and_step_to() {
+        // Order independence with step_to:
         let mut a = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
         let mut b = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
-        a.step_deterministic(3.5); // drift yaw via playback
-        a.apply_params("zoom=1.2&pitch=0.1");
-        a.step_to(1.0);
-        b.apply_params("zoom=1.2&pitch=0.1");
-        b.step_to(1.0);
-        assert!((a.camera.yaw - b.camera.yaw).abs() < 1e-6);
-        assert!((a.camera.pitch - b.camera.pitch).abs() < 1e-6);
-        assert!((a.camera.distance - b.camera.distance).abs() < 1e-6);
+        a.step_to(5.0);
+        a.apply_params("zoom=1.2&pitch=0.05");
+        b.apply_params("zoom=1.2&pitch=0.05");
+        b.step_to(5.0);
+        assert_eq!(a.camera.yaw.to_bits(), b.camera.yaw.to_bits());
+        assert_eq!(a.camera.pitch.to_bits(), b.camera.pitch.to_bits());
+        assert_eq!(a.camera.distance.to_bits(), b.camera.distance.to_bits());
 
-        // 2. step_deterministic preserves yaw override; reset restores speed=1.0; set_zoom clamps cleanly.
+        // Stepping frame-by-frame after zoom/pitch override agrees with step_to(N * dt)!
+        let mut stepped = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
+        let mut jumped = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
+        stepped.apply_params("zoom=1.2&pitch=0.05");
+        jumped.apply_params("zoom=1.2&pitch=0.05");
+        for _ in 0..60 {
+            stepped.step_deterministic(1.0 / 60.0);
+        }
+        jumped.step_to(1.0);
+        assert!((stepped.camera.yaw - jumped.camera.yaw).abs() < 1e-5);
+        assert!((stepped.camera.pitch - jumped.camera.pitch).abs() < 1e-6);
+        assert!((stepped.camera.distance - jumped.camera.distance).abs() < 1e-6);
+
+        // Wheel zoom preserves ambient auto-orbit (does not lock yaw).
+        let yaw_before = stepped.camera.yaw;
+        stepped.zoom_camera(1.10);
+        stepped.step_deterministic(1.0);
+        assert!((stepped.camera.yaw - yaw_before).abs() > 0.05);
+    }
+
+    #[test]
+    fn reset_restores_default_seed_and_readouts() {
+        let mut ctrl = DdsC6Controller::new(DdsC6Preset::LeakageGapCloud, false);
+        let default_metric = ctrl.metric_readout();
+        let default_invariant = ctrl.invariant_readout();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+
+        ctrl.apply_params("seed=1209&t=3.0&speed=2.0");
+        assert_eq!(ctrl.db.seed, 1209);
+        assert!(ctrl.metric_readout().contains("seed=1209"));
+
+        ctrl.reset();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert_eq!(ctrl.metric_readout(), default_metric);
+        assert_eq!(ctrl.invariant_readout(), default_invariant);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+
+        ctrl.reset();
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert_eq!(ctrl.invariant_readout(), default_invariant);
+    }
+
+    #[test]
+    fn all_12_presets_have_4_distinct_active_scenarios() {
+        for preset in ALL_PRESETS {
+            let mut ctrl = DdsC6Controller::new(preset, false);
+            let mut labels: Vec<&'static str> = Vec::with_capacity(4);
+            let mut prev_batch_snap: Option<(Vec<f32>, Vec<f32>, Vec<f32>)> = None;
+            let init_label = ctrl.scenario_label();
+            let init_readout = ctrl.invariant_readout();
+            for s in 0..4 {
+                let lbl = ctrl.scenario_label();
+                assert!(
+                    !labels.contains(&lbl),
+                    "{preset:?} scenario {s} repeated label {lbl:?}"
+                );
+                labels.push(lbl);
+                let (_, b) = ctrl.prepare_scene();
+                let snap = (b.solid_tris.clone(), b.glass_tris.clone(), b.lines.clone());
+                if let Some(prev) = prev_batch_snap.as_ref() {
+                    assert_ne!(
+                        prev, &snap,
+                        "{preset:?} scenario {s} did not change scene geometry"
+                    );
+                }
+                prev_batch_snap = Some(snap);
+                assert!(!ctrl.invariant_readout().is_empty());
+                ctrl.cycle_scenario();
+            }
+            assert_eq!(ctrl.scenario_label(), init_label);
+            assert_eq!(ctrl.invariant_readout(), init_readout);
+        }
+    }
+
+    #[test]
+    fn c6_round3_behavioral_and_safety_invariants() {
+        // 1. step_deterministic preserves yaw override; reset restores speed=1.0; set_zoom clamps cleanly.
+        let mut a = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
         a.apply_params("yaw=0.25&speed=4&zoom=4");
         let yaw_req = a.camera.yaw;
         assert!((a.camera.distance - CAMERA_MAX_DISTANCE).abs() < 1e-5);
@@ -1174,43 +1337,49 @@ mod tests {
         a.reset();
         assert!((a.speed - 1.0).abs() < 1e-6);
 
-        // 3. Cycling scenario 4 times returns EVERY preset to exact initial state & exercises all labels/readouts.
-        for preset in ALL_PRESETS {
-            let mut ctrl = DdsC6Controller::new(preset, false);
-            let init_label = ctrl.scenario_label();
-            let init_day = ctrl.params.fail_day;
-            let init_readout = ctrl.invariant_readout();
-            for _ in 0..4 {
-                ctrl.cycle_scenario();
-                assert!(ctrl.params.fail_day <= 7);
-                assert!(!ctrl.scenario_label().is_empty());
-                assert!(!ctrl.invariant_readout().is_empty());
-                let _ = ctrl.prepare_scene();
-            }
-            assert_eq!(ctrl.scenario_label(), init_label);
-            assert_eq!(ctrl.params.fail_day, init_day);
-            assert_eq!(ctrl.invariant_readout(), init_readout);
-        }
-
-        // 4. S04 readout honestly names 5 nodes & 2 green in default scenario.
+        // 2. S04 readout honestly names 5 nodes & 2 green in default scenario.
         let s04 = DdsC6Controller::new(DdsC6Preset::StageHoldDag, false);
         assert_eq!(
             s04.invariant_readout(),
             "5 nodes: 1 failed · 2 held · 2 green"
         );
 
-        // 5. S05 readout reports exact computed detection % at r=1e-4 (not fabricated 1.00).
+        // 3. S05 readout reports exact computed detection % at r=1e-4 (not fabricated 1.00).
         let s05 = DdsC6Controller::new(DdsC6Preset::GateDetectionSurface, false);
         assert!(s05.invariant_readout().starts_with("r=1e-4: full "));
         assert!(!s05.invariant_readout().contains("1.00"));
 
-        // 6. S10 equality plane matches point mapping identically.
-        assert!((leakage_acc_to_y(0.50) - 0.503_571_45).abs() < 1e-4);
-        assert!((leakage_acc_to_y(0.72) - 1.839_285_7).abs() < 1e-4);
+        // 4. S10 unified [0.35, 0.95] domain keeps train==test > 0.72 right on the equality plane.
+        assert!((leakage_acc_to_axis(0.35) - 0.0).abs() < 1e-6);
+        assert!((leakage_acc_to_axis(0.95) - 1.0).abs() < 1e-6);
+        assert!((leakage_acc_to_y(0.80) - (0.20 + leakage_acc_to_axis(0.80) * 2.55)).abs() < 1e-6);
+        // Also cover negative-delta sign branch in format_leakage_readout.
+        let mut s10 = DdsC6Controller::new(DdsC6Preset::LeakageGapCloud, false);
+        s10.cache.leakage_pts = vec![(0.80, 0.75, false), (0.60, 0.60, true)];
+        assert!(s10.invariant_readout().contains("-15pp"));
 
-        // 7. S11 peak search inspects all 8x8 cells including ki=7, fi=7.
+        // 5. S11 peak search inspects all 8x8 cells including ki=7, fi=7.
         let mut g = [[0.4_f32; 8]; 8];
         g[7][7] = 0.72;
         assert_eq!(find_baseline_grid_peak(&g), (7, 7));
+
+        // 6. S12 stair heights encode Brier empirically (breaching v4 taller than passing v3).
+        let mut s12 = DdsC6Controller::new(DdsC6Preset::DriftRollbackStairs, false);
+        let (_, b12) = s12.prepare_scene();
+        let max_y_at = |x_target: f32| -> f32 {
+            b12.solid_tris
+                .as_chunks::<VERTEX_FLOATS>()
+                .0
+                .iter()
+                .filter(|v| (v[0] - x_target).abs() < 0.42 && (v[2] - 0.55).abs() < 0.42)
+                .map(|v| v[1])
+                .fold(0.0_f32, f32::max)
+        };
+        let v3_h = max_y_at(-3.0 + 2.0 * 1.20);
+        let v4_h = max_y_at(-3.0 + 3.0 * 1.20);
+        assert!(
+            v4_h > v3_h + 0.20,
+            "S12 breaching v4 height ({v4_h}) must visibly exceed v3 ({v3_h})"
+        );
     }
 }

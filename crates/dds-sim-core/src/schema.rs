@@ -306,6 +306,8 @@ fn push_u32_ascii(out: &mut String, mut n: u32) {
     }
 }
 
+/// Build a 5-character `CCC##` team short code (`3-letter country code + 2-digit team index`,
+/// e.g., `ENG01`, `POR01`, `POL01`).
 fn make_short_name(code: &str, idx1: usize) -> String {
     let mut s = String::with_capacity(5);
     s.push_str(code);
@@ -546,6 +548,12 @@ mod tests {
                 long_names.insert(t.team_long_name.as_str()),
                 "duplicate team_long_name: {}",
                 t.team_long_name
+            );
+            assert_eq!(
+                t.team_short_name.len(),
+                5,
+                "expected 5-char CCC## short code: {}",
+                t.team_short_name
             );
             assert!(
                 short_names.insert(t.team_short_name.as_str()),
