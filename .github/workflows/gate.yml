@@ -22,7 +22,9 @@ env:
 jobs:
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The serial gate measured 30m14s on main after #98 and was cut off at the
+    # 30-minute cap. 45 leaves headroom without dropping any step.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable

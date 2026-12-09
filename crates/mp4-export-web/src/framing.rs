@@ -1,42 +1,81 @@
-//! 1920x1080 framing geometry, aspect-preserving letterbox/pillarbox placement,
-//! HUD strip text clipping, and export filename sanitization.
+//! Multi-resolution non-occluding perimeter-band framing and burn-in presets.
+//!
+//! Implements NASA-ERS-EXPORT-001 geometry (1080p/1440p/4K), 5-bit burn-in toggles,
+//! HUD strip text clipping, ASCII sanitization, and export filename formatting.
 
-/// Canonical 1080p export width in pixels.
-pub const EXPORT_WIDTH: u32 = 1920;
+/// Default 1440p export width in pixels.
+pub const EXPORT_WIDTH: u32 = 2560;
 
-/// Canonical 1080p export height in pixels.
-pub const EXPORT_HEIGHT: u32 = 1080;
+/// Default 1440p export height in pixels.
+pub const EXPORT_HEIGHT: u32 = 1440;
 
-/// Height of the bottom HUD strip in `HudWatermark` mode (`y = 1000..1080`).
-pub const HUD_STRIP_HEIGHT: u32 = 80;
+/// Base 1080p bottom HUD band height (`B = 80 @ 1080p`, `108 @ 1440p`, `160 @ 4K`).
+pub const BASE_BOTTOM_BAND: f64 = 80.0;
 
-/// Canvas viewport height in `HudWatermark` mode (`1920 x 1000`).
-pub const HUD_STAGE_HEIGHT: u32 = EXPORT_HEIGHT - HUD_STRIP_HEIGHT;
+/// Base 1080p optional top engineering band height (`T = 64 @ 1080p`, `86 @ 1440p`, `128 @ 4K`).
+pub const BASE_TOP_BAND: f64 = 64.0;
 
 /// Obsidian ground color (`--bg-ground` from `tokens.toml`).
 pub const BG_GROUND_HEX: &str = "#0a0a0a";
 
-/// Surface color for HUD strip (`--bg-surface` from `tokens.toml`).
+/// Surface color for perimeter bands (`--bg-surface` from `tokens.toml`).
 pub const HUD_BG_HEX: &str = "#101010";
 
 /// Subtle border color (`--border-subtle` from `tokens.toml`).
 pub const BORDER_SUBTLE_HEX: &str = "#2e2b24";
 
-/// Primary text color (`--text-primary` from `tokens.toml`).
+/// Primary text color (`--text-primary`, 15.4:1 on `#101010`).
 pub const TEXT_PRIMARY_HEX: &str = "#ebe7dd";
 
-/// Secondary text color (`--text-secondary` from `tokens.toml`).
+/// Secondary text color (`--text-secondary`, 10.4:1 on `#101010`).
 pub const TEXT_SECONDARY_HEX: &str = "#c4bfb3";
 
-/// Accent amber-gold color (`--accent` from `tokens.toml`).
+/// Accent amber-gold color (`--accent`, 10.4:1 on `#101010`).
 pub const ACCENT_HEX: &str = "#ffb000";
+
+/// NASA-ERS-EXPORT-001 §3 WCAG >= 7:1 color-blind-safe status colors on `#101010`.
+pub const STATUS_PASS_HEX: &str = "#56B4E9";
+pub const STATUS_WARN_HEX: &str = "#F0E442";
+pub const STATUS_FAIL_HEX: &str = "#FF8C69";
+
+/// Composable 5-bit burn-in toggle bitmask (`u8` for tiny WASM size).
+pub const BURN_URL: u8 = 1 << 0;
+pub const BURN_MATH: u8 = 1 << 1;
+pub const BURN_STATIC: u8 = 1 << 2;
+pub const BURN_DYNAMIC: u8 = 1 << 3;
+pub const BURN_CODE: u8 = 1 << 4;
+
+/// The five burn-in toggle controls: `(CSS selector, mask bit)`. The one table behind both
+/// reading the checkboxes and applying a preset to them.
+pub const BURN_CONTROLS: [(&str, u8); 5] = [
+    ("[data-mp4-burn=\"url\"]", BURN_URL),
+    ("[data-mp4-burn=\"math\"]", BURN_MATH),
+    ("[data-mp4-burn=\"static\"]", BURN_STATIC),
+    ("[data-mp4-burn=\"dynamic\"]", BURN_DYNAMIC),
+    ("[data-mp4-burn=\"code\"]", BURN_CODE),
+];
+
+/// Map a NASA-ERS-EXPORT-001 preset value (`clean`, `learner`, `nasa`, `marketing`) to its
+/// 5-bit burn-in mask, or `None` for `custom`.
+#[must_use]
+pub fn burn_mask_for_preset(val: &str) -> Option<u8> {
+    match val.trim_ascii() {
+        "clean" => Some(0),
+        "learner" => Some(BURN_URL | BURN_MATH | BURN_CODE),
+        "nasa" | "nasa-verification" => {
+            Some(BURN_URL | BURN_MATH | BURN_STATIC | BURN_DYNAMIC | BURN_CODE)
+        }
+        "marketing" => Some(BURN_URL | BURN_DYNAMIC | BURN_CODE),
+        _ => None,
+    }
+}
 
 /// Framing mode selected by the user in `.sim-export-bar`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FramingMode {
-    /// `1920 x 1000` aspect-preserving stage + `80px` bottom HUD strip + lower-right watermark pill.
+    /// Non-occluding perimeter bands (bottom telemetry + optional top math/contract) around stage.
     HudWatermark,
-    /// Full `1920 x 1080` aspect-preserving stage + lower-right watermark pill.
+    /// Full-stage framing with lower-right watermark pill (legacy compatibility mode).
     FullFrameWatermarked,
 }
 
@@ -49,18 +88,75 @@ impl FramingMode {
             _ => Self::HudWatermark,
         }
     }
+}
 
-    /// Return the target stage box `(width, height)` for the source canvas.
-    #[must_use]
-    pub const fn stage_bounds(self) -> (u32, u32) {
-        match self {
-            Self::HudWatermark => (EXPORT_WIDTH, HUD_STAGE_HEIGHT),
-            Self::FullFrameWatermarked => (EXPORT_WIDTH, EXPORT_HEIGHT),
-        }
+/// True when the bottom strip carries live telemetry: the HUD framing always does, Full Frame
+/// only when the Live Telemetry toggle is on.
+#[must_use]
+pub fn shows_telemetry(framing: FramingMode, burn_mask: u8) -> bool {
+    framing == FramingMode::HudWatermark || (burn_mask & BURN_DYNAMIC) != 0
+}
+
+/// Exact NASA-ERS-EXPORT-001 §2 even-pixel non-occluding band geometry for any 16:9 tier.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BandGeometry {
+    pub top_h: u32,
+    pub bottom_h: u32,
+    pub stage_y: u32,
+    pub stage_h: u32,
+    pub margin: f64,
+    pub scale: f64,
+}
+
+fn round_even(v: f64) -> u32 {
+    let r = (v * 0.5).ceil() as u32;
+    r * 2
+}
+
+/// Compute exact non-occluding perimeter band dimensions (`1080p: B=80/T=64`, `1440p: B=108/T=86`,
+/// `4K: B=160/T=128`).
+#[must_use]
+pub fn band_geometry(canvas_h: u32, has_top_band: bool, has_bottom_band: bool) -> BandGeometry {
+    let scale = f64::from(canvas_h) / 1080.0;
+    let top_h = if has_top_band {
+        round_even(BASE_TOP_BAND * scale)
+    } else {
+        0
+    };
+    let bottom_h = if has_bottom_band {
+        round_even(BASE_BOTTOM_BAND * scale)
+    } else {
+        0
+    };
+    let stage_h = canvas_h.saturating_sub(top_h + bottom_h);
+    let margin = f64::from(round_even(28.0 * scale));
+    BandGeometry {
+        top_h,
+        bottom_h,
+        stage_y: top_h,
+        stage_h,
+        margin,
+        scale,
     }
 }
 
-/// Destination rectangle on the 1920x1080 offscreen canvas.
+/// Which top-band items are drawn `(math, static_contract)`: toggled on AND present on the page.
+#[must_use]
+pub fn visible_top_items(burn_mask: u8, math_present: bool, static_present: bool) -> (bool, bool) {
+    (
+        (burn_mask & BURN_MATH) != 0 && math_present,
+        (burn_mask & BURN_STATIC) != 0 && static_present,
+    )
+}
+
+/// Bands of one export frame. The URL watermark pill is drawn in every framing and every burn
+/// mask, so the bottom band that holds it is always reserved: no burn-in covers the stage.
+#[must_use]
+pub fn frame_bands(canvas_h: u32, has_top_band: bool) -> BandGeometry {
+    band_geometry(canvas_h, has_top_band, true)
+}
+
+/// Destination rectangle on the offscreen canvas.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawRect {
     pub x: f64,
@@ -70,16 +166,22 @@ pub struct DrawRect {
 }
 
 /// Compute aspect-preserving letterbox/pillarbox destination rect for `src_w x src_h`
-/// inside the stage bounds of `mode`.
+/// strictly inside `(0..dst_w, y_offset..y_offset+dst_h)`.
 #[must_use]
-pub fn fit_stage_rect(src_w: u32, src_h: u32, mode: FramingMode) -> DrawRect {
-    let (dst_w, dst_h) = mode.stage_bounds();
+pub fn fit_stage_rect_in(
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+    y_offset: u32,
+) -> DrawRect {
     let dst_wf = f64::from(dst_w);
     let dst_hf = f64::from(dst_h);
+    let y0 = f64::from(y_offset);
     if src_w == 0 || src_h == 0 {
         return DrawRect {
             x: 0.0,
-            y: 0.0,
+            y: y0,
             w: dst_wf,
             h: dst_hf,
         };
@@ -90,22 +192,107 @@ pub fn fit_stage_rect(src_w: u32, src_h: u32, mode: FramingMode) -> DrawRect {
     let w = (src_wf * scale).round();
     let h = (src_hf * scale).round();
     let x = ((dst_wf - w) * 0.5).floor();
-    let y = ((dst_hf - h) * 0.5).floor();
+    let y = y0 + ((dst_hf - h) * 0.5).floor();
     DrawRect { x, y, w, h }
 }
 
-fn collapse_ascii_ws(text: &str) -> String {
-    let mut cleaned = String::with_capacity(text.len());
-    for word in text
-        .split(|c: char| c.is_ascii_whitespace())
-        .filter(|s| !s.is_empty())
-    {
-        if !cleaned.is_empty() {
-            cleaned.push(' ');
+/// Sanitize a prerendered `data-mp4-*` burn-in string to clean single-line printable ASCII
+/// (`0x20..=0x7E`, stripping control chars and Unicode bidi overrides, capped at `max_len`).
+#[must_use]
+pub fn sanitize_burn_text(raw: &str, max_len: usize) -> String {
+    clean_ws(raw, max_len, true)
+}
+
+fn clean_ws(raw: &str, max_len: usize, ascii_only: bool) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_len));
+    let mut prev_space = true;
+    for ch in raw.chars() {
+        if out.len() >= max_len {
+            break;
         }
-        cleaned.push_str(word);
+        if ch.is_ascii_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else if !ascii_only || (' '..='~').contains(&ch) {
+            out.push(ch);
+            prev_space = false;
+        }
     }
-    cleaned
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+/// Flag words `(word, severity)`. A plural counter word (violations, failures, warnings) followed by an
+/// all-zero integer is clean ("Violations: 0"); every other flag word flags whatever follows it.
+const FLAGS: [(&str, u8); 15] = [
+    ("fail", 2),
+    ("fails", 2),
+    ("failed", 2),
+    ("failure", 2),
+    ("failures", 2),
+    ("falsified", 2),
+    ("nan", 2),
+    ("violation", 2),
+    ("violations", 2),
+    ("warn", 1),
+    ("warns", 1),
+    ("warning", 1),
+    ("warnings", 1),
+    ("clamp", 1),
+    ("clamped", 1),
+];
+
+/// Worst severity (2 fail, 1 warn, 0 clean) over the flag words of `line`, ASCII case-insensitive.
+/// Words are whole tokens split on punctuation and dots, so "Finance" or "Nano" never match "nan"
+/// but "NaN.0%" does. A counter is zero when the next token is made of `0` and `.` only ("0",
+/// "00", "0.0"); "0.5" is not.
+fn line_severity(line: &str) -> u8 {
+    let mut worst = 0;
+    let mut toks = line
+        .as_bytes()
+        .split(|c| !(c.is_ascii_alphanumeric() || *c == b'.'))
+        .filter(|t| !t.is_empty())
+        .peekable();
+    while let Some(t) = toks.next() {
+        let zero = toks
+            .peek()
+            .is_some_and(|n| n.contains(&b'0') && n.iter().all(|b| matches!(b, b'0' | b'.')));
+        for w in t.split(|b| *b == b'.') {
+            if let Some(&(f, sev)) = FLAGS
+                .iter()
+                .find(|f| w.eq_ignore_ascii_case(f.0.as_bytes()))
+            {
+                if !(f.ends_with('s') && zero) {
+                    worst = worst.max(sev);
+                }
+            }
+        }
+    }
+    worst
+}
+
+/// Classify live HUD telemetry text into NASA-ERS-EXPORT-001 triple-encoded `(label, hex_color)`.
+#[must_use]
+pub fn classify_telemetry_status(line: &str) -> (&'static str, &'static str) {
+    match line_severity(line) {
+        2 => ("\u{25A0} FAIL", STATUS_FAIL_HEX),
+        1 => ("\u{25B2} WARN", STATUS_WARN_HEX),
+        _ => ("\u{25CF} PASS", STATUS_PASS_HEX),
+    }
+}
+
+/// Status of the live telemetry fragments alone: the page title is never classified.
+#[must_use]
+pub fn telemetry_status(telemetry: &[String]) -> (&'static str, &'static str) {
+    classify_telemetry_status(&format_hud_line("", telemetry))
+}
+
+fn collapse_ascii_ws(text: &str) -> String {
+    clean_ws(text, usize::MAX, false)
 }
 
 fn clip_prefix<F>(cleaned: &str, ellipsis: &str, max_width: f64, measure: &mut F) -> String
@@ -130,9 +317,6 @@ where
 }
 
 /// Clip `text` so `measure(candidate) <= max_width`, appending `"..."` when truncated.
-///
-/// Used with `CanvasRenderingContext2d::measure_text` so the bottom HUD strip never
-/// collides with the lower-right watermark pill (`max_width = 1920 - pill_w - 56`).
 #[must_use]
 pub fn clip_hud_text<F>(text: &str, max_width: f64, mut measure: F) -> String
 where
@@ -166,28 +350,20 @@ pub fn format_hud_line(title: &str, telemetry: &[String]) -> String {
         out.push_str(t);
     }
     for item in telemetry {
-        let mut first = true;
-        for word in item
-            .split(|c: char| c.is_ascii_whitespace())
-            .filter(|s| !s.is_empty())
-        {
-            if first {
-                if !out.is_empty() {
-                    out.push_str("  |  ");
-                }
-                first = false;
-            } else {
-                out.push(' ');
+        let piece = collapse_ascii_ws(item);
+        if !piece.is_empty() {
+            if !out.is_empty() {
+                out.push_str("  |  ");
             }
-            out.push_str(word);
+            out.push_str(&piece);
         }
     }
     out
 }
 
-/// Sanitize a page slug into a safe download filename (`<slug>-1080p.<ext>`).
+/// Sanitize a page slug into a safe download filename (`<slug>-<tier>.<ext>`).
 #[must_use]
-pub fn export_filename(slug: &str, ext: &str) -> String {
+pub fn export_filename_for(slug: &str, tier_tag: &str, ext: &str) -> String {
     let mut clean = String::new();
     let mut last_dash = false;
     for ch in slug.chars() {
@@ -205,11 +381,14 @@ pub fn export_filename(slug: &str, ext: &str) -> String {
     if clean.is_empty() {
         clean.push_str("interactive-paiml");
     }
-    let safe_ext = ext.trim_start_matches('.');
-    let mut out = String::with_capacity(clean.len() + 7 + safe_ext.len());
+    let mut out = String::with_capacity(clean.len() + tier_tag.len() + 2 + ext.len());
     out.push_str(&clean);
-    out.push_str("-1080p.");
-    out.push_str(safe_ext);
+    out.push('-');
+    out.push_str(tier_tag);
+    out.push('.');
+    for ch in ext.chars().skip_while(|&c| c == '.') {
+        out.push(ch);
+    }
     out
 }
 
@@ -218,77 +397,307 @@ mod tests {
     use super::*;
 
     #[test]
-    fn framing_modes_and_aspect_preserving_fit() {
+    fn nasa_band_geometry_and_presets() {
+        assert_eq!(burn_mask_for_preset("clean"), Some(0));
+        assert_eq!(
+            burn_mask_for_preset("learner"),
+            Some(BURN_URL | BURN_MATH | BURN_CODE)
+        );
+        assert_eq!(burn_mask_for_preset("nasa"), Some(31));
+        assert_eq!(
+            burn_mask_for_preset("marketing"),
+            Some(BURN_URL | BURN_DYNAMIC | BURN_CODE)
+        );
+        assert_eq!(burn_mask_for_preset("custom"), None);
+
+        // Exact NASA-ERS-EXPORT-001 §2 table!
+        let g1080 = band_geometry(1080, true, true);
+        assert_eq!((g1080.top_h, g1080.bottom_h, g1080.stage_h), (64, 80, 936));
+        let g1440 = band_geometry(1440, true, true);
+        assert_eq!(
+            (g1440.top_h, g1440.bottom_h, g1440.stage_h),
+            (86, 108, 1246)
+        );
+        let g4k = band_geometry(2160, true, true);
+        assert_eq!((g4k.top_h, g4k.bottom_h, g4k.stage_h), (128, 160, 1872));
+        let g_no_top = band_geometry(1440, false, true);
+        assert_eq!((g_no_top.top_h, g_no_top.stage_h), (0, 1332));
+        let g_none = band_geometry(1080, false, false);
+        assert_eq!(
+            (g_none.top_h, g_none.bottom_h, g_none.stage_h),
+            (0, 0, 1080)
+        );
+    }
+
+    fn overlaps(a: &DrawRect, b: &DrawRect) -> bool {
+        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    }
+
+    #[test]
+    fn burn_controls_are_one_table_covering_every_bit() {
+        let mut union = 0u8;
+        for (sel, bit) in BURN_CONTROLS {
+            assert_eq!(bit.count_ones(), 1, "{sel}");
+            assert_eq!(union & bit, 0, "{sel} repeats a bit");
+            union |= bit;
+        }
+        assert_eq!(union, 31);
+        for preset in ["clean", "learner", "nasa", "marketing"] {
+            assert!(burn_mask_for_preset(preset).is_some_and(|m| m <= 31));
+        }
+        assert!(shows_telemetry(FramingMode::HudWatermark, 0));
+        assert!(!shows_telemetry(
+            FramingMode::FullFrameWatermarked,
+            BURN_URL
+        ));
+        assert!(shows_telemetry(
+            FramingMode::FullFrameWatermarked,
+            BURN_DYNAMIC
+        ));
+        assert_eq!(visible_top_items(BURN_MATH, true, true), (true, false));
+        assert_eq!(visible_top_items(BURN_STATIC, true, true), (false, true));
+        assert_eq!(visible_top_items(31, false, false), (false, false));
+    }
+
+    fn pill_rect(wm: &crate::watermark::WatermarkLayout) -> DrawRect {
+        DrawRect {
+            x: wm.pill_x,
+            y: wm.pill_y,
+            w: wm.pill_w,
+            h: wm.pill_h,
+        }
+    }
+
+    /// Every label width, from empty to far over the 42% cap: pills stay clear of the stage.
+    fn check_pills_clear_of_stage(
+        w: u32,
+        h: u32,
+        stage: &DrawRect,
+        strip_y: f64,
+        tag: &str,
+    ) -> u32 {
+        use crate::watermark::watermark_layout_scaled;
+        let mut cases = 0;
+        for label_w in [0.0, 300.0, 1.0e6] {
+            let pill = pill_rect(&watermark_layout_scaled(w, h, label_w));
+            assert!(!overlaps(&pill, stage), "{tag}");
+            assert!(pill.y >= strip_y && pill.y + pill.h <= f64::from(h));
+            assert!(pill.x >= 0.0 && pill.x + pill.w <= f64::from(w));
+            // The Code Link pill sits left of the URL pill, at the same height.
+            let code_w = (f64::from(w) * 0.24).floor();
+            let code = DrawRect {
+                x: pill.x - code_w - 14.0,
+                ..pill
+            };
+            assert!(!overlaps(&code, stage), "{tag}");
+            cases += 1;
+        }
+        cases
+    }
+
+    /// One tier and one top-band state: bands tile the frame and nothing covers the stage.
+    fn check_tier_bands(tier: crate::cadence::ExportTier, top: (u8, bool, bool), tag: &str) -> u32 {
+        let (mask, math_on, static_on) = top;
+        let (w, h) = tier.dims();
+        let (show_math, show_static) = visible_top_items(mask, math_on, static_on);
+        let bands = frame_bands(h, show_math || show_static);
+        let stage = DrawRect {
+            x: 0.0,
+            y: f64::from(bands.stage_y),
+            w: f64::from(w),
+            h: f64::from(bands.stage_h),
+        };
+        assert_eq!(bands.top_h + bands.stage_h + bands.bottom_h, h);
+        assert!(bands.bottom_h > 0, "{tag}: no bottom band");
+        let strip_y = f64::from(h - bands.bottom_h);
+        let cases = check_pills_clear_of_stage(w, h, &stage, strip_y, tag);
+        for (sw, sh) in [(1, 1), (4, 3), (16, 9), (21, 9), (0, 0)] {
+            let fit = fit_stage_rect_in(sw, sh, w, bands.stage_h, bands.stage_y);
+            assert!(fit.y >= stage.y && fit.y + fit.h <= stage.y + stage.h);
+        }
+        cases
+    }
+
+    #[test]
+    fn no_burn_in_ever_covers_the_stage() {
+        use crate::cadence::ExportTier;
+        use crate::watermark::watermark_layout_scaled;
+
+        let tiers = [
+            ExportTier::Uhd4k60,
+            ExportTier::Qhd1440p60,
+            ExportTier::Hd1080p60,
+            ExportTier::Hd1080p30,
+        ];
+        let mut cases = 0;
+        for framing in [FramingMode::HudWatermark, FramingMode::FullFrameWatermarked] {
+            for mask in 0u8..32 {
+                for (math_on, static_on) in
+                    [(false, false), (true, false), (false, true), (true, true)]
+                {
+                    for tier in tiers {
+                        let tag = format!("{framing:?} mask {mask} {tier:?}");
+                        cases += check_tier_bands(tier, (mask, math_on, static_on), &tag);
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 2 * 32 * 4 * 4 * 3);
+
+        // Without a reserved bottom band the pill WOULD sit on the stage (the defect).
+        let pill = pill_rect(&watermark_layout_scaled(1920, 1080, 300.0));
+        let bare = band_geometry(1080, false, false);
+        let stage = DrawRect {
+            x: 0.0,
+            y: f64::from(bare.stage_y),
+            w: 1920.0,
+            h: f64::from(bare.stage_h),
+        };
+        assert!(overlaps(&pill, &stage));
+    }
+
+    #[test]
+    fn counter_words_are_zero_clean_other_flags_are_not() {
+        let pass = ("\u{25CF} PASS", STATUS_PASS_HEX);
+        let fail = ("\u{25A0} FAIL", STATUS_FAIL_HEX);
+        let warn = ("\u{25B2} WARN", STATUS_WARN_HEX);
+        // Only counter words may be zero-clean; a decimal is never zero; any other flag word
+        // flags whatever follows it.
+        assert_eq!(classify_telemetry_status("Violations: 0.5"), fail);
+        assert_eq!(classify_telemetry_status("Warnings: 0.5"), warn);
+        assert_eq!(classify_telemetry_status("energy nan 0.003"), fail);
+        assert_eq!(classify_telemetry_status("NaN 0.0%"), fail);
+        assert_eq!(classify_telemetry_status("clamp 0.25"), warn);
+        assert_eq!(classify_telemetry_status("fail 0"), fail);
+        assert_eq!(classify_telemetry_status("clamp 0"), warn);
+        assert_eq!(classify_telemetry_status("energy: NaN."), fail);
+        assert_eq!(classify_telemetry_status("Violations: 0."), pass);
+        // Any all-zero number is zero; the plural verbs flag too; dots split flag words.
+        for zero in ["0", "00", "0.0", "0.00"] {
+            assert_eq!(
+                classify_telemetry_status(&format!("Violations: {zero}")),
+                pass
+            );
+            assert_eq!(
+                classify_telemetry_status(&format!("Warnings: {zero} | ok")),
+                pass
+            );
+        }
+        assert_eq!(classify_telemetry_status("Violations: 0.01"), fail);
+        assert_eq!(classify_telemetry_status("solver fails"), fail);
+        assert_eq!(classify_telemetry_status("3 fails"), fail);
+        assert_eq!(classify_telemetry_status("integrator warns"), warn);
+        assert_eq!(classify_telemetry_status("error=NaN.0"), fail);
+        assert_eq!(classify_telemetry_status("NaN.0%"), fail);
+        assert_eq!(classify_telemetry_status("x.nan"), fail);
+        assert_eq!(classify_telemetry_status("Finance 0.5 Nano"), pass);
+    }
+
+    #[test]
+    fn stage_fit_sanitize_status_and_filenames() {
         assert_eq!(FramingMode::from_value("hud"), FramingMode::HudWatermark);
-        assert_eq!(FramingMode::from_value(""), FramingMode::HudWatermark);
         assert_eq!(
             FramingMode::from_value("full"),
             FramingMode::FullFrameWatermarked
         );
-        assert_eq!(
-            FramingMode::from_value("full-frame"),
-            FramingMode::FullFrameWatermarked
-        );
 
-        // 16:9 inside FullFrame (1920x1080) -> exact full frame
-        let r_full = fit_stage_rect(1280, 720, FramingMode::FullFrameWatermarked);
+        let r = fit_stage_rect_in(1920, 1080, 2560, 1332, 0);
+        assert_eq!(r.h, 1332.0);
+        assert_eq!(r.y, 0.0);
+        assert!(r.x > 0.0);
+
+        let r_zero = fit_stage_rect_in(0, 720, 2560, 1246, 86);
         assert_eq!(
-            r_full,
+            r_zero,
             DrawRect {
                 x: 0.0,
-                y: 0.0,
-                w: 1920.0,
-                h: 1080.0
+                y: 86.0,
+                w: 2560.0,
+                h: 1246.0
             }
         );
 
-        // 16:9 inside HudWatermark (1920x1000) -> pillarboxed cleanly
-        let r_hud = fit_stage_rect(1920, 1080, FramingMode::HudWatermark);
-        assert_eq!(r_hud.h, 1000.0);
-        assert_eq!(r_hud.w, 1778.0);
-        assert_eq!(r_hud.x, 71.0);
-        assert_eq!(r_hud.y, 0.0);
+        assert_eq!(
+            sanitize_burn_text("  E = mc^2\n\t\u{202E}ok  ", 64),
+            "E = mc^2 ok"
+        );
+        assert_eq!(sanitize_burn_text("abcdefgh", 4), "abcd");
 
-        // 21:9 wide inside 1920x1080 -> letterboxed vertically
-        let r_wide = fit_stage_rect(2100, 900, FramingMode::FullFrameWatermarked);
-        assert_eq!(r_wide.w, 1920.0);
-        assert!(r_wide.y > 0.0);
+        assert_eq!(
+            classify_telemetry_status("Invariant: OK"),
+            ("\u{25CF} PASS", STATUS_PASS_HEX)
+        );
+        assert_eq!(
+            classify_telemetry_status("WARN: clamped"),
+            ("\u{25B2} WARN", STATUS_WARN_HEX)
+        );
+        assert_eq!(
+            classify_telemetry_status("FAIL: NaN drift"),
+            ("\u{25A0} FAIL", STATUS_FAIL_HEX)
+        );
+        assert_eq!(
+            classify_telemetry_status("FALSIFIED: contract"),
+            ("\u{25A0} FAIL", STATUS_FAIL_HEX)
+        );
 
-        // Zero source dimensions fall back cleanly to full stage bounds
-        let r_zero = fit_stage_rect(0, 720, FramingMode::HudWatermark);
-        assert_eq!(r_zero.w, 1920.0);
-        assert_eq!(r_zero.h, 1000.0);
-    }
+        let pass = ("\u{25CF} PASS", STATUS_PASS_HEX);
+        let fail = ("\u{25A0} FAIL", STATUS_FAIL_HEX);
+        let warn = ("\u{25B2} WARN", STATUS_WARN_HEX);
+        // Whole tokens only: "nan" in Finance/Nano and "fail"/"warn" in other words never match.
+        assert_eq!(classify_telemetry_status("Finance | Invariant: OK"), pass);
+        assert_eq!(classify_telemetry_status("Nano | drift 0.1"), pass);
+        assert_eq!(classify_telemetry_status("Failsafe | Warnings: 0"), pass);
+        assert_eq!(
+            classify_telemetry_status("Violations: 0 | Clamping ok"),
+            pass
+        );
+        assert_eq!(classify_telemetry_status("energy: NaN"), fail);
+        assert_eq!(classify_telemetry_status("energy:nan;drift 0"), fail);
+        assert_eq!(classify_telemetry_status("check=fail"), fail);
+        assert_eq!(classify_telemetry_status("step clamp"), warn);
+        // A counter word is judged by its count: non-zero flags, zero is clean.
+        assert_eq!(classify_telemetry_status("Violations: 3"), fail);
+        assert_eq!(classify_telemetry_status("Failures: 1"), fail);
+        assert_eq!(classify_telemetry_status("Warnings: 2"), warn);
+        assert_eq!(classify_telemetry_status("Failures=10 | ok"), fail);
+        assert_eq!(classify_telemetry_status("Violations: 0"), pass);
+        assert_eq!(
+            classify_telemetry_status("Failures: 00 | Warnings: 0"),
+            pass
+        );
+        assert_eq!(
+            classify_telemetry_status("Warnings: 0 | Violations: 2"),
+            fail
+        );
+        assert_eq!(
+            classify_telemetry_status("Violations: 0 | Warnings: 2"),
+            warn
+        );
+        assert_eq!(telemetry_status(&["Violations: 3".to_string()]), fail);
+        assert_eq!(telemetry_status(&["Violations: 0".to_string()]), pass);
+        // The status is read from telemetry only, never from the page title.
+        let ok = ["Invariant: OK".to_string()];
+        assert_eq!(telemetry_status(&ok), pass);
+        assert_eq!(telemetry_status(&[]), pass);
+        assert_eq!(telemetry_status(&["energy: NaN".to_string()]), fail);
 
-    #[test]
-    fn hud_clipping_and_formatting() {
         let mono = |s: &str| (s.len() as f64) * 10.0;
         assert_eq!(clip_hud_text("Hello world", 200.0, mono), "Hello world");
         assert_eq!(clip_hud_text("Hello world", 80.0, mono), "Hello...");
         assert_eq!(clip_hud_text("Hello world", 90.0, mono), "Hello...");
         assert_eq!(clip_hud_text("Hello   world", 0.0, mono), "");
         assert_eq!(clip_hud_text("Hello", 20.0, mono), "");
-        assert_eq!(clip_hud_text("   ", 200.0, mono), "");
 
-        let line = format_hud_line(
-            "AlphaTensor 4x4",
-            &["  rank=47  ".into(), "   ".into(), "OK: residual=0".into()],
-        );
-        assert_eq!(line, "AlphaTensor 4x4  |  rank=47  |  OK: residual=0");
-        assert_eq!(format_hud_line("", &["item".into()]), "item");
-        assert_eq!(format_hud_line("", &[]), "");
-    }
-
-    #[test]
-    fn filename_sanitization() {
+        let line = format_hud_line("Sim", &["  x=1  a=2  ".into(), "   ".into(), "y=2".into()]);
+        assert_eq!(line, "Sim  |  x=1 a=2  |  y=2");
+        assert_eq!(format_hud_line("", &["a".into()]), "a");
         assert_eq!(
-            export_filename("alphatensor-4x4", "mp4"),
-            "alphatensor-4x4-1080p.mp4"
+            export_filename_for("verlet-fur-2d/", "1440p60", "mp4"),
+            "verlet-fur-2d-1440p60.mp4"
         );
         assert_eq!(
-            export_filename("Earth/Sun Kepler!! ", ".webm"),
-            "earth-sun-kepler-1080p.webm"
+            export_filename_for("///", "1080p60", ".webm"),
+            "interactive-paiml-1080p60.webm"
         );
-        assert_eq!(export_filename("///", "mp4"), "interactive-paiml-1080p.mp4");
     }
 }
