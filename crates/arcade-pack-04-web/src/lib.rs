@@ -1,6 +1,8 @@
-//! `arcade-pack-04-web` — Pinball Bumper Physics in zero-JS Rust+WASM Canvas2D.
+//! `arcade-pack-04-web` — Pinball Bumper Physics and Heat Field Runner in zero-JS Rust+WASM Canvas2D.
 
+pub mod apr;
 pub mod common;
+pub mod heat_runner;
 pub mod pinball;
 pub mod sim;
 
