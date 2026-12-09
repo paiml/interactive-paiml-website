@@ -10,7 +10,7 @@ mod dom;
 use k8s_core::{Hpa, K8sCluster, Pod, PodDisruptionBudget, PodPhase, ProbeState, Resources};
 use scene::{build_k8s_scene, DrawOp};
 use sim_contract_core::{
-    decode_url, digest_hex, encode_url_or_file, EncodedState, ManifestCap, SimProduct,
+    decode_url, digest_hex, encode_url_or_file, sha256_hex, EncodedState, ManifestCap, SimProduct,
 };
 use std::collections::BTreeMap;
 
@@ -33,6 +33,7 @@ pub struct K8sApp {
     pub steps: u64,
     pub scenario_idx: usize,
     pub event_log: String,
+    pub damped_gauges: [[f64; 3]; 3],
 }
 
 impl K8sApp {
@@ -51,6 +52,11 @@ impl K8sApp {
         });
         cluster.step_tick(0.5);
         cluster.dropped_requests = 0;
+        let snap = cluster.snapshot();
+        let mut damped_gauges = [[0.0; 3]; 3];
+        for (i, n) in snap.nodes.iter().take(3).enumerate() {
+            damped_gauges[i] = [n.cpu_ratio, n.mem_ratio, n.gpu_ratio];
+        }
         Self {
             cluster,
             playing: true,
@@ -58,6 +64,18 @@ impl K8sApp {
             scenario_idx: 0,
             event_log: "Living Rack control loop booted: 3 nodes, api deployment rev=1 ready.\n"
                 .into(),
+            damped_gauges,
+        }
+    }
+
+    fn damp_gauges(&mut self, alpha: f64) {
+        let snap = self.cluster.snapshot();
+        let a = alpha.clamp(0.05, 1.0);
+        for (i, n) in snap.nodes.iter().take(3).enumerate() {
+            let target = [n.cpu_ratio, n.mem_ratio, n.gpu_ratio];
+            for c in 0..3 {
+                self.damped_gauges[i][c] += (target[c] - self.damped_gauges[i][c]) * a;
+            }
         }
     }
 
@@ -191,7 +209,9 @@ impl K8sApp {
     }
 
     pub fn step_deterministic(&mut self, dt_s: f64) {
-        self.cluster.step_tick(dt_s.clamp(0.0, 1.0));
+        let dt = dt_s.clamp(0.0, 1.0);
+        self.cluster.step_tick(dt);
+        self.damp_gauges(1.0 - (-8.0 * dt).exp());
         self.steps += 1;
     }
 
@@ -291,8 +311,55 @@ impl K8sApp {
     #[must_use]
     pub fn scene(&self) -> Vec<DrawOp> {
         let snap = self.cluster.snapshot();
-        build_k8s_scene(&snap, self.cluster.traffic_rps)
+        build_k8s_scene(&snap, self.cluster.traffic_rps, &self.damped_gauges)
     }
+}
+
+fn domain_hash_list(domain: &str, items: &[String]) -> String {
+    let mut buf = Vec::with_capacity(64 + items.len() * 72);
+    buf.extend_from_slice(domain.as_bytes());
+    buf.push(0u8);
+    buf.extend_from_slice(&(items.len() as u64).to_le_bytes());
+    for item in items {
+        buf.extend_from_slice(&(item.len() as u64).to_le_bytes());
+        buf.extend_from_slice(item.as_bytes());
+        buf.push(0u8);
+    }
+    sha256_hex(&buf)
+}
+
+/// Compute deterministic TF-1 `(behavior_state_hash, behavior_frame_hash)` for a Kubernetes scenario.
+#[must_use]
+pub fn behavioral_hashes(
+    seed: u64,
+    scenario_idx: usize,
+    beat_times: &[f64],
+    duration_s: f64,
+) -> (String, String) {
+    let mut beats = Vec::with_capacity(beat_times.len());
+    for &t in beat_times {
+        let mut app = K8sApp::new(seed);
+        app.trigger_scenario(scenario_idx);
+        let ticks = (t.max(0.0) * 5.0).round() as usize;
+        for _ in 0..ticks {
+            app.step_deterministic(0.2);
+        }
+        beats.push(app.state_hash_hex());
+    }
+    let mut frames = Vec::with_capacity(5);
+    for frac in [0.1, 0.3, 0.5, 0.7, 0.9] {
+        let mut app = K8sApp::new(seed);
+        app.trigger_scenario(scenario_idx);
+        let ticks = (duration_s * frac * 5.0).round() as usize;
+        for _ in 0..ticks {
+            app.step_deterministic(0.2);
+        }
+        frames.push(sha256_hex(format!("{:?}", app.scene()).as_bytes()));
+    }
+    (
+        domain_hash_list("sim-behavior-state-v1", &beats),
+        domain_hash_list("sim-behavior-frame-v1", &frames),
+    )
 }
 
 fn encoded_to_hash(enc: EncodedState) -> String {
@@ -385,6 +452,15 @@ mod tests {
                 restarts: 0,
             },
         );
-        assert!(!build_k8s_scene(&snap, 120.0).is_empty());
+        assert!(!build_k8s_scene(&snap, 120.0, &[]).is_empty());
+
+        // TF-1 behavioral fingerprint determinism & scenario isolation
+        let (bs1, bf1) = behavioral_hashes(7002, 0, &[0.0, 6.0, 12.0], 12.0);
+        let (bs2, bf2) = behavioral_hashes(7002, 0, &[0.0, 6.0, 12.0], 12.0);
+        let (fs1, ff1) = behavioral_hashes(7002, 2, &[0.0, 5.0, 10.0], 10.0);
+        assert_eq!((&bs1, &bf1), (&bs2, &bf2));
+        assert_ne!(bs1, fs1);
+        assert_ne!(bf1, ff1);
+        eprintln!("FP k8s baseline={bs1}:{bf1} probe={fs1}:{ff1}");
     }
 }

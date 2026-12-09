@@ -65,6 +65,7 @@ fn draw_hbm_tower(
     snap: &GpuTheaterSnapshot,
     tr: &TrainingVramReport,
     gpu_vram_gib: f64,
+    damped_hbm: [f64; 4],
 ) {
     ops.push(DrawOp::FillRect {
         x: 20.0,
@@ -111,10 +112,10 @@ fn draw_hbm_tower(
     let scale_max = snap.hbm_total_ratio.max(1.15);
     let cap_y = ty + th - (1.0 / scale_max) * th;
     let strata: [(&str, f64, &'static str); 4] = [
-        ("Weights", snap.hbm_weights_ratio, ACCENT),
-        ("Opt+Grad", snap.hbm_opt_grad_ratio, BLUE),
-        ("Act+Logit", snap.hbm_kv_or_act_ratio, GREEN),
-        ("Workspace", snap.hbm_workspace_ratio, TEXT_MUTED),
+        ("Weights", damped_hbm[0], ACCENT),
+        ("Opt+Grad", damped_hbm[1], BLUE),
+        ("Act+Logit", damped_hbm[2], GREEN),
+        ("Workspace", damped_hbm[3], TEXT_MUTED),
     ];
     let mut cur_y = ty + th;
     for (idx, (name, ratio, col)) in strata.iter().enumerate() {
@@ -140,14 +141,14 @@ fn draw_hbm_tower(
         ops.push(DrawOp::Text {
             x: 232.0,
             y: ly,
-            size: 11.0,
+            size: 11.5,
             color: TEXT_PRIMARY,
             text: format!("{name}: {:.1} GiB", ratio * gpu_vram_gib),
         });
         ops.push(DrawOp::Text {
             x: 232.0,
-            y: ly + 16.0,
-            size: 10.0,
+            y: ly + 17.0,
+            size: 11.5,
             color: TEXT_MUTED,
             text: format!("{:.0}% of HBM", ratio * 100.0),
         });
@@ -191,7 +192,7 @@ fn draw_hbm_tower(
     ops.push(DrawOp::Text {
         x: 34.0,
         y: 472.0,
-        size: 11.0,
+        size: 11.5,
         color: TEXT_SECONDARY,
         text: format!(
             "Vocab Logits Peak: {:.2} GiB | Trainable: {:.3}B",
@@ -202,7 +203,7 @@ fn draw_hbm_tower(
     ops.push(DrawOp::Text {
         x: 34.0,
         y: 498.0,
-        size: 11.0,
+        size: 11.5,
         color: TEXT_MUTED,
         text: format!("Headroom: {:+.1} GiB", gpu_vram_gib - tr.total_gib),
     });
@@ -357,28 +358,28 @@ fn draw_roofline(ops: &mut Vec<DrawOp>, snap: &GpuTheaterSnapshot, inf: &Inferen
     ops.push(DrawOp::Text {
         x: 734.0,
         y: 266.0,
-        size: 11.0,
+        size: 11.5,
         color: GREEN,
         text: format!("TTFT: {:.1} ms", inf.ttft_ms),
     });
     ops.push(DrawOp::Text {
         x: 734.0,
         y: 292.0,
-        size: 11.0,
+        size: 11.5,
         color: BLUE,
         text: format!("TPOT: {:.2} ms", inf.tpot_ms),
     });
     ops.push(DrawOp::Text {
         x: 734.0,
         y: 318.0,
-        size: 11.0,
+        size: 11.5,
         color: TEXT_PRIMARY,
         text: format!("Decode: {:.1} tok/s", inf.decode_tok_per_s),
     });
     ops.push(DrawOp::Text {
         x: 734.0,
         y: 344.0,
-        size: 10.5,
+        size: 11.5,
         color: TEXT_MUTED,
         text: format!("I_dec={:.1} F/B", inf.decode_intensity),
     });
@@ -438,7 +439,7 @@ fn draw_pipeline_wave(
     ops.push(DrawOp::Text {
         x: 412.0,
         y: 500.0,
-        size: 11.0,
+        size: 11.5,
         color: TEXT_SECONDARY,
         text: format!(
             "Per-GPU VRAM: {:.1} GiB | Comm/Step: {:.2} GB | Fits Cluster: {}",
@@ -451,6 +452,7 @@ fn draw_pipeline_wave(
 
 /// Build the full GPU Silicon & Memory Theater Canvas2D display list.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn build_mlops_scene(
     snap: &GpuTheaterSnapshot,
     tr: &TrainingVramReport,
@@ -458,6 +460,7 @@ pub fn build_mlops_scene(
     dist: &DistributedPlanReport,
     header_title: &str,
     gpu_vram_gib: f64,
+    damped_hbm: [f64; 4],
     anim_t: f64,
 ) -> Vec<DrawOp> {
     let mut ops = Vec::with_capacity(110);
@@ -490,7 +493,7 @@ pub fn build_mlops_scene(
         color: ACCENT,
         text: header_title.to_string(),
     });
-    draw_hbm_tower(&mut ops, snap, tr, gpu_vram_gib);
+    draw_hbm_tower(&mut ops, snap, tr, gpu_vram_gib, damped_hbm);
     draw_sm_grid(&mut ops, snap, anim_t);
     draw_roofline(&mut ops, snap, inf);
     draw_pipeline_wave(&mut ops, snap, dist);

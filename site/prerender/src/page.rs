@@ -1774,6 +1774,7 @@ fn mlops_workbench() -> El {
         ("entrenar", "entrenar / apr TOML Config"),
         ("k8s", "Kubernetes GPU Job YAML"),
         ("receipt", "Signed SHA-256 FinOps Receipt (.md)"),
+        ("classic", "Classic MLOps: Eval Leakage & Feature Store"),
     ];
     let hf_details = el("details")
         .class("apr-editor")

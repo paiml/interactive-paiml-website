@@ -9,7 +9,7 @@ mod dom;
 
 use scene::{build_webos_scene, DrawOp};
 use sim_contract_core::{
-    decode_url, digest_hex, encode_url_or_file, CommandCap, EncodedState, SimProduct,
+    decode_url, digest_hex, encode_url_or_file, sha256_hex, CommandCap, EncodedState, SimProduct,
 };
 use webos_core::GlassKernel;
 
@@ -36,6 +36,9 @@ pub struct WebOsApp {
     pub last_exit_code: i32,
     pub last_gas: u32,
     pub terminal_log: String,
+    /// Pre-filled shell command decoded from a `sim-state-v1` `#s=...` `script` field
+    /// (`script_armed == false` always — NEVER auto-executed on decode!).
+    pub pending_script: Option<String>,
 }
 
 impl WebOsApp {
@@ -51,6 +54,7 @@ impl WebOsApp {
             last_exit_code: 0,
             last_gas: 0,
             terminal_log: String::new(),
+            pending_script: None,
         };
         app.run_preset(0);
         app
@@ -184,9 +188,18 @@ impl WebOsApp {
     }
 
     /// Import a `sim-state-v1` `#s=...` URL fragment (strictly non-autorun for `script`).
+    /// When a non-empty `script` is present, pre-fills `pending_script` without executing it.
     pub fn import_url_hash(&mut self, hash: &str) -> Result<(), sim_contract_core::ContractError> {
         let state = decode_url(hash)?;
-        self.kernel.import_state(&state)
+        let prefill = state
+            .script
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        self.kernel.import_state(&state)?;
+        self.pending_script = prefill;
+        Ok(())
     }
 
     #[must_use]
@@ -229,6 +242,53 @@ impl WebOsApp {
         let snap = self.kernel.snapshot();
         build_webos_scene(&snap, self.anim_t, &self.last_cmd)
     }
+}
+
+fn domain_hash_list(domain: &str, items: &[String]) -> String {
+    let mut buf = Vec::with_capacity(64 + items.len() * 72);
+    buf.extend_from_slice(domain.as_bytes());
+    buf.push(0u8);
+    buf.extend_from_slice(&(items.len() as u64).to_le_bytes());
+    for item in items {
+        buf.extend_from_slice(&(item.len() as u64).to_le_bytes());
+        buf.extend_from_slice(item.as_bytes());
+        buf.push(0u8);
+    }
+    sha256_hex(&buf)
+}
+
+/// Compute deterministic TF-1 `(behavior_state_hash, behavior_frame_hash)` for a scenario preset.
+#[must_use]
+pub fn behavioral_hashes(
+    seed: u64,
+    preset_idx: usize,
+    beat_times: &[f64],
+    duration_s: f64,
+) -> (String, String) {
+    let mut beats = Vec::with_capacity(beat_times.len());
+    for &t in beat_times {
+        let mut app = WebOsApp::new(seed);
+        app.run_preset(preset_idx);
+        let ticks = (t.max(0.0) * 10.0).round() as usize;
+        for _ in 0..ticks {
+            app.step_deterministic(0.1);
+        }
+        beats.push(app.state_hash_hex());
+    }
+    let mut frames = Vec::with_capacity(5);
+    for frac in [0.1, 0.3, 0.5, 0.7, 0.9] {
+        let mut app = WebOsApp::new(seed);
+        app.run_preset(preset_idx);
+        let ticks = (duration_s * frac * 10.0).round() as usize;
+        for _ in 0..ticks {
+            app.step_deterministic(0.1);
+        }
+        frames.push(sha256_hex(format!("{:?}", app.scene()).as_bytes()));
+    }
+    (
+        domain_hash_list("sim-behavior-state-v1", &beats),
+        domain_hash_list("sim-behavior-frame-v1", &frames),
+    )
 }
 
 fn encoded_to_hash(enc: EncodedState) -> String {
@@ -280,12 +340,26 @@ mod tests {
         app.step_to(0.5);
         assert_eq!(h1, app.state_hash_hex());
 
-        // URL hash round-trip + invalid hash refusal
+        // URL hash round-trip + invalid hash refusal + non-autorun script pre-fill
         let frag = app.export_url_hash();
         assert!(frag.starts_with("#s="));
         assert!(encoded_to_hash(EncodedState::File(vec![1])).is_empty());
         app.import_url_hash(&frag).expect("valid hash imports");
+        assert!(app.pending_script.is_none());
         assert!(app.import_url_hash("#s=bad!!!").is_err());
+
+        let mut st_with_script = app.kernel.export_state();
+        st_with_script.script = Some("echo hello_world".into());
+        let ticks_before = app.kernel.sim_tick;
+        let script_frag =
+            encoded_to_hash(encode_url_or_file(&st_with_script).expect("encode script state"));
+        app.import_url_hash(&script_frag)
+            .expect("script state imports without auto-running");
+        assert_eq!(app.pending_script.as_deref(), Some("echo hello_world"));
+        assert_eq!(
+            app.kernel.sim_tick, ticks_before,
+            "script MUST NOT auto-run on decode"
+        );
 
         // Params dispatch + invalid param values + all ProcState colors
         app.apply_params(
@@ -323,5 +397,14 @@ mod tests {
             },
         ];
         assert!(!build_webos_scene(&snap, 1.0, "test").is_empty());
+
+        // TF-1 behavioral fingerprint determinism & scenario isolation
+        let (bs1, bf1) = behavioral_hashes(7001, 0, &[0.0, 6.0, 12.0], 12.0);
+        let (bs2, bf2) = behavioral_hashes(7001, 0, &[0.0, 6.0, 12.0], 12.0);
+        let (fs1, ff1) = behavioral_hashes(7001, 2, &[0.0, 5.0, 10.0], 10.0);
+        assert_eq!((&bs1, &bf1), (&bs2, &bf2));
+        assert_ne!(bs1, fs1);
+        assert_ne!(bf1, ff1);
+        eprintln!("FP webos baseline={bs1}:{bf1} probe={fs1}:{ff1}");
     }
 }

@@ -65,6 +65,27 @@ impl Mount {
             &self.app.scenario_label(),
         );
         set_text(&self.root, "[data-mlops-hf-status]", &self.app.hf_status);
+        set_select(
+            &self.root,
+            "select[data-mlops-model]",
+            &self.app.sim.model.id,
+        );
+        set_select(&self.root, "select[data-mlops-gpu]", self.app.sim.gpu.id);
+        set_select(
+            &self.root,
+            "select[data-mlops-method]",
+            self.app.current_method_slug(),
+        );
+        set_select(
+            &self.root,
+            "select[data-mlops-quant]",
+            self.app.current_quant_slug(),
+        );
+        set_select(
+            &self.root,
+            "select[data-mlops-shard]",
+            self.app.current_sharding_slug(),
+        );
         let artifact = self.app.export_artifact(&self.app.export_kind);
         set_text(&self.root, "[data-mlops-export-out]", &artifact);
         if let Ok(Some(el)) = self.root.query_selector("input[data-sim-share-url]") {
@@ -134,6 +155,14 @@ fn set_text(root: &Element, selector: &str, text: &str) {
     }
 }
 
+fn set_select(root: &Element, selector: &str, value: &str) {
+    if let Ok(Some(el)) = root.query_selector(selector) {
+        if let Ok(sel) = el.dyn_into::<HtmlSelectElement>() {
+            sel.set_value(value);
+        }
+    }
+}
+
 fn hide_poster(root: &Element) {
     if let Ok(Some(el)) = root.query_selector("[data-sim-poster]") {
         let _ = el.set_attribute("hidden", "");
@@ -196,6 +225,8 @@ fn mount_one(window: &Window, canvas: HtmlCanvasElement, bind_bridge: bool) {
         .unwrap_or(DEFAULT_SEED);
 
     let mut app = MlopsApp::new(seed);
+    let search = window.location().search().unwrap_or_default();
+    app.apply_query_string(&search);
     if let Ok(hash) = window.location().hash() {
         if hash.starts_with("#s=") {
             let _ = app.import_url_hash(&hash);
@@ -206,10 +237,7 @@ fn mount_one(window: &Window, canvas: HtmlCanvasElement, bind_bridge: bool) {
         canvas,
         ctx,
         root: root.clone(),
-        manual_step: window
-            .location()
-            .search()
-            .is_ok_and(|q| q.contains("manual_step=1")),
+        manual_step: search.contains("manual_step=1"),
         last_ms: None,
     }));
 

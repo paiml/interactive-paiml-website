@@ -54,3 +54,42 @@ id = "falsification-probe"
 scenario_hash = "70af8d964f6b1cc9f13839b0b41cd218e61697eea28772ba268ff79ddb815718"
 behavior_state_hash = "fad4cacf6ba52cf2b78f9e87afb10915a5f0e8589fd8fb3d87aef56da240d514"
 behavior_frame_hash = "fc65b3bc31c4b029da7dfbab319c6fa64f042c3e6457a5d6cda9cd97d93570bd"
+
+[[simulation]]
+id = "glass-kernel-os"
+[[simulation.scenario]]
+id = "baseline"
+scenario_hash = "76872347fbc59196c6dc56130d1178afafaf351c61c23b44b81c9ebcb70fc7e7"
+behavior_state_hash = "3b96636091d5586fffade15dce8a164366f6d4aa2b8c549fd0e882841ecaa2f2"
+behavior_frame_hash = "2ec19df8c91a2c51c1068bf6fa15b25c1dd8e063ee3a22b4cbd4cbff5d05e0d9"
+[[simulation.scenario]]
+id = "falsification-probe"
+scenario_hash = "80b4d2280193f8efd9e0b0025d17dd4a0c1f5b49f61b0424673f48cceed97575"
+behavior_state_hash = "0b091ce6477fdccdf48c373fbe6daba159d84304924cfabcd991470588e91840"
+behavior_frame_hash = "7535c846b0e03cb4eaa79d62caced9b73e447f9277c6735e47c8f31b54f2245d"
+
+[[simulation]]
+id = "k8s-living-rack"
+[[simulation.scenario]]
+id = "baseline"
+scenario_hash = "c5ec4f04edfe1bccaa4cf647966daf4fda18273a9c2b755cbe34b3f80701c829"
+behavior_state_hash = "3c220cd12d92db8f7dd8408cedb2bf03945e889f0ee991918e28c5e706f98638"
+behavior_frame_hash = "51a341e0742bab3ae2fbe53c780bf267f1f458823284de5d385bcc0aeb079843"
+[[simulation.scenario]]
+id = "falsification-probe"
+scenario_hash = "faad33042106edd5d7fdc2443fb9e22a6304622f15f0d52d88701a950051c1b3"
+behavior_state_hash = "8a5d04b7f718d77564f552669028fd766fbb3f1694684038353d16754abd1306"
+behavior_frame_hash = "7b90e6923d7948740a5856dd04da42ff80c63d638239712222de4f7e0e6d2686"
+
+[[simulation]]
+id = "llm-gpu-theater"
+[[simulation.scenario]]
+id = "baseline"
+scenario_hash = "dcb21ae2b8698d5eb8db01d1de3d2277a5d0ac2a59f8719601de773ba68b5361"
+behavior_state_hash = "a4d15b14a79e9e60ec47b410db67cd7f0aaa6b076bd01bf8680db6d29f9b0dcb"
+behavior_frame_hash = "4397e4c2fa3281fe456e9bd1e2dd5cdb7b3b27088d7a2a1e9c30c6d44c9f7916"
+[[simulation.scenario]]
+id = "falsification-probe"
+scenario_hash = "4c5d19cf7d5f6045b42031e11d8e7fc0a9fb9d5f434af22bf7ef45458da740f6"
+behavior_state_hash = "9b45b156a21dc751c1f436195397eac373e208d390f91a7b5682231e517972b6"
+behavior_frame_hash = "d0a9ffa9deeccc4f980305c1a9b78db83444e5bc34243787b384ea843ffb5824"

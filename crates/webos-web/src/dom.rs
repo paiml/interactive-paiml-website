@@ -232,6 +232,13 @@ fn mount_one(window: &Window, canvas: HtmlCanvasElement, bind_bridge: bool) {
     if let Ok(m) = mount.try_borrow() {
         m.render();
         m.sync_ui();
+        if let Some(script) = m.app.pending_script.as_deref() {
+            if let Ok(Some(el)) = m.root.query_selector("input[data-webos-cmd]") {
+                if let Ok(inp) = el.dyn_into::<HtmlInputElement>() {
+                    inp.set_value(script);
+                }
+            }
+        }
         hide_poster(&m.root);
     }
 

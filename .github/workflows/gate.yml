@@ -384,6 +384,62 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test --locked
           cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: Sim Contract Core Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/sim-contract-core
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test
+          cargo llvm-cov --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: WebOS Core Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/webos-core
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test
+          cargo llvm-cov --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: K8s Core Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/k8s-core
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test
+          cargo llvm-cov --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: MLOps Core Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/mlops-core
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test
+          cargo llvm-cov --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: WebOS Web Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/webos-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: K8s Web Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/k8s-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: MLOps Web Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/mlops-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
       - name: E2E Playbook & Headless Chrome Probar Gate
         run: |
           probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out

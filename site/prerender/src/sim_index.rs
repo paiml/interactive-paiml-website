@@ -27,26 +27,35 @@ pub const CONTROLLED_CONCEPT_TAGS: &[&str] = &[
     "astrodynamics",
     "bioinformatics",
     "capacity-planning",
+    "cgroups-oom",
     "chaos-theory",
+    "class-imbalance",
     "cloud-reliability",
     "combinatorial-optimization",
     "computational-biology",
     "conservation-laws",
     "control-theory",
+    "data-drift",
     "deterministic-runtime",
     "differential-equations",
+    "distributed-training",
     "dynamic-programming",
     "dynamical-systems",
     "energy-engineering",
     "energy-storage",
     "enzyme-kinetics",
     "epidemiology",
+    "evaluation-leakage",
+    "feature-store-skew",
     "fluid-dynamics",
     "graph-algorithms",
     "grid-control",
     "in-silico-modeling",
+    "k8s-gpu-scheduling",
+    "kv-cache",
     "latency-tail",
     "littles-law",
+    "lora",
     "metaheuristics",
     "molecular-docking",
     "monte-carlo",
@@ -56,11 +65,14 @@ pub const CONTROLLED_CONCEPT_TAGS: &[&str] = &[
     "operations-research",
     "orbital-mechanics",
     "pharmacokinetics",
+    "posix-pipes",
     "power-systems",
+    "quantization",
     "quantitative-finance",
     "queueing-theory",
     "reaction-diffusion",
     "reinforcement-learning",
+    "roofline",
     "search-algorithms",
     "simulated-annealing",
     "sovereign-stack",
@@ -71,6 +83,7 @@ pub const CONTROLLED_CONCEPT_TAGS: &[&str] = &[
     "trajectory-optimization",
     "variance-amplification",
     "variance-reduction",
+    "vram-oom",
     "wasm-systems",
     "wave-mechanics",
     "wip-control",
@@ -100,7 +113,7 @@ const KEYWORD_CONCEPT_TAGS: &[(&str, &str)] = &[
     ("pendulum", "chaos-theory"),
     ("wave", "wave-mechanics"),
     ("diffusion", "reaction-diffusion"),
-    ("sir", "epidemiology"),
+    ("sir-", "epidemiology"),
     ("seir", "epidemiology"),
     ("pkpd", "pharmacokinetics"),
     ("enzyme", "enzyme-kinetics"),
@@ -112,6 +125,21 @@ const KEYWORD_CONCEPT_TAGS: &[(&str, &str)] = &[
     ("agent", "agentic-systems"),
     ("pid", "control-theory"),
     ("cfl", "numerical-stability"),
+    ("glass-kernel", "posix-pipes"),
+    ("glass-kernel", "cgroups-oom"),
+    ("k8s-living-rack", "k8s-gpu-scheduling"),
+    ("k8s-living-rack", "cgroups-oom"),
+    ("k8s-living-rack", "cloud-reliability"),
+    ("llm-gpu-theater", "kv-cache"),
+    ("llm-gpu-theater", "vram-oom"),
+    ("llm-gpu-theater", "quantization"),
+    ("llm-gpu-theater", "lora"),
+    ("llm-gpu-theater", "roofline"),
+    ("llm-gpu-theater", "distributed-training"),
+    ("llm-gpu-theater", "data-drift"),
+    ("llm-gpu-theater", "class-imbalance"),
+    ("llm-gpu-theater", "evaluation-leakage"),
+    ("llm-gpu-theater", "feature-store-skew"),
 ];
 
 const DEFAULT_VINTAGE_DATE: &str = "2026-12-08";
@@ -525,7 +553,7 @@ fn derive_difficulty(s: &SimulationEntry) -> &'static str {
         || s.bundle.starts_with("sim-pack-")
         || matches!(
             s.bundle.as_str(),
-            "tierb" | "aero" | "cloud" | "agents" | "energy"
+            "tierb" | "aero" | "cloud" | "agents" | "energy" | "webos" | "k8s" | "mlops"
         )
     {
         "production"
@@ -1149,7 +1177,10 @@ mod tests {
             .iter()
             .filter(|s| s.fingerprint_source == FINGERPRINT_SOURCE_LEGACY)
             .collect();
-        assert_eq!(product_sims.len(), 4);
+        assert_eq!(product_sims.len(), 7);
+        assert!(product_sims.iter().any(|s| s.id == "glass-kernel-os"));
+        assert!(product_sims.iter().any(|s| s.id == "k8s-living-rack"));
+        assert!(product_sims.iter().any(|s| s.id == "llm-gpu-theater"));
         assert!(!legacy_sims.is_empty());
 
         // Verify committed earth-sun-kepler lock hashes match real Kepler velocity-Verlet math (zero wasm_sha256)

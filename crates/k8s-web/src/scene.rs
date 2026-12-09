@@ -193,20 +193,19 @@ fn draw_gauge(
         width: 1.0,
     });
     ops.push(DrawOp::Text {
-        x: x - 1.0,
-        y: y + h + 14.0,
-        size: 9.0,
+        x: x - 3.0,
+        y: y + h + 15.0,
+        size: 11.5,
         color: TEXT_MUTED,
         text: lbl.to_string(),
     });
 }
 
-fn draw_node_chassis(
+fn draw_node_frame_and_gauges(
     ops: &mut Vec<DrawOp>,
     idx: usize,
     node: &NodeRackTelemetry,
-    pods: &[&PodBrickTelemetry],
-    flow_targets: &[&str],
+    damped_ratios: [f64; 3],
 ) {
     let x = 20.0 + (idx as f64) * 314.0;
     let y = 128.0;
@@ -240,6 +239,7 @@ fn draw_node_chassis(
         color: frame_col,
         width: 1.8,
     });
+    let [cpu_r, mem_r, gpu_r] = damped_ratios;
     ops.push(DrawOp::Text {
         x: x + 12.0,
         y: y + 22.0,
@@ -248,43 +248,61 @@ fn draw_node_chassis(
         text: format!(
             "{}  CPU:{:.0}% RAM:{:.0}%",
             node.name,
-            node.cpu_ratio * 100.0,
-            node.mem_ratio * 100.0
+            cpu_r * 100.0,
+            mem_r * 100.0
         ),
     });
 
     // Twin CPU/RAM/GPU glass water-level gauges on right edge of chassis
-    let ram_col = if node.mem_ratio > 0.85 { CORAL } else { GREEN };
-    draw_gauge(
-        ops,
-        x + w - 74.0,
-        y + 40.0,
-        224.0,
-        node.cpu_ratio,
-        BLUE,
-        "CPU",
-    );
-    draw_gauge(
-        ops,
-        x + w - 50.0,
-        y + 40.0,
-        224.0,
-        node.mem_ratio,
-        ram_col,
-        "RAM",
-    );
-    draw_gauge(
-        ops,
-        x + w - 26.0,
-        y + 40.0,
-        224.0,
-        node.gpu_ratio,
-        ACCENT,
-        "GPU",
-    );
+    let ram_col = if mem_r > 0.85 { CORAL } else { GREEN };
+    draw_gauge(ops, x + w - 74.0, y + 40.0, 224.0, cpu_r, BLUE, "C");
+    draw_gauge(ops, x + w - 50.0, y + 40.0, 224.0, mem_r, ram_col, "R");
+    draw_gauge(ops, x + w - 26.0, y + 40.0, 224.0, gpu_r, ACCENT, "G");
+}
 
-    // Chamfered Pod Tetris bricks stacked bottom-up inside rack bay
-    let mut cur_y = y + h - 18.0;
+fn draw_traffic_ribbons_pass(ops: &mut Vec<DrawOp>, snap: &ClusterSnapshot, flow_targets: &[&str]) {
+    let mut ribbon_idx = 0usize;
+    for (node_idx, node) in snap.nodes.iter().take(3).enumerate() {
+        let x = 20.0 + (node_idx as f64) * 314.0;
+        let mut cur_y = 128.0 + 296.0 - 18.0;
+        for pod in snap
+            .pods
+            .iter()
+            .filter(|p| p.node.as_deref() == Some(node.name.as_str()))
+            .take(6)
+        {
+            cur_y -= 40.0;
+            if flow_targets.contains(&pod.name.as_str()) {
+                let x1 = 480.0;
+                let y1 = 94.0;
+                let x2 = x + 110.0;
+                let y2 = cur_y + 17.0;
+                ops.push(DrawOp::Line {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    color: BLUE,
+                    width: 1.6,
+                });
+                let phase = (snap.sim_time_s * 1.4 + (ribbon_idx as f64) * 0.27).fract();
+                let bx = x1 + (x2 - x1) * phase;
+                let by = y1 + (y2 - y1) * phase;
+                ops.push(DrawOp::FillCircle {
+                    cx: bx,
+                    cy: by,
+                    r: 4.2,
+                    color: BLUE,
+                });
+                ribbon_idx += 1;
+            }
+        }
+    }
+}
+
+fn draw_node_pods(ops: &mut Vec<DrawOp>, idx: usize, pods: &[&PodBrickTelemetry], sim_time_s: f64) {
+    let x = 20.0 + (idx as f64) * 314.0;
+    let mut cur_y = 128.0 + 296.0 - 18.0;
     for pod in pods.iter().take(6) {
         let brick_h = 34.0;
         cur_y -= brick_h + 6.0;
@@ -304,44 +322,31 @@ fn draw_node_chassis(
             color: col,
             width: 2.0,
         });
-        // Coral OOMKill/CrashLoop shockwave ring
+        // Time-expanding coral OOMKill/CrashLoop shockwave ring
         if pod.phase == PodPhase::CrashLoopBackOff {
+            let pulse_r = 9.0 + (sim_time_s * 22.0) % 14.0;
             ops.push(DrawOp::StrokeCircle {
                 cx: x + 188.0,
                 cy: cur_y + 17.0,
-                r: 12.0,
+                r: pulse_r,
                 color: CORAL,
                 width: 2.0,
             });
         }
-        // Blue traffic ribbon from Control Plane Ring into ready pod
-        if flow_targets.contains(&pod.name.as_str()) {
-            ops.push(DrawOp::Line {
-                x1: 480.0,
-                y1: 94.0,
-                x2: x + 110.0,
-                y2: cur_y,
-                color: BLUE,
-                width: 1.4,
-            });
-        }
-        let short: String = pod.name.chars().take(15).collect();
+        let short: String = pod.name.chars().take(13).collect();
         ops.push(DrawOp::Text {
-            x: x + 22.0,
+            x: x + 20.0,
             y: cur_y + 14.0,
-            size: 10.5,
+            size: 11.5,
             color: col,
             text: format!("{short} v{}", pod.image_rev),
         });
         ops.push(DrawOp::Text {
-            x: x + 22.0,
-            y: cur_y + 28.0,
-            size: 9.5,
+            x: x + 20.0,
+            y: cur_y + 29.0,
+            size: 11.5,
             color: TEXT_SECONDARY,
-            text: format!(
-                "{:?} {}m {}Mi r={}",
-                pod.phase, pod.cpu_milli, pod.mem_mib, pod.restarts
-            ),
+            text: format!("{}m {}Mi r={}", pod.cpu_milli, pod.mem_mib, pod.restarts),
         });
     }
 }
@@ -404,10 +409,17 @@ fn draw_footer_dock(ops: &mut Vec<DrawOp>, snap: &ClusterSnapshot) {
     }
 }
 
-/// Build the Living Rack 2.5D Kubernetes Canvas2D display list.
+/// Build the Living Rack 2.5D Kubernetes Canvas2D display list with dedicated depth passes:
+/// 1) Node chassis frames & damped water-level gauges,
+/// 2) Blue traffic ribbons with animated moving packet beads,
+/// 3) Chamfered Pod Tetris bricks & expanding coral OOMKill shockwave rings.
 #[must_use]
-pub fn build_k8s_scene(snap: &ClusterSnapshot, traffic_rps: f64) -> Vec<DrawOp> {
-    let mut ops = Vec::with_capacity(96);
+pub fn build_k8s_scene(
+    snap: &ClusterSnapshot,
+    traffic_rps: f64,
+    damped_gauges: &[[f64; 3]],
+) -> Vec<DrawOp> {
+    let mut ops = Vec::with_capacity(128);
     ops.push(DrawOp::FillRect {
         x: 0.0,
         y: 0.0,
@@ -416,18 +428,30 @@ pub fn build_k8s_scene(snap: &ClusterSnapshot, traffic_rps: f64) -> Vec<DrawOp> 
         color: BG_GROUND,
     });
     draw_control_plane(&mut ops, snap, traffic_rps);
+    // Depth Pass 1: Node chassis frames + twin damped CPU/RAM/GPU water-level gauges
+    for (idx, node) in snap.nodes.iter().take(3).enumerate() {
+        let ratios = damped_gauges.get(idx).copied().unwrap_or([
+            node.cpu_ratio,
+            node.mem_ratio,
+            node.gpu_ratio,
+        ]);
+        draw_node_frame_and_gauges(&mut ops, idx, node, ratios);
+    }
+    // Depth Pass 2: Dedicated traffic ribbons + animated moving packet beads between frames and bricks
     let flow_targets: Vec<&str> = snap
         .traffic_flows
         .iter()
         .map(|f| f.target_pod.as_str())
         .collect();
+    draw_traffic_ribbons_pass(&mut ops, snap, &flow_targets);
+    // Depth Pass 3: Chamfered Pod Tetris bricks & time-expanding coral OOM shockwave rings
     for (idx, node) in snap.nodes.iter().take(3).enumerate() {
         let node_pods: Vec<&PodBrickTelemetry> = snap
             .pods
             .iter()
             .filter(|p| p.node.as_deref() == Some(node.name.as_str()))
             .collect();
-        draw_node_chassis(&mut ops, idx, node, &node_pods, &flow_targets);
+        draw_node_pods(&mut ops, idx, &node_pods, snap.sim_time_s);
     }
     draw_footer_dock(&mut ops, snap);
     ops

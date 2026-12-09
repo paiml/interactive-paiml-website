@@ -1,7 +1,7 @@
 # Machine-generated WASM runtime bundle (mlops).
-aprender_rev = "9d3eb8655d60212a6e2b2f4a5a4bcac309858120"
+aprender_rev = "7fb4a08bc5bb84aac0a45075fbd75d2245d75178"
 
 [sha256]
 "mlops_boot.js" = "eae1748788f43f9317275e0f93ce727a5224b7633190c562051f2808ab900099"
-"mlops_web.js" = "34d95bcfd35bcc4462abf79cd28e190c735e0678d6cb8a799ff4dc2ea3c5ee40"
-"mlops_web_bg.wasm" = "e38783d9eb13959adef88a8c19fbca95fea99ebf89e91cbfe827572d26d2a7f1"
+"mlops_web.js" = "2a2a3cbab0b2eb0da95c38d9a2e08417545cb31266ae90f12cbbdc22dd8cff72"
+"mlops_web_bg.wasm" = "ffe1fe8e7f24e660b902fd1cc09e10ff6a810886bba3d60c9c3e76694c204d9a"

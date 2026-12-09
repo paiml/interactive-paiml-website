@@ -256,3 +256,120 @@ pub fn compute_ab_test(
         srm_detected: srm_chi2 > 10.828,
     }
 }
+
+/// Evaluation Leakage & Temporal Split Lab report comparing naive random split
+/// (with pre-split target-encoding leakage & temporal lookahead) against strict
+/// temporal/group split + point-in-time feature joins.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EvalLeakageReport {
+    pub leaky_val_auc: f64,
+    pub honest_prod_auc: f64,
+    pub optimism_bias: f64,
+    pub effective_target_leak_gain: f64,
+    pub leakage_severity: &'static str,
+}
+
+/// Compute evaluation optimism bias from pre-split target encoding, lookahead, and group overlap.
+#[must_use]
+pub fn compute_eval_leakage(
+    base_signal_auc: f64,
+    pre_split_target_enc_cardinality: usize,
+    n_samples: usize,
+    lookahead_horizon_frac: f64,
+    group_overlap_frac: f64,
+    temporal_autocorr: f64,
+) -> EvalLeakageReport {
+    let base = base_signal_auc.clamp(0.50, 0.99);
+    let mem_ratio =
+        (pre_split_target_enc_cardinality as f64 / n_samples.max(1) as f64).clamp(0.0, 1.0);
+    let target_gain = (1.0 - base) * (1.0 - (-2.5 * mem_ratio).exp()) * 0.65;
+
+    let lookahead = lookahead_horizon_frac.clamp(0.0, 1.0);
+    let overlap = group_overlap_frac.clamp(0.0, 1.0);
+    let autocorr = temporal_autocorr.clamp(0.0, 1.0);
+    let temporal_leak_frac = (0.45 * lookahead + 0.40 * overlap * autocorr).clamp(0.0, 0.85);
+    let temporal_gain = (1.0 - base - target_gain).max(0.0) * temporal_leak_frac;
+
+    let leaky_val_auc = (base + target_gain + temporal_gain).clamp(0.50, 0.999);
+    let drift_drop = lookahead * (1.0 - autocorr) * 0.08;
+    let honest_prod_auc = (base - drift_drop).clamp(0.50, leaky_val_auc);
+    let optimism_bias = (leaky_val_auc - honest_prod_auc).max(0.0);
+
+    let leakage_severity = if optimism_bias < 0.01 {
+        "NONE"
+    } else if optimism_bias < 0.04 {
+        "MODERATE"
+    } else if optimism_bias < 0.10 {
+        "SEVERE"
+    } else {
+        "CATASTROPHIC"
+    };
+
+    EvalLeakageReport {
+        leaky_val_auc,
+        honest_prod_auc,
+        optimism_bias,
+        effective_target_leak_gain: target_gain,
+        leakage_severity,
+    }
+}
+
+/// Feature Store online/offline skew, RAM budget, and p99 fan-out hydration latency report.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FeatureStoreReport {
+    pub online_ram_gib: f64,
+    pub ttl_staleness_error: f64,
+    pub freshness_score: f64,
+    pub fanout_p99_breach_prob: f64,
+    pub hydrated_p99_ms: f64,
+    pub exceeds_ram_budget: bool,
+}
+
+const GIB_BYTES: f64 = 1_073_741_824.0;
+const ONLINE_STORE_OVERHEAD: f64 = 1.35;
+
+/// Model Redis/DynamoDB online feature store RAM (GiB), TTL staleness skew,
+/// and exact `1 - (1 - p)^K` p99 tail amplification across `K` feature groups.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn compute_feature_store(
+    entities: u64,
+    features_per_entity: usize,
+    bytes_per_feature: usize,
+    replication: usize,
+    ram_budget_gib: f64,
+    ttl_hours: f64,
+    drift_rate_per_hour: f64,
+    feature_groups_k: usize,
+    single_group_p50_ms: f64,
+    single_group_p99_ms: f64,
+    cache_hit_ratio: f64,
+) -> FeatureStoreReport {
+    let raw_bytes = (entities as f64)
+        * (features_per_entity.max(1) as f64)
+        * (bytes_per_feature.max(1) as f64)
+        * (replication.max(1) as f64)
+        * ONLINE_STORE_OVERHEAD;
+    let online_ram_gib = raw_bytes / GIB_BYTES;
+
+    let ttl = ttl_hours.max(0.0);
+    let drift = drift_rate_per_hour.max(0.0);
+    let ttl_staleness_error = 1.0 - (-drift * ttl * 0.5).exp();
+    let freshness_score = (1.0 - ttl_staleness_error).clamp(0.0, 1.0);
+
+    let k = feature_groups_k.max(1);
+    let fanout_p99_breach_prob = 1.0 - (1.0 - 0.01_f64).powi(k as i32);
+    let p50 = single_group_p50_ms.max(0.1);
+    let p99 = single_group_p99_ms.max(p50);
+    let hit = cache_hit_ratio.clamp(0.0, 1.0);
+    let hydrated_p99_ms = p50 + (p99 - p50) * (1.0 + (k as f64).ln()) + (1.0 - hit) * p99 * 2.5;
+
+    FeatureStoreReport {
+        online_ram_gib,
+        ttl_staleness_error,
+        freshness_score,
+        fanout_p99_breach_prob,
+        hydrated_p99_ms,
+        exceeds_ram_budget: online_ram_gib > ram_budget_gib.max(0.0),
+    }
+}

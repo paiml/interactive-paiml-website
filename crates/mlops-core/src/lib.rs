@@ -8,8 +8,9 @@ pub mod llm_math;
 pub mod presets;
 
 pub use classic_mlops::{
-    compute_ab_test, compute_drift_metrics, compute_pr_metrics, compute_serving_sla, AbPowerReport,
-    DriftReport, PrCostReport, ServingSlaReport,
+    compute_ab_test, compute_drift_metrics, compute_eval_leakage, compute_feature_store,
+    compute_pr_metrics, compute_serving_sla, AbPowerReport, DriftReport, EvalLeakageReport,
+    FeatureStoreReport, PrCostReport, ServingSlaReport,
 };
 pub use ingest_export::{
     generate_export_run_pack, parse_gguf_header, parse_hf_config_json, ExportRunPack,
@@ -146,6 +147,103 @@ impl MlopsPreFlightSim {
     }
 }
 
+fn method_slug(m: TrainMethod) -> &'static str {
+    match m {
+        TrainMethod::FullFt => "full-ft",
+        TrainMethod::LoRa { .. } => "lora",
+        TrainMethod::QLoRa { .. } => "qlora",
+        TrainMethod::Dpo { .. } => "dpo",
+        TrainMethod::Grpo { .. } => "grpo",
+    }
+}
+
+fn quant_slug(q: QuantFormat) -> &'static str {
+    match q {
+        QuantFormat::Bf16 | QuantFormat::F16 => "bf16",
+        QuantFormat::Fp8 => "fp8",
+        QuantFormat::Q8_0 => "q8_0",
+        QuantFormat::Iq4Xs => "iq4_xs",
+        _ => "q4_k_m",
+    }
+}
+
+fn sharding_slug(s: ShardingMode) -> &'static str {
+    match s {
+        ShardingMode::None => "none",
+        ShardingMode::Zero1 => "zero1",
+        ShardingMode::Zero2 => "zero2",
+        ShardingMode::Zero3Fsdp => "zero3",
+    }
+}
+
+fn apply_method_slug(cfg: &mut TrainingConfig, slug: &str) {
+    match slug {
+        "full-ft" => {
+            cfg.method = TrainMethod::FullFt;
+            cfg.optimizer = OptimizerKind::AdamW { fp32_grads: false };
+            cfg.checkpoint = ActivationCheckpoint::Selective;
+            cfg.chunked_ce = false;
+        }
+        "lora" => {
+            cfg.method = TrainMethod::LoRa {
+                rank: 16,
+                target_all_linear: true,
+            };
+            cfg.optimizer = OptimizerKind::AdamW { fp32_grads: false };
+            cfg.checkpoint = ActivationCheckpoint::Full;
+            cfg.chunked_ce = true;
+        }
+        "dpo" => {
+            cfg.method = TrainMethod::Dpo {
+                rank: 16,
+                use_lora_ref_disable: true,
+            };
+            cfg.optimizer = OptimizerKind::AdamW8Bit;
+            cfg.checkpoint = ActivationCheckpoint::Full;
+            cfg.chunked_ce = true;
+        }
+        "grpo" => {
+            cfg.method = TrainMethod::Grpo {
+                rank: 16,
+                group_size: 8,
+                use_lora_ref_disable: true,
+            };
+            cfg.optimizer = OptimizerKind::AdamW8Bit;
+            cfg.checkpoint = ActivationCheckpoint::Full;
+            cfg.chunked_ce = true;
+        }
+        _ => {
+            cfg.method = TrainMethod::QLoRa {
+                rank: 16,
+                target_all_linear: true,
+                double_quant: true,
+            };
+            cfg.optimizer = OptimizerKind::AdamW8Bit;
+            cfg.checkpoint = ActivationCheckpoint::Full;
+            cfg.chunked_ce = true;
+        }
+    }
+}
+
+fn apply_quant_slug(cfg: &mut InferenceConfig, slug: &str) {
+    cfg.weight_quant = match slug {
+        "bf16" | "f16" => QuantFormat::Bf16,
+        "fp8" => QuantFormat::Fp8,
+        "q8_0" => QuantFormat::Q8_0,
+        "iq4_xs" => QuantFormat::Iq4Xs,
+        _ => QuantFormat::Q4KM,
+    };
+}
+
+fn apply_sharding_slug(cfg: &mut DistributedConfig, slug: &str) {
+    cfg.sharding = match slug {
+        "none" => ShardingMode::None,
+        "zero1" => ShardingMode::Zero1,
+        "zero2" => ShardingMode::Zero2,
+        _ => ShardingMode::Zero3Fsdp,
+    };
+}
+
 impl SimProduct for MlopsPreFlightSim {
     fn meta(&self) -> ProductMeta {
         ProductMeta {
@@ -197,6 +295,18 @@ impl SimProduct for MlopsPreFlightSim {
         s.params
             .insert("seq_len".into(), self.train_cfg.seq_len as f64);
         s.params.insert("dp".into(), self.dist_cfg.dp as f64);
+        let mut patches = std::collections::BTreeMap::new();
+        patches.insert("gpu".into(), self.gpu.id.to_string());
+        patches.insert("method".into(), method_slug(self.train_cfg.method).into());
+        patches.insert(
+            "quant".into(),
+            quant_slug(self.infer_cfg.weight_quant).into(),
+        );
+        patches.insert(
+            "sharding".into(),
+            sharding_slug(self.dist_cfg.sharding).into(),
+        );
+        s.patches = Some(patches);
         s
     }
 
@@ -217,6 +327,20 @@ impl SimProduct for MlopsPreFlightSim {
         }
         if let Some(&v) = clamped.params.get("dp") {
             self.dist_cfg.dp = (v.round() as usize).max(1);
+        }
+        if let Some(patches) = &clamped.patches {
+            if let Some(g) = patches.get("gpu").and_then(|id| find_gpu(id)) {
+                self.gpu = g;
+            }
+            if let Some(m) = patches.get("method") {
+                apply_method_slug(&mut self.train_cfg, m);
+            }
+            if let Some(q) = patches.get("quant") {
+                apply_quant_slug(&mut self.infer_cfg, q);
+            }
+            if let Some(sh) = patches.get("sharding") {
+                apply_sharding_slug(&mut self.dist_cfg, sh);
+            }
         }
         Ok(())
     }
@@ -1110,5 +1234,104 @@ mod tests {
         assert!(p_idx.k8s_gpu_job_yaml.contains("completionMode: Indexed"));
         assert!(p_idx.k8s_gpu_job_yaml.contains("parallelism: 2"));
         assert!(p_idx.k8s_gpu_job_yaml.contains("nvidia.com/gpu: \"8\""));
+    }
+
+    #[test]
+    fn eval_leakage_and_feature_store_falsifiers_and_state_patches_round_trip() {
+        // Evaluation Leakage Lab: zero leakage vs moderate vs severe vs catastrophic
+        let clean = compute_eval_leakage(0.78, 0, 50_000, 0.0, 0.0, 0.5);
+        assert_eq!(clean.leakage_severity, "NONE");
+        assert!(clean.optimism_bias < 1e-9);
+        assert!((clean.leaky_val_auc - clean.honest_prod_auc).abs() < 1e-9);
+
+        let moderate = compute_eval_leakage(0.78, 2_000, 50_000, 0.05, 0.1, 0.5);
+        assert_eq!(moderate.leakage_severity, "MODERATE");
+        assert!(moderate.leaky_val_auc > moderate.honest_prod_auc);
+
+        let severe = compute_eval_leakage(0.75, 10_000, 50_000, 0.20, 0.25, 0.6);
+        assert_eq!(severe.leakage_severity, "SEVERE");
+
+        let cat = compute_eval_leakage(0.72, 40_000, 50_000, 0.50, 0.80, 0.85);
+        assert_eq!(cat.leakage_severity, "CATASTROPHIC");
+        assert!(cat.optimism_bias >= 0.10);
+        assert!(cat.effective_target_leak_gain > moderate.effective_target_leak_gain);
+
+        // Feature Store Online/Offline Skew & Cache Budget: RAM scaling, TTL skew, 1-(1-p)^K fanout
+        let fs_1 = compute_feature_store(10_000_000, 64, 8, 2, 16.0, 1.0, 0.05, 1, 2.0, 10.0, 0.98);
+        let fs_20 =
+            compute_feature_store(20_000_000, 64, 8, 2, 16.0, 24.0, 0.05, 20, 2.0, 10.0, 0.90);
+        assert!((fs_20.online_ram_gib / fs_1.online_ram_gib - 2.0).abs() < 1e-6);
+        assert!(fs_20.exceeds_ram_budget);
+        assert!(!fs_1.exceeds_ram_budget);
+        assert!(fs_20.ttl_staleness_error > fs_1.ttl_staleness_error);
+        assert!(fs_20.freshness_score < fs_1.freshness_score);
+        assert!((fs_1.fanout_p99_breach_prob - 0.01).abs() < 1e-9);
+        assert!((fs_20.fanout_p99_breach_prob - (1.0 - 0.99_f64.powi(20))).abs() < 1e-9);
+        assert!(fs_20.hydrated_p99_ms > fs_1.hydrated_p99_ms);
+
+        // Full sim-state-v1 patches round-trip across gpu, method, quant, sharding
+        let mut sim = MlopsPreFlightSim::new(55);
+        for (method, quant, sharding, gpu_id) in [
+            (
+                TrainMethod::FullFt,
+                QuantFormat::Bf16,
+                ShardingMode::None,
+                "h100-80gb",
+            ),
+            (
+                TrainMethod::LoRa {
+                    rank: 16,
+                    target_all_linear: true,
+                },
+                QuantFormat::Fp8,
+                ShardingMode::Zero1,
+                "h200-141gb",
+            ),
+            (
+                TrainMethod::Dpo {
+                    rank: 16,
+                    use_lora_ref_disable: true,
+                },
+                QuantFormat::Q8_0,
+                ShardingMode::Zero2,
+                "b200-192gb",
+            ),
+            (
+                TrainMethod::Grpo {
+                    rank: 16,
+                    group_size: 8,
+                    use_lora_ref_disable: true,
+                },
+                QuantFormat::Iq4Xs,
+                ShardingMode::Zero3Fsdp,
+                "rtx-4090",
+            ),
+            (
+                TrainMethod::QLoRa {
+                    rank: 16,
+                    target_all_linear: true,
+                    double_quant: true,
+                },
+                QuantFormat::Q4KM,
+                ShardingMode::Zero3Fsdp,
+                "a100-80gb",
+            ),
+        ] {
+            sim.train_cfg.method = method;
+            sim.infer_cfg.weight_quant = quant;
+            sim.dist_cfg.sharding = sharding;
+            sim.gpu = find_gpu(gpu_id).expect("gpu");
+            let exported = sim.export_state();
+            let mut restored = MlopsPreFlightSim::new(1);
+            restored.import_state(&exported).expect("import patches");
+            assert_eq!(restored.gpu.id, gpu_id);
+            assert_eq!(restored.dist_cfg.sharding, sharding);
+            assert_eq!(restored.infer_cfg.weight_quant, quant);
+        }
+        let mut empty_patches = sim.export_state();
+        empty_patches.patches = Some(std::collections::BTreeMap::new());
+        sim.import_state(&empty_patches).expect("empty patches ok");
+        empty_patches.patches = None;
+        sim.import_state(&empty_patches).expect("none patches ok");
     }
 }

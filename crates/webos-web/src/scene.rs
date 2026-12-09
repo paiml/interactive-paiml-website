@@ -139,15 +139,15 @@ fn draw_pid_tree(ops: &mut Vec<DrawOp>, pids: &[PidTelemetry], anim_t: f64) {
         ops.push(DrawOp::Text {
             x: cx - 18.0,
             y: cy - 3.0,
-            size: 11.0,
+            size: 12.0,
             color: stroke,
             text: format!("P{}", proc.pid),
         });
         let short_name: String = proc.name.chars().take(7).collect();
         ops.push(DrawOp::Text {
-            x: cx - 22.0,
-            y: cy + 12.0,
-            size: 10.0,
+            x: cx - 24.0,
+            y: cy + 13.0,
+            size: 11.5,
             color: TEXT_PRIMARY,
             text: short_name,
         });
@@ -214,7 +214,7 @@ fn draw_pipes(ops: &mut Vec<DrawOp>, pipes: &[PipeTelemetry], anim_t: f64) {
         ops.push(DrawOp::Text {
             x: 798.0,
             y: y + 15.0,
-            size: 11.0,
+            size: 11.5,
             color: TEXT_SECONDARY,
             text: tag,
         });
@@ -234,7 +234,7 @@ fn draw_zram_and_vfs(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
     ops.push(DrawOp::Text {
         x: 38.0,
         y: 344.0,
-        size: 11.0,
+        size: 11.5,
         color: TEXT_SECONDARY,
         text: format!(
             "Page Cache Hit Ratio: {:.0}%",
@@ -261,7 +261,7 @@ fn draw_zram_and_vfs(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
     ops.push(DrawOp::Text {
         x: 38.0,
         y: 412.0,
-        size: 11.0,
+        size: 11.5,
         color: TEXT_SECONDARY,
         text: format!("ZRAM Hydraulic Compression: {:.2}x", comp),
     });
@@ -290,7 +290,7 @@ fn draw_zram_and_vfs(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
     ops.push(DrawOp::Text {
         x: 38.0,
         y: 484.0,
-        size: 11.0,
+        size: 11.5,
         color: TEXT_MUTED,
         text: format!("Deterministic Tick: {}", snap.sim_tick),
     });
@@ -315,7 +315,7 @@ fn draw_cgroup_and_reaper(ops: &mut Vec<DrawOp>, snap: &KernelSnapshot) {
     ops.push(DrawOp::Text {
         x: 508.0,
         y: 344.0,
-        size: 11.0,
+        size: 11.5,
         color: TEXT_SECONDARY,
         text: format!("Cgroup Memory Pressure: {mem_pct:.1}% (cap 4 MiB)"),
     });
