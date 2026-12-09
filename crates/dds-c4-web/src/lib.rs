@@ -1,5 +1,5 @@
 //! `dds-c4-web` — 11 bespoke WebGL2 WASM simulations for Databricks Data Science Course 4
-//! (*Data Engineering Foundations* / `dds-c4-data-engineering-foundations`: Elo ratings,
+//! (*Metrics, Ratings & Ranking Systems* / `dds-c4-metrics-ratings-ranking`: Elo ratings,
 //! K-factor tuning, MVP scoring, undervalued shortlist, and 5-stage pipeline flow).
 
 pub mod geom3d;
@@ -406,6 +406,16 @@ fn parse_f32_simple(s: &str) -> Option<f32> {
     scaled
         .is_finite()
         .then_some(if neg { -scaled } else { scaled })
+}
+
+fn push_trimmed_1dp(dst: &mut String, val: f32) {
+    let tenths = (val.max(0.0) * 10.0).round() as u64;
+    push_u64(dst, tenths / 10);
+    let frac = tenths % 10;
+    if frac != 0 {
+        dst.push('.');
+        dst.push(char::from(b'0' + frac as u8));
+    }
 }
 
 fn push_signed_2dp(dst: &mut String, val: f32) {
@@ -825,9 +835,9 @@ impl DdsC4Controller {
 
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
     ///
-    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
-    /// keys so `league=GER&preset=c4-gap-vectors` and `preset=c4-gap-vectors&league=GER` yield
-    /// identical state.
+    /// Processes `preset=` in pass 1 (resetting preset defaults) and `scenario=` in pass 2 before
+    /// all remaining overrides in pass 3, so `league=GER&preset=c4-gap-vectors`,
+    /// `k=40&scenario=1`, and their reversed forms yield identical state.
     pub fn apply_params(&mut self, spec: &str) {
         for (key, val) in spec
             .split(['&', ';', ',', '\n', ' '])
@@ -841,7 +851,15 @@ impl DdsC4Controller {
             .split(['&', ';', ',', '\n', ' '])
             .filter_map(Self::split_param_pair)
         {
-            if key != "preset" {
+            if key == "scenario" {
+                self.set_scenario_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" && key != "scenario" {
                 self.apply_discrete_override(key, val);
                 self.apply_numeric_override(key, val);
             }
@@ -904,24 +922,27 @@ impl DdsC4Controller {
                     .map(|t| t.elo - models::ELO_BASE)
                     .sum();
                 s.push_str("K=");
-                push_u32(s, self.params.k_factor as u32);
+                push_trimmed_1dp(s, self.params.k_factor);
                 s.push_str(" · HA=");
-                push_u32(s, self.params.home_adv as u32);
+                push_trimmed_1dp(s, self.params.home_adv);
                 s.push_str(" · sum(d)=");
                 push_signed_2dp(s, sum_delta);
                 true
             }
             DdsC4Preset::EloUpdateVector => {
                 let (hg, ag) = self.cache.sample_goals;
-                let exp = models::elo_expected(1545.0, 1480.0, self.params.home_adv);
-                let act = models::actual_home_score(hg, ag);
-                let dh = self.params.k_factor * (act - exp);
+                let (dh, da) = scenes_a::elo_update_vector_deltas(
+                    self.params.k_factor,
+                    self.params.home_adv,
+                    hg,
+                    ag,
+                );
                 s.push_str("K=");
-                push_u32(s, self.params.k_factor as u32);
+                push_trimmed_1dp(s, self.params.k_factor);
                 s.push_str(" · dH=");
                 push_signed_2dp(s, dh);
                 s.push_str(" · net=");
-                push_signed_2dp(s, dh + (-dh));
+                push_signed_2dp(s, dh + da);
                 true
             }
             _ => false,
@@ -1686,6 +1707,8 @@ mod tests {
         let r40 = uv.invariant_readout();
         assert_ne!(r20, r40);
         assert!(r40.contains("net=0.00"));
+        uv.apply_params("k=12.5");
+        assert!(uv.invariant_readout().starts_with("K=12.5"));
 
         let mut ks = DdsC4Controller::new(DdsC4Preset::KErrorSurface, false);
         let rb = ks.cache_rebuilds();
@@ -1717,29 +1740,53 @@ mod tests {
 
     #[test]
     fn c4_lollipops_gap_and_studio_grid_axes() {
-        let mut lcache = C4QueryCache::default();
-        lcache.season_mvps[0] = vec![(1, 1.0)];
-        lcache.season_mvps[2] = vec![(2, 1.2)];
-        let mut lbatch = SceneBatch::new();
+        let mut adj_cache = C4QueryCache::default();
+        adj_cache.season_mvps[0] = vec![(1, 1.0)];
+        adj_cache.season_mvps[1] = vec![(2, 1.2)];
+        let mut adj_batch = SceneBatch::new();
         scenes_b::build_mvp_season_lollipops(
-            &lcache,
+            &adj_cache,
             &SceneParams {
                 progress: Some(1.0),
                 ..SceneParams::default()
             },
-            &mut lbatch,
+            &mut adj_batch,
         );
-        for seg in lbatch
-            .lines
-            .as_chunks::<VERTEX_FLOATS>()
-            .0
-            .as_chunks::<2>()
-            .0
-        {
-            let crosses_gap =
-                (seg[0][0] < -2.3 && seg[1][0] > -2.2) || (seg[1][0] < -2.3 && seg[0][0] > -2.2);
-            assert!(!crosses_gap || seg[0][1] < 0.0);
-        }
+        let has_arc_between = |batch: &SceneBatch, lo: f32, hi: f32| {
+            batch
+                .lines
+                .as_chunks::<VERTEX_FLOATS>()
+                .0
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .any(|seg| {
+                    let mid_x = 0.5 * (seg[0][0] + seg[1][0]);
+                    seg[0][1] > 0.1 && seg[1][1] > 0.1 && mid_x > lo && mid_x < hi
+                })
+        };
+        // Adjacent populated seasons s0 (-3.15) -> s1 (-2.25) MUST emit an elevated 12-segment arc
+        // across (-2.85, -2.55), clear of both 0.26-radius lollipop rings (-2.89 and -2.51).
+        assert!(has_arc_between(&adj_batch, -2.85, -2.55));
+
+        // Missing s1 (only s0 and s2 populated) MUST NOT bridge the (-2.85, -1.65) gap above the floor.
+        let mut gap_cache = C4QueryCache::default();
+        gap_cache.season_mvps[0] = vec![(1, 1.0)];
+        gap_cache.season_mvps[2] = vec![(2, 1.2)];
+        let mut gap_batch = SceneBatch::new();
+        scenes_b::build_mvp_season_lollipops(
+            &gap_cache,
+            &SceneParams {
+                progress: Some(1.0),
+                ..SceneParams::default()
+            },
+            &mut gap_batch,
+        );
+        assert!(!has_arc_between(&gap_batch, -2.85, -1.65));
+        assert_eq!(
+            adj_batch.lines.len(),
+            gap_batch.lines.len() + 12 * 2 * VERTEX_FLOATS
+        );
 
         let mut gb = SceneBatch::new();
         geom3d::push_studio_grid(&mut gb, 0.0, 4.4, 3.8, 0.7);
@@ -1772,5 +1819,14 @@ mod tests {
         assert_eq!(ctrl.scenario_idx, 0);
         ctrl.apply_params("seed=1211&preset=c4-elo-trajectory");
         assert_eq!(ctrl.db.seed, 1211);
+        for (i, spec) in PRESET_SPECS.iter().enumerate() {
+            assert_eq!(spec.preset as usize, i);
+        }
+        let mut o1 = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        let mut o2 = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        o1.apply_params("k=45&scenario=1");
+        o2.apply_params("scenario=1&k=45");
+        assert!((o1.params.k_factor - 45.0).abs() < 1e-6);
+        assert!((o2.params.k_factor - 45.0).abs() < 1e-6);
     }
 }

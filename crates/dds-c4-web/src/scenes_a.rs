@@ -135,16 +135,27 @@ pub fn build_elo_trajectory(cache: &C4QueryCache, p: &SceneParams, batch: &mut S
     }
 }
 
+/// Independent home and away Elo updates `(h_post - h_pre, a_post - a_pre)` for the single-match
+/// zero-sum impulse demonstration (`c4-elo-update-vector`), shared by both the 3D scene builder
+/// and the live DOM invariant readout.
+#[must_use]
+pub fn elo_update_vector_deltas(k_factor: f32, home_adv: f32, hg: u8, ag: u8) -> (f32, f32) {
+    let home_pre = 1545.0_f32;
+    let away_pre = 1480.0_f32;
+    let exp_h = elo_expected(home_pre, away_pre, home_adv);
+    let exp_a = elo_expected(away_pre, home_pre, -home_adv);
+    let act_h = actual_home_score(hg, ag);
+    let act_a = 1.0 - act_h;
+    let home_post = home_pre + k_factor * (act_h - exp_h);
+    let away_post = away_pre + k_factor * (act_a - exp_a);
+    (home_post - home_pre, away_post - away_pre)
+}
+
 /// 2. `c4-elo-update-vector` (C4 1.1.4): Single-match zero-sum Elo impulse arrows.
 pub fn build_elo_update_vector(cache: &C4QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.6, 2.4, 0.6);
     let (hg, ag) = cache.sample_goals;
-
-    let home_r = 1545.0_f32;
-    let away_r = 1480.0_f32;
-    let exp = elo_expected(home_r, away_r, p.home_adv);
-    let act = actual_home_score(hg, ag);
-    let delta = p.k_factor * (act - exp);
+    let (delta_h, delta_a) = elo_update_vector_deltas(p.k_factor, p.home_adv, hg, ag);
     let anim = p
         .progress
         .unwrap_or_else(|| smoothstep(0.0, 4.0, p.time_sec + 1.2));
@@ -158,15 +169,16 @@ pub fn build_elo_update_vector(cache: &C4QueryCache, p: &SceneParams, batch: &mu
         .min(2.9 - h_base)
         .min(a_base - 0.25)
         .min(2.9 - a_base);
-    let dh = (delta * 0.015 * anim).max(-max_dh).min(max_dh);
+    let dh = (delta_h * 0.015 * anim).max(-max_dh).min(max_dh);
+    let da = (delta_a * 0.015 * anim).max(-max_dh).min(max_dh);
 
-    // Applied delta slabs (equal magnitude, opposite sign): each club's opaque base
+    // Applied delta slabs (independent home/away Elo updates): each club's opaque base
     // monolith stops at min(base, tip) so BOTH the winner's gain slab and the loser's
     // lost-Elo slab stack cleanly above their monoliths with zero occlusion.
     let h_col = if dh >= 0.0 { EMERALD } else { CORAL };
-    let a_col = if dh >= 0.0 { CORAL } else { EMERALD };
+    let a_col = if da >= 0.0 { EMERALD } else { CORAL };
     let h_tip = h_base + dh;
-    let a_tip = a_base - dh;
+    let a_tip = a_base + da;
     let h_lo = h_base.min(h_tip);
     let h_hi = h_base.max(h_tip).max(h_lo + 0.03);
     let a_lo = a_base.min(a_tip);

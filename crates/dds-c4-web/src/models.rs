@@ -177,6 +177,9 @@ pub struct PlayerValue {
 /// with the player's latest `stamina` snapshot (`overall_rating` fallback when `stamina` is null)
 /// so eligibility varies genuinely across seasons rather than using a static ID modulo.
 fn synthetic_season_appearances(a: &dds_sim_core::PlayerAttributesRow, team_played: u16) -> u8 {
+    if team_played == 0 {
+        return 0;
+    }
     let max_apps = u32::from(team_played.min(38));
     let stamina = u32::from(a.stamina.unwrap_or(a.overall_rating));
     let scaled = (max_apps * (25 + (stamina.saturating_sub(40) * 75) / 56)) / 100;
@@ -348,8 +351,9 @@ pub fn compute_season_mvp_history(
 /// Stage row volumes across the 5-stage Course 4 pipeline (`c4-pipeline-flow`):
 /// `[total_matches, league_matches, league_attr_snapshots, qualifying_players, undervalued_shortlist]`.
 /// Stages 3–4 (`qualifying_players`, `undervalued_shortlist`) use the synthetic per-season
-/// appearance proxy; across all standard leagues/params stages are monotonically non-increasing
-/// (`v[0] >= v[1] >= v[2] >= v[3] >= v[4]`).
+/// appearance proxy; monotonic non-increasing stage narrowing (`v[0] >= v[1] >= v[2] >= v[3] >= v[4]`)
+/// is verified over the seeded `SoccerDb` datasets (`seeds 1208..=1210`) rather than claimed as a
+/// structural invariant for arbitrary external tables.
 #[must_use]
 pub fn pipeline_stage_volumes(
     db: &SoccerDb,
@@ -634,5 +638,26 @@ mod tests {
         }
         assert_eq!(sample_decisive_match_goals(&draw_only_league, 1, 0), (0, 0));
         assert_eq!(sample_decisive_match_goals(&db, 99, 0), (2, 1));
+    }
+
+    #[test]
+    fn zero_played_season_returns_zero_appearances_and_no_qualifiers() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let sample_attr = &db.player_attributes[0];
+        assert_eq!(synthetic_season_appearances(sample_attr, 0), 0);
+        let mut no_matches_db = db;
+        no_matches_db
+            .matches
+            .retain(|m| !(m.league_id == 1 && m.season_idx == 5));
+        let vals = compute_player_values(
+            &no_matches_db,
+            1,
+            5,
+            0.7,
+            5,
+            ELO_K_DEFAULT,
+            ELO_HOME_ADV_DEFAULT,
+        );
+        assert!(vals.is_empty());
     }
 }
