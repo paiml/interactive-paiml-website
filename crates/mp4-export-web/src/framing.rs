@@ -226,19 +226,46 @@ fn clean_ws(raw: &str, max_len: usize, ascii_only: bool) -> String {
     out
 }
 
-/// True if any alphanumeric token of `line` equals one of `words` (ASCII case-insensitive), so
-/// "Finance" or "Nano" never match "nan".
+/// True if a token of `line` equals one of `words` (ASCII case-insensitive), so "Finance" or
+/// "Nano" never match "nan". A word directly followed by a count ("Violations: 0") counts only
+/// when the count is non-zero.
 fn has_token(line: &str, words: &[&str]) -> bool {
-    line.split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|t| words.iter().any(|w| t.eq_ignore_ascii_case(w)))
+    let mut toks = line
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .peekable();
+    while let Some(t) = toks.next() {
+        if words.iter().any(|w| t.eq_ignore_ascii_case(w))
+            && !toks.peek().is_some_and(|n| n.bytes().all(|b| b == b'0'))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Classify live HUD telemetry text into NASA-ERS-EXPORT-001 triple-encoded `(label, hex_color)`.
 #[must_use]
 pub fn classify_telemetry_status(line: &str) -> (&'static str, &'static str) {
-    if has_token(line, &["fail", "failed", "falsified", "nan", "violation"]) {
+    if has_token(
+        line,
+        &[
+            "fail",
+            "fails",
+            "failed",
+            "failure",
+            "failures",
+            "falsified",
+            "nan",
+            "violation",
+            "violations",
+        ],
+    ) {
         ("\u{25A0} FAIL", STATUS_FAIL_HEX)
-    } else if has_token(line, &["warn", "warning", "clamp", "clamped"]) {
+    } else if has_token(
+        line,
+        &["warn", "warns", "warning", "warnings", "clamp", "clamped"],
+    ) {
         ("\u{25B2} WARN", STATUS_WARN_HEX)
     } else {
         ("\u{25CF} PASS", STATUS_PASS_HEX)
@@ -563,6 +590,26 @@ mod tests {
         assert_eq!(classify_telemetry_status("energy:nan;drift 0"), fail);
         assert_eq!(classify_telemetry_status("check=fail"), fail);
         assert_eq!(classify_telemetry_status("step clamp"), warn);
+        // A counter word is judged by its count: non-zero flags, zero is clean.
+        assert_eq!(classify_telemetry_status("Violations: 3"), fail);
+        assert_eq!(classify_telemetry_status("Failures: 1"), fail);
+        assert_eq!(classify_telemetry_status("Warnings: 2"), warn);
+        assert_eq!(classify_telemetry_status("Failures=10 | ok"), fail);
+        assert_eq!(classify_telemetry_status("Violations: 0"), pass);
+        assert_eq!(
+            classify_telemetry_status("Failures: 00 | Warnings: 0"),
+            pass
+        );
+        assert_eq!(
+            classify_telemetry_status("Warnings: 0 | Violations: 2"),
+            fail
+        );
+        assert_eq!(
+            classify_telemetry_status("Violations: 0 | Warnings: 2"),
+            warn
+        );
+        assert_eq!(telemetry_status(&["Violations: 3".to_string()]), fail);
+        assert_eq!(telemetry_status(&["Violations: 0".to_string()]), pass);
         // The status is read from telemetry only, never from the page title.
         let ok = ["Invariant: OK".to_string()];
         assert_eq!(telemetry_status(&ok), pass);
