@@ -17,7 +17,7 @@ use crate::presets::{GpuSpec, ModelSpec};
 /// such sizes stay exact in `f64`.
 const MAX_CONFIG_SIZE: u64 = 1 << 24;
 
-/// A config's own keys and their raw JSON values.
+/// A config's own keys, and the text that starts with each one's value.
 type Config<'a> = BTreeMap<&'a str, &'a str>;
 
 /// The top-level keys of a JSON object; a nested object's keys are not the config's own.
@@ -26,24 +26,34 @@ fn top_level(json: &str) -> Config<'_> {
     let mut config = Config::new();
     let (mut depth, mut i) = (0usize, 0);
     while i < bytes.len() {
-        match bytes[i] {
-            b'{' | b'[' => depth += 1,
-            b'}' | b']' => depth = depth.saturating_sub(1),
-            b'"' => {
-                let Some(end) = string_end(bytes, i + 1) else {
-                    break;
-                };
-                let value = json[end + 1..].trim_start().strip_prefix(':');
-                if let (1, Some(value)) = (depth, value) {
-                    config.insert(&json[i + 1..end], scalar(value.trim_start()));
-                }
-                i = end;
+        if bytes[i] == b'"' {
+            let Some(end) = string_end(bytes, i + 1) else {
+                break;
+            };
+            let value = json[end + 1..].trim_start().strip_prefix(':');
+            if let (1, Some(value)) = (depth, value) {
+                config.insert(&json[i + 1..end], value.trim_start());
             }
-            _ => {}
+            i = end;
+        } else {
+            let before = depth;
+            depth = depth_after(bytes[i], before);
+            if depth == 0 && before > 0 {
+                break;
+            }
         }
         i += 1;
     }
     config
+}
+
+/// How deep in objects and arrays the byte after `byte` is.
+fn depth_after(byte: u8, depth: usize) -> usize {
+    match byte {
+        b'{' | b'[' => depth + 1,
+        b'}' | b']' => depth.saturating_sub(1),
+        _ => depth,
+    }
 }
 
 /// Where the closing quote of a string is, given the byte after its opening one.
@@ -78,12 +88,27 @@ fn size(value: &str, key: &str) -> Result<usize, String> {
     }
 }
 
+/// A scalar the config gives, unless it is null.
+fn field<'a>(config: &Config<'a>, key: &str) -> Option<&'a str> {
+    let value = scalar(config.get(key)?);
+    (value != "null").then_some(value)
+}
+
+/// The config's keys; a multimodal model gives its language model's sizes in `text_config`.
+fn model_config(json: &str) -> Config<'_> {
+    let mut config = top_level(json);
+    let text = config.get("text_config").filter(|v| v.starts_with('{'));
+    for (key, value) in text.map(|v| top_level(v)).unwrap_or_default() {
+        if field(&config, key).is_none() {
+            config.insert(key, value);
+        }
+    }
+    config
+}
+
 /// A size `config.json` may leave out.
 fn optional_size(config: &Config, key: &str) -> Result<Option<usize>, String> {
-    match config.get(key) {
-        None | Some(&"null") => Ok(None),
-        Some(value) => size(value, key).map(Some),
-    }
+    field(config, key).map(|value| size(value, key)).transpose()
 }
 
 fn required_size(config: &Config, key: &str) -> Result<usize, String> {
@@ -118,11 +143,11 @@ fn param_count(m: &ModelSpec, experts: usize) -> f64 {
 
 /// Parse a Hugging Face `config.json` string (dense, GQA, MLA, or MoE) into a `ModelSpec`.
 pub fn parse_hf_config_json(json: &str) -> Result<ModelSpec, String> {
-    let config = top_level(json);
+    let config = model_config(json);
     let layers = required_size(&config, "num_hidden_layers")?;
     let hidden = required_size(&config, "hidden_size")?;
     let heads = required_size(&config, "num_attention_heads")?;
-    let model_type = config.get("model_type").map_or("", |v| v.trim_matches('"'));
+    let model_type = field(&config, "model_type").map_or("", |v| v.trim_matches('"'));
     let (num_experts, active_experts) = expert_counts(&config)?;
 
     let mut model = ModelSpec {
@@ -137,7 +162,7 @@ pub fn parse_hf_config_json(json: &str) -> Result<ModelSpec, String> {
         head_dim: optional_size(&config, "head_dim")?.unwrap_or(hidden / heads.max(1)),
         intermediate_size: optional_size(&config, "intermediate_size")?.unwrap_or(hidden * 4),
         vocab_size: optional_size(&config, "vocab_size")?.unwrap_or(32_000),
-        tie_word_embeddings: config.get("tie_word_embeddings") == Some(&"true"),
+        tie_word_embeddings: field(&config, "tie_word_embeddings") == Some("true"),
         mla_kv_dim: mla_kv_dim(&config)?,
         sliding_window: optional_size(&config, "sliding_window")?,
     };

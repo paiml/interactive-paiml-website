@@ -9,7 +9,7 @@ use sim_contract_core::{
     SimProduct, SimStateV1,
 };
 
-use crate::parser::{parse_line, push_char, ChainOp, Pipeline, SimpleCommand, Stmt};
+use crate::parser::{parse_line, push_char, ChainOp, Pipeline, SimpleCommand, Stmt, BACKGROUND};
 use crate::vfs::{PageCache, Vfs, VfsError, ZramSlab, MAX_INODES, MAX_VFS_BYTES};
 
 pub const MAX_GAS_PER_CMD: u32 = 200_000;
@@ -195,6 +195,8 @@ struct ExecCtx {
     stdout: String,
     stderr: String,
     fault: Option<VmFault>,
+    /// What the running function reads, until a command in it takes it.
+    stdin: Option<Vec<u8>>,
 }
 
 impl ExecCtx {
@@ -206,6 +208,7 @@ impl ExecCtx {
             stdout: String::new(),
             stderr: String::new(),
             fault: None,
+            stdin: None,
         }
     }
 
@@ -227,32 +230,40 @@ impl ExecCtx {
         self.stdout.push_str(s);
         Ok(())
     }
+
+    /// Report why a command cannot run as typed.
+    fn refuse(&mut self, why: &str) -> i32 {
+        self.stderr.push_str(why);
+        self.stderr.push('\n');
+        2
+    }
 }
 
 enum FilterKind {
+    Cat,
     Grep {
         pattern: String,
         line_buf: Vec<u8>,
     },
     Head {
         limit: usize,
-        emitted: usize,
         line_buf: Vec<u8>,
     },
     Tail {
         limit: usize,
-        lines: VecDeque<String>,
+        lines: VecDeque<Vec<u8>>,
         line_buf: Vec<u8>,
-        flushed: bool,
     },
-    Wc {
-        lines_only: bool,
-        lines: usize,
-        words: usize,
-        bytes: usize,
-        in_word: bool,
-        flushed: bool,
-    },
+    Wc(WordCount),
+}
+
+#[derive(Default)]
+struct WordCount {
+    lines_only: bool,
+    lines: usize,
+    words: usize,
+    bytes: usize,
+    in_word: bool,
 }
 
 enum StageKind {
@@ -268,15 +279,32 @@ enum StageKind {
     DeadlockWait,
 }
 
+impl StageKind {
+    fn buffer((data, exit_code): (Vec<u8>, i32)) -> Self {
+        Self::Buffer {
+            data,
+            offset: 0,
+            exit_code,
+        }
+    }
+}
+
 struct CoopStage {
     pid: u32,
     in_pipe: Option<u32>,
     out_pipe: Option<u32>,
     stdin_buf: VecDeque<u8>,
     kind: StageKind,
+    /// Filter output the pipe has had no room for yet.
+    pending: Vec<u8>,
+    /// Whether the filter ends once `pending` is out.
+    closing: bool,
     done: bool,
     exit_code: i32,
 }
+
+/// The expanded words of a pipeline's commands, with the commands.
+type Stages<'a> = [(Vec<String>, &'a SimpleCommand)];
 
 impl GlassKernel {
     #[must_use]
@@ -439,6 +467,8 @@ impl GlassKernel {
                 out_pipe: Some(p2),
                 stdin_buf: VecDeque::new(),
                 kind: StageKind::DeadlockWait,
+                pending: Vec::new(),
+                closing: false,
                 done: false,
                 exit_code: 0,
             },
@@ -448,6 +478,8 @@ impl GlassKernel {
                 out_pipe: Some(p1),
                 stdin_buf: VecDeque::new(),
                 kind: StageKind::DeadlockWait,
+                pending: Vec::new(),
+                closing: false,
                 done: false,
                 exit_code: 0,
             },
@@ -577,27 +609,6 @@ impl GlassKernel {
         }
     }
 
-    fn scan_var_name<'a>(raw: &'a str, bytes: &[u8], i: &mut usize) -> &'a str {
-        if *i < bytes.len() && bytes[*i] == b'{' {
-            *i += 1;
-            let start = *i;
-            while *i < bytes.len() && bytes[*i] != b'}' {
-                *i += 1;
-            }
-            let name = &raw[start..*i];
-            if *i < bytes.len() {
-                *i += 1;
-            }
-            name
-        } else {
-            let start = *i;
-            while *i < bytes.len() && (bytes[*i].is_ascii_alphanumeric() || bytes[*i] == b'_') {
-                *i += 1;
-            }
-            &raw[start..*i]
-        }
-    }
-
     fn append_env_var(&mut self, out: &mut String, var_name: &str) -> Result<(), VmFault> {
         if let Some(val) = self.env.get(var_name) {
             if out.len().saturating_add(val.len()) > MAX_ENV_BYTES {
@@ -620,9 +631,10 @@ impl GlassKernel {
                 single_quoted = !single_quoted;
                 i += 1;
             } else if !single_quoted && bytes[i] == b'$' {
-                i += 1;
-                let var_name = Self::scan_var_name(raw, bytes, &mut i);
-                self.append_env_var(&mut out, var_name)?;
+                // The parser writes every variable as `${NAME}`.
+                let end = raw[i..].find('}').map_or(raw.len(), |len| i + len);
+                self.append_env_var(&mut out, &raw[(i + 2).min(end)..end])?;
+                i = end + 1;
             } else {
                 if out.len() + 1 > MAX_ENV_BYTES {
                     self.cgroup.oom_kills += 1;
@@ -687,34 +699,48 @@ impl GlassKernel {
         Ok(expanded)
     }
 
-    fn eval_single_stage_fast(
+    /// Run a subshell, assignments, or redirections on their own.
+    fn eval_wordless(&mut self, cmd: &SimpleCommand, ctx: &mut ExecCtx) -> i32 {
+        let mark = ctx.stdout.len();
+        let rc = match (&cmd.subshell_body, self.load_stdin_redir(cmd, ctx)) {
+            (_, Err(rc)) => return rc,
+            (Some(body), _) => self.eval_subshell(body, ctx),
+            _ => self.eval_assignments(&cmd.assigns, ctx),
+        };
+        self.redirect_since(mark, cmd, rc, ctx)
+    }
+
+    fn is_function(&self, words: &[String]) -> bool {
+        words
+            .first()
+            .is_some_and(|name| self.functions.contains_key(name))
+    }
+
+    fn ignores_background(&self, pipe: &Pipeline, stages: &Stages) -> bool {
+        pipe.background && !stages.iter().any(|(words, _)| self.is_function(words))
+    }
+
+    fn eval_function_stage(
         &mut self,
+        words: &[String],
         cmd: &SimpleCommand,
         background: bool,
         ctx: &mut ExecCtx,
-    ) -> Option<i32> {
-        if cmd.is_subshell {
-            let mark = ctx.stdout.len();
-            let rc = self.eval_subshell(cmd.subshell_body.as_deref().unwrap_or(""), ctx);
-            return Some(self.redirect_since(mark, cmd, rc, ctx));
+    ) -> i32 {
+        let name = &words[0];
+        if words.len() > 1 {
+            return ctx.refuse(&format!("{name}: functions take no arguments"));
         }
-        if cmd.words.is_empty() {
-            let mark = ctx.stdout.len();
-            let rc = self.eval_assignments(&cmd.assigns, ctx);
-            return Some(self.redirect_since(mark, cmd, rc, ctx));
-        }
-        let first = match self.expand_word(&cmd.words[0]) {
-            Ok(w) => w,
-            Err(f) => {
-                ctx.fault = Some(f);
-                ctx.stderr.push_str("ENOMEM\n");
-                return Some(137);
-            }
+        let input = match self.load_stdin_redir(cmd, ctx) {
+            Ok(input) => input,
+            Err(rc) => return rc,
         };
-        let body = self.functions.get(&first).cloned()?;
+        let body = self.functions[name].clone();
         let mark = ctx.stdout.len();
-        let rc = self.eval_function_call(&first, &body, background, ctx);
-        Some(self.redirect_since(mark, cmd, rc, ctx))
+        let rc = with_stdin(input, ctx, |ctx| {
+            self.eval_function_call(name, &body, background, ctx)
+        });
+        self.redirect_since(mark, cmd, rc, ctx)
     }
 
     /// Send what a subshell or function printed after `mark` to the file `cmd` redirects to.
@@ -732,24 +758,33 @@ impl GlassKernel {
         self.flush_pipeline_output(cmd.redir.stdout_file.as_ref(), out.as_bytes(), rc, ctx)
     }
 
-    fn eval_function_pipeline(
-        &mut self,
-        expanded_stages: &[(Vec<String>, &SimpleCommand)],
-        background: bool,
-        ctx: &mut ExecCtx,
-    ) -> i32 {
-        for (words, _) in expanded_stages {
-            if let Some((name, body)) = words
-                .first()
-                .and_then(|n| self.functions.get(n).map(|b| (n, b.clone())))
-            {
-                let rc = self.eval_function_call(name, &body, background, ctx);
-                if ctx.fault.is_some() {
-                    return rc;
+    /// Run a pipeline in parts, each a function or the commands up to the next one: a part
+    /// reads what the one before it printed.
+    fn eval_stages(&mut self, stages: &Stages, background: bool, ctx: &mut ExecCtx) -> i32 {
+        let mut rest = stages;
+        let mut input = None;
+        loop {
+            let mark = ctx.stdout.len();
+            let (part, after) = rest.split_at(self.part_len(rest));
+            let rc = with_stdin(input.take(), ctx, |ctx| match part {
+                [(words, cmd)] if self.is_function(words) => {
+                    self.eval_function_stage(words, cmd, background, ctx)
                 }
+                _ => self.run_cooperative_pipeline(part, ctx),
+            });
+            if after.is_empty() || ctx.fault.is_some() {
+                return rc;
             }
+            input = Some(ctx.stdout.split_off(mark).into_bytes());
+            rest = after;
         }
-        0
+    }
+
+    fn part_len(&self, stages: &Stages) -> usize {
+        let commands = stages
+            .iter()
+            .take_while(|(words, _)| !self.is_function(words));
+        commands.count().max(1)
     }
 
     /// Expand every redirect target of `pipe`, before any of its commands run.
@@ -787,12 +822,7 @@ impl GlassKernel {
     }
 
     fn eval_expanded_pipeline(&mut self, pipe: &Pipeline, ctx: &mut ExecCtx) -> i32 {
-        if pipe.stages.len() == 1 {
-            if let Some(rc) = self.eval_single_stage_fast(&pipe.stages[0], pipe.background, ctx) {
-                return rc;
-            }
-        }
-        let expanded_stages = match self.expand_pipeline_stages(&pipe.stages) {
+        let stages = match self.expand_pipeline_stages(&pipe.stages) {
             Ok(v) => v,
             Err(f) => {
                 ctx.fault = Some(f);
@@ -800,14 +830,17 @@ impl GlassKernel {
                 return 137;
             }
         };
-        let has_fn = expanded_stages.len() > 1
-            && expanded_stages
-                .iter()
-                .any(|(w, _)| w.first().is_some_and(|n| self.functions.contains_key(n)));
-        if has_fn {
-            return self.eval_function_pipeline(&expanded_stages, pipe.background, ctx);
+        if self.ignores_background(pipe, &stages) {
+            return ctx.refuse(BACKGROUND);
         }
-        self.run_cooperative_pipeline(&expanded_stages, ctx)
+        self.eval_commands(&stages, pipe.background, ctx)
+    }
+
+    fn eval_commands(&mut self, stages: &Stages, background: bool, ctx: &mut ExecCtx) -> i32 {
+        match stages {
+            [(words, cmd)] if words.is_empty() => self.eval_wordless(cmd, ctx),
+            _ => self.eval_stages(stages, background, ctx),
+        }
     }
 
     fn eval_subshell(&mut self, body: &str, ctx: &mut ExecCtx) -> i32 {
@@ -885,12 +918,13 @@ impl GlassKernel {
         }
     }
 
+    /// Read the file `cmd` takes its input from, if it names one.
     fn load_stdin_redir(
         &mut self,
-        stdin_file: Option<&str>,
+        cmd: &SimpleCommand,
         ctx: &mut ExecCtx,
     ) -> Result<Option<Vec<u8>>, i32> {
-        let Some(in_file) = stdin_file else {
+        let Some(in_file) = &cmd.redir.stdin_file else {
             return Ok(None);
         };
         let abs = Vfs::resolve_path(&self.cwd, in_file);
@@ -944,18 +978,18 @@ impl GlassKernel {
         exit_code
     }
 
-    fn run_cooperative_pipeline(
-        &mut self,
-        stages_in: &[(Vec<String>, &SimpleCommand)],
-        ctx: &mut ExecCtx,
-    ) -> i32 {
+    fn run_cooperative_pipeline(&mut self, stages_in: &Stages, ctx: &mut ExecCtx) -> i32 {
+        let mut input = match self.load_stdin_redir(stages_in[0].1, ctx) {
+            Ok(input) => input,
+            Err(rc) => return rc,
+        };
         let n = stages_in.len();
         let pipe_ids: Vec<u32> = (0..n.saturating_sub(1))
             .map(|_| self.alloc_pipe())
             .collect();
 
         let mut stages = Vec::with_capacity(n);
-        for (idx, (words, raw_cmd)) in stages_in.iter().enumerate() {
+        for (idx, (words, _)) in stages_in.iter().enumerate() {
             let cmd_name = words.first().map_or("empty", String::as_str);
             let pid = match self.spawn_proc(1, cmd_name, 2) {
                 Ok(p) => p,
@@ -965,18 +999,20 @@ impl GlassKernel {
                     return 126;
                 }
             };
-            let stdin_data = match self.load_stdin_redir(raw_cmd.redir.stdin_file.as_deref(), ctx) {
-                Ok(d) => d,
-                Err(rc) => return rc,
+            let kind = self.build_stage_kind(words, ctx);
+            let stdin = if idx == 0 {
+                first_stdin(&kind, input.take(), ctx)
+            } else {
+                None
             };
-            let stdin_buf = stdin_data.clone().unwrap_or_default().into();
-            let kind = self.build_stage_kind(words, stdin_data, ctx);
             stages.push(CoopStage {
                 pid,
                 in_pipe: (idx > 0).then(|| pipe_ids[idx - 1]),
                 out_pipe: (idx + 1 < n).then(|| pipe_ids[idx]),
-                stdin_buf,
+                stdin_buf: stdin.unwrap_or_default().into(),
                 kind,
+                pending: Vec::new(),
+                closing: false,
                 done: false,
                 exit_code: 0,
             });
@@ -992,21 +1028,12 @@ impl GlassKernel {
         )
     }
 
-    fn build_cat_stage(
-        &mut self,
-        args: &[String],
-        stdin_override: Option<Vec<u8>>,
-        ctx: &mut ExecCtx,
-    ) -> StageKind {
-        if args.is_empty() {
-            return StageKind::Buffer {
-                data: stdin_override.unwrap_or_default(),
-                offset: 0,
-                exit_code: 0,
-            };
+    fn build_cat_stage(&mut self, files: &[&str], ctx: &mut ExecCtx) -> StageKind {
+        if files.is_empty() {
+            return StageKind::Filter(FilterKind::Cat);
         }
         let mut buf = Vec::new();
-        for a in args {
+        for a in files {
             let abs = Vfs::resolve_path(&self.cwd, a);
             match self.vfs.read_file(&abs) {
                 Ok(bytes) => {
@@ -1017,95 +1044,63 @@ impl GlassKernel {
                 }
                 Err(_) => {
                     ctx.stderr.push_str(&format!("cat: {a}: No such file\n"));
-                    return StageKind::Buffer {
-                        data: Vec::new(),
-                        offset: 0,
-                        exit_code: 1,
-                    };
+                    return StageKind::buffer((Vec::new(), 1));
                 }
             }
         }
-        StageKind::Buffer {
-            data: buf,
-            offset: 0,
-            exit_code: 0,
-        }
+        StageKind::buffer((buf, 0))
     }
 
-    fn build_grep_stage(&self, args: &[String], ctx: &mut ExecCtx) -> StageKind {
-        let pat = args.first().cloned().unwrap_or_default();
-        let Some(file) = args.get(1) else {
-            return StageKind::Filter(FilterKind::Grep {
-                pattern: pat,
-                line_buf: Vec::new(),
-            });
-        };
-        let abs = Vfs::resolve_path(&self.cwd, file);
-        match self.vfs.read_file(&abs) {
-            Ok(bytes) => {
-                let mut out = String::new();
-                for line in String::from_utf8_lossy(bytes).lines() {
-                    if line.contains(&pat) {
-                        out.push_str(line);
-                        out.push('\n');
-                    }
-                }
-                StageKind::Buffer {
-                    data: out.into_bytes(),
-                    offset: 0,
-                    exit_code: 0,
-                }
-            }
-            Err(_) => {
-                ctx.stderr
-                    .push_str(&format!("grep: {file}: No such file\n"));
-                StageKind::Buffer {
-                    data: Vec::new(),
-                    offset: 0,
-                    exit_code: 1,
-                }
-            }
-        }
-    }
-
-    fn build_stage_kind(
-        &mut self,
-        words: &[String],
-        stdin_override: Option<Vec<u8>>,
+    /// Run `filter` over `file`, or leave it to read its input.
+    fn build_filter_stage(
+        &self,
+        cmd: &str,
+        mut filter: FilterKind,
+        file: Option<&&str>,
         ctx: &mut ExecCtx,
     ) -> StageKind {
+        let Some(file) = file else {
+            return StageKind::Filter(filter);
+        };
+        match self.vfs.read_file(&Vfs::resolve_path(&self.cwd, file)) {
+            Ok(bytes) => StageKind::buffer((apply_filter_kind(&mut filter, bytes, true).0, 0)),
+            Err(_) => {
+                ctx.stderr
+                    .push_str(&format!("{cmd}: {file}: No such file\n"));
+                StageKind::buffer((Vec::new(), 1))
+            }
+        }
+    }
+
+    fn build_stage_kind(&mut self, words: &[String], ctx: &mut ExecCtx) -> StageKind {
         let cmd = words.first().map_or("", String::as_str);
         let args = words.get(1..).unwrap_or_default();
 
-        match cmd {
-            "yes" => StageKind::Yes {
+        if cmd == "yes" {
+            return StageKind::Yes {
                 text: yes_line(args),
-            },
-            "cat" => self.build_cat_stage(args, stdin_override, ctx),
-            "grep" => self.build_grep_stage(args, ctx),
-            "echo" => StageKind::Buffer {
-                data: format!("{}\n", args.join(" ")).into_bytes(),
-                offset: 0,
-                exit_code: 0,
-            },
-            _ => self.build_filter_or_builtin_stage(cmd, args, ctx),
+            };
+        }
+        match Args::parse(cmd, args) {
+            Ok(args) => self.build_parsed_stage(cmd, &args, ctx),
+            Err(why) => {
+                let rc = ctx.refuse(&format!("{cmd}: {why}"));
+                StageKind::buffer((Vec::new(), rc))
+            }
         }
     }
 
-    fn build_filter_or_builtin_stage(
-        &mut self,
-        cmd: &str,
-        args: &[String],
-        ctx: &mut ExecCtx,
-    ) -> StageKind {
-        if let Some(filter) = build_filter_kind(cmd, args) {
-            return StageKind::Filter(filter);
+    fn build_parsed_stage(&mut self, cmd: &str, args: &Args, ctx: &mut ExecCtx) -> StageKind {
+        let operands = args.operands.as_slice();
+        if cmd == "cat" {
+            return self.build_cat_stage(operands, ctx);
         }
-        let (data, exit_code) = self.exec_builtin(cmd, args, ctx);
-        StageKind::Buffer {
-            data,
-            offset: 0,
-            exit_code,
+        match build_filter_kind(cmd, args) {
+            Some(filter) => {
+                let file = operands.get(usize::from(cmd == "grep"));
+                self.build_filter_stage(cmd, filter, file, ctx)
+            }
+            None => StageKind::buffer(self.exec_builtin(cmd, operands, ctx)),
         }
     }
 
@@ -1124,7 +1119,7 @@ impl GlassKernel {
         ok
     }
 
-    fn exec_fs_builtin(&mut self, cmd: &str, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+    fn exec_fs_builtin(&mut self, cmd: &str, args: &[&str], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
         for a in args {
             if !self.exec_fs_one(cmd, a, ctx) {
                 return (Vec::new(), 1);
@@ -1133,9 +1128,8 @@ impl GlassKernel {
         (Vec::new(), 0)
     }
 
-    fn exec_kill(&mut self, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
-        let pid_str = args.last().map_or("", String::as_str);
-        if let Ok(pid) = pid_str.parse::<u32>() {
+    fn exec_kill(&mut self, args: &[&str], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        if let Ok(pid) = args[0].parse::<u32>() {
             if pid > 1 {
                 if let Some(p) = self.procs.get_mut(&pid) {
                     p.state = ProcState::Killed;
@@ -1150,7 +1144,7 @@ impl GlassKernel {
         (Vec::new(), 1)
     }
 
-    fn exec_builtin(&mut self, cmd: &str, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+    fn exec_builtin(&mut self, cmd: &str, args: &[&str], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
         match cmd {
             "pwd" => (format!("{}\n", self.cwd).into_bytes(), 0),
             "cd" => self.exec_cd(args, ctx),
@@ -1160,13 +1154,9 @@ impl GlassKernel {
         }
     }
 
-    fn exec_arg_builtin(
-        &mut self,
-        cmd: &str,
-        args: &[String],
-        ctx: &mut ExecCtx,
-    ) -> (Vec<u8>, i32) {
+    fn exec_arg_builtin(&mut self, cmd: &str, args: &[&str], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
         match cmd {
+            "echo" => (format!("{}\n", args.join(" ")).into_bytes(), 0),
             "kill" => self.exec_kill(args, ctx),
             _ => self.exec_storage_builtin(cmd, args, ctx),
         }
@@ -1175,7 +1165,7 @@ impl GlassKernel {
     fn exec_storage_builtin(
         &mut self,
         cmd: &str,
-        args: &[String],
+        args: &[&str],
         ctx: &mut ExecCtx,
     ) -> (Vec<u8>, i32) {
         match cmd {
@@ -1220,11 +1210,9 @@ impl GlassKernel {
         (text.into_bytes(), 0)
     }
 
-    fn exec_cd(&mut self, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
-        let target = args
-            .first()
-            .map(String::as_str)
-            .unwrap_or(self.env.get("HOME").map_or("/", String::as_str));
+    fn exec_cd(&mut self, args: &[&str], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        let home = self.env.get("HOME").map_or("/", String::as_str);
+        let target = args.first().copied().unwrap_or(home);
         let abs = Vfs::resolve_path(&self.cwd, target);
         if self.vfs.is_dir(&abs) {
             self.cwd = abs;
@@ -1236,8 +1224,8 @@ impl GlassKernel {
         }
     }
 
-    fn exec_ls(&self, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
-        let target = args.first().map_or(self.cwd.as_str(), String::as_str);
+    fn exec_ls(&self, args: &[&str], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        let target = args.first().copied().unwrap_or(self.cwd.as_str());
         let abs = Vfs::resolve_path(&self.cwd, target);
         match self.vfs.list_dir(&abs) {
             Ok(entries) => (format!("{}\n", entries.join("\n")).into_bytes(), 0),
@@ -1257,23 +1245,19 @@ impl GlassKernel {
         (out.into_bytes(), 0)
     }
 
-    fn exec_dd(&mut self, args: &[String], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
-        let mut bs: usize = 512;
-        let mut count: usize = 1;
-        let mut of_path: Option<String> = None;
-        for a in args {
-            if let Some(v) = a.strip_prefix("bs=") {
-                bs = v.parse::<usize>().unwrap_or(512);
-            } else if let Some(v) = a.strip_prefix("count=") {
-                count = v.parse::<usize>().unwrap_or(1);
-            } else if let Some(v) = a.strip_prefix("of=") {
-                of_path = Some(v.to_string());
-            }
+    fn exec_dd(&mut self, args: &[&str], ctx: &mut ExecCtx) -> (Vec<u8>, i32) {
+        if let Some(bad) = args.iter().find(|arg| !is_dd_operand(arg)) {
+            let rc = ctx.refuse(&format!(
+                "dd: {bad}: only if=/dev/zero, of=FILE, bs=N and count=N are supported"
+            ));
+            return (Vec::new(), rc);
         }
+        let number = |key| dd_value(args, key).and_then(whole_number);
+        let (bs, count) = (number("bs=").unwrap_or(512), number("count=").unwrap_or(1));
+        let dest = dd_value(args, "of=").unwrap_or("/tmp/dd.out");
         // Pre-allocation accounting check BEFORE allocating a single byte!
         let total = bs.saturating_mul(count);
-        let dest = of_path.unwrap_or_else(|| "/tmp/dd.out".to_string());
-        let abs = Vfs::resolve_path(&self.cwd, &dest);
+        let abs = Vfs::resolve_path(&self.cwd, dest);
         if total > self.cgroup.mem_max_bytes
             || self.vfs.check_write_budget(&abs, total, false).is_err()
         {
@@ -1286,7 +1270,10 @@ impl GlassKernel {
         }
         let buf = vec![0u8; total];
         self.zram.ingest_page(&buf);
-        let _ = self.vfs.write_file(&abs, &buf, false);
+        if self.vfs.write_file(&abs, &buf, false).is_err() {
+            ctx.stderr.push_str(&format!("dd: cannot write: {dest}\n"));
+            return (Vec::new(), 1);
+        }
         (
             format!("dd: wrote {total} bytes to {abs}\n").into_bytes(),
             0,
@@ -1403,22 +1390,6 @@ impl GlassKernel {
         }
     }
 
-    fn finish_filter_tick(
-        &mut self,
-        stage: &mut CoopStage,
-        emit: &[u8],
-        should_close: bool,
-        final_out: &mut Vec<u8>,
-    ) -> bool {
-        if !emit.is_empty() {
-            let _ = self.write_stage_out(stage.pid, stage.out_pipe, emit, final_out);
-        }
-        if should_close {
-            self.close_stage(stage, 0);
-        }
-        true
-    }
-
     fn step_stage(
         &mut self,
         stage: &mut CoopStage,
@@ -1436,40 +1407,61 @@ impl GlassKernel {
             }
             StageKind::Yes { text } => {
                 let sent = self.write_stage_out(pid, out_pipe, text.as_bytes(), final_out);
-                yes_outcome(sent, ctx)
+                write_outcome(sent, ctx)
             }
             StageKind::Buffer {
                 data,
                 offset,
                 exit_code,
             } => {
-                let end = (*offset + 512).min(data.len());
+                let end = (*offset + WRITE_SIZE).min(data.len());
                 let slice = &data[*offset..end];
                 if slice.is_empty() {
                     (true, Some(*exit_code))
                 } else {
                     let sent = self.write_stage_out(pid, out_pipe, slice, final_out);
-                    buffer_outcome(sent, offset, end)
+                    if sent == Ok(true) {
+                        *offset = end;
+                    }
+                    write_outcome(sent, ctx)
                 }
             }
-            StageKind::Filter(filter) => {
-                let (chunk, eof) = self.read_in_chunk(pid, in_pipe, &mut stage.stdin_buf, 256);
-                let fed = filter_input(filter, &chunk, eof);
-                return self.finish_fed_filter(stage, fed, final_out);
-            }
+            StageKind::Filter(_) => self.step_filter(stage, final_out, ctx),
         };
         self.settle_stage(stage, outcome)
     }
 
-    fn finish_fed_filter(
+    /// Let a filter read more once its last output is out, and write some of what it has.
+    fn step_filter(
         &mut self,
         stage: &mut CoopStage,
-        fed: Option<(Vec<u8>, bool)>,
         final_out: &mut Vec<u8>,
-    ) -> bool {
-        match fed {
-            Some((emit, close)) => self.finish_filter_tick(stage, &emit, close, final_out),
-            None => false,
+        ctx: &mut ExecCtx,
+    ) -> (bool, Option<i32>) {
+        let fed = stage.pending.is_empty() && self.feed_filter(stage);
+        let end = stage.pending.len().min(WRITE_SIZE);
+        if end > 0 {
+            let out = &stage.pending[..end];
+            let sent = self.write_stage_out(stage.pid, stage.out_pipe, out, final_out);
+            if sent != Ok(true) {
+                let (progressed, close) = write_outcome(sent, ctx);
+                return (fed || progressed, close);
+            }
+            stage.pending.drain(..end);
+        }
+        let close = stage.closing && stage.pending.is_empty();
+        (fed || end > 0, close.then_some(0))
+    }
+
+    /// Read into a filter; false while its pipe is open but empty.
+    fn feed_filter(&mut self, stage: &mut CoopStage) -> bool {
+        let (chunk, eof) = self.read_in_chunk(stage.pid, stage.in_pipe, &mut stage.stdin_buf, 256);
+        match &mut stage.kind {
+            StageKind::Filter(filter) if eof || !chunk.is_empty() => {
+                (stage.pending, stage.closing) = apply_filter_kind(filter, &chunk, eof);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1483,185 +1475,141 @@ impl GlassKernel {
     }
 }
 
+/// The most a stage writes in one tick.
+const WRITE_SIZE: usize = 512;
+
+/// What a pipeline's first command reads: its `<` file, or what the function around it reads.
+fn first_stdin(kind: &StageKind, file: Option<Vec<u8>>, ctx: &mut ExecCtx) -> Option<Vec<u8>> {
+    match kind {
+        StageKind::Filter(_) => file.or_else(|| ctx.stdin.take()),
+        _ => None,
+    }
+}
+
+/// Run `body` with `input`, when there is one, for its commands to read.
+fn with_stdin(
+    input: Option<Vec<u8>>,
+    ctx: &mut ExecCtx,
+    body: impl FnOnce(&mut ExecCtx) -> i32,
+) -> i32 {
+    if input.is_none() {
+        return body(ctx);
+    }
+    let outer = std::mem::replace(&mut ctx.stdin, input);
+    let rc = body(ctx);
+    ctx.stdin = outer;
+    rc
+}
+
+/// What a filter prints for `chunk`, and whether it is done.
 fn apply_filter_kind(kind: &mut FilterKind, chunk: &[u8], eof: bool) -> (Vec<u8>, bool) {
     match kind {
+        FilterKind::Cat => (chunk.to_vec(), eof),
         FilterKind::Grep { pattern, line_buf } => {
-            (filter_grep_chunk(pattern, line_buf, chunk, eof), eof)
+            line_buf.extend_from_slice(chunk);
+            (filter_grep_chunk(pattern, line_buf, eof), eof)
         }
-        FilterKind::Head {
-            limit,
-            emitted,
-            line_buf,
-        } => {
-            let (emit, reached) = filter_head_chunk(*limit, emitted, line_buf, chunk);
-            (emit, reached || eof)
+        FilterKind::Head { limit, line_buf } => {
+            line_buf.extend_from_slice(chunk);
+            filter_head_chunk(limit, line_buf, eof)
         }
         FilterKind::Tail {
             limit,
             lines,
             line_buf,
-            flushed,
-        } => filter_tail_chunk(*limit, lines, line_buf, flushed, chunk, eof),
-        FilterKind::Wc {
-            lines_only,
-            lines,
-            words,
-            bytes,
-            in_word,
-            flushed,
-        } => filter_wc_chunk(
-            *lines_only,
-            lines,
-            words,
-            bytes,
-            in_word,
-            flushed,
-            chunk,
-            eof,
-        ),
+        } => {
+            line_buf.extend_from_slice(chunk);
+            (filter_tail_chunk(*limit, lines, line_buf, eof), eof)
+        }
+        FilterKind::Wc(count) => (count.feed(chunk, eof), eof),
     }
 }
 
-fn filter_grep_chunk(pattern: &str, line_buf: &mut Vec<u8>, chunk: &[u8], eof: bool) -> Vec<u8> {
-    let mut emit = Vec::new();
-    line_buf.extend_from_slice(chunk);
-    while let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
-        let line: Vec<u8> = line_buf.drain(..=pos).collect();
-        if String::from_utf8_lossy(&line).contains(pattern) {
-            emit.extend_from_slice(&line);
+impl WordCount {
+    /// Count `chunk`; at the end, print the counts.
+    fn feed(&mut self, chunk: &[u8], eof: bool) -> Vec<u8> {
+        for &b in chunk {
+            let space = b.is_ascii_whitespace();
+            self.lines += usize::from(b == b'\n');
+            self.words += usize::from(!space && !self.in_word);
+            self.in_word = !space;
         }
+        self.bytes += chunk.len();
+        let counts = match (eof, self.lines_only) {
+            (false, _) => String::new(),
+            (_, true) => format!("{}\n", self.lines),
+            _ => format!("{} {} {}\n", self.lines, self.words, self.bytes),
+        };
+        counts.into_bytes()
     }
-    if eof && !line_buf.is_empty() {
-        let line = std::mem::take(line_buf);
+}
+
+/// Take the next whole line; at the end, also one with no newline.
+fn next_line(line_buf: &mut Vec<u8>, eof: bool) -> Option<Vec<u8>> {
+    let end = match line_buf.iter().position(|&b| b == b'\n') {
+        Some(newline) => newline + 1,
+        None if eof && !line_buf.is_empty() => line_buf.len(),
+        None => return None,
+    };
+    Some(line_buf.drain(..end).collect())
+}
+
+fn filter_grep_chunk(pattern: &str, line_buf: &mut Vec<u8>, eof: bool) -> Vec<u8> {
+    let mut emit = Vec::new();
+    while let Some(line) = next_line(line_buf, eof) {
         if String::from_utf8_lossy(&line).contains(pattern) {
-            emit.extend_from_slice(&line);
+            emit.extend_from_slice(line.strip_suffix(b"\n").unwrap_or(&line));
             emit.push(b'\n');
         }
     }
     emit
 }
 
-fn filter_head_chunk(
-    limit: usize,
-    emitted: &mut usize,
-    line_buf: &mut Vec<u8>,
-    chunk: &[u8],
-) -> (Vec<u8>, bool) {
+fn filter_head_chunk(left: &mut usize, line_buf: &mut Vec<u8>, eof: bool) -> (Vec<u8>, bool) {
     let mut emit = Vec::new();
-    line_buf.extend_from_slice(chunk);
-    while *emitted < limit {
-        if let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = line_buf.drain(..=pos).collect();
-            emit.extend_from_slice(&line);
-            *emitted += 1;
-        } else {
+    while *left > 0 {
+        let Some(line) = next_line(line_buf, eof) else {
             break;
-        }
+        };
+        emit.extend(line);
+        *left -= 1;
     }
-    (emit, *emitted >= limit)
+    (emit, eof || *left == 0)
 }
 
+/// Keep the last `limit` lines, and print them at the end.
 fn filter_tail_chunk(
     limit: usize,
-    lines: &mut VecDeque<String>,
+    lines: &mut VecDeque<Vec<u8>>,
     line_buf: &mut Vec<u8>,
-    flushed: &mut bool,
-    chunk: &[u8],
     eof: bool,
-) -> (Vec<u8>, bool) {
-    let mut emit = Vec::new();
-    line_buf.extend_from_slice(chunk);
-    while let Some(pos) = line_buf.iter().position(|&b| b == b'\n') {
-        let line: Vec<u8> = line_buf.drain(..=pos).collect();
-        lines.push_back(String::from_utf8_lossy(&line).into_owned());
-        while lines.len() > limit {
+) -> Vec<u8> {
+    while let Some(line) = next_line(line_buf, eof) {
+        lines.push_back(line);
+        if lines.len() > limit {
             lines.pop_front();
         }
     }
-    let finish = if eof && !*flushed {
-        *flushed = true;
-        for l in lines.iter() {
-            emit.extend_from_slice(l.as_bytes());
-        }
-        true
+    if eof {
+        lines.drain(..).flatten().collect()
     } else {
-        false
-    };
-    (emit, finish)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn filter_wc_chunk(
-    lines_only: bool,
-    lines: &mut usize,
-    words: &mut usize,
-    bytes: &mut usize,
-    in_word: &mut bool,
-    flushed: &mut bool,
-    chunk: &[u8],
-    eof: bool,
-) -> (Vec<u8>, bool) {
-    for &b in chunk {
-        *bytes += 1;
-        if b == b'\n' {
-            *lines += 1;
-        }
-        if b.is_ascii_whitespace() {
-            *in_word = false;
-        } else if !*in_word {
-            *in_word = true;
-            *words += 1;
-        }
-    }
-    if eof && !*flushed {
-        *flushed = true;
-        let s = if lines_only {
-            format!("{lines}\n")
-        } else {
-            format!("{lines} {words} {bytes}\n")
-        };
-        (s.into_bytes(), true)
-    } else {
-        (Vec::new(), false)
+        Vec::new()
     }
 }
 
 const HELP_TEXT: &str = "Builtins: cd pwd ls cat echo grep head tail wc ps kill mkdir rm touch dd yes free reaper cgroup help\n";
 
-/// What one `yes` write means for its stage: (progressed, exit code to close with).
-fn yes_outcome(sent: Result<bool, VmFault>, ctx: &mut ExecCtx) -> (bool, Option<i32>) {
+/// What one write means for its stage: (progressed, exit code to close with).
+fn write_outcome(sent: Result<bool, VmFault>, ctx: &mut ExecCtx) -> (bool, Option<i32>) {
     match sent {
         Ok(progressed) => (progressed, None),
         Err(VmFault::SigPipe) => (true, Some(141)),
         Err(f) => {
             ctx.fault = Some(f);
+            ctx.stderr.push_str(&format!("{f}\n"));
             (true, Some(1))
         }
     }
-}
-
-/// What one buffered write means for its stage; advances `offset` when the pipe took it.
-fn buffer_outcome(
-    sent: Result<bool, VmFault>,
-    offset: &mut usize,
-    end: usize,
-) -> (bool, Option<i32>) {
-    match sent {
-        Ok(true) => {
-            *offset = end;
-            (true, None)
-        }
-        Ok(false) => (false, None),
-        Err(_) => (true, Some(141)),
-    }
-}
-
-/// Feed a filter, or None while its pipe is open but empty.
-fn filter_input(filter: &mut FilterKind, chunk: &[u8], eof: bool) -> Option<(Vec<u8>, bool)> {
-    if chunk.is_empty() && !eof {
-        return None;
-    }
-    Some(apply_filter_kind(filter, chunk, eof))
 }
 
 /// The line `yes` repeats.
@@ -1673,44 +1621,149 @@ fn yes_line(args: &[String]) -> String {
     }
 }
 
-fn build_filter_kind(cmd: &str, args: &[String]) -> Option<FilterKind> {
-    match cmd {
-        "head" => Some(FilterKind::Head {
-            limit: parse_line_count_arg(args, 10),
-            emitted: 0,
-            line_buf: Vec::new(),
-        }),
-        "tail" => Some(FilterKind::Tail {
-            limit: parse_line_count_arg(args, 10),
-            lines: VecDeque::new(),
-            line_buf: Vec::new(),
-            flushed: false,
-        }),
-        "wc" => Some(FilterKind::Wc {
-            lines_only: args.iter().any(|a| a == "-l"),
-            lines: 0,
-            words: 0,
-            bytes: 0,
-            in_word: false,
-            flushed: false,
-        }),
-        _ => None,
+/// A command's arguments, with its options applied.
+struct Args<'a> {
+    operands: Vec<&'a str>,
+    line_count: usize,
+    lines_only: bool,
+}
+
+impl<'a> Args<'a> {
+    /// Read `args`, refusing any that `cmd` would not act on.
+    fn parse(cmd: &str, args: &'a [String]) -> Result<Self, String> {
+        let mut parsed = Self {
+            operands: Vec::new(),
+            line_count: 10,
+            lines_only: false,
+        };
+        let Some(&(_, least, most)) = OPERANDS.iter().find(|(name, ..)| *name == cmd) else {
+            return Ok(parsed);
+        };
+        let mut rest = args.iter().map(String::as_str);
+        while let Some(arg) = rest.next() {
+            parsed.add(cmd, arg, &mut rest)?;
+        }
+        parsed.check_count(least, most)?;
+        parsed.check_pattern(cmd)?;
+        Ok(parsed)
+    }
+
+    /// `grep` looks for plain text, so it refuses what a real one reads as a pattern.
+    fn check_pattern(&self, cmd: &str) -> Result<(), String> {
+        if cmd == "grep" && self.operands[0].contains(['*', '^', '$', '[', '\\']) {
+            return Err("only plain text can be searched for".to_string());
+        }
+        Ok(())
+    }
+
+    fn check_count(&self, least: usize, most: usize) -> Result<(), String> {
+        match self.operands.len() {
+            n if n < least => Err("missing operand".to_string()),
+            n if n > most => Err(format!("too many operands (it takes {most})")),
+            _ => Ok(()),
+        }
+    }
+
+    fn add(
+        &mut self,
+        cmd: &str,
+        arg: &'a str,
+        rest: &mut dyn Iterator<Item = &'a str>,
+    ) -> Result<(), String> {
+        match (cmd, arg.strip_prefix('-')) {
+            (_, None) => self.operands.push(arg),
+            ("echo", Some(text)) if text != "n" && text != "e" => self.operands.push(arg),
+            (_, Some(option)) => return self.apply_option(cmd, option, rest),
+        }
+        Ok(())
+    }
+
+    fn apply_option(
+        &mut self,
+        cmd: &str,
+        option: &'a str,
+        rest: &mut dyn Iterator<Item = &'a str>,
+    ) -> Result<(), String> {
+        match (cmd, option.strip_prefix('n')) {
+            ("head" | "tail", Some("")) => self.set_line_count(rest.next().unwrap_or("")),
+            ("head" | "tail", Some(count)) => self.set_line_count(count),
+            _ if [("wc", "l"), ("kill", "9"), ("kill", "KILL")].contains(&(cmd, option)) => {
+                self.lines_only = true;
+                Ok(())
+            }
+            _ => Err(format!("option '-{option}' is not supported")),
+        }
+    }
+
+    fn set_line_count(&mut self, count: &str) -> Result<(), String> {
+        self.line_count = whole_number(count).ok_or_else(|| format!("bad line count '{count}'"))?;
+        Ok(())
     }
 }
 
-fn parse_line_count_arg(args: &[String], default: usize) -> usize {
-    for i in 0..args.len() {
-        if args[i] == "-n" {
-            if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
-                return v;
-            }
-        } else if let Some(rest) = args[i].strip_prefix("-n") {
-            if let Ok(v) = rest.parse::<usize>() {
-                return v;
-            }
-        }
+/// The fewest and most operands each built-in takes.
+const OPERANDS: [(&str, usize, usize); 19] = [
+    ("pwd", 0, 0),
+    ("ps", 0, 0),
+    ("free", 0, 0),
+    ("reaper", 0, 0),
+    ("cgroup", 0, 0),
+    ("help", 0, 0),
+    ("cd", 0, 1),
+    ("ls", 0, 1),
+    ("head", 0, 1),
+    ("tail", 0, 1),
+    ("wc", 0, 1),
+    ("kill", 1, 1),
+    ("grep", 1, 2),
+    ("mkdir", 1, usize::MAX),
+    ("touch", 1, usize::MAX),
+    ("rm", 1, usize::MAX),
+    ("cat", 0, usize::MAX),
+    ("dd", 0, usize::MAX),
+    ("echo", 0, usize::MAX),
+];
+
+fn whole_number(text: &str) -> Option<usize> {
+    let digits = text.bytes().all(|b| b.is_ascii_digit());
+    text.parse().ok().filter(|_| digits)
+}
+
+/// Whether `dd` acts on `operand`.
+fn is_dd_operand(operand: &str) -> bool {
+    match operand.split_once('=') {
+        Some(("bs" | "count", n)) => whole_number(n).is_some(),
+        Some(("of", _)) | Some(("if", "/dev/zero")) => true,
+        _ => false,
     }
-    default
+}
+
+/// What the last `key` operand gives.
+fn dd_value<'a>(args: &[&'a str], key: &str) -> Option<&'a str> {
+    args.iter().rev().find_map(|arg| arg.strip_prefix(key))
+}
+
+fn build_filter_kind(cmd: &str, args: &Args) -> Option<FilterKind> {
+    match cmd {
+        "grep" => Some(FilterKind::Grep {
+            pattern: args.operands[0].to_string(),
+            line_buf: Vec::new(),
+        }),
+        "head" => Some(FilterKind::Head {
+            limit: args.line_count,
+            line_buf: Vec::new(),
+        }),
+        "tail" => Some(FilterKind::Tail {
+            limit: args.line_count,
+            lines: VecDeque::new(),
+            line_buf: Vec::new(),
+        }),
+        "wc" => Some(FilterKind::Wc(WordCount {
+            lines_only: args.lines_only,
+            ..WordCount::default()
+        })),
+        _ => None,
+    }
 }
 
 impl SimProduct for GlassKernel {

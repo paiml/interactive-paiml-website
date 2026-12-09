@@ -309,7 +309,7 @@ mod tests {
             .unwrap()
             .is_some());
         assert!(parse_line("hello() { echo hi }").unwrap().is_some());
-        assert!(parse_line("bad name() { echo hi }").unwrap().is_some());
+        assert!(parse_line("bad name() { echo hi }").is_err());
         for bad in [
             "&& echo a",
             "|| echo a",
@@ -436,8 +436,8 @@ mod tests {
         assert_eq!(d_out.fault.as_deref(), Some("VmFault::CallDepthExceeded"));
 
         // Additional branch coverage: parser unclosed quotes, empty while, leading/trailing ;, single-quoted assign
-        assert!(parse_line("echo 'unclosed").unwrap().is_some());
-        assert!(parse_line("echo \"unclosed").unwrap().is_some());
+        assert!(parse_line("echo 'unclosed").is_err());
+        assert!(parse_line("echo \"unclosed").is_err());
         assert!(parse_line("f() { echo 1 }; # comment").unwrap().is_some());
         assert!(parse_line("while true; do ; done").unwrap().is_some());
         assert!(parse_line("; echo a ;").unwrap().is_some());
@@ -498,7 +498,8 @@ mod tests {
             Some("VmFault::OutOfMemory")
         );
         // Unclosed ${VAR and missing $NOPE
-        assert_eq!(ke.exec_command("echo ${USER $NOPE").exit_code, 0);
+        assert_eq!(ke.exec_command("echo ${USER $NOPE").exit_code, 2);
+        assert_eq!(ke.exec_command("echo $NOPE").stdout, "\n");
     }
 
     #[test]
@@ -554,12 +555,12 @@ mod tests {
         assert_eq!(
             kb.exec_command("cat /tmp/lines6k.txt | head -n bad")
                 .exit_code,
-            0
+            2
         );
         assert_eq!(
             kb.exec_command("cat /tmp/lines6k.txt | head -nbad")
                 .exit_code,
-            0
+            2
         );
     }
 
@@ -642,7 +643,7 @@ mod tests {
         for (cmd, want) in [
             ("echo café", "café\n"),
             ("echo 'naïve 日本'", "naïve 日本\n"),
-            ("echo \"é \\é $USER ü\"", "é é sovereign ü\n"),
+            ("echo \"é \\é $USER ü\"", "é \\é sovereign ü\n"),
             ("X=ñandú; echo ${X}é", "ñandúé\n"),
             ("echo café | grep fé", "café\n"),
         ] {
@@ -751,5 +752,209 @@ mod tests {
             assert_eq!(k.exec_command(cmd).exit_code, 0, "{cmd}");
             assert_eq!(k.exec_command("cat n.txt").stdout, want, "{cmd}");
         }
+    }
+
+    /// What each command prints in a fresh kernel is what its case says.
+    fn check(cases: &[(&str, &str)]) {
+        for &(cmd, want) in cases {
+            let mut k = GlassKernel::new(30);
+            let _ = k
+                .vfs
+                .write_file("/home/user/d", b"one\ntwo\nthree\n", false);
+            let _ = k.vfs.write_file("/home/user/raw", b"x\ny", false);
+            let out = k.exec_command(cmd);
+            assert_eq!(
+                (out.stdout.as_str(), out.stderr.as_str()),
+                (want, ""),
+                "{cmd}"
+            );
+        }
+    }
+
+    #[test]
+    fn functions_take_part_in_pipelines_and_redirects() {
+        check(&[
+            ("f() { echo hi; }; f | cat > out; cat out", "hi\n"),
+            ("f() { cat /home/user/d; }; f | wc -l", "3\n"),
+            ("f() { cat; }; f < d", "one\ntwo\nthree\n"),
+            ("f() { head -n 1; }; f < d > out; cat out", "one\n"),
+            ("f() { grep t; }; cat d | f | wc -l", "2\n"),
+            ("f() { grep t; }; g() { wc -l; }; cat d | f | g", "2\n"),
+            ("f() { echo x; }; echo a | f", "x\n"),
+            (
+                "g() { echo in | f; cat; }; f() { cat; }; g < d",
+                "in\none\ntwo\nthree\n",
+            ),
+            ("f() { echo ${USER}; }; f", "sovereign\n"),
+        ]);
+    }
+
+    #[test]
+    fn filters_read_stdin_pipes_and_files() {
+        let mut cases = Vec::new();
+        let filters = [
+            ("cat", "one\ntwo\nthree\n"),
+            ("grep t", "two\nthree\n"),
+            ("head -n 2", "one\ntwo\n"),
+            ("tail -n1", "three\n"),
+            ("wc", "3 3 14\n"),
+            ("wc -l", "3\n"),
+        ];
+        for (filter, want) in filters {
+            cases.push((format!("{filter} < d"), want));
+            cases.push((format!("cat d | {filter}"), want));
+            cases.push((format!("{filter} d"), want));
+            cases.push((format!("cat < d | {filter}"), want));
+        }
+        for (cmd, want) in [
+            ("cat raw | head", "x\ny"),
+            ("tail -n 1 raw", "y"),
+            ("cat d raw", "one\ntwo\nthree\nx\ny"),
+        ] {
+            cases.push((cmd.to_string(), want));
+        }
+        let cases: Vec<_> = cases.iter().map(|(c, w)| (c.as_str(), *w)).collect();
+        check(&cases);
+    }
+
+    /// A filter whose output is larger than a pipe waits for room instead of dropping it.
+    #[test]
+    fn filter_output_larger_than_a_pipe_is_kept() {
+        let mut k = lines6k_kernel();
+        for (cmd, want) in [
+            ("cat /tmp/lines6k.txt | tail -n 300 | wc -l", "299\n"),
+            ("cat /tmp/lines6k.txt | cat | grep line | wc -l", "301\n"),
+            (
+                "cat /tmp/lines6k.txt | tail -n 300 | head -n 1 | wc -l",
+                "1\n",
+            ),
+        ] {
+            assert_eq!(k.exec_command(cmd).stdout, want, "{cmd}");
+        }
+        let long = "z".repeat(9000);
+        let _ = k.vfs.write_file("/tmp/long", long.as_bytes(), false);
+        assert_eq!(
+            k.exec_command("cat /tmp/long | grep z | wc").stdout,
+            "1 1 9001\n"
+        );
+        let huge = "y".repeat(300_000);
+        let _ = k.vfs.write_file("/tmp/huge", huge.as_bytes(), false);
+        let out = k.exec_command("cat /tmp/huge");
+        assert_eq!(out.fault.as_deref(), Some("VmFault::StdoutLimitExceeded"));
+        assert!(out.stderr.contains("StdoutLimitExceeded"));
+    }
+
+    #[test]
+    fn quotes_and_backslashes_mean_what_they_do_in_posix() {
+        check(&[
+            ("echo hi > a\\ b; cat 'a b'", "hi\n"),
+            (r"echo a\;b \$USER \\", "a;b $USER \\\n"),
+            ("echo \"\\$USER \\\"q\\\" a\\nb\"", "$USER \"q\" a\\nb\n"),
+            ("x=1; echo \"$x\"2 ${x}3", "12 13\n"),
+            ("x='a b'; echo $x", "a b\n"),
+            ("echo \"(hi)\" 'a*b?' \"~{}\"", "(hi) a*b? ~{}\n"),
+            ("echo a\necho b # c\n# d\necho e", "a\nb\ne\n"),
+            ("# c\necho a", "a\n"),
+        ]);
+        let mut k = GlassKernel::new(31);
+        assert_eq!(k.exec_command("\"x=1\"").exit_code, 127);
+        assert_eq!(k.exec_command("\"(echo hi)\"").exit_code, 127);
+    }
+
+    /// Whatever the shell cannot do is an error that says so; nothing runs half-understood.
+    #[test]
+    fn unsupported_input_is_refused() {
+        for cmd in [
+            "cat d | wc -l < d",
+            "echo a > b > c",
+            "cat < d < d",
+            "X=1 echo hi",
+            "echo hi &",
+            "(echo hi) &",
+            "f() { echo x; }; f arg",
+            "f() { echo x; } > out",
+            "f() { echo x; } | cat",
+            "a;f() { echo x; }",
+            "echo 'open",
+            "echo \"open",
+            "echo open\\",
+            "(echo open",
+            "echo (hi)",
+            "echo hi)",
+            "echo a(b",
+            "echo $(pwd)",
+            "echo `pwd`",
+            "echo \"`pwd`\"",
+            "echo $",
+            "echo $?",
+            "echo $1",
+            "echo \"$@\"",
+            "echo ${x:-y}",
+            "echo ${x",
+            "echo *",
+            "ls d?",
+            "echo [ab]",
+            "echo {a,b}",
+            "echo ~",
+            "echo a\u{1}b",
+            "echo a &&",
+            "echo a ||",
+            "echo a && ; echo b",
+            "head -n bad d",
+            "head -n",
+            "tail -nx d",
+            "head -5 d",
+            "wc -w d",
+            "wc d d",
+            "cat -n d",
+            "grep",
+            "grep -v one d",
+            "grep one d d",
+            "grep '^one' d",
+            "head missing",
+            "ls -l",
+            "ls / /tmp",
+            "cd / /tmp",
+            "pwd x",
+            "ps aux",
+            "free -h",
+            "help me",
+            "mkdir",
+            "mkdir -p a/b",
+            "touch -c x",
+            "rm -rf d",
+            "kill",
+            "kill 2 3",
+            "kill -STOP 2",
+            "dd bs=1M",
+            "dd count=x",
+            "dd if=d",
+            "dd of=d/x",
+            "dd conv=sync",
+            "echo a | dd of=x",
+            "dd < d",
+            "echo -n hi",
+            "f() { cat; }; f < missing",
+            "x=1 < missing",
+            "cat < missing | wc",
+        ] {
+            let mut k = GlassKernel::new(32);
+            let _ = k.vfs.write_file("/home/user/d", b"one\n", false);
+            let out = k.exec_command(cmd);
+            assert_ne!(out.exit_code, 0, "{cmd}");
+            assert_eq!(
+                (out.stdout.as_str(), out.stderr.is_empty()),
+                ("", false),
+                "{cmd}"
+            );
+        }
+        // What looks like a loop but is not one does not run forever.
+        for cmd in ["while true; do echo done", "while true; dofoo; done"] {
+            assert!(parse_line(cmd).is_ok_and(|s| !matches!(s, Some(Stmt::WhileTrue(_)))));
+        }
+        let mut k = GlassKernel::new(33);
+        let pid = k.next_pid;
+        let _ = k.exec_command("(echo x)");
+        assert_eq!(k.exec_command(&format!("kill -9 {pid}")).exit_code, 0);
     }
 }

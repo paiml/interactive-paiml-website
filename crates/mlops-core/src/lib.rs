@@ -1559,7 +1559,7 @@ mod tests {
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'));
         assert!(pack.vllm_serve_cmd.starts_with("vllm serve path/to/model "));
-        // The image is for the reader to fill in: there is no public training image.
+        // The image is a placeholder: there is no public training image.
         assert!(pack
             .k8s_gpu_job_yaml
             .contains("image: registry.example.com/"));
@@ -1644,5 +1644,25 @@ mod tests {
         sim.dist_cfg.tp = 2;
         sim.dist_cfg.cp = usize::MAX;
         assert!(sim.export_run_pack().finops_receipt_md.contains("SHA-256"));
+    }
+
+    /// A multimodal config keeps its language model under `text_config`.
+    #[test]
+    fn hf_config_reads_text_config() {
+        let m = parse_hf_config_json(
+            r#"{"vision_config": {"num_hidden_layers": 27, "vocab_size": 9, "text_config": {"hidden_size": 1}},
+                "text_config": {"model_type": "gemma3_text", "num_hidden_layers": 34, "hidden_size": 2560,
+                    "num_attention_heads": 8, "rope": {"vocab_size": 3}, "vocab_size": 262208, "head_dim": 256},
+                "head_dim": null, "num_attention_heads": 16, "model_type": "gemma3", "intermediate_size": 7}"#,
+        )
+        .expect("gemma3 config");
+        assert_eq!((m.num_layers, m.hidden_size, m.num_heads), (34, 2560, 16));
+        assert_eq!((m.vocab_size, m.head_dim), (262_208, 256));
+        assert_eq!(m.id, "hf-gemma3");
+        let err = parse_hf_config_json(
+            r#"{"vision_config": {"num_hidden_layers": 2, "hidden_size": 8, "num_attention_heads": 2}, "text_config": null}"#,
+        )
+        .expect_err("vision only");
+        assert!(err.contains("num_hidden_layers"), "{err}");
     }
 }
