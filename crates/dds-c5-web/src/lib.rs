@@ -1,5 +1,5 @@
 //! `dds-c5-web` — 11 bespoke WebGL2 WASM simulations for Databricks Data Science Course 5
-//! (*Generative AI and LLMs for Data Science* / `dds-c5-generative-ai-and-llms-for-data-science`:
+//! (*SQL Production Pipelines & Window Analytics* / `dds-c5-sql-production-pipelines`:
 //! recursive CTE Elo, check towers, SQL K-grid, floor cut, rank ribbons, and 7-view DAG).
 
 pub mod geom3d;
@@ -160,7 +160,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         preset: DdsC5Preset::ScoreFloorCut,
         slug: "c5-score-floor-cut",
         snake: "c5_score_floor_cut",
-        aria: "3D player composite scores sliced by a minimum 10-starts floor plane",
+        aria: "3D player composite scores sliced by a minimum-starts floor plane",
         cam: [0.48, 0.38, 8.6, 0.0, 1.15, 0.0],
         orbit: 0.10,
         query: query_mvp_floor,
@@ -562,6 +562,8 @@ impl DdsC5Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    /// Orbit camera interactively; intentionally sets `FLAG_YAW_OVERRIDE` so manual user
+    /// inspection stays fixed rather than fighting ambient auto-orbit until `reset()` or `preset=`.
     pub fn orbit_camera(&mut self, d_yaw: f32, d_pitch: f32) {
         self.camera.orbit(d_yaw, d_pitch);
         self.flags |= FLAG_YAW_OVERRIDE | FLAG_DIRTY;
@@ -749,9 +751,9 @@ impl DdsC5Controller {
 
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
     ///
-    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
-    /// keys so `league=GER&preset=c5-view-dag` and `preset=c5-view-dag&league=GER` yield
-    /// identical state.
+    /// Processes `preset=` in pass 1 (resetting preset defaults) and `scenario=` in pass 2 before
+    /// all remaining overrides in pass 3, so `league=GER&preset=c5-view-dag`,
+    /// `min_starts=20&scenario=1`, and their reversed forms yield identical state.
     pub fn apply_params(&mut self, spec: &str) {
         for (key, val) in spec
             .split(['&', ';', ',', '\n', ' '])
@@ -765,7 +767,15 @@ impl DdsC5Controller {
             .split(['&', ';', ',', '\n', ' '])
             .filter_map(Self::split_param_pair)
         {
-            if key != "preset" {
+            if key == "scenario" {
+                self.set_scenario_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" && key != "scenario" {
                 self.apply_discrete_override(key, val);
                 self.apply_numeric_override(key, val);
             }
@@ -1519,5 +1529,14 @@ mod tests {
         assert_eq!(ctrl.scenario_idx, 0);
         ctrl.apply_params("seed=1211&preset=c5-check-towers");
         assert_eq!(ctrl.db.seed, 1211);
+        for (i, spec) in PRESET_SPECS.iter().enumerate() {
+            assert_eq!(spec.preset as usize, i);
+        }
+        let mut o1 = DdsC5Controller::new(DdsC5Preset::ScoreFloorCut, false);
+        let mut o2 = DdsC5Controller::new(DdsC5Preset::ScoreFloorCut, false);
+        o1.apply_params("min_starts=20&scenario=1");
+        o2.apply_params("scenario=1&min_starts=20");
+        assert_eq!(o1.params.min_starts, 20);
+        assert_eq!(o2.params.min_starts, 20);
     }
 }

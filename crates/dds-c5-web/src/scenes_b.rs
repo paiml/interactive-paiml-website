@@ -55,7 +55,7 @@ pub fn build_team_elo_colors(cache: &C5QueryCache, p: &SceneParams, batch: &mut 
     );
 }
 
-/// 8. `c5-sql-params-sweep` (C5 2.2.5): SQL `params` CTE sensitivity surface over `(w_rating, min_starts)`.
+/// 8. `c5-sql-params-sweep` (C5 2.2.5): SQL `params` CTE sensitivity surface over `(w_rating, min_starts)` using a 4-color cyclic palette with luminous boundary seams separating every adjacent winner change.
 pub fn build_sql_params_sweep(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.8, 0.65);
     let palette = [AMBER, EMERALD, BLUE, CORAL];
@@ -127,7 +127,7 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
     }
     let denom = n.saturating_sub(1).max(1) as f32;
 
-    for (idx, r) in slice.iter().enumerate() {
+    for idx in 0..n {
         let zl = -2.1 + (left_slot[idx] as f32 / denom) * 4.2;
         let zr = -2.1 + (idx as f32 / denom) * 4.2;
         let delta = left_slot[idx] as i32 - idx as i32;
@@ -140,7 +140,6 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
         let b = Vec3::new(2.8, 0.42 + (idx as f32) * 0.08, zr);
         let arch = 0.65 + (delta.unsigned_abs() as f32 * 0.14).min(1.3);
         let ctrl = Vec3::new(0.0, a.y + arch, (zl + zr) * 0.5);
-        let _ = r.score;
         push_sphere_lit(batch, a, 0.085, 6, 8, BLUE, 1.0);
         push_sphere_lit(batch, b, 0.085, 6, 8, AMBER, 1.0);
         batch.push_point(ctrl, [col[0], col[1], col[2], 0.85]);

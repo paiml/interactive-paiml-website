@@ -91,7 +91,7 @@ pub fn build_update_rule_layers(cache: &C5QueryCache, p: &SceneParams, batch: &m
     }
 }
 
-/// 2. `c5-order-date-slots` (C5 1.2.2): Matches grouped by distinct `day_index` date slots with same-day match ID stacks.
+/// 2. `c5-order-date-slots` (C5 1.2.2): First 10 distinct `day_index` date slots (`0..10`) with up to 7 same-day match ID stacks per date (`rank_in_day < 7`, capped for visual legibility).
 pub fn build_order_date_slots(cache: &C5QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.4, 0.65);
     let fall = p

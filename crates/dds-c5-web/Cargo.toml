@@ -3,7 +3,7 @@ name = "dds-c5-web"
 version = "0.1.0"
 edition = "2021"
 license = "CC0-1.0"
-description = "11 bespoke WebGL2 WASM simulations for Databricks Data Science Course 5 (Generative AI and LLMs for Data Science + European Soccer CC0 synthetic data + SIM-BRIDGE-001)"
+description = "11 bespoke WebGL2 WASM simulations for Databricks Data Science Course 5 (SQL Production Pipelines & Window Analytics + European Soccer CC0 synthetic data + SIM-BRIDGE-001)"
 
 [workspace]
 
