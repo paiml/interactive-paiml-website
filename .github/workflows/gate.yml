@@ -100,6 +100,8 @@ jobs:
       - name: Build, Conformance & SHACL Gate
         working-directory: site
         run: |
+          export SITE_COMMIT="$(git rev-parse HEAD)"
+          export SITE_COMMIT_TIME="$(git show -s --format=%cI HEAD)"
           cargo run --locked -p site-prerender -- . public
           cargo run --locked -p site-gates -- --emit-nt /tmp/site.nt . public
           pv shape-validate --shapes gates/shapes.yaml /tmp/site.nt
