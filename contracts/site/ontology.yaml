@@ -45,6 +45,8 @@ concepts:
     doc: "Pure-Rust deterministic interactive simulation implementing SimProduct and optional facets."
   SimScenario:
     doc: "Ordered beat-driven deterministic scenario for share-hook (12-15s) or lecture (60-120s) captures with beat-boundary state hash, frame hash, and narration timeline."
+  SimLab:
+    doc: "Track E Coursera Lab Pack pairing failing starter_state and passing solution_state across 3-5 verifiable tasks plus seed-varied numerical quiz bank."
 
 subsumes:
   - sub: ScriptedPage
@@ -109,6 +111,10 @@ roles:
     domain: SimProduct
     range: SimScenario
     doc: "SimProduct executes ordered deterministic SimScenario beats."
+  hasSimLab:
+    domain: SimProduct
+    range: SimLab
+    doc: "SimProduct publishes a Track E Coursera SimLab pack verified starter-fail and solution-pass."
 
 symbols:
   - name: "∀"
@@ -270,6 +276,18 @@ symbols:
   - name: mattePillFontPxAt480
     kind: function
     doc: "Rendered font height in pixels of URL pill at 480px viewport width (>= 14px)"
+  - name: labTaskCount
+    kind: function
+    doc: "Count of verifiable tasks declared in a Track E SimLab pack (3..=5)"
+  - name: starterChecksAllFail
+    kind: predicate
+    doc: "True when 100% of SimLab task check_ids evaluate to false on starter_state"
+  - name: solutionChecksAllPass
+    kind: predicate
+    doc: "True when 100% of SimLab task check_ids evaluate to true on solution_state"
+  - name: quizAnswersSeeded
+    kind: predicate
+    doc: "True when SimLab quiz bank contains finite seed-varied numerical values with zero forgeable completion codes"
 
 worlds:
   RenderedSite:
@@ -322,6 +340,9 @@ entity_types:
   - name: sim-scenario
     extractor: pv-contract
     implemented: true
+  - name: sim-lab
+    extractor: pv-contract
+    implemented: true
 
 entity_type_target_class:
   site-page: "ont:Page"
@@ -334,6 +355,7 @@ entity_type_target_class:
   sim-state: "ont:SimState"
   sim-product: "ont:SimProduct"
   sim-scenario: "ont:SimScenario"
+  sim-lab: "ont:SimLab"
 
 not_expressible:
   - key: symbols

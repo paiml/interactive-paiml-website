@@ -1624,6 +1624,15 @@ impl SimProduct for GlassKernel {
                 default: MAX_GAS_PER_CMD as f64,
                 unit: "gas",
             },
+            ControlSpec {
+                key: "mem_max_bytes",
+                label: "cgroup memory.max",
+                min: 256.0,
+                max: MAX_VFS_BYTES as f64,
+                step: 1024.0,
+                default: MAX_VFS_BYTES as f64,
+                unit: "B",
+            },
         ]
     }
 
@@ -1632,6 +1641,8 @@ impl SimProduct for GlassKernel {
         s.params
             .insert("pids_max".into(), self.cgroup.pids_max as f64);
         s.params.insert("max_gas".into(), f64::from(self.max_gas));
+        s.params
+            .insert("mem_max_bytes".into(), self.cgroup.mem_max_bytes as f64);
         s
     }
 
@@ -1644,6 +1655,13 @@ impl SimProduct for GlassKernel {
         }
         if let Some(&v) = clamped.params.get("max_gas") {
             self.max_gas = (v.round() as u32).clamp(100, MAX_GAS_PER_CMD);
+        }
+        if let Some(&v) = clamped.params.get("mem_max_bytes") {
+            self.cgroup.mem_max_bytes = (v.round() as usize).clamp(256, MAX_VFS_BYTES);
+            let _ = self.set_env(
+                "CGROUP_MEM_MAX".to_string(),
+                self.cgroup.mem_max_bytes.to_string(),
+            );
         }
         Ok(())
     }
@@ -1702,6 +1720,24 @@ impl SimProduct for GlassKernel {
                 id: "proc-quota".into(),
                 passed: self.active_proc_count() <= MAX_PROCS,
                 detail: format!("{} active", self.active_proc_count()),
+            },
+            CheckResult {
+                id: "pids-budget-adequate".into(),
+                passed: self.cgroup.pids_max >= 16,
+                detail: format!("pids.max={}", self.cgroup.pids_max),
+            },
+            CheckResult {
+                id: "cgroup-mem-headroom".into(),
+                passed: self.vfs.used_bytes.saturating_mul(2) <= self.cgroup.mem_max_bytes,
+                detail: format!(
+                    "vfs={}B mem.max={}B",
+                    self.vfs.used_bytes, self.cgroup.mem_max_bytes
+                ),
+            },
+            CheckResult {
+                id: "gas-budget-adequate".into(),
+                passed: self.max_gas >= 10_000,
+                detail: format!("max_gas={}", self.max_gas),
             },
         ]
     }

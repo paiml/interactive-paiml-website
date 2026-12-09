@@ -958,6 +958,12 @@ impl SimProduct for K8sCluster {
             .values()
             .filter(|p| p.phase == PodPhase::Running && p.probes.ready)
             .count();
+        let total_restarts: u32 = self.pods.values().map(|p| p.restarts).sum();
+        let oom_events = self
+            .shockwaves
+            .iter()
+            .filter(|ev| ev.kind == "OOMKill")
+            .count();
         vec![
             CheckResult {
                 id: "etcd-monotonic".into(),
@@ -968,6 +974,16 @@ impl SimProduct for K8sCluster {
                 id: "ready-pods".into(),
                 passed: ready > 0,
                 detail: format!("ready={ready}"),
+            },
+            CheckResult {
+                id: "zero-oom-restarts".into(),
+                passed: total_restarts == 0,
+                detail: format!("restarts={total_restarts}"),
+            },
+            CheckResult {
+                id: "no-oom-shockwaves".into(),
+                passed: oom_events == 0,
+                detail: format!("oom_events={oom_events}"),
             },
         ]
     }

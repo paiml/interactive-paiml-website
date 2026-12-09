@@ -12,6 +12,84 @@ pub use cluster::{
 };
 pub use etcd::{EtcdStore, WatchEvent, WatchKind};
 
+/// Build the Track E Coursera Lab Pack for `k8s-living-rack` (OOMKill cascade starter
+/// state -> healthy zero-restart cluster solution state).
+#[must_use]
+pub fn flagship_lab_pack() -> sim_contract_core::LabPackV1 {
+    use sim_contract_core::{LabPackV1, LabTask, SeededQuizItem, SimProduct, SimStateV1};
+
+    let mut starter = SimStateV1::new("k8s-living-rack", "oom-cascade", 4202);
+    starter.params.insert("traffic_rps".into(), 1500.0);
+    starter.params.insert("mem_per_rps_mib".into(), 10.0);
+
+    let mut solution = SimStateV1::new("k8s-living-rack", "healthy-steady", 4202);
+    solution.params.insert("traffic_rps".into(), 180.0);
+    solution.params.insert("mem_per_rps_mib".into(), 2.5);
+
+    let mut probe = K8sCluster::new_default(4202);
+    probe
+        .import_state(&solution)
+        .expect("k8s solution state valid");
+    probe.step_tick(1.0);
+    let snap = probe.snapshot();
+    let ready_pods = snap
+        .pods
+        .iter()
+        .filter(|p| p.phase == PodPhase::Running && p.ready)
+        .count() as f64;
+    let avg_mem_mib = snap.pods.iter().map(|p| f64::from(p.mem_mib)).sum::<f64>()
+        / (snap.pods.len().max(1) as f64);
+
+    LabPackV1 {
+        id: "lab-k8s-oomkill-recovery".into(),
+        page_id: "k8s-living-rack".into(),
+        title: "Diagnose and Eliminate a Kubernetes cgroup OOMKill Cascade".into(),
+        learning_objective: "Bring a CrashLoopBackOff API deployment back to full readiness with zero OOMKill shockwaves.".into(),
+        starter_state: starter,
+        solution_state: solution,
+        tasks: vec![
+            LabTask {
+                id: "restore-ready-pods".into(),
+                prompt: "Eliminate pod crashes so at least one API replica stays Running and Ready.".into(),
+                hint: "Lower traffic_rps or mem_per_rps_mib so per-pod memory stays below the 1024 MiB limit.".into(),
+                check_id: "ready-pods".into(),
+            },
+            LabTask {
+                id: "eliminate-oom-restarts".into(),
+                prompt: "Stabilize per-pod memory demand so container restart count remains 0.".into(),
+                hint: "Keep (traffic_rps / 3) * mem_per_rps_mib <= 1024 MiB.".into(),
+                check_id: "zero-oom-restarts".into(),
+            },
+            LabTask {
+                id: "clear-oom-shockwaves".into(),
+                prompt: "Prevent any cgroup OOMKill shockwave events from firing during steady traffic.".into(),
+                hint: "With traffic_rps=180 and mem_per_rps_mib=2.5, each pod uses 150 MiB.".into(),
+                check_id: "no-oom-shockwaves".into(),
+            },
+        ],
+        quiz_bank: vec![
+            SeededQuizItem {
+                id: "k8s-q1-ready-count".into(),
+                seed: 4202,
+                question: "After stabilizing the cluster under seed 4202 (traffic_rps=180, mem_per_rps_mib=2.5), how many pods are Ready?".into(),
+                expected_value: ready_pods,
+                tolerance: 0.0,
+                unit: "pods".into(),
+                explanation: "All 3 API replicas remain scheduled and pass readiness probes.".into(),
+            },
+            SeededQuizItem {
+                id: "k8s-q2-avg-mem-mib".into(),
+                seed: 4202,
+                question: "What is the steady-state average memory consumption per API pod in MiB?".into(),
+                expected_value: avg_mem_mib,
+                tolerance: 1.0,
+                unit: "MiB".into(),
+                explanation: "180 RPS split evenly across 3 pods at 2.5 MiB/RPS yields 150 MiB per pod.".into(),
+            },
+        ],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,5 +597,22 @@ mod tests {
         st.params.clear();
         st.camera = None;
         c.import_state(&st).expect("import empty");
+    }
+
+    #[test]
+    fn track_e_k8s_lab_pack_verifies_and_exports_coursera() {
+        let pack = flagship_lab_pack();
+        let mut starter = K8sCluster::new_default(4202);
+        let mut solution = K8sCluster::new_default(4202);
+        let rep = sim_contract_core::verify_lab_pack(&pack, &mut starter, &mut solution)
+            .expect("k8s lab pack must verify starter-fail and solution-pass");
+        assert!(rep.passed);
+        assert_eq!(rep.starter_failed_checks.len(), 3);
+        assert_eq!(rep.solution_passed_checks.len(), 3);
+        let md =
+            sim_contract_core::export_coursera_markdown(&pack, "https://interactive.paiml.com")
+                .expect("coursera export");
+        assert!(md.contains("lab-k8s-oomkill-recovery"));
+        assert!(md.contains("k8s-q2-avg-mem-mib"));
     }
 }

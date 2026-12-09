@@ -3,17 +3,23 @@
 //!   streaming inflate bomb guard, parameter clamping, and non-autorun script isolation.
 //! - `sim-product-v1`: `SimProduct` trait + `CommandCap` / `ManifestCap` / `Camera3dCap`.
 //! - `sim-scenario-v1`: Ordered beat-driven deterministic scenario runner & profile checks.
+//! - `sim-lab-v1`: Track E Coursera lab pack verifier & seed-varied quiz exporter.
 //! - 2-part WebGL visual parity verifier.
 
 #![forbid(unsafe_code)]
 
 pub mod hash;
+pub mod lab;
 pub mod parity;
 pub mod product;
 pub mod scenario;
 pub mod state;
 
 pub use hash::{digest_hex, sha256, sha256_hex};
+pub use lab::{
+    export_coursera_markdown, validate_lab_pack, verify_lab_pack, LabPackV1, LabTask,
+    LabVerificationReport, SeededQuizItem, MAX_LAB_TASKS, MIN_LAB_TASKS,
+};
 pub use parity::{
     verify_visual_parity, ParityReport, RgbaFrame, TokenParity, GROUND_RGB, SOVEREIGN_TOKENS,
     TOKEN_MSAA_NOISE_FLOOR_PX,
@@ -680,5 +686,325 @@ mod tests {
             rgba: vec![0; 4],
         };
         assert!(verify_visual_parity(&bad_buf, &bad_buf).is_err());
+    }
+
+    struct LabTestSim {
+        a: f64,
+        b: f64,
+        c: f64,
+        omit_check_c: bool,
+        constant_hash: bool,
+    }
+
+    impl LabTestSim {
+        fn new() -> Self {
+            Self {
+                a: 0.0,
+                b: 0.0,
+                c: 0.0,
+                omit_check_c: false,
+                constant_hash: false,
+            }
+        }
+    }
+
+    impl SimProduct for LabTestSim {
+        fn meta(&self) -> ProductMeta {
+            ProductMeta {
+                page_id: "lab-test",
+                title: "Lab Test Sim",
+                domain: "test",
+                default_preset: "starter",
+            }
+        }
+
+        fn controls(&self) -> Vec<ControlSpec> {
+            vec![
+                ControlSpec {
+                    key: "a",
+                    label: "A",
+                    min: 0.0,
+                    max: 10.0,
+                    step: 1.0,
+                    default: 0.0,
+                    unit: "u",
+                },
+                ControlSpec {
+                    key: "b",
+                    label: "B",
+                    min: 0.0,
+                    max: 10.0,
+                    step: 1.0,
+                    default: 0.0,
+                    unit: "u",
+                },
+                ControlSpec {
+                    key: "c",
+                    label: "C",
+                    min: 0.0,
+                    max: 10.0,
+                    step: 1.0,
+                    default: 0.0,
+                    unit: "u",
+                },
+            ]
+        }
+
+        fn export_state(&self) -> SimStateV1 {
+            let mut s = SimStateV1::new("lab-test", "starter", 1);
+            s.params.insert("a".into(), self.a);
+            s.params.insert("b".into(), self.b);
+            s.params.insert("c".into(), self.c);
+            s
+        }
+
+        fn import_state(&mut self, state: &SimStateV1) -> Result<(), ContractError> {
+            if let Some(&v) = state.params.get("a") {
+                self.a = v;
+            }
+            if let Some(&v) = state.params.get("b") {
+                self.b = v;
+            }
+            if let Some(&v) = state.params.get("c") {
+                self.c = v;
+            }
+            Ok(())
+        }
+
+        fn state_hash(&self) -> [u8; 32] {
+            if self.constant_hash {
+                return sha256(b"constant");
+            }
+            sha256(format!("{}:{}:{}", self.a, self.b, self.c).as_bytes())
+        }
+
+        fn step_tick(&mut self, _dt_s: f64) {}
+
+        fn checks(&self) -> Vec<CheckResult> {
+            let mut out = vec![
+                CheckResult {
+                    id: "chk-a".into(),
+                    passed: self.a >= 5.0,
+                    detail: format!("a={}", self.a),
+                },
+                CheckResult {
+                    id: "chk-b".into(),
+                    passed: self.b >= 5.0,
+                    detail: format!("b={}", self.b),
+                },
+            ];
+            if !self.omit_check_c {
+                out.push(CheckResult {
+                    id: "chk-c".into(),
+                    passed: self.c >= 5.0,
+                    detail: format!("c={}", self.c),
+                });
+            }
+            out
+        }
+    }
+
+    fn sample_lab_pack() -> LabPackV1 {
+        let mut starter = SimStateV1::new("lab-test", "broken", 101);
+        starter.params.insert("a".into(), 1.0);
+        starter.params.insert("b".into(), 1.0);
+        starter.params.insert("c".into(), 1.0);
+
+        let mut solution = SimStateV1::new("lab-test", "fixed", 101);
+        solution.params.insert("a".into(), 8.0);
+        solution.params.insert("b".into(), 8.0);
+        solution.params.insert("c".into(), 8.0);
+
+        LabPackV1 {
+            id: "lab-01".into(),
+            page_id: "lab-test".into(),
+            title: "Track E Calibration Lab".into(),
+            learning_objective: "Fix all three failing invariants from starter to solution.".into(),
+            starter_state: starter,
+            solution_state: solution,
+            tasks: vec![
+                LabTask {
+                    id: "task-1".into(),
+                    prompt: "Raise A >= 5".into(),
+                    hint: "Set a=8".into(),
+                    check_id: "chk-a".into(),
+                },
+                LabTask {
+                    id: "task-2".into(),
+                    prompt: "Raise B >= 5".into(),
+                    hint: "Set b=8".into(),
+                    check_id: "chk-b".into(),
+                },
+                LabTask {
+                    id: "task-3".into(),
+                    prompt: "Raise C >= 5".into(),
+                    hint: "Set c=8".into(),
+                    check_id: "chk-c".into(),
+                },
+            ],
+            quiz_bank: vec![SeededQuizItem {
+                id: "q1".into(),
+                seed: 101,
+                question: "Under seed 101, what is the fixed metric sum?".into(),
+                expected_value: 24.0,
+                tolerance: 0.1,
+                unit: "units".into(),
+                explanation: "8 + 8 + 8 = 24 units.".into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn lab_pack_verifies_starter_fail_and_solution_pass_and_exports_coursera_md() {
+        let pack = sample_lab_pack();
+        let mut s_sim = LabTestSim::new();
+        let mut f_sim = LabTestSim::new();
+        let rep = verify_lab_pack(&pack, &mut s_sim, &mut f_sim).expect("valid lab pack");
+        assert!(rep.passed);
+        assert_eq!(rep.lab_id, "lab-01");
+        assert_eq!(rep.starter_failed_checks, vec!["chk-a", "chk-b", "chk-c"]);
+        assert_eq!(rep.solution_passed_checks, vec!["chk-a", "chk-b", "chk-c"]);
+        assert_ne!(rep.starter_hash, rep.solution_hash);
+
+        let md = export_coursera_markdown(&pack, "https://interactive.paiml.com/")
+            .expect("coursera markdown");
+        assert!(md.contains("# Track E Calibration Lab"));
+        assert!(md.contains("https://interactive.paiml.com/simulations/lab-test/#s="));
+        assert!(md.contains("quiz_bank:"));
+        assert!(md.contains("expected_value: 24.0000"));
+
+        // Large starter state overflows URL -> emits .paimlsim attachment fallback cleanly
+        let mut big = pack.clone();
+        let mut script = String::with_capacity(8000);
+        for i in 0..1000u32 {
+            script.push_str(&format!("{:08x}", i.wrapping_mul(2_654_435_761u32)));
+        }
+        big.starter_state.script = Some(script);
+        let big_md =
+            export_coursera_markdown(&big, "https://interactive.paiml.com").expect("file fallback");
+        assert!(big_md.contains(".paimlsim"));
+        assert!(big_md.contains("sha256:"));
+
+        // Cover LabTestSim unused trait methods & empty import_state so host test coverage stays 100%
+        assert_eq!(s_sim.meta().page_id, "lab-test");
+        assert_eq!(s_sim.controls().len(), 3);
+        assert_eq!(s_sim.export_state().page_id, "lab-test");
+        s_sim
+            .import_state(&SimStateV1::new("lab-test", "empty", 1))
+            .expect("empty import");
+    }
+
+    #[test]
+    fn lab_pack_falsifiers_refuse_invalid_packs_and_vacuous_checks() {
+        let base = sample_lab_pack();
+
+        // Empty required metadata
+        let mut bad = base.clone();
+        bad.id = " ".into();
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        bad.page_id.clear();
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        bad.title.clear();
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        bad.learning_objective.clear();
+        assert!(validate_lab_pack(&bad).is_err());
+
+        // Page ID mismatch
+        let mut bad = base.clone();
+        bad.starter_state.page_id = "other".into();
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        bad.solution_state.page_id = "other".into();
+        assert!(validate_lab_pack(&bad).is_err());
+
+        // Task count bounds (<3 or >5)
+        let mut bad = base.clone();
+        bad.tasks.pop();
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        for i in 4..=6 {
+            bad.tasks.push(LabTask {
+                id: format!("task-{i}"),
+                prompt: "p".into(),
+                hint: "h".into(),
+                check_id: format!("chk-{i}"),
+            });
+        }
+        assert!(validate_lab_pack(&bad).is_err());
+
+        // Duplicate task ID & duplicate check ID
+        let mut bad = base.clone();
+        bad.tasks[1].id = bad.tasks[0].id.clone();
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        bad.tasks[1].check_id = bad.tasks[0].check_id.clone();
+        assert!(validate_lab_pack(&bad).is_err());
+
+        // Quiz bank validation: empty, duplicate id, NaN expected, negative tolerance, completion_code
+        let mut bad = base.clone();
+        bad.quiz_bank.clear();
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        bad.quiz_bank.push(base.quiz_bank[0].clone());
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        bad.quiz_bank[0].expected_value = f64::NAN;
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        bad.quiz_bank[0].tolerance = -0.1;
+        assert!(validate_lab_pack(&bad).is_err());
+        let mut bad = base.clone();
+        bad.quiz_bank[0].question = "Enter the completion code shown at the end".into();
+        assert!(validate_lab_pack(&bad).is_err());
+
+        // Empty base_url refused on export
+        assert!(export_coursera_markdown(&base, "   ").is_err());
+
+        // Starter check unexpectedly passes -> REFUSED
+        let mut starter_passes = base.clone();
+        starter_passes.starter_state.params.insert("a".into(), 9.0);
+        let err = verify_lab_pack(
+            &starter_passes,
+            &mut LabTestSim::new(),
+            &mut LabTestSim::new(),
+        )
+        .expect_err("starter pass must fail");
+        assert!(err
+            .to_string()
+            .contains("starter_check_unexpectedly_passed"));
+
+        // Solution check fails -> REFUSED
+        let mut sol_fails = base.clone();
+        sol_fails.solution_state.params.insert("b".into(), 0.0);
+        let err = verify_lab_pack(&sol_fails, &mut LabTestSim::new(), &mut LabTestSim::new())
+            .expect_err("solution fail must fail");
+        assert!(err.to_string().contains("solution_check_failed"));
+
+        // Missing check_id on starter or solution -> REFUSED
+        let mut missing_starter = LabTestSim::new();
+        missing_starter.omit_check_c = true;
+        let err = verify_lab_pack(&base, &mut missing_starter, &mut LabTestSim::new())
+            .expect_err("missing starter check");
+        assert!(err.to_string().contains("starter_missing_check_id"));
+
+        let mut missing_sol = LabTestSim::new();
+        missing_sol.omit_check_c = true;
+        let err = verify_lab_pack(&base, &mut LabTestSim::new(), &mut missing_sol)
+            .expect_err("missing solution check");
+        assert!(err.to_string().contains("solution_missing_check_id"));
+
+        // Identical starter & solution hash -> REFUSED
+        let mut const_s = LabTestSim::new();
+        const_s.constant_hash = true;
+        let mut const_f = LabTestSim::new();
+        const_f.constant_hash = true;
+        let err = verify_lab_pack(&base, &mut const_s, &mut const_f)
+            .expect_err("identical hashes must fail");
+        assert!(err
+            .to_string()
+            .contains("identical_starter_and_solution_hash"));
     }
 }

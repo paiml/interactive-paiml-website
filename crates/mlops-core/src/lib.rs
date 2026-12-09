@@ -306,6 +306,15 @@ impl SimProduct for MlopsPreFlightSim {
             "sharding".into(),
             sharding_slug(self.dist_cfg.sharding).into(),
         );
+        patches.insert(
+            "chunked_ce".into(),
+            if self.train_cfg.chunked_ce {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+        );
         s.patches = Some(patches);
         s
     }
@@ -341,6 +350,9 @@ impl SimProduct for MlopsPreFlightSim {
             if let Some(sh) = patches.get("sharding") {
                 apply_sharding_slug(&mut self.dist_cfg, sh);
             }
+            if let Some(ce) = patches.get("chunked_ce") {
+                self.train_cfg.chunked_ce = ce != "false";
+            }
         }
         Ok(())
     }
@@ -368,7 +380,98 @@ impl SimProduct for MlopsPreFlightSim {
                 passed: inf.fits_gpu,
                 detail: format!("{:.2} / {:.0} GiB", inf.total_vram_gib, self.gpu.vram_gib),
             },
+            CheckResult {
+                id: "logits-peak-bounded".into(),
+                passed: tr.vocab_logits_gib <= 2.0,
+                detail: format!("{:.2} GiB logits", tr.vocab_logits_gib),
+            },
         ]
+    }
+}
+
+/// Build the Track E Coursera Lab Pack for `llm-gpu-theater` (broken 32B Full-FT OOM
+/// starter state -> fixed QLoRA + Q4_K_M + chunked CE solution state).
+#[must_use]
+pub fn flagship_lab_pack() -> sim_contract_core::LabPackV1 {
+    use sim_contract_core::{LabPackV1, LabTask, SeededQuizItem};
+    use std::collections::BTreeMap;
+
+    let mut starter = SimStateV1::new("mlops-gpu-theater", "qwen2.5-32b", 4201);
+    starter.params.insert("micro_batch_size".into(), 8.0);
+    starter.params.insert("seq_len".into(), 32_768.0);
+    starter.params.insert("dp".into(), 1.0);
+    starter.patches = Some(BTreeMap::from([
+        ("gpu".into(), "a100-80gb".into()),
+        ("method".into(), "full-ft".into()),
+        ("quant".into(), "bf16".into()),
+        ("sharding".into(), "none".into()),
+        ("chunked_ce".into(), "false".into()),
+    ]));
+
+    let mut solution = SimStateV1::new("mlops-gpu-theater", "qwen2.5-32b", 4201);
+    solution.params.insert("micro_batch_size".into(), 2.0);
+    solution.params.insert("seq_len".into(), 4096.0);
+    solution.params.insert("dp".into(), 1.0);
+    solution.patches = Some(BTreeMap::from([
+        ("gpu".into(), "a100-80gb".into()),
+        ("method".into(), "qlora".into()),
+        ("quant".into(), "q4_k_m".into()),
+        ("sharding".into(), "none".into()),
+        ("chunked_ce".into(), "true".into()),
+    ]));
+
+    let mut probe = MlopsPreFlightSim::new(4201);
+    probe.import_state(&solution).expect("solution state valid");
+    let tr = compute_training_vram(&probe.model, &probe.gpu, &probe.train_cfg);
+    let inf = compute_inference_roofline(&probe.model, &probe.gpu, &probe.infer_cfg);
+
+    LabPackV1 {
+        id: "lab-mlops-oom-to-qlora".into(),
+        page_id: "mlops-gpu-theater".into(),
+        title: "Rescue a 32B LLM Run from A100 OOM to Production QLoRA + Q4_K_M".into(),
+        learning_objective: "Eliminate training OOM, inference KV-cache OOM, and FP32 vocab logits spikes on a single A100 80GB GPU.".into(),
+        starter_state: starter,
+        solution_state: solution,
+        tasks: vec![
+            LabTask {
+                id: "fit-training-vram".into(),
+                prompt: "Switch Qwen2.5-32B from Full FT to NF4 QLoRA so training fits inside 79.15 GiB HBM.".into(),
+                hint: "Select method=qlora and reduce seq_len from 32768 to 4096 with micro_batch_size=2.".into(),
+                check_id: "train-vram-fit".into(),
+            },
+            LabTask {
+                id: "fit-inference-vram".into(),
+                prompt: "Quantize serving weights to Q4_K_M so inference weights + KV cache fit inside A100 HBM.".into(),
+                hint: "Switch serving quantization from bf16 to q4_k_m.".into(),
+                check_id: "infer-vram-fit".into(),
+            },
+            LabTask {
+                id: "bound-logits-peak".into(),
+                prompt: "Enable chunked cross-entropy (Liger-style) to keep FP32 vocabulary logits peak <= 2.0 GiB.".into(),
+                hint: "Set chunked_ce=true to avoid materializing the full [B, S, 152064] FP32 logits tensor.".into(),
+                check_id: "logits-peak-bounded".into(),
+            },
+        ],
+        quiz_bank: vec![
+            SeededQuizItem {
+                id: "mlops-q1-train-gib".into(),
+                seed: 4201,
+                question: "With Qwen2.5-32B QLoRA (B=2, S=4096, chunked CE) on A100 80GB, what is the total training VRAM in GiB?".into(),
+                expected_value: tr.total_gib,
+                tolerance: 0.25,
+                unit: "GiB".into(),
+                explanation: "NF4 base weights plus BF16 embeddings/lm_head, LoRA adapters, and selective checkpointing fit well below 79.15 GiB.".into(),
+            },
+            SeededQuizItem {
+                id: "mlops-q2-decode-tps".into(),
+                seed: 4201,
+                question: "For Qwen2.5-32B Q4_K_M (B=2, S=4096) on A100 80GB, what is the HBM-bandwidth-bound decode throughput in tok/s?".into(),
+                expected_value: inf.decode_tok_per_s,
+                tolerance: 1.0,
+                unit: "tok/s".into(),
+                explanation: "Decode throughput is governed by HBM bandwidth divided by per-step weight + KV bytes read.".into(),
+            },
+        ],
     }
 }
 
@@ -1333,5 +1436,32 @@ mod tests {
         sim.import_state(&empty_patches).expect("empty patches ok");
         empty_patches.patches = None;
         sim.import_state(&empty_patches).expect("none patches ok");
+    }
+
+    #[test]
+    fn track_e_mlops_lab_pack_verifies_and_exports_coursera() {
+        let pack = flagship_lab_pack();
+        let mut starter = MlopsPreFlightSim::new(4201);
+        let mut solution = MlopsPreFlightSim::new(4201);
+        let rep = sim_contract_core::verify_lab_pack(&pack, &mut starter, &mut solution)
+            .expect("mlops lab pack must verify starter-fail and solution-pass");
+        assert!(rep.passed);
+        assert_eq!(rep.starter_failed_checks.len(), 3);
+        assert_eq!(rep.solution_passed_checks.len(), 3);
+        let md =
+            sim_contract_core::export_coursera_markdown(&pack, "https://interactive.paiml.com")
+                .expect("coursera export");
+        assert!(md.contains("lab-mlops-oom-to-qlora"));
+        assert!(md.contains("mlops-q1-train-gib"));
+        assert!(starter
+            .export_state()
+            .patches
+            .as_ref()
+            .is_some_and(|p| p.get("chunked_ce").map(String::as_str) == Some("false")));
+        assert!(solution
+            .export_state()
+            .patches
+            .as_ref()
+            .is_some_and(|p| p.get("chunked_ce").map(String::as_str) == Some("true")));
     }
 }

@@ -14,6 +14,85 @@ pub use kernel::{
 pub use parser::{parse_line, ChainOp, Pipeline, Redir, SimpleCommand, Stmt};
 pub use vfs::{Inode, InodeKind, PageCache, Vfs, VfsError, ZramSlab, MAX_INODES, MAX_VFS_BYTES};
 
+/// Build the Track E Coursera Lab Pack for `glass-kernel-os` (starved cgroup & gas
+/// limits starter state -> properly provisioned metered kernel solution state).
+#[must_use]
+pub fn flagship_lab_pack() -> sim_contract_core::LabPackV1 {
+    use sim_contract_core::{
+        CommandCap, LabPackV1, LabTask, SeededQuizItem, SimProduct, SimStateV1,
+    };
+
+    let mut starter = SimStateV1::new("webos-glass-kernel", "starved-cgroup", 4203);
+    starter.params.insert("pids_max".into(), 4.0);
+    starter.params.insert("max_gas".into(), 500.0);
+    starter.params.insert("mem_max_bytes".into(), 256.0);
+
+    let mut solution = SimStateV1::new("webos-glass-kernel", "healthy-sandbox", 4203);
+    solution.params.insert("pids_max".into(), 64.0);
+    solution.params.insert("max_gas".into(), 200_000.0);
+    solution
+        .params
+        .insert("mem_max_bytes".into(), MAX_VFS_BYTES as f64);
+
+    let mut probe = GlassKernel::new(4203);
+    probe
+        .import_state(&solution)
+        .expect("webos solution state valid");
+    let hook_out = probe.exec_command("cat /var/log/access.log | grep 500 | wc -l");
+    let err_count = hook_out.stdout.trim().parse::<f64>().unwrap_or(0.0);
+    let sigpipe_out = probe.exec_command("yes | head -n 5");
+    let sigpipe_gas = f64::from(sigpipe_out.gas_used);
+
+    LabPackV1 {
+        id: "lab-webos-cgroup-hardening".into(),
+        page_id: "webos-glass-kernel".into(),
+        title: "Provision cgroup Limits & Gas Metering on the Glass Kernel".into(),
+        learning_objective: "Fix starved pids.max, memory.max, and command gas limits so POSIX pipelines execute cleanly without fork/OOM/gas faults.".into(),
+        starter_state: starter,
+        solution_state: solution,
+        tasks: vec![
+            LabTask {
+                id: "raise-pids-max".into(),
+                prompt: "Increase cgroup pids.max to at least 16 so multi-stage shell pipelines can spawn without EAGAIN.".into(),
+                hint: "Set pids_max=64 (the sandbox ceiling).".into(),
+                check_id: "pids-budget-adequate".into(),
+            },
+            LabTask {
+                id: "restore-cgroup-memory-headroom".into(),
+                prompt: "Configure cgroup memory.max with at least 2x headroom over seeded VFS storage.".into(),
+                hint: "Set mem_max_bytes=4194304 (4 MiB).".into(),
+                check_id: "cgroup-mem-headroom".into(),
+            },
+            LabTask {
+                id: "restore-gas-budget".into(),
+                prompt: "Raise command gas limit to at least 10,000 ticks so legitimate pipelines finish while infinite loops still halt.".into(),
+                hint: "Set max_gas=200000.".into(),
+                check_id: "gas-budget-adequate".into(),
+            },
+        ],
+        quiz_bank: vec![
+            SeededQuizItem {
+                id: "webos-q1-http-500-count".into(),
+                seed: 4203,
+                question: "After restoring kernel budgets under seed 4203, what integer does `cat /var/log/access.log | grep 500 | wc -l` print?".into(),
+                expected_value: err_count,
+                tolerance: 0.0,
+                unit: "lines".into(),
+                explanation: "The seeded access log contains exactly 3 HTTP 500 error lines.".into(),
+            },
+            SeededQuizItem {
+                id: "webos-q2-sigpipe-gas".into(),
+                seed: 4203,
+                question: "How many deterministic gas ticks does `yes | head -n 5` consume before SIGPIPE terminates `yes`?".into(),
+                expected_value: sigpipe_gas,
+                tolerance: 1.0,
+                unit: "gas".into(),
+                explanation: "Cooperative 4 KiB pipe backpressure delivers SIGPIPE in well under 50 gas ticks.".into(),
+            },
+        ],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,5 +571,22 @@ mod tests {
         // Empty import_state params
         let empty_st = sim_contract_core::SimStateV1::new("webos-glass-kernel", "base", 1);
         kb.import_state(&empty_st).expect("empty import");
+    }
+
+    #[test]
+    fn track_e_webos_lab_pack_verifies_and_exports_coursera() {
+        let pack = flagship_lab_pack();
+        let mut starter = GlassKernel::new(4203);
+        let mut solution = GlassKernel::new(4203);
+        let rep = sim_contract_core::verify_lab_pack(&pack, &mut starter, &mut solution)
+            .expect("webos lab pack must verify starter-fail and solution-pass");
+        assert!(rep.passed);
+        assert_eq!(rep.starter_failed_checks.len(), 3);
+        assert_eq!(rep.solution_passed_checks.len(), 3);
+        let md =
+            sim_contract_core::export_coursera_markdown(&pack, "https://interactive.paiml.com")
+                .expect("coursera export");
+        assert!(md.contains("lab-webos-cgroup-hardening"));
+        assert!(md.contains("webos-q1-http-500-count"));
     }
 }
