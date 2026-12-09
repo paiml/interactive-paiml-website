@@ -1,0 +1,7 @@
+# Machine-generated WASM runtime bundle (k8s).
+aprender_rev = "d2cc6725385e20b55e823d6c758239a8f7a3ca58"
+
+[sha256]
+"k8s_boot.js" = "fabf6d75dd3ae3913c52477fffa014514ec2e72e4616d5a3d2a96e611502934b"
+"k8s_web.js" = "599ea3f7674a4cf0ad7585807ffa726245f7d6c321033a3b2c8ced4f91a04746"
+"k8s_web_bg.wasm" = "0f8ec035e75484725b976df652f2803843f98aa1b3732030c9482cd5eac6814c"

@@ -5,6 +5,13 @@ use sim_pack_04_web::spatial_seir::{SeirParams, SeirScenario, SpatialSeirSim};
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const TIME: &str = "2026-12-09T10:11:12-05:00";
 const NATIVE_SIM: &str = "epidemic-seir-spatial";
+/// Every simulation whose fingerprint is locked and recomputed from an in-repo crate, sorted.
+const NATIVE_SIMS: [&str; 4] = [
+    NATIVE_SIM,
+    "glass-kernel-os",
+    "k8s-living-rack",
+    "llm-gpu-theater",
+];
 /// Frame step the native recomputation advances the real crate by (the crate clamps to 0.05).
 const FRAME_DT: f64 = 0.05;
 
@@ -140,11 +147,22 @@ fn native_behavior_state_hash(
     compute_behavior_state_hash(&refs)
 }
 
-/// Native scenario of the real crate that each lock scenario id stands for.
-fn native_scenario(sim_id: &str, scenario_id: &str) -> Option<SeirScenario> {
-    match (sim_id, scenario_id) {
-        (NATIVE_SIM, "baseline") => Some(SeirScenario::CentralOutbreak),
-        (NATIVE_SIM, "falsification-probe") => Some(SeirScenario::VaccinationBarrier),
+/// Recompute one lock from the real in-repo crate it stands for, or None when no crate does.
+fn native_recomputed(sim_id: &str, scenario_id: &str, beats: &[SimBeat]) -> Option<String> {
+    let at: Vec<f64> = beats.iter().map(|b| b.at_s).collect();
+    let end = at.last().copied().unwrap_or(0.0);
+    let probe = ["baseline", "falsification-probe"]
+        .iter()
+        .position(|s| *s == scenario_id)?;
+    let seir = [
+        SeirScenario::CentralOutbreak,
+        SeirScenario::VaccinationBarrier,
+    ];
+    match sim_id {
+        NATIVE_SIM => Some(native_behavior_state_hash(seir[probe], None, beats)),
+        "glass-kernel-os" => Some(webos_web::behavioral_hashes(7001, [0, 2][probe], &at, end).0),
+        "k8s-living-rack" => Some(k8s_web::behavioral_hashes(7002, [0, 2][probe], &at, end).0),
+        "llm-gpu-theater" => Some(mlops_web::behavioral_hashes(7003, [0, 1][probe], &at, end).0),
         _ => None,
     }
 }
@@ -164,13 +182,12 @@ fn verify_locks_against_crate(
             .ok_or_else(|| format!("{sim_id}: locked but not in the catalog"))?;
         let templates = scenario_templates_for_sim(entry);
         for (scenario_id, locked) in scenarios {
-            let native = native_scenario(sim_id, scenario_id)
-                .ok_or_else(|| format!("{sim_id}/{scenario_id}: no native recomputation exists"))?;
             let tpl = templates
                 .iter()
                 .find(|t| t.id == scenario_id)
                 .ok_or_else(|| format!("{sim_id}/{scenario_id}: unknown scenario"))?;
-            let want = native_behavior_state_hash(native, None, &tpl.beats);
+            let want = native_recomputed(sim_id, scenario_id, &tpl.beats)
+                .ok_or_else(|| format!("{sim_id}/{scenario_id}: no native recomputation exists"))?;
             if locked.behavior_state_hash != want {
                 return Err(format!(
                     "{sim_id}/{scenario_id}: locked behavior_state_hash {} != crate-recomputed {want}",
@@ -188,8 +205,8 @@ fn locked_state_hashes_are_recomputed_from_the_real_crate() {
     let fx = Fixture::load();
     assert_eq!(
         verify_locks_against_crate(&fx.c, &fx.locks).expect("lock matches the crate"),
-        2,
-        "epidemic-seir-spatial baseline and falsification-probe are the only locked scenarios"
+        8,
+        "baseline and falsification-probe of the four native sims are the only locked scenarios"
     );
 
     // A mutated lock is refused.
@@ -208,7 +225,7 @@ fn locked_state_hashes_are_recomputed_from_the_real_crate() {
     let legacy =
         fx.c.simulations
             .iter()
-            .find(|s| s.slug != NATIVE_SIM)
+            .find(|s| !NATIVE_SIMS.contains(&s.slug.as_str()))
             .expect("another sim");
     orphan.insert(legacy.slug.clone(), fx.locks[NATIVE_SIM].clone());
     assert!(verify_locks_against_crate(&fx.c, &orphan)
@@ -297,8 +314,8 @@ fn builds_deterministic_index_with_stamp_digest_and_honest_provenance() {
         .iter()
         .filter(|s| s.fingerprint_source == FINGERPRINT_SOURCE_NATIVE)
         .collect();
-    assert_eq!(native.len(), 1);
-    assert_eq!(native[0].id, NATIVE_SIM);
+    let native_ids: BTreeSet<&str> = native.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(native_ids, BTreeSet::from(NATIVE_SIMS));
     assert_ne!(
         native[0].scenarios[0].behavior_state_hash,
         native[0].wasm_sha256
@@ -308,7 +325,7 @@ fn builds_deterministic_index_with_stamp_digest_and_honest_provenance() {
         .iter()
         .filter(|s| s.fingerprint_source == FINGERPRINT_SOURCE_LEGACY)
         .count();
-    assert_eq!(legacy, a.simulations.len() - 1);
+    assert_eq!(legacy, a.simulations.len() - NATIVE_SIMS.len());
     assert!(a
         .simulations
         .iter()

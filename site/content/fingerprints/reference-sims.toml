@@ -1,14 +1,21 @@
 # Committed per-scenario fingerprints for simulations whose real crate is in this repository.
 #
-# Only epidemic-seir-spatial is locked: its crate is crates/sim-pack-04-web. A unit test in
+# Four simulations are locked: epidemic-seir-spatial (crates/sim-pack-04-web), glass-kernel-os
+# (crates/webos-web), k8s-living-rack (crates/k8s-web) and llm-gpu-theater (crates/mlops-web).
+# A unit test in
 # site/prerender (locked_state_hashes_are_recomputed_from_the_real_crate) recomputes every
-# behavior_state_hash below from that crate and fails on a mismatch; the build refuses a
+# behavior_state_hash below from those crates and fails on a mismatch; the build refuses a
 # scenario_hash that is not the canonical hash of the scenario beats.
 #
-# behavior_state_hash is a hash of the NATIVE crate's simulation state (every grid cell's
+# For epidemic-seir-spatial, behavior_state_hash is a hash of the NATIVE crate's simulation state (every grid cell's
 # S,E,I,R plus time and step count) at each beat boundary, stepping the crate in 0.05 s
 # frames. It is not a hash of the shipped wasm bytes and not a hash of rendered frames.
 # Scenario mapping: baseline = CentralOutbreak, falsification-probe = VaccinationBarrier.
+#
+# For the three flagship simulations it is the first value of the NATIVE crate's
+# behavioral_hashes(seed, scenario index, beat times, duration): the SHA-256 state hash of the
+# webos-core, k8s-core or mlops-core engine at each beat boundary. baseline = scenario 0;
+# falsification-probe = scenario 2 (webos, k8s) or scenario 1 (mlops).
 #
 # Simulations without an entry here (every vendored prebuilt pack whose source is not in this
 # repository) are labelled pack-wasm-legacy: their state hash is the pack wasm sha256, a build
@@ -25,3 +32,36 @@ behavior_state_hash = "ac5ae94154db614199e927d2c6970466564f3ab8098122e67a3f07c48
 id = "falsification-probe"
 scenario_hash = "70af8d964f6b1cc9f13839b0b41cd218e61697eea28772ba268ff79ddb815718"
 behavior_state_hash = "840a0498a59c375f00e04c278f671e5cc103042b5a2065760efdb5f97e731a4e"
+
+[[simulation]]
+id = "glass-kernel-os"
+[[simulation.scenario]]
+id = "baseline"
+scenario_hash = "a98d5e715c78a7fc3a7fe0906022fa7384f52d961136c6b116d56d977639fb25"
+behavior_state_hash = "3b96636091d5586fffade15dce8a164366f6d4aa2b8c549fd0e882841ecaa2f2"
+[[simulation.scenario]]
+id = "falsification-probe"
+scenario_hash = "80b4d2280193f8efd9e0b0025d17dd4a0c1f5b49f61b0424673f48cceed97575"
+behavior_state_hash = "0b091ce6477fdccdf48c373fbe6daba159d84304924cfabcd991470588e91840"
+
+[[simulation]]
+id = "k8s-living-rack"
+[[simulation.scenario]]
+id = "baseline"
+scenario_hash = "aced8b4ea97598edb8cf07ab49380643db6e1b8f0ac6fc8353d7c2d0bcd8d4fa"
+behavior_state_hash = "3c220cd12d92db8f7dd8408cedb2bf03945e889f0ee991918e28c5e706f98638"
+[[simulation.scenario]]
+id = "falsification-probe"
+scenario_hash = "faad33042106edd5d7fdc2443fb9e22a6304622f15f0d52d88701a950051c1b3"
+behavior_state_hash = "8a5d04b7f718d77564f552669028fd766fbb3f1694684038353d16754abd1306"
+
+[[simulation]]
+id = "llm-gpu-theater"
+[[simulation.scenario]]
+id = "baseline"
+scenario_hash = "8e85cdc530ebf0b4ef3234f2c397c80470b8e03a12f3b9bdd677550e9a324ef2"
+behavior_state_hash = "a4d15b14a79e9e60ec47b410db67cd7f0aaa6b076bd01bf8680db6d29f9b0dcb"
+[[simulation.scenario]]
+id = "falsification-probe"
+scenario_hash = "4c5d19cf7d5f6045b42031e11d8e7fc0a9fb9d5f434af22bf7ef45458da740f6"
+behavior_state_hash = "9b45b156a21dc751c1f436195397eac373e208d390f91a7b5682231e517972b6"

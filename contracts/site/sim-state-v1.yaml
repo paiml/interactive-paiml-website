@@ -1,0 +1,75 @@
+entity:
+  type: sim-state
+  ref: "crates/sim-contract-core/src/state.rs"
+  properties:
+    schema_version: 1
+    max_url_bytes: 2000
+    max_url_inflate_bytes: 65536
+    max_file_inflate_bytes: 1048576
+
+metadata:
+  version: "1.0.0"
+  description: "Canonical Preset-Delta simulation state codec, float normalization, URL/file deflate-raw transport, streaming inflate bomb caps, and non-autorun script isolation."
+  references:
+    - "CLAUDE.md"
+    - "crates/sim-contract-core/src/state.rs"
+  kind: pattern
+
+equations:
+  canonical_codec:
+    formula: "canonicalStateValid(s) == true"
+    domain: "s in SimState"
+    invariants:
+      - "Schema version is strictly 1; unknown versions and unknown top-level or nested keys are refused with 'contract: sim-state-v1 FAIL <invariant> <observed>'"
+      - "Canonical JSON key order is fixed: schema, page_id, preset_id, seed, params (sorted BTreeMap), camera?, patches? (sorted BTreeMap), script?"
+      - "Floats use shortest round-trip decimal representation, -0.0 is normalized to 0.0, and NaN/Inf are refused"
+      - "Imported numeric parameters are clamped to ControlSpec [min, max] bounds"
+  transport_and_inflate_caps:
+    formula: "urlPayloadBytes(s) < 2000 && urlInflateBytes(s) <= 65536 && fileInflateBytes(s) <= 1048576"
+    domain: "s in SimState"
+    invariants:
+      - "Canonical bytes are deflate-raw compressed and base64url encoded without padding"
+      - "Payloads strictly under 2,000 bytes encode as URL fragment '#s=...'; payloads >= 2,000 bytes overflow to a .paimlsim file"
+      - "Streaming inflate enforces a 64 KiB cap for URL payloads and a 1 MiB cap for .paimlsim files BEFORE allocating the full output buffer"
+  script_isolation:
+    formula: "scriptArmedOnLoad(s) == false"
+    domain: "s in SimState"
+    invariants:
+      - "Decoding any SimStateV1 payload NEVER arms or auto-runs its script field (script_armed == false always after decode)"
+      - "Embedded scripts execute only after explicit user Run action inside a metered sandbox"
+
+proof_obligations:
+  - id: PO-SIM-STATE-001
+    type: invariant
+    property: "Canonical Preset-Delta serialization normalizes -0.0, refuses NaN/Inf, unknown keys, and non-v1 schemas"
+    formal: "∀s ∈ SimState: canonicalStateValid(s) == true"
+  - id: PO-SIM-STATE-002
+    type: bound
+    property: "URL payloads stay strictly under 2,000 bytes and streaming inflate enforces 64 KiB URL / 1 MiB file ceilings"
+    formal: "∀s ∈ SimState: urlInflateBytes(s) <= 65536 ∧ fileInflateBytes(s) <= 1048576"
+  - id: PO-SIM-STATE-003
+    type: invariant
+    property: "Decoded states never auto-execute embedded scripts on load"
+    formal: "∀s ∈ SimState: scriptArmedOnLoad(s) == false"
+
+falsification_tests:
+  - id: FALSIFY-SIM-STATE-001
+    rule: "refuse_non_finite_float"
+    prediction: "Encoding or decoding NaN, +Inf, or -Inf returns 'contract: sim-state-v1 FAIL non_finite_float ...'"
+    if_fails: "Non-finite float corrupted canonical representation or cross-platform determinism"
+  - id: FALSIFY-SIM-STATE-002
+    rule: "refuse_unknown_field_or_version"
+    prediction: "Supplying schema != 1 or an unknown JSON key returns 'contract: sim-state-v1 FAIL ...'"
+    if_fails: "Codec silently ignored unknown schema versions or unverified keys"
+  - id: FALSIFY-SIM-STATE-003
+    rule: "streaming_inflate_bomb_guard"
+    prediction: "A compressed stream expanding past 65,536 B (URL) or 1,048,576 B (file) aborts mid-stream without full allocation"
+    if_fails: "Decompression bomb exhausted WASM linear memory"
+  - id: FALSIFY-SIM-STATE-004
+    rule: "script_never_autoruns"
+    prediction: "Decoding a state containing a non-empty script field always yields script_armed == false"
+    if_fails: "Untrusted URL/file state triggered automatic script execution on load"
+  - id: FALSIFY-SIM-STATE-005
+    rule: "url_overflow_to_file"
+    prediction: "Encoded payloads >= 2,000 bytes emit EncodedState::File (.paimlsim) rather than EncodedState::Url"
+    if_fails: "Oversized state overflowed browser URL fragment length limits"

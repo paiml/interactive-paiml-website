@@ -1,0 +1,30 @@
+[package]
+name = "sim-contract-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Shared provable simulation contracts (sim-state-v1, sim-product-v1, sim-scenario-v1) and 2-part WebGL visual parity verifier"
+
+[workspace]
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

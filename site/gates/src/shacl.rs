@@ -53,6 +53,8 @@ pub enum BundleTier {
     Compact,
     Games2d,
     Games3d,
+    HeavySim,
+    RackSim,
 }
 
 /// Per-WASM-bundle facts.
@@ -263,12 +265,26 @@ fn insert_notebook_page(g: &mut Graph, id: &str, nb: &NotebookPageFact) {
     );
 }
 
-fn bundle_tier_class(tier: BundleTier) -> Option<(String, bool)> {
+fn bundle_tier_class(tier: BundleTier) -> (String, bool) {
+    let emit_total = matches!(tier, BundleTier::Games2d | BundleTier::Games3d);
+    (ont(bundle_class_name(tier)), emit_total)
+}
+
+fn bundle_class_name(tier: BundleTier) -> &'static str {
     match tier {
-        BundleTier::Compact => Some((ont("CompactWasmBundle"), false)),
-        BundleTier::Games2d => Some((ont("Games2dBundle"), true)),
-        BundleTier::Games3d => Some((ont("Games3dBundle"), true)),
-        BundleTier::Standard => None,
+        BundleTier::Compact => "CompactWasmBundle",
+        BundleTier::Games2d => "Games2dBundle",
+        BundleTier::Games3d => "Games3dBundle",
+        _ => wide_bundle_class_name(tier),
+    }
+}
+
+/// Class of a bundle that may exceed the games' size limits.
+fn wide_bundle_class_name(tier: BundleTier) -> &'static str {
+    match tier {
+        BundleTier::HeavySim => "HeavySimBundle",
+        BundleTier::RackSim => "RackSimBundle",
+        _ => "StandardWasmBundle",
     }
 }
 
@@ -278,15 +294,14 @@ fn insert_bundle_nodes(g: &mut Graph, bundles: &[BundleFact]) {
         let id = iri("wasm-bundle", &b.prefix);
         g.insert(&root, ont("hasWasmBundle"), Term::iri(id.clone()));
         g.insert(&id, RDF_TYPE, Term::iri(ont("WasmBundle")));
-        if let Some((class_iri, emit_total)) = bundle_tier_class(b.tier) {
-            g.insert(&id, RDF_TYPE, Term::iri(class_iri));
-            if emit_total {
-                g.insert(
-                    &id,
-                    pred("totalGzBytes"),
-                    Term::integer(b.total_gz_bytes as u64),
-                );
-            }
+        let (class_iri, emit_total) = bundle_tier_class(b.tier);
+        g.insert(&id, RDF_TYPE, Term::iri(class_iri));
+        if emit_total {
+            g.insert(
+                &id,
+                pred("totalGzBytes"),
+                Term::integer(b.total_gz_bytes as u64),
+            );
         }
         g.insert(
             &id,
@@ -496,6 +511,13 @@ mod tests {
                     total_gz_bytes: 1_000,
                     clean: true,
                 },
+                BundleFact {
+                    prefix: "webos".into(),
+                    tier: BundleTier::HeavySim,
+                    wasm_gz_bytes: 200_000,
+                    total_gz_bytes: 205_000,
+                    clean: false,
+                },
             ],
             posters: vec![PosterFact {
                 path: "p.svg".into(),
@@ -538,5 +560,46 @@ mod tests {
         assert!(nt_path.is_file());
         assert!(validate_site(&bad, Some(Path::new("/nonexistent_ipaiml_nt_dir/out.nt"))).is_err());
         let _ = fs::remove_file(&nt_path);
+    }
+
+    fn bundle_findings(tier: BundleTier, wasm_gz_bytes: usize) -> Vec<Finding> {
+        let site = SiteTelemetry {
+            sitemap_urls: 0,
+            feed_items: 0,
+            robots_valid: true,
+            feed_deterministic: true,
+            pages: vec![],
+            bundles: vec![BundleFact {
+                prefix: "the-bundle".into(),
+                tier,
+                wasm_gz_bytes,
+                total_gz_bytes: 1,
+                clean: true,
+            }],
+            posters: vec![],
+            links: vec![],
+            receipts: vec![],
+            aprs: vec![],
+            sim_index: vec![],
+        };
+        let mut found = validate_site(&site, None).expect("shacl runs");
+        found.retain(|f| f.path.contains("the-bundle"));
+        found
+    }
+
+    #[test]
+    fn shapes_hold_each_bundle_tier_to_its_own_limit() {
+        for (tier, limit) in [
+            (BundleTier::HeavySim, 122_880),
+            (BundleTier::RackSim, 153_600),
+            (BundleTier::Standard, 66_560),
+            (BundleTier::Compact, 51_200),
+            (BundleTier::Games2d, 56_320),
+            (BundleTier::Games3d, 58_368),
+        ] {
+            let at = bundle_findings(tier, limit);
+            assert!(at.is_empty(), "at {limit}: {at:?}");
+            assert!(!bundle_findings(tier, limit + 1).is_empty(), "over {limit}");
+        }
     }
 }

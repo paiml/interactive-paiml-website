@@ -18,10 +18,10 @@ pub const FLOOR_Y: f32 = -1.60;
 /// Contact shadow elevation slightly above floor to prevent z-fighting.
 const SHADOW_Y: f32 = FLOOR_Y + 0.004;
 
-/// Core semantic palette constants (Obsidian + Amber-Gold + Emerald + Crimson).
-pub const COLOR_AMBER: [f32; 4] = [1.0, 0.690, 0.0, 1.0]; // #ffb000
-pub const COLOR_EMERALD: [f32; 4] = [0.0, 0.824, 0.416, 1.0]; // #00d26a
-pub const COLOR_CRIMSON: [f32; 4] = [1.0, 0.365, 0.231, 1.0]; // #ff5d3b
+/// Core semantic palette from `site/content/tokens.toml` (Obsidian + Amber Gold + Green + Coral).
+pub const COLOR_AMBER: [f32; 4] = [1.0, 176.0 / 255.0, 0.0, 1.0]; // #ffb000
+pub const COLOR_EMERALD: [f32; 4] = [107.0 / 255.0, 217.0 / 255.0, 104.0 / 255.0, 1.0]; // #6bd968
+pub const COLOR_CRIMSON: [f32; 4] = [1.0, 93.0 / 255.0, 59.0 / 255.0, 1.0]; // #ff5d3b
 pub const COLOR_OBSIDIAN_METAL: [f32; 4] = [0.15, 0.14, 0.125, 1.0];
 pub const COLOR_ARCHIVED: [f32; 4] = [0.34, 0.36, 0.40, 1.0];
 
@@ -719,5 +719,19 @@ mod tests {
             &promo,
         );
         assert!(!geom.fx_quads.is_empty());
+    }
+
+    #[test]
+    fn palette_matches_sovereign_tokens_toml() {
+        let to_u8 = |c: [f32; 4]| -> [u8; 3] {
+            [
+                (c[0] * 255.0).round() as u8,
+                (c[1] * 255.0).round() as u8,
+                (c[2] * 255.0).round() as u8,
+            ]
+        };
+        assert_eq!(to_u8(COLOR_AMBER), [0xff, 0xb0, 0x00]); // #ffb000
+        assert_eq!(to_u8(COLOR_EMERALD), [0x6b, 0xd9, 0x68]); // #6bd968
+        assert_eq!(to_u8(COLOR_CRIMSON), [0xff, 0x5d, 0x3b]); // #ff5d3b
     }
 }
