@@ -22,6 +22,38 @@ use std::thread;
 
 const RECEIPT_BODY: &[u8] = b"STUDIO-PLAYBACK-001 SURFACE-7A DOWNLOAD RECEIPT SHA256-OK\n";
 
+/// One way the mock notebook misbehaves.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum NbFault {
+    #[default]
+    None,
+    /// No frame ever repeats.
+    Drift,
+    DeadScenario,
+    DeadRunAll,
+    DeadFalsify,
+    DeadRepair,
+    /// Run all draws a plot of its own.
+    WrongRunAll,
+    /// Switching the scenario back does not draw the first plot; Repair does.
+    LostWayBack,
+    ScenarioKeepsPlot,
+    FalsifyKeepsPlot,
+    /// The FALSIFIED line shows up only after a few reads.
+    SlowFalsify,
+}
+
+/// The mock notebook's state.
+#[derive(Default)]
+struct MockNotebook {
+    fault: NbFault,
+    runs: u32,
+    switched: bool,
+    rerun: bool,
+    was_switched: bool,
+    stale_reads: u32,
+}
+
 struct AllSurfaceMockDriver {
     route: String,
     steps: u64,
@@ -37,8 +69,7 @@ struct AllSurfaceMockDriver {
     viewport_w: u32,
     apr_editor_present: bool,
     apr_falsified: bool,
-    /// Notebook frames never repeat, as if the plot were not reproducible.
-    nb_drift: bool,
+    nb: MockNotebook,
     has_missing_btn: bool,
     receipt_polls: Cell<u32>,
     done_polls: Cell<u32>,
@@ -61,7 +92,7 @@ impl AllSurfaceMockDriver {
             viewport_w: 1280,
             apr_editor_present: true,
             apr_falsified: false,
-            nb_drift: false,
+            nb: MockNotebook::default(),
             has_missing_btn: false,
             receipt_polls: Cell::new(0),
             done_polls: Cell::new(0),
@@ -88,20 +119,54 @@ impl AllSurfaceMockDriver {
         if expr.contains("data-bashrs-reset") {
             self.bashrs_fixed = false;
         }
-        if expr.contains("data-apr-fix") || expr.contains("data-nb-repair") {
+        if expr.contains("data-apr-fix") {
             self.apr_falsified = false;
         }
-        if expr.contains("data-nb-falsify") {
-            self.apr_falsified = true;
-        }
+        self.click_notebook(expr);
         Some(json!({ "x": 50.0, "y": 50.0 }))
+    }
+
+    fn click_notebook(&mut self, expr: &str) {
+        let fault = self.nb.fault;
+        if expr.contains("data-nb-run-all") && fault != NbFault::DeadRunAll {
+            self.nb.runs += 1;
+            self.nb.rerun = true;
+        }
+        if expr.contains("data-nb-scenario") && fault != NbFault::DeadScenario {
+            self.nb.runs += 1;
+            self.nb.rerun = false;
+            self.nb.was_switched = true;
+            self.nb.switched = !self.nb.switched;
+        }
+        if expr.contains("data-nb-falsify") && fault != NbFault::DeadFalsify {
+            self.apr_falsified = true;
+            self.nb.stale_reads = if fault == NbFault::SlowFalsify { 5 } else { 0 };
+        }
+        if expr.contains("data-nb-repair") && fault != NbFault::DeadRepair {
+            self.apr_falsified = false;
+            self.nb.was_switched = false;
+        }
+    }
+
+    /// The plot of the mock notebook in its current state.
+    fn notebook_frame(&self) -> u8 {
+        let nb = &self.nb;
+        match nb.fault {
+            NbFault::WrongRunAll if nb.rerun => 0xdd,
+            NbFault::LostWayBack if nb.was_switched && !nb.switched && !self.apr_falsified => 0xee,
+            NbFault::FalsifyKeepsPlot if self.apr_falsified => 0xaa,
+            NbFault::ScenarioKeepsPlot if nb.switched => 0xaa,
+            _ if self.apr_falsified => 0xbb,
+            _ if nb.switched => 0xcc,
+            _ => 0xaa,
+        }
     }
 
     /// Frame number of the next probe. A notebook's plot depends only on its state;
     /// every other surface animates.
     fn next_frame(&self, expr: &str) -> u8 {
-        if expr.contains("data-notebook-preset") && !self.nb_drift {
-            return if self.apr_falsified { 0xbb } else { 0xaa };
+        if expr.contains("data-notebook-preset") && self.nb.fault != NbFault::Drift {
+            return self.notebook_frame();
         }
         let v = self.frame.get();
         self.frame.set(v.wrapping_add(1));
@@ -135,8 +200,13 @@ impl AllSurfaceMockDriver {
             self.apr_falsified = true;
             return Some(json!(true));
         }
+        if expr.contains("data-nb-kpi-exec") {
+            return Some(json!(format!("#{}", self.nb.runs)));
+        }
         if expr.contains("data-sim-invariant") && expr.contains("data-apr-status") {
-            let txt = if self.apr_falsified {
+            let stale = self.nb.stale_reads > 0;
+            self.nb.stale_reads = self.nb.stale_reads.saturating_sub(1);
+            let txt = if self.apr_falsified && !stale {
                 "FALSIFIED: parse error"
             } else {
                 "OK: contract bounds satisfied"
@@ -223,6 +293,11 @@ impl CdpDriver for AllSurfaceMockDriver {
         self.human = false;
         self.bashrs_fixed = false;
         self.tab_focused = false;
+        self.apr_falsified = false;
+        self.nb = MockNotebook {
+            fault: self.nb.fault,
+            ..MockNotebook::default()
+        };
         Ok(())
     }
 
@@ -480,15 +555,39 @@ fn exercises_all_nine_surfaces_cdp_7a_and_playback_shacl() {
         runs.push(r);
     }
 
-    // A notebook that does not redraw its first frame fails replay, and only replay.
-    drv.nb_drift = true;
-    let r_drift = verify_surface_target(&mut drv, &srv, &targets[7]).expect("drifting notebook");
-    assert_eq!(r_drift.surface, "notebooks");
-    assert!(!r_drift.deterministic_replay);
-    assert!(r_drift.differential_input_ok && r_drift.resize_responsive && r_drift.invariant_ok);
-    assert!(!r_drift.assertion_passed);
-    assert!(!r_drift.all_passed());
-    drv.nb_drift = false;
+    // Each notebook fault fails its own checks: [reacted, plot changes, plot returns].
+    for (fault, want) in [
+        (NbFault::None, [true, true, true]),
+        (NbFault::SlowFalsify, [true, true, true]),
+        (NbFault::Drift, [true, true, false]),
+        (NbFault::DeadScenario, [false, false, true]),
+        (NbFault::DeadRunAll, [false, true, true]),
+        (NbFault::DeadFalsify, [false, false, true]),
+        (NbFault::DeadRepair, [false, true, false]),
+        (NbFault::WrongRunAll, [true, true, false]),
+        (NbFault::LostWayBack, [true, true, false]),
+        (NbFault::ScenarioKeepsPlot, [true, false, true]),
+        (NbFault::FalsifyKeepsPlot, [true, false, true]),
+    ] {
+        drv.nb.fault = fault;
+        let r = verify_surface_target(&mut drv, &srv, &targets[7]).expect("notebook");
+        assert_eq!(r.surface, "notebooks");
+        let got = [
+            r.invariant_ok,
+            r.differential_input_ok,
+            r.deterministic_replay,
+        ];
+        assert_eq!(got, want, "{fault:?}");
+        assert_eq!(r.all_passed(), want == [true; 3], "{fault:?}");
+        assert_eq!(r.assertion_passed, want == [true; 3], "{fault:?}");
+    }
+    // The one notebook whose plot ignores its scenario may keep it.
+    drv.nb.fault = NbFault::ScenarioKeepsPlot;
+    let mut volcano = targets[7].clone();
+    volcano.slug = "rnaseq-volcano-differential-expr".into();
+    let r_volcano = verify_surface_target(&mut drv, &srv, &volcano).expect("volcano");
+    assert!(r_volcano.all_passed(), "{r_volcano:?}");
+    drv.nb.fault = NbFault::None;
 
     // Exercise no-apr-editor branch, blank mobile resize (canvas + DOM), missing button, boot error, and timeout.
     drv.apr_editor_present = false;

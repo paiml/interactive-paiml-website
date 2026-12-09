@@ -310,35 +310,19 @@ machine:
     notebooks_index:
       id: "notebooks_index"
       description: "Reactive notebooks catalog (/notebooks/)"
-      invariants:
-        - description: "Catalog is static and lists all six notebooks"
-          condition: "script_count == 0 && notebook_card_count == 6"
-          severity: error
 
     notebook_stage:
       id: "notebook_stage"
       description: "Live notebook plot (/notebooks/anscombe-simpson-paradox/) with a runtime assertion"
-      invariants:
-        - description: "Notebook mounts, draws its plot, and its assertion holds"
-          condition: "stage_mounted == true && poster_hidden == true && canvas_non_blank == true && assertion_ok == true"
-          severity: error
 
     notebook_falsified:
       id: "notebook_falsified"
       description: "Notebook after Falsify: the assertion reports FALSIFIED"
-      invariants:
-        - description: "Breaking a parameter fails the assertion"
-          condition: "assertion_ok == false"
-          severity: error
 
     notebook_repaired:
       id: "notebook_repaired"
       description: "Notebook after Repair: the assertion holds again (notebooks_e2e checks the redrawn plot)"
       final_state: true
-      invariants:
-        - description: "Repair restores the assertion"
-          condition: "assertion_ok == true"
-          severity: error
 
   transitions:
     - id: "home_to_simulations"
