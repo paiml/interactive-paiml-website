@@ -1,6 +1,6 @@
 version: "1.0"
 name: "interactive-paiml-e2e"
-description: "Sovereign E2E state-machine playbook covering home, simulations, solutions, math, cheatsheets, models, and games."
+description: "Sovereign E2E state-machine playbook covering home, simulations, solutions, math, cheatsheets, models, games, and notebooks."
 
 machine:
   id: "interactive-paiml-site"
@@ -294,10 +294,42 @@ machine:
     game_studio_stage:
       id: "game_studio_stage"
       description: "Declarative Dual-Pane Game Studio WebGL2 + APR1 brain stage (/games/studio/)"
-      final_state: true
       invariants:
         - description: "Game Studio mounts, dismisses poster, and renders non-blank WebGL2 viewport"
           condition: "script_count >= 1 && script_count <= 2 && studio_mounted == true && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    notebooks_index:
+      id: "notebooks_index"
+      description: "Reactive notebooks catalog (/notebooks/)"
+      invariants:
+        - description: "Catalog is static and lists all six notebooks"
+          condition: "script_count == 0 && notebook_card_count == 6"
+          severity: error
+
+    notebook_stage:
+      id: "notebook_stage"
+      description: "Live notebook plot (/notebooks/anscombe-simpson-paradox/) with a runtime assertion"
+      invariants:
+        - description: "Notebook mounts, draws its plot, and its assertion holds"
+          condition: "stage_mounted == true && poster_hidden == true && canvas_non_blank == true && assertion_ok == true"
+          severity: error
+
+    notebook_falsified:
+      id: "notebook_falsified"
+      description: "Notebook after Falsify: the assertion reports FALSIFIED"
+      invariants:
+        - description: "Breaking a parameter fails the assertion"
+          condition: "assertion_ok == false"
+          severity: error
+
+    notebook_repaired:
+      id: "notebook_repaired"
+      description: "Notebook after Repair: the assertion and the original display list return"
+      final_state: true
+      invariants:
+        - description: "Repair restores the assertion and redraws the original plot"
+          condition: "assertion_ok == true && display_list_hash == initial_display_list_hash"
           severity: error
 
   transitions:
@@ -609,6 +641,36 @@ machine:
       assertions:
         - type: element_exists
           selector: "[data-studio-app] canvas[data-sim-canvas]"
+    - id: "studio_to_notebooks"
+      from: "game_studio_stage"
+      to: "notebooks_index"
+      event: "navigate_notebooks"
+      assertions:
+        - type: element_exists
+          selector: "a[href=\"/notebooks/anscombe-simpson-paradox/\"]"
+    - id: "notebooks_to_stage"
+      from: "notebooks_index"
+      to: "notebook_stage"
+      event: "open_anscombe_notebook"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-notebook-preset]"
+        - type: element_exists
+          selector: "[data-nb-act=\"exp-json\"]"
+    - id: "notebook_to_falsified"
+      from: "notebook_stage"
+      to: "notebook_falsified"
+      event: "click_falsify"
+      assertions:
+        - type: element_exists
+          selector: "[data-nb-falsify]"
+    - id: "falsified_to_repaired"
+      from: "notebook_falsified"
+      to: "notebook_repaired"
+      event: "click_repair"
+      assertions:
+        - type: element_exists
+          selector: "[data-nb-repair]"
 
   forbidden:
     - from: "home"

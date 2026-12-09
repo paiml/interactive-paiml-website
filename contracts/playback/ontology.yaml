@@ -10,7 +10,7 @@ concepts:
   PlaybackRun:
     doc: "Base deterministic playback verification run for a deployed interactive route."
   CanvasPlaybackRun:
-    doc: "Canvas-backed WASM surface run (games, simulations, finance, maps, terminals, models, math)."
+    doc: "Canvas-backed WASM surface run (games, simulations, finance, maps, terminals, models, math, notebooks)."
   DomInteractiveRun:
     doc: "DOM-only interactive surface run without canvas/rAF (e.g. bashrs strict CI lab)."
   CdpAutomationRun:
@@ -108,7 +108,7 @@ symbols:
     doc: "Deployed interactive route slug"
   - name: surface
     kind: function
-    doc: "Interactive surface category name (games, simulations, finance, maps, terminals, models, math, bashrs, cdp-automation)"
+    doc: "Interactive surface category name (games, simulations, finance, maps, terminals, models, math, notebooks, bashrs, cdp-automation)"
   - name: assertionPassed
     kind: predicate
     doc: "True when all CDP browser automation journey assertions passed"

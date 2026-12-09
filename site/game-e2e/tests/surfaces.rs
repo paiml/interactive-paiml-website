@@ -85,8 +85,11 @@ impl AllSurfaceMockDriver {
         if expr.contains("data-bashrs-reset") {
             self.bashrs_fixed = false;
         }
-        if expr.contains("data-apr-fix") {
+        if expr.contains("data-apr-fix") || expr.contains("data-nb-repair") {
             self.apr_falsified = false;
+        }
+        if expr.contains("data-nb-falsify") {
+            self.apr_falsified = true;
         }
         Some(json!({ "x": 50.0, "y": 50.0 }))
     }
@@ -359,7 +362,7 @@ fn spawn_all_surfaces_mock_cdp() -> (u16, thread::JoinHandle<()>) {
 }
 
 #[test]
-fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
+fn exercises_all_nine_surfaces_cdp_7a_and_playback_shacl() {
     let cfg = parse_args(&[
         "--all-surfaces".into(),
         "--max-per-surface".into(),
@@ -405,6 +408,10 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
             "<script src=\"/apr_rt/a.js\"></script>",
         ),
         ("math/fourier", "<html>no script</html>"),
+        (
+            "notebooks/anscombe-simpson-paradox",
+            "<script src=\"/nb-pack-01/n.js\"></script>",
+        ),
         ("solutions/bashrs-strict-ci-gate", "<html>bashrs</html>"),
     ] {
         let d = pub_dir.join(rel);
@@ -412,7 +419,14 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
         fs::write(d.join("index.html"), script).unwrap();
     }
     for b in [
-        "games2d", "sim", "quant", "maps", "termsim", "apr_rt", "math",
+        "games2d",
+        "sim",
+        "quant",
+        "maps",
+        "termsim",
+        "apr_rt",
+        "math",
+        "nb-pack-01",
     ] {
         fs::create_dir_all(pub_dir.join(b)).unwrap();
         fs::write(
@@ -423,8 +437,8 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     }
 
     let discovered = discover_all_surfaces(&site_dir, &pub_dir, Some(1)).expect("discover");
-    assert_eq!(discovered.targets.len(), 8);
-    assert_eq!(discovered.total_deployed, 8);
+    assert_eq!(discovered.targets.len(), 9);
+    assert_eq!(discovered.total_deployed, 9);
     let targets = discovered.targets;
     let empty_pub = tmp.join("empty-pub");
     fs::create_dir_all(&empty_pub).unwrap();
@@ -442,6 +456,7 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     assert_eq!(SurfaceKind::Models.as_str(), "models");
     assert_eq!(SurfaceKind::Math.as_str(), "math");
     assert_eq!(SurfaceKind::Bashrs.as_str(), "bashrs");
+    assert_eq!(SurfaceKind::Notebooks.as_str(), "notebooks");
 
     let srv = StaticServer::start(pub_dir.clone()).unwrap();
     let mut drv = AllSurfaceMockDriver::new();
@@ -458,7 +473,7 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     let r_mob = verify_surface_target(&mut drv, &srv, &targets[1]).expect("mobile fail");
     assert!(!r_mob.resize_responsive);
     assert!(!r_mob.all_passed());
-    let r_dom_mob = verify_surface_target(&mut drv, &srv, &targets[7]).expect("dom mobile fail");
+    let r_dom_mob = verify_surface_target(&mut drv, &srv, &targets[8]).expect("dom mobile fail");
     assert!(!r_dom_mob.resize_responsive);
     let tbl_fail = format_playback_table(std::slice::from_ref(&r_mob), "v");
     assert!(tbl_fail.contains("FAIL"));
@@ -486,7 +501,14 @@ fn exercises_all_eight_surfaces_cdp_7a_and_playback_shacl() {
     let shapes = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../contracts/playback/studio-played.shapes.yaml");
     let wasms: Vec<WasmCheckResult> = [
-        "games2d", "sim", "quant", "maps", "termsim", "apr_rt", "math",
+        "games2d",
+        "sim",
+        "quant",
+        "maps",
+        "termsim",
+        "apr_rt",
+        "math",
+        "nb-pack-01",
     ]
     .into_iter()
     .map(|b| WasmCheckResult {
