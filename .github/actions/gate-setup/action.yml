@@ -1,0 +1,51 @@
+name: gate-setup
+description: Toolchain, cargo-llvm-cov, the pinned sovereign tools and headless Chrome. Every job of gate.yml runs this after checkout.
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      with:
+        components: rustfmt, clippy, llvm-tools-preview
+        targets: wasm32-unknown-unknown
+    - name: Install cargo-llvm-cov
+      uses: taiki-e/install-action@e84908970a1382fc59610f774352e02d2a3bd167 # cargo-llvm-cov
+    - name: Install Sovereign Gate Tools (bashrs, pv, probador, pmat) & Ensure Headless Chrome
+      shell: bash
+      run: |
+        set -euo pipefail
+        bin_dir="${HOME}/.local/bin"
+        mkdir -p "${bin_dir}" /tmp/sovereign-tools
+        cd /tmp/sovereign-tools
+
+        curl -fsSL -o bashrs.tar.gz "https://github.com/paiml/bashrs/releases/download/v7.5.0/bashrs-v7.5.0-x86_64-unknown-linux-musl.tar.gz"
+        curl -fsSL -o pv.tar.gz "https://github.com/paiml/aprender/releases/download/v0.76.0/pv-v0.76.0-x86_64-unknown-linux-musl.tar.gz"
+        curl -fsSL -o probador.tar.gz "https://github.com/paiml/aprender/releases/download/v0.76.0/aprender-test-cli-v0.76.0-x86_64-unknown-linux-gnu.tar.gz"
+        curl -fsSL -o pmat.tar.gz "https://github.com/paiml/paiml-mcp-agent-toolkit/releases/download/v3.46.0/pmat-v3.46.0-x86_64-unknown-linux-musl.tar.gz"
+
+        sha256sum -c - <<'EOF'
+        092a6c1fab8529045cd6077a4f19577d2b0206335d39878ed661588b795603a6  bashrs.tar.gz
+        25311e13efa0113cd5d633414c70c335ff1a30c1f9077fb4deeb5fb835558ab6  pv.tar.gz
+        cf69886bf32bfe3cd8fcd30f52f52a1136286da75b6529d839348d10c18396ff  probador.tar.gz
+        59bf1cd4b8ea51f9f2a600ac918e03494d4a918ced4ca7333f5b5e1ff426c7c3  pmat.tar.gz
+        EOF
+
+        tar -xzf bashrs.tar.gz
+        tar -xzf pv.tar.gz
+        tar -xzf probador.tar.gz
+        tar -xzf pmat.tar.gz
+
+        install -m 0755 bashrs-v7.5.0-x86_64-unknown-linux-musl/bashrs "${bin_dir}/bashrs"
+        install -m 0755 pv-v0.76.0-x86_64-unknown-linux-musl/pv "${bin_dir}/pv"
+        install -m 0755 aprender-test-cli-v0.76.0-x86_64-unknown-linux-gnu/aprender-test-cli "${bin_dir}/probador"
+        install -m 0755 pmat-v3.46.0-x86_64-unknown-linux-musl/pmat "${bin_dir}/pmat"
+        rm -rf /tmp/sovereign-tools
+
+        echo "${bin_dir}" >> "${GITHUB_PATH}"
+        "${bin_dir}/bashrs" --version
+        "${bin_dir}/pv" --version
+        "${bin_dir}/probador" --version
+        "${bin_dir}/pmat" --version
+        CHROME_BIN="$(command -v chrome-headless-shell || command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+        [ -n "${CHROME_BIN}" ] || { echo "Chrome/Chromium missing on runner" >&2; exit 1; }
+        echo "CHROME_PATH=${CHROME_BIN}" >> "${GITHUB_ENV}"
+        "${CHROME_BIN}" --version
