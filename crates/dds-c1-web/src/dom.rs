@@ -2,7 +2,7 @@
 //! and `SIM-BRIDGE-001` `window.__paimlSim` deterministic frame-step host (`wasm32` only).
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
@@ -18,8 +18,6 @@ use crate::{
     select_bridge_canvas_index, wheel_zoom_factor, DdsC1Controller, DdsC1Preset,
 };
 
-type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
-
 #[allow(clippy::struct_excessive_bools)]
 struct DdsC1Mount {
     window: Window,
@@ -27,17 +25,28 @@ struct DdsC1Mount {
     canvas: HtmlCanvasElement,
     controller: DdsC1Controller,
     renderer: Option<WebGl2Renderer>,
+    active_raf: Option<Closure<dyn FnMut()>>,
     retired_raf: Option<Closure<dyn FnMut()>>,
+    raf_id: Option<i32>,
     last_tick_ms: Option<f64>,
     last_pointer: Option<(f64, f64)>,
     paused_by_context_loss: bool,
     raf_running: bool,
     in_view: bool,
     needs_poster_hide: bool,
+    author_aria_override: bool,
     raf_gen: u32,
     alpha_mode: bool,
     manual_step: bool,
     pending_size: Option<(u32, u32)>,
+}
+
+impl Drop for DdsC1Mount {
+    fn drop(&mut self) {
+        if let Some(id) = self.raf_id.take() {
+            let _ = self.window.cancel_animation_frame(id);
+        }
+    }
 }
 
 impl DdsC1Mount {
@@ -81,9 +90,11 @@ impl DdsC1Mount {
         let _ = self
             .canvas
             .set_attribute("data-sim-preset", self.controller.preset().slug());
-        let _ = self
-            .canvas
-            .set_attribute("aria-label", self.controller.aria_label());
+        if !self.author_aria_override {
+            let _ = self
+                .canvas
+                .set_attribute("aria-label", self.controller.aria_label());
+        }
     }
 
     fn set_text(&self, selector: &str, value: &str) {
@@ -142,6 +153,25 @@ impl DdsC1Mount {
         }
     }
 
+    fn stop_tick(&mut self) -> bool {
+        if self.canvas.is_connected() {
+            self.update_readouts();
+            self.sync_toggle_button();
+        }
+        self.raf_running = false;
+        self.last_tick_ms = None;
+        false
+    }
+
+    fn cancel_pending_raf(&mut self) {
+        if let Some(id) = self.raf_id.take() {
+            let _ = self.window.cancel_animation_frame(id);
+        }
+        self.raf_running = false;
+        self.raf_gen = self.raf_gen.wrapping_add(1);
+        self.retired_raf = self.active_raf.take();
+    }
+
     fn tick(&mut self) -> bool {
         if self.manual_step
             || !self.in_view
@@ -151,9 +181,7 @@ impl DdsC1Mount {
             if !self.canvas.is_connected() {
                 self.renderer = None;
             }
-            self.raf_running = false;
-            self.last_tick_ms = None;
-            return false;
+            return self.stop_tick();
         }
 
         let now = self.now_ms();
@@ -176,9 +204,7 @@ impl DdsC1Mount {
             self.sync_toggle_button();
         }
         if !self.controller.is_playing() && !self.controller.should_render_frame() {
-            self.raf_running = false;
-            self.last_tick_ms = None;
-            return false;
+            return self.stop_tick();
         }
         true
     }
@@ -312,9 +338,9 @@ fn mount_canvas(
     }
     let _ = canvas.set_attribute("data-dds-c1-mounted", "1");
     let _ = canvas.set_attribute("role", "img");
-    if canvas.get_attribute("aria-label").is_none()
-        && canvas.get_attribute("aria-labelledby").is_none()
-    {
+    let author_aria_override =
+        canvas.has_attribute("aria-label") || canvas.has_attribute("aria-labelledby");
+    if !author_aria_override {
         let _ = canvas.set_attribute("aria-label", preset.aria_label());
     }
 
@@ -331,13 +357,16 @@ fn mount_canvas(
         canvas: canvas.clone(),
         controller: DdsC1Controller::new(preset, reduced_motion),
         renderer: None,
+        active_raf: None,
         retired_raf: None,
+        raf_id: None,
         last_tick_ms: None,
         last_pointer: None,
         paused_by_context_loss: false,
         raf_running: false,
         in_view: embed,
         needs_poster_hide: true,
+        author_aria_override,
         raf_gen: 0,
         alpha_mode,
         manual_step: start_manual,
@@ -370,8 +399,8 @@ fn bind_manual_and_size(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC1Mount>>
         let should_resume = m_manual.try_borrow_mut().is_ok_and(|mut inner| {
             inner.manual_step = enabled;
             if enabled {
-                inner.raf_gen = inner.raf_gen.wrapping_add(1);
-                inner.raf_running = false;
+                inner.cancel_pending_raf();
+                inner.update_readouts();
                 false
             } else {
                 inner.last_tick_ms = None;
@@ -471,6 +500,7 @@ fn wire_reduced_motion(window: &Window, mount: &Rc<RefCell<DdsC1Mount>>) {
             inner.controller.set_reduced_motion(mql_cb.matches());
             inner.sync_toggle_button();
             inner.render_current_frame();
+            inner.update_readouts();
             if inner.controller.is_playing() && !inner.manual_step && inner.in_view {
                 inner.last_tick_ms = None;
                 true
@@ -496,11 +526,11 @@ fn wire_context_events(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Mount
             inner.controller.set_dragging(false);
             inner.last_pointer = None;
             inner.renderer = None;
-            inner.raf_running = false;
-            inner.raf_gen = inner.raf_gen.wrapping_add(1);
+            inner.cancel_pending_raf();
             inner.needs_poster_hide = true;
             inner.set_poster_visible(true);
             inner.sync_toggle_button();
+            inner.update_readouts();
         }
     });
     let _ = canvas
@@ -607,6 +637,7 @@ fn wire_toggle_button(root: &Element, mount: &Rc<RefCell<DdsC1Mount>>) {
         let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
             inner.controller.toggle_play();
             inner.sync_toggle_button();
+            inner.update_readouts();
             let active = inner.controller.is_playing() && !inner.manual_step && inner.in_view;
             if active {
                 inner.last_tick_ms = None;
@@ -741,66 +772,49 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Moun
     }
 }
 
-fn schedule_raf(mount: &Rc<RefCell<DdsC1Mount>>, slot: &RafSlot) {
-    let Ok(m) = mount.try_borrow() else {
-        return;
-    };
-    let Ok(cb_ref) = slot.try_borrow() else {
-        return;
-    };
-    if let Some(cb) = cb_ref.as_ref() {
-        let _ = m
+fn schedule_active_raf(m: &mut DdsC1Mount) {
+    if let Some(cb) = m.active_raf.as_ref() {
+        m.raf_id = m
             .window
-            .request_animation_frame(cb.as_ref().unchecked_ref());
+            .request_animation_frame(cb.as_ref().unchecked_ref())
+            .ok();
     }
 }
 
 /// Defer dropping the currently-executing rAF `Closure` until the next loop start or mount drop
 /// so `raf_step` never frees its own active closure while still on the stack.
-fn stop_raf_slot(mount: &Rc<RefCell<DdsC1Mount>>, slot: &RafSlot, epoch: u32) {
-    let taken = slot.try_borrow_mut().ok().and_then(|mut s| s.take());
-    if let Ok(mut m) = mount.try_borrow_mut() {
-        if m.raf_gen == epoch {
-            m.raf_running = false;
-        }
-        m.retired_raf = taken;
-    }
-}
-
-fn raf_step(mount: &Rc<RefCell<DdsC1Mount>>, slot: &RafSlot, epoch: u32) {
-    let keep_going = match mount.try_borrow_mut() {
-        Ok(mut m) => m.raf_gen == epoch && m.tick(),
-        Err(_) => true,
+/// The closure captures only `Weak<RefCell<DdsC1Mount>>` so storing it in `active_raf` /
+/// `retired_raf` creates zero `Rc` reference cycles.
+fn raf_step(mount_weak: &Weak<RefCell<DdsC1Mount>>, epoch: u32) {
+    let Some(mount) = mount_weak.upgrade() else {
+        return;
     };
-    if keep_going {
-        schedule_raf(mount, slot);
-    } else {
-        stop_raf_slot(mount, slot, epoch);
+    let Ok(mut m) = mount.try_borrow_mut() else {
+        return;
+    };
+    m.raf_id = None;
+    if m.raf_gen == epoch && m.tick() {
+        schedule_active_raf(&mut m);
+    } else if m.raf_gen == epoch {
+        m.raf_running = false;
+        m.retired_raf = m.active_raf.take();
     }
 }
 
 fn start_raf_loop(mount: &Rc<RefCell<DdsC1Mount>>) {
-    let epoch = {
-        let Ok(mut m) = mount.try_borrow_mut() else {
-            return;
-        };
-        if m.raf_running || m.renderer.is_none() || !m.canvas.is_connected() {
-            return;
-        }
-        m.retired_raf = None;
-        m.raf_running = true;
-        m.raf_gen = m.raf_gen.wrapping_add(1);
-        m.raf_gen
+    let Ok(mut m) = mount.try_borrow_mut() else {
+        return;
     };
-
-    let slot: RafSlot = Rc::new(RefCell::new(None));
-    let slot_inner = Rc::clone(&slot);
-    let mount_inner = Rc::clone(mount);
-
-    if let Ok(mut guard) = slot.try_borrow_mut() {
-        *guard = Some(Closure::new(move || {
-            raf_step(&mount_inner, &slot_inner, epoch);
-        }));
+    if m.raf_running || m.renderer.is_none() || !m.canvas.is_connected() {
+        return;
     }
-    schedule_raf(mount, &slot);
+    m.retired_raf = None;
+    m.raf_running = true;
+    m.raf_gen = m.raf_gen.wrapping_add(1);
+    let epoch = m.raf_gen;
+    let weak = Rc::downgrade(mount);
+    m.active_raf = Some(Closure::new(move || {
+        raf_step(&weak, epoch);
+    }));
+    schedule_active_raf(&mut m);
 }

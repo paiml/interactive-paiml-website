@@ -426,10 +426,44 @@ pub fn build_points_race(tables: &[Vec<TeamPoints>; 8], p: &SceneParams, batch: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math3d::VERTEX_FLOATS;
     use dds_sim_core::{SoccerDb, DEFAULT_SEED};
 
+    fn buf_bounds(buf: &[f32]) -> ([f32; 3], [f32; 3]) {
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for v in buf.as_chunks::<VERTEX_FLOATS>().0 {
+            for axis in 0..3 {
+                lo[axis] = lo[axis].min(v[axis]);
+                hi[axis] = hi[axis].max(v[axis]);
+            }
+        }
+        (lo, hi)
+    }
+
+    fn color_spread(buf: &[f32]) -> [f32; 3] {
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for v in buf.as_chunks::<VERTEX_FLOATS>().0 {
+            for c in 0..3 {
+                lo[c] = lo[c].min(v[6 + c]);
+                hi[c] = hi[c].max(v[6 + c]);
+            }
+        }
+        [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]
+    }
+
+    fn max_y_in_x_band(buf: &[f32], x_min: f32, x_max: f32) -> f32 {
+        buf.as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .filter(|v| v[0] >= x_min && v[0] <= x_max)
+            .map(|v| v[1])
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
+
     #[test]
-    fn scenes_b_all_render_rich_geometry() {
+    fn join_and_fanout_geometry_behavior() {
         let db = SoccerDb::generate(DEFAULT_SEED);
         let mut batch = SceneBatch::new();
         let p = SceneParams {
@@ -444,15 +478,19 @@ mod tests {
             .filter(|t| t.league_id == p.league_id)
             .count();
         build_join_particles(&join, n_teams, &p, &mut batch);
-        assert!(batch.total_vertices() > 300);
+        let (_, j_hi) = buf_bounds(&batch.solid_tris);
+        let (jp_lo, _) = buf_bounds(&batch.points);
+        let jp_spread = color_spread(&batch.points);
+        let eng_solid = batch.solid_tris.len();
+        assert!(j_hi[0] > 2.4 && jp_lo[0] < -0.5);
+        assert!(jp_spread[0] > 0.3 && jp_spread[1] > 0.3);
         batch.clear();
 
-        // Verify clamped dropped_teams on a 10-team league (SUI, league_id=11) never exceeds 10 slots.
         let join_sui = db.inner_join_matches_teams(11, 12);
         let n_sui = db.teams.iter().filter(|t| t.league_id == 11).count();
         assert_eq!(n_sui, 10);
         build_join_particles(&join_sui, n_sui, &p, &mut batch);
-        assert!(batch.total_vertices() > 200);
+        assert!(batch.solid_tris.len() < eng_solid);
         batch.clear();
 
         let fan = db.fanout_simulation(p.league_id, 4, p.dup_factor);
@@ -461,38 +499,103 @@ mod tests {
         assert_eq!(fanout_dup_lanes(0, 20, 10), 0);
         assert_eq!(fanout_dup_lanes(1, 20, 10), 1);
         assert_eq!(fanout_dup_lanes(20, 20, 10), 10);
-        build_fanout_check(&fan, &p, &mut batch);
-        assert!(batch.total_vertices() > 200);
-        batch.clear();
 
         let p_mid = SceneParams {
             explode: Some(0.25),
             ..p.clone()
         };
         build_fanout_check(&fan, &p_mid, &mut batch);
-        assert!(batch.total_vertices() > 200);
+        let after_mid = max_y_in_x_band(&batch.solid_tris, 3.5, 4.2);
         batch.clear();
+
+        build_fanout_check(&fan, &p, &mut batch);
+        let (f_lo, _) = buf_bounds(&batch.solid_tris);
+        let before_h = max_y_in_x_band(&batch.solid_tris, 2.7, 3.4);
+        let after_full = max_y_in_x_band(&batch.solid_tris, 3.5, 4.2);
+        let f_spread = color_spread(&batch.solid_tris);
+        assert!(f_lo[0] < -3.0);
+        assert!((before_h - 1.65).abs() < 1e-3);
+        assert!(after_full > before_h + 0.4 && after_full > after_mid + 0.2);
+        assert!(f_spread[0] > 0.3 && f_spread[1] > 0.3 && f_spread[2] > 0.2);
+    }
+
+    #[test]
+    fn group_bars_and_terrain_geometry_behavior() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let mut batch = SceneBatch::new();
+        let p = SceneParams {
+            time_sec: 3.4,
+            ..SceneParams::default()
+        };
 
         let low_c = terrain_hypsometric_color(0.15);
         assert!(low_c[2] > low_c[0]);
 
         let totals = db.team_goal_totals(p.league_id, p.season_idx);
         build_group_bars(&totals, &p, &mut batch);
-        assert!(batch.total_vertices() > 300);
+        let left_y = max_y_in_x_band(&batch.solid_tris, -4.2, -2.5);
+        let right_y = max_y_in_x_band(&batch.solid_tris, 2.5, 4.2);
+        let g_spread = color_spread(&batch.solid_tris);
+        assert!(left_y > 2.0 && left_y > right_y + 0.2);
+        assert!(g_spread[0] > 0.4 && g_spread[2] > 0.4);
         batch.clear();
 
         let mat = db.team_season_goal_matrix(p.league_id);
-        build_season_team_terrain(&mat, &p, &mut batch);
-        assert!(batch.total_vertices() > 600);
+        let p_low = SceneParams {
+            height: Some(0.3),
+            ..p.clone()
+        };
+        build_season_team_terrain(&mat, &p_low, &mut batch);
+        let (_, low_hi) = buf_bounds(&batch.solid_tris);
         batch.clear();
 
-        let race = db.season_points_race(p.league_id);
-        build_points_race(&race, &p, &mut batch);
-        assert!(batch.total_vertices() > 300);
+        build_season_team_terrain(&mat, &p, &mut batch);
+        let (t_lo, t_hi) = buf_bounds(&batch.solid_tris);
+        let t_spread = color_spread(&batch.solid_tris);
+        assert!(t_hi[0] - t_lo[0] > 7.5 && t_hi[2] - t_lo[2] > 4.7);
+        assert!(t_hi[1] - t_lo[1] > 1.5 && t_hi[1] > low_hi[1] + 1.0);
+        assert_eq!(batch.points.len(), 8 * VERTEX_FLOATS);
+        assert!(t_spread[0] > 0.3 && t_spread[1] > 0.3 && t_spread[2] > 0.3);
+    }
+
+    #[test]
+    fn points_race_geometry_ordering_and_colors() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let mut batch = SceneBatch::new();
+        let race = db.season_points_race(1);
+
+        // Exact season-0 snapshot (frac == 0): verify monotone rank Z slots, bar lengths, and tier colors.
+        let p_snap = SceneParams {
+            season_idx: 0,
+            time_sec: 0.0,
+            ..SceneParams::default()
+        };
+        build_points_race(&race, &p_snap, &mut batch);
+        let all_tips = batch.points.as_chunks::<VERTEX_FLOATS>().0;
+        assert!(all_tips.len() >= 12);
+        let tips = &all_tips[..12];
+        for pair in tips.windows(2) {
+            assert!(pair[1][2] > pair[0][2] + 0.45, "rank Z slots must increase");
+            assert!(
+                pair[0][0] >= pair[1][0] - 1e-4,
+                "bar lengths must be ordered descending by points"
+            );
+        }
+        assert!(tips[0][0] > tips[11][0] + 0.5);
+        assert!(tips[0][6] > 0.9 && tips[0][7] > 0.6 && tips[0][8] < 0.1);
+        assert!(tips[11][6] > 0.9 && tips[11][7] < 0.45 && tips[11][8] < 0.3);
+        let (r_lo, r_hi) = buf_bounds(&batch.solid_tris);
+        assert!(r_hi[0] - r_lo[0] > 2.5 && r_hi[1] > 0.4 && r_hi[2] - r_lo[2] > 5.0);
         batch.clear();
-        let p_s0 = SceneParams { season_idx: 0, ..p };
-        build_points_race(&race, &p_s0, &mut batch);
-        assert!(batch.total_vertices() > 300);
+
+        // Mid-transition frame exercises rank-swap hops, overtaking arcs, and faded exit slots.
+        let p_mid = SceneParams {
+            season_idx: 4,
+            time_sec: 3.4,
+            ..SceneParams::default()
+        };
+        build_points_race(&race, &p_mid, &mut batch);
+        assert!(batch.total_vertices() > 300 && !batch.lines.is_empty());
         assert_eq!(race_slot_and_alpha(15, 16, 12, 0.5).2, 0.0);
     }
 }

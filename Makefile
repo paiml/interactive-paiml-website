@@ -121,6 +121,8 @@ e2e-games: build
 	mkdir -p site/target
 	cargo run --locked --manifest-path $(MANIFEST) -p game-e2e -- --site site --public site/public --shapes contracts/games/game-played.shapes.yaml --out-nt site/target/game-played.nt
 
+# LAB (#83, owner: course-builder): opt-in byte-ceiling & wasm-bindgen 0.2.118 check.
+# Graduates to merge-blocking CI after 3 green nightly runs + operator approval.
 dds-c1-gate:
 	cargo fmt --manifest-path $(DDS_CORE_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --all-targets -- -D warnings
@@ -160,12 +162,14 @@ dds-c1-gate:
 	  test "$$wasm_gz" -le 58368; \
 	  test "$$combined_gz" -le 65000'
 
+# LAB (#83, owner: course-builder): opt-in live headless-Chrome WebGL2 E2E check.
+# Graduates to merge-blocking CI after 3 green nightly runs + operator approval.
 dds-c1-e2e:
 	cargo fmt --manifest-path $(E2E_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(E2E_MANIFEST) --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(E2E_MANIFEST) --test dds_c1_e2e -- --ignored
 
-test: build gate dds-c1-gate
+test: build gate
 	cargo fmt --manifest-path $(MANIFEST) --all -- --check
 	cargo clippy --locked --manifest-path $(MANIFEST) --workspace --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(MANIFEST) --workspace
@@ -284,6 +288,14 @@ test: build gate dds-c1-gate
 	cargo clippy --locked --manifest-path $(MP4_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(MP4_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(MP4_MANIFEST)
+	cargo fmt --manifest-path $(DDS_CORE_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_CORE_MANIFEST)
+	cargo fmt --manifest-path $(DDS_C1_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_C1_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_C1_MANIFEST)
 
 sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 

@@ -15,8 +15,8 @@ pub struct LeagueMatchCount {
     pub total_goals: u32,
 }
 
-/// Per-season goal aggregate comparing two independent Rust reference implementations
-/// of SQL (`GROUP BY`) and pandas-style row-accumulation over `SoccerDb` (`c1-two-engines`).
+/// Per-season goal aggregate comparing two distinct pure-Rust execution plans
+/// (single-pass bucket scan vs sort-and-run-group) over `SoccerDb` (`c1-two-engines`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeasonGoalRow {
     pub season_idx: u8,
@@ -152,8 +152,8 @@ impl SoccerDb {
             .collect()
     }
 
-    /// C1 1.2.3 (single-pass grouped path): Independent Rust reference implementation of SQL
-    /// `GROUP BY season` bucket aggregation over `SoccerDb` (no external SQL engine).
+    /// C1 1.2.3 (single-pass bucket scan): Direct-indexed `GROUP BY season` bucket aggregation
+    /// over `SoccerDb` (pure Rust, no external SQL engine).
     #[must_use]
     pub fn goals_per_season_sql(&self, league_id: u16) -> [SeasonGoalRow; 8] {
         let mut mc = [0u32; 8];
@@ -177,37 +177,35 @@ impl SoccerDb {
         })
     }
 
-    /// C1 1.2.3 (per-season filter path): Independent Rust reference implementation of
-    /// pandas-style per-season row filtering and accumulation over `SoccerDb` (no external runtime).
+    /// C1 1.2.3 (sort-and-run-group path): Materializes `(season_idx, home, away)` tuples for
+    /// `league_id`, orders them by `season_idx` via an 8-key counting sort, and reduces contiguous
+    /// runs via `chunk_by` — a genuinely distinct sort-group plan vs `goals_per_season_sql`'s
+    /// single-pass bucket scan.
     #[must_use]
     pub fn goals_per_season_python(&self, league_id: u16) -> [SeasonGoalRow; 8] {
-        std::array::from_fn(|s| {
-            let mut match_count = 0u32;
-            let mut home_goals = 0u32;
-            let mut away_goals = 0u32;
-            for m in self
-                .matches
-                .iter()
-                .filter(|r| r.league_id == league_id && usize::from(r.season_idx) == s)
-            {
-                match_count += 1;
-                home_goals += u32::from(m.home_team_goal);
-                away_goals += u32::from(m.away_team_goal);
-            }
-            SeasonGoalRow {
-                season_idx: s as u8,
-                season_label: SEASONS[s],
-                match_count,
-                home_goals,
-                away_goals,
-                total_goals: home_goals + away_goals,
-            }
-        })
+        let sorted = sort_league_goal_rows(&self.matches, league_id);
+        let mut out: [SeasonGoalRow; 8] = std::array::from_fn(|s| SeasonGoalRow {
+            season_idx: s as u8,
+            season_label: SEASONS[s],
+            match_count: 0,
+            home_goals: 0,
+            away_goals: 0,
+            total_goals: 0,
+        });
+        for run in sorted.chunk_by(|a, b| a.0 == b.0) {
+            let s = usize::from(run[0].0);
+            let home: u32 = run.iter().map(|&(_, h, _)| u32::from(h)).sum();
+            let away: u32 = run.iter().map(|&(_, _, a)| u32::from(a)).sum();
+            out[s].match_count = run.len() as u32;
+            out[s].home_goals = home;
+            out[s].away_goals = away;
+            out[s].total_goals = home + away;
+        }
+        out
     }
 
-    /// C1 1.2.3: Self-consistency parity check comparing the two independent Rust reference
-    /// implementations (SQL `GROUP BY` bucket aggregation vs pandas-style per-season row
-    /// accumulation) over the same `SoccerDb`.
+    /// C1 1.2.3: Cross-plan parity check verifying single-pass bucket scan equals
+    /// sort-and-run-group aggregation over the same `SoccerDb`.
     #[must_use]
     pub fn two_engines_parity(&self, league_id: u16) -> bool {
         self.goals_per_season_sql(league_id) == self.goals_per_season_python(league_id)
@@ -524,6 +522,32 @@ impl SoccerDb {
             max_goals,
         }
     }
+}
+
+fn sort_league_goal_rows(matches: &[crate::schema::MatchRow], league_id: u16) -> Vec<(u8, u8, u8)> {
+    let mut counts = [0usize; 8];
+    let mut total = 0usize;
+    for m in matches {
+        if m.league_id == league_id {
+            counts[usize::from(m.season_idx)] += 1;
+            total += 1;
+        }
+    }
+    let mut offsets = [0usize; 8];
+    let mut acc = 0usize;
+    for s in 0..8 {
+        offsets[s] = acc;
+        acc += counts[s];
+    }
+    let mut sorted = vec![(0u8, 0u8, 0u8); total];
+    for m in matches {
+        if m.league_id == league_id {
+            let s = usize::from(m.season_idx);
+            sorted[offsets[s]] = (m.season_idx, m.home_team_goal, m.away_team_goal);
+            offsets[s] += 1;
+        }
+    }
+    sorted
 }
 
 fn match_points_tuple(home_goal: u8, away_goal: u8) -> (u16, u16, u8, u8, u8) {

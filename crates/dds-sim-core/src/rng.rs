@@ -46,11 +46,13 @@ impl SplitMix64 {
     }
 
     /// Uniform integer in `[0, bound)` (returns `0` if `bound == 0`).
+    /// Computes the modulo in `u64` before narrowing so 32-bit (`wasm32`) and 64-bit hosts
+    /// produce identical values regardless of high-32-bit entropy.
     pub fn next_usize(&mut self, bound: usize) -> usize {
         if bound == 0 {
             return 0;
         }
-        (self.next_u64() as usize) % bound
+        (self.next_u64() % (bound as u64)) as usize
     }
 
     /// Knuth Poisson sample for mean `lambda` clamped to `[0.05, 8.0]`, capped at `9` goals.
@@ -117,5 +119,18 @@ mod tests {
             }
         }
         assert!(saw_cap_9);
+    }
+
+    #[test]
+    fn next_usize_matches_full_u64_modulo_across_32_and_64_bit() {
+        let mut raw_rng = SplitMix64::new(1208);
+        let raw = raw_rng.next_u64();
+        assert_eq!(raw, 0x8799_1264_07A9_B0AA);
+        assert!(raw > u64::from(u32::MAX));
+        let truncated_32 = ((raw as u32) as usize) % 15;
+        assert_eq!(truncated_32, 12);
+
+        let mut usize_rng = SplitMix64::new(1208);
+        assert_eq!(usize_rng.next_usize(15), 13);
     }
 }

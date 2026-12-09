@@ -73,9 +73,21 @@ impl StageBundle {
         }
 
         for slug in PRESETS {
-            write_fixture_html(&dir.join(format!("{slug}.html")), slug, false);
+            write_fixture_html(&dir.join(format!("{slug}.html")), slug, false, "");
         }
-        write_fixture_html(&dir.join("tall.html"), "c1-globe-leagues", true);
+        write_fixture_html(&dir.join("tall.html"), "c1-globe-leagues", true, "");
+        write_fixture_html(
+            &dir.join("author-aria.html"),
+            "c1-two-engines",
+            false,
+            r#" aria-label="Custom author soccer visualization""#,
+        );
+        write_fixture_html(
+            &dir.join("author-labelledby.html"),
+            "c1-two-engines",
+            false,
+            r#" aria-labelledby="custom-sim-heading""#,
+        );
         Self { dir }
     }
 }
@@ -152,7 +164,7 @@ fn run_checked(cmd: &mut Command, label: &str) {
     );
 }
 
-fn write_fixture_html(path: &Path, slug: &str, tall_spacer: bool) {
+fn write_fixture_html(path: &Path, slug: &str, tall_spacer: bool, extra_canvas_attrs: &str) {
     let spacer = if tall_spacer {
         "<div style=\"height:2600px\"></div>"
     } else {
@@ -162,9 +174,10 @@ fn write_fixture_html(path: &Path, slug: &str, tall_spacer: bool) {
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{slug}</title>\
          <style>body{{margin:0;background:#0a0a0a;color:#ebe7dd;font-family:sans-serif}}\
          canvas{{display:block;width:640px;height:360px}}</style></head><body>\
+         <h1 id=\"custom-sim-heading\">{slug}</h1>\
          <figure data-sim-root>\
          <div data-sim-poster>Poster</div>\
-         <canvas data-sim-preset=\"{slug}\" data-sim-primary=\"1\" width=\"640\" height=\"360\"></canvas>\
+         <canvas data-sim-preset=\"{slug}\" data-sim-primary=\"1\"{extra_canvas_attrs} width=\"640\" height=\"360\"></canvas>\
          <button type=\"button\" data-sim-toggle>Pause</button>\
          <button type=\"button\" data-sim-reset>Reset</button>\
          <button type=\"button\" data-sim-scenario>Scenario</button>\
@@ -272,7 +285,7 @@ async fn verify_all_11_presets(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSi
         )
         .await;
         if slug == "c1-two-engines" {
-            assert_eq!(inv, "Algo parity: 8/8 seasons");
+            assert_eq!(inv, "Scan vs Sort-Group: 8/8 seasons");
         }
         let metric = wait_element_text(
             page,
@@ -288,7 +301,9 @@ async fn verify_all_11_presets(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSi
 }
 
 async fn verify_play_pause_round_trip(page: &CdpPage, route: &str) {
-    // Pause via Play/Pause button: aria-pressed="false" and steps freeze.
+    // Pause mid-throttle window (< 250ms after a readout update) so live rAF steps have accumulated
+    // between throttled DOM ticks, then verify pause flushes [data-sim-steps] to exact controller count.
+    tokio::time::sleep(Duration::from_millis(120)).await;
     click_element(page, route, "[data-sim-toggle]").await;
     wait_element_attr(
         page,
@@ -299,13 +314,26 @@ async fn verify_play_pause_round_trip(page: &CdpPage, route: &str) {
         Duration::from_secs(3),
     )
     .await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    eval_json(
+        page,
+        "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))",
+    )
+    .await;
     let paused_steps = read_steps(page).await;
-    tokio::time::sleep(Duration::from_millis(450)).await;
+    tokio::time::sleep(Duration::from_millis(350)).await;
     assert_eq!(
         read_steps(page).await,
         paused_steps,
         "paused sim must not advance steps"
+    );
+    // Stepping controller by exactly 1 deterministic frame must advance [data-sim-steps] by +1,
+    // proving the paused DOM readout had zero 250ms throttle lag behind the controller.
+    eval_json(page, "window.__paimlSim.step(1 / 60)").await;
+    let after_one_step = read_steps(page).await;
+    assert_eq!(
+        after_one_step,
+        paused_steps + 1,
+        "paused readout lagged controller: paused={paused_steps}, after +1 step={after_one_step}"
     );
 
     // Resume via Play/Pause button: aria-pressed="true" and steps advance again.
@@ -321,7 +349,7 @@ async fn verify_play_pause_round_trip(page: &CdpPage, route: &str) {
     .await;
     wait_steps_gt(
         page,
-        paused_steps,
+        after_one_step,
         Duration::from_secs(5),
         "play button resume",
     )
@@ -635,6 +663,118 @@ async fn verify_embed_bridge(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSite
     assert_no_network_or_console_errors(log, srv, route);
 }
 
+async fn verify_preset_switch_resets_scenario(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+) {
+    let schema_route = "/c1-schema-graph.html?embed=1&chrome=0&alpha=1&manual_step=1";
+    open_and_check_clean(page, log, srv, schema_route).await;
+    wait_element_attr(
+        page,
+        schema_route,
+        "canvas[data-sim-preset]",
+        "data-dds-c1-mounted",
+        "1",
+        Duration::from_secs(10),
+    )
+    .await;
+    for _ in 0..5 {
+        click_element(page, schema_route, "button[data-sim-scenario]").await;
+    }
+    wait_element_text(
+        page,
+        schema_route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t == "Node · League",
+    )
+    .await;
+    let switched_label = eval_json(
+        page,
+        r#"(() => {
+            window.__paimlSim.setParams('preset=c1-normalize-explode');
+            window.__paimlSim.render();
+            return document.querySelector('button[data-sim-scenario]').textContent;
+        })()"#,
+    )
+    .await;
+    assert_eq!(
+        switched_label,
+        serde_json::json!("Strata · All 3"),
+        "preset= switch must reset stale scenario/highlight state"
+    );
+    assert_no_network_or_console_errors(log, srv, schema_route);
+}
+
+async fn verify_preset_switch_preserves_author_aria(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+) {
+    let aria_route = "/author-aria.html?embed=1&chrome=0&alpha=1&manual_step=1";
+    open_and_check_clean(page, log, srv, aria_route).await;
+    wait_element_attr(
+        page,
+        aria_route,
+        "canvas[data-sim-preset]",
+        "data-dds-c1-mounted",
+        "1",
+        Duration::from_secs(10),
+    )
+    .await;
+    let aria_after = eval_json(
+        page,
+        r#"(() => {
+            const c = document.querySelector('canvas[data-sim-preset]');
+            window.__paimlSim.setParams('preset=c1-points-race');
+            window.__paimlSim.render();
+            return { slug: c.getAttribute('data-sim-preset'), aria: c.getAttribute('aria-label') };
+        })()"#,
+    )
+    .await;
+    assert_eq!(aria_after["slug"], serde_json::json!("c1-points-race"));
+    assert_eq!(
+        aria_after["aria"],
+        serde_json::json!("Custom author soccer visualization"),
+        "preset= switch must not overwrite author aria-label"
+    );
+    assert_no_network_or_console_errors(log, srv, aria_route);
+
+    let labelled_route = "/author-labelledby.html?embed=1&chrome=0&alpha=1&manual_step=1";
+    open_and_check_clean(page, log, srv, labelled_route).await;
+    wait_element_attr(
+        page,
+        labelled_route,
+        "canvas[data-sim-preset]",
+        "data-dds-c1-mounted",
+        "1",
+        Duration::from_secs(10),
+    )
+    .await;
+    let labelled_after = eval_json(
+        page,
+        r#"(() => {
+            const c = document.querySelector('canvas[data-sim-preset]');
+            window.__paimlSim.setParams('preset=c1-points-race');
+            window.__paimlSim.render();
+            return {
+                slug: c.getAttribute('data-sim-preset'),
+                aria: c.getAttribute('aria-label'),
+                labelledby: c.getAttribute('aria-labelledby'),
+            };
+        })()"#,
+    )
+    .await;
+    assert_eq!(labelled_after["slug"], serde_json::json!("c1-points-race"));
+    assert_eq!(labelled_after["aria"], serde_json::Value::Null);
+    assert_eq!(
+        labelled_after["labelledby"],
+        serde_json::json!("custom-sim-heading")
+    );
+    assert_no_network_or_console_errors(log, srv, labelled_route);
+}
+
 async fn verify_reduced_motion(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer) {
     // Dynamic media-query toggle: playing -> reduce pauses -> no-preference resumes rAF.
     let rm_route = "/c1-globe-leagues.html";
@@ -722,7 +862,7 @@ async fn verify_reduced_motion(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSi
 }
 
 #[tokio::test]
-#[ignore = "opt-in local/nightly WebGL2 E2E requiring wasm-bindgen 0.2.118; run via make dds-c1-e2e"]
+#[ignore = "LAB (#83, owner: course-builder): opt-in local/nightly WebGL2 E2E requiring wasm-bindgen 0.2.118; graduates after 3 green nightly runs + operator approval; run via make dds-c1-e2e"]
 async fn dds_c1_webgl2_e2e_all_presets_controls_bridge_and_lifecycle() {
     let bundle = StageBundle::build();
     let srv = StaticSiteServer::start(bundle.dir.clone()).await;
@@ -733,6 +873,8 @@ async fn dds_c1_webgl2_e2e_all_presets_controls_bridge_and_lifecycle() {
     verify_controls_drag_and_wheel(&page, &log, &srv).await;
     verify_offscreen_pause_and_context_loss(&page, &log, &srv).await;
     verify_embed_bridge(&page, &log, &srv).await;
+    verify_preset_switch_resets_scenario(&page, &log, &srv).await;
+    verify_preset_switch_preserves_author_aria(&page, &log, &srv).await;
     verify_reduced_motion(&page, &log, &srv).await;
 
     session.close().await;

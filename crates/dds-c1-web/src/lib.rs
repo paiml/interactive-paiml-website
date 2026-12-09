@@ -104,7 +104,7 @@ const PRESET_META: [PresetMeta; 11] = [
     PresetMeta {
         slug: "c1-two-engines",
         aria_label:
-            "3D twin-algorithm parity lanes comparing SQL-style and pandas-style goal counts across 8 seasons",
+            "3D twin-plan parity lanes comparing bucket-scan and sort-group goal counts across 8 seasons",
         cam: [0.46, 0.48, 8.2, 0.0, 0.85, 0.0],
         orbit_rate: 0.10,
     },
@@ -744,8 +744,14 @@ impl DdsC1Controller {
 
     fn set_preset_str(&mut self, val: &str) {
         if let Some(p) = DdsC1Preset::from_attr(val) {
+            let time_sec = self.params.time_sec;
             self.preset = p;
             self.camera = p.default_camera();
+            self.params = SceneParams {
+                time_sec,
+                ..SceneParams::default()
+            };
+            self.scenario_idx = 0;
             self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
@@ -954,7 +960,7 @@ impl DdsC1Controller {
                 s.push_str(" matches");
             }
             CachedQuery::TwoEngines(pair) => {
-                s.push_str("Algo parity: ");
+                s.push_str("Scan vs Sort-Group: ");
                 push_u32(s, Self::count_matching_seasons(&pair.0, &pair.1));
                 s.push_str("/8 seasons");
             }
@@ -1540,7 +1546,7 @@ mod tests {
     #[test]
     fn two_engines_parity_readout_counts_actual_matching_seasons() {
         let mut ctrl = DdsC1Controller::new(DdsC1Preset::TwoEngines, false);
-        assert_eq!(ctrl.invariant_readout(), "Algo parity: 8/8 seasons");
+        assert_eq!(ctrl.invariant_readout(), "Scan vs Sort-Group: 8/8 seasons");
 
         let sql = ctrl.db.goals_per_season_sql(1);
         let mut py = ctrl.db.goals_per_season_python(1);
@@ -1548,14 +1554,49 @@ mod tests {
         // Mutate a single season in one engine and verify partial parity reports 7/8 (not 0/8).
         py[3].total_goals += 1;
         ctrl.cached = CachedQuery::TwoEngines(Box::new((sql.clone(), py.clone())));
-        assert_eq!(ctrl.invariant_readout(), "Algo parity: 7/8 seasons");
+        assert_eq!(ctrl.invariant_readout(), "Scan vs Sort-Group: 7/8 seasons");
 
         // Mutate all remaining seasons and verify 0/8.
         for row in &mut py {
             row.home_goals += 1;
         }
         ctrl.cached = CachedQuery::TwoEngines(Box::new((sql, py)));
-        assert_eq!(ctrl.invariant_readout(), "Algo parity: 0/8 seasons");
+        assert_eq!(ctrl.invariant_readout(), "Scan vs Sort-Group: 0/8 seasons");
+    }
+
+    #[test]
+    fn switching_preset_resets_scenario_and_focus_state() {
+        let mut ctrl = DdsC1Controller::new(DdsC1Preset::SchemaGraph, false);
+        for _ in 0..5 {
+            ctrl.cycle_scenario();
+        }
+        assert_eq!(ctrl.scenario_idx, 5);
+        assert_eq!(ctrl.params.highlight_idx, 5);
+        assert!(ctrl.params.query_all_cols);
+        assert_eq!(ctrl.scenario_label(), "Node · League");
+
+        // Switching to NormalizeExplode must reset scenario/highlight/query state cleanly.
+        ctrl.apply_params("preset=c1-normalize-explode");
+        assert_eq!(ctrl.preset(), DdsC1Preset::NormalizeExplode);
+        assert_eq!(ctrl.scenario_idx, 0);
+        assert_eq!(ctrl.params.highlight_idx, 0);
+        assert!(!ctrl.params.query_all_cols);
+        assert_eq!(ctrl.scenario_label(), "Strata · All 3");
+
+        // Cycling on NormalizeExplode then switching to ParquetColumns / WhereFilterCloud resets too.
+        ctrl.cycle_scenario();
+        ctrl.cycle_scenario();
+        assert_eq!(ctrl.scenario_label(), "Focus · Snap 3/3");
+
+        ctrl.apply_params("preset=c1-parquet-columns");
+        assert_eq!(ctrl.scenario_idx, 0);
+        assert_eq!(ctrl.params.highlight_idx, 0);
+        assert!(!ctrl.params.query_all_cols);
+        assert_eq!(ctrl.scenario_label(), "Scan · 3 Projected");
+
+        ctrl.apply_params("preset=c1-where-filter-cloud");
+        assert_eq!(ctrl.scenario_idx, 0);
+        assert_eq!(ctrl.scenario_label(), "Season · 2012/2013");
     }
 
     #[test]
