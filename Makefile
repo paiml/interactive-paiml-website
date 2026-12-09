@@ -3,7 +3,7 @@
 .ONESHELL:
 .SHELLFLAGS := -eu -c
 
-.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c1-gate dds-c1-e2e dds-c3-gate dds-c3-e2e test sovereign-gate clean
+.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c1-gate dds-c1-e2e dds-c3-gate dds-c3-e2e dds-c5-gate dds-c5-e2e test sovereign-gate clean
 
 MANIFEST := site/Cargo.toml
 E2E_MANIFEST := site/e2e/Cargo.toml
@@ -39,6 +39,7 @@ MP4_MANIFEST := crates/mp4-export-web/Cargo.toml
 DDS_CORE_MANIFEST := crates/dds-sim-core/Cargo.toml
 DDS_C1_MANIFEST := crates/dds-c1-web/Cargo.toml
 DDS_C3_MANIFEST := crates/dds-c3-web/Cargo.toml
+DDS_C5_MANIFEST := crates/dds-c5-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 SITE_NT ?= /tmp/interactive-paiml-site.nt
 export PROPTEST_CASES ?= 64
@@ -108,6 +109,7 @@ coverage:
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_C1_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_C3_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --locked --lib --manifest-path $(DDS_C5_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 
 comply:
 	pmat comply check
@@ -214,6 +216,54 @@ dds-c3-e2e:
 	cargo fmt --manifest-path $(E2E_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(E2E_MANIFEST) --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(E2E_MANIFEST) --test dds_c3_e2e -- --ignored
+
+# LAB (#83, owner: course-builder): opt-in byte-ceiling & wasm-bindgen 0.2.118 check.
+# #83 owns adding the nightly schedule; graduates after 3 green nightly runs + operator approval.
+dds-c5-gate:
+	cargo fmt --manifest-path $(DDS_CORE_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_CORE_MANIFEST)
+	cargo fmt --manifest-path $(DDS_C5_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_C5_MANIFEST)
+	cargo build --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --release
+	bash -c 'set -euo pipefail; \
+	  wb_ver=$$(wasm-bindgen --version); \
+	  test "$$wb_ver" = "wasm-bindgen 0.2.118"; \
+	  target_dir="$${CARGO_TARGET_DIR:-crates/dds-c5-web/target}"; \
+	  pkg_dir="$${target_dir}/dds-c5-pkg"; \
+	  wasm_in="$${target_dir}/wasm32-unknown-unknown/release/dds_c5_web.wasm"; \
+	  boot_out=$$(cargo run --locked --manifest-path crates/dds-c5-web/Cargo.toml --example dds_c5_boot); \
+	  expected_boot=$$(printf "import init from \"./dds_c5_web.js\";\nvoid init();"); \
+	  test "$$boot_out" = "$$expected_boot"; \
+	  boot_lines=$$(printf "%s\n" "$$boot_out" | wc -l); \
+	  test "$$boot_lines" -eq 2; \
+	  rm -rf "$$pkg_dir"; \
+	  wasm-bindgen --target web --no-typescript --out-dir "$$pkg_dir" "$$wasm_in"; \
+	  test -s "$${pkg_dir}/dds_c5_web.js"; \
+	  grep -q "export function start()" "$${pkg_dir}/dds_c5_web.js"; \
+	  grep -q "__wbg_init as default" "$${pkg_dir}/dds_c5_web.js"; \
+	  grep -a -q "__paimlSim" "$${pkg_dir}/dds_c5_web_bg.wasm"; \
+	  for slug in c5-update-rule-layers c5-order-date-slots c5-recursive-cte-unroll c5-check-towers c5-sql-k-grid c5-score-floor-cut c5-team-elo-colors c5-sql-params-sweep c5-rank-ribbons c5-score-breakdown-stacks c5-view-dag; do \
+	    grep -a -q "$$slug" "$${pkg_dir}/dds_c5_web_bg.wasm"; \
+	  done; \
+	  wasm_gz=$$(gzip -9 -c "$${pkg_dir}/dds_c5_web_bg.wasm" | wc -c); \
+	  js_gz=$$(gzip -9 -c "$${pkg_dir}/dds_c5_web.js" | wc -c); \
+	  combined_gz=$$((wasm_gz + js_gz)); \
+	  echo "dds-c5-web post-bindgen wasm gz: $${wasm_gz} B (<= 58368 B), combined gz: $${combined_gz} B (<= 65000 B)"; \
+	  rm -rf "$$pkg_dir"; \
+	  test "$$wasm_gz" -gt 0; \
+	  test "$$wasm_gz" -le 58368; \
+	  test "$$combined_gz" -le 65000'
+
+# LAB (#83, owner: course-builder): opt-in live headless-Chrome WebGL2 E2E check.
+# #83 owns adding the nightly schedule; graduates after 3 green nightly runs + operator approval.
+dds-c5-e2e:
+	cargo fmt --manifest-path $(E2E_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(E2E_MANIFEST) --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(E2E_MANIFEST) --test dds_c5_e2e -- --ignored
 
 test: build gate
 	cargo fmt --manifest-path $(MANIFEST) --all -- --check
@@ -346,6 +396,10 @@ test: build gate
 	cargo clippy --locked --manifest-path $(DDS_C3_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(DDS_C3_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(DDS_C3_MANIFEST)
+	cargo fmt --manifest-path $(DDS_C5_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_C5_MANIFEST)
 
 sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 
