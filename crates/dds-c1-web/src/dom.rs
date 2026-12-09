@@ -15,7 +15,7 @@ use web_sys::{
 use crate::webgl::WebGl2Renderer;
 use crate::{
     parse_embed_flags, parse_manual_step_query, parse_sim_query, select_bridge_canvas_index,
-    DdsC1Controller, DdsC1Preset,
+    wheel_zoom_factor, DdsC1Controller, DdsC1Preset,
 };
 
 type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
@@ -32,6 +32,7 @@ struct DdsC1Mount {
     last_pointer: Option<(f64, f64)>,
     paused_by_context_loss: bool,
     raf_running: bool,
+    in_view: bool,
     needs_poster_hide: bool,
     raf_gen: u32,
     alpha_mode: bool,
@@ -133,11 +134,16 @@ impl DdsC1Mount {
     }
 
     fn tick(&mut self) -> bool {
-        if self.manual_step || !self.canvas.is_connected() || self.renderer.is_none() {
+        if self.manual_step
+            || !self.in_view
+            || !self.canvas.is_connected()
+            || self.renderer.is_none()
+        {
             if !self.canvas.is_connected() {
                 self.renderer = None;
             }
             self.raf_running = false;
+            self.last_tick_ms = None;
             return false;
         }
 
@@ -159,6 +165,11 @@ impl DdsC1Mount {
         if self.controller.should_update_readout(now) {
             self.update_readouts();
             self.sync_toggle_button();
+        }
+        if !self.controller.is_playing() && !self.controller.should_render_frame() {
+            self.raf_running = false;
+            self.last_tick_ms = None;
+            return false;
         }
         true
     }
@@ -265,10 +276,11 @@ fn start_mount_lifecycle(
     start_manual: bool,
 ) {
     if embed {
-        if let Ok(mut inner) = mount.try_borrow_mut() {
+        let should_run = mount.try_borrow_mut().is_ok_and(|mut inner| {
             inner.init_renderer();
-        }
-        if !start_manual {
+            !start_manual && inner.controller.is_playing()
+        });
+        if should_run {
             start_raf_loop(mount);
         }
     } else {
@@ -315,6 +327,7 @@ fn mount_canvas(
         last_pointer: None,
         paused_by_context_loss: false,
         raf_running: false,
+        in_view: embed,
         needs_poster_hide: true,
         raf_gen: 0,
         alpha_mode,
@@ -353,7 +366,7 @@ fn bind_manual_and_size(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC1Mount>>
                 false
             } else {
                 inner.last_tick_ms = None;
-                true
+                inner.in_view && inner.controller.is_playing()
             }
         });
         if should_resume {
@@ -474,11 +487,14 @@ fn wire_context_events(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Mount
 
     let m_rest = Rc::clone(mount);
     let on_rest = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-        if let Ok(mut inner) = m_rest.try_borrow_mut() {
+        let should_run = m_rest.try_borrow_mut().is_ok_and(|mut inner| {
             inner.needs_poster_hide = true;
             inner.init_renderer();
+            !inner.manual_step && inner.in_view && inner.controller.is_playing()
+        });
+        if should_run {
+            start_raf_loop(&m_rest);
         }
-        start_raf_loop(&m_rest);
     });
     let _ = canvas
         .add_event_listener_with_callback("webglcontextrestored", on_rest.as_ref().unchecked_ref());
@@ -502,6 +518,9 @@ fn wire_pointer_move(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Mount>>
                 -((cur.0 - prev.0) as f32) * 0.008,
                 ((cur.1 - prev.1) as f32) * 0.008,
             );
+            if !inner.raf_running && !inner.manual_step {
+                inner.render_current_frame();
+            }
         }
         inner.last_pointer = Some(cur);
     });
@@ -526,14 +545,15 @@ fn wire_pointer_up_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC
 
     let m_wheel = Rc::clone(mount);
     let on_wheel = Closure::<dyn FnMut(WheelEvent)>::new(move |ev: WheelEvent| {
-        let dy = ev.delta_y();
-        if !dy.is_finite() || dy == 0.0 {
+        let Some(factor) = wheel_zoom_factor(ev.delta_y()) else {
             return;
-        }
+        };
         ev.prevent_default();
-        let factor = if dy > 0.0 { 1.10 } else { 1.0 / 1.10 };
         if let Ok(mut inner) = m_wheel.try_borrow_mut() {
             inner.controller.zoom_camera(factor);
+            if !inner.raf_running && !inner.manual_step {
+                inner.render_current_frame();
+            }
         }
     });
     let _ = canvas.add_event_listener_with_callback("wheel", on_wheel.as_ref().unchecked_ref());
@@ -560,9 +580,18 @@ fn wire_controls(root: &Element, mount: &Rc<RefCell<DdsC1Mount>>) {
     if let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") {
         let m = Rc::clone(mount);
         let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-            if let Ok(mut inner) = m.try_borrow_mut() {
+            let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
                 inner.controller.toggle_play();
                 inner.sync_toggle_button();
+                if inner.controller.is_playing() && !inner.manual_step && inner.in_view {
+                    inner.last_tick_ms = None;
+                    true
+                } else {
+                    false
+                }
+            });
+            if should_run {
+                start_raf_loop(&m);
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
@@ -613,11 +642,25 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Moun
     let m_cb = Rc::clone(mount);
     let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
         move |entries: js_sys::Array, observer: IntersectionObserver| {
-            if any_entry_intersecting(&entries) {
-                observer.disconnect();
-                if let Ok(mut inner) = m_cb.try_borrow_mut() {
-                    inner.init_renderer();
+            let visible = any_entry_intersecting(&entries);
+            let should_run = m_cb.try_borrow_mut().is_ok_and(|mut inner| {
+                if !inner.canvas.is_connected() {
+                    observer.disconnect();
+                    inner.in_view = false;
+                    return false;
                 }
+                inner.in_view = visible;
+                if visible {
+                    if inner.renderer.is_none() {
+                        inner.init_renderer();
+                    }
+                    inner.last_tick_ms = None;
+                    !inner.manual_step && inner.controller.is_playing()
+                } else {
+                    false
+                }
+            });
+            if should_run {
                 start_raf_loop(&m_cb);
             }
         },
@@ -629,10 +672,14 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Moun
         observer.observe(canvas);
         callback.forget();
     } else {
-        if let Ok(mut inner) = mount.try_borrow_mut() {
+        let should_run = mount.try_borrow_mut().is_ok_and(|mut inner| {
+            inner.in_view = true;
             inner.init_renderer();
+            !inner.manual_step && inner.controller.is_playing()
+        });
+        if should_run {
+            start_raf_loop(mount);
         }
-        start_raf_loop(mount);
     }
 }
 

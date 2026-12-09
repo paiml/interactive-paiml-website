@@ -93,7 +93,7 @@ mod tests {
         let mean = f64::from(sum) / 400.0;
         assert!((1.1..2.0).contains(&mean));
 
-        // High lambda explicitly exercises and asserts the k == 9 cap branch.
+        // High lambda input (25.0) exercises the lambda.clamp(0.05, 8.0) cap and k == 9 upper bound.
         let mut hi = SplitMix64::new(7);
         let mut saw_cap_9 = false;
         for _ in 0..64 {

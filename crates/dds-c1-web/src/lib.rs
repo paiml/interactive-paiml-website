@@ -307,18 +307,36 @@ pub struct DdsC1Controller {
     last_readout_ms: f64,
 }
 
-fn parse_u32_simple(s: &str) -> Option<u32> {
-    if s.is_empty() {
+fn parse_u32_bytes(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() {
         return None;
     }
     let mut acc = 0u32;
-    for b in s.bytes() {
+    for &b in bytes {
         if !b.is_ascii_digit() {
             return None;
         }
         acc = acc.saturating_mul(10).saturating_add(u32::from(b - b'0'));
     }
     Some(acc)
+}
+
+fn parse_u32_simple(s: &str) -> Option<u32> {
+    parse_u32_bytes(s.as_bytes())
+}
+
+fn split_sign_bytes(bytes: &[u8]) -> (bool, &[u8]) {
+    match bytes.split_first() {
+        Some((b'-', r)) => (true, r),
+        Some((b'+', r)) => (false, r),
+        _ => (false, bytes),
+    }
+}
+
+fn parse_exp_i32(bytes: &[u8]) -> Option<i32> {
+    let (neg, digits) = split_sign_bytes(bytes);
+    let mag = parse_u32_bytes(digits)?.min(50) as i32;
+    Some(if neg { -mag } else { mag })
 }
 
 fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
@@ -347,14 +365,29 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     seen.then_some(val)
 }
 
-fn parse_f32_simple(s: &str) -> Option<f32> {
-    let (neg, rest) = match s.as_bytes().split_first()? {
-        (b'-', r) => (true, r),
-        (b'+', r) => (false, r),
-        _ => (false, s.as_bytes()),
+fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    let (step, count) = if exp >= 0 {
+        (10.0_f32, exp)
+    } else {
+        (0.1_f32, -exp)
     };
-    let val = parse_unsigned_f32(rest)?;
-    Some(if neg { -val } else { val })
+    for _ in 0..count {
+        val *= step;
+    }
+    val
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = split_sign_bytes(s.as_bytes());
+    let (mantissa, exp) = match rest.iter().position(|&b| b == b'e' || b == b'E') {
+        Some(pos) => (&rest[..pos], parse_exp_i32(&rest[pos + 1..])?),
+        None => (rest, 0),
+    };
+    let base = parse_unsigned_f32(mantissa)?;
+    let scaled = scale_pow10(base, exp);
+    scaled
+        .is_finite()
+        .then_some(if neg { -scaled } else { scaled })
 }
 
 fn push_u64(dst: &mut String, mut n: u64) {
@@ -673,8 +706,9 @@ impl DdsC1Controller {
     }
 
     fn set_scenario_str(&mut self, val: &str) {
-        let target = (parse_u32_simple(val).unwrap_or(0) % 4) as u8;
-        self.apply_scenario(target);
+        if let Some(idx) = parse_u32_simple(val) {
+            self.apply_scenario((idx % 4) as u8);
+        }
     }
 
     fn set_league_str(&mut self, val: &str) {
@@ -1047,6 +1081,19 @@ pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
         }
     }
     (embed, chrome_zero, alpha)
+}
+
+/// Convert a wheel event's vertical delta (`deltaY`) into a multiplicative camera distance factor.
+/// Returns `None` for horizontal-only (`0.0`) or non-finite deltas so page scrolling is not hijacked.
+#[must_use]
+pub fn wheel_zoom_factor(dy: f64) -> Option<f32> {
+    if !dy.is_finite() || dy == 0.0 {
+        None
+    } else if dy > 0.0 {
+        Some(1.10)
+    } else {
+        Some(1.0 / 1.10)
+    }
 }
 
 /// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
@@ -1486,5 +1533,50 @@ mod tests {
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("../evil.js").is_err());
+    }
+
+    #[test]
+    fn wheel_zoom_factor_guards_zero_and_non_finite_deltas() {
+        assert_eq!(wheel_zoom_factor(0.0), None);
+        assert_eq!(wheel_zoom_factor(-0.0), None);
+        assert_eq!(wheel_zoom_factor(f64::NAN), None);
+        assert_eq!(wheel_zoom_factor(f64::INFINITY), None);
+        assert_eq!(wheel_zoom_factor(f64::NEG_INFINITY), None);
+        assert_eq!(wheel_zoom_factor(10.0), Some(1.10));
+        assert_eq!(wheel_zoom_factor(-10.0), Some(1.0 / 1.10));
+    }
+
+    #[test]
+    fn malformed_scenario_ignored_and_scientific_notation_parsed() {
+        let mut ctrl = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
+        ctrl.apply_params("scenario=2");
+        assert_eq!(ctrl.params.league_id, 5);
+        assert_eq!(ctrl.params.season_idx, 3);
+        assert_eq!(ctrl.params.dup_factor, 4);
+        assert_eq!(ctrl.params.dropped_teams, 6);
+        assert!(!ctrl.params.query_all_cols);
+        assert_eq!(ctrl.params.highlight_idx, 2);
+
+        // Malformed or empty scenario values must leave all params untouched.
+        ctrl.apply_params("scenario=bad");
+        ctrl.apply_params("scenario=");
+        ctrl.apply_params("scenario=-1");
+        assert_eq!(ctrl.params.league_id, 5);
+        assert_eq!(ctrl.params.season_idx, 3);
+        assert_eq!(ctrl.params.dup_factor, 4);
+        assert_eq!(ctrl.params.dropped_teams, 6);
+        assert!(!ctrl.params.query_all_cols);
+        assert_eq!(ctrl.params.highlight_idx, 2);
+
+        // Scientific notation (e.g. JS-formatted tiny floats) must parse cleanly.
+        let base_cam = ctrl.preset().default_camera();
+        ctrl.apply_params("yaw=1e-7&speed=2.5E+0&zoom=1e0");
+        assert!((ctrl.camera.yaw - (base_cam.yaw + 1e-7)).abs() < 1e-9);
+        assert!((ctrl.speed - 2.5).abs() < 1e-5);
+        assert!((ctrl.camera.distance - base_cam.distance).abs() < 1e-5);
+
+        // Non-finite, overflow, and malformed exponent float strings must be rejected.
+        ctrl.apply_params("yaw=NaN&yaw=inf&yaw=-inf&yaw=1e99&yaw=1e&yaw=1ebad");
+        assert!((ctrl.camera.yaw - (base_cam.yaw + 1e-7)).abs() < 1e-9);
     }
 }
