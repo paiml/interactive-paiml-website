@@ -71,7 +71,10 @@ jobs:
       - uses: ./.github/actions/gate-setup
       - name: Build site/public so coverage runs against the built site
         working-directory: site
-        run: cargo run --locked -p site-prerender -- . public
+        run: |
+          export SITE_COMMIT="$(git rev-parse HEAD)"
+          export SITE_COMMIT_TIME="$(git show -s --format=%cI HEAD)"
+          cargo run --locked -p site-prerender -- . public
       - name: Coverage (100% lines)
         working-directory: site
         run: cargo llvm-cov --locked --workspace --show-missing-lines --fail-under-lines 100
@@ -109,7 +112,10 @@ jobs:
       - uses: ./.github/actions/gate-setup
       - name: Build site/public for the browser tests
         working-directory: site
-        run: cargo run --locked -p site-prerender -- . public
+        run: |
+          export SITE_COMMIT="$(git rev-parse HEAD)"
+          export SITE_COMMIT_TIME="$(git show -s --format=%cI HEAD)"
+          cargo run --locked -p site-prerender -- . public
       - name: E2E Playbook & Headless Chrome Probar Gate
         run: |
           probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out
