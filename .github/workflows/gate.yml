@@ -236,6 +236,14 @@ jobs:
           set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "${NEEDS}"
           jq -e 'length > 0 and all(.[]; .result == "success")' <<< "${NEEDS}" > /dev/null
+          # Spelled out per job so `pmat comply` CB-2100 can trace each edge into this check.
+          test "${{ needs.lint-contracts.result }}" = success
+          test "${{ needs.site-test.result }}" = success
+          test "${{ needs.site-coverage.result }}" = success
+          test "${{ needs.site-build.result }}" = success
+          test "${{ needs.site-e2e.result }}" = success
+          test "${{ needs.crates-custom.result }}" = success
+          test "${{ needs.crates.result }}" = success
           declared="$(yq -o=json '.jobs' .github/workflows/gate.yml | jq -c 'keys - ["gate"]')"
           needed="$(jq -c 'keys' <<< "${NEEDS}")"
           if [ "${declared}" != "${needed}" ]; then
