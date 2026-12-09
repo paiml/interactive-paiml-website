@@ -84,6 +84,7 @@ pub fn render_css(t: &Tokens) -> String {
          .sim-poster[hidden] {{ display: none; }}\n\
          .sim-controls {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; max-width: 100%; min-width: 0; }}\n\
          .sim-controls button, .sim-controls select {{ min-height: 44px; max-width: 100%; min-width: 0; padding: 8px 14px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; cursor: pointer; }}\n\
+         .sim-controls input[type=\"text\"] {{ flex: 1 1 280px; min-height: 44px; min-width: 0; max-width: 100%; padding: 8px 12px; background: var(--bg-elev); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; font-family: inherit; font-size: 0.88rem; }}\n\
          .sim-controls button[aria-pressed=\"true\"] {{ border-color: var(--accent); color: var(--accent); }}\n\
          .sim-controls label {{ color: var(--text-muted); font-size: 0.85rem; }}\n\
          .sim-export-bar {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 14px; padding: 8px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; max-width: 100%; min-width: 0; }}\n\

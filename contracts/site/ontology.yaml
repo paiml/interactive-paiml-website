@@ -17,6 +17,10 @@ concepts:
     doc: "Static HTML page carrying zero script tags."
   WasmBundle:
     doc: "Content-hashed WebAssembly binary and wasm-bindgen ES glue bundle."
+  StandardWasmBundle:
+    doc: "Standard WebAssembly bundle constrained to <= 65 KB gzipped."
+  HeavySimBundle:
+    doc: "Flagship pure-Rust engine WASM bundle (webos, k8s, mlops) constrained to <= 150 KB gzipped."
   CompactWasmBundle:
     doc: "Compact WebAssembly bundle constrained to <= 50 KB gzipped."
   Games2dBundle:
@@ -49,6 +53,10 @@ subsumes:
     sup: ScriptedPage
   - sub: StaticPage
     sup: Page
+  - sub: StandardWasmBundle
+    sup: WasmBundle
+  - sub: HeavySimBundle
+    sup: WasmBundle
   - sub: CompactWasmBundle
     sup: WasmBundle
   - sub: Games2dBundle

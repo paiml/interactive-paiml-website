@@ -173,11 +173,27 @@ shapes:
         datatype: xsd:integer
         minCount: 1
         minInclusive: 1
-        maxInclusive: 66560
+        maxInclusive: 153600
       - path: site:bundleClean
         datatype: xsd:boolean
         minCount: 1
         hasValue: true
+
+  - id: site-standard-wasm-bundle
+    targetClass: ont:StandardWasmBundle
+    properties:
+      - path: site:wasmGzBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 66560
+
+  - id: site-heavy-sim-bundle
+    targetClass: ont:HeavySimBundle
+    properties:
+      - path: site:wasmGzBytes
+        datatype: xsd:integer
+        minCount: 1
+        maxInclusive: 153600
 
   - id: site-compact-wasm-bundle
     targetClass: ont:CompactWasmBundle

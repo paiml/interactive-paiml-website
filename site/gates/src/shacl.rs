@@ -53,6 +53,7 @@ pub enum BundleTier {
     Compact,
     Games2d,
     Games3d,
+    HeavySim,
 }
 
 /// Per-WASM-bundle facts.
@@ -254,12 +255,13 @@ fn insert_notebook_page(g: &mut Graph, id: &str, nb: &NotebookPageFact) {
     );
 }
 
-fn bundle_tier_class(tier: BundleTier) -> Option<(String, bool)> {
+fn bundle_tier_class(tier: BundleTier) -> (String, bool) {
     match tier {
-        BundleTier::Compact => Some((ont("CompactWasmBundle"), false)),
-        BundleTier::Games2d => Some((ont("Games2dBundle"), true)),
-        BundleTier::Games3d => Some((ont("Games3dBundle"), true)),
-        BundleTier::Standard => None,
+        BundleTier::Compact => (ont("CompactWasmBundle"), false),
+        BundleTier::Games2d => (ont("Games2dBundle"), true),
+        BundleTier::Games3d => (ont("Games3dBundle"), true),
+        BundleTier::HeavySim => (ont("HeavySimBundle"), false),
+        BundleTier::Standard => (ont("StandardWasmBundle"), false),
     }
 }
 
@@ -269,15 +271,14 @@ fn insert_bundle_nodes(g: &mut Graph, bundles: &[BundleFact]) {
         let id = iri("wasm-bundle", &b.prefix);
         g.insert(&root, ont("hasWasmBundle"), Term::iri(id.clone()));
         g.insert(&id, RDF_TYPE, Term::iri(ont("WasmBundle")));
-        if let Some((class_iri, emit_total)) = bundle_tier_class(b.tier) {
-            g.insert(&id, RDF_TYPE, Term::iri(class_iri));
-            if emit_total {
-                g.insert(
-                    &id,
-                    pred("totalGzBytes"),
-                    Term::integer(b.total_gz_bytes as u64),
-                );
-            }
+        let (class_iri, emit_total) = bundle_tier_class(b.tier);
+        g.insert(&id, RDF_TYPE, Term::iri(class_iri));
+        if emit_total {
+            g.insert(
+                &id,
+                pred("totalGzBytes"),
+                Term::integer(b.total_gz_bytes as u64),
+            );
         }
         g.insert(
             &id,
@@ -465,6 +466,13 @@ mod tests {
                     wasm_gz_bytes: 1_000,
                     total_gz_bytes: 1_000,
                     clean: true,
+                },
+                BundleFact {
+                    prefix: "webos".into(),
+                    tier: BundleTier::HeavySim,
+                    wasm_gz_bytes: 200_000,
+                    total_gz_bytes: 205_000,
+                    clean: false,
                 },
             ],
             posters: vec![PosterFact {

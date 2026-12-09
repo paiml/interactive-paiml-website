@@ -2,14 +2,15 @@ entity:
   type: wasm-bundle
   ref: "site/public"
   properties:
-    bundle_count: 19
+    bundle_count: 22
     max_wasm_gz_bytes: 66560
+    max_heavy_sim_wasm_gz_bytes: 153600
     max_poster_bytes: 4000
     max_og_png_bytes: 307200
 
 metadata:
-  version: "1.0.0"
-  description: "Byte-size budgets for HTML pages, WASM bundles, and SVG posters."
+  version: "1.1.0"
+  description: "Byte-size budgets for HTML pages, WASM bundles (standard, compact, arcade, and flagship heavy-sim tiers), and SVG posters."
   references:
     - "CLAUDE.md"
     - "site/gates/src/lib.rs"
@@ -22,10 +23,11 @@ equations:
     invariants:
       - "Every built HTML document fits within 800 KB uncompressed"
   wasm_bundle_budget:
-    formula: "wasmGzBytes(b) <= 66560"
+    formula: "wasmGzBytes(b) <= 153600"
     domain: "b in WasmBundle"
     invariants:
-      - "All 19 WASM bundles fit within 65 KB gzipped"
+      - "All StandardWasmBundle packs fit within 65 KB gzipped (66560 B)"
+      - "Flagship HeavySimBundle packs (webos, k8s, mlops) fit within 150 KB gzipped (153600 B)"
       - "Compact bundles fit within 50 KB gzipped (51200 B)"
       - "games2d WASM fits within 55 KB gzipped and total .js+.wasm fits within 65000 B"
       - "games3d WASM fits within 57 KB gzipped and total .js+.wasm fits within 65000 B"
@@ -43,8 +45,8 @@ proof_obligations:
     formal: "∀p ∈ Page: pageBytes(p) <= 819200"
   - id: PO-SITE-BUDGETS-002
     type: bound
-    property: "WASM gzipped bundles respect 65 KB / 50 KB / 55 KB tier ceilings"
-    formal: "∀b ∈ WasmBundle: wasmGzBytes(b) <= 66560 ∧ (b ∈ CompactWasmBundle → wasmGzBytes(b) <= 51200)"
+    property: "WASM gzipped bundles respect standard (65 KB), compact (50 KB), arcade (55/57 KB), and heavy-sim (150 KB) tier ceilings"
+    formal: "∀b ∈ WasmBundle: wasmGzBytes(b) <= 153600 ∧ (b ∈ StandardWasmBundle → wasmGzBytes(b) <= 66560) ∧ (b ∈ CompactWasmBundle → wasmGzBytes(b) <= 51200)"
   - id: PO-SITE-BUDGETS-003
     type: bound
     property: "Catalog poster SVGs remain compact and deterministic under 4,000 B"

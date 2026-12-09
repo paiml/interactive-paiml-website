@@ -1,0 +1,327 @@
+//! `webos-web`: Live browser WASM adapter for the Glass Kernel metered POSIX Web OS.
+
+#![forbid(unsafe_code)]
+
+pub mod scene;
+
+#[cfg(target_arch = "wasm32")]
+mod dom;
+
+use scene::{build_webos_scene, DrawOp};
+use sim_contract_core::{
+    decode_url, digest_hex, encode_url_or_file, CommandCap, EncodedState, SimProduct,
+};
+use webos_core::GlassKernel;
+
+/// Five curated presets demonstrating the Pixar hook and adversarial sandbox guarantees.
+pub const WEBOS_PRESETS: &[(&str, &str)] = &[
+    ("pixar-hook", "cat /var/log/access.log | grep 500 | wc -l"),
+    ("sigpipe", "yes | head -n 5"),
+    ("fork-bomb", ":(){ :|:& };:"),
+    ("vfs-bomb", "dd bs=1024 count=524288 of=/tmp/bomb.img"),
+    ("deadlock", "__deadlock__"),
+];
+
+const MAX_LOG_CHARS: usize = 3072;
+
+/// Pure-Rust interactive state controller for the Glass Kernel browser stage.
+#[derive(Clone, Debug)]
+pub struct WebOsApp {
+    pub kernel: GlassKernel,
+    pub playing: bool,
+    pub anim_t: f64,
+    pub steps: u64,
+    pub scenario_idx: usize,
+    pub last_cmd: String,
+    pub last_exit_code: i32,
+    pub last_gas: u32,
+    pub terminal_log: String,
+}
+
+impl WebOsApp {
+    #[must_use]
+    pub fn new(seed: u64) -> Self {
+        let mut app = Self {
+            kernel: GlassKernel::new(seed),
+            playing: true,
+            anim_t: 0.0,
+            steps: 0,
+            scenario_idx: 0,
+            last_cmd: String::new(),
+            last_exit_code: 0,
+            last_gas: 0,
+            terminal_log: String::new(),
+        };
+        app.run_preset(0);
+        app
+    }
+
+    /// Execute one of the 5 curated presets by index (modulo preset count).
+    pub fn run_preset(&mut self, idx: usize) {
+        self.scenario_idx = idx % WEBOS_PRESETS.len();
+        let (_, cmd) = WEBOS_PRESETS[self.scenario_idx];
+        self.run_command(cmd);
+    }
+
+    /// Cycle to the next scenario preset.
+    pub fn cycle_scenario(&mut self) {
+        self.run_preset(self.scenario_idx + 1);
+    }
+
+    /// Current scenario button label (ASCII-only).
+    #[must_use]
+    pub fn scenario_label(&self) -> String {
+        let (slug, _) = WEBOS_PRESETS[self.scenario_idx % WEBOS_PRESETS.len()];
+        format!("Scenario: {slug}")
+    }
+
+    /// Execute a POSIX command or special `__deadlock__` falsifier inside the metered kernel.
+    pub fn run_command(&mut self, raw: &str) {
+        let cmd = raw.trim();
+        if cmd.is_empty() {
+            return;
+        }
+        let out = if cmd == "__deadlock__" {
+            self.last_cmd = "pipe-deadlock (cooperative scheduler check)".into();
+            self.kernel.simulate_pipe_deadlock()
+        } else {
+            self.last_cmd = cmd.to_string();
+            self.kernel.exec_command(cmd)
+        };
+        self.last_exit_code = out.exit_code;
+        self.last_gas = out.gas_used;
+        self.steps += 1;
+
+        let mut block = format!("$ {}\n", self.last_cmd);
+        if !out.stdout.is_empty() {
+            block.push_str(&out.stdout);
+        }
+        if !out.stderr.is_empty() {
+            block.push_str(&out.stderr);
+        }
+        if let Some(f) = &out.fault {
+            block.push_str(&format!(
+                "[{f}] exit={} gas={}\n",
+                out.exit_code, out.gas_used
+            ));
+        } else {
+            block.push_str(&format!(
+                "[ok] exit={} gas={}\n",
+                out.exit_code, out.gas_used
+            ));
+        }
+        self.terminal_log.push_str(&block);
+        if self.terminal_log.len() > MAX_LOG_CHARS {
+            let cut = self.terminal_log.len() - MAX_LOG_CHARS;
+            let split = self.terminal_log[cut..]
+                .find('\n')
+                .map_or(cut, |o| cut + o + 1);
+            self.terminal_log.drain(..split);
+        }
+    }
+
+    /// Reset kernel state cleanly and re-run the opening Pixar viral hook.
+    pub fn reset(&mut self) {
+        let seed = self.kernel.seed;
+        *self = Self::new(seed);
+    }
+
+    /// Advance animation & kernel tick deterministically.
+    pub fn step_deterministic(&mut self, dt_s: f64) {
+        let dt = dt_s.clamp(0.0, 0.25);
+        self.anim_t += dt;
+        self.kernel.step_tick(dt);
+        self.steps += 1;
+    }
+
+    /// Deterministic jump to target timestamp `t_s` for headless frame capture.
+    pub fn step_to(&mut self, t_s: f64) {
+        let target = t_s.max(0.0);
+        self.reset();
+        let ticks = (target * 60.0).round() as usize;
+        for _ in 0..ticks.min(1800) {
+            self.step_deterministic(1.0 / 60.0);
+        }
+    }
+
+    /// Apply key=value parameter overrides from `window.__paimlSim.setParams`.
+    pub fn apply_params(&mut self, spec: &str) {
+        for part in spec.split([';', '&', '\n']) {
+            let Some((k, v)) = part.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            let val = v.trim();
+            match key {
+                "preset" => {
+                    if let Ok(i) = val.parse::<usize>() {
+                        self.run_preset(i);
+                    } else if let Some(i) = WEBOS_PRESETS.iter().position(|(s, _)| *s == val) {
+                        self.run_preset(i);
+                    }
+                }
+                "cmd" => self.run_command(val),
+                "seed" => {
+                    if let Ok(seed) = val.parse::<u64>() {
+                        self.kernel = GlassKernel::new(seed);
+                        self.run_preset(self.scenario_idx);
+                    }
+                }
+                "pids_max" => {
+                    if let Ok(p) = val.parse::<usize>() {
+                        self.kernel.cgroup.pids_max = p.clamp(4, webos_core::MAX_PROCS);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Encode current state into a canonical `sim-state-v1` `#s=...` URL fragment.
+    #[must_use]
+    pub fn export_url_hash(&self) -> String {
+        encoded_to_hash(encode_url_or_file(&self.kernel.export_state()).expect("canonical state"))
+    }
+
+    /// Import a `sim-state-v1` `#s=...` URL fragment (strictly non-autorun for `script`).
+    pub fn import_url_hash(&mut self, hash: &str) -> Result<(), sim_contract_core::ContractError> {
+        let state = decode_url(hash)?;
+        self.kernel.import_state(&state)
+    }
+
+    #[must_use]
+    pub fn state_hash_hex(&self) -> String {
+        digest_hex(&self.kernel.state_hash())
+    }
+
+    #[must_use]
+    pub fn invariant_readout(&self) -> String {
+        let snap = self.kernel.snapshot();
+        if let Some(f) = snap.last_fault {
+            format!(
+                "GUARD: {f:?} | oom={} reaped={}",
+                snap.oom_kills, snap.reaped_zombies
+            )
+        } else {
+            format!(
+                "OK: gas={} exit={} sha={}",
+                self.last_gas,
+                self.last_exit_code,
+                &self.state_hash_hex()[..12]
+            )
+        }
+    }
+
+    #[must_use]
+    pub fn metric_readout(&self) -> String {
+        let snap = self.kernel.snapshot();
+        format!(
+            "pids={} pipes={} zram={:.2}x mem={:.1}%",
+            snap.active_pids.len(),
+            snap.pipe_fills.len(),
+            snap.zram_compression_ratio,
+            snap.cgroup_mem_ratio * 100.0
+        )
+    }
+
+    #[must_use]
+    pub fn scene(&self) -> Vec<DrawOp> {
+        let snap = self.kernel.snapshot();
+        build_webos_scene(&snap, self.anim_t, &self.last_cmd)
+    }
+}
+
+fn encoded_to_hash(enc: EncodedState) -> String {
+    match enc {
+        EncodedState::Url(frag) => frag,
+        EncodedState::File(_) => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_scene_and_url_hash_round_trip() {
+        let mut app = WebOsApp::new(7001);
+        assert_eq!(app.last_exit_code, 0);
+        assert!(app.terminal_log.contains("3\n"));
+        assert!(app.invariant_readout().starts_with("OK:"));
+        assert!(app.invariant_readout().is_ascii());
+        assert!(app.metric_readout().is_ascii());
+        assert_eq!(app.scenario_label(), "Scenario: pixar-hook");
+
+        // Exercise all 5 presets + empty command + scene rendering
+        app.run_command("   ");
+        for i in 0..WEBOS_PRESETS.len() {
+            app.run_preset(i);
+            let ops = app.scene();
+            assert!(!ops.is_empty());
+        }
+        assert!(app.invariant_readout().starts_with("GUARD:"));
+        app.cycle_scenario();
+        assert_eq!(app.scenario_idx, 0);
+
+        // Exercise empty-pipes branch of draw_pipes and long terminal truncation
+        let fresh = GlassKernel::new(1);
+        let empty_ops = build_webos_scene(&fresh.snapshot(), 0.5, "idle");
+        assert!(!empty_ops.is_empty());
+        for _ in 0..45 {
+            app.run_command(
+                "echo 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz",
+            );
+        }
+        assert!(app.terminal_log.len() <= MAX_LOG_CHARS + 256);
+
+        // Deterministic step & step_to
+        app.step_to(0.5);
+        let h1 = app.state_hash_hex();
+        app.step_to(0.5);
+        assert_eq!(h1, app.state_hash_hex());
+
+        // URL hash round-trip + invalid hash refusal
+        let frag = app.export_url_hash();
+        assert!(frag.starts_with("#s="));
+        assert!(encoded_to_hash(EncodedState::File(vec![1])).is_empty());
+        app.import_url_hash(&frag).expect("valid hash imports");
+        assert!(app.import_url_hash("#s=bad!!!").is_err());
+
+        // Params dispatch + invalid param values + all ProcState colors
+        app.apply_params(
+            "preset=sigpipe;preset=nonexistent;pids_max=16;pids_max=bad;seed=7002;seed=bad;cmd=pwd;unknown=1;bare",
+        );
+        app.apply_params("preset=2");
+        assert_eq!(app.kernel.seed, 7002);
+        let mut snap = app.kernel.snapshot();
+        snap.last_fault = None;
+        snap.last_signal = Some("SIGPIPE".into());
+        snap.active_pids = vec![
+            webos_core::PidTelemetry {
+                pid: 1,
+                ppid: 0,
+                name: "init".into(),
+                state: webos_core::ProcState::Running,
+            },
+            webos_core::PidTelemetry {
+                pid: 2,
+                ppid: 1,
+                name: "sh".into(),
+                state: webos_core::ProcState::Exited(0),
+            },
+            webos_core::PidTelemetry {
+                pid: 3,
+                ppid: 2,
+                name: "cat".into(),
+                state: webos_core::ProcState::BlockedRead(1),
+            },
+            webos_core::PidTelemetry {
+                pid: 4,
+                ppid: 2,
+                name: "dead".into(),
+                state: webos_core::ProcState::Zombie(1),
+            },
+        ];
+        assert!(!build_webos_scene(&snap, 1.0, "test").is_empty());
+    }
+}

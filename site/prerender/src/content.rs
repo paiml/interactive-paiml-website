@@ -630,6 +630,9 @@ fn is_valid_sim_bundle(bundle: &str) -> bool {
             | "quant"
             | "opt"
             | "labs"
+            | "webos"
+            | "k8s"
+            | "mlops"
     ) || ((bundle.starts_with("sim-pack-") || bundle.starts_with("sim3d-pack-"))
         && is_valid_pack_slug(bundle))
         || is_finance_pack(bundle)

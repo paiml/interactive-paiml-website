@@ -27,6 +27,7 @@ use std::path::Path;
 
 const MAX_PAGE_GZ: usize = 800 * 1024;
 const MAX_WASM_GZ: usize = 65 * 1024;
+const MAX_HEAVY_SIM_WASM_GZ: usize = 150 * 1024;
 const MAX_MATH2_WASM_GZ: usize = 50 * 1024;
 const MAX_GAMES2D_WASM_GZ: usize = 55 * 1024;
 const MAX_GAMES3D_WASM_GZ: usize = 57 * 1024;
@@ -69,11 +70,16 @@ fn find_single_wasm_gz(dir: &Path, pack: &str, findings: &mut Vec<Finding>) -> u
             wasm_count += 1;
             raw_len += bytes.len();
             let gz = gz_len(&bytes);
-            if gz > MAX_WASM_GZ {
+            let limit = if HEAVY_SIM_PACKS.contains(&pack) {
+                MAX_HEAVY_SIM_WASM_GZ
+            } else {
+                MAX_WASM_GZ
+            };
+            if gz > limit {
                 findings.push(Finding::new(
                     "budget",
                     p.display().to_string(),
-                    format!("WASM gz {gz} B exceeds {MAX_WASM_GZ} B"),
+                    format!("WASM gz {gz} B exceeds {limit} B"),
                 ));
             }
             total_gz += gz;
@@ -615,6 +621,7 @@ const COMPACT_PACKS: &[&str] = &[
     "mp4-export",
 ];
 const GAMES3D_PACKS: &[&str] = &["games3d", "dracula3d", "maps"];
+const HEAVY_SIM_PACKS: &[&str] = &["webos", "k8s", "mlops"];
 
 fn pack_tier(pack: &str) -> BundleTier {
     if COMPACT_PACKS.contains(&pack) {
@@ -623,6 +630,8 @@ fn pack_tier(pack: &str) -> BundleTier {
         BundleTier::Games2d
     } else if GAMES3D_PACKS.contains(&pack) || pack.starts_with("nb-pack-") {
         BundleTier::Games3d
+    } else if HEAVY_SIM_PACKS.contains(&pack) {
+        BundleTier::HeavySim
     } else {
         BundleTier::Standard
     }

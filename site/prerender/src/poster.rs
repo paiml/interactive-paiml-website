@@ -290,6 +290,39 @@ fn sim_path_bio_graphic(slug: &str, t: &Tokens) -> Option<String> {
              <rect x=\"468\" y=\"218\" width=\"24\" height=\"24\" fill=\"{blu}\" fill-opacity=\"0.28\" stroke=\"{blu}\"/>",
             elev = t.bg_elev, bdr = t.border_subtle, grn = t.green, acc = t.accent, cor = t.coral, blu = t.blue
         )),
+        "glass-kernel-os" => Some(format!(
+            "<polygon points=\"160,126 190,144 190,178 160,196 130,178 130,144\" fill=\"{elev}\" stroke=\"{grn}\" stroke-width=\"2.2\"/>\
+             <polygon points=\"320,126 350,144 350,178 320,196 290,178 290,144\" fill=\"{elev}\" stroke=\"{acc}\" stroke-width=\"2.2\"/>\
+             <polygon points=\"480,126 510,144 510,178 480,196 450,178 450,144\" fill=\"{elev}\" stroke=\"{blu}\" stroke-width=\"2.2\"/>\
+             <line x1=\"190\" y1=\"161\" x2=\"290\" y2=\"161\" stroke=\"{blu}\" stroke-width=\"6\"/>\
+             <line x1=\"350\" y1=\"161\" x2=\"450\" y2=\"161\" stroke=\"{acc}\" stroke-width=\"6\"/>\
+             <rect x=\"130\" y=\"224\" width=\"380\" height=\"24\" rx=\"4\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <rect x=\"134\" y=\"228\" width=\"210\" height=\"16\" rx=\"2\" fill=\"{grn}\"/>",
+            elev = t.bg_elev, bdr = t.border_subtle, grn = t.green, acc = t.accent, blu = t.blue
+        )),
+        "k8s-living-rack" => Some(format!(
+            "<ellipse cx=\"320\" cy=\"104\" rx=\"110\" ry=\"20\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2.2\"/>\
+             <circle cx=\"430\" cy=\"104\" r=\"6\" fill=\"{acc}\"/>\
+             <rect x=\"96\" y=\"144\" width=\"132\" height=\"118\" rx=\"5\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <rect x=\"254\" y=\"144\" width=\"132\" height=\"118\" rx=\"5\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <rect x=\"412\" y=\"144\" width=\"132\" height=\"118\" rx=\"5\" fill=\"{elev}\" stroke=\"{cor}\"/>\
+             <rect x=\"110\" y=\"216\" width=\"82\" height=\"32\" fill=\"{grn}\"/>\
+             <rect x=\"268\" y=\"216\" width=\"82\" height=\"32\" fill=\"{grn}\"/>\
+             <rect x=\"268\" y=\"174\" width=\"82\" height=\"32\" fill=\"{blu}\"/>\
+             <rect x=\"426\" y=\"216\" width=\"82\" height=\"32\" fill=\"{cor}\"/>",
+            elev = t.bg_elev, bdr = t.border_subtle, acc = t.accent, grn = t.green, blu = t.blue, cor = t.coral
+        )),
+        "llm-gpu-theater" => Some(format!(
+            "<rect x=\"96\" y=\"92\" width=\"136\" height=\"172\" rx=\"4\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <rect x=\"104\" y=\"196\" width=\"120\" height=\"60\" fill=\"{acc}\"/>\
+             <rect x=\"104\" y=\"154\" width=\"120\" height=\"38\" fill=\"{blu}\"/>\
+             <rect x=\"104\" y=\"122\" width=\"120\" height=\"28\" fill=\"{grn}\"/>\
+             <line x1=\"90\" y1=\"114\" x2=\"238\" y2=\"114\" stroke=\"{cor}\" stroke-width=\"2.2\"/>\
+             <polyline points=\"278,244 398,118 536,118\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"2.6\"/>\
+             <circle cx=\"344\" cy=\"174\" r=\"8\" fill=\"{blu}\"/>\
+             <circle cx=\"482\" cy=\"118\" r=\"8\" fill=\"{grn}\"/>",
+            elev = t.bg_elev, bdr = t.border_subtle, acc = t.accent, blu = t.blue, grn = t.green, cor = t.coral
+        )),
         _ => None,
     }
 }
