@@ -232,29 +232,38 @@ impl HeatEquationSim {
     }
 
     fn apply_boundaries(&mut self) {
-        let lo = self.params.t_min;
-        let hi = self.params.t_max;
+        let (lo, hi) = (self.params.t_min, self.params.t_max);
         match self.scenario {
-            HeatScenario::HotCenterColdRim | HeatScenario::TwinHotspots => {
-                for x in 0..GRID_W {
-                    self.temp[x] = lo;
-                    self.temp[(GRID_H - 1) * GRID_W + x] = lo;
-                }
-                for y in 0..GRID_H {
-                    self.temp[y * GRID_W] = lo;
-                    self.temp[y * GRID_W + (GRID_W - 1)] = lo;
-                }
-            }
+            HeatScenario::HotCenterColdRim | HeatScenario::TwinHotspots => self.pin_rim(lo),
             HeatScenario::SplitPlateDipole => {
-                for y in 0..GRID_H {
-                    self.temp[y * GRID_W] = hi;
-                    self.temp[y * GRID_W + (GRID_W - 1)] = lo;
-                }
-                for x in 1..(GRID_W - 1) {
-                    self.temp[x] = self.temp[GRID_W + x];
-                    self.temp[(GRID_H - 1) * GRID_W + x] = self.temp[(GRID_H - 2) * GRID_W + x];
-                }
+                self.pin_side_columns(hi, lo);
+                self.mirror_top_bottom_rows();
             }
+        }
+    }
+
+    /// Pin the top and bottom rows, then the left and right columns, to `val`.
+    fn pin_rim(&mut self, val: f64) {
+        for x in 0..GRID_W {
+            self.temp[x] = val;
+            self.temp[(GRID_H - 1) * GRID_W + x] = val;
+        }
+        self.pin_side_columns(val, val);
+    }
+
+    /// Set the left column to `left` and the right column to `right`.
+    fn pin_side_columns(&mut self, left: f64, right: f64) {
+        for y in 0..GRID_H {
+            self.temp[y * GRID_W] = left;
+            self.temp[y * GRID_W + (GRID_W - 1)] = right;
+        }
+    }
+
+    /// Insulated (zero-flux) top and bottom edges: copy the adjacent interior row.
+    fn mirror_top_bottom_rows(&mut self) {
+        for x in 1..(GRID_W - 1) {
+            self.temp[x] = self.temp[GRID_W + x];
+            self.temp[(GRID_H - 1) * GRID_W + x] = self.temp[(GRID_H - 2) * GRID_W + x];
         }
     }
 
