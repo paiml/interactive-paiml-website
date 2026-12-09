@@ -89,12 +89,12 @@ pub fn build_sql_params_sweep(cache: &C5QueryCache, p: &SceneParams, batch: &mut
     }
 }
 
-/// 9. `c5-rank-ribbons` (C5 2.3.2): Two parallel 3D rails (`rating_rank` -> `score_rank`) linked by crossing Bezier ribbons.
+/// 9. `c5-rank-ribbons` (C5 2.3.2): Two parallel 3D rails linking each top-18 score player's global `rating_rank` across all eligible players (left rail) to their `score_rank` (right rail).
 pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.6, 0.7);
     let rows = &cache.mvp_elig;
 
-    // Left rail (rating_rank) and right rail (score_rank)
+    // Left rail (global rating_rank across all eligible rows) and right rail (top-n score_rank)
     push_box_lit(
         batch,
         Vec3::new(-2.8, 0.18, 0.0),
@@ -116,21 +116,14 @@ pub fn build_rank_ribbons(cache: &C5QueryCache, _p: &SceneParams, batch: &mut Sc
     if n == 0 {
         return;
     }
-    let slice = &rows[..n];
-    let mut by_rat: Vec<usize> = (0..n).collect();
-    crate::models::sort_small_by(&mut by_rat, |&a, &b| {
-        slice[a].rating_rank.cmp(&slice[b].rating_rank)
-    });
-    let mut left_slot = [0usize; 18];
-    for (slot, &i) in by_rat.iter().enumerate() {
-        left_slot[i] = slot;
-    }
-    let denom = n.saturating_sub(1).max(1) as f32;
+    let right_denom = n.saturating_sub(1).max(1) as f32;
+    let left_denom = rows.len().saturating_sub(1).max(1) as f32;
 
-    for idx in 0..n {
-        let zl = -2.1 + (left_slot[idx] as f32 / denom) * 4.2;
-        let zr = -2.1 + (idx as f32 / denom) * 4.2;
-        let delta = left_slot[idx] as i32 - idx as i32;
+    for (idx, r) in rows.iter().take(n).enumerate() {
+        let global_rat = usize::from(r.rating_rank.saturating_sub(1));
+        let zl = -2.1 + (global_rat as f32 / left_denom).min(1.0) * 4.2;
+        let zr = -2.1 + (idx as f32 / right_denom) * 4.2;
+        let delta = i32::from(r.rating_rank) - i32::from(r.score_rank);
         let col = if delta >= 2 {
             EMERALD
         } else {

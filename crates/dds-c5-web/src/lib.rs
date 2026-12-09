@@ -110,7 +110,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         preset: DdsC5Preset::UpdateRuleLayers,
         slug: "c5-update-rule-layers",
         snake: "c5_update_rule_layers",
-        aria: "3D stacked SQL Elo rating checkpoints sampled evenly across a season",
+        aria: "3D stacked SQL Elo rating checkpoints across 8 tracked clubs sampled evenly across a season",
         cam: [0.42, 0.34, 8.6, 0.0, 1.35, 0.0],
         orbit: 0.10,
         query: query_cte7,
@@ -130,7 +130,7 @@ const PRESET_SPECS: [PresetSpec; 11] = [
         preset: DdsC5Preset::RecursiveCteUnroll,
         slug: "c5-recursive-cte-unroll",
         snake: "c5_recursive_cte_unroll",
-        aria: "3D unrolled recursive CTE season checkpoints linking each stratum to the prior checkpoint",
+        aria: "3D unrolled recursive CTE season checkpoints across 8 tracked clubs linking each stratum to the prior checkpoint",
         cam: [0.46, 0.42, 8.8, 0.0, 1.35, 0.0],
         orbit: 0.16,
         query: query_cte8,
@@ -357,6 +357,9 @@ fn scale_pow10(mut val: f32, exp: i32) -> f32 {
     val
 }
 
+/// Parse simple decimal/scientific `f32` without pulling in `core::fmt`.
+/// Sub-`f32` underflow (e.g. `1e-2147483647` or >45 leading fractional zeros) rounds to `0.0`
+/// matching IEEE-754 `f32` underflow; overflow (e.g. `1e2147483647`) returns `None`.
 fn parse_f32_simple(s: &str) -> Option<f32> {
     let (neg, rest) = split_sign_bytes(s.as_bytes());
     let (mantissa, exp) = match rest.iter().position(|&b| b == b'e' || b == b'E') {
@@ -1125,7 +1128,6 @@ mod tests {
         assert!((ctrl.camera.distance - dist_before).abs() < 1e-5);
         for _ in 0..4 {
             ctrl.cycle_scenario();
-            assert!(!ctrl.scenario_label().is_empty());
         }
         ctrl.apply_params("league=FRA");
         assert_eq!(ctrl.scenario_label(), "FRA · France");
@@ -1538,5 +1540,52 @@ mod tests {
         o2.apply_params("scenario=1&min_starts=20");
         assert_eq!(o1.params.min_starts, 20);
         assert_eq!(o2.params.min_starts, 20);
+        let mut sc = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
+        for expected in [
+            "ENG · England",
+            "ESP · Spain",
+            "GER · Germany",
+            "ITA · Italy",
+        ] {
+            assert_eq!(sc.scenario_label(), expected);
+            sc.cycle_scenario();
+        }
+        assert_eq!(sc.scenario_label(), "ENG · England");
+    }
+
+    #[test]
+    fn c5_rank_ribbons_use_global_rating_rank_on_left_rail() {
+        let mut cache = C5QueryCache::default();
+        // 60 eligible rows where score_rank=1 has global rating_rank=50 (far down the left rail)
+        // and the remaining rows fill global rating_rank=1..60.
+        for i in 0..60u16 {
+            let score_rank = i + 1;
+            let rating_rank = if i == 0 {
+                50
+            } else if i < 50 {
+                i
+            } else {
+                i + 1
+            };
+            cache.mvp_elig.push(models::SqlMvpRow {
+                player_api_id: u32::from(i + 1),
+                rating_norm: 0.7,
+                win_share: 0.6,
+                starts: 20,
+                team_elo: 1550.0,
+                score: 0.9 - f32::from(i) * 0.005,
+                rating_rank,
+                score_rank,
+            });
+        }
+        let mut batch = SceneBatch::new();
+        scenes_b::build_rank_ribbons(&cache, &SceneParams::default(), &mut batch);
+        let expected_zl = -2.1 + (49.0_f32 / 59.0_f32) * 4.2;
+        // Ribbon 0's midpoint control point sits at z = 0.5 * (expected_zl + (-2.1)) with EMERALD color.
+        let pts = batch.points.as_chunks::<VERTEX_FLOATS>().0;
+        let expected_mid_z = 0.5 * (expected_zl - 2.1);
+        assert!((pts[0][2] - expected_mid_z).abs() < 1e-4);
+        assert!((pts[0][6] - math3d::EMERALD[0]).abs() < 0.03);
+        assert!((pts[0][7] - math3d::EMERALD[1]).abs() < 0.03);
     }
 }
