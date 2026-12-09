@@ -162,15 +162,15 @@ pub fn build_elo_update_vector(cache: &C4QueryCache, p: &SceneParams, batch: &mu
 
     let h_base = 1.45_f32;
     let a_base = 1.18_f32;
-    // Scale factor across the full K=5..=80 range (max |delta| <= 80 -> 0.015*58 ≈ 0.87 < 0.93)
-    // so K=20, K=40, and K=80 stay visually distinct while clamping symmetrically against BOTH
-    // monolith bounds for zero-sum conservation.
+    // Scale 0.0115 keeps |delta| * 0.0115 < 80 * 0.0115 = 0.92 < max_dh (0.93) across the entire
+    // (K=5..=80, home_adv=0..=250) domain so K=20, K=40, K=60, and K=80 remain strictly distinct
+    // without saturating against the monolith bounds.
     let max_dh = (h_base - 0.25)
         .min(2.9 - h_base)
         .min(a_base - 0.25)
         .min(2.9 - a_base);
-    let dh = (delta_h * 0.015 * anim).max(-max_dh).min(max_dh);
-    let da = (delta_a * 0.015 * anim).max(-max_dh).min(max_dh);
+    let dh = (delta_h * 0.0115 * anim).max(-max_dh).min(max_dh);
+    let da = (delta_a * 0.0115 * anim).max(-max_dh).min(max_dh);
 
     // Applied delta slabs (independent home/away Elo updates): each club's opaque base
     // monolith stops at min(base, tip) so BOTH the winner's gain slab and the loser's

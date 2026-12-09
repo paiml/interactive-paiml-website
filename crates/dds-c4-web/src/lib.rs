@@ -395,6 +395,9 @@ fn scale_pow10(mut val: f32, exp: i32) -> f32 {
     val
 }
 
+/// Parse simple decimal/scientific `f32` without pulling in `core::fmt`.
+/// Sub-`f32` underflow (e.g. `1e-2147483647` or >45 leading fractional zeros) rounds to `0.0`
+/// matching IEEE-754 `f32` underflow; overflow (e.g. `1e2147483647`) returns `None`.
 fn parse_f32_simple(s: &str) -> Option<f32> {
     let (neg, rest) = split_sign_bytes(s.as_bytes());
     let (mantissa, exp) = match rest.iter().position(|&b| b == b'e' || b == b'E') {
@@ -1227,7 +1230,6 @@ mod tests {
         assert!((ctrl.camera.distance - dist_before).abs() < 1e-5);
         for _ in 0..4 {
             ctrl.cycle_scenario();
-            assert!(!ctrl.scenario_label().is_empty());
         }
         ctrl.apply_params("league=FRA");
         assert_eq!(ctrl.scenario_label(), "FRA · France");
@@ -1645,6 +1647,27 @@ mod tests {
         let a40 = assert_elo_slabs_equal_and_unobstructed((0, 3), 40.0, false);
         let a80 = assert_elo_slabs_equal_and_unobstructed((0, 3), 80.0, false);
         assert!(a20 < a40 && a40 < a80);
+        // Even at extreme home_adv=250 home loss (0, 3), K=80 must stay strictly distinct from K=60.
+        let ext_cache = C4QueryCache {
+            sample_goals: (0, 3),
+            ..C4QueryCache::default()
+        };
+        let ext_slab = |k: f32| {
+            let mut b = SceneBatch::new();
+            scenes_a::build_elo_update_vector(
+                &ext_cache,
+                &SceneParams {
+                    k_factor: k,
+                    home_adv: 250.0,
+                    progress: Some(1.0),
+                    ..SceneParams::default()
+                },
+                &mut b,
+            );
+            let (lo, hi) = y_range_for_side_color(&b, -1.55, math3d::CORAL).unwrap();
+            hi - lo
+        };
+        assert!(ext_slab(80.0) > ext_slab(60.0) + 0.10);
     }
 
     fn has_seam_at(seams: &[(f32, f32)], tx: f32, tz: f32) -> bool {
@@ -1828,5 +1851,16 @@ mod tests {
         o2.apply_params("scenario=1&k=45");
         assert!((o1.params.k_factor - 45.0).abs() < 1e-6);
         assert!((o2.params.k_factor - 45.0).abs() < 1e-6);
+        let mut sc = DdsC4Controller::new(DdsC4Preset::EloTrajectory, false);
+        for expected in [
+            "ENG · England",
+            "ESP · Spain",
+            "GER · Germany",
+            "ITA · Italy",
+        ] {
+            assert_eq!(sc.scenario_label(), expected);
+            sc.cycle_scenario();
+        }
+        assert_eq!(sc.scenario_label(), "ENG · England");
     }
 }

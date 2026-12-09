@@ -2,6 +2,7 @@
 name = "dds-c4-web"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
 license = "CC0-1.0"
 description = "11 bespoke WebGL2 WASM simulations for Databricks Data Science Course 4 (Metrics, Ratings & Ranking Systems + European Soccer CC0 synthetic data + SIM-BRIDGE-001)"
 

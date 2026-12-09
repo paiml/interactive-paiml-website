@@ -183,7 +183,8 @@ fn synthetic_season_appearances(a: &dds_sim_core::PlayerAttributesRow, team_play
     let max_apps = u32::from(team_played.min(38));
     let stamina = u32::from(a.stamina.unwrap_or(a.overall_rating));
     let scaled = (max_apps * (25 + (stamina.saturating_sub(40) * 75) / 56)) / 100;
-    scaled.clamp(5, max_apps.max(5)) as u8
+    let floor = max_apps.min(5);
+    scaled.clamp(floor, max_apps) as u8
 }
 
 fn collect_season_raw_players(
@@ -645,6 +646,13 @@ mod tests {
         let db = SoccerDb::generate(DEFAULT_SEED);
         let sample_attr = &db.player_attributes[0];
         assert_eq!(synthetic_season_appearances(sample_attr, 0), 0);
+        for played in 1u16..=4 {
+            let apps = synthetic_season_appearances(sample_attr, played);
+            assert!(
+                apps >= 1 && u16::from(apps) <= played,
+                "played={played} produced invalid apps={apps}"
+            );
+        }
         let mut no_matches_db = db;
         no_matches_db
             .matches
