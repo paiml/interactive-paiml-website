@@ -45,6 +45,8 @@ pub enum Stmt {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Tok {
     Word(String),
+    /// The digits right before a redirection, as in `2>`.
+    Fd,
     Pipe,
     Semi,
     AndIf,
@@ -155,6 +157,7 @@ fn is_tok_delim(c: u8) -> bool {
 
 fn scan_word(input: &str, i: &mut usize) -> Tok {
     let bytes = input.as_bytes();
+    let start = *i;
     let mut word = String::new();
     while *i < bytes.len() && !is_tok_delim(bytes[*i]) {
         match bytes[*i] {
@@ -162,6 +165,10 @@ fn scan_word(input: &str, i: &mut usize) -> Tok {
             b'"' => scan_double_quoted(input, i, &mut word),
             _ => push_char(input, i, &mut word),
         }
+    }
+    let all_digits = input[start..*i].bytes().all(|b| b.is_ascii_digit());
+    if all_digits && matches!(bytes.get(*i), Some(b'>' | b'<')) {
+        return Tok::Fd;
     }
     Tok::Word(word)
 }
@@ -318,18 +325,23 @@ fn parse_pipeline(tokens: &[Tok]) -> Result<Pipeline, String> {
         return Err("syntax error near trailing '|'".to_string());
     }
     stages.push(parse_simple(&cur)?);
-    check_subshell_use(&stages)?;
+    check_redirects(&stages)?;
     Ok(Pipeline { stages, background })
 }
 
-/// A subshell stands alone and may redirect only its output; say so rather than ignore the rest.
-fn check_subshell_use(stages: &[SimpleCommand]) -> Result<(), String> {
+/// Refuse the redirections the kernel would not apply: a subshell stands alone and may redirect
+/// only its output, and a pipeline's output is the last command's.
+fn check_redirects(stages: &[SimpleCommand]) -> Result<(), String> {
     let alone = stages.len() == 1;
     if stages
         .iter()
         .any(|s| s.is_subshell && !(alone && s.redir.stdin_file.is_none()))
     {
         return Err("'|' and '<' are not supported with ( )".to_string());
+    }
+    let before_last = &stages[..stages.len() - 1];
+    if before_last.iter().any(|s| s.redir.stdout_file.is_some()) {
+        return Err("'>' is only supported on the last command of a pipeline".to_string());
     }
     Ok(())
 }
@@ -369,9 +381,7 @@ fn parse_simple(tokens: &[&Tok]) -> Result<SimpleCommand, String> {
             i += 2;
             continue;
         }
-        let Tok::Word(w) = tokens[i] else {
-            return Err("unexpected operator in command".to_string());
-        };
+        let w = command_word(tokens[i])?;
         if cmd.is_subshell {
             return Err("syntax error: unexpected word after ')'".to_string());
         }
@@ -380,6 +390,14 @@ fn parse_simple(tokens: &[&Tok]) -> Result<SimpleCommand, String> {
         i += 1;
     }
     Ok(cmd)
+}
+
+fn command_word(tok: &Tok) -> Result<&str, String> {
+    match tok {
+        Tok::Word(w) => Ok(w),
+        Tok::Fd => Err("file descriptor redirections like '2>' are not supported".to_string()),
+        _ => Err("unexpected operator in command".to_string()),
+    }
 }
 
 /// Record the redirection `tok` starts, if it is one, and say whether it was.

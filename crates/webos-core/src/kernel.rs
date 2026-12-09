@@ -699,7 +699,9 @@ impl GlassKernel {
             return Some(self.redirect_since(mark, cmd, rc, ctx));
         }
         if cmd.words.is_empty() {
-            return Some(self.eval_assignments(&cmd.assigns, ctx));
+            let mark = ctx.stdout.len();
+            let rc = self.eval_assignments(&cmd.assigns, ctx);
+            return Some(self.redirect_since(mark, cmd, rc, ctx));
         }
         let first = match self.expand_word(&cmd.words[0]) {
             Ok(w) => w,
@@ -750,7 +752,41 @@ impl GlassKernel {
         0
     }
 
+    /// Expand every redirect target of `pipe`, before any of its commands run.
+    fn expand_redirects(&mut self, pipe: &mut Pipeline, ctx: &mut ExecCtx) -> Result<(), i32> {
+        for stage in &mut pipe.stages {
+            let out = stage.redir.stdout_file.as_mut().map(|(target, _)| target);
+            for target in stage.redir.stdin_file.iter_mut().chain(out) {
+                *target = self.expand_redirect(target, ctx)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn expand_redirect(&mut self, raw: &str, ctx: &mut ExecCtx) -> Result<String, i32> {
+        match self.expand_word(raw) {
+            Ok(target) if target.is_empty() => {
+                ctx.stderr.push_str("empty redirect target\n");
+                Err(1)
+            }
+            Ok(target) => Ok(target),
+            Err(f) => {
+                ctx.fault = Some(f);
+                ctx.stderr.push_str("ENOMEM\n");
+                Err(137)
+            }
+        }
+    }
+
     fn eval_pipeline(&mut self, pipe: &Pipeline, ctx: &mut ExecCtx) -> i32 {
+        let mut pipe = pipe.clone();
+        match self.expand_redirects(&mut pipe, ctx) {
+            Ok(()) => self.eval_expanded_pipeline(&pipe, ctx),
+            Err(rc) => rc,
+        }
+    }
+
+    fn eval_expanded_pipeline(&mut self, pipe: &Pipeline, ctx: &mut ExecCtx) -> i32 {
         if pipe.stages.len() == 1 {
             if let Some(rc) = self.eval_single_stage_fast(&pipe.stages[0], pipe.background, ctx) {
                 return rc;

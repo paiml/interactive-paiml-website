@@ -17,34 +17,85 @@ use crate::presets::{GpuSpec, ModelSpec};
 /// such sizes stay exact in `f64`.
 const MAX_CONFIG_SIZE: u64 = 1 << 24;
 
-/// A size `config.json` may leave out.
-fn optional_size(json: &str, key: &str) -> Result<Option<usize>, String> {
-    let Some(digits) = extract_json_digits(json, key) else {
-        return Ok(None);
+/// A config's own keys and their raw JSON values.
+type Config<'a> = BTreeMap<&'a str, &'a str>;
+
+/// The top-level keys of a JSON object; a nested object's keys are not the config's own.
+fn top_level(json: &str) -> Config<'_> {
+    let bytes = json.as_bytes();
+    let mut config = Config::new();
+    let (mut depth, mut i) = (0usize, 0);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            b'"' => {
+                let Some(end) = string_end(bytes, i + 1) else {
+                    break;
+                };
+                let value = json[end + 1..].trim_start().strip_prefix(':');
+                if let (1, Some(value)) = (depth, value) {
+                    config.insert(&json[i + 1..end], scalar(value.trim_start()));
+                }
+                i = end;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    config
+}
+
+/// Where the closing quote of a string is, given the byte after its opening one.
+fn string_end(bytes: &[u8], mut i: usize) -> Option<usize> {
+    while *bytes.get(i)? != b'"' {
+        i += if bytes[i] == b'\\' { 2 } else { 1 };
+    }
+    Some(i)
+}
+
+/// The scalar `value` starts with, as written.
+fn scalar(value: &str) -> &str {
+    let end = if value.starts_with('"') {
+        string_end(value.as_bytes(), 1).map(|quote| quote + 1)
+    } else {
+        value.find(|c: char| matches!(c, ',' | '}' | ']') || c.is_whitespace())
     };
+    &value[..end.unwrap_or(value.len())]
+}
+
+/// A size `config.json` may leave out.
+fn optional_size(config: &Config, key: &str) -> Result<Option<usize>, String> {
+    let digits = match config.get(key) {
+        None | Some(&"null") => return Ok(None),
+        Some(value) => *value,
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("{key} is not a whole number in config.json"));
+    }
     match digits.parse::<u64>() {
         Ok(n) if n <= MAX_CONFIG_SIZE => Ok(Some(n as usize)),
         _ => Err(format!("{key} is over {MAX_CONFIG_SIZE} in config.json")),
     }
 }
 
-fn required_size(json: &str, key: &str) -> Result<usize, String> {
-    optional_size(json, key)?.ok_or_else(|| format!("missing {key} in config.json"))
+fn required_size(config: &Config, key: &str) -> Result<usize, String> {
+    optional_size(config, key)?.ok_or_else(|| format!("missing {key} in config.json"))
 }
 
 /// Number of experts and experts active per token (1 and 1 for a dense model).
-fn expert_counts(json: &str) -> Result<(usize, usize), String> {
-    let local = optional_size(json, "num_local_experts")?;
-    let routed = optional_size(json, "n_routed_experts")?;
+fn expert_counts(config: &Config) -> Result<(usize, usize), String> {
+    let local = optional_size(config, "num_local_experts")?;
+    let routed = optional_size(config, "n_routed_experts")?;
     let total = local.or(routed).unwrap_or(1).max(1);
-    let active = optional_size(json, "num_experts_per_tok")?.unwrap_or(1);
+    let active = optional_size(config, "num_experts_per_tok")?.unwrap_or(1);
     Ok((total, active.clamp(1, total)))
 }
 
 /// DeepSeek MLA compressed KV dimension, when the model has one.
-fn mla_kv_dim(json: &str) -> Result<Option<usize>, String> {
-    let rope = optional_size(json, "qk_rope_head_dim")?.unwrap_or(64);
-    Ok(optional_size(json, "kv_lora_rank")?.map(|rank| rank + rope))
+fn mla_kv_dim(config: &Config) -> Result<Option<usize>, String> {
+    let rope = optional_size(config, "qk_rope_head_dim")?.unwrap_or(64);
+    Ok(optional_size(config, "kv_lora_rank")?.map(|rank| rank + rope))
 }
 
 /// Estimated parameters with `experts` feed-forward experts per layer. In `f64`: a 7B model's
@@ -60,29 +111,28 @@ fn param_count(m: &ModelSpec, experts: usize) -> f64 {
 
 /// Parse a Hugging Face `config.json` string (dense, GQA, MLA, or MoE) into a `ModelSpec`.
 pub fn parse_hf_config_json(json: &str) -> Result<ModelSpec, String> {
-    let layers = required_size(json, "num_hidden_layers")?;
-    let hidden = required_size(json, "hidden_size")?;
-    let heads = required_size(json, "num_attention_heads")?;
-    let tie = json.contains("\"tie_word_embeddings\":true")
-        || json.contains("\"tie_word_embeddings\": true");
-    let model_type = extract_json_str(json, "model_type").unwrap_or_else(|| "custom".to_string());
-    let (num_experts, active_experts) = expert_counts(json)?;
+    let config = top_level(json);
+    let layers = required_size(&config, "num_hidden_layers")?;
+    let hidden = required_size(&config, "hidden_size")?;
+    let heads = required_size(&config, "num_attention_heads")?;
+    let model_type = config.get("model_type").map_or("", |v| v.trim_matches('"'));
+    let (num_experts, active_experts) = expert_counts(&config)?;
 
     let mut model = ModelSpec {
-        id: format!("hf-{}", dns_name(&model_type)),
+        id: format!("hf-{}", dns_name(model_type)),
         display_name: String::new(),
         total_params_b: 0.0,
         active_params_b: 0.0,
         num_layers: layers,
         hidden_size: hidden,
         num_heads: heads,
-        num_kv_heads: optional_size(json, "num_key_value_heads")?.unwrap_or(heads),
-        head_dim: optional_size(json, "head_dim")?.unwrap_or(hidden / heads.max(1)),
-        intermediate_size: optional_size(json, "intermediate_size")?.unwrap_or(hidden * 4),
-        vocab_size: optional_size(json, "vocab_size")?.unwrap_or(32_000),
-        tie_word_embeddings: tie,
-        mla_kv_dim: mla_kv_dim(json)?,
-        sliding_window: optional_size(json, "sliding_window")?,
+        num_kv_heads: optional_size(&config, "num_key_value_heads")?.unwrap_or(heads),
+        head_dim: optional_size(&config, "head_dim")?.unwrap_or(hidden / heads.max(1)),
+        intermediate_size: optional_size(&config, "intermediate_size")?.unwrap_or(hidden * 4),
+        vocab_size: optional_size(&config, "vocab_size")?.unwrap_or(32_000),
+        tie_word_embeddings: config.get("tie_word_embeddings") == Some(&"true"),
+        mla_kv_dim: mla_kv_dim(&config)?,
+        sliding_window: optional_size(&config, "sliding_window")?,
     };
     model.total_params_b = param_count(&model, num_experts) / 1e9;
     model.active_params_b = param_count(&model, active_experts) / 1e9;
@@ -90,7 +140,10 @@ pub fn parse_hf_config_json(json: &str) -> Result<ModelSpec, String> {
     Ok(model)
 }
 
-/// `name` with only the characters a Kubernetes name allows.
+/// Longest Job name: a Pod's host name adds `-` and its index, and may have 63 characters.
+const MAX_JOB_NAME: usize = 57;
+
+/// `name` as a Kubernetes name: lowercase letters, digits and inner hyphens.
 fn dns_name(name: &str) -> String {
     let mapped: String = name
         .chars()
@@ -99,30 +152,13 @@ fn dns_name(name: &str) -> String {
             _ => '-',
         })
         .collect();
-    mapped.trim_matches('-').to_string()
-}
-
-/// The digits of the number `key` gives, if it gives one.
-fn extract_json_digits<'a>(json: &'a str, key: &str) -> Option<&'a str> {
-    let needle = format!("\"{key}\"");
-    let idx = json.find(&needle)?;
-    let rest = &json[idx + needle.len()..];
-    let colon = rest.find(':')?;
-    let after = rest[colon + 1..].trim_start();
-    let end = after
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(after.len());
-    (end > 0).then(|| &after[..end])
-}
-
-fn extract_json_str(json: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{key}\"");
-    let idx = json.find(&needle)?;
-    let rest = &json[idx + needle.len()..];
-    let colon = rest.find(':')?;
-    let after = rest[colon + 1..].trim_start().strip_prefix('"')?;
-    let end = after.find('"')?;
-    Some(after[..end].to_string())
+    let trimmed = mapped.trim_matches('-');
+    if trimmed.is_empty() {
+        return "custom".to_string();
+    }
+    trimmed[..trimmed.len().min(MAX_JOB_NAME)]
+        .trim_end_matches('-')
+        .to_string()
 }
 
 /// Summary extracted from the first 64 KB of a raw GGUF v2/v3 file header.
@@ -456,7 +492,7 @@ fn build_trl_python(model: &ModelSpec, train_cfg: &TrainingConfig) -> String {
 }
 
 fn build_k8s_gpu_job_yaml(model_id: &str, world_size: usize) -> String {
-    let safe_name = model_id.replace('.', "-");
+    let job_name = dns_name(&format!("preflight-{model_id}"));
     let (indexed_block, gpus_per_pod) = if world_size > 8 {
         let nodes = world_size.div_ceil(8);
         (
@@ -472,7 +508,7 @@ fn build_k8s_gpu_job_yaml(model_id: &str, world_size: usize) -> String {
             "apiVersion: batch/v1\n",
             "kind: Job\n",
             "metadata:\n",
-            "  name: preflight-{}\n",
+            "  name: {}\n",
             "spec:\n",
             "{}",
             "  template:\n",
@@ -480,7 +516,7 @@ fn build_k8s_gpu_job_yaml(model_id: &str, world_size: usize) -> String {
             "      restartPolicy: Never\n",
             "      containers:\n",
             "        - name: trainer\n",
-            "          image: YOUR_REGISTRY/trainer:latest\n",
+            "          image: registry.example.com/trainer:latest\n",
             "          env:\n",
             "            - name: NCCL_DEBUG\n",
             "              value: WARN\n",
@@ -498,7 +534,7 @@ fn build_k8s_gpu_job_yaml(model_id: &str, world_size: usize) -> String {
             "            medium: Memory\n",
             "            sizeLimit: 16Gi\n"
         ),
-        safe_name, indexed_block, gpus_per_pod
+        job_name, indexed_block, gpus_per_pod
     )
 }
 

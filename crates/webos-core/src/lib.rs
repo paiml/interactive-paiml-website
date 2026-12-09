@@ -683,4 +683,73 @@ mod tests {
             assert!(out.stderr.contains(msg), "{cmd}: {}", out.stderr);
         }
     }
+
+    /// Redirect targets are expanded and unquoted like any other word.
+    #[test]
+    fn redirect_targets_are_expanded_and_unquoted() {
+        let mut k = GlassKernel::new(23);
+        for (cmd, file) in [
+            ("echo hi > 'out 1.txt'", "'out 1.txt'"),
+            ("f=out2; echo hi > $f", "out2"),
+            ("echo hi > \"${f}.q\"", "out2.q"),
+            ("g() { f=late; echo hi }; g > $f", "out2"),
+            ("(echo hi) > '$f'", "'$f'"),
+        ] {
+            assert_eq!(k.exec_command(cmd).exit_code, 0, "{cmd}");
+            assert_eq!(
+                k.exec_command(&format!("cat {file}")).stdout,
+                "hi\n",
+                "{cmd}"
+            );
+        }
+        let _ = k.exec_command("f=log; echo a > 'log'; echo b >> $f; echo c >> 'log'");
+        assert_eq!(k.exec_command("cat < $f").stdout, "a\nb\nc\n");
+        assert_eq!(k.exec_command("cat < 'log'").stdout, "a\nb\nc\n");
+        for cmd in ["echo hi > $unset", "cat < ''"] {
+            let out = k.exec_command(cmd);
+            assert_eq!((out.exit_code, out.stdout.as_str()), (1, ""), "{cmd}");
+            assert!(out.stderr.contains("empty redirect target"), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn redirect_target_over_the_env_limit_is_an_oom() {
+        let mut k = GlassKernel::new(25);
+        let _ = k.exec_command(&format!("X={}", "A".repeat(40_000)));
+        assert_eq!(k.exec_command("echo hi > $X$X").exit_code, 137);
+    }
+
+    /// A redirect is applied or refused, never dropped or misread as an argument.
+    #[test]
+    fn unsupported_redirects_are_errors() {
+        let mut k = GlassKernel::new(24);
+        for cmd in [
+            "echo hi 2>e.txt",
+            "echo hi 1>>e.txt",
+            "cat 0<e.txt",
+            "echo hi 2> e.txt",
+        ] {
+            let out = k.exec_command(cmd);
+            assert_eq!((out.exit_code, out.stdout.as_str()), (2, ""), "{cmd}");
+            assert!(
+                out.stderr.contains("file descriptor"),
+                "{cmd}: {}",
+                out.stderr
+            );
+            assert_eq!(k.exec_command("cat e.txt").exit_code, 1, "{cmd}");
+        }
+        let out = k.exec_command("echo hi > m.txt | cat");
+        assert_eq!(out.exit_code, 2);
+        assert!(out.stderr.contains("last command"), "{}", out.stderr);
+        // Digits that are not a file descriptor stay arguments.
+        for (cmd, want) in [
+            ("echo 2 >n.txt", "2\n"),
+            ("echo a2>n.txt", "a2\n"),
+            ("echo \"2\">n.txt", "2\n"),
+            ("> n.txt", ""),
+        ] {
+            assert_eq!(k.exec_command(cmd).exit_code, 0, "{cmd}");
+            assert_eq!(k.exec_command("cat n.txt").stdout, want, "{cmd}");
+        }
+    }
 }

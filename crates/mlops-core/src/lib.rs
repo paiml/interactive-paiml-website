@@ -1560,7 +1560,9 @@ mod tests {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'));
         assert!(pack.vllm_serve_cmd.starts_with("vllm serve path/to/model "));
         // The image is for the reader to fill in: there is no public training image.
-        assert!(pack.k8s_gpu_job_yaml.contains("image: YOUR_REGISTRY/"));
+        assert!(pack
+            .k8s_gpu_job_yaml
+            .contains("image: registry.example.com/"));
         // Each training method names its own TRL trainer.
         sim.train_cfg.method = TrainMethod::FullFt;
         assert!(sim.export_run_pack().trl_sft_python.contains("SFTConfig("));
@@ -1577,5 +1579,70 @@ mod tests {
         };
         let grpo = sim.export_run_pack().trl_sft_python;
         assert!(grpo.contains("GRPOConfig(") && grpo.contains("    max_completion_length="));
+    }
+
+    fn config_with(extra: &str) -> Result<crate::presets::ModelSpec, String> {
+        parse_hf_config_json(&format!(
+            r#"{{{extra}"num_hidden_layers": 2, "hidden_size": 64, "num_attention_heads": 4}}"#
+        ))
+    }
+
+    /// Whatever `model_type` says, the exported Job has a valid Kubernetes name and image.
+    #[test]
+    fn exported_kubernetes_names_are_valid() {
+        let long = "x".repeat(200);
+        let hyphen = format!("{}-----tail", "x".repeat(41));
+        for model_type in ["", "___", "日本", "-a-", "Qwen2.5", &long, &hyphen] {
+            let mut sim = MlopsPreFlightSim::new(1);
+            sim.model = config_with(&format!(r#""model_type": "{model_type}", "#)).expect("config");
+            let yaml = sim.export_run_pack().k8s_gpu_job_yaml;
+            let name = yaml
+                .lines()
+                .find_map(|l| l.strip_prefix("  name: "))
+                .expect("job name");
+            assert!(
+                name.len() <= 63 && name.starts_with("preflight-hf-"),
+                "{name}"
+            );
+            assert!(!name.ends_with('-'), "{name}");
+            assert!(
+                name.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "{name}"
+            );
+            let image = yaml
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("image: "))
+                .expect("image");
+            assert!(!image.bytes().any(|b| b.is_ascii_uppercase()), "{image}");
+        }
+    }
+
+    /// Only the config's own keys count, and a size is a whole number or an error.
+    #[test]
+    fn hf_config_reads_whole_numbers_at_the_top_level() {
+        let m = config_with(
+            r#""vision_config": {"hidden_size": 9, "model_type": "clip", "vocab_size": 7, "tie_word_embeddings": true, "x": [{"head_dim": 3}]}, "note": "say \"vocab_size\": 5, ok", "model_type": "llava", "head_dim": null, "#,
+        )
+        .expect("nested config");
+        assert_eq!((m.hidden_size, m.vocab_size, m.head_dim), (64, 32_000, 16));
+        assert_eq!(m.id, "hf-llava");
+        assert!(!m.tie_word_embeddings);
+        for bad in ["1e9", "4096.5", "-1", "\"12\"", "true", "{\"n\": 1}", "[3]"] {
+            let err = config_with(&format!(r#""vocab_size": {bad}, "#)).expect_err(bad);
+            assert!(err.contains("vocab_size"), "{bad}: {err}");
+        }
+        for broken in ["", "[]", "{\"num_hidden_layers", "{\"hidden_size\": \"é"] {
+            assert!(parse_hf_config_json(broken).is_err(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn world_size_does_not_overflow() {
+        let mut sim = MlopsPreFlightSim::new(1);
+        sim.dist_cfg.dp = usize::MAX;
+        sim.dist_cfg.tp = 2;
+        sim.dist_cfg.cp = usize::MAX;
+        assert!(sim.export_run_pack().finops_receipt_md.contains("SHA-256"));
     }
 }

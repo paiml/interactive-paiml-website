@@ -411,7 +411,9 @@ pub fn compute_distributed_plan(
     let pp = dist.pp.max(1) as f64;
     let cp = dist.cp.max(1) as f64;
     let m = dist.num_microbatches.max(1) as f64;
-    let world_size = dist.dp.max(1) * dist.tp.max(1) * dist.pp.max(1) * dist.cp.max(1);
+    let world_size = [dist.tp, dist.pp, dist.cp]
+        .iter()
+        .fold(dist.dp.max(1), |n, &axis| n.saturating_mul(axis.max(1)));
 
     let (w_div, g_div, o_div) = shard_divisors(dist.sharding, tp * pp, dp);
 
