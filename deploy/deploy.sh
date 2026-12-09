@@ -7,6 +7,12 @@ BUCKET="${S3_BUCKET:-interactive.paiml.com-production-mces4cme}"
 REGION="${AWS_REGION:-us-east-1}"
 DIST_ID="${CF_DIST_ID:-ELY820FVFXAFF}"
 LIVE_URL="${LIVE_URL:-https://interactive.paiml.com}"
+# NOT done by this script (SITE-AUDIT-001 A-04 and A-06): the CloudFront response-headers policy for
+# distribution ELY820FVFXAFF. The target is to drop `X-Frame-Options: DENY`, send a `frame-ancestors`
+# allow-list header so `?embed=1` pages render inside allowed iframes, and compress and cache `/`.
+# Nothing here applies or checks that policy. Pages must not set framing rules in a meta tag
+# (site-gates checks that), because the response header is the only place browsers honour them.
+POSTER_CATEGORIES="models simulations solutions cheatsheets math games terminals maps finance notebooks"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "${SCRIPT_DIR}")"
 PUBLIC_DIR="${ROOT_DIR}/site/public"
@@ -14,8 +20,12 @@ E2E_MANIFEST="${ROOT_DIR}/site/e2e/Cargo.toml"
 PLAYBOOK_FILE="${ROOT_DIR}/playbooks/site-e2e.yaml"
 DRY_RUN=0
 TMP_WORK=''
+TMP_WASM_STAGE=''
 
 cleanup() {
+    if [ -n "${TMP_WASM_STAGE}" ] && [ -e "${TMP_WASM_STAGE}" ]; then
+        rm -rf -- "${TMP_WASM_STAGE:?}"
+    fi
     if [ -n "${TMP_WORK}" ] && [ -e "${TMP_WORK}" ]; then
         rm -rf -- "${TMP_WORK:?}"
     fi
@@ -80,11 +90,120 @@ require_glob() {
     validate_safe_path "${dir}" || return 1
     local target_path="${dir}/$2"
     local found
-    found="$(find "${dir}" -maxdepth 2 -type f -size +0c -path "${target_path}" | wc -l | tr -d ' ')"
+    found="$(find "${dir}" -maxdepth 3 -type f -size +0c -path "${target_path}" | wc -l | tr -d ' ')"
     if [ "${found}" -lt 1 ]; then
         err "missing or empty required asset matching $2 in ${dir}"
         return 1
     fi
+}
+
+detect_wasm_encoding() {
+    if command -v brotli >/dev/null 2>&1; then
+        printf 'br\n'
+    elif command -v gzip >/dev/null 2>&1; then
+        printf 'gzip\n'
+    else
+        err "neither brotli nor gzip found on PATH for .wasm wire compression"
+        return 1
+    fi
+}
+
+stage_compressed_wasm() {
+    local src_dir="$1"
+    local stage_dir="$2"
+    local encoding="$3"
+    validate_safe_path "${src_dir}" || return 1
+    validate_safe_path "${stage_dir}" || return 1
+    if [ ! -s "${src_dir}/.active-bundles" ]; then
+        err "missing or empty .active-bundles in ${src_dir}"
+        return 1
+    fi
+    local staged=0
+    local pack=''
+    local prefix=''
+    local wasm=''
+    local base=''
+    local dst=''
+    while IFS= read -r pack || [ -n "${pack}" ]; do
+        if [ -z "${pack}" ]; then
+            continue
+        fi
+        validate_pack_name "${pack}" || return 1
+        prefix="${pack//-/_}"
+        mkdir -p "${stage_dir}/${pack}" # bashrs disable-line=SEC010
+        for wasm in "${src_dir}/${pack}/${prefix}_web_bg."*.wasm; do
+            if [ ! -s "${wasm}" ]; then
+                err "missing or empty active wasm bundle for pack '${pack}'"
+                return 1
+            fi
+            base="${wasm##*/}"
+            dst="${stage_dir}/${pack}/${base}"
+            if [ "${encoding}" = "br" ]; then
+                brotli -q 11 -c "${wasm}" > "${dst}" || return 1
+            elif [ "${encoding}" = "gzip" ]; then
+                gzip -9 -c "${wasm}" > "${dst}" || return 1
+            else
+                err "unsupported wasm encoding '${encoding}'"
+                return 1
+            fi
+            if [ ! -s "${dst}" ]; then
+                err "compressed wasm output empty: ${dst}"
+                return 1
+            fi
+            staged=$((staged+1))
+        done
+    done < "${src_dir}/.active-bundles"
+    if [ "${staged}" -lt 1 ]; then
+        err "anti-vacuity refusal: staged 0 compressed .wasm files from ${src_dir}"
+        return 1
+    fi
+}
+
+first_staged_wasm_key() {
+    local stage_dir="$1"
+    local f=''
+    for f in "${stage_dir}"/*/*.wasm; do
+        if [ -s "${f}" ]; then
+            printf '%s\n' "${f#"${stage_dir}"/}"
+            return 0
+        fi
+    done
+    err "no staged .wasm found in ${stage_dir}"
+    return 1
+}
+
+# $1 is the `[ContentType,ContentEncoding]` text output of `aws s3api head-object`, tab separated.
+validate_wasm_object_headers() {
+    local head="$1"
+    local encoding="$2"
+    local tab=''
+    tab="$(printf '\t')"
+    local ctype="${head%%"${tab}"*}"
+    local cenc="${head#*"${tab}"}"
+    if [ "${ctype}" != "application/wasm" ]; then
+        err "uploaded .wasm has Content-Type '${ctype}', expected application/wasm"
+        return 1
+    fi
+    if [ "${cenc}" != "${encoding}" ]; then
+        err "uploaded .wasm has Content-Encoding '${cenc}', expected '${encoding}'"
+        return 1
+    fi
+    return 0
+}
+
+probe_wasm_object_headers() {
+    local key="$1"
+    local encoding="$2"
+    if [ "${DRY_RUN}" -eq 1 ]; then
+        printf '[dry-run] probe_wasm_object_headers s3://%s/%s expects application/wasm %s\n' "${BUCKET}" "${key}" "${encoding}"
+        return 0
+    fi
+    local head=''
+    if ! head="$(aws s3api head-object --bucket "${BUCKET}" --key "${key}" --region "${REGION}" --query '[ContentType,ContentEncoding]' --output text)"; then
+        err "head-object failed for s3://${BUCKET}/${key}"
+        return 1
+    fi
+    validate_wasm_object_headers "${head}" "${encoding}"
 }
 
 validate_public_dir() {
@@ -94,11 +213,15 @@ validate_public_dir() {
         return 1
     fi
     local req
-    for req in index.html sitemap.xml marketing-feed.json api/v1/catalog.json api/v1/surfaces.json robots.txt site.css favicon.svg img/paiml-logo.svg .active-bundles; do
+    for req in index.html sitemap.xml marketing-feed.json api/v1/catalog.json api/v1/surfaces.json robots.txt site.css favicon.svg img/paiml-logo.svg posters/site-og.png .active-bundles; do
         if [ ! -s "${dir}/${req}" ]; then
             err "missing or empty required file: ${dir}/${req}"
             return 1
         fi
+    done
+    local pcat=''
+    for pcat in ${POSTER_CATEGORIES}; do
+        require_glob "${dir}" "posters/${pcat}/*.png" || return 1
     done
     local active_count=0
     local seen_packs=' '
@@ -312,6 +435,18 @@ deploy_site() {
     fi
     local backup_prefix="s3://${BUCKET}/_backups/pre-cutover-${stamp}/"
 
+    # Compress the active .wasm bundles BEFORE anything is published, so a failure here (no
+    # compressor, an empty bundle) leaves the live site untouched (A-05).
+    local wasm_encoding=''
+    wasm_encoding="$(detect_wasm_encoding)"
+    printf 'deploy: .wasm wire encoding: %s\n' "${wasm_encoding}" >&2
+    local wasm_stage=''
+    wasm_stage="$(mktemp -d)"
+    TMP_WASM_STAGE="${wasm_stage}"
+    stage_compressed_wasm "${dir}" "${wasm_stage}" "${wasm_encoding}"
+    local wasm_probe_key=''
+    wasm_probe_key="$(first_staged_wasm_key "${wasm_stage}")"
+
     # 1. Pre-cutover snapshot (excludes _backups/ to prevent recursion)
     run_cmd aws s3 sync "s3://${BUCKET}/" "${backup_prefix}" \
         --region "${REGION}" \
@@ -351,15 +486,30 @@ deploy_site() {
 
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
+        --exclude "*" \
+        --include "posters/*.png" \
+        --include "posters/*/*.png" \
+        --exclude ".active-bundles" \
+        --content-type "image/png" \
+        --cache-control "public, max-age=86400"
+
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
         "${js_includes[@]}" \
         --content-type "text/javascript" \
         --cache-control "public, max-age=31536000, immutable"
 
-    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+    # Upload the pre-compressed active .wasm bundles staged above (A-05).
+    run_cmd aws s3 sync "${wasm_stage}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
         "${wasm_includes[@]}" \
         --content-type "application/wasm" \
+        --content-encoding "${wasm_encoding}" \
         --cache-control "public, max-age=31536000, immutable"
+    rm -rf -- "${wasm_stage:?}"
+    TMP_WASM_STAGE=''
+    # Read one uploaded object back: a compressed body stored without its encoding breaks every page.
+    probe_wasm_object_headers "${wasm_probe_key}" "${wasm_encoding}"
 
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
@@ -421,6 +571,9 @@ if [ "${tool}" = "curl" ] && [ "${1:-}" != "-fsSI" ]; then
     printf '404|text/html'
     exit 0
 fi
+if [ "${tool}" = "aws" ] && [ "${1:-}" = "s3api" ]; then
+    printf 'application/wasm\t%s\n' "${STUB_WASM_ENCODING:-None}"
+fi
 [ "${tool}" != "${STUB_FAIL:-}" ]
 STUB
     chmod 0755 "${bin}/stub"
@@ -447,6 +600,7 @@ with_stubbed_tools() {
         fi
         export STUB_FAIL="${fail_tool}"
         export STUB_CALLS="${calls}"
+        export STUB_WASM_ENCODING="${STUB_WASM_ENCODING_OVERRIDE:-$(detect_wasm_encoding)}"
         BUCKET='self-test.invalid'
         DIST_ID='SELFTEST'
         LIVE_URL='https://self-test.invalid'
@@ -488,6 +642,10 @@ self_test_gate_failures() {
     if [ "${rc}" -ne 0 ] || ! grep -q '^aws ' "${calls}"; then
         die "self-test failed: stubbed deploy with passing gates did not publish"
     fi
+    if ! grep -q '^aws .* s3api head-object ' "${calls}" ||
+        ! grep -q '^aws .* cloudfront create-invalidation ' "${calls}"; then
+        die "self-test failed: passing deploy skipped the .wasm read-back or the CDN invalidation"
+    fi
     local crate_dir
     crate_dir="$(dirname "${E2E_MANIFEST}")"
     if ! grep -qFx "cargo ${crate_dir} test --locked" "${calls}" ||
@@ -497,6 +655,20 @@ self_test_gate_failures() {
     if ! grep -qFx "audit ${public} []" "${calls}" ||
         ! grep -qFx "audit ${public} [https://self-test.invalid]" "${calls}"; then
         die "self-test failed: E2E tests did not receive the audit directory and URL"
+    fi
+    # A compressed .wasm stored without its encoding fails the deploy before the CDN is invalidated.
+    set +e
+    STUB_WASM_ENCODING_OVERRIDE='None' with_stubbed_tools "${stubs}" none "${calls}" deploy_site "${public}" > "${log}" 2>&1
+    rc=$?
+    set -e
+    if [ "${rc}" -eq 0 ]; then
+        die "self-test failed: deploy exited 0 with an uploaded .wasm that has no Content-Encoding"
+    fi
+    if ! grep -q '^aws .* s3api head-object ' "${calls}"; then
+        die "self-test failed: the uploaded .wasm was never fetched back"
+    fi
+    if grep -q '^aws .* cloudfront create-invalidation ' "${calls}"; then
+        die "self-test failed: CDN invalidated despite a .wasm with no Content-Encoding"
     fi
     # The gate functions also fail closed when a caller's `if` or `||` switches errexit off.
     for tool in probador cargo; do
@@ -539,11 +711,26 @@ self_test() {
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing robots.txt accepted"
     fi
-    # 3. Missing .active-bundles refused
+    # 3. Missing posters/site-og.png and per-category PNGs refused
     printf 'User-agent: *\n' > "${work}/empty/robots.txt"
     printf 'body{}\n' > "${work}/empty/site.css"
     printf '<svg/>\n' > "${work}/empty/favicon.svg"
     printf '<svg/>\n' > "${work}/empty/img/paiml-logo.svg"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: missing posters/site-og.png accepted"
+    fi
+    mkdir -p "${work}/empty/posters"
+    printf '\211PNG\r\n\032\n' > "${work}/empty/posters/site-og.png"
+    printf '\n' > "${work}/empty/.active-bundles"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: missing per-category poster PNGs accepted"
+    fi
+    local pcat=''
+    for pcat in ${POSTER_CATEGORIES}; do
+        mkdir -p "${work}/empty/posters/${pcat}"
+        printf '\211PNG\r\n\032\n' > "${work}/empty/posters/${pcat}/sample.png"
+    done
+    rm -f "${work}/empty/.active-bundles"
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing .active-bundles accepted"
     fi
@@ -659,6 +846,61 @@ self_test() {
     if ! grep -qF "${pat_api}" "${dry_log}"; then
         die "self-test failed: api/v1/*.json sync missing from dry-run"
     fi
+    local pat_png='posters/*/*.png'
+    if ! grep -qF "${pat_png}" "${dry_log}" || ! grep -qF 'image/png' "${dry_log}"; then
+        die "self-test failed: PNG poster sync missing from dry-run"
+    fi
+    if ! grep -qE -- '--content-type application/wasm --content-encoding (br|gzip) ' "${dry_log}"; then
+        die "self-test failed: the .wasm sync does not set --content-encoding next to application/wasm"
+    fi
+    if ! grep -qE 'probe_wasm_object_headers s3://[^ /]+/[a-z0-9_-]+/[a-z0-9_]+_web_bg\.[0-9a-f]+\.wasm expects application/wasm (br|gzip)' "${dry_log}"; then
+        die "self-test failed: uploaded .wasm read-back missing from dry-run"
+    fi
+    local hdr_tab=''
+    hdr_tab="$(printf '\t')"
+    if ! validate_wasm_object_headers "application/wasm${hdr_tab}br" "br"; then
+        die "self-test failed: wasm read-back rejected a correct object"
+    fi
+    if ! must_fail validate_wasm_object_headers "application/wasm${hdr_tab}None" "br"; then
+        die "self-test failed: wasm read-back accepted an object with no Content-Encoding"
+    fi
+    if ! must_fail validate_wasm_object_headers "application/wasm${hdr_tab}gzip" "br"; then
+        die "self-test failed: wasm read-back accepted the wrong Content-Encoding"
+    fi
+    if ! must_fail validate_wasm_object_headers "binary/octet-stream${hdr_tab}br" "br"; then
+        die "self-test failed: wasm read-back accepted the wrong Content-Type"
+    fi
+    if ! must_fail first_staged_wasm_key "${work}/nope"; then
+        die "self-test failed: first_staged_wasm_key accepted an empty stage"
+    fi
+    # 8b. Verify stage_compressed_wasm helper refuses bad inputs and emits valid compressed payloads
+    if ! must_fail stage_compressed_wasm "${work}/nope" "${work}/stage-bad" "gzip"; then
+        die "self-test failed: stage_compressed_wasm accepted missing src dir"
+    fi
+    if ! must_fail stage_compressed_wasm "${work}/empty" "${work}/stage-bad2" "invalid-enc"; then
+        die "self-test failed: stage_compressed_wasm accepted invalid encoding"
+    fi
+    local wasm_test_stage="${work}/wasm-stage-ok"
+    mkdir -p "${wasm_test_stage}"
+    local enc_ok=''
+    enc_ok="$(detect_wasm_encoding)"
+    stage_compressed_wasm "${work}/empty" "${wasm_test_stage}" "${enc_ok}"
+    local staged_file="${wasm_test_stage}/sim/sim_web_bg.0123456789abcdef.wasm"
+    if [ ! -s "${staged_file}" ]; then
+        die "self-test failed: staged compressed wasm missing"
+    fi
+    case "${enc_ok}" in
+        gzip)
+            if ! gzip -t "${staged_file}"; then
+                die "self-test failed: staged gzip wasm failed integrity check"
+            fi
+            ;;
+        br)
+            if ! brotli -t "${staged_file}"; then
+                die "self-test failed: staged brotli wasm failed integrity check"
+            fi
+            ;;
+    esac
     # 9. Failing inner gate steps stop a deploy before anything is published
     self_test_gate_failures "${work}" "${work}/empty"
     rm -rf -- "${work:?}"

@@ -26,6 +26,18 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     check_io(&dest, fs::write(&dest, bytes))
 }
 
+fn insert_poster(
+    files: &mut BTreeMap<String, Vec<u8>>,
+    rel_stem: &str,
+    svg: String,
+    bg_hex: &str,
+) -> Result<(), String> {
+    let png = poster::rasterize_svg_to_og_png(&svg, bg_hex)?;
+    files.insert(format!("{rel_stem}.svg"), svg.into_bytes());
+    files.insert(format!("{rel_stem}.png"), png);
+    Ok(())
+}
+
 fn require_apr_sha<'a>(
     slug: &str,
     hashes: &'a BTreeMap<String, String>,
@@ -71,10 +83,12 @@ fn emit_models_and_sims(
     let apr_rt_boot = boots.require("apr_rt")?;
     let mp4_boot = boots.require("mp4-export")?;
     for m in &c.models {
-        files.insert(
-            format!("posters/models/{}.svg", m.slug),
-            poster::model_poster(m, &c.tokens).into_bytes(),
-        );
+        insert_poster(
+            files,
+            &format!("posters/models/{}", m.slug),
+            poster::model_poster(m, &c.tokens),
+            &c.tokens.bg_ground,
+        )?;
         let apr_sha = require_apr_sha(&m.slug, apr_hashes)?;
         files.insert(
             format!("models/{}/index.html", m.slug),
@@ -94,10 +108,12 @@ fn emit_models_and_sims(
         html::render_doc(&page::simulations_index_page(c)).into_bytes(),
     );
     for s in &c.simulations {
-        files.insert(
-            format!("posters/simulations/{}.svg", s.slug),
-            poster::sim_poster(s, &c.tokens).into_bytes(),
-        );
+        insert_poster(
+            files,
+            &format!("posters/simulations/{}", s.slug),
+            poster::sim_poster(s, &c.tokens),
+            &c.tokens.bg_ground,
+        )?;
         let apr_sha = resolve_apr_sha(s.apr_blob.as_deref(), &s.slug, game_apr_assets)?;
         files.insert(
             format!("simulations/{}/index.html", s.slug),
@@ -119,10 +135,12 @@ fn emit_solutions_sheets_math(
     );
     for sol in &c.solutions {
         let sha = feed::solution_receipt_sha256(sol);
-        files.insert(
-            format!("posters/solutions/{}.svg", sol.slug),
-            poster::solution_poster(sol, &sha, &c.tokens).into_bytes(),
-        );
+        insert_poster(
+            files,
+            &format!("posters/solutions/{}", sol.slug),
+            poster::solution_poster(sol, &sha, &c.tokens),
+            &c.tokens.bg_ground,
+        )?;
         files.insert(
             format!("solutions/{}/index.html", sol.slug),
             html::render_doc(&page::solution_detail_page(c, sol, bashrs_boot)).into_bytes(),
@@ -134,10 +152,12 @@ fn emit_solutions_sheets_math(
     );
     for sh in &c.cheatsheets {
         let sha = feed::cheatsheet_receipt_sha256(sh);
-        files.insert(
-            format!("posters/cheatsheets/{}.svg", sh.slug),
-            poster::cheatsheet_poster(sh, &sha, &c.tokens).into_bytes(),
-        );
+        insert_poster(
+            files,
+            &format!("posters/cheatsheets/{}", sh.slug),
+            poster::cheatsheet_poster(sh, &sha, &c.tokens),
+            &c.tokens.bg_ground,
+        )?;
         files.insert(
             format!("cheatsheets/{}/index.html", sh.slug),
             html::render_doc(&page::cheatsheet_detail_page(c, sh)).into_bytes(),
@@ -149,10 +169,12 @@ fn emit_solutions_sheets_math(
     );
     let mp4_boot = boots.require("mp4-export")?;
     for m in &c.math {
-        files.insert(
-            format!("posters/math/{}.svg", m.slug),
-            poster::math_poster(m, &c.tokens).into_bytes(),
-        );
+        insert_poster(
+            files,
+            &format!("posters/math/{}", m.slug),
+            poster::math_poster(m, &c.tokens),
+            &c.tokens.bg_ground,
+        )?;
         let boot = boots.require(&m.bundle)?;
         files.insert(
             format!("math/{}/index.html", m.slug),
@@ -174,10 +196,12 @@ fn emit_terminals(
     let termsim_boot = boots.require("termsim")?;
     let mp4_boot = boots.require("mp4-export")?;
     for term in &c.terminals {
-        files.insert(
-            format!("posters/terminals/{}.svg", term.slug),
-            poster::terminal_poster(term, &c.tokens).into_bytes(),
-        );
+        insert_poster(
+            files,
+            &format!("posters/terminals/{}", term.slug),
+            poster::terminal_poster(term, &c.tokens),
+            &c.tokens.bg_ground,
+        )?;
         files.insert(
             format!("terminals/{}/tape.termtape", term.slug),
             termtape::encode_terminal_tape(term),
@@ -203,10 +227,12 @@ fn emit_notebooks(
     );
     let mp4_boot = boots.require("mp4-export")?;
     for n in &c.notebooks {
-        files.insert(
-            format!("posters/notebooks/{}.svg", n.slug),
-            poster::notebook_poster(n, &c.tokens).into_bytes(),
-        );
+        insert_poster(
+            files,
+            &format!("posters/notebooks/{}", n.slug),
+            poster::notebook_poster(n, &c.tokens),
+            &c.tokens.bg_ground,
+        )?;
         let boot = boots.require(&n.bundle)?;
         let wasm_sha = wasm_shas
             .get(&n.bundle)
@@ -256,6 +282,10 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         "favicon.svg".into(),
         poster::favicon(&c.tokens).into_bytes(),
     );
+    files.insert(
+        "posters/site-og.png".into(),
+        poster::rasterize_svg_to_og_png(&poster::site_og_svg(&c), &c.tokens.bg_ground)?,
+    );
     files.insert("sitemap.xml".into(), page::sitemap_xml(&c).into_bytes());
     files.insert("robots.txt".into(), page::robots_txt(&c).into_bytes());
     files.insert(
@@ -287,10 +317,12 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         html::render_doc(&page::games_index_page(&c)).into_bytes(),
     );
     for g in &c.games {
-        files.insert(
-            format!("posters/games/{}.svg", g.slug),
-            poster::game_poster(g, &c.tokens).into_bytes(),
-        );
+        insert_poster(
+            &mut files,
+            &format!("posters/games/{}", g.slug),
+            poster::game_poster(g, &c.tokens),
+            &c.tokens.bg_ground,
+        )?;
         let apr_sha = resolve_apr_sha(g.apr_blob.as_deref(), &g.slug, &game_apr_assets)?;
         files.insert(
             format!("games/{}/index.html", g.slug),
@@ -299,10 +331,12 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
     }
     let gamestudio_boot = boots.require("gamestudio")?;
     let mp4_boot = boots.require("mp4-export")?;
-    files.insert(
-        "posters/games/studio.svg".into(),
-        poster::studio_poster(&c.game_studio, &c.tokens).into_bytes(),
-    );
+    insert_poster(
+        &mut files,
+        "posters/games/studio",
+        poster::studio_poster(&c.game_studio, &c.tokens),
+        &c.tokens.bg_ground,
+    )?;
     files.insert(
         "games/studio/index.html".into(),
         html::render_doc(&page::studio_page(
@@ -320,10 +354,12 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         "maps/index.html".into(),
         html::render_doc(&page::maps_index_page(&c)).into_bytes(),
     );
-    files.insert(
-        "posters/maps/us-economic-atlas.svg".into(),
-        poster::maps_atlas_poster(&c.maps_atlas, &c.tokens).into_bytes(),
-    );
+    insert_poster(
+        &mut files,
+        "posters/maps/us-economic-atlas",
+        poster::maps_atlas_poster(&c.maps_atlas, &c.tokens),
+        &c.tokens.bg_ground,
+    )?;
     files.insert(
         "maps/us-economic-atlas/index.html".into(),
         html::render_doc(&page::maps_atlas_page(&c, maps_boot, mp4_boot)).into_bytes(),
@@ -334,10 +370,12 @@ pub fn build(site_dir: &Path, out_dir: &Path) -> Result<(), String> {
         html::render_doc(&page::finance_index_page(&c)).into_bytes(),
     );
     for f in &c.finance {
-        files.insert(
-            format!("posters/finance/{}.svg", f.slug),
-            poster::finance_poster(f, &c.tokens).into_bytes(),
-        );
+        insert_poster(
+            &mut files,
+            &format!("posters/finance/{}", f.slug),
+            poster::finance_poster(f, &c.tokens),
+            &c.tokens.bg_ground,
+        )?;
         let boot = boots.require(&f.bundle)?;
         files.insert(
             format!("finance/{}/index.html", f.slug),
@@ -588,18 +626,18 @@ mod tests {
         assert!(out_a
             .join("posters/finance/income-inequality-gini.svg")
             .exists());
+        assert!(out_a.join("posters/site-og.png").exists());
+        assert_eq!(
+            fs::read(out_a.join("posters/site-og.png")).unwrap(),
+            fs::read(out_b.join("posters/site-og.png")).unwrap()
+        );
+        assert!(out_a.join("posters/games/pong.png").exists());
+        assert!(out_a
+            .join("posters/notebooks/anscombe-simpson-paradox.png")
+            .exists());
         let count = build_marketing_queue(&site, &qdir, "2026-12-06").expect("queue builds");
         let loaded = content::load(&site.join("content")).unwrap();
-        let expected_items = loaded.models.len()
-            + loaded.simulations.len()
-            + loaded.solutions.len()
-            + loaded.cheatsheets.len()
-            + loaded.math.len()
-            + loaded.games.len()
-            + loaded.terminals.len()
-            + loaded.finance.len()
-            + loaded.notebooks.len()
-            + 2;
+        let expected_items = loaded.product_count();
         assert_eq!(count, expected_items);
         assert!(qdir.join("2026-12-06/claude-code.md").exists());
         fs::write(qdir.join("2026-12-06/stale.md"), b"stale").unwrap();

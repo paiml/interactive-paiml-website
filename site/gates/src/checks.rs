@@ -995,6 +995,11 @@ fn check_share_template(
     usize::from(has_logo) + link_hits
 }
 
+const PNG_SIGNATURE: &[u8; 8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+const OG_PNG_WIDTH: u32 = 1200;
+const OG_PNG_HEIGHT: u32 = 630;
+const MAX_OG_PNG_BYTES: usize = 307_200;
+
 fn meta_content<'a>(doc: &'a Html, prop: &str) -> Option<&'a str> {
     let q = format!("meta[property=\"{prop}\"]");
     doc.select(&sel(&q))
@@ -1002,6 +1007,83 @@ fn meta_content<'a>(doc: &'a Html, prop: &str) -> Option<&'a str> {
         .and_then(|m| m.value().attr("content"))
         .map(str::trim)
         .filter(|s| !s.is_empty())
+}
+
+fn meta_name_content<'a>(doc: &'a Html, name: &str) -> Option<&'a str> {
+    let q = format!("meta[name=\"{name}\"]");
+    doc.select(&sel(&q))
+        .next()
+        .and_then(|m| m.value().attr("content"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn expected_og_type(path: &str) -> &'static str {
+    let trimmed = path.trim_end_matches("/index.html").trim_matches('/');
+    if trimmed.contains('/') {
+        "article"
+    } else {
+        "website"
+    }
+}
+
+fn validate_og_png_bytes(bytes: &[u8], path: &str, url: &str, out: &mut Vec<Finding>) {
+    if bytes.is_empty() || bytes.len() > MAX_OG_PNG_BYTES {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!(
+                "og:image PNG size {} B outside 1..={MAX_OG_PNG_BYTES} B: {url}",
+                bytes.len()
+            ),
+        ));
+        return;
+    }
+    if bytes.len() < 24 || &bytes[..8] != PNG_SIGNATURE || &bytes[12..16] != b"IHDR" {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!("og:image target is not a valid PNG with IHDR header: {url}"),
+        ));
+        return;
+    }
+    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    if width != OG_PNG_WIDTH || height != OG_PNG_HEIGHT {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!(
+                "og:image PNG dimensions {width}x{height} != {OG_PNG_WIDTH}x{OG_PNG_HEIGHT}: {url}"
+            ),
+        ));
+    }
+}
+
+fn check_og_image_target(url: &str, path: &str, built_dir: &Path, out: &mut Vec<Finding>) {
+    if !url.ends_with(".png") {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!("og:image must be a .png raster (SVG/other forbidden): {url}"),
+        ));
+        return;
+    }
+    let rel = url
+        .strip_prefix("https://interactive.paiml.com/")
+        .or_else(|| url.strip_prefix('/'))
+        .unwrap_or("");
+    let file_path = built_dir.join(rel);
+    if rel.is_empty() || !file_path.is_file() {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!("og:image target missing on disk: {url}"),
+        ));
+        return;
+    }
+    let bytes = fs::read(&file_path).unwrap_or_default();
+    validate_og_png_bytes(&bytes, path, url, out);
 }
 
 fn check_og_metadata(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Finding>) -> bool {
@@ -1015,7 +1097,7 @@ fn check_og_metadata(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Fin
     if canonical.is_none() {
         out.push(Finding::new("og-integrity", path, "missing canonical link"));
     }
-    for prop in ["og:site_name", "og:title", "og:description"] {
+    for prop in ["og:site_name", "og:title", "og:description", "og:image:alt"] {
         if meta_content(doc, prop).is_none() {
             out.push(Finding::new(
                 "og-integrity",
@@ -1023,6 +1105,30 @@ fn check_og_metadata(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Fin
                 format!("missing {prop}"),
             ));
         }
+    }
+    let want_type = expected_og_type(path);
+    if meta_content(doc, "og:type") != Some(want_type) {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            format!("expected og:type='{want_type}'"),
+        ));
+    }
+    if meta_name_content(doc, "twitter:card") != Some("summary_large_image") {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            "missing or invalid twitter:card (expected summary_large_image)",
+        ));
+    }
+    if meta_content(doc, "og:image:width") != Some("1200")
+        || meta_content(doc, "og:image:height") != Some("630")
+    {
+        out.push(Finding::new(
+            "og-integrity",
+            path,
+            "missing or invalid og:image:width/height (expected 1200x630)",
+        ));
     }
     let og_url = meta_content(doc, "og:url");
     if og_url.is_none() || (canonical.is_some() && og_url != canonical) {
@@ -1032,24 +1138,77 @@ fn check_og_metadata(doc: &Html, path: &str, built_dir: &Path, out: &mut Vec<Fin
             "missing or mismatched og:url vs canonical",
         ));
     }
-    let og_img = meta_content(doc, "og:image");
-    match og_img {
+    match meta_content(doc, "og:image") {
         None => out.push(Finding::new("og-integrity", path, "missing og:image")),
-        Some(url) => {
-            let rel = url
-                .strip_prefix("https://interactive.paiml.com/")
-                .or_else(|| url.strip_prefix('/'))
-                .unwrap_or("");
-            if rel.is_empty() || !built_dir.join(rel).is_file() {
-                out.push(Finding::new(
-                    "og-integrity",
-                    path,
-                    format!("og:image target missing on disk: {url}"),
-                ));
-            }
-        }
+        Some(url) => check_og_image_target(url, path, built_dir, out),
     }
     out.len() == before
+}
+
+fn count_sitemap_products(sitemap_xml: &str) -> usize {
+    sitemap_xml
+        .split("<loc>")
+        .skip(1)
+        .filter_map(|part| part.split_once("</loc>").map(|(u, _)| u.trim()))
+        .filter(|url| {
+            url.strip_prefix("https://interactive.paiml.com/")
+                .unwrap_or("")
+                .trim_matches('/')
+                .contains('/')
+        })
+        .count()
+}
+
+fn extract_claimed_product_count(text: &str) -> Option<usize> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(\d+)\s+reproducible Sovereign AI Stack artifacts").expect("valid regex")
+    });
+    re.captures(text)
+        .and_then(|c| c.get(1))
+        .and_then(|m| m.as_str().parse::<usize>().ok())
+}
+
+/// Assert that home page hero lede and meta description match the exact product URL count in `sitemap.xml`.
+pub fn check_home_product_count(home_html: &str, sitemap_xml: &str) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let sitemap_products = count_sitemap_products(sitemap_xml);
+    if sitemap_products == 0 {
+        out.push(Finding::new(
+            "home-count",
+            "sitemap.xml",
+            "anti-vacuity refusal: sitemap.xml contains 0 product URLs",
+        ));
+        return out;
+    }
+    let doc = Html::parse_document(home_html);
+    let desc_claimed =
+        meta_name_content(&doc, "description").and_then(extract_claimed_product_count);
+    if desc_claimed != Some(sitemap_products) {
+        out.push(Finding::new(
+            "home-count",
+            "index.html",
+            format!(
+                "home meta description claims {desc_claimed:?} artifacts, sitemap.xml has {sitemap_products} product URLs"
+            ),
+        ));
+    }
+    let hero_claimed = doc
+        .select(&sel("section#hero p.lede"))
+        .next()
+        .map(|p| p.text().collect::<String>())
+        .as_deref()
+        .and_then(extract_claimed_product_count);
+    if hero_claimed != Some(sitemap_products) {
+        out.push(Finding::new(
+            "home-count",
+            "index.html",
+            format!(
+                "home hero lede claims {hero_claimed:?} artifacts, sitemap.xml has {sitemap_products} product URLs"
+            ),
+        ));
+    }
+    out
 }
 
 /// Metrics returned for SHACL graph export on one inspected HTML page.
@@ -1102,7 +1261,12 @@ fn check_universal_csp(doc: &Html, path: &str, policy: ScriptPolicy<'_>, out: &m
     let script_safe =
         !script_src.contains("'unsafe-inline'") && !script_src.contains("'unsafe-eval'");
     let zero_ok = !matches!(policy, ScriptPolicy::Zero) || script_src == "script-src 'none'";
-    if !(base_ok && script_safe && zero_ok) {
+    let no_meta_framing = !content.contains("frame-ancestors")
+        && doc
+            .select(&sel("meta[http-equiv=\"X-Frame-Options\"]"))
+            .next()
+            .is_none();
+    if !(base_ok && script_safe && zero_ok && no_meta_framing) {
         out.push(Finding::new(
             "csp",
             path,
@@ -1745,7 +1909,13 @@ mod tests {
         let _ = fs::create_dir_all(tmp.join("apr"));
         let _ = fs::create_dir_all(tmp.join("arcade-pack-01"));
         fs::write(tmp.join("apr/bad.apr"), b"bytes").unwrap();
-        fs::write(tmp.join("apr/og.svg"), b"<svg/>").unwrap();
+        let mut fake_png = Vec::with_capacity(24);
+        fake_png.extend_from_slice(PNG_SIGNATURE);
+        fake_png.extend_from_slice(&13u32.to_be_bytes());
+        fake_png.extend_from_slice(b"IHDR");
+        fake_png.extend_from_slice(&OG_PNG_WIDTH.to_be_bytes());
+        fake_png.extend_from_slice(&OG_PNG_HEIGHT.to_be_bytes());
+        fs::write(tmp.join("apr/og.png"), &fake_png).unwrap();
         fs::write(
             tmp.join("arcade-pack-01/arcade_pack_01_boot.0123456789abcdef.js"),
             b"export default 0;",
@@ -1770,10 +1940,15 @@ mod tests {
              <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'\">\
              <link rel=\"canonical\" href=\"https://interactive.paiml.com/games/pac-maze-2d/\">\
              <meta property=\"og:site_name\" content=\"interactive.paiml.com\">\
+             <meta property=\"og:type\" content=\"article\">\
              <meta property=\"og:title\" content=\"Game\">\
              <meta property=\"og:description\" content=\"Live editor\">\
              <meta property=\"og:url\" content=\"https://interactive.paiml.com/games/pac-maze-2d/\">\
-             <meta property=\"og:image\" content=\"/apr/og.svg\">\
+             <meta property=\"og:image\" content=\"/apr/og.png\">\
+             <meta property=\"og:image:width\" content=\"1200\">\
+             <meta property=\"og:image:height\" content=\"630\">\
+             <meta property=\"og:image:alt\" content=\"Game\">\
+             <meta name=\"twitter:card\" content=\"summary_large_image\">\
              <script type=\"module\" src=\"/arcade-pack-01/arcade_pack_01_boot.0123456789abcdef.js\"></script>\
              </head><body><h1>Game</h1><section id=\"sim\"><h2>Stage</h2>\
              <div class=\"sim-stage-wrap\" data-sim-root tabindex=\"0\" role=\"region\" aria-label=\"Stage\">\
@@ -1966,13 +2141,13 @@ mod tests {
         let f_og = check_html_page(bad_og, "og.html", ScriptPolicy::Zero, false, dir);
         assert!(f_og
             .iter()
-            .any(|x| x.rule == "og-integrity" && x.message.contains("og:image target missing")));
+            .any(|x| x.rule == "og-integrity" && x.message.contains("must be a .png raster")));
 
-        let bad_og_rel = "<!DOCTYPE html><html><head><link rel=\"canonical\" href=\"https://interactive.paiml.com/a/\"><meta property=\"og:url\" content=\"https://interactive.paiml.com/a/\"><meta property=\"og:image\" content=\"/also-missing.svg\"></head><body><h1>Hi</h1></body></html>";
+        let bad_og_rel = "<!DOCTYPE html><html><head><link rel=\"canonical\" href=\"https://interactive.paiml.com/a/\"><meta property=\"og:url\" content=\"https://interactive.paiml.com/a/\"><meta property=\"og:image\" content=\"/also-missing.png\"></head><body><h1>Hi</h1></body></html>";
         let f_og_rel = check_html_page(bad_og_rel, "og2.html", ScriptPolicy::Zero, false, dir);
         assert!(f_og_rel
             .iter()
-            .any(|x| x.rule == "og-integrity" && x.message.contains("also-missing.svg")));
+            .any(|x| x.rule == "og-integrity" && x.message.contains("also-missing.png")));
     }
 
     #[test]
@@ -2171,6 +2346,214 @@ mod tests {
         assert!(run(&items(false, "a/"))[0].message.contains("disagrees"));
         assert!(run(&items(true, "b/"))[0].message.contains("no built page"));
         assert!(run("{bad")[0].message.contains("invalid JSON"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn make_png_header(width: u32, height: u32, extra_bytes: usize) -> Vec<u8> {
+        let mut out = Vec::with_capacity(24 + extra_bytes);
+        out.extend_from_slice(PNG_SIGNATURE);
+        out.extend_from_slice(&13u32.to_be_bytes());
+        out.extend_from_slice(b"IHDR");
+        out.extend_from_slice(&width.to_be_bytes());
+        out.extend_from_slice(&height.to_be_bytes());
+        out.resize(24 + extra_bytes, 0);
+        out
+    }
+
+    #[test]
+    fn enforces_og_twitter_cards_png_dimensions_and_home_product_count() {
+        let dir = std::env::temp_dir().join(format!("ipaiml-og-png-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("posters")).unwrap();
+        fs::write(
+            dir.join("posters/ok.png"),
+            make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, 16),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("posters/bad-sig.png"),
+            b"not a png at all 12345678",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("posters/wrong-dim.png"),
+            make_png_header(640, 360, 16),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("posters/huge.png"),
+            make_png_header(OG_PNG_WIDTH, OG_PNG_HEIGHT, MAX_OG_PNG_BYTES),
+        )
+        .unwrap();
+
+        let page_with_og = |og_type: &str,
+                            og_img: &str,
+                            card: &str,
+                            w: &str,
+                            h: &str,
+                            alt: &str| {
+            format!(
+                "<!DOCTYPE html><html><head>\
+                 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'\">\
+                 <link rel=\"canonical\" href=\"https://interactive.paiml.com/models/\">\
+                 <meta property=\"og:site_name\" content=\"interactive.paiml.com\">\
+                 <meta property=\"og:type\" content=\"{og_type}\">\
+                 <meta property=\"og:title\" content=\"Models\">\
+                 <meta property=\"og:description\" content=\"Models index\">\
+                 <meta property=\"og:url\" content=\"https://interactive.paiml.com/models/\">\
+                 <meta property=\"og:image\" content=\"{og_img}\">\
+                 <meta property=\"og:image:width\" content=\"{w}\">\
+                 <meta property=\"og:image:height\" content=\"{h}\">\
+                 <meta property=\"og:image:alt\" content=\"{alt}\">\
+                 <meta name=\"twitter:card\" content=\"{card}\">\
+                 </head><body><h1>Models</h1></body></html>"
+            )
+        };
+
+        let ok = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/ok.png",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(!ok.iter().any(|f| f.rule == "og-integrity"));
+
+        let svg_fail = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/ok.svg",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(svg_fail
+            .iter()
+            .any(|f| f.rule == "og-integrity" && f.message.contains("must be a .png")));
+
+        let bad_sig = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/bad-sig.png",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(bad_sig
+            .iter()
+            .any(|f| f.rule == "og-integrity" && f.message.contains("valid PNG")));
+
+        let wrong_dim = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/wrong-dim.png",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(wrong_dim
+            .iter()
+            .any(|f| f.rule == "og-integrity" && f.message.contains("640x360")));
+
+        let huge = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/huge.png",
+                "summary_large_image",
+                "1200",
+                "630",
+                "Models",
+            ),
+            "models/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(huge
+            .iter()
+            .any(|f| f.rule == "og-integrity" && f.message.contains("outside 1..=")));
+
+        let wrong_cards = check_html_page(
+            &page_with_og(
+                "website",
+                "https://interactive.paiml.com/posters/ok.png",
+                "summary",
+                "640",
+                "360",
+                "",
+            ),
+            "models/ols-regression/index.html",
+            ScriptPolicy::Zero,
+            false,
+            &dir,
+        );
+        assert!(wrong_cards
+            .iter()
+            .any(|f| f.message.contains("og:type='article'")));
+        assert!(wrong_cards
+            .iter()
+            .any(|f| f.message.contains("twitter:card")));
+        assert!(wrong_cards
+            .iter()
+            .any(|f| f.message.contains("og:image:width/height")));
+        assert!(wrong_cards
+            .iter()
+            .any(|f| f.message.contains("missing og:image:alt")));
+
+        let bad_xfo = "<!DOCTYPE html><html><head>\
+            <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'none'; object-src 'none'\">\
+            <meta http-equiv=\"X-Frame-Options\" content=\"DENY\">\
+            </head><body><h1>X</h1></body></html>";
+        let f_xfo = check_html_page(bad_xfo, "index.html", ScriptPolicy::Zero, false, &dir);
+        assert!(f_xfo.iter().any(|f| f.rule == "csp"));
+
+        // Home product count vs sitemap.xml falsifier tests (A-01).
+        let sitemap = "<urlset>\
+            <url><loc>https://interactive.paiml.com/</loc></url>\
+            <url><loc>https://interactive.paiml.com/models/</loc></url>\
+            <url><loc>https://interactive.paiml.com/models/ols-regression/</loc></url>\
+            <url><loc>https://interactive.paiml.com/games/studio/</loc></url>\
+            <url><loc>https://interactive.paiml.com/maps/us-economic-atlas/</loc></url>\
+            </urlset>";
+        let home_ok = "<!DOCTYPE html><html><head>\
+            <meta name=\"description\" content=\"3 reproducible Sovereign AI Stack artifacts: test\">\
+            </head><body><section id=\"hero\"><p class=\"lede\">3 reproducible Sovereign AI Stack artifacts: test</p></section></body></html>";
+        assert!(check_home_product_count(home_ok, sitemap).is_empty());
+
+        let home_off_by_two = home_ok.replace("3 reproducible", "1 reproducible");
+        let f_off = check_home_product_count(&home_off_by_two, sitemap);
+        assert_eq!(f_off.len(), 2);
+        assert!(f_off.iter().all(|f| f.rule == "home-count"));
+
+        let f_vacuous = check_home_product_count(home_ok, "<urlset></urlset>");
+        assert_eq!(f_vacuous.len(), 1);
+        assert!(f_vacuous[0].message.contains("0 product URLs"));
+
         let _ = fs::remove_dir_all(&dir);
     }
 }
