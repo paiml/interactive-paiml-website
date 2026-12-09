@@ -65,6 +65,15 @@ const DEMO_PRESETS: &[(&str, &str)] = &[
     ("sir_epidemic", "SIR Epidemic"),
 ];
 
+fn og_type_for_url(origin: &str, url: &str) -> &'static str {
+    let rel = url.strip_prefix(origin).unwrap_or("");
+    let mut parts = rel.split('/').filter(|s| !s.is_empty());
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(_), Some(_), None) => "article",
+        _ => "website",
+    }
+}
+
 fn default_og_image(origin: &str, url: &str) -> String {
     let rel = url.strip_prefix(origin).unwrap_or("");
     let mut parts = rel.split('/').filter(|s| !s.is_empty());
@@ -81,11 +90,12 @@ fn default_og_image(origin: &str, url: &str) -> String {
                     | "terminals"
                     | "maps"
                     | "finance"
+                    | "notebooks"
             ) =>
         {
-            format!("{origin}posters/{sec}/{slug}.svg")
+            format!("{origin}posters/{sec}/{slug}.png")
         }
-        _ => format!("{origin}img/paiml-logo.svg"),
+        _ => format!("{origin}posters/site-og.png"),
     }
 }
 
@@ -151,6 +161,11 @@ fn head(
         )
         .child(
             el("meta")
+                .attr("property", "og:type")
+                .attr("content", og_type_for_url(&c.site.origin, url)),
+        )
+        .child(
+            el("meta")
                 .attr("property", "og:title")
                 .attr("content", title),
         )
@@ -164,6 +179,26 @@ fn head(
             el("meta")
                 .attr("property", "og:image")
                 .attr("content", default_og_image(&c.site.origin, url)),
+        )
+        .child(
+            el("meta")
+                .attr("property", "og:image:width")
+                .attr("content", crate::poster::OG_PNG_WIDTH.to_string()),
+        )
+        .child(
+            el("meta")
+                .attr("property", "og:image:height")
+                .attr("content", crate::poster::OG_PNG_HEIGHT.to_string()),
+        )
+        .child(
+            el("meta")
+                .attr("property", "og:image:alt")
+                .attr("content", title),
+        )
+        .child(
+            el("meta")
+                .attr("name", "twitter:card")
+                .attr("content", "summary_large_image"),
         )
         .maybe_child(script_el)
         .maybe_child(extra_script_el)
@@ -4033,17 +4068,7 @@ fn push_section_urls<'a>(
 
 /// Render `/sitemap.xml` listing all canonical URLs.
 pub fn sitemap_xml(c: &Content) -> String {
-    let cap = 12
-        + c.models.len()
-        + c.simulations.len()
-        + c.solutions.len()
-        + c.cheatsheets.len()
-        + c.math.len()
-        + c.games.len()
-        + c.terminals.len()
-        + c.finance.len()
-        + c.notebooks.len()
-        + 1;
+    let cap = 11 + c.product_count();
     let mut urls = Vec::with_capacity(cap);
     let o = &c.site.origin;
     urls.push(o.clone());
@@ -4206,7 +4231,12 @@ mod tests {
         assert!(games_idx.contains("games/dracula-boss-3d/"));
         assert!(games_idx.contains("LIVE CANVAS2D"));
         assert!(games_idx
-            .contains("og:image\" content=\"https://interactive.paiml.com/img/paiml-logo.svg\""));
+            .contains("og:image\" content=\"https://interactive.paiml.com/posters/site-og.png\""));
+        assert!(games_idx.contains("og:type\" content=\"website\""));
+        assert!(games_idx.contains("twitter:card\" content=\"summary_large_image\""));
+        assert!(games_idx.contains("og:image:width\" content=\"1200\""));
+        assert!(games_idx.contains("og:image:height\" content=\"630\""));
+        assert!(games_idx.contains("og:image:alt\" content=\""));
         let g3d = c.games.iter().find(|g| g.is_3d()).unwrap();
         let g2d = c
             .games
@@ -4227,6 +4257,16 @@ mod tests {
         assert!(d_html.contains("/gd"));
         assert!(
             g2_html.contains("og:image\" content=\"https://interactive.paiml.com/posters/games/")
+        );
+        assert!(g2_html.contains(".png\""));
+        assert!(g2_html.contains("og:type\" content=\"article\""));
+        let nb_og = default_og_image(
+            &c.site.origin,
+            "https://interactive.paiml.com/notebooks/anscombe-simpson-paradox/",
+        );
+        assert_eq!(
+            nb_og,
+            "https://interactive.paiml.com/posters/notebooks/anscombe-simpson-paradox.png"
         );
         let gapr_html =
             crate::html::render_doc(&game_detail_page(&c, g_apr, &boots, Some(&"a".repeat(64))));
