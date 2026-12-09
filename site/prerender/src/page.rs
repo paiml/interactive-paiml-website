@@ -1379,6 +1379,10 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "heat_runner_2d",
         "diffusion=0.20\ncooling=0.03\nburn=0.60\nsource_heat=0.10",
     ),
+    (
+        "heat_equation_2d",
+        "alpha=0.180\ndt=0.500\ndx=1.000\nt_min=0.000\nt_max=100.000",
+    ),
 ];
 
 fn default_apr_spec(preset: &str) -> &'static str {
@@ -4294,6 +4298,7 @@ mod tests {
             ("pinball_2d", "restitution="),
             ("epidemic_seir_spatial", "diff="),
             ("heat_runner_2d", "source_heat="),
+            ("heat_equation_2d", "alpha="),
         ] {
             assert!(
                 default_apr_spec(preset).contains(needle),

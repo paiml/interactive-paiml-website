@@ -1,6 +1,9 @@
-//! Unified controller for `sim-pack-04-web` managing Spatial SEIR Grid and apr-editor recovery.
+//! Unified controller for `sim-pack-04-web` managing Spatial SEIR Grid, 2D Heat Plate, and apr-editor recovery.
 
 use crate::common::{base64url_decode, base64url_encode, SimPreset};
+use crate::heat_equation::{
+    project_and_recover as fix_heat, HeatEquationSim, HeatParams, HeatScenario,
+};
 use crate::spatial_seir::{
     project_and_recover as fix_spatial_seir, SeirParams, SeirScenario, SpatialSeirSim,
 };
@@ -10,6 +13,7 @@ pub const DEFAULT_READOUT_INTERVAL_MS: f64 = 100.0;
 #[derive(Clone, Debug)]
 pub enum SimKind {
     SpatialSeir(Box<SpatialSeirSim>),
+    HeatPlate(Box<HeatEquationSim>),
 }
 
 impl SimKind {
@@ -18,42 +22,51 @@ impl SimKind {
             SimPreset::EpidemicSeirSpatial => {
                 Self::SpatialSeir(Box::new(SpatialSeirSim::new(SeirScenario::CentralOutbreak)))
             }
+            SimPreset::HeatEquation2d => Self::HeatPlate(Box::new(HeatEquationSim::new(
+                HeatScenario::HotCenterColdRim,
+            ))),
         }
     }
 
     pub fn reset(&mut self) {
         match self {
             Self::SpatialSeir(s) => s.reset(),
+            Self::HeatPlate(s) => s.reset(),
         }
     }
 
     pub fn cycle_scenario(&mut self) {
         match self {
             Self::SpatialSeir(s) => s.cycle_scenario(),
+            Self::HeatPlate(s) => s.cycle_scenario(),
         }
     }
 
     pub fn scenario_label(&self) -> &'static str {
         match self {
             Self::SpatialSeir(s) => s.scenario.label(),
+            Self::HeatPlate(s) => s.scenario.label(),
         }
     }
 
     pub fn apply_spec_str(&mut self, raw: &str) -> Result<(), String> {
         match self {
             Self::SpatialSeir(s) => SeirParams::from_spec(raw).map(|p| s.apply_params(p)),
+            Self::HeatPlate(s) => HeatParams::from_spec(raw).map(|p| s.apply_params(p)),
         }
     }
 
     pub fn bounds_valid(&self) -> bool {
         match self {
             Self::SpatialSeir(s) => s.params.bounds_valid(),
+            Self::HeatPlate(s) => s.params.bounds_valid(),
         }
     }
 
     pub fn invariant_ok(&self) -> bool {
         match self {
             Self::SpatialSeir(s) => s.invariant_ok(),
+            Self::HeatPlate(s) => s.invariant_ok(),
         }
     }
 
@@ -64,36 +77,46 @@ impl SimKind {
                 fix_spatial_seir(&mut p, s);
                 p.to_spec()
             }
+            Self::HeatPlate(s) => {
+                let mut p = s.params;
+                fix_heat(&mut p, s);
+                p.to_spec()
+            }
         }
     }
 
     pub fn spec_text(&self) -> String {
         match self {
             Self::SpatialSeir(s) => s.params.to_spec(),
+            Self::HeatPlate(s) => s.params.to_spec(),
         }
     }
 
     pub fn invariant_text(&self) -> String {
         match self {
             Self::SpatialSeir(s) => s.invariant_text(),
+            Self::HeatPlate(s) => s.invariant_text(),
         }
     }
 
     pub fn metric_text(&self) -> String {
         match self {
             Self::SpatialSeir(s) => s.metric_text(),
+            Self::HeatPlate(s) => s.metric_text(),
         }
     }
 
     pub fn steps(&self) -> u64 {
         match self {
             Self::SpatialSeir(s) => s.steps,
+            Self::HeatPlate(s) => s.steps,
         }
     }
 
     pub fn step(&mut self, dt_sec: f64) {
         match self {
             Self::SpatialSeir(s) => s.step(dt_sec),
+            Self::HeatPlate(s) => s.step(dt_sec),
         }
     }
 }
@@ -310,5 +333,33 @@ mod tests {
         assert!(ctrl.should_update_readout(0.0));
         assert!(!ctrl.should_update_readout(10.0));
         assert!(!ctrl.should_update_readout(f64::NAN));
+    }
+
+    #[test]
+    fn controller_drives_heat_plate_live_edit_and_recovery() {
+        let mut ctrl = SimPack04Controller::new(SimPreset::HeatEquation2d, false);
+        assert!(ctrl.invariant_text().starts_with("OK: 4r="));
+        assert!(ctrl.spec_text().contains("alpha=0.180"));
+        assert!(
+            ctrl.apply_shared_spec("alpha=0.200\ndt=0.500\ndx=1.000\nt_min=0.000\nt_max=100.000")
+        );
+        assert!(
+            !ctrl.apply_shared_spec("alpha=0.900\ndt=0.500\ndx=1.000\nt_min=0.000\nt_max=100.000")
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("alpha=0.500"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        for _ in 0..10 {
+            ctrl.advance_frame(1.0 / 60.0);
+        }
+        assert_eq!(ctrl.steps(), 10);
+        assert!(ctrl.metric_text().contains("mean="));
+        ctrl.cycle_scenario();
+        assert!(ctrl.scenario_label().contains("Split Dipole"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
     }
 }

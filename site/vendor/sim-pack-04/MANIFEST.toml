@@ -3,5 +3,5 @@ aprender_rev = "72176b50f174b32a4964310396f832101694f91f"
 
 [sha256]
 "sim_pack_04_boot.js" = "9c60678f18bd854bf8363338b17b151b0e9c1922d45dff6b9e5356b82cc2192c"
-"sim_pack_04_web.js" = "0c5b4e5b9e3b977dba812f9d9d61f0ac6e434ed200baafc04ac0ea6c857c99ab"
-"sim_pack_04_web_bg.wasm" = "8b1491a718d76b477fb5cb2ebc48bb01b34af81729708d933bc289015a698b55"
+"sim_pack_04_web.js" = "f19103a61963e3a6b81f043f01355dc336cf42cb8d84f2640adb9432a3e40ca8"
+"sim_pack_04_web_bg.wasm" = "f6c04cbdc6164ef2451b66c11be102babfe3dbba43a0c1141bcf677acc0144e8"
