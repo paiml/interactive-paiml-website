@@ -3,7 +3,7 @@
 .ONESHELL:
 .SHELLFLAGS := -eu -c
 
-.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c1-gate dds-c3-gate test sovereign-gate clean
+.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c1-gate dds-c1-e2e dds-c3-gate dds-c3-e2e test sovereign-gate clean
 
 MANIFEST := site/Cargo.toml
 E2E_MANIFEST := site/e2e/Cargo.toml
@@ -105,9 +105,9 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(NB05_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB06_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(MP4_MANIFEST) --show-missing-lines --fail-under-lines 100
-	cargo llvm-cov --locked --lib --manifest-path $(DDS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100
-	cargo llvm-cov --locked --lib --manifest-path $(DDS_C1_MANIFEST) --show-missing-lines --fail-under-lines 100
-	cargo llvm-cov --locked --lib --manifest-path $(DDS_C3_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --lib --manifest-path $(DDS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --locked --lib --manifest-path $(DDS_C1_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --locked --lib --manifest-path $(DDS_C3_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 
 comply:
 	pmat comply check
@@ -123,6 +123,8 @@ e2e-games: build
 	mkdir -p site/target
 	cargo run --locked --manifest-path $(MANIFEST) -p game-e2e -- --site site --public site/public --shapes contracts/games/game-played.shapes.yaml --out-nt site/target/game-played.nt
 
+# LAB (#83, owner: course-builder): opt-in byte-ceiling & wasm-bindgen 0.2.118 check.
+# #83 owns adding the nightly schedule; graduates after 3 green nightly runs + operator approval.
 dds-c1-gate:
 	cargo fmt --manifest-path $(DDS_CORE_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --all-targets -- -D warnings
@@ -136,29 +138,41 @@ dds-c1-gate:
 	bash -c 'set -euo pipefail; \
 	  wb_ver=$$(wasm-bindgen --version); \
 	  test "$$wb_ver" = "wasm-bindgen 0.2.118"; \
+	  target_dir="$${CARGO_TARGET_DIR:-crates/dds-c1-web/target}"; \
+	  pkg_dir="$${target_dir}/dds-c1-pkg"; \
+	  wasm_in="$${target_dir}/wasm32-unknown-unknown/release/dds_c1_web.wasm"; \
 	  boot_out=$$(cargo run --locked --manifest-path crates/dds-c1-web/Cargo.toml --example dds_c1_boot); \
 	  expected_boot=$$(printf "import init from \"./dds_c1_web.js\";\nvoid init();"); \
 	  test "$$boot_out" = "$$expected_boot"; \
 	  boot_lines=$$(printf "%s\n" "$$boot_out" | wc -l); \
 	  test "$$boot_lines" -eq 2; \
-	  rm -rf crates/dds-c1-web/target/dds-c1-pkg; \
-	  wasm-bindgen --target web --no-typescript --out-dir crates/dds-c1-web/target/dds-c1-pkg crates/dds-c1-web/target/wasm32-unknown-unknown/release/dds_c1_web.wasm; \
-	  test -s crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web.js; \
-	  grep -q "export function start()" crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web.js; \
-	  grep -q "__wbg_init as default" crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web.js; \
-	  grep -a -q "__paimlSim" crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web_bg.wasm; \
+	  rm -rf "$$pkg_dir"; \
+	  wasm-bindgen --target web --no-typescript --out-dir "$$pkg_dir" "$$wasm_in"; \
+	  test -s "$${pkg_dir}/dds_c1_web.js"; \
+	  grep -q "export function start()" "$${pkg_dir}/dds_c1_web.js"; \
+	  grep -q "__wbg_init as default" "$${pkg_dir}/dds_c1_web.js"; \
+	  grep -a -q "__paimlSim" "$${pkg_dir}/dds_c1_web_bg.wasm"; \
 	  for slug in c1-globe-leagues c1-two-engines c1-schema-graph c1-parquet-columns c1-where-filter-cloud c1-normalize-explode c1-join-particles c1-fanout-check c1-group-bars c1-season-team-terrain c1-points-race; do \
-	    grep -a -q "$$slug" crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web_bg.wasm; \
+	    grep -a -q "$$slug" "$${pkg_dir}/dds_c1_web_bg.wasm"; \
 	  done; \
-	  wasm_gz=$$(gzip -9 -c crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web_bg.wasm | wc -c); \
-	  js_gz=$$(gzip -9 -c crates/dds-c1-web/target/dds-c1-pkg/dds_c1_web.js | wc -c); \
+	  wasm_gz=$$(gzip -9 -c "$${pkg_dir}/dds_c1_web_bg.wasm" | wc -c); \
+	  js_gz=$$(gzip -9 -c "$${pkg_dir}/dds_c1_web.js" | wc -c); \
 	  combined_gz=$$((wasm_gz + js_gz)); \
 	  echo "dds-c1-web post-bindgen wasm gz: $${wasm_gz} B (<= 58368 B), combined gz: $${combined_gz} B (<= 65000 B)"; \
-	  rm -rf crates/dds-c1-web/target/dds-c1-pkg; \
+	  rm -rf "$$pkg_dir"; \
 	  test "$$wasm_gz" -gt 0; \
 	  test "$$wasm_gz" -le 58368; \
 	  test "$$combined_gz" -le 65000'
 
+# LAB (#83, owner: course-builder): opt-in live headless-Chrome WebGL2 E2E check.
+# #83 owns adding the nightly schedule; graduates after 3 green nightly runs + operator approval.
+dds-c1-e2e:
+	cargo fmt --manifest-path $(E2E_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(E2E_MANIFEST) --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(E2E_MANIFEST) --test dds_c1_e2e -- --ignored
+
+# LAB (#83, owner: course-builder): opt-in byte-ceiling & wasm-bindgen 0.2.118 check.
+# #83 owns adding the nightly schedule; graduates after 3 green nightly runs + operator approval.
 dds-c3-gate:
 	cargo fmt --manifest-path $(DDS_C3_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(DDS_C3_MANIFEST) --all-targets -- -D warnings
@@ -168,30 +182,40 @@ dds-c3-gate:
 	bash -c 'set -euo pipefail; \
 	  wb_ver=$$(wasm-bindgen --version); \
 	  test "$$wb_ver" = "wasm-bindgen 0.2.118"; \
+	  target_dir="$${CARGO_TARGET_DIR:-crates/dds-c3-web/target}"; \
+	  pkg_dir="$${target_dir}/dds-c3-pkg"; \
+	  wasm_in="$${target_dir}/wasm32-unknown-unknown/release/dds_c3_web.wasm"; \
 	  boot_out=$$(cargo run --locked --manifest-path crates/dds-c3-web/Cargo.toml --example dds_c3_boot); \
 	  expected_boot=$$(printf "import init from \"./dds_c3_web.js\";\nvoid init();"); \
 	  test "$$boot_out" = "$$expected_boot"; \
 	  boot_lines=$$(printf "%s\n" "$$boot_out" | wc -l); \
 	  test "$$boot_lines" -eq 2; \
-	  rm -rf crates/dds-c3-web/target/dds-c3-pkg; \
-	  wasm-bindgen --target web --no-typescript --out-dir crates/dds-c3-web/target/dds-c3-pkg crates/dds-c3-web/target/wasm32-unknown-unknown/release/dds_c3_web.wasm; \
-	  test -s crates/dds-c3-web/target/dds-c3-pkg/dds_c3_web.js; \
-	  grep -q "export function start()" crates/dds-c3-web/target/dds-c3-pkg/dds_c3_web.js; \
-	  grep -q "__wbg_init as default" crates/dds-c3-web/target/dds-c3-pkg/dds_c3_web.js; \
-	  grep -a -q "__paimlSim" crates/dds-c3-web/target/dds-c3-pkg/dds_c3_web_bg.wasm; \
+	  rm -rf "$$pkg_dir"; \
+	  wasm-bindgen --target web --no-typescript --out-dir "$$pkg_dir" "$$wasm_in"; \
+	  test -s "$${pkg_dir}/dds_c3_web.js"; \
+	  grep -q "export function start()" "$${pkg_dir}/dds_c3_web.js"; \
+	  grep -q "__wbg_init as default" "$${pkg_dir}/dds_c3_web.js"; \
+	  grep -a -q "__paimlSim" "$${pkg_dir}/dds_c3_web_bg.wasm"; \
 	  for slug in c3-null-voids c3-duplicate-stacks c3-form-trails c3-rest-surface c3-leakage-beams c3-random-split-conveyor c3-time-cutoff-plane c3-rating-plane-fit c3-residual-wall c3-calibration-surface c3-model-compare-bars; do \
-	    grep -a -q "$$slug" crates/dds-c3-web/target/dds-c3-pkg/dds_c3_web_bg.wasm; \
+	    grep -a -q "$$slug" "$${pkg_dir}/dds_c3_web_bg.wasm"; \
 	  done; \
-	  wasm_gz=$$(gzip -9 -c crates/dds-c3-web/target/dds-c3-pkg/dds_c3_web_bg.wasm | wc -c); \
-	  js_gz=$$(gzip -9 -c crates/dds-c3-web/target/dds-c3-pkg/dds_c3_web.js | wc -c); \
+	  wasm_gz=$$(gzip -9 -c "$${pkg_dir}/dds_c3_web_bg.wasm" | wc -c); \
+	  js_gz=$$(gzip -9 -c "$${pkg_dir}/dds_c3_web.js" | wc -c); \
 	  combined_gz=$$((wasm_gz + js_gz)); \
 	  echo "dds-c3-web post-bindgen wasm gz: $${wasm_gz} B (<= 58368 B), combined gz: $${combined_gz} B (<= 65000 B)"; \
-	  rm -rf crates/dds-c3-web/target/dds-c3-pkg; \
+	  rm -rf "$$pkg_dir"; \
 	  test "$$wasm_gz" -gt 0; \
 	  test "$$wasm_gz" -le 58368; \
 	  test "$$combined_gz" -le 65000'
 
-test: build gate dds-c1-gate dds-c3-gate
+# LAB (#83, owner: course-builder): opt-in live headless-Chrome WebGL2 E2E check.
+# #83 owns adding the nightly schedule; graduates after 3 green nightly runs + operator approval.
+dds-c3-e2e:
+	cargo fmt --manifest-path $(E2E_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(E2E_MANIFEST) --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(E2E_MANIFEST) --test dds_c3_e2e -- --ignored
+
+test: build gate
 	cargo fmt --manifest-path $(MANIFEST) --all -- --check
 	cargo clippy --locked --manifest-path $(MANIFEST) --workspace --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(MANIFEST) --workspace
@@ -310,6 +334,18 @@ test: build gate dds-c1-gate dds-c3-gate
 	cargo clippy --locked --manifest-path $(MP4_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(MP4_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(MP4_MANIFEST)
+	cargo fmt --manifest-path $(DDS_CORE_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_CORE_MANIFEST)
+	cargo fmt --manifest-path $(DDS_C1_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_C1_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_C1_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_C1_MANIFEST)
+	cargo fmt --manifest-path $(DDS_C3_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(DDS_C3_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(DDS_C3_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(DDS_C3_MANIFEST)
 
 sovereign-gate: bashrs-lint test site-contracts e2e-probar e2e-games coverage comply
 

@@ -29,10 +29,8 @@ jobs:
         with:
           components: rustfmt, clippy, llvm-tools-preview
           targets: wasm32-unknown-unknown
-      - name: Install cargo-llvm-cov & wasm-bindgen-cli
+      - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@e84908970a1382fc59610f774352e02d2a3bd167 # cargo-llvm-cov
-        with:
-          tool: cargo-llvm-cov,wasm-bindgen@0.2.118
       - name: Install Sovereign Gate Tools (bashrs, pv, probador, pmat) & Ensure Headless Chrome
         run: |
           set -euo pipefail
@@ -345,17 +343,31 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
           cargo test --locked
           cargo llvm-cov --locked --show-missing-lines --fail-under-lines 100
-      - name: DDS Sim Core & C1 Web Gate (Fmt, Clippy, Tests, Coverage, Bindgen & WASM Size)
+      # Applies existing per-crate R321 lint/test/coverage gate (matching nb-pack-01..06-web & mp4-export-web), not a new policy gate.
+      - name: DDS Sim Core Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/dds-sim-core
         run: |
-          set -euo pipefail
-          make dds-c1-gate
-          cargo llvm-cov --locked --lib --manifest-path crates/dds-sim-core/Cargo.toml --show-missing-lines --fail-under-lines 100
-          cargo llvm-cov --locked --lib --manifest-path crates/dds-c1-web/Cargo.toml --show-missing-lines --fail-under-lines 100
-      - name: DDS C3 Web Gate (Fmt, Clippy, Tests, Coverage, Bindgen & WASM Size)
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: DDS C1 Web Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/dds-c1-web
         run: |
-          set -euo pipefail
-          make dds-c3-gate
-          cargo llvm-cov --locked --lib --manifest-path crates/dds-c3-web/Cargo.toml --show-missing-lines --fail-under-lines 100
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+      - name: DDS C3 Web Check, Clippy, Tests & Coverage (100% lines & functions)
+        working-directory: crates/dds-c3-web
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo test --locked
+          cargo llvm-cov --locked --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
       - name: E2E Playbook & Headless Chrome Probar Gate
         run: |
           probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out
