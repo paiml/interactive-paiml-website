@@ -1,0 +1,30 @@
+[package]
+name = "webos-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The Glass Kernel — pure-Rust metered POSIX-subset tiny shell and deterministic micro-kernel"
+
+[workspace]
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+sim-contract-core = { path = "../sim-contract-core" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

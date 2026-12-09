@@ -1684,6 +1684,294 @@ fn is_pack_stage(bundle: &str) -> bool {
         || bundle.starts_with("finance-pack-")
 }
 
+fn sim_share_url_field(id: &str) -> El {
+    el("div")
+        .class("apr-editor-body")
+        .child(
+            el("label")
+                .attr("for", id)
+                .text("Shareable sim-state-v1 Hash (#s=...)"),
+        )
+        .child(
+            el("input")
+                .attr("id", id)
+                .attr("type", "text")
+                .attr("readonly", "")
+                .attr("data-sim-share-url", "")
+                .attr("value", ""),
+        )
+}
+
+fn webos_workbench() -> El {
+    const PRESETS: &[(&str, &str)] = &[
+        ("0", "cat /var/log/access.log | grep 500 | wc -l"),
+        ("1", "yes | head -n 5"),
+        ("2", "Fork Bomb (:(){ :|:& };:)"),
+        ("3", "512 MB VFS Bomb (dd)"),
+        ("4", "Pipe Deadlock"),
+    ];
+    let preset_row = el("div")
+        .class("sim-controls")
+        .children(PRESETS.iter().map(|&(idx, lbl)| {
+            el("button")
+                .attr("type", "button")
+                .attr("data-webos-preset", idx)
+                .text(lbl)
+        }));
+    let cmd_row = el("div")
+        .class("sim-controls")
+        .child(el("label").attr("for", "webos-cmd").text("POSIX Shell"))
+        .child(
+            el("input")
+                .attr("id", "webos-cmd")
+                .attr("type", "text")
+                .attr("data-webos-cmd", "")
+                .attr("value", "cat /var/log/access.log | grep 500 | wc -l"),
+        )
+        .child(
+            el("button")
+                .attr("type", "button")
+                .attr("data-webos-run", "")
+                .text("Run"),
+        );
+    el("div")
+        .class("studio-pane")
+        .child(preset_row)
+        .child(cmd_row)
+        .child(
+            el("pre")
+                .class("code-block")
+                .attr("data-webos-terminal", "")
+                .text("Glass Kernel shell ready."),
+        )
+        .child(sim_share_url_field("webos-share-url"))
+}
+
+fn k8s_workbench() -> El {
+    const ACTIONS: &[(&str, &str)] = &[
+        ("0", "3x Traffic Surge (HPA)"),
+        ("1", "Zero-Drop Rolling Update"),
+        ("2", "Inject OOMKill Cascade"),
+        ("3", "PDB Eviction Deadlock"),
+        ("4", "GPU Gang Schedule (4x GPU)"),
+    ];
+    let row = el("div")
+        .class("sim-controls")
+        .children(ACTIONS.iter().map(|&(idx, lbl)| {
+            el("button")
+                .attr("type", "button")
+                .attr("data-k8s-action", idx)
+                .text(lbl)
+        }));
+    el("div")
+        .class("studio-pane")
+        .child(row)
+        .child(
+            el("pre")
+                .class("code-block")
+                .attr("data-k8s-log", "")
+                .text("Living Rack control loop ready."),
+        )
+        .child(sim_share_url_field("k8s-share-url"))
+}
+
+fn mlops_select_field(id: &str, attr: &'static str, label: &str, options: &[(&str, &str)]) -> El {
+    let sel = el("select").attr("id", id).attr(attr, "").children(
+        options
+            .iter()
+            .map(|&(val, txt)| el("option").attr("value", val).text(txt)),
+    );
+    el("div")
+        .class("studio-field")
+        .child(el("label").attr("for", id).text(label))
+        .child(sel)
+}
+
+fn mlops_controls_grid() -> El {
+    const MODELS: &[(&str, &str)] = &[
+        ("qwen2.5-7b", "Qwen2.5-7B (GQA 28/4, V=152k)"),
+        ("qwen2.5-32b", "Qwen2.5-32B (GQA 40/8, V=152k)"),
+        ("qwen2.5-72b", "Qwen2.5-72B (GQA 64/8, V=152k)"),
+        ("llama-3.1-8b", "Llama-3.1-8B (GQA 32/8, V=128k)"),
+        ("llama-3.1-70b", "Llama-3.1-70B (GQA 64/8, V=128k)"),
+        ("deepseek-v3", "DeepSeek-V3 (671B/37B MoE+MLA)"),
+        ("mistral-7b-v0.3", "Mistral-7B-v0.3 (GQA 32/8)"),
+        ("mixtral-8x7b", "Mixtral-8x7B (46.7B/12.9B MoE)"),
+        ("gemma-2-9b", "Gemma-2-9B (Sliding+Global)"),
+        ("whisper-large-v3", "Whisper-large-v3 (1.55B)"),
+    ];
+    const GPUS: &[(&str, &str)] = &[
+        ("a100-80gb", "NVIDIA A100 80GB SXM (79.15 GiB)"),
+        ("h100-80gb", "NVIDIA H100 80GB SXM (79.15 GiB)"),
+        ("h200-141gb", "NVIDIA H200 141GB SXM"),
+        ("b200-192gb", "NVIDIA B200 192GB SXM"),
+        ("rtx-4090", "NVIDIA RTX 4090 (24 GiB)"),
+        ("m4-max-128gb", "Apple M4 Max 128GB (96 GiB wired)"),
+        ("m3-ultra-192gb", "Apple M3 Ultra 192GB (144 GiB wired)"),
+    ];
+    const METHODS: &[(&str, &str)] = &[
+        ("qlora", "QLoRA (NF4 Double-Quant + BF16 Embed)"),
+        ("lora", "LoRA (r=16 All-Linear)"),
+        ("full-ft", "Full Fine-Tune (AMP AdamW 16 B/p)"),
+        ("dpo", "DPO (Zero-Copy LoRA Ref)"),
+    ];
+    const QUANTS: &[(&str, &str)] = &[
+        ("q4_k_m", "Q4_K_M (4.89 bpp)"),
+        ("bf16", "BF16 (16.0 bpp)"),
+        ("fp8", "FP8 (8.0 bpp)"),
+        ("q8_0", "Q8_0 (8.5 bpp)"),
+        ("iq4_xs", "IQ4_XS (4.25 bpp)"),
+    ];
+    const SHARDS: &[(&str, &str)] = &[
+        ("zero3", "ZeRO-3 / FSDP"),
+        ("zero2", "ZeRO-2"),
+        ("zero1", "ZeRO-1"),
+        ("none", "None (Single GPU)"),
+    ];
+    const BATCHES: &[(&str, &str)] =
+        &[("4", "4"), ("1", "1"), ("2", "2"), ("8", "8"), ("16", "16")];
+    const SEQS: &[(&str, &str)] = &[
+        ("4096", "4096"),
+        ("2048", "2048"),
+        ("8192", "8192"),
+        ("32768", "32768"),
+    ];
+    const DPS: &[(&str, &str)] = &[
+        ("1", "1 GPU"),
+        ("2", "2 GPUs"),
+        ("4", "4 GPUs"),
+        ("8", "8 GPUs"),
+        ("16", "16 GPUs"),
+    ];
+
+    el("div")
+        .class("studio-sliders")
+        .child(mlops_select_field(
+            "mlops-model",
+            "data-mlops-model",
+            "Open-Weight Model (10)",
+            MODELS,
+        ))
+        .child(mlops_select_field(
+            "mlops-gpu",
+            "data-mlops-gpu",
+            "GPU Target (7)",
+            GPUS,
+        ))
+        .child(mlops_select_field(
+            "mlops-method",
+            "data-mlops-method",
+            "Training Method",
+            METHODS,
+        ))
+        .child(mlops_select_field(
+            "mlops-quant",
+            "data-mlops-quant",
+            "Inference Quant",
+            QUANTS,
+        ))
+        .child(mlops_select_field(
+            "mlops-shard",
+            "data-mlops-shard",
+            "Sharding",
+            SHARDS,
+        ))
+        .child(mlops_select_field(
+            "mlops-batch",
+            "data-mlops-batch",
+            "Micro-Batch",
+            BATCHES,
+        ))
+        .child(mlops_select_field(
+            "mlops-seq",
+            "data-mlops-seq",
+            "Context Length",
+            SEQS,
+        ))
+        .child(mlops_select_field(
+            "mlops-dp",
+            "data-mlops-dp",
+            "Data Parallel",
+            DPS,
+        ))
+}
+
+fn mlops_workbench() -> El {
+    const EXPORTS: &[(&str, &str)] = &[
+        ("accelerate", "HF accelerate_config.yaml"),
+        ("trl", "trl SFTConfig / LoraConfig (Python)"),
+        ("vllm", "vllm serve CLI Command"),
+        ("entrenar", "Training settings summary (TOML)"),
+        ("k8s", "Kubernetes GPU Job YAML"),
+        ("receipt", "SHA-256 FinOps Receipt (.md)"),
+        ("classic", "Classic MLOps: Eval Leakage & Feature Store"),
+    ];
+    let hf_details = el("details")
+        .class("apr-editor")
+        .child(el("summary").text("Paste Custom Hugging Face config.json"))
+        .child(
+            el("div")
+                .class("apr-editor-body")
+                .child(el("label").attr("for", "mlops-hf-json").text("HF config.json Payload"))
+                .child(
+                    el("textarea")
+                        .attr("id", "mlops-hf-json")
+                        .attr("data-mlops-hf-json", "")
+                        .attr("rows", "4")
+                        .text("{\"model_type\":\"qwen2\",\"num_hidden_layers\":28,\"hidden_size\":3584,\"num_attention_heads\":28,\"num_key_value_heads\":4,\"intermediate_size\":18944,\"vocab_size\":152064}"),
+                )
+                .child(
+                    el("div").class("apr-editor-actions").child(
+                        el("button")
+                            .attr("type", "button")
+                            .attr("data-mlops-parse-hf", "")
+                            .text("Parse HF config.json"),
+                    ),
+                )
+                .child(
+                    el("p")
+                        .class("muted")
+                        .attr("data-mlops-hf-status", "")
+                        .text("Ready: paste Hugging Face config.json to inspect custom models."),
+                ),
+        );
+    let export_details = el("details")
+        .class("apr-editor")
+        .attr("open", "")
+        .child(el("summary").text("6-Artifact Export Run Pack & sim-state-v1 Share"))
+        .child(
+            el("div")
+                .class("apr-editor-body")
+                .child(mlops_select_field(
+                    "mlops-export-kind",
+                    "data-mlops-export-kind",
+                    "Export Artifact",
+                    EXPORTS,
+                ))
+                .child(
+                    el("pre")
+                        .class("code-block")
+                        .attr("data-mlops-export-out", "")
+                        .text("Loading export run pack..."),
+                )
+                .child(sim_share_url_field("mlops-share-url")),
+        );
+    el("div")
+        .class("studio-pane")
+        .child(mlops_controls_grid())
+        .child(hf_details)
+        .child(export_details)
+}
+
+fn flagship_workbench(bundle: &str) -> Option<El> {
+    match bundle {
+        "webos" => Some(webos_workbench()),
+        "k8s" => Some(k8s_workbench()),
+        "mlops" => Some(mlops_workbench()),
+        _ => None,
+    }
+}
+
 /// Render the interactive simulation canvas stage, controls, readouts, and `.apr` editor.
 fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<&str>) -> El {
     let is_wave = !matches!(s.bundle.as_str(), "sim" | "demos");
@@ -1727,6 +2015,9 @@ fn simulation_live_stage(s: &SimulationEntry, poster_src: &str, apr_sha: Option<
         .child(controls)
         .child(export_bar)
         .child(readouts);
+    if let Some(wb) = flagship_workbench(&s.bundle) {
+        root = root.child(wb);
+    }
     if is_sim_pack {
         root = root.child(simulation_stage_editor(s));
     }
@@ -4592,5 +4883,17 @@ mod tests {
         assert!(!minimal_bar.contains("data-mp4-math"));
         assert!(!minimal_bar.contains("data-mp4-static-contract"));
         assert!(!minimal_bar.contains("data-mp4-code-link"));
+    }
+
+    /// The flagship pages claim no more than their simulations do.
+    #[test]
+    fn flagship_text_matches_what_the_simulations_do() {
+        let bench = crate::html::render_doc(&mlops_workbench());
+        assert!(bench.contains("SHA-256 FinOps Receipt"));
+        assert!(!bench.contains("Signed"), "the receipt hash has no key");
+        let labs = include_str!("../../content/simulations/labs.toml");
+        assert!(!labs.contains("bin-packing"), "the scheduler spreads pods");
+        assert!(!labs.contains("Exact GiB"), "memory sizes are estimates");
+        assert!(labs.contains("simulated ZRAM"));
     }
 }

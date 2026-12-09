@@ -1,0 +1,73 @@
+entity:
+  type: sim-lab
+  ref: "crates/sim-contract-core/src/lab.rs"
+  properties:
+    min_tasks: 3
+    max_tasks: 5
+    starter_must_fail_all: true
+    solution_must_pass_all: true
+    forgeable_completion_codes_forbidden: true
+    route_slug_format: "lowercase-ascii-kebab-case"
+
+metadata:
+  version: "1.0.0"
+  description: "Track E Coursera Lab Pack contract enforcing 3-5 verifiable tasks where 100% of checks FAIL on starter_state and 100% PASS on solution_state, with seed-varied numerical quiz banks and zero forgeable completion codes."
+  references:
+    - "CLAUDE.md"
+    - "crates/sim-contract-core/src/lab.rs"
+  kind: pattern
+
+equations:
+  task_bounds:
+    formula: "labTaskCount(lb) >= 3 && labTaskCount(lb) <= 5"
+    domain: "lb in SimLab"
+    invariants:
+      - "Every LabPackV1 declares between 3 and 5 unique tasks with distinct check_ids"
+      - "Starter and solution SimStateV1 payloads match page_id and serialize canonically"
+      - "route_slug is strict non-empty lowercase ASCII kebab-case matching a live /simulations/<route_slug>/ route"
+      - "Coursera export requires http(s):// base_url with no whitespace or parens and escapes YAML scalars"
+  starter_fail_solution_pass:
+    formula: "starterChecksAllFail(lb) == true && solutionChecksAllPass(lb) == true"
+    domain: "lb in SimLab"
+    invariants:
+      - "100% of task check_ids exist and evaluate to false on starter_state"
+      - "100% of task check_ids exist and evaluate to true on solution_state"
+      - "Starter and solution SHA-256 state_hash values strictly differ"
+  seeded_numerical_quiz_bank:
+    formula: "quizAnswersSeeded(lb) == true"
+    domain: "lb in SimLab"
+    invariants:
+      - "Quiz bank is non-empty with finite expected_value and non-negative tolerance"
+      - "Forgeable completion codes, magic tokens, and static passcodes are refused"
+
+proof_obligations:
+  - id: PO-SIM-LAB-001
+    type: bound
+    property: "Every Track E LabPackV1 has between 3 and 5 verifiable tasks"
+    formal: "∀lb ∈ SimLab: labTaskCount(lb) >= 3 ∧ labTaskCount(lb) <= 5"
+  - id: PO-SIM-LAB-002
+    type: invariant
+    property: "100% of task checks fail on starter_state and 100% pass on solution_state"
+    formal: "∀lb ∈ SimLab: starterChecksAllFail(lb) == true ∧ solutionChecksAllPass(lb) == true"
+  - id: PO-SIM-LAB-003
+    type: invariant
+    property: "Quiz bank uses seed-varied numerical values read from simulation state with zero forgeable completion codes"
+    formal: "∀lb ∈ SimLab: quizAnswersSeeded(lb) == true"
+
+falsification_tests:
+  - id: FALSIFY-SIM-LAB-001
+    rule: "reject_task_count_out_of_bounds"
+    prediction: "A LabPackV1 with < 3 or > 5 tasks fails validation immediately"
+    if_fails: "Lab pack accepted under-specified or bloated task count"
+  - id: FALSIFY-SIM-LAB-002
+    rule: "reject_passing_starter_check"
+    prediction: "A LabPackV1 where any task check already passes on starter_state fails verify_lab_pack"
+    if_fails: "Student lab could be solved without modifying starter state"
+  - id: FALSIFY-SIM-LAB-003
+    rule: "reject_failing_solution_check"
+    prediction: "A LabPackV1 where any task check fails on solution_state fails verify_lab_pack"
+    if_fails: "Reference solution failed to satisfy its own lab specification"
+  - id: FALSIFY-SIM-LAB-004
+    rule: "reject_forgeable_completion_code"
+    prediction: "Any quiz item referencing a completion code or magic token fails validate_lab_pack"
+    if_fails: "Quiz exporter permitted forgeable completion codes instead of seeded numerical checks"

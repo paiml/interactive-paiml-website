@@ -575,6 +575,15 @@ mod tests {
             .join("simulations/aws-load-balancer-3d/index.html")
             .exists());
         assert!(out_a
+            .join("simulations/glass-kernel-os/index.html")
+            .exists());
+        assert!(out_a
+            .join("simulations/k8s-living-rack/index.html")
+            .exists());
+        assert!(out_a
+            .join("simulations/llm-gpu-theater/index.html")
+            .exists());
+        assert!(out_a
             .join("simulations/nuclear-reactor/index.html")
             .exists());
         assert!(out_a

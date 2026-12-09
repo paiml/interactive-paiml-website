@@ -6,11 +6,11 @@
 use crate::math3d::Vec3;
 use crate::sim::{AzHealth, LoadBalancerSim, PacketPhase, AZ_COUNT, TARGETS_PER_AZ};
 
-/// Color palette (Obsidian + Amber Gold + Emerald + Crimson).
-pub const COLOR_AMBER: [f32; 4] = [1.0, 0.690, 0.0, 1.0]; // #ffb000
-pub const COLOR_EMERALD: [f32; 4] = [0.0, 0.824, 0.416, 1.0]; // #00d26a
-pub const COLOR_CRIMSON: [f32; 4] = [0.937, 0.267, 0.267, 1.0]; // #ef4444
-pub const COLOR_GRID: [f32; 4] = [0.180, 0.169, 0.141, 0.55]; // #2e2b24
+/// Color palette from `site/content/tokens.toml` (Obsidian + Amber Gold + Green + Coral).
+pub const COLOR_AMBER: [f32; 4] = [1.0, 176.0 / 255.0, 0.0, 1.0]; // #ffb000
+pub const COLOR_EMERALD: [f32; 4] = [107.0 / 255.0, 217.0 / 255.0, 104.0 / 255.0, 1.0]; // #6bd968
+pub const COLOR_CRIMSON: [f32; 4] = [1.0, 93.0 / 255.0, 59.0 / 255.0, 1.0]; // #ff5d3b
+pub const COLOR_GRID: [f32; 4] = [46.0 / 255.0, 43.0 / 255.0, 36.0 / 255.0, 0.55]; // #2e2b24
 pub const COLOR_PACKET_GLOW: [f32; 4] = [1.0, 0.84, 0.35, 1.0];
 
 /// Interleaved float count per vertex: `x, y, z, r, g, b, a`.
@@ -84,14 +84,14 @@ impl SceneGeometry {
         for az_idx in 0..AZ_COUNT {
             let az = sim.azs[az_idx];
             let edge_color = match az.health {
-                AzHealth::Healthy => [1.0, 0.690, 0.0, 0.45],
-                AzHealth::Tripped => [0.937, 0.267, 0.267, 0.22],
+                AzHealth::Healthy => [COLOR_AMBER[0], COLOR_AMBER[1], COLOR_AMBER[2], 0.45],
+                AzHealth::Tripped => [COLOR_CRIMSON[0], COLOR_CRIMSON[1], COLOR_CRIMSON[2], 0.22],
             };
             self.push_line(sim.alb_position, az.position, edge_color);
 
             let sub_color = match az.health {
-                AzHealth::Healthy => [0.0, 0.824, 0.416, 0.42],
-                AzHealth::Tripped => [0.937, 0.267, 0.267, 0.18],
+                AzHealth::Healthy => [COLOR_EMERALD[0], COLOR_EMERALD[1], COLOR_EMERALD[2], 0.42],
+                AzHealth::Tripped => [COLOR_CRIMSON[0], COLOR_CRIMSON[1], COLOR_CRIMSON[2], 0.18],
             };
             for local in 0..TARGETS_PER_AZ {
                 let target = sim.targets[az_idx * TARGETS_PER_AZ + local];
@@ -232,5 +232,20 @@ mod tests {
         assert_eq!(geom.lines.len() % (FLOATS_PER_VERTEX * 2), 0);
         assert!(geom.triangles.iter().all(|v| v.is_finite()));
         assert!(geom.lines.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn palette_matches_sovereign_tokens_toml() {
+        let to_u8 = |c: [f32; 4]| -> [u8; 3] {
+            [
+                (c[0] * 255.0).round() as u8,
+                (c[1] * 255.0).round() as u8,
+                (c[2] * 255.0).round() as u8,
+            ]
+        };
+        assert_eq!(to_u8(COLOR_AMBER), [0xff, 0xb0, 0x00]); // #ffb000
+        assert_eq!(to_u8(COLOR_EMERALD), [0x6b, 0xd9, 0x68]); // #6bd968
+        assert_eq!(to_u8(COLOR_CRIMSON), [0xff, 0x5d, 0x3b]); // #ff5d3b
+        assert_eq!(to_u8(COLOR_GRID), [0x2e, 0x2b, 0x24]); // #2e2b24
     }
 }

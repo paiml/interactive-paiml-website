@@ -209,7 +209,12 @@ jobs:
           - shard: dds
             crates: >-
               dds-sim-core dds-c1-web dds-c2-web dds-c3-web dds-c4-web dds-c5-web dds-c6-web
+              webos-web k8s-web mlops-web
             locked: --locked
+            coverage: --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+          - shard: sim-core
+            crates: sim-contract-core webos-core k8s-core mlops-core
+            locked: ""
             coverage: --lib --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

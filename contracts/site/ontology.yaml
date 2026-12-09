@@ -17,6 +17,12 @@ concepts:
     doc: "Static HTML page carrying zero script tags."
   WasmBundle:
     doc: "Content-hashed WebAssembly binary and wasm-bindgen ES glue bundle."
+  StandardWasmBundle:
+    doc: "Standard WebAssembly bundle constrained to <= 65 KB gzipped."
+  HeavySimBundle:
+    doc: "Flagship simulation engine WASM bundle (webos, mlops) constrained to <= 120 KB gzipped."
+  RackSimBundle:
+    doc: "Kubernetes rack simulation engine WASM bundle (k8s) constrained to <= 150 KB gzipped."
   CompactWasmBundle:
     doc: "Compact WebAssembly bundle constrained to <= 50 KB gzipped."
   Games2dBundle:
@@ -35,8 +41,14 @@ concepts:
     doc: "Canonical URL listed in sitemap.xml."
   SimIndexEntry:
     doc: "Simulation discovery record emitted in api/v1/sim-index.json; site-gates reads it back (scenario, concept-tag and track_d_score facts) and validates shape site-sim-index-entry, besides running validate_sim_index."
+  SimState:
+    doc: "Canonical Preset-Delta simulation state payload serialized under sim-state-v1."
+  SimProduct:
+    doc: "Pure-Rust deterministic interactive simulation implementing SimProduct and optional facets."
   SimScenario:
-    doc: "Deterministic simulation scenario with scenario_hash recomputed from its beats, behavior_state_hash, and narration timeline."
+    doc: "Ordered beat-driven deterministic scenario for share-hook (12-15s) or lecture (60-120s) captures, with scenario_hash recomputed from its beats, behavior_state_hash at beat boundaries, and narration timeline."
+  SimLab:
+    doc: "Track E Coursera Lab Pack pairing failing starter_state and passing solution_state across 3-5 verifiable tasks plus seed-varied numerical quiz bank."
 
 subsumes:
   - sub: ScriptedPage
@@ -45,6 +57,12 @@ subsumes:
     sup: ScriptedPage
   - sub: StaticPage
     sup: Page
+  - sub: StandardWasmBundle
+    sup: WasmBundle
+  - sub: HeavySimBundle
+    sup: WasmBundle
+  - sub: RackSimBundle
+    sup: WasmBundle
   - sub: CompactWasmBundle
     sup: WasmBundle
   - sub: Games2dBundle
@@ -85,6 +103,22 @@ roles:
     domain: Site
     range: SimIndexEntry
     doc: "Site publishes Track F simulation discovery record in api/v1/sim-index.json."
+  hasSimProduct:
+    domain: Site
+    range: SimProduct
+    doc: "Site hosts a deterministic SimProduct engine."
+  hasSimState:
+    domain: SimProduct
+    range: SimState
+    doc: "SimProduct exports and imports canonical SimState snapshots."
+  hasSimScenario:
+    domain: SimProduct
+    range: SimScenario
+    doc: "SimProduct executes ordered deterministic SimScenario beats."
+  hasSimLab:
+    domain: SimProduct
+    range: SimLab
+    doc: "SimProduct publishes a Track E Coursera SimLab pack verified starter-fail and solution-pass."
 
 symbols:
   - name: "∀"
@@ -198,6 +232,66 @@ symbols:
   - name: simIndexNoSilentDrop
     kind: predicate
     doc: "True when every id in site/content/sim-index/published-ids.toml is in simulations[] or retired[], and every current id is in the published file"
+  - name: "<"
+    kind: operator
+    doc: "Strictly less than bound"
+  - name: "||"
+    kind: operator
+    doc: "Logical disjunction"
+  - name: "&&"
+    kind: operator
+    doc: "Logical conjunction (ASCII)"
+  - name: canonicalStateValid
+    kind: predicate
+    doc: "True when SimState uses schema==1, fixed key order, finite floats, -0.0 normalized, and no unknown fields"
+  - name: urlPayloadBytes
+    kind: function
+    doc: "Encoded base64url+deflate-raw URL fragment byte length"
+  - name: urlInflateBytes
+    kind: function
+    doc: "Inflated byte length of untrusted URL state payload (capped at 65536 B)"
+  - name: fileInflateBytes
+    kind: function
+    doc: "Inflated byte length of untrusted .paimlsim file payload (capped at 1048576 B)"
+  - name: scriptArmedOnLoad
+    kind: predicate
+    doc: "True if an embedded script auto-executes on state decode (must always be false)"
+  - name: foregroundIou
+    kind: function
+    doc: "1px-dilated delta-L > 0.06 foreground IoU between reference and candidate WebGL frames"
+  - name: tokenRatioDeltaMax
+    kind: function
+    doc: "Maximum fractional pixel-ratio deviation across Sovereign palette tokens"
+  - name: tokenCentroidPxMax
+    kind: function
+    doc: "Maximum Euclidean centroid shift in pixels across Sovereign palette tokens"
+  - name: stateHashDeterministic
+    kind: predicate
+    doc: "True when independent executions produce identical 32-byte SHA-256 state_hash"
+  - name: beatsStrictlyOrdered
+    kind: predicate
+    doc: "True when scenario beats have strictly increasing timestamps within profile duration"
+  - name: beatHashDeterministic
+    kind: predicate
+    doc: "True when scenario beat-boundary SHA-256 digests match across runs"
+  - name: mattePillHeightPx
+    kind: function
+    doc: "Bottom matte URL pill height in pixels (38px contract)"
+  - name: mattePillFontPxAt480
+    kind: function
+    doc: "Rendered font height in pixels of URL pill at 480px viewport width (>= 14px)"
+  - name: labTaskCount
+    kind: function
+    doc: "Count of verifiable tasks declared in a Track E SimLab pack (3..=5)"
+  - name: starterChecksAllFail
+    kind: predicate
+    doc: "True when 100% of SimLab task check_ids evaluate to false on starter_state"
+  - name: solutionChecksAllPass
+    kind: predicate
+    doc: "True when 100% of SimLab task check_ids evaluate to true on solution_state"
+  - name: quizAnswersSeeded
+    kind: predicate
+    doc: "True when SimLab quiz bank contains finite seed-varied numerical values with zero forgeable completion codes"
 
 worlds:
   RenderedSite:
@@ -241,6 +335,18 @@ entity_types:
   - name: sim-index
     extractor: site-gates
     implemented: true
+  - name: sim-state
+    extractor: pv-contract
+    implemented: true
+  - name: sim-product
+    extractor: pv-contract
+    implemented: true
+  - name: sim-scenario
+    extractor: pv-contract
+    implemented: true
+  - name: sim-lab
+    extractor: pv-contract
+    implemented: true
 
 entity_type_target_class:
   site-page: "ont:Page"
@@ -250,6 +356,10 @@ entity_type_target_class:
   cli-receipt: "ont:Receipt"
   apr-model: "ont:AprModel"
   sim-index: "ont:SimIndexEntry"
+  sim-state: "ont:SimState"
+  sim-product: "ont:SimProduct"
+  sim-scenario: "ont:SimScenario"
+  sim-lab: "ont:SimLab"
 
 not_expressible:
   - key: symbols

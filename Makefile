@@ -48,6 +48,13 @@ DDS_C2_MANIFEST := crates/dds-c2-web/Cargo.toml
 DDS_C3_MANIFEST := crates/dds-c3-web/Cargo.toml
 DDS_C4_MANIFEST := crates/dds-c4-web/Cargo.toml
 DDS_C5_MANIFEST := crates/dds-c5-web/Cargo.toml
+SIM_CONTRACT_MANIFEST := crates/sim-contract-core/Cargo.toml
+WEBOS_CORE_MANIFEST := crates/webos-core/Cargo.toml
+K8S_CORE_MANIFEST := crates/k8s-core/Cargo.toml
+MLOPS_CORE_MANIFEST := crates/mlops-core/Cargo.toml
+WEBOS_WEB_MANIFEST := crates/webos-web/Cargo.toml
+K8S_WEB_MANIFEST := crates/k8s-web/Cargo.toml
+MLOPS_WEB_MANIFEST := crates/mlops-web/Cargo.toml
 DDS_C6_MANIFEST := crates/dds-c6-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 SITE_NT ?= /tmp/interactive-paiml-site.nt
@@ -122,6 +129,13 @@ coverage:
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_C3_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_C4_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_C5_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --lib --manifest-path $(SIM_CONTRACT_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --lib --manifest-path $(WEBOS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --lib --manifest-path $(K8S_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --lib --manifest-path $(MLOPS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --locked --lib --manifest-path $(WEBOS_WEB_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --locked --lib --manifest-path $(K8S_WEB_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
+	cargo llvm-cov --locked --lib --manifest-path $(MLOPS_WEB_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_C6_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 
 comply:
@@ -333,6 +347,34 @@ dds-c5-gate:
 	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(DDS_C5_MANIFEST)
+	cargo fmt --manifest-path $(SIM_CONTRACT_MANIFEST) -- --check
+	cargo clippy --manifest-path $(SIM_CONTRACT_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(SIM_CONTRACT_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(SIM_CONTRACT_MANIFEST)
+	cargo fmt --manifest-path $(WEBOS_CORE_MANIFEST) -- --check
+	cargo clippy --manifest-path $(WEBOS_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(WEBOS_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(WEBOS_CORE_MANIFEST)
+	cargo fmt --manifest-path $(K8S_CORE_MANIFEST) -- --check
+	cargo clippy --manifest-path $(K8S_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(K8S_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(K8S_CORE_MANIFEST)
+	cargo fmt --manifest-path $(MLOPS_CORE_MANIFEST) -- --check
+	cargo clippy --manifest-path $(MLOPS_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(MLOPS_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(MLOPS_CORE_MANIFEST)
+	cargo fmt --manifest-path $(WEBOS_WEB_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(WEBOS_WEB_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(WEBOS_WEB_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(WEBOS_WEB_MANIFEST)
+	cargo fmt --manifest-path $(K8S_WEB_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(K8S_WEB_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(K8S_WEB_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(K8S_WEB_MANIFEST)
+	cargo fmt --manifest-path $(MLOPS_WEB_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(MLOPS_WEB_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(MLOPS_WEB_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(MLOPS_WEB_MANIFEST)
 	cargo build --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --release
 	bash -c 'set -euo pipefail; \
 	  wb_ver=$$(wasm-bindgen --version); \
@@ -565,6 +607,34 @@ test: build gate
 	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(DDS_C5_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(DDS_C5_MANIFEST)
+	cargo fmt --manifest-path $(SIM_CONTRACT_MANIFEST) -- --check
+	cargo clippy --manifest-path $(SIM_CONTRACT_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(SIM_CONTRACT_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(SIM_CONTRACT_MANIFEST)
+	cargo fmt --manifest-path $(WEBOS_CORE_MANIFEST) -- --check
+	cargo clippy --manifest-path $(WEBOS_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(WEBOS_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(WEBOS_CORE_MANIFEST)
+	cargo fmt --manifest-path $(K8S_CORE_MANIFEST) -- --check
+	cargo clippy --manifest-path $(K8S_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(K8S_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(K8S_CORE_MANIFEST)
+	cargo fmt --manifest-path $(MLOPS_CORE_MANIFEST) -- --check
+	cargo clippy --manifest-path $(MLOPS_CORE_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --manifest-path $(MLOPS_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --manifest-path $(MLOPS_CORE_MANIFEST)
+	cargo fmt --manifest-path $(WEBOS_WEB_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(WEBOS_WEB_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(WEBOS_WEB_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(WEBOS_WEB_MANIFEST)
+	cargo fmt --manifest-path $(K8S_WEB_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(K8S_WEB_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(K8S_WEB_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(K8S_WEB_MANIFEST)
+	cargo fmt --manifest-path $(MLOPS_WEB_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(MLOPS_WEB_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(MLOPS_WEB_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(MLOPS_WEB_MANIFEST)
 	cargo fmt --manifest-path $(DDS_C6_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(DDS_C6_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(DDS_C6_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings

@@ -1,0 +1,30 @@
+[package]
+name = "mlops-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "GPU Silicon & Memory Theater — zero-toy-math LLM training/inference and classic MLOps pre-flight simulator"
+
+[workspace]
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+sim-contract-core = { path = "../sim-contract-core" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

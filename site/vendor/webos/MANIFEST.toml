@@ -1,0 +1,7 @@
+# Machine-generated WASM runtime bundle (webos).
+aprender_rev = "7d96e5682236b26ecc58d49dd2938a4ad0566f1b"
+
+[sha256]
+"webos_boot.js" = "a6dd2f80d04c117ea90d3ae584aa815d9c2d0841ad4ed33e14de77c81582c9ec"
+"webos_web.js" = "360b9d3099369e124f48f31f62355dd50777d30db6d9e5f4f7cc9041b0d5f03c"
+"webos_web_bg.wasm" = "9f0b6c8a9ab9fb786c91e82378e6b999ed3aa1ab71daa6194742047cb4d3931e"

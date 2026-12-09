@@ -15,5 +15,8 @@ tar = { version = "=0.4.46", default-features = false }
 toml = "=0.9.8"
 
 [dev-dependencies]
-# The real simulation crate: the committed fingerprint lock is recomputed from it by a test.
+# The real simulation crates: the committed fingerprint lock is recomputed from them by a test.
+k8s-web = { path = "../../crates/k8s-web" }
+mlops-web = { path = "../../crates/mlops-web" }
 sim-pack-04-web = { path = "../../crates/sim-pack-04-web" }
+webos-web = { path = "../../crates/webos-web" }
