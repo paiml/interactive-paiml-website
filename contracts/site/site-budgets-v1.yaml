@@ -5,6 +5,7 @@ entity:
     bundle_count: 19
     max_wasm_gz_bytes: 66560
     max_poster_bytes: 4000
+    max_og_png_bytes: 307200
 
 metadata:
   version: "1.0.0"
@@ -32,7 +33,8 @@ equations:
     formula: "posterBytes(s) <= 4000"
     domain: "s in PosterSvg"
     invariants:
-      - "All 174 catalog SVG posters fit within 4,000 B with single viewBox and zero script"
+      - "All catalog SVG posters fit within 4,000 B with single viewBox and zero script"
+      - "All rasterized 1200x630 OpenGraph PNG posters fit within 307,200 B (300 KB)"
 
 proof_obligations:
   - id: PO-SITE-BUDGETS-001

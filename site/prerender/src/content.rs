@@ -540,6 +540,10 @@ struct NotebooksFile {
     notebook: Vec<NotebookEntry>,
 }
 
+/// Standalone singleton product routes included in `sitemap.xml`
+/// (`/games/studio/` and `/maps/us-economic-atlas/`).
+pub const SINGLETON_PRODUCT_COUNT: usize = 2;
+
 #[derive(Clone, Debug)]
 pub struct Content {
     pub tokens: Tokens,
@@ -556,6 +560,23 @@ pub struct Content {
     pub game_studio: GameStudioEntry,
     pub maps_atlas: MapsDatasetLock,
     pub receipts: BTreeMap<String, ReceiptLockEntry>,
+}
+
+impl Content {
+    /// Exact count of canonical product URLs emitted into `sitemap.xml`
+    /// (all catalog collections plus `/games/studio/` and `/maps/us-economic-atlas/`).
+    pub fn product_count(&self) -> usize {
+        self.models.len()
+            + self.simulations.len()
+            + self.solutions.len()
+            + self.cheatsheets.len()
+            + self.math.len()
+            + self.games.len()
+            + self.terminals.len()
+            + self.finance.len()
+            + self.notebooks.len()
+            + SINGLETON_PRODUCT_COUNT
+    }
 }
 
 fn fmt_err<T, E: std::fmt::Display>(path: &Path, res: Result<T, E>) -> Result<T, String> {
@@ -1316,7 +1337,7 @@ pub fn catalog_slugs(c: &Content) -> BTreeSet<String> {
 /// Load and validate all content TOML catalogs without validating `receipts.lock.toml`.
 pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     let tokens: Tokens = read_toml(&content_dir.join("tokens.toml"))?;
-    let mut site: SiteMeta = read_toml(&content_dir.join("site.toml"))?;
+    let site: SiteMeta = read_toml(&content_dir.join("site.toml"))?;
     let mut models = Vec::new();
     for (family, _) in MODEL_FAMILIES {
         let file: ModelsFile =
@@ -1364,33 +1385,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     let terminals = load_terminals(content_dir)?;
     let maps_atlas: MapsDatasetLock = read_toml(&content_dir.join("maps/maps-datasets.lock.toml"))?;
     validate_maps_atlas(&maps_atlas)?;
-    let total = models.len()
-        + simulations.len()
-        + solutions.len()
-        + cheatsheets.len()
-        + math_file.math.len()
-        + games.len()
-        + terminals.len()
-        + finance.len()
-        + notebooks.len();
-    interpolate_site_counts(
-        &mut site,
-        &[
-            ("{total}", total),
-            ("{models}", models.len()),
-            ("{simulations}", simulations.len()),
-            ("{solutions}", solutions.len()),
-            ("{cheatsheets}", cheatsheets.len()),
-            ("{math}", math_file.math.len()),
-            ("{games}", games.len()),
-            ("{terminals}", terminals.len()),
-            ("{finance}", finance.len()),
-            ("{notebooks}", notebooks.len()),
-            ("{model_families}", MODEL_FAMILIES.len()),
-            ("{sim_domains}", SIM_DOMAINS.len()),
-        ],
-    );
-    Ok(Content {
+    let mut content = Content {
         tokens,
         site,
         models,
@@ -1405,7 +1400,26 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
         game_studio,
         maps_atlas,
         receipts: BTreeMap::new(),
-    })
+    };
+    let total = content.product_count();
+    interpolate_site_counts(
+        &mut content.site,
+        &[
+            ("{total}", total),
+            ("{models}", content.models.len()),
+            ("{simulations}", content.simulations.len()),
+            ("{solutions}", content.solutions.len()),
+            ("{cheatsheets}", content.cheatsheets.len()),
+            ("{math}", content.math.len()),
+            ("{games}", content.games.len()),
+            ("{terminals}", content.terminals.len()),
+            ("{finance}", content.finance.len()),
+            ("{notebooks}", content.notebooks.len()),
+            ("{model_families}", MODEL_FAMILIES.len()),
+            ("{sim_domains}", SIM_DOMAINS.len()),
+        ],
+    );
+    Ok(content)
 }
 
 /// Load and validate all TOML content files (including `receipts.lock.toml`) from `content_dir`.

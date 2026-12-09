@@ -32,11 +32,18 @@ equations:
     domain: "p in Page"
     invariants:
       - "Every page has lang='en', viewport meta, 1 h1, main#main, accessible labels, and exact 7-element footer[data-share-template='v1'] (logo + 6 links)"
+  og_and_twitter_cards:
+    formula: "ogComplete(p) == true"
+    domain: "p in Page"
+    invariants:
+      - "Every page emits twitter:card=summary_large_image, og:type (website on home/indexes/404, article on product detail pages), og:image:width=1200, og:image:height=630, and non-empty og:image:alt"
+      - "Every page og:image targets an on-disk 1200x630 PNG <= 307,200 B (SVG og:image forbidden)"
+      - "Home hero lede and meta description artifact count equals exact sitemap.xml product URL count"
 
 proof_obligations:
   - id: PO-SITE-PAGES-001
     type: invariant
-    property: "Zero hand-written JavaScript or inline event handlers across all 182 HTML pages"
+    property: "Zero hand-written JavaScript or inline event handlers across all rendered HTML pages"
     formal: "∀p ∈ Page: forbiddenScriptCount(p) == 0 ∧ inlineHandlerCount(p) == 0"
   - id: PO-SITE-PAGES-002
     type: invariant
@@ -46,6 +53,10 @@ proof_obligations:
     type: invariant
     property: "Accessibility landmarks and 7-element share footer on all HTML pages"
     formal: "∀p ∈ Page: a11yValid(p) == true ∧ shareFooterCount(p) == 7"
+  - id: PO-SITE-PAGES-004
+    type: invariant
+    property: "Complete OpenGraph and Twitter/X large-card metadata with verified 1200x630 PNG og:image on all HTML pages"
+    formal: "∀p ∈ Page: ogComplete(p) == true"
 
 falsification_tests:
   - id: FALSIFY-SITE-PAGES-001
@@ -60,3 +71,7 @@ falsification_tests:
     rule: "footer_six_elements"
     prediction: "Modifying footer link count from 6 triggers ShareTemplate failure"
     if_fails: "Share brand footer drifted from v1 7-element template"
+  - id: FALSIFY-SITE-PAGES-004
+    rule: "og_twitter_png_integrity"
+    prediction: "Omitting twitter:card/og:type/dimensions/alt or pointing og:image to SVG/missing/wrong-dimension/oversized PNG fails site-gates"
+    if_fails: "Social preview cards break on X, LinkedIn, Slack, or Discord"
