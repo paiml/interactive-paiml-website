@@ -306,6 +306,28 @@ fn custom_sim_graphic(slug: &str, t: &Tokens) -> Option<String> {
     sim_automata_graphic(slug, t)
         .or_else(|| sim_wave_chaos_graphic(slug, t))
         .or_else(|| sim_path_bio_graphic(slug, t))
+        .or_else(|| sim_raymarch_graphic(slug, t))
+}
+
+/// A ray whose sphere-tracing steps shrink as it nears the surface.
+fn sim_raymarch_graphic(slug: &str, t: &Tokens) -> Option<String> {
+    (slug == "raymarch-sdf-3d").then(|| {
+        format!(
+            "<rect x=\"120\" y=\"84\" width=\"400\" height=\"180\" fill=\"{elev}\" stroke=\"{bdr}\"/>\
+             <ellipse cx=\"430\" cy=\"168\" rx=\"58\" ry=\"66\" fill=\"{cor}\" fill-opacity=\"0.3\" stroke=\"{cor}\" stroke-width=\"2.2\"/>\
+             <line x1=\"140\" y1=\"174\" x2=\"374\" y2=\"174\" stroke=\"{acc}\" stroke-width=\"2\"/>\
+             <circle cx=\"200\" cy=\"174\" r=\"76\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"1.6\"/>\
+             <circle cx=\"276\" cy=\"174\" r=\"54\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"1.6\"/>\
+             <circle cx=\"330\" cy=\"174\" r=\"28\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"1.8\"/>\
+             <circle cx=\"358\" cy=\"174\" r=\"13\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"2\"/>",
+            elev = t.bg_elev,
+            bdr = t.border_subtle,
+            cor = t.coral,
+            acc = t.accent,
+            blu = t.blue,
+            grn = t.green
+        )
+    })
 }
 
 fn sim_graphic(s: &SimulationEntry, t: &Tokens, accent: &str) -> String {
@@ -762,6 +784,26 @@ fn late_arcade_graphic(preset: &str, t: &Tokens) -> Option<String> {
     }
 }
 
+/// Plumbline Survey: a rectangular conduit, an off-centre aperture and the probe's plumb mark.
+fn conduit_graphic(preset: &str, t: &Tokens) -> Option<String> {
+    (preset == "tunnel_runner_3d").then(|| {
+        format!(
+            "<path d=\"M 70 80 L 250 148 M 570 80 L 390 148 M 70 276 L 250 208 M 570 276 L 390 208\" stroke=\"{blu}\" stroke-width=\"1.5\"/>\
+             <path d=\"M 70 80 H 570 V 276 H 70 Z M 160 114 H 480 V 242 H 160 Z\" fill=\"none\" stroke=\"{bdr}\" stroke-width=\"2\"/>\
+             <path fill-rule=\"evenodd\" d=\"M 205 131 H 435 V 225 H 205 Z M 330 148 V 200 H 400 V 148 Z\" fill=\"{elev}\" stroke=\"{acc}\" stroke-width=\"2.2\"/>\
+             <rect x=\"350\" y=\"160\" width=\"30\" height=\"28\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"2\"/>\
+             <polygon points=\"262,236 318,236 332,270 248,270\" fill=\"none\" stroke=\"{pri}\" stroke-width=\"2\"/>\
+             <path d=\"M 262 236 L 290 218 L 318 236 M 248 270 L 290 218 L 332 270\" fill=\"none\" stroke=\"{pri}\" stroke-width=\"1.4\"/>",
+            blu = t.blue,
+            bdr = t.border_subtle,
+            elev = t.bg_elev,
+            acc = t.accent,
+            grn = t.green,
+            pri = t.text_primary
+        )
+    })
+}
+
 fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
     let mut b = format!(
         "<rect x=\"54\" y=\"72\" width=\"532\" height=\"212\" rx=\"4\" fill=\"{}\" stroke=\"{}\"/>",
@@ -771,6 +813,7 @@ fn game_graphic(g: &GameEntry, t: &Tokens) -> String {
         .or_else(|| classic_raster_graphic(&g.preset, t))
         .or_else(|| mid_arcade_graphic(&g.preset, t))
         .or_else(|| late_arcade_graphic(&g.preset, t))
+        .or_else(|| conduit_graphic(&g.preset, t))
     {
         svg
     } else {

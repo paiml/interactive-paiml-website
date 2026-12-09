@@ -45,3 +45,51 @@ action = "Toggle Human or AI mode"
 [[game.controls]]
 key = "Escape"
 action = "Release keyboard focus"
+
+# Plumbline Survey — Service Conduit Flight
+
+[[game]]
+slug = "tunnel-runner-3d"
+game_id = "GAME-TUN-019"
+title = "Plumbline Survey"
+category = "dracula3d"
+bundle = "dracula3d"
+preset = "tunnel_runner_3d"
+seed = 202812
+featured = true
+summary = "Fly a survey probe down a 3D service conduit and measure the apertures of 24 bulkheads. Pass through the centre for a better reading, and fold the probe to fit the narrow slots."
+emc_ref = "EMC-GAME-TUN-001 (Corridor bounds & aperture reachability)"
+contract = "game-tunnel-v1: the lane stays navigable (every aperture admits the probe, clears the corridor wall, and lies within 0.6 of the folded probe's reach of the one before) and the probe stays in the corridor: |x| <= 3.0 - r and |y| <= 2.2 - r, with r = 0.6 open or 0.3 folded."
+falsification = "Falsified if any aperture is too small or out of reach, if the probe leaves the corridor, or if the seeded attract pilot fails to clear all 24 bulkheads."
+equation_label = "Corridor Bounds & Aperture Reachability"
+equation_mathml = "<math display=\"block\"><mrow><mo>|</mo><mi>x</mi><mo>|</mo><mo>&#x2264;</mo><msub><mi>H</mi><mi>x</mi></msub><mo>-</mo><mi>r</mi><mo>,</mo><mspace width=\"0.5em\"/><mo>|</mo><mi>y</mi><mo>|</mo><mo>&#x2264;</mo><msub><mi>H</mi><mi>y</mi></msub><mo>-</mo><mi>r</mi><mo>,</mo><mspace width=\"0.5em\"/><mo>|</mo><msub><mi>c</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>-</mo><msub><mi>c</mi><mi>i</mi></msub><mo>|</mo><mo>&#x2264;</mo><mn>0.6</mn><mi>v</mi><mi>T</mi></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "A / D or Left / Right"
+action = "Steer left / right"
+
+[[game.controls]]
+key = "W / S or Up / Down"
+action = "Steer up / down"
+
+[[game.controls]]
+key = "Space"
+action = "Fold or unfold the probe; fly again after a run ends"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Restart the survey"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI mode"
+
+[[game.controls]]
+key = "Escape"
+action = "Release keyboard focus"

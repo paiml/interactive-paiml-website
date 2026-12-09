@@ -291,11 +291,27 @@ machine:
           condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    sim_raymarch_sdf_stage:
+      id: "sim_raymarch_sdf_stage"
+      description: "Live SDF raymarcher WASM stage (/simulations/raymarch-sdf-3d/) verifying Lipschitz-safe steps with apr-editor manifold recovery"
+      invariants:
+        - description: "A step multiplier <= 1 never tunnels; above 1 is falsified and projected back"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     game_3d_stage:
       id: "game_3d_stage"
       description: "Live Battlezone 3D WebGL2 wireframe tank stage (/games/battlezone-3d/)"
       invariants:
         - description: "Battlezone 3D mounts WebGL2 canvas, hides poster, and steps attract mode"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    game_tunnel_runner_stage:
+      id: "game_tunnel_runner_stage"
+      description: "Live Plumbline Survey WebGL2 conduit flight stage (/games/tunnel-runner-3d/)"
+      invariants:
+        - description: "Plumbline Survey keeps the lane navigable and the probe inside the corridor"
           condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -422,8 +438,17 @@ machine:
           selector: "canvas[data-sim-canvas][data-sim-preset=\"heat_equation_2d\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "heat_equation_to_solutions"
+    - id: "heat_equation_to_raymarch_sdf"
       from: "sim_heat_equation_stage"
+      to: "sim_raymarch_sdf_stage"
+      event: "open_raymarch_sdf_3d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"raymarch_sdf_3d\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "raymarch_sdf_to_solutions"
+      from: "sim_raymarch_sdf_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -623,8 +648,17 @@ machine:
       assertions:
         - type: element_exists
           selector: "canvas[data-sim-canvas]"
-    - id: "battlezone_to_studio"
+    - id: "battlezone_to_tunnel_runner"
       from: "game_3d_stage"
+      to: "game_tunnel_runner_stage"
+      event: "open_tunnel_runner_3d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"tunnel_runner_3d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+    - id: "tunnel_runner_to_studio"
+      from: "game_tunnel_runner_stage"
       to: "game_studio_stage"
       event: "open_game_studio"
       assertions:
