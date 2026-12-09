@@ -6,6 +6,11 @@
 .PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c1-gate dds-c1-e2e dds-c2-gate dds-c2-e2e dds-c3-gate dds-c3-e2e dds-c4-gate dds-c4-e2e dds-c5-gate dds-c5-e2e dds-c6-gate dds-c6-e2e test sovereign-gate clean
 
 MANIFEST := site/Cargo.toml
+# The prerenderer takes the build stamp (real commit and committer time) as input and
+# reads no clock; the gate checks sim-index.json against the commit it runs at.
+SITE_COMMIT ?= $(shell git rev-parse HEAD)
+SITE_COMMIT_TIME ?= $(shell git show -s --format=%cI HEAD)
+export SITE_COMMIT SITE_COMMIT_TIME
 E2E_MANIFEST := site/e2e/Cargo.toml
 G2D_MANIFEST := crates/games2d-web/Cargo.toml
 G3D_MANIFEST := crates/games3d-web/Cargo.toml

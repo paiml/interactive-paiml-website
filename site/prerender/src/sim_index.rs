@@ -1,7 +1,13 @@
-//! Track F `sim-index-v1` discovery index (`api/v1/sim-index.json`),
-//! TF-1 locked behavioral fingerprinting, controlled taxonomy, and refusal validation.
+//! Track F `sim-index-v1` discovery index (`api/v1/sim-index.json`):
+//! provenance-labelled behavioral fingerprints, controlled taxonomy, and the no-silent-drop ledger.
+//!
+//! Every value in the index is computed from the shipped artefact, read from a hash-checked
+//! file, taken from the build stamp (real commit and committer time), or carries a label that
+//! says what it is. Nothing is invented.
 
 use crate::content::{Content, SimulationEntry};
+use crate::stamp::BuildStamp;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,14 +17,25 @@ use std::path::Path;
 /// Canonical `sim-index-v1` schema version string.
 pub const SIM_INDEX_SCHEMA_VERSION: &str = "1.0.0";
 
-/// Fingerprint provenance tag for simulations backed by committed `site/content/fingerprints/*.toml`.
-pub const FINGERPRINT_SOURCE_PRODUCT: &str = "sim-product-v1";
+/// Fingerprint provenance label: `behavior_state_hash` was computed by a NATIVE build of the
+/// simulation crate that lives in this repository (`crates/<pack>-web`), at the beat boundaries
+/// of the scenario. It is a hash of simulation state, not a hash of the shipped wasm bytes.
+/// The committed lock is recomputed from the crate by a unit test and refused on mismatch.
+pub const FINGERPRINT_SOURCE_NATIVE: &str = "crate-native-state-v1";
 
-/// Fingerprint provenance tag for unmigrated legacy packs without per-scenario `SimProduct` locks.
+/// Fingerprint provenance label for vendored prebuilt packs whose source is not in this
+/// repository: `behavior_state_hash` is the pack wasm sha256, i.e. a build identity, NOT a
+/// behavioral measurement.
 pub const FINGERPRINT_SOURCE_LEGACY: &str = "pack-wasm-legacy";
 
 /// Allowed Track F difficulty levels.
 pub const DIFFICULTY_LEVELS: &[&str] = &["intro", "practitioner", "production"];
+
+/// Lowest `track_d_score` the catalog heuristic can produce (every factor is at least 3).
+pub const TRACK_D_SCORE_MIN: u8 = 27;
+
+/// Highest `track_d_score` the catalog heuristic can produce (every factor is at most 5).
+pub const TRACK_D_SCORE_MAX: u8 = 125;
 
 /// Committed controlled vocabulary for `concept_tags` (no raw unvalidated slug fragments).
 pub const CONTROLLED_CONCEPT_TAGS: &[&str] = &[
@@ -89,8 +106,11 @@ pub const CONTROLLED_CONCEPT_TAGS: &[&str] = &[
     "wip-control",
 ];
 
+/// Keyword to concept-tag table. A keyword matches only as WHOLE TOKENS (runs of ASCII
+/// letters and digits) of the slug, title or equation label, never as a substring.
 const KEYWORD_CONCEPT_TAGS: &[(&str, &str)] = &[
     ("kepler", "n-body-dynamics"),
+    ("keplerian", "n-body-dynamics"),
     ("lagrange", "n-body-dynamics"),
     ("n-body", "n-body-dynamics"),
     ("three-body", "n-body-dynamics"),
@@ -113,7 +133,7 @@ const KEYWORD_CONCEPT_TAGS: &[(&str, &str)] = &[
     ("pendulum", "chaos-theory"),
     ("wave", "wave-mechanics"),
     ("diffusion", "reaction-diffusion"),
-    ("sir-", "epidemiology"),
+    ("sir", "epidemiology"),
     ("seir", "epidemiology"),
     ("pkpd", "pharmacokinetics"),
     ("enzyme", "enzyme-kinetics"),
@@ -123,6 +143,7 @@ const KEYWORD_CONCEPT_TAGS: &[(&str, &str)] = &[
     ("boids", "swarm-intelligence"),
     ("load-balancer", "cloud-reliability"),
     ("agent", "agentic-systems"),
+    ("agentic", "agentic-systems"),
     ("pid", "control-theory"),
     ("cfl", "numerical-stability"),
     ("glass-kernel", "posix-pipes"),
@@ -142,8 +163,6 @@ const KEYWORD_CONCEPT_TAGS: &[(&str, &str)] = &[
     ("llm-gpu-theater", "feature-store-skew"),
 ];
 
-const DEFAULT_VINTAGE_DATE: &str = "2026-12-08";
-
 /// Single narration/timeline beat within a simulation scenario.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -153,7 +172,8 @@ pub struct SimBeat {
     pub narration: String,
 }
 
-/// Deterministic scenario record with per-scenario behavioral hashes.
+/// Deterministic scenario record. `scenario_hash` is recomputed from the beats by the gate;
+/// `behavior_state_hash` means what the simulation's `fingerprint_source` says it means.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SimScenario {
@@ -161,7 +181,6 @@ pub struct SimScenario {
     pub title: String,
     pub scenario_hash: String,
     pub behavior_state_hash: String,
-    pub behavior_frame_hash: String,
     pub duration_s: f64,
     pub silent: bool,
     pub beats: Vec<SimBeat>,
@@ -209,12 +228,17 @@ pub struct RetiredSim {
 }
 
 /// Top-level `api/v1/sim-index.json` document (`sim-index-v1`).
+///
+/// `site_commit` is the real git commit the site was built from and `generated_at` is that
+/// commit's committer time (both come from the build stamp). `content_digest` is a SHA-256 over
+/// the simulation records, so a content change is visible even when the commit is not.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SimIndexV1 {
     pub schema_version: String,
     pub generated_at: String,
     pub site_commit: String,
+    pub content_digest: String,
     pub simulations: Vec<SimIndexEntry>,
     pub retired: Vec<RetiredSim>,
 }
@@ -229,16 +253,30 @@ pub struct PackAssetMeta {
     pub repo_commit: String,
 }
 
-/// Committed TF-1 per-scenario behavioral fingerprint loaded from `site/content/fingerprints/*.toml`.
+/// Committed per-scenario `behavior_state_hash`, recomputed from the native crate by a unit test.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LockedScenarioFingerprint {
     pub scenario_hash: String,
     pub behavior_state_hash: String,
-    pub behavior_frame_hash: String,
 }
 
 /// Map of `sim_id -> scenario_id -> LockedScenarioFingerprint`.
 pub type FingerprintLockMap = BTreeMap<String, BTreeMap<String, LockedScenarioFingerprint>>;
+
+/// Every simulation id ever published (sorted, committed) plus structured retirements.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublishedLedger {
+    pub published: BTreeSet<String>,
+    pub retired: Vec<RetiredSim>,
+}
+
+/// Everything besides the catalog and built files that the index is computed from.
+pub struct SimIndexInputs<'a> {
+    pub packs: &'a BTreeMap<String, PackAssetMeta>,
+    pub locks: &'a FingerprintLockMap,
+    pub ledger: &'a PublishedLedger,
+    pub stamp: &'a BuildStamp,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -260,7 +298,18 @@ struct LockedScenarioToml {
     id: String,
     scenario_hash: String,
     behavior_state_hash: String,
-    behavior_frame_hash: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublishedIdsFile {
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetiredFile {
+    retired: Vec<RetiredSim>,
 }
 
 /// Compute lowercase 64-hex SHA-256 digest of raw bytes.
@@ -284,21 +333,9 @@ fn sha256_domain_list(domain: &str, items: &[&str]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Compute `behavior_state_hash` from ordered beat-boundary `sim-state-v1` hashes.
+/// Compute `behavior_state_hash` from ordered beat-boundary simulation-state hashes.
 pub fn compute_behavior_state_hash(beat_state_hashes: &[&str]) -> String {
     sha256_domain_list("sim-behavior-state-v1", beat_state_hashes)
-}
-
-/// Compute `behavior_frame_hash` from ordered reference frame hashes.
-pub fn compute_behavior_frame_hash(frame_hashes: &[&str]) -> String {
-    sha256_domain_list("sim-behavior-frame-v1", frame_hashes)
-}
-
-/// Compute combined pure-Rust behavioral fingerprint for a single scenario.
-pub fn compute_scenario_fingerprint(beat_state_hashes: &[&str], frame_hashes: &[&str]) -> String {
-    let state_hash = compute_behavior_state_hash(beat_state_hashes);
-    let frame_hash = compute_behavior_frame_hash(frame_hashes);
-    sha256_domain_list("sim-scenario-fingerprint-v1", &[&state_hash, &frame_hash])
 }
 
 /// Compute canonical `scenario_hash` (`sim-scenario-v1`) solely from scenario metadata and beats.
@@ -342,15 +379,36 @@ pub fn compute_sim_fingerprint(scenarios: &[SimScenario]) -> String {
         h.update([0u8]);
         h.update(sc.behavior_state_hash.as_bytes());
         h.update([0u8]);
-        h.update(sc.behavior_frame_hash.as_bytes());
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Compute `content_digest`: SHA-256 over every simulation id, repo commit and fingerprint.
+pub fn compute_content_digest(simulations: &[SimIndexEntry]) -> String {
+    let mut h = Sha256::new();
+    h.update(b"sim-index-content-digest-v1\0");
+    for sim in simulations {
+        h.update(sim.id.as_bytes());
+        h.update([0u8]);
+        h.update(sim.repo_commit.as_bytes());
+        h.update([0u8]);
+        h.update(sim.fingerprint.as_bytes());
         h.update([0u8]);
     }
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Compute Track D priority score using product formula `share_pull * teach_value * build_cost` (`1..=125`).
+/// Compute Track D heuristic score as the product `share_pull * teach_value * build_cost`.
+///
+/// Each factor is clamped to `3..=5`, so the score lies in `27..=125`. The factors are
+/// derived from catalog flags by `score_track_d`; the score is a heuristic, not a measurement.
 pub fn compute_track_d_score(share_pull: u8, teach_value: u8, build_cost: u8) -> u8 {
-    share_pull.clamp(1, 5) * teach_value.clamp(1, 5) * build_cost.clamp(1, 5)
+    share_pull.clamp(3, 5) * teach_value.clamp(3, 5) * build_cost.clamp(3, 5)
+}
+
+fn read_toml<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let raw = fs::read_to_string(path).map_err(path_io_err(path))?;
+    toml::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn insert_locked_scenario(
@@ -360,10 +418,7 @@ fn insert_locked_scenario(
     sim_map: &mut BTreeMap<String, LockedScenarioFingerprint>,
 ) -> Result<(), String> {
     require_non_empty(&sc.id, "scenario.id", sim_id)?;
-    if !is_hex_len(&sc.scenario_hash, 64)
-        || !is_hex_len(&sc.behavior_state_hash, 64)
-        || !is_hex_len(&sc.behavior_frame_hash, 64)
-    {
+    if !is_hex_len(&sc.scenario_hash, 64) || !is_hex_len(&sc.behavior_state_hash, 64) {
         return Err(format!(
             "{}: {sim_id}/{} has invalid 64-hex hash",
             path.display(),
@@ -375,7 +430,6 @@ fn insert_locked_scenario(
         LockedScenarioFingerprint {
             scenario_hash: sc.scenario_hash,
             behavior_state_hash: sc.behavior_state_hash,
-            behavior_frame_hash: sc.behavior_frame_hash,
         },
     );
     if prev.is_some() {
@@ -393,9 +447,7 @@ fn path_io_err(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
 }
 
 fn parse_lock_file(path: &Path, out: &mut FingerprintLockMap) -> Result<(), String> {
-    let raw = fs::read_to_string(path).map_err(path_io_err(path))?;
-    let doc: FingerprintLockFile =
-        toml::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
+    let doc: FingerprintLockFile = read_toml(path)?;
     if doc.schema_version != SIM_INDEX_SCHEMA_VERSION {
         return Err(format!(
             "{}: schema_version '{}' != '{SIM_INDEX_SCHEMA_VERSION}'",
@@ -413,7 +465,7 @@ fn parse_lock_file(path: &Path, out: &mut FingerprintLockMap) -> Result<(), Stri
     Ok(())
 }
 
-/// Load optional committed `content_dir/fingerprints/*.toml` TF-1 behavioral lock files.
+/// Load optional committed `content_dir/fingerprints/*.toml` lock files.
 pub fn load_fingerprint_locks(content_dir: &Path) -> Result<FingerprintLockMap, String> {
     let dir = content_dir.join("fingerprints");
     if !dir.is_dir() {
@@ -434,9 +486,44 @@ pub fn load_fingerprint_locks(content_dir: &Path) -> Result<FingerprintLockMap, 
     Ok(out)
 }
 
-fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str]) {
-    match domain {
-        "orbital" => (
+/// Load the committed ledger `content_dir/sim-index/{published-ids,retired}.toml`.
+///
+/// `published-ids.toml` lists every simulation id ever published, strictly sorted and unique.
+/// `retired.toml` carries the structured retirement records copied into `retired[]`.
+pub fn load_published_ledger(content_dir: &Path) -> Result<PublishedLedger, String> {
+    let dir = content_dir.join("sim-index");
+    let ids_path = dir.join("published-ids.toml");
+    let ids: PublishedIdsFile = read_toml(&ids_path)?;
+    if ids.ids.is_empty() {
+        return Err(format!("{}: ids[] is empty", ids_path.display()));
+    }
+    for id in &ids.ids {
+        require_non_empty(id, "ids[]", &ids_path.display().to_string())?;
+    }
+    for pair in ids.ids.windows(2) {
+        if pair[0] >= pair[1] {
+            return Err(format!(
+                "{}: ids must be strictly sorted and unique ('{}' then '{}')",
+                ids_path.display(),
+                pair[0],
+                pair[1]
+            ));
+        }
+    }
+    let retired: RetiredFile = read_toml(&dir.join("retired.toml"))?;
+    Ok(PublishedLedger {
+        published: ids.ids.into_iter().collect(),
+        retired: retired.retired,
+    })
+}
+
+/// A domain's base concept tags and course topics, in that order.
+type DomainMeta = (&'static [&'static str], &'static [&'static str]);
+
+const DOMAIN_META: &[(&str, DomainMeta)] = &[
+    (
+        "orbital",
+        (
             &[
                 "orbital-mechanics",
                 "symplectic-integration",
@@ -448,7 +535,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Astrodynamics",
             ],
         ),
-        "queueing" => (
+    ),
+    (
+        "queueing",
+        (
             &["queueing-theory", "latency-tail", "operations-research"],
             &[
                 "Queueing Theory",
@@ -456,7 +546,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Systems Performance",
             ],
         ),
-        "optimization" => (
+    ),
+    (
+        "optimization",
+        (
             &[
                 "combinatorial-optimization",
                 "search-algorithms",
@@ -464,7 +557,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
             ],
             &["Combinatorial Optimization", "Algorithms", "Metaheuristics"],
         ),
-        "montecarlo" => (
+    ),
+    (
+        "montecarlo",
+        (
             &[
                 "monte-carlo",
                 "stochastic-processes",
@@ -476,7 +572,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Stochastic Simulation",
             ],
         ),
-        "dynamical" => (
+    ),
+    (
+        "dynamical",
+        (
             &[
                 "dynamical-systems",
                 "differential-equations",
@@ -488,7 +587,10 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Computational Physics",
             ],
         ),
-        "labs" => (
+    ),
+    (
+        "labs",
+        (
             &["sovereign-stack", "deterministic-runtime", "wasm-systems"],
             &[
                 "Sovereign AI Stack",
@@ -496,11 +598,17 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Deterministic Computing",
             ],
         ),
-        "energy" => (
+    ),
+    (
+        "energy",
+        (
             &["power-systems", "grid-control", "energy-engineering"],
             &["Power Systems", "Energy Engineering", "Control Theory"],
         ),
-        "bio" => (
+    ),
+    (
+        "bio",
+        (
             &[
                 "bioinformatics",
                 "in-silico-modeling",
@@ -512,15 +620,37 @@ fn domain_meta(domain: &str) -> (&'static [&'static str], &'static [&'static str
                 "Pharmacokinetics",
             ],
         ),
-        _ => (
-            &[
-                "aerospace-engineering",
-                "fluid-dynamics",
-                "trajectory-optimization",
-            ],
-            &["Aerospace Engineering", "Fluid Dynamics", "Swarm Systems"],
-        ),
-    }
+    ),
+];
+
+/// Used for every domain that is not in `DOMAIN_META`.
+const DEFAULT_DOMAIN_META: DomainMeta = (
+    &[
+        "aerospace-engineering",
+        "fluid-dynamics",
+        "trajectory-optimization",
+    ],
+    &["Aerospace Engineering", "Fluid Dynamics", "Swarm Systems"],
+);
+
+fn domain_meta(domain: &str) -> DomainMeta {
+    DOMAIN_META
+        .iter()
+        .find(|(name, _)| *name == domain)
+        .map_or(DEFAULT_DOMAIN_META, |(_, meta)| *meta)
+}
+
+/// Split text into lowercase tokens: maximal runs of ASCII letters and digits.
+fn word_tokens(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+/// True when `needle` occurs as a contiguous run of WHOLE tokens in `hay`.
+fn contains_token_run(hay: &[String], needle: &[String]) -> bool {
+    !needle.is_empty() && hay.windows(needle.len()).any(|w| w == needle)
 }
 
 fn derive_concept_tags(s: &SimulationEntry) -> Vec<String> {
@@ -529,9 +659,14 @@ fn derive_concept_tags(s: &SimulationEntry) -> Vec<String> {
     for &t in domain_tags {
         tags.insert(t.to_string());
     }
-    let haystack = format!("{} {} {}", s.slug, s.title, s.equation_label).to_ascii_lowercase();
+    let fields = [
+        word_tokens(&s.slug),
+        word_tokens(&s.title),
+        word_tokens(&s.equation_label),
+    ];
     for &(needle, tag) in KEYWORD_CONCEPT_TAGS {
-        if haystack.contains(needle) {
+        let needle = word_tokens(needle);
+        if fields.iter().any(|hay| contains_token_run(hay, &needle)) {
             tags.insert(tag.to_string());
         }
     }
@@ -564,10 +699,18 @@ fn derive_difficulty(s: &SimulationEntry) -> &'static str {
     }
 }
 
-fn crate_name_for_pack(pack: &str) -> String {
-    format!("{}-web", pack.replace('_', "-"))
+/// Derive the crate name from the shipped wasm file name (`<crate_name>_bg.<hash>.wasm`).
+fn crate_name_from_wasm_file(wasm_file: &str) -> Result<String, String> {
+    let name = wasm_file.rsplit('/').next().unwrap_or(wasm_file);
+    let stem = name.split('.').next().unwrap_or(name);
+    stem.strip_suffix("_bg")
+        .filter(|crate_stem| !crate_stem.is_empty())
+        .map(|crate_stem| crate_stem.replace('_', "-"))
+        .ok_or_else(|| format!("cannot derive crate name from wasm file '{wasm_file}'"))
 }
 
+/// Track D heuristic: three factors in `3..=5` computed from catalog flags and text length.
+/// This is NOT a measurement of share pull, teaching value or build cost.
 fn score_track_d(s: &SimulationEntry) -> u8 {
     let share_pull: u8 = 3 + u8::from(s.featured) + u8::from(s.apr_blob.is_some());
     let teach_value: u8 =
@@ -644,6 +787,26 @@ fn scenario_templates_for_sim(s: &SimulationEntry) -> Vec<ScenarioTemplate> {
     ]
 }
 
+/// The committed behavior state hash for one scenario, refused when the lock has no entry for it
+/// or was taken from a different scenario definition.
+fn locked_behavior_state_hash(
+    slug: &str,
+    locks: &BTreeMap<String, LockedScenarioFingerprint>,
+    scenario_id: &str,
+    scenario_hash: &str,
+) -> Result<String, String> {
+    let locked = locks.get(scenario_id).ok_or_else(|| {
+        format!("{slug}: committed fingerprint lock missing scenario '{scenario_id}'")
+    })?;
+    if locked.scenario_hash != scenario_hash {
+        return Err(format!(
+            "{slug}/{scenario_id}: committed scenario_hash '{}' disagrees with canonical '{scenario_hash}'",
+            locked.scenario_hash
+        ));
+    }
+    Ok(locked.behavior_state_hash.clone())
+}
+
 fn resolve_scenarios_for_sim(
     s: &SimulationEntry,
     wasm_sha256: &str,
@@ -651,41 +814,31 @@ fn resolve_scenarios_for_sim(
 ) -> Result<(Vec<SimScenario>, &'static str), String> {
     let templates = scenario_templates_for_sim(s);
     let source = if sim_locks.is_some() {
-        FINGERPRINT_SOURCE_PRODUCT
+        FINGERPRINT_SOURCE_NATIVE
     } else {
         FINGERPRINT_SOURCE_LEGACY
     };
+    for locked_id in sim_locks.into_iter().flat_map(BTreeMap::keys) {
+        if !templates.iter().any(|t| t.id == locked_id) {
+            return Err(format!(
+                "{}: committed fingerprint lock names unknown scenario '{locked_id}'",
+                s.slug
+            ));
+        }
+    }
     let mut scenarios = Vec::with_capacity(templates.len());
     for tpl in templates {
         let scenario_hash =
             compute_scenario_hash(tpl.id, &tpl.title, tpl.duration_s, false, &tpl.beats);
-        let (behavior_state_hash, behavior_frame_hash) = match sim_locks {
-            Some(locks) => {
-                let locked = locks.get(tpl.id).ok_or_else(|| {
-                    format!(
-                        "{}: committed fingerprint lock missing scenario '{}'",
-                        s.slug, tpl.id
-                    )
-                })?;
-                if locked.scenario_hash != scenario_hash {
-                    return Err(format!(
-                        "{}/{}: committed scenario_hash '{}' disagrees with canonical '{scenario_hash}'",
-                        s.slug, tpl.id, locked.scenario_hash
-                    ));
-                }
-                (
-                    locked.behavior_state_hash.clone(),
-                    locked.behavior_frame_hash.clone(),
-                )
-            }
-            None => (wasm_sha256.to_string(), wasm_sha256.to_string()),
+        let behavior_state_hash = match sim_locks {
+            Some(locks) => locked_behavior_state_hash(&s.slug, locks, tpl.id, &scenario_hash)?,
+            None => wasm_sha256.to_string(),
         };
         scenarios.push(SimScenario {
             id: tpl.id.to_string(),
             title: tpl.title,
             scenario_hash,
             behavior_state_hash,
-            behavior_frame_hash,
             duration_s: tpl.duration_s,
             silent: false,
             beats: tpl.beats,
@@ -694,44 +847,25 @@ fn resolve_scenarios_for_sim(
     Ok((scenarios, source))
 }
 
-fn deterministic_generated_at(c: &Content) -> String {
-    let max_date = c
-        .finance
-        .iter()
-        .map(|f| f.vintage_date.as_str())
-        .chain(c.notebooks.iter().map(|n| n.vintage_date.as_str()))
-        .max()
-        .unwrap_or(DEFAULT_VINTAGE_DATE);
-    format!("{max_date}T00:00:00Z")
-}
-
-fn derive_site_commit(simulations: &[SimIndexEntry]) -> String {
-    let mut h = Sha256::new();
-    h.update(b"sim-index-site-commit-v1\0");
-    for sim in simulations {
-        h.update(sim.id.as_bytes());
-        h.update([0u8]);
-        h.update(sim.repo_commit.as_bytes());
-        h.update([0u8]);
-        h.update(sim.fingerprint.as_bytes());
-        h.update([0u8]);
-    }
-    let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    hex[..40].to_string()
-}
-
 /// Build and validate a complete `SimIndexV1` from loaded catalog content, pack metadata,
-/// built poster bytes, and optional committed TF-1 fingerprint lock records.
+/// built poster bytes, committed fingerprint locks, the published-ids ledger and the build stamp.
 pub fn build_sim_index(
     c: &Content,
-    packs: &BTreeMap<String, PackAssetMeta>,
+    inputs: &SimIndexInputs<'_>,
     files: &BTreeMap<String, Vec<u8>>,
-    locks: &FingerprintLockMap,
 ) -> Result<SimIndexV1, String> {
+    let expected_ids: BTreeSet<String> = c.simulations.iter().map(|s| s.slug.clone()).collect();
+    for locked_id in inputs.locks.keys() {
+        if !expected_ids.contains(locked_id) {
+            return Err(format!(
+                "committed fingerprint lock names '{locked_id}', which is not in the simulation catalog"
+            ));
+        }
+    }
     let mut simulations = Vec::with_capacity(c.simulations.len());
-    let mut expected_ids = BTreeSet::new();
     for s in &c.simulations {
-        let pack = packs
+        let pack = inputs
+            .packs
             .get(&s.bundle)
             .ok_or_else(|| format!("{}: missing pack asset metadata '{}'", s.slug, s.bundle))?;
         let poster_rel = format!("posters/simulations/{}.png", s.slug);
@@ -739,9 +873,8 @@ pub fn build_sim_index(
             .get(&poster_rel)
             .ok_or_else(|| format!("{}: missing built poster '{poster_rel}'", s.slug))?;
         let (scenarios, fingerprint_source) =
-            resolve_scenarios_for_sim(s, &pack.wasm_sha256, locks.get(&s.slug))?;
+            resolve_scenarios_for_sim(s, &pack.wasm_sha256, inputs.locks.get(&s.slug))?;
         let fingerprint = compute_sim_fingerprint(&scenarios);
-        expected_ids.insert(s.slug.clone());
         simulations.push(SimIndexEntry {
             id: s.slug.clone(),
             title: s.title.clone(),
@@ -753,7 +886,7 @@ pub fn build_sim_index(
             presets: vec![s.preset.clone()],
             course_topics: derive_course_topics(s),
             contract: s.contract.trim().to_string(),
-            crate_name: crate_name_for_pack(&s.bundle),
+            crate_name: crate_name_from_wasm_file(&pack.wasm_file)?,
             repo_commit: pack.repo_commit.clone(),
             fingerprint,
             fingerprint_source: fingerprint_source.to_string(),
@@ -771,23 +904,23 @@ pub fn build_sim_index(
     }
     let index = SimIndexV1 {
         schema_version: SIM_INDEX_SCHEMA_VERSION.to_string(),
-        generated_at: deterministic_generated_at(c),
-        site_commit: derive_site_commit(&simulations),
+        generated_at: inputs.stamp.time().to_string(),
+        site_commit: inputs.stamp.commit().to_string(),
+        content_digest: compute_content_digest(&simulations),
         simulations,
-        retired: Vec::new(),
+        retired: inputs.ledger.retired.clone(),
     };
-    validate_sim_index(&index, &expected_ids, None)?;
+    validate_sim_index(&index, &expected_ids, &inputs.ledger.published)?;
     Ok(index)
 }
 
 /// Render deterministic `api/v1/sim-index.json` payload.
 pub fn render_sim_index(
     c: &Content,
-    packs: &BTreeMap<String, PackAssetMeta>,
+    inputs: &SimIndexInputs<'_>,
     files: &BTreeMap<String, Vec<u8>>,
-    locks: &FingerprintLockMap,
 ) -> Result<String, String> {
-    let index = build_sim_index(c, packs, files, locks)?;
+    let index = build_sim_index(c, inputs, files)?;
     let mut json = serde_json::to_string_pretty(&index).expect("sim-index serializes");
     json.push('\n');
     Ok(json)
@@ -821,21 +954,15 @@ fn validate_scenario_provenance(
     wasm_sha256: &str,
     ctx: &str,
 ) -> Result<(), String> {
-    if !is_hex_len(&sc.scenario_hash, 64)
-        || !is_hex_len(&sc.behavior_state_hash, 64)
-        || !is_hex_len(&sc.behavior_frame_hash, 64)
-    {
+    if !is_hex_len(&sc.scenario_hash, 64) || !is_hex_len(&sc.behavior_state_hash, 64) {
         return Err(format!("{ctx}: invalid 64-hex scenario/behavior hash"));
     }
-    if fingerprint_source == FINGERPRINT_SOURCE_PRODUCT
-        && (sc.behavior_state_hash == wasm_sha256 || sc.behavior_frame_hash == wasm_sha256)
-    {
+    if fingerprint_source == FINGERPRINT_SOURCE_NATIVE && sc.behavior_state_hash == wasm_sha256 {
         return Err(format!(
-            "{ctx}: sim-product-v1 behavioral hash must not equal pack wasm_sha256"
+            "{ctx}: {FINGERPRINT_SOURCE_NATIVE} state hash must not equal pack wasm_sha256"
         ));
     }
-    let legacy_eq = sc.behavior_state_hash == wasm_sha256 && sc.behavior_frame_hash == wasm_sha256;
-    if fingerprint_source == FINGERPRINT_SOURCE_LEGACY && !legacy_eq {
+    if fingerprint_source == FINGERPRINT_SOURCE_LEGACY && sc.behavior_state_hash != wasm_sha256 {
         return Err(format!(
             "{ctx}: pack-wasm-legacy entry must record wasm_sha256 honestly without synthetic hashes"
         ));
@@ -866,10 +993,17 @@ fn validate_scenario(
     for beat in &sc.beats {
         validate_beat(beat, sc.silent, sc.duration_s, &ctx)?;
     }
+    let canonical = compute_scenario_hash(&sc.id, &sc.title, sc.duration_s, sc.silent, &sc.beats);
+    if sc.scenario_hash != canonical {
+        return Err(format!(
+            "{ctx}: scenario_hash '{}' is not recomputed from the beats (expected {canonical})",
+            sc.scenario_hash
+        ));
+    }
     Ok(())
 }
 
-fn validate_sim_scalars(sim: &SimIndexEntry) -> Result<(), String> {
+fn validate_sim_required_fields(sim: &SimIndexEntry) -> Result<(), String> {
     for (field, val) in [
         ("id", sim.id.as_str()),
         ("title", sim.title.as_str()),
@@ -892,13 +1026,18 @@ fn validate_sim_scalars(sim: &SimIndexEntry) -> Result<(), String> {
     ] {
         require_non_empty(val, field, &sim.id)?;
     }
+    Ok(())
+}
+
+fn validate_sim_scalars(sim: &SimIndexEntry) -> Result<(), String> {
+    validate_sim_required_fields(sim)?;
     if !DIFFICULTY_LEVELS.contains(&sim.difficulty.as_str()) {
         return Err(format!(
             "{}: invalid difficulty '{}' (expected intro|practitioner|production)",
             sim.id, sim.difficulty
         ));
     }
-    if sim.fingerprint_source != FINGERPRINT_SOURCE_PRODUCT
+    if sim.fingerprint_source != FINGERPRINT_SOURCE_NATIVE
         && sim.fingerprint_source != FINGERPRINT_SOURCE_LEGACY
     {
         return Err(format!(
@@ -906,9 +1045,9 @@ fn validate_sim_scalars(sim: &SimIndexEntry) -> Result<(), String> {
             sim.id, sim.fingerprint_source
         ));
     }
-    if !(1..=125).contains(&sim.track_d_score) {
+    if !(TRACK_D_SCORE_MIN..=TRACK_D_SCORE_MAX).contains(&sim.track_d_score) {
         return Err(format!(
-            "{}: track_d_score {} out of Track D product range 1..=125",
+            "{}: track_d_score {} outside the heuristic's range {TRACK_D_SCORE_MIN}..={TRACK_D_SCORE_MAX}",
             sim.id, sim.track_d_score
         ));
     }
@@ -990,38 +1129,74 @@ fn validate_sim_entry(sim: &SimIndexEntry, seen_ids: &mut BTreeSet<String>) -> R
     Ok(())
 }
 
-fn validate_retired_and_prior(
-    retired: &[RetiredSim],
+fn validate_retired_entry(
+    r: &RetiredSim,
     seen_ids: &BTreeSet<String>,
-    prior_published: Option<&SimIndexV1>,
+    published: &BTreeSet<String>,
 ) -> Result<(), String> {
-    let mut retired_ids = BTreeSet::new();
-    for r in retired {
-        require_non_empty(&r.id, "retired.id", "retired")?;
-        require_non_empty(&r.retired_at, "retired.retired_at", &r.id)?;
-        require_non_empty(&r.reason, "retired.reason", &r.id)?;
-        if !retired_ids.insert(r.id.clone()) {
-            return Err(format!("duplicate retired simulation id '{}'", r.id));
-        }
+    require_non_empty(&r.id, "retired.id", "retired")?;
+    require_non_empty(&r.retired_at, "retired.retired_at", &r.id)?;
+    require_non_empty(&r.reason, "retired.reason", &r.id)?;
+    if seen_ids.contains(&r.id) {
+        return Err(format!(
+            "retired[] names '{}', which is still a live simulation",
+            r.id
+        ));
     }
-    if let Some(prior) = prior_published {
-        for old in &prior.simulations {
-            if !seen_ids.contains(&old.id) && !retired_ids.contains(&old.id) {
-                return Err(format!(
-                    "simulation '{}' present in prior_published was silently dropped without retired[] entry",
-                    old.id
-                ));
-            }
+    if !published.contains(&r.id) {
+        return Err(format!(
+            "retired[] names '{}', which is not in published-ids",
+            r.id
+        ));
+    }
+    if let Some(rep) = &r.replacement_id {
+        if !seen_ids.contains(rep) {
+            return Err(format!(
+                "retired '{}' names replacement_id '{rep}', which is not a live simulation",
+                r.id
+            ));
         }
     }
     Ok(())
 }
 
-/// Enforce all Track F `sim-index-v1` schema, taxonomy, narration, fingerprint, and retirement refusal rules.
+/// No silent drop, in both directions: every published id is live or retired, and every live id
+/// is recorded in the published-ids ledger.
+fn validate_ledger(
+    retired: &[RetiredSim],
+    seen_ids: &BTreeSet<String>,
+    published: &BTreeSet<String>,
+) -> Result<(), String> {
+    let mut retired_ids = BTreeSet::new();
+    for r in retired {
+        validate_retired_entry(r, seen_ids, published)?;
+        if !retired_ids.insert(r.id.clone()) {
+            return Err(format!("duplicate retired simulation id '{}'", r.id));
+        }
+    }
+    for id in published {
+        if !seen_ids.contains(id) && !retired_ids.contains(id) {
+            return Err(format!(
+                "published simulation '{id}' is in neither simulations[] nor retired[] (silent drop)"
+            ));
+        }
+    }
+    for id in seen_ids {
+        if !published.contains(id) {
+            return Err(format!(
+                "simulation '{id}' is live but missing from published-ids"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Enforce all Track F `sim-index-v1` schema, taxonomy, narration, fingerprint, stamp and
+/// no-silent-drop refusal rules against the committed `published` ledger.
 pub fn validate_sim_index(
     index: &SimIndexV1,
     expected_sim_ids: &BTreeSet<String>,
-    prior_published: Option<&SimIndexV1>,
+    published: &BTreeSet<String>,
 ) -> Result<(), String> {
     if index.schema_version != SIM_INDEX_SCHEMA_VERSION {
         return Err(format!(
@@ -1029,19 +1204,21 @@ pub fn validate_sim_index(
             index.schema_version
         ));
     }
-    require_non_empty(&index.generated_at, "generated_at", "sim-index")?;
-    if !is_hex_len(&index.site_commit, 40) {
-        return Err(format!(
-            "sim-index site_commit '{}' is not a 40-hex commit hash",
-            index.site_commit
-        ));
-    }
+    BuildStamp::new(&index.site_commit, &index.generated_at)
+        .map_err(|e| format!("sim-index {e}"))?;
     if index.simulations.is_empty() {
         return Err("sim-index simulations[] is empty".into());
     }
     let mut seen_ids = BTreeSet::new();
     for sim in &index.simulations {
         validate_sim_entry(sim, &mut seen_ids)?;
+    }
+    let digest = compute_content_digest(&index.simulations);
+    if index.content_digest != digest {
+        return Err(format!(
+            "sim-index content_digest '{}' != recomputed '{digest}'",
+            index.content_digest
+        ));
     }
     for expected in expected_sim_ids {
         if !seen_ids.contains(expected) {
@@ -1050,541 +1227,8 @@ pub fn validate_sim_index(
             ));
         }
     }
-    validate_retired_and_prior(&index.retired, &seen_ids, prior_published)
+    validate_ledger(&index.retired, &seen_ids, published)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{content, poster, vendor};
-
-    fn build_real_index() -> (SimIndexV1, BTreeSet<String>) {
-        let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let content_dir = site.join("content");
-        let c = content::load(&content_dir).expect("content loads");
-        let locks = load_fingerprint_locks(&content_dir).expect("locks load");
-        let apr = vendor::load_apr_assets(&site).expect("apr loads");
-        let active = vendor::active_packs(&c, &apr.hashes);
-        let mut packs = BTreeMap::new();
-        for p in &active {
-            let b = vendor::load_pack(&site, p).expect("pack loads");
-            packs.insert(
-                p.clone(),
-                PackAssetMeta {
-                    boot: b.boot,
-                    web: b.web,
-                    wasm_file: b.wasm_file,
-                    wasm_sha256: b.wasm_sha256,
-                    repo_commit: b.repo_commit,
-                },
-            );
-        }
-        let mut files = BTreeMap::new();
-        for s in &c.simulations {
-            let svg = poster::sim_poster(s, &c.tokens);
-            let png = poster::rasterize_svg_to_og_png(&svg, &c.tokens.bg_ground)
-                .expect("poster png rasterizes");
-            files.insert(format!("posters/simulations/{}.png", s.slug), png);
-        }
-        let json_a = render_sim_index(&c, &packs, &files, &locks).expect("render 1");
-        let json_b = render_sim_index(&c, &packs, &files, &locks).expect("render 2");
-        assert_eq!(json_a, json_b, "sim-index.json must be byte-identical");
-        let index: SimIndexV1 = serde_json::from_str(&json_a).expect("parses strictly");
-        let expected: BTreeSet<String> = c.simulations.iter().map(|s| s.slug.clone()).collect();
-        (index, expected)
-    }
-
-    fn hash_vec(tag: &str, vals: &[f64]) -> String {
-        let mut h = Sha256::new();
-        h.update(tag.as_bytes());
-        h.update([0u8]);
-        for &v in vals {
-            h.update(((v * 1e6).round() as i64).to_le_bytes());
-        }
-        h.finalize().iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    fn run_kepler_verlet(
-        ecc: f64,
-        dt: f64,
-        beat_times: &[f64],
-        duration_s: f64,
-    ) -> (String, String) {
-        let eval = |times: &[f64], tag: &str| -> Vec<String> {
-            let (mut x, mut y) = (1.0 - ecc, 0.0);
-            let (mut vx, mut vy) = (0.0, ((1.0 + ecc) / (1.0 - ecc)).sqrt());
-            let mut step = 0u64;
-            let mut out = Vec::with_capacity(times.len());
-            for &t in times {
-                let target = (t / dt).round() as u64;
-                while step < target {
-                    let r3 = (x * x + y * y).powf(1.5);
-                    vx += 0.5 * dt * (-x / r3);
-                    vy += 0.5 * dt * (-y / r3);
-                    x += dt * vx;
-                    y += dt * vy;
-                    let r3n = (x * x + y * y).powf(1.5);
-                    vx += 0.5 * dt * (-x / r3n);
-                    vy += 0.5 * dt * (-y / r3n);
-                    step += 1;
-                }
-                out.push(hash_vec(tag, &[x, y, vx, vy]));
-            }
-            out
-        };
-        let beat_h = eval(beat_times, "kepler-state-v1");
-        let frame_times: Vec<f64> = [0.1, 0.3, 0.5, 0.7, 0.9]
-            .iter()
-            .map(|f| duration_s * f)
-            .collect();
-        let frame_h = eval(&frame_times, "kepler-frame-v1");
-        let beat_refs: Vec<&str> = beat_h.iter().map(String::as_str).collect();
-        let frame_refs: Vec<&str> = frame_h.iter().map(String::as_str).collect();
-        (
-            compute_behavior_state_hash(&beat_refs),
-            compute_behavior_frame_hash(&frame_refs),
-        )
-    }
-
-    fn strip_comments_and_parse_dt(src: &str) -> f64 {
-        src.lines()
-            .filter_map(|line| {
-                let code = line.split("//").next().unwrap_or("").trim();
-                code.strip_prefix("const DT: f64 = ")
-                    .and_then(|rest| rest.strip_suffix(';'))
-                    .and_then(|num| num.parse::<f64>().ok())
-            })
-            .next()
-            .expect("DT constant present")
-    }
-
-    #[test]
-    fn builds_deterministic_full_sim_index_with_product_and_legacy_provenance() {
-        let (index, expected) = build_real_index();
-        assert_eq!(index.schema_version, "1.0.0");
-        assert_eq!(index.simulations.len(), expected.len());
-        assert!(index.simulations.len() >= 50);
-        assert!(index.retired.is_empty());
-        validate_sim_index(&index, &expected, Some(&index)).expect("valid against itself");
-
-        let product_sims: Vec<&SimIndexEntry> = index
-            .simulations
-            .iter()
-            .filter(|s| s.fingerprint_source == FINGERPRINT_SOURCE_PRODUCT)
-            .collect();
-        let legacy_sims: Vec<&SimIndexEntry> = index
-            .simulations
-            .iter()
-            .filter(|s| s.fingerprint_source == FINGERPRINT_SOURCE_LEGACY)
-            .collect();
-        assert_eq!(product_sims.len(), 7);
-        assert!(product_sims.iter().any(|s| s.id == "glass-kernel-os"));
-        assert!(product_sims.iter().any(|s| s.id == "k8s-living-rack"));
-        assert!(product_sims.iter().any(|s| s.id == "llm-gpu-theater"));
-        assert!(!legacy_sims.is_empty());
-
-        // Verify committed earth-sun-kepler lock hashes match real Kepler velocity-Verlet math (zero wasm_sha256)
-        let kepler = product_sims
-            .iter()
-            .find(|s| s.id == "earth-sun-kepler")
-            .expect("earth-sun-kepler locked");
-        let (k_st, k_fr) = run_kepler_verlet(0.0167, 0.005, &[0.0, 6.0, 12.0], 12.0);
-        assert_eq!(kepler.scenarios[0].behavior_state_hash, k_st);
-        assert_eq!(kepler.scenarios[0].behavior_frame_hash, k_fr);
-        assert_ne!(kepler.scenarios[0].behavior_state_hash, kepler.wasm_sha256);
-
-        // Verify controlled vocabulary invariants & difficulty distribution & Track D product range
-        let diffs: BTreeSet<&str> = index
-            .simulations
-            .iter()
-            .map(|s| s.difficulty.as_str())
-            .collect();
-        assert_eq!(diffs.len(), 3);
-        assert!(index
-            .simulations
-            .iter()
-            .all(|s| (1..=125).contains(&s.track_d_score)));
-
-        // Exercise missing pack, missing poster, blank equation_label, and optional fingerprints dir
-        let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let c = content::load(&site.join("content")).expect("content loads");
-        let mut blank_eq = c.simulations[0].clone();
-        blank_eq.equation_label = " ".into();
-        assert_eq!(derive_course_topics(&blank_eq).len(), 3);
-        let empty_locks = FingerprintLockMap::new();
-        assert!(build_sim_index(&c, &BTreeMap::new(), &BTreeMap::new(), &empty_locks).is_err());
-
-        let mut only_packs = BTreeMap::new();
-        for s in &c.simulations {
-            only_packs.insert(
-                s.bundle.clone(),
-                PackAssetMeta {
-                    boot: "p/b.js".into(),
-                    web: "p/w.js".into(),
-                    wasm_file: "p/w.wasm".into(),
-                    wasm_sha256: "a".repeat(64),
-                    repo_commit: "b".repeat(40),
-                },
-            );
-        }
-        assert!(build_sim_index(&c, &only_packs, &BTreeMap::new(), &empty_locks).is_err());
-
-        // Missing fingerprints dir returns empty map cleanly; missing lock file errors cleanly
-        assert!(
-            load_fingerprint_locks(Path::new("/nonexistent-content-dir"))
-                .expect("optional dir")
-                .is_empty()
-        );
-        assert!(parse_lock_file(
-            Path::new("/nonexistent-lock.toml"),
-            &mut FingerprintLockMap::new()
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn falsifiers_refuse_corrupt_or_stale_fingerprint_lock_files() {
-        let tmp = std::env::temp_dir().join(format!("ipaiml-fplock-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&tmp);
-        let fp_dir = tmp.join("fingerprints");
-        fs::create_dir_all(&fp_dir).unwrap();
-        fs::write(fp_dir.join("README.txt"), "ignored non-toml").unwrap();
-        assert!(load_fingerprint_locks(&tmp)
-            .expect("ignores non-toml")
-            .is_empty());
-
-        // Invalid TOML refused
-        fs::write(fp_dir.join("bad.toml"), "not = [toml").unwrap();
-        assert!(load_fingerprint_locks(&tmp).is_err());
-
-        // Wrong schema_version refused
-        fs::write(
-            fp_dir.join("bad.toml"),
-            "schema_version = \"9.9.9\"\nsimulation = []\n",
-        )
-        .unwrap();
-        assert!(load_fingerprint_locks(&tmp).is_err());
-
-        // Invalid 64-hex hash refused
-        fs::write(
-            fp_dir.join("bad.toml"),
-            "schema_version = \"1.0.0\"\n[[simulation]]\nid = \"x\"\n[[simulation.scenario]]\nid = \"baseline\"\nscenario_hash = \"bad\"\nbehavior_state_hash = \"bad\"\nbehavior_frame_hash = \"bad\"\n",
-        )
-        .unwrap();
-        assert!(load_fingerprint_locks(&tmp).is_err());
-
-        // Duplicate locked scenario refused
-        let h = "a".repeat(64);
-        fs::write(
-            fp_dir.join("bad.toml"),
-            format!(
-                "schema_version = \"1.0.0\"\n[[simulation]]\nid = \"x\"\n\
-                 [[simulation.scenario]]\nid = \"baseline\"\nscenario_hash = \"{h}\"\nbehavior_state_hash = \"{h}\"\nbehavior_frame_hash = \"{h}\"\n\
-                 [[simulation.scenario]]\nid = \"baseline\"\nscenario_hash = \"{h}\"\nbehavior_state_hash = \"{h}\"\nbehavior_frame_hash = \"{h}\"\n"
-            ),
-        )
-        .unwrap();
-        assert!(load_fingerprint_locks(&tmp).is_err());
-        let _ = fs::remove_dir_all(&tmp);
-
-        // Missing scenario or stale scenario_hash in lock map refused by build_sim_index
-        let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let c = content::load(&site.join("content")).expect("content loads");
-        let sim0 = &c.simulations[0];
-        let mut stale_locks = BTreeMap::new();
-        stale_locks.insert(
-            "baseline".to_string(),
-            LockedScenarioFingerprint {
-                scenario_hash: "0".repeat(64),
-                behavior_state_hash: "1".repeat(64),
-                behavior_frame_hash: "2".repeat(64),
-            },
-        );
-        assert!(resolve_scenarios_for_sim(sim0, &"f".repeat(64), Some(&stale_locks)).is_err());
-        assert!(resolve_scenarios_for_sim(sim0, &"f".repeat(64), Some(&BTreeMap::new())).is_err());
-    }
-
-    #[test]
-    fn falsifiers_refuse_empty_missing_duplicate_and_silent_drop() {
-        let (base, expected) = build_real_index();
-
-        // 1. Empty index refused
-        let mut empty = base.clone();
-        empty.simulations.clear();
-        assert!(validate_sim_index(&empty, &BTreeSet::new(), None).is_err());
-
-        // 2. Wrong schema_version, empty generated_at, bad site_commit refused
-        let mut bad_ver = base.clone();
-        bad_ver.schema_version = "2.0.0".into();
-        assert!(validate_sim_index(&bad_ver, &expected, None).is_err());
-        let mut bad_ts = base.clone();
-        bad_ts.generated_at = "  ".into();
-        assert!(validate_sim_index(&bad_ts, &expected, None).is_err());
-        let mut bad_commit = base.clone();
-        bad_commit.site_commit = "short".into();
-        assert!(validate_sim_index(&bad_commit, &expected, None).is_err());
-
-        // 3. Route-manifest simulation missing a record refused
-        let mut extra_expected = expected.clone();
-        extra_expected.insert("missing-route-sim".into());
-        assert!(validate_sim_index(&base, &extra_expected, None).is_err());
-
-        // 4. 0-scenario record refused
-        let mut no_sc = base.clone();
-        no_sc.simulations[0].scenarios.clear();
-        assert!(validate_sim_index(&no_sc, &expected, None).is_err());
-
-        // 5. Duplicate simulation id refused
-        let mut dup = base.clone();
-        let clone0 = dup.simulations[0].clone();
-        dup.simulations.push(clone0);
-        assert!(validate_sim_index(&dup, &expected, None).is_err());
-
-        // 6. Silently dropped id refused, then accepted when recorded in retired[]
-        let mut dropped = base.clone();
-        let removed = dropped.simulations.pop().expect("non-empty");
-        let reduced_expected: BTreeSet<String> =
-            dropped.simulations.iter().map(|s| s.id.clone()).collect();
-        assert!(validate_sim_index(&dropped, &reduced_expected, Some(&base)).is_err());
-
-        dropped.retired.push(RetiredSim {
-            id: removed.id.clone(),
-            retired_at: "2026-12-08T00:00:00Z".into(),
-            reason: "Superseded by Track F v2 simulation".into(),
-            replacement_id: Some(dropped.simulations[0].id.clone()),
-        });
-        validate_sim_index(&dropped, &reduced_expected, Some(&base))
-            .expect("explicit retirement accepted");
-
-        // Duplicate retired id refused
-        let dup_ret = dropped.retired[0].clone();
-        dropped.retired.push(dup_ret);
-        assert!(validate_sim_index(&dropped, &reduced_expected, Some(&base)).is_err());
-    }
-
-    #[test]
-    fn falsifiers_refuse_taxonomy_provenance_narration_and_bad_hashes() {
-        let (base, expected) = build_real_index();
-
-        // Empty required field refused
-        let mut empty_mech = base.clone();
-        empty_mech.simulations[0].mechanism = " ".into();
-        assert!(validate_sim_index(&empty_mech, &expected, None).is_err());
-
-        // Invalid difficulty, invalid fingerprint_source, out-of-range track_d_score refused
-        let mut bad_diff = base.clone();
-        bad_diff.simulations[0].difficulty = "expert".into();
-        assert!(validate_sim_index(&bad_diff, &expected, None).is_err());
-
-        let mut bad_src = base.clone();
-        bad_src.simulations[0].fingerprint_source = "fake-duffing".into();
-        assert!(validate_sim_index(&bad_src, &expected, None).is_err());
-
-        let mut bad_score = base.clone();
-        bad_score.simulations[0].track_d_score = 126;
-        assert!(validate_sim_index(&bad_score, &expected, None).is_err());
-
-        // Uncontrolled concept_tag and duplicate concept_tag and < 3 concept_tags refused
-        let mut garbage_tag = base.clone();
-        garbage_tag.simulations[0].concept_tags[0] = "sim-orb-001".into();
-        assert!(validate_sim_index(&garbage_tag, &expected, None).is_err());
-
-        let mut dup_tag = base.clone();
-        let t0 = dup_tag.simulations[0].concept_tags[0].clone();
-        dup_tag.simulations[0].concept_tags[1] = t0;
-        assert!(validate_sim_index(&dup_tag, &expected, None).is_err());
-
-        let mut few_tags = base.clone();
-        few_tags.simulations[0].concept_tags.truncate(2);
-        assert!(validate_sim_index(&few_tags, &expected, None).is_err());
-
-        // Empty failure_modes, presets, course_topics refused
-        let mut no_fm = base.clone();
-        no_fm.simulations[0].failure_modes.clear();
-        assert!(validate_sim_index(&no_fm, &expected, None).is_err());
-
-        let mut no_presets = base.clone();
-        no_presets.simulations[0].presets.clear();
-        assert!(validate_sim_index(&no_presets, &expected, None).is_err());
-
-        let mut no_ct = base.clone();
-        no_ct.simulations[0].course_topics.clear();
-        assert!(validate_sim_index(&no_ct, &expected, None).is_err());
-
-        // sim-product-v1 masquerading with wasm_sha256 refused; legacy with fabricated non-wasm hash refused
-        let mut masquerade = base.clone();
-        let wsha = masquerade.simulations[0].wasm_sha256.clone();
-        masquerade.simulations[0].fingerprint_source = FINGERPRINT_SOURCE_PRODUCT.into();
-        masquerade.simulations[0].scenarios[0].behavior_state_hash = wsha;
-        masquerade.simulations[0].fingerprint =
-            compute_sim_fingerprint(&masquerade.simulations[0].scenarios);
-        assert!(validate_sim_index(&masquerade, &expected, None).is_err());
-
-        let mut fake_legacy = base.clone();
-        let leg_idx = fake_legacy
-            .simulations
-            .iter()
-            .position(|s| s.fingerprint_source == FINGERPRINT_SOURCE_LEGACY)
-            .expect("legacy sim");
-        fake_legacy.simulations[leg_idx].scenarios[0].behavior_state_hash = "9".repeat(64);
-        fake_legacy.simulations[leg_idx].fingerprint =
-            compute_sim_fingerprint(&fake_legacy.simulations[leg_idx].scenarios);
-        assert!(validate_sim_index(&fake_legacy, &expected, None).is_err());
-
-        // Invalid hex digest length, non-PNG poster_image, & fingerprint mismatch refused
-        let mut bad_poster = base.clone();
-        bad_poster.simulations[0].poster_image = "/posters/simulations/x.svg".into();
-        assert!(validate_sim_index(&bad_poster, &expected, None).is_err());
-
-        let mut bad_hex = base.clone();
-        bad_hex.simulations[0].wasm_sha256 = "not-hex".into();
-        assert!(validate_sim_index(&bad_hex, &expected, None).is_err());
-
-        let mut bad_fp = base.clone();
-        bad_fp.simulations[0].fingerprint = "0".repeat(64);
-        assert!(validate_sim_index(&bad_fp, &expected, None).is_err());
-
-        // Duplicate scenario id, bad scenario hash, bad duration, empty beats, bad beat timestamp refused
-        let mut dup_sc = base.clone();
-        let sc0 = dup_sc.simulations[0].scenarios[0].clone();
-        dup_sc.simulations[0].scenarios.push(sc0);
-        assert!(validate_sim_index(&dup_sc, &expected, None).is_err());
-
-        let mut bad_sc_hash = base.clone();
-        bad_sc_hash.simulations[0].scenarios[0].behavior_state_hash = "short".into();
-        assert!(validate_sim_index(&bad_sc_hash, &expected, None).is_err());
-
-        let mut bad_dur = base.clone();
-        bad_dur.simulations[0].scenarios[0].duration_s = 0.0;
-        assert!(validate_sim_index(&bad_dur, &expected, None).is_err());
-
-        let mut no_beats = base.clone();
-        no_beats.simulations[0].scenarios[0].beats.clear();
-        assert!(validate_sim_index(&no_beats, &expected, None).is_err());
-
-        let mut bad_at_s = base.clone();
-        bad_at_s.simulations[0].scenarios[0].beats[0].at_s = 999.0;
-        assert!(validate_sim_index(&bad_at_s, &expected, None).is_err());
-
-        // Empty beat narration when silent == false refused; accepted when silent == true!
-        let mut empty_narr = base.clone();
-        empty_narr.simulations[0].scenarios[0].silent = false;
-        empty_narr.simulations[0].scenarios[0].beats[0].narration = String::new();
-        assert!(validate_sim_index(&empty_narr, &expected, None).is_err());
-
-        let mut silent_ok = empty_narr;
-        silent_ok.simulations[0].scenarios[0].silent = true;
-        silent_ok.simulations[0].scenarios[0].scenario_hash = compute_scenario_hash(
-            &silent_ok.simulations[0].scenarios[0].id,
-            &silent_ok.simulations[0].scenarios[0].title,
-            silent_ok.simulations[0].scenarios[0].duration_s,
-            true,
-            &silent_ok.simulations[0].scenarios[0].beats,
-        );
-        silent_ok.simulations[0].fingerprint =
-            compute_sim_fingerprint(&silent_ok.simulations[0].scenarios);
-        validate_sim_index(&silent_ok, &expected, None)
-            .expect("empty narration accepted when silent == true");
-    }
-
-    #[test]
-    fn falsifiers_behavioral_fingerprint_comment_invariance_math_sensitivity_and_scenario_isolation(
-    ) {
-        let src_v1 = "// Original comment\nconst DT: f64 = 0.005;\n";
-        let src_comment_edit =
-            "// Rewritten comment — changes wasm_sha256 in a pack build, MUST NOT change TF-1 hashes\nconst DT: f64 = 0.005;\n";
-        let src_math_edit = "// Changed shared integrator step constant\nconst DT: f64 = 0.010;\n";
-
-        let eval_sim = |ecc_a: f64, ecc_b: f64, dt: f64, b_title: &str| {
-            let beats_a = vec![
-                SimBeat {
-                    at_s: 0.0,
-                    label: "Perihelion".into(),
-                    narration: "Initial state".into(),
-                },
-                SimBeat {
-                    at_s: 6.0,
-                    label: "Half Orbit".into(),
-                    narration: "Midpoint check".into(),
-                },
-            ];
-            let beats_b = vec![
-                SimBeat {
-                    at_s: 0.0,
-                    label: "Eccentric Start".into(),
-                    narration: "Stress setup".into(),
-                },
-                SimBeat {
-                    at_s: 5.0,
-                    label: "Aphelion".into(),
-                    narration: "Stress peak".into(),
-                },
-            ];
-            let (st_a, fr_a) = run_kepler_verlet(ecc_a, dt, &[0.0, 6.0], 12.0);
-            let (st_b, fr_b) = run_kepler_verlet(ecc_b, dt, &[0.0, 5.0], 10.0);
-            let sc_a = SimScenario {
-                id: "scenario-a".into(),
-                title: "Scenario A".into(),
-                scenario_hash: compute_scenario_hash(
-                    "scenario-a",
-                    "Scenario A",
-                    12.0,
-                    false,
-                    &beats_a,
-                ),
-                behavior_state_hash: st_a,
-                behavior_frame_hash: fr_a,
-                duration_s: 12.0,
-                silent: false,
-                beats: beats_a,
-            };
-            let sc_b = SimScenario {
-                id: "scenario-b".into(),
-                title: b_title.into(),
-                scenario_hash: compute_scenario_hash("scenario-b", b_title, 10.0, false, &beats_b),
-                behavior_state_hash: st_b,
-                behavior_frame_hash: fr_b,
-                duration_s: 10.0,
-                silent: false,
-                beats: beats_b,
-            };
-            let fp = compute_sim_fingerprint(&[sc_a.clone(), sc_b.clone()]);
-            (sc_a, sc_b, fp)
-        };
-
-        // (a) Comment-only edit => 0 diff across committed behavior_state_hash, behavior_frame_hash, fingerprint
-        let dt_v1 = strip_comments_and_parse_dt(src_v1);
-        let dt_comment = strip_comments_and_parse_dt(src_comment_edit);
-        let (a1, b1, fp1) = eval_sim(0.0167, 0.25, dt_v1, "Scenario B");
-        let (a1_c, b1_c, fp1_c) = eval_sim(0.0167, 0.25, dt_comment, "Scenario B");
-        assert_eq!(a1, a1_c);
-        assert_eq!(b1, b1_c);
-        assert_eq!(fp1, fp1_c);
-        assert_eq!(
-            compute_scenario_fingerprint(&[&a1.behavior_state_hash], &[&a1.behavior_frame_hash]),
-            compute_scenario_fingerprint(
-                &[&a1_c.behavior_state_hash],
-                &[&a1_c.behavior_frame_hash]
-            )
-        );
-
-        // (b) Editing Scenario B changes Scenario B's hashes & sim fingerprint with 0 change to Scenario A
-        let (a1_iso, b1_iso, fp1_iso) = eval_sim(0.0167, 0.45, dt_v1, "Scenario B — High Ecc");
-        assert_eq!(a1.scenario_hash, a1_iso.scenario_hash);
-        assert_eq!(a1.behavior_state_hash, a1_iso.behavior_state_hash);
-        assert_eq!(a1.behavior_frame_hash, a1_iso.behavior_frame_hash);
-        assert_ne!(b1.scenario_hash, b1_iso.scenario_hash);
-        assert_ne!(b1.behavior_state_hash, b1_iso.behavior_state_hash);
-        assert_ne!(fp1, fp1_iso);
-
-        // (c) Changing a shared math constant updates behavior_state_hash & fingerprint of every affected sim
-        let dt_math = strip_comments_and_parse_dt(src_math_edit);
-        let (a2_before, _, fp2_before) = eval_sim(0.10, 0.35, dt_v1, "Scenario B");
-        let (a1_after, _, fp1_after) = eval_sim(0.0167, 0.25, dt_math, "Scenario B");
-        let (a2_after, _, fp2_after) = eval_sim(0.10, 0.35, dt_math, "Scenario B");
-        assert_ne!(a1.behavior_state_hash, a1_after.behavior_state_hash);
-        assert_ne!(fp1, fp1_after);
-        assert_ne!(a2_before.behavior_state_hash, a2_after.behavior_state_hash);
-        assert_ne!(fp2_before, fp2_after);
-    }
-}
+mod tests;

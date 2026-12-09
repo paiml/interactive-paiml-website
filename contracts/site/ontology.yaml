@@ -38,13 +38,13 @@ concepts:
   SitemapEntry:
     doc: "Canonical URL listed in sitemap.xml."
   SimIndexEntry:
-    doc: "Simulation discovery record emitted in api/v1/sim-index.json with behavioral fingerprints and scenarios."
+    doc: "Simulation discovery record emitted in api/v1/sim-index.json; site-gates reads it back (scenario, concept-tag and track_d_score facts) and validates shape site-sim-index-entry, besides running validate_sim_index."
   SimState:
     doc: "Canonical Preset-Delta simulation state payload serialized under sim-state-v1."
   SimProduct:
     doc: "Pure-Rust deterministic interactive simulation implementing SimProduct and optional facets."
   SimScenario:
-    doc: "Ordered beat-driven deterministic scenario for share-hook (12-15s) or lecture (60-120s) captures with beat-boundary state hash, frame hash, and narration timeline."
+    doc: "Ordered beat-driven deterministic scenario for share-hook (12-15s) or lecture (60-120s) captures, with scenario_hash recomputed from its beats, behavior_state_hash at beat boundaries, and narration timeline."
   SimLab:
     doc: "Track E Coursera Lab Pack pairing failing starter_state and passing solution_state across 3-5 verifiable tasks plus seed-varied numerical quiz bank."
 
@@ -206,7 +206,7 @@ symbols:
     doc: "Documented perturbation that falsifies NotebookPage assertion"
   - name: simIndexSchemaValid
     kind: predicate
-    doc: "True when api/v1/sim-index.json parses strictly with schema_version == 1.0.0 and non-empty simulations"
+    doc: "True when api/v1/sim-index.json parses strictly with schema_version == 1.0.0, a 40-hex site_commit equal to the gated commit, and non-empty simulations"
   - name: simIndexRecordComplete
     kind: predicate
     doc: "True when all required string, asset, SHA-256, and URL fields of SimIndexEntry are non-empty and valid"
@@ -221,13 +221,13 @@ symbols:
     doc: "Count of scenarios on SimIndexEntry"
   - name: simIndexScenarioValid
     kind: predicate
-    doc: "True when SimScenario has valid hashes, positive duration_s, non-empty beats, and non-empty narration unless silent"
+    doc: "True when SimScenario has a scenario_hash equal to the recomputed hash of its beats, a 64-hex behavior_state_hash, positive duration_s, non-empty beats, and non-empty narration unless silent"
   - name: simIndexFingerprintValid
     kind: predicate
-    doc: "True when SimIndexEntry fingerprint equals compute_sim_fingerprint(scenarios) deterministically"
+    doc: "True when SimIndexEntry fingerprint equals compute_sim_fingerprint(scenarios) and fingerprint_source is crate-native-state-v1 or pack-wasm-legacy"
   - name: simIndexNoSilentDrop
     kind: predicate
-    doc: "True when every previously published simulation id remains active or has a structured retired[] entry"
+    doc: "True when every id in site/content/sim-index/published-ids.toml is in simulations[] or retired[], and every current id is in the published file"
   - name: "<"
     kind: operator
     doc: "Strictly less than bound"

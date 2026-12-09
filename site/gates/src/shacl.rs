@@ -85,6 +85,14 @@ pub struct AprFact {
     pub sha_valid: bool,
 }
 
+/// Per-simulation facts read back from the built `api/v1/sim-index.json` for `ont:SimIndexEntry`.
+pub struct SimIndexFact {
+    pub id: String,
+    pub scenario_count: usize,
+    pub concept_tag_count: usize,
+    pub track_d_score: u64,
+}
+
 /// Complete built-site telemetry exported into the SHACL data graph.
 pub struct SiteTelemetry {
     pub sitemap_urls: usize,
@@ -97,6 +105,7 @@ pub struct SiteTelemetry {
     pub links: Vec<OutboundLinkFact>,
     pub receipts: Vec<ReceiptFact>,
     pub aprs: Vec<AprFact>,
+    pub sim_index: Vec<SimIndexFact>,
 }
 
 fn pred(name: &str) -> String {
@@ -300,6 +309,26 @@ fn insert_poster_nodes(g: &mut Graph, posters: &[PosterFact]) {
     }
 }
 
+fn insert_sim_index_nodes(g: &mut Graph, entries: &[SimIndexFact]) {
+    let root = iri("site", "interactive-paiml");
+    for e in entries {
+        let id = iri("sim-index", &e.id);
+        g.insert(&root, ont("hasSimIndexEntry"), Term::iri(id.clone()));
+        g.insert(&id, RDF_TYPE, Term::iri(ont("SimIndexEntry")));
+        g.insert(
+            &id,
+            pred("simScenarioCount"),
+            Term::integer(e.scenario_count as u64),
+        );
+        g.insert(
+            &id,
+            pred("simConceptTagCount"),
+            Term::integer(e.concept_tag_count as u64),
+        );
+        g.insert(&id, pred("simTrackDScore"), Term::integer(e.track_d_score));
+    }
+}
+
 fn insert_link_nodes(g: &mut Graph, links: &[OutboundLinkFact]) {
     let root = iri("site", "interactive-paiml");
     for (idx, l) in links.iter().enumerate() {
@@ -341,6 +370,7 @@ pub fn build_graph(t: &SiteTelemetry) -> Graph {
     insert_poster_nodes(&mut g, &t.posters);
     insert_link_nodes(&mut g, &t.links);
     insert_receipt_and_apr_nodes(&mut g, &t.receipts, &t.aprs);
+    insert_sim_index_nodes(&mut g, &t.sim_index);
     g
 }
 
@@ -494,11 +524,25 @@ mod tests {
                 file: "m.apr".into(),
                 sha_valid: false,
             }],
+            sim_index: vec![SimIndexFact {
+                id: "bad-sim".into(),
+                scenario_count: 0,
+                concept_tag_count: 2,
+                track_d_score: 126,
+            }],
         };
 
         let nt_path = std::env::temp_dir().join(format!("ipaiml-test-{}.nt", std::process::id()));
         let findings = validate_site(&bad, Some(&nt_path)).expect("shacl runs");
         assert!(findings.len() > 15);
+        assert!(
+            findings
+                .iter()
+                .filter(|f| f.path.contains("bad-sim"))
+                .count()
+                >= 3,
+            "each sim-index bound is enforced: {findings:?}"
+        );
         assert!(nt_path.is_file());
         assert!(validate_site(&bad, Some(Path::new("/nonexistent_ipaiml_nt_dir/out.nt"))).is_err());
         let _ = fs::remove_file(&nt_path);

@@ -237,7 +237,8 @@ pub fn run_cli(args: &[String]) -> Result<String, String> {
         return Ok(log.join("\n"));
     }
     if cfg.build_site {
-        site_prerender::build(&cfg.site_dir, &cfg.public_dir)?;
+        let stamp = site_prerender::stamp::BuildStamp::from_git(&cfg.site_dir)?;
+        site_prerender::build(&cfg.site_dir, &cfg.public_dir, &stamp)?;
     }
     if cfg.all_surfaces {
         return surfaces::run_all_surfaces_cli(&cfg);

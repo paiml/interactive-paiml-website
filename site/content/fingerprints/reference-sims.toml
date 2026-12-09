@@ -1,59 +1,37 @@
-# Committed TF-1 per-scenario behavioral fingerprints for reference simulations.
-# Computed strictly from domain-specific state trajectories and 5 spaced reference frames
-# with ZERO dependency on pack-wide wasm_sha256.
+# Committed per-scenario fingerprints for simulations whose real crate is in this repository.
+#
+# Four simulations are locked: epidemic-seir-spatial (crates/sim-pack-04-web), glass-kernel-os
+# (crates/webos-web), k8s-living-rack (crates/k8s-web) and llm-gpu-theater (crates/mlops-web).
+# A unit test in
+# site/prerender (locked_state_hashes_are_recomputed_from_the_real_crate) recomputes every
+# behavior_state_hash below from those crates and fails on a mismatch; the build refuses a
+# scenario_hash that is not the canonical hash of the scenario beats.
+#
+# For epidemic-seir-spatial, behavior_state_hash is a hash of the NATIVE crate's simulation state (every grid cell's
+# S,E,I,R plus time and step count) at each beat boundary, stepping the crate in 0.05 s
+# frames. It is not a hash of the shipped wasm bytes and not a hash of rendered frames.
+# Scenario mapping: baseline = CentralOutbreak, falsification-probe = VaccinationBarrier.
+#
+# For the three flagship simulations it is the first value of the NATIVE crate's
+# behavioral_hashes(seed, scenario index, beat times, duration): the SHA-256 state hash of the
+# webos-core, k8s-core or mlops-core engine at each beat boundary. baseline = scenario 0;
+# falsification-probe = scenario 2 (webos, k8s) or scenario 1 (mlops).
+#
+# Simulations without an entry here (every vendored prebuilt pack whose source is not in this
+# repository) are labelled pack-wasm-legacy: their state hash is the pack wasm sha256, a build
+# identity, not a behavioral measurement. No lock entry exists for a hash nothing recomputes.
 schema_version = "1.0.0"
-
-[[simulation]]
-id = "earth-sun-kepler"
-[[simulation.scenario]]
-id = "baseline"
-scenario_hash = "1e969e6cbb590148a7e5ba04a8cf51e46ce06261c4de335a532c9fb7a17aebcb"
-behavior_state_hash = "d4402d4860cc6d3c24623a1a45ce208169e2ca6e7a6661f615c48acf72defe73"
-behavior_frame_hash = "e8b066f9f611d799c3438bb4ae47442da7e17cc8a2e08c8e0dff308c1288e9b2"
-[[simulation.scenario]]
-id = "falsification-probe"
-scenario_hash = "1a2bd64de1a00dae54f3d1805128398996d71bf5e31962a13d0841b734ffdba1"
-behavior_state_hash = "ed4c0766431af31c54758600e94efdbfc4d1a6f588dafd8e91007c1cae1c9b5c"
-behavior_frame_hash = "32ba972f50047e5693a93b64698fdf8dca9d31d528cb4a9a2c1d149c47dabedb"
-
-[[simulation]]
-id = "mm1-queue"
-[[simulation.scenario]]
-id = "baseline"
-scenario_hash = "687f8a7bdda9bb3bafaa83282991ec06fba1f5c60954f67b0d99b0c92e98e8f3"
-behavior_state_hash = "9a7bcaf1bfac415afd2d7df02efb272079274f297eff40976e1362dd4e6d66c8"
-behavior_frame_hash = "60850940b97ffff7a63480426b8623ac50f643248820cadd5c8e172bb6e7244d"
-[[simulation.scenario]]
-id = "falsification-probe"
-scenario_hash = "f2e96184d888898f8da8f4da532a79afad283081cad9690218cc625489bc0e3d"
-behavior_state_hash = "99c8ad7e313b716359068d0d4d622528bd022c501626b7ef67fa2ca33c06dd5b"
-behavior_frame_hash = "774c45f27de636d68aa8fee39602b21efd80f093b346bc9098d757b0285620ad"
-
-[[simulation]]
-id = "sir-epidemic"
-[[simulation.scenario]]
-id = "baseline"
-scenario_hash = "5204ec001a968b59af30226e4093d90e249f0be04e2d6995b89138ad3eae70e7"
-behavior_state_hash = "092919093552a9d1edff296e90b668af22672f21c9309bbf0fe399c11b551c77"
-behavior_frame_hash = "44852657caaf526eea181995904e4b5777dc88e087ab422ceebaa2e1313cd99f"
-[[simulation.scenario]]
-id = "falsification-probe"
-scenario_hash = "680ffc1c8c3bab6a636027f424eb963ac439cfdef1d69f9946a301ea285915b1"
-behavior_state_hash = "fccdb5da65abb9105b40d5f07067932658bd6ccd3a8bff96d3b77715247ccba2"
-behavior_frame_hash = "1e53b5b51a0369061b865f78bd323bf92fe76449005fb3d5d946457e169ce14a"
 
 [[simulation]]
 id = "epidemic-seir-spatial"
 [[simulation.scenario]]
 id = "baseline"
 scenario_hash = "30808345fdf0a300bf0ec1a1efeb0e2447c45cd8506855b57922f87ad15c958b"
-behavior_state_hash = "8ec912fec4a6e5e3493f2bbe7c7f83a9c21e3790aa39331db6b6ba1dfaa85140"
-behavior_frame_hash = "f5e0e0088026d77b0db9f9c973eb2a066c3b34e3bc96be717c39fcc7a69a3843"
+behavior_state_hash = "ac5ae94154db614199e927d2c6970466564f3ab8098122e67a3f07c48f46bf86"
 [[simulation.scenario]]
 id = "falsification-probe"
 scenario_hash = "70af8d964f6b1cc9f13839b0b41cd218e61697eea28772ba268ff79ddb815718"
-behavior_state_hash = "fad4cacf6ba52cf2b78f9e87afb10915a5f0e8589fd8fb3d87aef56da240d514"
-behavior_frame_hash = "fc65b3bc31c4b029da7dfbab319c6fa64f042c3e6457a5d6cda9cd97d93570bd"
+behavior_state_hash = "840a0498a59c375f00e04c278f671e5cc103042b5a2065760efdb5f97e731a4e"
 
 [[simulation]]
 id = "glass-kernel-os"
@@ -61,12 +39,10 @@ id = "glass-kernel-os"
 id = "baseline"
 scenario_hash = "76872347fbc59196c6dc56130d1178afafaf351c61c23b44b81c9ebcb70fc7e7"
 behavior_state_hash = "3b96636091d5586fffade15dce8a164366f6d4aa2b8c549fd0e882841ecaa2f2"
-behavior_frame_hash = "2ec19df8c91a2c51c1068bf6fa15b25c1dd8e063ee3a22b4cbd4cbff5d05e0d9"
 [[simulation.scenario]]
 id = "falsification-probe"
 scenario_hash = "80b4d2280193f8efd9e0b0025d17dd4a0c1f5b49f61b0424673f48cceed97575"
 behavior_state_hash = "0b091ce6477fdccdf48c373fbe6daba159d84304924cfabcd991470588e91840"
-behavior_frame_hash = "7535c846b0e03cb4eaa79d62caced9b73e447f9277c6735e47c8f31b54f2245d"
 
 [[simulation]]
 id = "k8s-living-rack"
@@ -74,12 +50,10 @@ id = "k8s-living-rack"
 id = "baseline"
 scenario_hash = "c5ec4f04edfe1bccaa4cf647966daf4fda18273a9c2b755cbe34b3f80701c829"
 behavior_state_hash = "3c220cd12d92db8f7dd8408cedb2bf03945e889f0ee991918e28c5e706f98638"
-behavior_frame_hash = "51a341e0742bab3ae2fbe53c780bf267f1f458823284de5d385bcc0aeb079843"
 [[simulation.scenario]]
 id = "falsification-probe"
 scenario_hash = "faad33042106edd5d7fdc2443fb9e22a6304622f15f0d52d88701a950051c1b3"
 behavior_state_hash = "8a5d04b7f718d77564f552669028fd766fbb3f1694684038353d16754abd1306"
-behavior_frame_hash = "7b90e6923d7948740a5856dd04da42ff80c63d638239712222de4f7e0e6d2686"
 
 [[simulation]]
 id = "llm-gpu-theater"
@@ -87,9 +61,7 @@ id = "llm-gpu-theater"
 id = "baseline"
 scenario_hash = "dcb21ae2b8698d5eb8db01d1de3d2277a5d0ac2a59f8719601de773ba68b5361"
 behavior_state_hash = "a4d15b14a79e9e60ec47b410db67cd7f0aaa6b076bd01bf8680db6d29f9b0dcb"
-behavior_frame_hash = "4397e4c2fa3281fe456e9bd1e2dd5cdb7b3b27088d7a2a1e9c30c6d44c9f7916"
 [[simulation.scenario]]
 id = "falsification-probe"
 scenario_hash = "4c5d19cf7d5f6045b42031e11d8e7fc0a9fb9d5f434af22bf7ef45458da740f6"
 behavior_state_hash = "9b45b156a21dc751c1f436195397eac373e208d390f91a7b5682231e517972b6"
-behavior_frame_hash = "d0a9ffa9deeccc4f980305c1a9b78db83444e5bc34243787b384ea843ffb5824"

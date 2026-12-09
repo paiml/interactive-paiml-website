@@ -7,13 +7,11 @@ BUCKET="${S3_BUCKET:-interactive.paiml.com-production-mces4cme}"
 REGION="${AWS_REGION:-us-east-1}"
 DIST_ID="${CF_DIST_ID:-ELY820FVFXAFF}"
 LIVE_URL="${LIVE_URL:-https://interactive.paiml.com}"
-# CloudFront Response Headers Policy target for distribution ELY820FVFXAFF (SITE-AUDIT-001 A-04/A-06):
-# - Remove `X-Frame-Options: DENY` so `?embed=1` interactive pages render inside allowed iframes.
-# - Enforce CSP framing allowlist via response header:
-#   frame-ancestors 'self' https://*.coursera.org https://*.paiml.com https://noahgift.com
-# - Ensure Default Root Object (`index.html`) uses the managed CachingOptimized + Compress policy
-#   so `/` returns `x-cache: Hit from cloudfront` with `content-encoding: br` (A-06).
-CF_FRAME_ANCESTORS="frame-ancestors 'self' https://*.coursera.org https://*.paiml.com https://noahgift.com"
+# NOT done by this script (SITE-AUDIT-001 A-04 and A-06): the CloudFront response-headers policy for
+# distribution ELY820FVFXAFF. The target is to drop `X-Frame-Options: DENY`, send a `frame-ancestors`
+# allow-list header so `?embed=1` pages render inside allowed iframes, and compress and cache `/`.
+# Nothing here applies or checks that policy. Pages must not set framing rules in a meta tag
+# (site-gates checks that), because the response header is the only place browsers honour them.
 POSTER_CATEGORIES="models simulations solutions cheatsheets math games terminals maps finance notebooks"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "${SCRIPT_DIR}")"
@@ -159,6 +157,53 @@ stage_compressed_wasm() {
         err "anti-vacuity refusal: staged 0 compressed .wasm files from ${src_dir}"
         return 1
     fi
+}
+
+first_staged_wasm_key() {
+    local stage_dir="$1"
+    local f=''
+    for f in "${stage_dir}"/*/*.wasm; do
+        if [ -s "${f}" ]; then
+            printf '%s\n' "${f#"${stage_dir}"/}"
+            return 0
+        fi
+    done
+    err "no staged .wasm found in ${stage_dir}"
+    return 1
+}
+
+# $1 is the `[ContentType,ContentEncoding]` text output of `aws s3api head-object`, tab separated.
+validate_wasm_object_headers() {
+    local head="$1"
+    local encoding="$2"
+    local tab=''
+    tab="$(printf '\t')"
+    local ctype="${head%%"${tab}"*}"
+    local cenc="${head#*"${tab}"}"
+    if [ "${ctype}" != "application/wasm" ]; then
+        err "uploaded .wasm has Content-Type '${ctype}', expected application/wasm"
+        return 1
+    fi
+    if [ "${cenc}" != "${encoding}" ]; then
+        err "uploaded .wasm has Content-Encoding '${cenc}', expected '${encoding}'"
+        return 1
+    fi
+    return 0
+}
+
+probe_wasm_object_headers() {
+    local key="$1"
+    local encoding="$2"
+    if [ "${DRY_RUN}" -eq 1 ]; then
+        printf '[dry-run] probe_wasm_object_headers s3://%s/%s expects application/wasm %s\n' "${BUCKET}" "${key}" "${encoding}"
+        return 0
+    fi
+    local head=''
+    if ! head="$(aws s3api head-object --bucket "${BUCKET}" --key "${key}" --region "${REGION}" --query '[ContentType,ContentEncoding]' --output text)"; then
+        err "head-object failed for s3://${BUCKET}/${key}"
+        return 1
+    fi
+    validate_wasm_object_headers "${head}" "${encoding}"
 }
 
 validate_public_dir() {
@@ -390,6 +435,18 @@ deploy_site() {
     fi
     local backup_prefix="s3://${BUCKET}/_backups/pre-cutover-${stamp}/"
 
+    # Compress the active .wasm bundles BEFORE anything is published, so a failure here (no
+    # compressor, an empty bundle) leaves the live site untouched (A-05).
+    local wasm_encoding=''
+    wasm_encoding="$(detect_wasm_encoding)"
+    printf 'deploy: .wasm wire encoding: %s\n' "${wasm_encoding}" >&2
+    local wasm_stage=''
+    wasm_stage="$(mktemp -d)"
+    TMP_WASM_STAGE="${wasm_stage}"
+    stage_compressed_wasm "${dir}" "${wasm_stage}" "${wasm_encoding}"
+    local wasm_probe_key=''
+    wasm_probe_key="$(first_staged_wasm_key "${wasm_stage}")"
+
     # 1. Pre-cutover snapshot (excludes _backups/ to prevent recursion)
     run_cmd aws s3 sync "s3://${BUCKET}/" "${backup_prefix}" \
         --region "${REGION}" \
@@ -442,13 +499,7 @@ deploy_site() {
         --content-type "text/javascript" \
         --cache-control "public, max-age=31536000, immutable"
 
-    # Pre-compress active .wasm bundles so CloudFront never serves raw uncompressed WASM (A-05).
-    local wasm_encoding=''
-    wasm_encoding="$(detect_wasm_encoding)"
-    local wasm_stage=''
-    wasm_stage="$(mktemp -d)"
-    TMP_WASM_STAGE="${wasm_stage}"
-    stage_compressed_wasm "${dir}" "${wasm_stage}" "${wasm_encoding}"
+    # Upload the pre-compressed active .wasm bundles staged above (A-05).
     run_cmd aws s3 sync "${wasm_stage}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
         "${wasm_includes[@]}" \
@@ -457,9 +508,8 @@ deploy_site() {
         --cache-control "public, max-age=31536000, immutable"
     rm -rf -- "${wasm_stage:?}"
     TMP_WASM_STAGE=''
-    if [ "${DRY_RUN}" -eq 1 ]; then
-        printf '[dry-run] cloudfront-csp-policy: %s\n' "${CF_FRAME_ANCESTORS}"
-    fi
+    # Read one uploaded object back: a compressed body stored without its encoding breaks every page.
+    probe_wasm_object_headers "${wasm_probe_key}" "${wasm_encoding}"
 
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
@@ -521,6 +571,9 @@ if [ "${tool}" = "curl" ] && [ "${1:-}" != "-fsSI" ]; then
     printf '404|text/html'
     exit 0
 fi
+if [ "${tool}" = "aws" ] && [ "${1:-}" = "s3api" ]; then
+    printf 'application/wasm\t%s\n' "${STUB_WASM_ENCODING:-None}"
+fi
 [ "${tool}" != "${STUB_FAIL:-}" ]
 STUB
     chmod 0755 "${bin}/stub"
@@ -547,6 +600,7 @@ with_stubbed_tools() {
         fi
         export STUB_FAIL="${fail_tool}"
         export STUB_CALLS="${calls}"
+        export STUB_WASM_ENCODING="${STUB_WASM_ENCODING_OVERRIDE:-$(detect_wasm_encoding)}"
         BUCKET='self-test.invalid'
         DIST_ID='SELFTEST'
         LIVE_URL='https://self-test.invalid'
@@ -588,6 +642,10 @@ self_test_gate_failures() {
     if [ "${rc}" -ne 0 ] || ! grep -q '^aws ' "${calls}"; then
         die "self-test failed: stubbed deploy with passing gates did not publish"
     fi
+    if ! grep -q '^aws .* s3api head-object ' "${calls}" ||
+        ! grep -q '^aws .* cloudfront create-invalidation ' "${calls}"; then
+        die "self-test failed: passing deploy skipped the .wasm read-back or the CDN invalidation"
+    fi
     local crate_dir
     crate_dir="$(dirname "${E2E_MANIFEST}")"
     if ! grep -qFx "cargo ${crate_dir} test --locked" "${calls}" ||
@@ -597,6 +655,20 @@ self_test_gate_failures() {
     if ! grep -qFx "audit ${public} []" "${calls}" ||
         ! grep -qFx "audit ${public} [https://self-test.invalid]" "${calls}"; then
         die "self-test failed: E2E tests did not receive the audit directory and URL"
+    fi
+    # A compressed .wasm stored without its encoding fails the deploy before the CDN is invalidated.
+    set +e
+    STUB_WASM_ENCODING_OVERRIDE='None' with_stubbed_tools "${stubs}" none "${calls}" deploy_site "${public}" > "${log}" 2>&1
+    rc=$?
+    set -e
+    if [ "${rc}" -eq 0 ]; then
+        die "self-test failed: deploy exited 0 with an uploaded .wasm that has no Content-Encoding"
+    fi
+    if ! grep -q '^aws .* s3api head-object ' "${calls}"; then
+        die "self-test failed: the uploaded .wasm was never fetched back"
+    fi
+    if grep -q '^aws .* cloudfront create-invalidation ' "${calls}"; then
+        die "self-test failed: CDN invalidated despite a .wasm with no Content-Encoding"
     fi
     # The gate functions also fail closed when a caller's `if` or `||` switches errexit off.
     for tool in probador cargo; do
@@ -782,11 +854,28 @@ self_test() {
     if ! grep -qF "${pat_png}" "${dry_log}" || ! grep -qF 'image/png' "${dry_log}"; then
         die "self-test failed: PNG poster sync missing from dry-run"
     fi
-    if ! grep -qF -- '--content-encoding' "${dry_log}"; then
-        die "self-test failed: pre-compressed .wasm --content-encoding missing from dry-run"
+    if ! grep -qE -- '--content-type application/wasm --content-encoding (br|gzip) ' "${dry_log}"; then
+        die "self-test failed: the .wasm sync does not set --content-encoding next to application/wasm"
     fi
-    if ! grep -qF "frame-ancestors 'self'" "${dry_log}"; then
-        die "self-test failed: CloudFront frame-ancestors policy note missing from dry-run"
+    if ! grep -qE 'probe_wasm_object_headers s3://[^ /]+/[a-z0-9_-]+/[a-z0-9_]+_web_bg\.[0-9a-f]+\.wasm expects application/wasm (br|gzip)' "${dry_log}"; then
+        die "self-test failed: uploaded .wasm read-back missing from dry-run"
+    fi
+    local hdr_tab=''
+    hdr_tab="$(printf '\t')"
+    if ! validate_wasm_object_headers "application/wasm${hdr_tab}br" "br"; then
+        die "self-test failed: wasm read-back rejected a correct object"
+    fi
+    if ! must_fail validate_wasm_object_headers "application/wasm${hdr_tab}None" "br"; then
+        die "self-test failed: wasm read-back accepted an object with no Content-Encoding"
+    fi
+    if ! must_fail validate_wasm_object_headers "application/wasm${hdr_tab}gzip" "br"; then
+        die "self-test failed: wasm read-back accepted the wrong Content-Encoding"
+    fi
+    if ! must_fail validate_wasm_object_headers "binary/octet-stream${hdr_tab}br" "br"; then
+        die "self-test failed: wasm read-back accepted the wrong Content-Type"
+    fi
+    if ! must_fail first_staged_wasm_key "${work}/nope"; then
+        die "self-test failed: first_staged_wasm_key accepted an empty stage"
     fi
     # 8b. Verify stage_compressed_wasm helper refuses bad inputs and emits valid compressed payloads
     if ! must_fail stage_compressed_wasm "${work}/nope" "${work}/stage-bad" "gzip"; then

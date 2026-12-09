@@ -3,7 +3,7 @@ name = "mp4-export-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Universal client-side 1080p MP4 exporter (ISO-BMFF H.264 muxer + WebCodecs + mandatory PAIML watermark)"
+description = "Universal client-side 1440p60 MP4 exporter, 4K60 opt-in, 1080p fallback (ISO-BMFF H.264 muxer + WebCodecs + mandatory PAIML watermark)"
 
 [workspace]
 
