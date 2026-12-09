@@ -24,7 +24,8 @@ pub fn wilson_95(k: u32, n: u32) -> (f32, f32, f32) {
     )
 }
 
-/// Empirical CDF of total goals per match (`k = 0..=10`) with exact quartiles.
+/// Empirical CDF of total goals per match (exact counts for `k = 0..=9`; totals `>= 10` folded
+/// into tail bin `10`) with exact quartiles.
 #[derive(Clone, Debug)]
 pub struct EcdfGoals {
     pub cdf: [f32; 11],
@@ -42,12 +43,13 @@ pub fn compute_ecdf_goals(db: &SoccerDb) -> EcdfGoals {
         let g = (usize::from(m.home_team_goal) + usize::from(m.away_team_goal)).min(10);
         counts[g] += 1;
     }
-    let total = db.matches.len().max(1) as u32;
+    let total_matches = db.matches.len() as u32;
+    let denom = db.matches.len().max(1) as f32;
     let mut cdf = [0.0_f32; 11];
     let mut cum = 0u32;
     for k in 0..11 {
         cum += counts[k];
-        cdf[k] = (cum as f32) / (total as f32);
+        cdf[k] = (cum as f32) / denom;
     }
     let q_at = |q: f32| -> f32 {
         // Exact empirical discrete quantile: smallest integer k where CDF(k) >= q.
@@ -59,11 +61,14 @@ pub fn compute_ecdf_goals(db: &SoccerDb) -> EcdfGoals {
         p25: q_at(0.25),
         p50: q_at(0.50),
         p75: q_at(0.75),
-        total_matches: total,
+        total_matches,
     }
 }
 
-/// Histogram of `Player_Attributes.overall_rating` (16 bins covering `48..=95`).
+/// Histogram of `Player_Attributes.overall_rating` (16 three-point bins covering `48..=95`).
+///
+/// Ratings `< 48` fold into bin 0 and `>= 96` fold into bin 15, while `mean` and `median`
+/// report the exact unclamped distribution.
 #[derive(Clone, Debug)]
 pub struct RatingHistogram {
     pub bins: [u32; 16],
@@ -628,7 +633,10 @@ pub fn compute_confounder_data(db: &SoccerDb) -> ConfounderData {
     }
 }
 
-/// Top-16 players z-scored on `overall_rating` and `potential` (`c2-zscore-shelf`).
+/// Top players (up to 16) from the latest season snapshot (`c2-zscore-shelf`).
+///
+/// Standardized (z-scored) on `overall_rating` and `potential` against that same latest-season
+/// snapshot present in `db.player_attributes`.
 #[derive(Clone, Copy, Debug)]
 pub struct PlayerZRow {
     pub id: u32,
@@ -636,45 +644,51 @@ pub struct PlayerZRow {
     pub z_potential: f32,
 }
 
+fn latest_season_mean_sd(db: &SoccerDb, latest_season: u8) -> (f64, f64, f64, f64) {
+    let mut count = 0usize;
+    let mut sum_ov = 0.0_f64;
+    let mut sum_po = 0.0_f64;
+    for p in db
+        .player_attributes
+        .iter()
+        .filter(|p| p.season_idx == latest_season)
+    {
+        count += 1;
+        sum_ov += f64::from(p.overall_rating);
+        sum_po += f64::from(p.potential);
+    }
+    let n = count.max(1) as f64;
+    let m_ov = sum_ov / n;
+    let m_po = sum_po / n;
+    let mut var_ov = 0.0_f64;
+    let mut var_po = 0.0_f64;
+    for p in db
+        .player_attributes
+        .iter()
+        .filter(|p| p.season_idx == latest_season)
+    {
+        var_ov += (f64::from(p.overall_rating) - m_ov).powi(2);
+        var_po += (f64::from(p.potential) - m_po).powi(2);
+    }
+    (
+        m_ov,
+        m_po,
+        (var_ov / n).sqrt().max(1.0),
+        (var_po / n).sqrt().max(1.0),
+    )
+}
+
 #[must_use]
 pub fn compute_top_player_zscores(db: &SoccerDb) -> Vec<PlayerZRow> {
-    let n = db.player_attributes.len().max(1) as f64;
-    let m_ov = db
-        .player_attributes
-        .iter()
-        .map(|p| f64::from(p.overall_rating))
-        .sum::<f64>()
-        / n;
-    let m_po = db
-        .player_attributes
-        .iter()
-        .map(|p| f64::from(p.potential))
-        .sum::<f64>()
-        / n;
-    let sd_ov = (db
-        .player_attributes
-        .iter()
-        .map(|p| (f64::from(p.overall_rating) - m_ov).powi(2))
-        .sum::<f64>()
-        / n)
-        .sqrt()
-        .max(1.0);
-    let sd_po = (db
-        .player_attributes
-        .iter()
-        .map(|p| (f64::from(p.potential) - m_po).powi(2))
-        .sum::<f64>()
-        / n)
-        .sqrt()
-        .max(1.0);
-
-    // Scan ALL latest-snapshot rows (max season_idx present) and maintain exact top 16 without driftsort.
+    // Standardize and rank against the SAME latest-season snapshot (max season_idx present)
+    // and maintain exact top 16 without driftsort.
     let latest_season = db
         .player_attributes
         .iter()
         .map(|p| p.season_idx)
         .max()
         .unwrap_or(0);
+    let (m_ov, m_po, sd_ov, sd_po) = latest_season_mean_sd(db, latest_season);
     let mut top = Vec::<PlayerZRow>::with_capacity(17);
     for p in db
         .player_attributes
@@ -977,7 +991,9 @@ mod tests {
                 .any(|p| p.player_api_id == row.id && p.season_idx == default_max));
         }
 
-        // Inject a newer snapshot at default_max + 1 (e.g. season 7) and verify it is ranked.
+        // Inject a single newer snapshot at default_max + 1: the shelf returns up to 16 players
+        // from that latest snapshot (here 1, with z=0.0 relative to its own 1-row snapshot, and
+        // format_cached_3 dynamically reports "Top {len} players").
         let mut newest = db.player_attributes[0].clone();
         newest.player_api_id = 999_999;
         newest.season_idx = default_max + 1;
@@ -987,6 +1003,8 @@ mod tests {
         let updated = compute_top_player_zscores(&db);
         assert_eq!(updated.len(), 1);
         assert_eq!(updated[0].id, 999_999);
+        assert_eq!(updated[0].z_overall, 0.0);
+        assert_eq!(updated[0].z_potential, 0.0);
     }
 
     #[test]
@@ -1026,6 +1044,12 @@ mod tests {
         // Even [60, 70, 80, 90] -> 2nd order statistic 70.0.
         let h4 = hist_for(&[60, 70, 80, 90]);
         assert_eq!(h4.median, 70.0);
+
+        // Out-of-range ratings fold into edge bins 0 (<48) and 15 (>=96) while mean stays exact.
+        let h_edge = hist_for(&[40, 99]);
+        assert_eq!(h_edge.bins[0], 1);
+        assert_eq!(h_edge.bins[15], 1);
+        assert!((h_edge.mean - 69.5).abs() < 1e-4);
     }
 
     #[test]
@@ -1048,8 +1072,9 @@ mod tests {
         let _ = compute_confounder_data(&db);
         let _ = compute_league_z_matrix(&db);
 
-        // Empty matches DB: ribbon, bootstrap, and all kernels succeed without panic.
+        // Empty matches DB: ecdf reports n=0, ribbon/bootstrap and all kernels succeed cleanly.
         db.matches.clear();
+        assert_eq!(compute_ecdf_goals(&db).total_matches, 0);
         assert_eq!(compute_running_rate_ribbon(&db).len(), 0);
         let boot_empty = compute_bootstrap_cloud(&db, DEFAULT_SEED, 100);
         assert_eq!(boot_empty.samples.len(), 0);

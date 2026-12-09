@@ -484,9 +484,9 @@ impl DdsC2Controller {
 
     /// Toggle play/pause state.
     ///
-    /// User-initiated playback explicitly overrides `prefers-reduced-motion: reduce` (leaving
-    /// `is_reduced_motion()` true so reduced-motion geometry cues stay active while allowing
-    /// the learner to animate on demand).
+    /// User-initiated playback is an explicit override of `prefers-reduced-motion: reduce`:
+    /// pressing Play resumes time advancement and camera auto-orbit in `step_inner` while keeping
+    /// `is_reduced_motion()` true so reduced-motion geometry-freeze cues remain active.
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
         self.flags &= !FLAG_PAUSED_BY_REDUCED;
@@ -828,9 +828,10 @@ impl DdsC2Controller {
 
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
     ///
-    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
-    /// keys so `league=GER&preset=c2-league-z-terrain` and `preset=c2-league-z-terrain&league=GER`
-    /// yield identical state.
+    /// Processes `preset=` in pass 1 (resetting preset defaults and `db.seed`) and `scenario=` in
+    /// pass 2 before remaining keys in pass 3, so `league=GER&preset=c2-league-z-terrain`,
+    /// `league=FRA&scenario=1`, and their reversed forms yield identical state. Remaining keys in
+    /// pass 3 apply left-to-right with standard last-write-wins semantics.
     pub fn apply_params(&mut self, spec: &str) {
         for (key, val) in spec
             .split(['&', ';', ',', '\n', ' '])
@@ -844,7 +845,15 @@ impl DdsC2Controller {
             .split(['&', ';', ',', '\n', ' '])
             .filter_map(Self::split_param_pair)
         {
-            if key != "preset" {
+            if key == "scenario" {
+                self.set_scenario_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" && key != "scenario" {
                 self.apply_discrete_override(key, val);
                 self.apply_numeric_override(key, val);
             }
@@ -2045,6 +2054,14 @@ mod tests {
         let mut boot = DdsC2Controller::new(DdsC2Preset::BootstrapCloud, false);
         boot.apply_params("season_count=100");
         assert!(boot.params.bar_scale.is_none());
+
+        // Order-independent scenario= in apply_params (pass 2 runs before pass-3 league=).
+        let mut s_ab = DdsC2Controller::new(DdsC2Preset::LeagueBoxArray, false);
+        let mut s_ba = DdsC2Controller::new(DdsC2Preset::LeagueBoxArray, false);
+        s_ab.apply_params("scenario=1&league=FRA");
+        s_ba.apply_params("league=FRA&scenario=1");
+        assert_eq!(s_ab.scenario_label(), "FRA · France");
+        assert_eq!(s_ab.scenario_label(), s_ba.scenario_label());
 
         // Explicit seed=1209 at scenario 0 causes next cycle_scenario() to skip 1209 -> 1210.
         let mut sc = DdsC2Controller::new(DdsC2Preset::PercentileStaircase, false);
