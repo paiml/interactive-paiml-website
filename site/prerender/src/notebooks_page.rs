@@ -770,12 +770,23 @@ fn plot_cell(n: &NotebookEntry, poster_src: &str, wasm_sha256: &str) -> El {
         .class("nb-cell-output")
         .child(stage)
         .child(controls)
-        .child(mp4_export_bar(
-            &n.slug,
-            &n.title,
-            "canvas[data-notebook-preset]",
-            "[data-nb-assertion],[data-nb-telemetry]",
-        ))
+        .child({
+            let page_url = format!("interactive.paiml.com/notebooks/{}/", n.slug);
+            let static_contract = format!("{} | {}", n.notebook_id, n.contract);
+            let code_link = format!("{} ({})", n.dataset_id, n.license_spdx);
+            mp4_export_bar(
+                &n.slug,
+                &n.title,
+                "canvas[data-notebook-preset]",
+                "[data-nb-assertion],[data-nb-telemetry]",
+                crate::page::Mp4ExportMeta {
+                    url: &page_url,
+                    math: &n.equation_label,
+                    static_contract: &static_contract,
+                    code_link: &code_link,
+                },
+            )
+        })
         .child(kpis)
         .child(
             el("div").class("sim-readouts").child(

@@ -645,12 +645,22 @@ fn apr_inference_stage(m: &ModelEntry, sha256: &str, profile: &FamilyProfile) ->
                         .text("Reset Query"),
                 ),
         )
-        .child(mp4_export_bar(
-            &m.slug,
-            &m.title,
-            "canvas[data-apr-model]",
-            "[data-apr-status],[data-apr-metric],[data-sim-invariant]",
-        ))
+        .child({
+            let page_url = format!("interactive.paiml.com/models/{}/", m.slug);
+            let static_contract = format!("{} | {}", m.model_id, m.contract);
+            mp4_export_bar(
+                &m.slug,
+                &m.title,
+                "canvas[data-apr-model]",
+                "[data-apr-status],[data-apr-metric],[data-sim-invariant]",
+                crate::page::Mp4ExportMeta {
+                    url: &page_url,
+                    math: &m.equation_label,
+                    static_contract: &static_contract,
+                    code_link: &m.cli_run,
+                },
+            )
+        })
         .child(apr_contract_editor(&b))
 }
 

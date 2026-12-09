@@ -32,6 +32,7 @@ ids = [
     "halley-eccentric-comet",
     "harmonic-oscillator",
     "heat-diffusion-1d",
+    "heat-equation-2d",
     "hohmann-transfer",
     "ic-engine-otto",
     "importance-sampling-tail",

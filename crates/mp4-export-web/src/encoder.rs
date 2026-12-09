@@ -1,6 +1,7 @@
-//! WebCodecs H.264 (`VideoEncoder` + `VideoFrame`) and `MediaRecorder` fallback
-//! bindings strictly under `wasm32`, using minimal `#[wasm_bindgen] extern "C"` FFI
-//! and `js_sys::Reflect` — zero `web_sys_unstable_apis`, zero `Closure::once`, zero `unsafe`.
+//! WebCodecs H.264 and `MediaRecorder` fallback bindings (`wasm32` only).
+//!
+//! Supports multi-tier NASA-ERS-EXPORT-001 negotiation (`4K60 -> 1440p60 -> 1080p60 -> 1080p30`)
+//! with zero `unsafe`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,10 +13,9 @@ use wasm_bindgen::JsCast;
 use web_sys::HtmlCanvasElement;
 
 use crate::cadence::{
-    is_keyframe_index, needs_backpressure, pick_recorder_fallback, AVC_CODEC_PROBES,
-    EXPORT_BITRATE_BPS, EXPORT_FPS, FRAME_DURATION_TICKS_90K, FRAME_DURATION_US,
+    frame_duration_us_for, frame_timestamp_us_for, is_keyframe_index_for, needs_backpressure,
+    pick_recorder_fallback, ExportTier,
 };
-use crate::framing::{EXPORT_HEIGHT, EXPORT_WIDTH};
 use crate::muxer::Mp4Muxer;
 
 #[wasm_bindgen]
@@ -32,16 +32,14 @@ extern "C" {
     #[wasm_bindgen(method)]
     fn configure(this: &JsVideoEncoder, config: &Object);
 
-    #[wasm_bindgen(method, catch)]
-    fn encode(this: &JsVideoEncoder, frame: &JsVideoFrame, options: &Object)
-        -> Result<(), JsValue>;
+    #[wasm_bindgen(method)]
+    fn encode(this: &JsVideoEncoder, frame: &JsVideoFrame, options: &Object);
 
     #[wasm_bindgen(method)]
     fn flush(this: &JsVideoEncoder) -> Promise;
 
-    /// Throws `InvalidStateError` if an encoder error already closed it.
-    #[wasm_bindgen(method, catch)]
-    fn close(this: &JsVideoEncoder) -> Result<(), JsValue>;
+    #[wasm_bindgen(method)]
+    fn close(this: &JsVideoEncoder);
 
     #[wasm_bindgen(method, getter, js_name = encodeQueueSize)]
     fn encode_queue_size(this: &JsVideoEncoder) -> u32;
@@ -83,8 +81,16 @@ extern "C" {
     pub fn size(this: &JsBlob) -> f64;
 }
 
-pub fn set_prop(obj: &Object, key: &str, val: &JsValue) {
+pub fn set_prop(obj: &JsValue, key: &str, val: &JsValue) {
     let _ = Reflect::set(obj, &JsValue::from_str(key), val);
+}
+
+pub fn set_str(obj: &JsValue, key: &str, val: &str) {
+    set_prop(obj, key, &JsValue::from_str(val));
+}
+
+pub fn set_f64(obj: &JsValue, key: &str, val: f64) {
+    set_prop(obj, key, &JsValue::from_f64(val));
 }
 
 pub fn get_prop(obj: &JsValue, key: &str) -> JsValue {
@@ -96,77 +102,88 @@ pub fn has_global(name: &str) -> bool {
     !v.is_undefined() && !v.is_null()
 }
 
-/// Construct a zero-copy GPU `VideoFrame` from a `1920x1080` canvas at `frame_idx`.
-pub fn new_video_frame(canvas: &HtmlCanvasElement, frame_idx: u32) -> JsVideoFrame {
+/// Construct a zero-copy GPU `VideoFrame` at exact drift-free timestamp for `fps`.
+pub fn new_video_frame(canvas: &HtmlCanvasElement, frame_idx: u32, fps: u32) -> JsVideoFrame {
     let init = Object::new();
-    set_prop(
+    set_f64(
         &init,
         "timestamp",
-        &JsValue::from_f64(f64::from(frame_idx) * (FRAME_DURATION_US as f64)),
+        frame_timestamp_us_for(frame_idx, fps) as f64,
     );
-    set_prop(
+    set_f64(
         &init,
         "duration",
-        &JsValue::from_f64(FRAME_DURATION_US as f64),
+        frame_duration_us_for(frame_idx, fps) as f64,
     );
     JsVideoFrame::new_from_canvas(canvas, &init)
 }
 
-fn build_encoder_config(codec: &str) -> Object {
+fn build_encoder_config(tier: ExportTier, codec: &str) -> Object {
+    let (w, h) = tier.dims();
     let cfg = Object::new();
-    set_prop(&cfg, "codec", &JsValue::from_str(codec));
-    set_prop(&cfg, "width", &JsValue::from_f64(f64::from(EXPORT_WIDTH)));
-    set_prop(&cfg, "height", &JsValue::from_f64(f64::from(EXPORT_HEIGHT)));
-    set_prop(
-        &cfg,
-        "bitrate",
-        &JsValue::from_f64(f64::from(EXPORT_BITRATE_BPS)),
-    );
-    set_prop(&cfg, "framerate", &JsValue::from_f64(f64::from(EXPORT_FPS)));
-    set_prop(&cfg, "latencyMode", &JsValue::from_str("realtime"));
-    // No `hardwareAcceleration`: `prefer-hardware` reports "unsupported" on a browser
-    // that only has a software H.264 encoder, which skips WebCodecs altogether.
+    set_str(&cfg, "codec", codec);
+    set_f64(&cfg, "width", f64::from(w));
+    set_f64(&cfg, "height", f64::from(h));
+    set_f64(&cfg, "bitrate", f64::from(tier.bitrate_bps()));
+    set_f64(&cfg, "framerate", f64::from(tier.fps()));
+    set_str(&cfg, "latencyMode", "realtime");
     let avc = Object::new();
-    set_prop(&avc, "format", &JsValue::from_str("avc"));
+    set_str(&avc, "format", "avc");
     set_prop(&cfg, "avc", &avc);
     cfg
 }
 
-/// Probe WebCodecs H.264 profiles in spec order via callback chain.
-pub fn probe_webcodecs_config<F: FnOnce(Option<Object>) + 'static>(on_done: F) {
+type ProbeCb = Box<dyn FnOnce(Option<(ExportTier, Object)>)>;
+type FinishCb = Box<dyn FnOnce(Result<(JsBlob, &'static str), &'static str>)>;
+
+/// Probe WebCodecs H.264 starting from `requested` and walking down the fallback ladder
+/// (`4k60 -> 1440p60 -> 1080p60 -> 1080p30`), returning `(negotiated_tier, config)`.
+pub fn probe_webcodecs_tier<F: FnOnce(Option<(ExportTier, Object)>) + 'static>(
+    requested: ExportTier,
+    on_done: F,
+) {
+    probe_webcodecs_tier_dyn(requested, Box::new(on_done));
+}
+
+fn probe_webcodecs_tier_dyn(requested: ExportTier, on_done: ProbeCb) {
     if !has_global("VideoEncoder") || !has_global("VideoFrame") {
         on_done(None);
         return;
     }
     let cb = Rc::new(RefCell::new(Some(on_done)));
-    probe_at(0, &cb);
+    probe_tier_at(requested, 0, &cb);
 }
 
-fn probe_at<F: FnOnce(Option<Object>) + 'static>(idx: usize, on_done: &Rc<RefCell<Option<F>>>) {
-    let Some(&codec) = AVC_CODEC_PROBES.get(idx) else {
-        if let Ok(mut slot) = on_done.try_borrow_mut() {
+fn probe_tier_at(tier: ExportTier, idx: usize, on_done: &Rc<RefCell<Option<ProbeCb>>>) {
+    let probes = tier.codec_probes();
+    let Some(&codec) = probes.get(idx) else {
+        if let Some(next_tier) = tier.fallback() {
+            probe_tier_at(next_tier, 0, on_done);
+        } else if let Ok(mut slot) = on_done.try_borrow_mut() {
             if let Some(cb) = slot.take() {
                 cb(None);
             }
         }
         return;
     };
-    let cfg = build_encoder_config(codec);
+    let cfg = build_encoder_config(tier, codec);
     let cfg_ok = cfg.clone();
     let d_ok = Rc::clone(on_done);
     let on_res = Closure::<dyn FnMut(JsValue)>::new(move |res: JsValue| {
         if get_prop(&res, "supported").as_bool().unwrap_or(false) {
             if let Ok(mut slot) = d_ok.try_borrow_mut() {
                 if let Some(cb) = slot.take() {
-                    cb(Some(cfg_ok.clone()));
+                    cb(Some((tier, cfg_ok.clone())));
                 }
             }
         } else {
-            probe_at(idx + 1, &d_ok);
+            probe_tier_at(tier, idx + 1, &d_ok);
         }
     });
     let d_err = Rc::clone(on_done);
-    let on_rej = Closure::<dyn FnMut(JsValue)>::new(move |_err: JsValue| probe_at(idx + 1, &d_err));
+    let on_rej = Closure::<dyn FnMut(JsValue)>::new(move |_err: JsValue| {
+        probe_tier_at(tier, idx + 1, &d_err);
+    });
     let _ = JsVideoEncoder::is_config_supported(&cfg).then2(&on_res, &on_rej);
     on_res.forget();
     on_rej.forget();
@@ -174,6 +191,7 @@ fn probe_at<F: FnOnce(Option<Object>) + 'static>(idx: usize, on_done: &Rc<RefCel
 
 /// Active WebCodecs H.264 encoder session backed by our pure-Rust ISO-BMFF `Mp4Muxer`.
 pub struct WebCodecsSession {
+    tier: ExportTier,
     encoder: JsVideoEncoder,
     muxer: Rc<RefCell<Mp4Muxer>>,
     error_flag: Rc<RefCell<Option<&'static str>>>,
@@ -183,13 +201,15 @@ pub struct WebCodecsSession {
 }
 
 impl WebCodecsSession {
-    /// Configure and open a new WebCodecs H.264 encoder session. `on_fatal` runs
-    /// when the encoder reports an error, since no further output will arrive.
-    pub fn new<E: Fn() + 'static>(config: &Object, on_fatal: E) -> Self {
-        let muxer = Rc::new(RefCell::new(Mp4Muxer::new(
-            EXPORT_WIDTH as u16,
-            EXPORT_HEIGHT as u16,
-        )));
+    /// Configure and open a new WebCodecs H.264 encoder session matched to `tier`.
+    pub fn new<E: Fn() + 'static>(tier: ExportTier, config: &Object, on_fatal: E) -> Self {
+        Self::new_dyn(tier, config, Box::new(on_fatal))
+    }
+
+    fn new_dyn(tier: ExportTier, config: &Object, on_fatal: Box<dyn Fn()>) -> Self {
+        let (w, h) = tier.dims();
+        let ticks = tier.ticks_90k();
+        let muxer = Rc::new(RefCell::new(Mp4Muxer::new(w as u16, h as u16)));
         let error_flag: Rc<RefCell<Option<&'static str>>> = Rc::new(RefCell::new(None));
 
         let m_out = Rc::clone(&muxer);
@@ -214,7 +234,7 @@ impl WebCodecsSession {
             let is_key = get_prop(&chunk, "type")
                 .as_string()
                 .is_some_and(|t| t == "key");
-            mx.push_sample(buf.to_vec(), FRAME_DURATION_TICKS_90K, is_key);
+            mx.push_sample(buf.to_vec(), ticks, is_key);
         });
 
         let err_ref = Rc::clone(&error_flag);
@@ -232,6 +252,7 @@ impl WebCodecsSession {
         encoder.configure(config);
 
         Self {
+            tier,
             encoder,
             muxer,
             error_flag,
@@ -256,20 +277,17 @@ impl WebCodecsSession {
         needs_backpressure(self.queue_size())
     }
 
-    /// Install the session's only `ondequeue` handler, owned until abort/finish.
     pub fn listen_dequeue<F: FnMut(JsValue) + 'static>(&mut self, cb: F) {
+        self.listen_dequeue_dyn(Box::new(cb));
+    }
+
+    fn listen_dequeue_dyn(&mut self, cb: Box<dyn FnMut(JsValue)>) {
         let closure = Closure::<dyn FnMut(JsValue)>::new(cb);
         self.encoder
             .set_ondequeue(Some(closure.as_ref().unchecked_ref()));
         self.on_dequeue = Some(closure);
     }
 
-    fn unlisten_dequeue(&mut self) {
-        self.encoder.set_ondequeue(None);
-        self.on_dequeue = None;
-    }
-
-    /// Encode a transferred or local `VideoFrame` and immediately `frame.close()`.
     pub fn encode_frame(&self, frame: &JsVideoFrame, frame_idx: u32) -> Result<(), &'static str> {
         if let Ok(slot) = self.error_flag.try_borrow() {
             if let Some(err) = *slot {
@@ -281,35 +299,36 @@ impl WebCodecsSession {
         set_prop(
             &opts,
             "keyFrame",
-            &JsValue::from_bool(is_keyframe_index(frame_idx)),
+            &JsValue::from_bool(is_keyframe_index_for(frame_idx, self.tier)),
         );
-        let res = self.encoder.encode(frame, &opts);
+        self.encoder.encode(frame, &opts);
         frame.close();
-        res.map_err(|_| "VideoEncoder encode failed")
+        Ok(())
     }
 
-    /// Encode one `1920x1080` offscreen canvas frame and immediately `frame.close()`.
     pub fn encode_canvas(
         &self,
         canvas: &HtmlCanvasElement,
         frame_idx: u32,
     ) -> Result<(), &'static str> {
-        let frame = new_video_frame(canvas, frame_idx);
+        let frame = new_video_frame(canvas, frame_idx, self.tier.fps());
         self.encode_frame(&frame, frame_idx)
     }
 
-    /// Abort encoding immediately without flushing or muxing.
     pub fn abort(mut self) {
-        self.unlisten_dequeue();
-        let _ = self.encoder.close();
+        self.encoder.set_ondequeue(None);
+        self.on_dequeue = None;
+        self.encoder.close();
     }
 
-    /// Flush encoder, close it, and finalize into a fast-start `.mp4` `Blob`.
     pub fn finish<F: FnOnce(Result<(JsBlob, &'static str), &'static str>) + 'static>(
-        mut self,
+        self,
         on_done: F,
     ) {
-        self.unlisten_dequeue();
+        self.finish_dyn(Box::new(on_done));
+    }
+
+    fn finish_dyn(self, on_done: FinishCb) {
         let done = Rc::new(RefCell::new(Some(on_done)));
         let muxer = Rc::clone(&self.muxer);
         let error_flag = Rc::clone(&self.error_flag);
@@ -326,14 +345,16 @@ impl WebCodecsSession {
 
 fn close_session(slot: &Rc<RefCell<Option<WebCodecsSession>>>) {
     if let Ok(mut s_slot) = slot.try_borrow_mut() {
-        if let Some(s) = s_slot.take() {
-            let _ = s.encoder.close();
+        if let Some(mut s) = s_slot.take() {
+            s.encoder.set_ondequeue(None);
+            s.on_dequeue = None;
+            s.encoder.close();
         }
     }
 }
 
-fn deliver_once<F: FnOnce(Result<(JsBlob, &'static str), &'static str>)>(
-    done: &Rc<RefCell<Option<F>>>,
+fn deliver_once(
+    done: &Rc<RefCell<Option<FinishCb>>>,
     res: Result<(JsBlob, &'static str), &'static str>,
 ) {
     if let Ok(mut slot) = done.try_borrow_mut() {
@@ -343,9 +364,9 @@ fn deliver_once<F: FnOnce(Result<(JsBlob, &'static str), &'static str>)>(
     }
 }
 
-fn make_flush_ok_cb<F: FnOnce(Result<(JsBlob, &'static str), &'static str>) + 'static>(
+fn make_flush_ok_cb(
     session: Rc<RefCell<Option<WebCodecsSession>>>,
-    done: Rc<RefCell<Option<F>>>,
+    done: Rc<RefCell<Option<FinishCb>>>,
     muxer: Rc<RefCell<Mp4Muxer>>,
     error_flag: Rc<RefCell<Option<&'static str>>>,
 ) -> Closure<dyn FnMut(JsValue)> {
@@ -366,9 +387,9 @@ fn make_flush_ok_cb<F: FnOnce(Result<(JsBlob, &'static str), &'static str>) + 's
     })
 }
 
-fn make_flush_err_cb<F: FnOnce(Result<(JsBlob, &'static str), &'static str>) + 'static>(
+fn make_flush_err_cb(
     session: Rc<RefCell<Option<WebCodecsSession>>>,
-    done: Rc<RefCell<Option<F>>>,
+    done: Rc<RefCell<Option<FinishCb>>>,
 ) -> Closure<dyn FnMut(JsValue)> {
     Closure::new(move |_e: JsValue| {
         close_session(&session);
@@ -399,11 +420,11 @@ fn bytes_to_blob(bytes: &[u8], mime: &str) -> JsBlob {
     let parts = Array::new();
     parts.push(&arr);
     let bag = Object::new();
-    set_prop(&bag, "type", &JsValue::from_str(mime));
+    set_str(&bag, "type", mime);
     JsBlob::new_blob(&parts, &bag)
 }
 
-/// Fallback `MediaRecorder` session when WebCodecs H.264 is unavailable.
+/// Fallback `MediaRecorder` session locked to safe `1080p30` @ 6 Mbps when WebCodecs is unavailable.
 pub struct MediaRecorderSession {
     recorder: JsMediaRecorder,
     chunks: Rc<RefCell<Array>>,
@@ -414,7 +435,7 @@ pub struct MediaRecorderSession {
 }
 
 impl MediaRecorderSession {
-    /// Start a fallback `MediaRecorder` capturing `canvas.captureStream(30)`.
+    /// Start a fallback `MediaRecorder` capturing `canvas.captureStream(30)` at 6 Mbps.
     pub fn start_from_canvas(canvas: &HtmlCanvasElement) -> Result<Self, &'static str> {
         if !has_global("MediaRecorder") {
             return Err("No WebCodecs or MediaRecorder");
@@ -425,15 +446,18 @@ impl MediaRecorderSession {
             .dyn_into::<Function>()
             .map_err(|_| "captureStream unavailable")?;
         let stream = cap_fn
-            .call1(canvas, &JsValue::from_f64(f64::from(EXPORT_FPS)))
+            .call1(
+                canvas,
+                &JsValue::from_f64(f64::from(ExportTier::Hd1080p30.fps())),
+            )
             .map_err(|_| "captureStream failed")?;
 
         let opts = Object::new();
-        set_prop(&opts, "mimeType", &JsValue::from_str(fmt.codec_mime));
-        set_prop(
+        set_str(&opts, "mimeType", fmt.codec_mime);
+        set_f64(
             &opts,
             "videoBitsPerSecond",
-            &JsValue::from_f64(f64::from(EXPORT_BITRATE_BPS)),
+            f64::from(ExportTier::Hd1080p30.bitrate_bps()),
         );
         let recorder = JsMediaRecorder::new_recorder(&stream, &opts);
 
@@ -453,11 +477,7 @@ impl MediaRecorderSession {
                 }
             }
         });
-        let _ = Reflect::set(
-            &recorder,
-            &JsValue::from_str("ondataavailable"),
-            on_data.as_ref(),
-        );
+        set_prop(&recorder, "ondataavailable", on_data.as_ref());
         recorder.start(500);
 
         Ok(Self {
@@ -475,22 +495,20 @@ impl MediaRecorderSession {
         self.bytes.try_borrow().map_or(0, |b| *b)
     }
 
-    /// Abort recording without emitting a final Blob.
-    ///
-    /// `stop()` still queues a last `dataavailable` event, so detach the handlers
-    /// first: their closures die with `self`.
     pub fn abort(self) {
-        for handler in ["ondataavailable", "onstop"] {
-            let _ = Reflect::set(&self.recorder, &JsValue::from_str(handler), &JsValue::NULL);
-        }
+        set_prop(&self.recorder, "onstop", &JsValue::NULL);
+        set_prop(&self.recorder, "ondataavailable", &JsValue::NULL);
         self.recorder.stop();
     }
 
-    /// Stop `MediaRecorder`, await `onstop`, and assemble the final `Blob`.
     pub fn finish<F: FnOnce(Result<(JsBlob, &'static str), &'static str>) + 'static>(
         self,
         on_done: F,
     ) {
+        self.finish_dyn(Box::new(on_done));
+    }
+
+    fn finish_dyn(self, on_done: FinishCb) {
         let done = Rc::new(RefCell::new(Some(on_done)));
         let chunks = Rc::clone(&self.chunks);
         let ext = self.ext;
@@ -499,7 +517,7 @@ impl MediaRecorderSession {
         let rec_cb = Rc::clone(&rec_hold);
         let cb = Closure::<dyn FnMut(JsValue)>::new(move |_ev: JsValue| {
             let bag = Object::new();
-            set_prop(&bag, "type", &JsValue::from_str(mime));
+            set_str(&bag, "type", mime);
             let res = chunks
                 .try_borrow()
                 .map_err(|_| "chunks busy")
@@ -507,15 +525,11 @@ impl MediaRecorderSession {
             if let Ok(mut r) = rec_cb.try_borrow_mut() {
                 let _ = r.take();
             }
-            if let Ok(mut slot) = done.try_borrow_mut() {
-                if let Some(f) = slot.take() {
-                    f(res);
-                }
-            }
+            deliver_once(&done, res);
         });
         if let Ok(r) = rec_hold.try_borrow() {
             if let Some(ref s) = *r {
-                let _ = Reflect::set(&s.recorder, &JsValue::from_str("onstop"), cb.as_ref());
+                set_prop(&s.recorder, "onstop", cb.as_ref());
                 s.recorder.stop();
             }
         }
