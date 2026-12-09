@@ -68,18 +68,21 @@ fn is_whole_number(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// A size `config.json` may leave out.
-fn optional_size(config: &Config, key: &str) -> Result<Option<usize>, String> {
-    let digits = match config.get(key) {
-        None | Some(&"null") => return Ok(None),
-        Some(value) => *value,
-    };
-    if !is_whole_number(digits) {
+fn size(value: &str, key: &str) -> Result<usize, String> {
+    if !is_whole_number(value) {
         return Err(format!("{key} is not a whole number in config.json"));
     }
-    match digits.parse::<u64>() {
-        Ok(n) if n <= MAX_CONFIG_SIZE => Ok(Some(n as usize)),
+    match value.parse::<u64>() {
+        Ok(n) if n <= MAX_CONFIG_SIZE => Ok(n as usize),
         _ => Err(format!("{key} is over {MAX_CONFIG_SIZE} in config.json")),
+    }
+}
+
+/// A size `config.json` may leave out.
+fn optional_size(config: &Config, key: &str) -> Result<Option<usize>, String> {
+    match config.get(key) {
+        None | Some(&"null") => Ok(None),
+        Some(value) => size(value, key).map(Some),
     }
 }
 
