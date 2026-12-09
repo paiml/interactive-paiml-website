@@ -369,6 +369,7 @@ const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
 const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
+const FLAG_PAUSED_BY_REDUCED: u8 = 1 << 6;
 
 /// Unified pure-Rust controller for all 12 Course 6 WebGL2 simulations.
 pub struct DdsC6Controller {
@@ -385,12 +386,12 @@ pub struct DdsC6Controller {
     last_readout_ms: f64,
 }
 
-fn parse_u32_simple(s: &str) -> Option<u32> {
-    if s.is_empty() {
+fn parse_u32_bytes(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() {
         return None;
     }
     let mut acc = 0u32;
-    for b in s.bytes() {
+    for &b in bytes {
         if !b.is_ascii_digit() {
             return None;
         }
@@ -399,13 +400,32 @@ fn parse_u32_simple(s: &str) -> Option<u32> {
     Some(acc)
 }
 
+fn parse_u32_simple(s: &str) -> Option<u32> {
+    parse_u32_bytes(s.as_bytes())
+}
+
+fn split_sign_bytes(bytes: &[u8]) -> (bool, &[u8]) {
+    match bytes.split_first() {
+        Some((b'-', r)) => (true, r),
+        Some((b'+', r)) => (false, r),
+        _ => (false, bytes),
+    }
+}
+
+fn parse_exp_i32(bytes: &[u8]) -> Option<i32> {
+    let (neg, digits) = split_sign_bytes(bytes);
+    let mag = parse_u32_bytes(digits)?.min(50) as i32;
+    Some(if neg { -mag } else { mag })
+}
+
 fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     let mut val = 0.0_f32;
-    let mut frac = 0.0_f32;
+    let mut frac = 0.1_f32;
+    let mut seen_dot = false;
     let mut seen = false;
     for &b in rest {
-        if b == b'.' && frac == 0.0 {
-            frac = 0.1;
+        if b == b'.' && !seen_dot {
+            seen_dot = true;
             continue;
         }
         if !b.is_ascii_digit() {
@@ -413,26 +433,52 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
         }
         seen = true;
         let d = f32::from(b - b'0');
-        val = if frac == 0.0 {
-            val * 10.0 + d
-        } else {
-            val + d * frac
-        };
-        if frac != 0.0 {
+        if seen_dot {
+            val += d * frac;
             frac *= 0.1;
+        } else {
+            val = val * 10.0 + d;
         }
     }
     seen.then_some(val)
 }
 
-fn parse_f32_simple(s: &str) -> Option<f32> {
-    let (neg, rest) = match s.as_bytes().split_first()? {
-        (b'-', r) => (true, r),
-        (b'+', r) => (false, r),
-        _ => (false, s.as_bytes()),
+fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    if exp > 40 {
+        return if val == 0.0 { 0.0 } else { f32::INFINITY };
+    }
+    if exp < -40 {
+        return 0.0;
+    }
+    let (step, count) = if exp >= 0 {
+        (10.0_f32, exp)
+    } else {
+        (0.1_f32, -exp)
     };
-    let val = parse_unsigned_f32(rest)?;
-    Some(if neg { -val } else { val })
+    for _ in 0..count {
+        val *= step;
+    }
+    val
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = split_sign_bytes(s.as_bytes());
+    let (mantissa, exp) = match rest.iter().position(|&b| b == b'e' || b == b'E') {
+        Some(pos) => (&rest[..pos], parse_exp_i32(&rest[pos + 1..])?),
+        None => (rest, 0),
+    };
+    let base = parse_unsigned_f32(mantissa)?;
+    let scaled = scale_pow10(base, exp);
+    scaled
+        .is_finite()
+        .then_some(if neg { -scaled } else { scaled })
+}
+
+fn push_f32_2dp(dst: &mut String, val: f32) {
+    let cs = (val.max(0.0) * 100.0).round() as u64;
+    push_u64(dst, cs / 100);
+    dst.push('.');
+    push_two_digits(dst, cs % 100);
 }
 
 fn push_u64(dst: &mut String, mut n: u64) {
@@ -468,7 +514,7 @@ impl DdsC6Controller {
     pub fn new(preset: DdsC6Preset, reduced_motion: bool) -> Self {
         let mut flags = FLAG_DIRTY;
         if reduced_motion {
-            flags |= FLAG_REDUCED;
+            flags |= FLAG_REDUCED | FLAG_PAUSED_BY_REDUCED;
         } else {
             flags |= FLAG_PLAYING;
         }
@@ -523,6 +569,11 @@ impl DdsC6Controller {
     }
 
     #[must_use]
+    pub fn aria_label(&self) -> &'static str {
+        self.preset.aria_label()
+    }
+
+    #[must_use]
     pub const fn is_playing(&self) -> bool {
         (self.flags & FLAG_PLAYING) != 0
     }
@@ -546,23 +597,32 @@ impl DdsC6Controller {
 
     pub fn play(&mut self) {
         self.flags |= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
     }
 
     pub fn pause(&mut self) {
-        self.flags &= !FLAG_PLAYING;
+        self.flags &= !(FLAG_PLAYING | FLAG_PAUSED_BY_REDUCED);
     }
 
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
         self.flags |= FLAG_DIRTY;
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if reduced {
+            if (self.flags & FLAG_PLAYING) != 0 {
+                self.flags |= FLAG_PAUSED_BY_REDUCED;
+            }
             self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            if (self.flags & FLAG_PAUSED_BY_REDUCED) != 0 {
+                self.flags &= !FLAG_PAUSED_BY_REDUCED;
+                self.flags |= FLAG_PLAYING;
+            }
             self.flags |= FLAG_DIRTY;
         }
     }
@@ -579,6 +639,9 @@ impl DdsC6Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    /// Reset simulation time, steps, speed, camera, scenario, seed, and parameters to defaults
+    /// while intentionally preserving the currently active preset (including presets selected via
+    /// `setParams("preset=...")`).
     pub fn reset(&mut self) {
         if self.db.seed != DEFAULT_SEED {
             self.db = SoccerDb::generate(DEFAULT_SEED);
@@ -642,7 +705,12 @@ impl DdsC6Controller {
         self.step_inner(dt_sec * self.speed);
     }
 
-    /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
+    /// Deterministic absolute jump to simulation time `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
+    ///
+    /// Sets `time_sec = t_sec` directly regardless of playback `speed` and records the canonical
+    /// 60 Hz frame index `steps = round(t_sec * 60.0)` for that timestamp. By contrast,
+    /// `step_deterministic(dt_sec)` increments `steps` by `1` per call while advancing `time_sec`
+    /// by `dt_sec * speed`, so `steps` differs between the two APIs when `speed != 1.0`.
     /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
@@ -703,8 +771,18 @@ impl DdsC6Controller {
 
     fn set_preset_str(&mut self, val: &str) {
         if let Some(p) = DdsC6Preset::from_attr(val) {
+            let time_sec = self.params.time_sec;
+            if self.db.seed != DEFAULT_SEED {
+                self.db = SoccerDb::generate(DEFAULT_SEED);
+            }
             self.preset = p;
             self.camera = p.default_camera();
+            self.params = SceneParams {
+                time_sec,
+                ..SceneParams::default()
+            };
+            self.speed = 1.0;
+            self.scenario_idx = 0;
             self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
@@ -765,7 +843,6 @@ impl DdsC6Controller {
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
         type StrSetter = fn(&mut DdsC6Controller, &str);
         const TABLE: &[(&str, StrSetter)] = &[
-            ("preset", DdsC6Controller::set_preset_str),
             ("scenario", DdsC6Controller::set_scenario_str),
             ("step", DdsC6Controller::set_step_str),
             ("swap_shells", DdsC6Controller::set_swap_shells_str),
@@ -778,15 +855,33 @@ impl DdsC6Controller {
         }
     }
 
+    fn split_param_pair(pair: &str) -> Option<(&str, &str)> {
+        let (k, v) = pair.trim().split_once('=')?;
+        Some((k.trim(), v.trim()))
+    }
+
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
+    ///
+    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
+    /// keys so `scenario=2&preset=c6-drift-rollback-stairs` and
+    /// `preset=c6-drift-rollback-stairs&scenario=2` yield identical state.
     pub fn apply_params(&mut self, spec: &str) {
-        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
-            let Some((k, v)) = pair.trim().split_once('=') else {
-                continue;
-            };
-            let (key, val) = (k.trim(), v.trim());
-            self.apply_discrete_override(key, val);
-            self.apply_numeric_override(key, val);
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key == "preset" {
+                self.set_preset_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" {
+                self.apply_discrete_override(key, val);
+                self.apply_numeric_override(key, val);
+            }
         }
         self.sync_cache();
         self.flags |= FLAG_DIRTY;
@@ -899,15 +994,23 @@ impl DdsC6Controller {
     fn format_drift_readout(&self, s: &mut String) {
         let (_, brier) = self.cache.drift;
         let (bi, ri, bc) = drift_rollback_indices(&brier);
+        if bc == 0 {
+            s.push_str("0 breach (all <= ");
+            push_f32_2dp(s, models::BRIER_GATE_LIMIT);
+            s.push(')');
+            return;
+        }
         push_u32(s, bc);
         s.push_str(" breach (v");
         push_u32(s, (bi + 1) as u32);
-        s.push_str(">0.25) -> v");
+        s.push('>');
+        push_f32_2dp(s, models::BRIER_GATE_LIMIT);
+        s.push_str(") -> v");
         push_u32(s, (ri + 1) as u32);
     }
 
     fn format_receipt_readout(&self, s: &mut String) {
-        let trunk = [3u32, 2, 4, 5][usize::from(self.scenario_idx % 4)];
+        let trunk = scenes_b::receipt_trunk_len(self.scenario_idx) as u32;
         s.push_str("Fork @ s");
         push_u32(s, trunk);
         s.push_str(" · ");
@@ -918,13 +1021,9 @@ impl DdsC6Controller {
     }
 
     fn format_nested_readout(&self, s: &mut String) {
-        let txt = [
-            "6 rings L0..L4 · focus=All",
-            "6 rings L0..L4 · focus=L1 Unit",
-            "6 rings L0..L4 · focus=L2 Gate",
-            "6 rings L0..L4 · focus=L4 Drift",
-        ][usize::from(self.scenario_idx % 4)];
-        s.push_str(txt);
+        s.push_str("6 rings L0..L4 · focus=");
+        let label = scenes_b::nested_eval_focus(self.scenario_idx).map_or("All", |(_, lbl)| lbl);
+        s.push_str(label);
     }
 
     fn format_proposal_readout(&self, s: &mut String) {
@@ -940,13 +1039,27 @@ impl DdsC6Controller {
     }
 
     fn format_stage_hold_readout(&self, s: &mut String) {
-        let txt = [
-            "5 nodes: 1 failed · 2 held · 2 green",
-            "5 nodes: 1 failed · 3 held · 1 green",
-            "5 nodes: 1 failed · 1 held · 3 green",
-            "5 nodes: 0 failed · 0 held · 5 green",
-        ][usize::from(self.scenario_idx % 4)];
-        s.push_str(txt);
+        let states = scenes_a::stage_hold_node_states(self.scenario_idx);
+        let failed = states
+            .iter()
+            .filter(|&&st| st == scenes_a::StageNodeState::Failed)
+            .count() as u32;
+        let held = states
+            .iter()
+            .filter(|&&st| st == scenes_a::StageNodeState::Held)
+            .count() as u32;
+        let green = states
+            .iter()
+            .filter(|&&st| st == scenes_a::StageNodeState::Green)
+            .count() as u32;
+        push_u32(s, states.len() as u32);
+        s.push_str(" nodes: ");
+        push_u32(s, failed);
+        s.push_str(" failed · ");
+        push_u32(s, held);
+        s.push_str(" held · ");
+        push_u32(s, green);
+        s.push_str(" green");
     }
 
     fn format_comply_readout(&self, s: &mut String) {
@@ -963,13 +1076,20 @@ impl DdsC6Controller {
     }
 
     fn format_andon_readout(&self, s: &mut String) {
-        let txt = [
-            "Line 2 stopped · Lines 1 & 3 running",
-            "Line 1 stopped · Lines 2 & 3 running",
-            "Line 3 stopped · Lines 1 & 2 running",
-            "All 3 lines running · 0 andon halts",
-        ][usize::from(self.scenario_idx % 4)];
-        s.push_str(txt);
+        let Some(idx) = scenes_b::andon_halted_line(self.scenario_idx) else {
+            s.push_str("All 3 lines running · 0 andon halts");
+            return;
+        };
+        let others = match idx {
+            0 => "Lines 2 & 3",
+            1 => "Lines 1 & 3",
+            _ => "Lines 1 & 2",
+        };
+        s.push_str("Line ");
+        push_u32(s, (idx + 1) as u32);
+        s.push_str(" stopped · ");
+        s.push_str(others);
+        s.push_str(" running");
     }
 
     #[must_use]
@@ -1028,6 +1148,29 @@ pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
         }
     }
     (embed, chrome_zero, alpha)
+}
+
+/// Return the latest (last) intersection state in an `IntersectionObserver` callback batch.
+/// Using the last entry ensures a fast-scroll batch `[true, false]` resolves to `Some(false)`.
+#[must_use]
+pub fn latest_entry_intersecting(entries: &[bool]) -> Option<bool> {
+    entries.last().copied()
+}
+
+/// Convert a Ctrl/Cmd+wheel (or trackpad pinch) delta into a camera zoom factor.
+///
+/// Plain vertical wheel scrolling (`modifier_held == false`), horizontal-only (`0.0`),
+/// and non-finite deltas return `None` so normal page scrolling over embedded canvases is
+/// never hijacked.
+#[must_use]
+pub fn wheel_zoom_factor(dy: f64, modifier_held: bool) -> Option<f32> {
+    if !modifier_held || !dy.is_finite() || dy == 0.0 {
+        None
+    } else if dy > 0.0 {
+        Some(1.10)
+    } else {
+        Some(1.0 / 1.10)
+    }
 }
 
 /// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
@@ -1123,12 +1266,19 @@ mod tests {
         ctrl.mark_frame_rendered();
         assert!(!ctrl.should_render_frame());
         ctrl.set_reduced_motion(false);
+        assert!(ctrl.is_playing());
         assert!(ctrl.should_render_frame());
         ctrl.mark_frame_rendered();
         ctrl.set_reduced_motion(true);
+        assert!(!ctrl.is_playing());
         assert!(ctrl.should_render_frame());
+        ctrl.pause();
+        ctrl.set_reduced_motion(true);
+        ctrl.set_reduced_motion(false);
+        assert!(!ctrl.is_playing());
         ctrl.play();
         assert!(ctrl.is_playing());
+        assert_eq!(ctrl.aria_label(), DdsC6Preset::ProposalShells.aria_label());
         ctrl.advance_frame(1.0 / 60.0);
         assert_eq!(ctrl.steps(), 1);
         assert_eq!(ctrl.steps_text(), "1");
@@ -1202,6 +1352,20 @@ mod tests {
         assert_eq!(parse_f32_simple("+1.25"), Some(1.25));
         assert_eq!(parse_f32_simple("-0.5"), Some(-0.5));
         assert_eq!(parse_f32_simple("1.2.3"), None);
+        assert!((parse_f32_simple("1.5e-2").unwrap() - 0.015).abs() < 1e-6);
+        assert!((parse_f32_simple("2E+2").unwrap() - 200.0).abs() < 1e-4);
+        assert_eq!(parse_f32_simple("1e"), None);
+        let many_zeros = format!("0.{}1", "0".repeat(50));
+        assert_eq!(parse_f32_simple(&many_zeros), Some(0.0));
+        let bad_second_dot = format!("0.{}.1", "0".repeat(50));
+        assert_eq!(parse_f32_simple(&bad_second_dot), None);
+        assert_eq!(latest_entry_intersecting(&[]), None);
+        assert_eq!(latest_entry_intersecting(&[true, false]), Some(false));
+        assert_eq!(wheel_zoom_factor(120.0, false), None);
+        assert_eq!(wheel_zoom_factor(0.0, true), None);
+        assert_eq!(wheel_zoom_factor(f64::NAN, true), None);
+        assert_eq!(wheel_zoom_factor(120.0, true), Some(1.10));
+        assert_eq!(wheel_zoom_factor(-120.0, true), Some(1.0 / 1.10));
 
         assert_eq!(select_bridge_canvas_index(&[]), None);
         assert_eq!(select_bridge_canvas_index(&[false, false]), Some(0));
@@ -1249,7 +1413,8 @@ mod tests {
         assert_eq!(a.camera.pitch.to_bits(), b.camera.pitch.to_bits());
         assert_eq!(a.camera.distance.to_bits(), b.camera.distance.to_bits());
 
-        // Stepping frame-by-frame after zoom/pitch override agrees with step_to(N * dt)!
+        // Stepping 60 frames at speed == 1.0 agrees with step_to(1.0) within 1e-5 (not bit-exact
+        // due to repeated f32 addition, while step_to itself is bit-exact and order-independent).
         let mut stepped = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
         let mut jumped = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
         stepped.apply_params("zoom=1.2&pitch=0.05");
@@ -1289,6 +1454,24 @@ mod tests {
         ctrl.reset();
         assert_eq!(ctrl.db.seed, DEFAULT_SEED);
         assert_eq!(ctrl.invariant_readout(), default_invariant);
+
+        // reset() intentionally preserves the active preset selected via setParams("preset=...").
+        ctrl.apply_params("preset=c6-drift-rollback-stairs&scenario=2&t=2.5");
+        assert_eq!(ctrl.preset(), DdsC6Preset::DriftRollbackStairs);
+        assert_eq!(ctrl.scenario_label(), "Ref · 2010/2011");
+        ctrl.reset();
+        assert_eq!(ctrl.preset(), DdsC6Preset::DriftRollbackStairs);
+        assert_eq!(ctrl.scenario_label(), "Ref · 2008/2009");
+        assert_eq!(ctrl.steps(), 0);
+
+        // apply_params processes preset= first for order independence.
+        let mut p1 = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
+        let mut p2 = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
+        p1.apply_params("scenario=2&preset=c6-drift-rollback-stairs");
+        p2.apply_params("preset=c6-drift-rollback-stairs&scenario=2");
+        assert_eq!(p1.preset(), p2.preset());
+        assert_eq!(p1.scenario_label(), "Ref · 2010/2011");
+        assert_eq!(p2.scenario_label(), "Ref · 2010/2011");
     }
 
     #[test]
@@ -1349,9 +1532,9 @@ mod tests {
         assert!(s05.invariant_readout().starts_with("r=1e-4: full "));
         assert!(!s05.invariant_readout().contains("1.00"));
 
-        // 4. S10 unified [0.35, 0.95] domain keeps train==test > 0.72 right on the equality plane.
-        assert!((leakage_acc_to_axis(0.35) - 0.0).abs() < 1e-6);
-        assert!((leakage_acc_to_axis(0.95) - 1.0).abs() < 1e-6);
+        // 4. S10 unified [0.25, 1.00] domain keeps train==test > 0.72 right on the equality plane.
+        assert!((leakage_acc_to_axis(0.25) - 0.0).abs() < 1e-6);
+        assert!((leakage_acc_to_axis(1.00) - 1.0).abs() < 1e-6);
         assert!((leakage_acc_to_y(0.80) - (0.20 + leakage_acc_to_axis(0.80) * 2.55)).abs() < 1e-6);
         // Also cover negative-delta sign branch in format_leakage_readout.
         let mut s10 = DdsC6Controller::new(DdsC6Preset::LeakageGapCloud, false);
@@ -1381,5 +1564,81 @@ mod tests {
             v4_h > v3_h + 0.20,
             "S12 breaching v4 height ({v4_h}) must visibly exceed v3 ({v3_h})"
         );
+    }
+
+    #[test]
+    fn c6_zero_breach_drift_and_shared_scene_readouts() {
+        // S12 zero-breach readout & scene omit rollback arc/orb cleanly.
+        let mut s12 = DdsC6Controller::new(DdsC6Preset::DriftRollbackStairs, false);
+        let (_, b_breach) = s12.prepare_scene();
+        let breach_lines = b_breach.lines.len();
+        let breach_tris = b_breach.solid_tris.len();
+        s12.cache.drift.1 = [0.20, 0.21, 0.22, 0.23, 0.24, 0.22];
+        assert_eq!(s12.invariant_readout(), "0 breach (all <= 0.25)");
+        let mut zero_batch = SceneBatch::new();
+        scenes_b::build_drift_rollback_stairs(&s12.cache, &s12.params, &mut zero_batch);
+        assert!(zero_batch.lines.len() < breach_lines);
+        assert!(zero_batch.solid_tris.len() < breach_tris);
+
+        // S04/S07/S08/S09 readouts match shared scene helpers across all 4 scenarios.
+        let mut s07 = DdsC6Controller::new(DdsC6Preset::ReceiptForkTree, false);
+        let mut s08 = DdsC6Controller::new(DdsC6Preset::AndonParallelLines, false);
+        let mut s09 = DdsC6Controller::new(DdsC6Preset::NestedEvalLoops, false);
+        for s in 0..4u8 {
+            assert!(s07
+                .invariant_readout()
+                .starts_with(&format!("Fork @ s{}", scenes_b::receipt_trunk_len(s))));
+            match scenes_b::andon_halted_line(s) {
+                None => assert!(s08.invariant_readout().contains("0 andon halts")),
+                Some(idx) => assert!(s08
+                    .invariant_readout()
+                    .starts_with(&format!("Line {} stopped", idx + 1))),
+            }
+            let expected = scenes_b::nested_eval_focus(s).map_or("All", |(_, lbl)| lbl);
+            assert!(s09.invariant_readout().ends_with(expected));
+            s07.cycle_scenario();
+            s08.cycle_scenario();
+            s09.cycle_scenario();
+        }
+    }
+
+    #[test]
+    fn c6_studio_grid_axes_sci_exponent_and_preset_seed_reset() {
+        // Non-integer half-extents still emit exact x=0 and z=0 amber origin axes.
+        for (hx, hz, step) in [(4.2_f32, 3.6_f32, 0.7_f32), (3.8, 3.6, 0.65)] {
+            let mut gb = SceneBatch::new();
+            geom3d::push_studio_grid(&mut gb, 0.0, hx, hz, step);
+            let axes: Vec<([f32; 3], [f32; 3])> = gb
+                .lines
+                .as_chunks::<VERTEX_FLOATS>()
+                .0
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .filter(|s| {
+                    (s[0][6] - math3d::AMBER[0]).abs() < 0.03
+                        && (s[0][7] - math3d::AMBER[1]).abs() < 0.03
+                        && (s[0][8] - math3d::AMBER[2]).abs() < 0.03
+                })
+                .map(|s| ([s[0][0], s[0][1], s[0][2]], [s[1][0], s[1][1], s[1][2]]))
+                .collect();
+            assert_eq!(axes.len(), 2);
+            assert!(axes.iter().any(|(a, b)| a[0] == 0.0 && b[0] == 0.0));
+            assert!(axes.iter().any(|(a, b)| a[2] == 0.0 && b[2] == 0.0));
+        }
+
+        // Extreme scientific notation never loops / hangs; preset switch resets custom seed & speed.
+        assert_eq!(parse_f32_simple("1e2147483647"), None);
+        assert_eq!(parse_f32_simple("0e2147483647"), Some(0.0));
+        assert_eq!(parse_f32_simple("1e-2147483647"), Some(0.0));
+        let mut ctrl = DdsC6Controller::new(DdsC6Preset::ProposalShells, false);
+        ctrl.apply_params("seed=1209&speed=2.5&scenario=2");
+        assert_eq!(ctrl.db.seed, 1209);
+        ctrl.apply_params("preset=c6-drift-rollback-stairs");
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+        assert_eq!(ctrl.scenario_idx, 0);
+        ctrl.apply_params("seed=1211&preset=c6-proposal-shells");
+        assert_eq!(ctrl.db.seed, 1211);
     }
 }

@@ -213,13 +213,28 @@ pub fn gate_detection_surface(n_rows: f32) -> [[f32; 6]; 7] {
     out
 }
 
-/// S06: Per-league quality scores (0..100) with injected null-odds defects across `day` (0..=7).
+fn league_non_zero_rates(db: &SoccerDb) -> [f32; 11] {
+    let mut totals = [0u32; 11];
+    let mut non_zero = [0u32; 11];
+    for m in &db.matches {
+        let idx = usize::from(m.league_id.saturating_sub(1));
+        if idx < 11 {
+            totals[idx] += 1;
+            non_zero[idx] += u32::from(m.home_team_goal > 0 || m.away_team_goal > 0);
+        }
+    }
+    std::array::from_fn(|i| (non_zero[i] as f32) / (totals[i].max(1) as f32))
+}
+
+/// S06: Per-league quality scores (0..100) derived from per-league `db.matches` scoring
+/// baselines plus a synthetic `day` (0..=7) null-odds defect injection on leagues 2, 5, and 8
+/// to demonstrate the `98` warn band and `95` hard comply-block gate.
 #[must_use]
 pub fn league_quality_scores(db: &SoccerDb, day: u8) -> [f32; 11] {
-    let mut rng = SplitMix64::new(0x1776 ^ db.seed);
+    let rates = league_non_zero_rates(db);
     let d = f32::from(day.min(7));
     std::array::from_fn(|i| {
-        let base = 98.4 + (rng.next_f64() as f32) * 1.3;
+        let base = 98.2 + rates[i].clamp(0.0, 1.0) * 1.5;
         match i {
             2 => (base - d * 0.92).max(91.0), // drops below 95 -> COMPLY BLOCK
             5 => (base - d * 0.42).max(95.4), // enters 95..98 WARN band
@@ -332,7 +347,7 @@ type TeamPrefixStats = (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, f32);
 fn collect_temporal_split(db: &SoccerDb, team_ids: &[u32], target_s: u8) -> MatchSplit {
     let mut train_all = Vec::new();
     let mut eval_rows = Vec::new();
-    let mut hw_base = 0u32;
+    let mut train_hw = 0u32;
     for m in &db.matches {
         let (Some(hi), Some(ai)) = (
             team_ids.iter().position(|&id| id == m.home_team_api_id),
@@ -342,13 +357,13 @@ fn collect_temporal_split(db: &SoccerDb, team_ids: &[u32], target_s: u8) -> Matc
         };
         let won = m.home_team_goal > m.away_team_goal;
         if m.season_idx == target_s {
-            hw_base += u32::from(won);
             eval_rows.push((hi, ai, won));
         } else if m.season_idx < target_s {
+            train_hw += u32::from(won);
             train_all.push((hi, ai, won));
         }
     }
-    (train_all, eval_rows, hw_base)
+    (train_all, eval_rows, train_hw)
 }
 
 fn eval_eb_accuracy(
@@ -369,9 +384,9 @@ fn eval_eb_accuracy(
 }
 
 /// S11: Strict forward-in-time held-out home-win accuracy on `eval_season` trained ONLY on past
-/// seasons (`season_idx < eval_season`), using a leak-free empirical-Bayes prior computed strictly
-/// from the training prefix across 8 shrinkage settings (`alpha`) × 8 training fractions, compared
-/// against the majority-class baseline `max(home_rate, 1 - home_rate)`.
+/// seasons (`season_idx < eval_season`), using a leak-free empirical-Bayes prior and a leak-free
+/// majority-class baseline whose predicted class is chosen strictly from the training prefix
+/// (`season_idx < eval_season`, never peeking at `eval_season` labels) and evaluated on `eval_season`.
 #[must_use]
 pub fn baseline_beat_surface(db: &SoccerDb, eval_season: u8) -> ([[f32; 8]; 8], f32) {
     const ALPHAS: [f32; 8] = [0.01, 0.1, 0.5, 2.0, 6.0, 18.0, 60.0, 200.0];
@@ -379,12 +394,17 @@ pub fn baseline_beat_surface(db: &SoccerDb, eval_season: u8) -> ([[f32; 8]; 8], 
     let target_s = eval_season.min(7);
     let team_ids: Vec<u32> = db.teams.iter().map(|t| t.team_api_id).collect();
     let n_teams = team_ids.len().max(1);
-    let (train_all, eval_rows, hw_base) = collect_temporal_split(db, &team_ids, target_s);
+    let (train_all, eval_rows, train_hw) = collect_temporal_split(db, &team_ids, target_s);
     if train_all.is_empty() || eval_rows.is_empty() {
         return ([[0.0; 8]; 8], 0.0);
     }
-    let eval_home_rate = (hw_base as f32) / (eval_rows.len() as f32);
-    let baseline = eval_home_rate.max(1.0 - eval_home_rate);
+    // Majority class chosen strictly from past training prefix (season_idx < target_s).
+    let train_majority_home = (train_hw as usize) * 2 >= train_all.len();
+    let base_correct = eval_rows
+        .iter()
+        .filter(|&&(_, _, won)| won == train_majority_home)
+        .count();
+    let baseline = (base_correct as f32) / (eval_rows.len() as f32);
     let mut grid = [[baseline; 8]; 8];
 
     for (fi, &frac) in FRACS.iter().enumerate() {
@@ -562,19 +582,25 @@ mod tests {
     fn harness_models_satisfy_all_c6_invariants() {
         let db = SoccerDb::generate(DEFAULT_SEED);
 
-        // S01: swapping shells 1 & 2 preserves exact survivor count (commutativity!)
+        // S01: swapping shells 1 & 2 reattributes dual-violation items between DroppedTool and
+        // DroppedContext while preserving exact Survived and DroppedGate counts.
         let s1 = simulate_proposal_stream(&db, false, 0.05);
         let s2 = simulate_proposal_stream(&db, true, 0.05);
-        let surv1 = s1
-            .iter()
-            .filter(|p| p.verdict == ShellVerdict::Survived)
-            .count();
-        let surv2 = s2
-            .iter()
-            .filter(|p| p.verdict == ShellVerdict::Survived)
-            .count();
-        assert_eq!(surv1, surv2);
-        assert!(surv1 > 0 && surv1 < s1.len());
+        let count_v =
+            |xs: &[ProposalItem], v: ShellVerdict| xs.iter().filter(|p| p.verdict == v).count();
+        assert_eq!(
+            count_v(&s1, ShellVerdict::Survived),
+            count_v(&s2, ShellVerdict::Survived)
+        );
+        assert_eq!(
+            count_v(&s1, ShellVerdict::DroppedGate),
+            count_v(&s2, ShellVerdict::DroppedGate)
+        );
+        assert!(count_v(&s1, ShellVerdict::DroppedTool) > count_v(&s2, ShellVerdict::DroppedTool));
+        assert!(
+            count_v(&s2, ShellVerdict::DroppedContext) > count_v(&s1, ShellVerdict::DroppedContext)
+        );
+        assert!(count_v(&s1, ShellVerdict::Survived) > 0);
 
         // S02: all 4 scenarios produce distinct policy grids (base, allow-dev, lock-prod, fill-gaps)
         let g0 = permission_lattice_grid(DEFAULT_SEED, 0, false);
@@ -609,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn leakage_baseline_temporal_and_brier_invariants() {
+    fn leakage_split_cloud_invariants() {
         let db = SoccerDb::generate(DEFAULT_SEED);
 
         // S10: clean splits sit below the diagonal (train > test); leaky splits sit near the
@@ -617,6 +643,12 @@ mod tests {
         for sidx in 0..4u8 {
             let pts = leakage_split_clouds(&db, sidx);
             assert_eq!(pts.len(), 120);
+            // Assert ZERO silent clipping across all 4 scenarios on the unified [0.25, 1.00] domain.
+            assert!(
+                pts.iter()
+                    .all(|&(tr, te, _)| (0.25..=1.00).contains(&tr) && (0.25..=1.00).contains(&te)),
+                "sidx={sidx}: accuracy fell outside [0.25, 1.00]"
+            );
             let clean_train = pts.iter().filter(|p| !p.2).map(|p| p.0).sum::<f32>() / 60.0;
             let clean_test = pts.iter().filter(|p| !p.2).map(|p| p.1).sum::<f32>() / 60.0;
             let leaky_train = pts.iter().filter(|p| p.2).map(|p| p.0).sum::<f32>() / 60.0;
@@ -634,9 +666,16 @@ mod tests {
                 "sidx={sidx}: leaky train & test should sit near diagonal: tr={leaky_train} te={leaky_test}"
             );
         }
-        let mut empty_db = db.clone();
+        let mut empty_db = db;
         empty_db.matches.clear();
         assert!(leakage_split_clouds(&empty_db, 0).is_empty());
+    }
+
+    #[test]
+    fn baseline_temporal_and_brier_invariants() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let mut empty_db = db.clone();
+        empty_db.matches.clear();
 
         // S11: strict past-only training (mutating future seasons 6..=7 changes NOTHING for eval=5)
         // and leak-free training-prefix empirical-Bayes prior.
@@ -650,6 +689,20 @@ mod tests {
         let (surf5_mut, base5_mut) = baseline_beat_surface(&future_mut, 5);
         assert_eq!(surf5, surf5_mut, "S11 leaked future season outcomes!");
         assert_eq!(base5.to_bits(), base5_mut.to_bits());
+        // Verify majority class comes strictly from training prefix (not eval_rows oracle):
+        // forcing all eval_season=5 matches to home-win makes training majority (non-home) drop to 0.0.
+        let mut all_home_eval = db.clone();
+        for m in &mut all_home_eval.matches {
+            if m.season_idx == 5 {
+                m.home_team_goal = 3;
+                m.away_team_goal = 0;
+            }
+        }
+        let (_, base_non_oracle) = baseline_beat_surface(&all_home_eval, 5);
+        assert!(
+            base_non_oracle < 0.01,
+            "baseline must use training majority class, not eval oracle: {base_non_oracle}"
+        );
         assert_eq!(baseline_beat_surface(&db, 0).1, 0.0);
 
         let (surf, base) = baseline_beat_surface(&db, 7);
@@ -672,7 +725,11 @@ mod tests {
             home_team_goal: 2,
             away_team_goal: 1,
         });
+        let mut oob_league_row = bad_db.matches.last().cloned().unwrap();
+        oob_league_row.league_id = 99;
+        bad_db.matches.push(oob_league_row);
         let _ = baseline_beat_surface(&bad_db, 7);
+        let _ = league_quality_scores(&bad_db, 7);
 
         // S12: true binned PSI & shared BRIER_GATE_LIMIT breach + dynamic rollback index
         let (psi, brier) = season_psi_and_versions(&bad_db, 0);

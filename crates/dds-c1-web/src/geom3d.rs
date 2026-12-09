@@ -7,24 +7,22 @@ use std::f32::consts::{PI, TAU};
 
 use crate::math3d::{lerp_rgb, SceneBatch, Vec3, AMBER, BORDER, ELEV, TEXT_PRIMARY};
 
-/// Push a studio reference floor grid centered at `(0, y, 0)` with subtle amber origin axes.
+/// Push a studio reference floor grid centered symmetrically at `(0, y, 0)` with amber origin axes.
 pub fn push_studio_grid(batch: &mut SceneBatch, y: f32, half_x: f32, half_z: f32, step: f32) {
-    let nx = ((2.0 * half_x) / step + 0.001).floor() as usize;
-    for i in 0..=nx {
-        let x = -half_x + (i as f32) * step;
-        let is_axis = x.abs() < 0.05;
-        let col = if is_axis {
+    let nx = (half_x / step + 0.001).floor() as i32;
+    for i in -nx..=nx {
+        let x = (i as f32) * step;
+        let col = if i == 0 {
             [AMBER[0], AMBER[1], AMBER[2], 0.34]
         } else {
             [BORDER[0], BORDER[1], BORDER[2], 0.55]
         };
         batch.push_line(Vec3::new(x, y, -half_z), Vec3::new(x, y, half_z), col);
     }
-    let nz = ((2.0 * half_z) / step + 0.001).floor() as usize;
-    for i in 0..=nz {
-        let z = -half_z + (i as f32) * step;
-        let is_axis = z.abs() < 0.05;
-        let col = if is_axis {
+    let nz = (half_z / step + 0.001).floor() as i32;
+    for i in -nz..=nz {
+        let z = (i as f32) * step;
+        let col = if i == 0 {
             [AMBER[0], AMBER[1], AMBER[2], 0.34]
         } else {
             [BORDER[0], BORDER[1], BORDER[2], 0.55]
@@ -388,5 +386,31 @@ mod tests {
         assert!(b.solid_tris.len() > 200);
         assert!(b.glass_tris.len() > 50);
         assert!(b.lines.len() > 50);
+    }
+
+    #[test]
+    fn studio_grid_is_symmetric_and_marks_exact_origin_axes() {
+        use crate::math3d::VERTEX_FLOATS;
+        let mut b = SceneBatch::new();
+        push_studio_grid(&mut b, -1.65, 4.4, 4.4, 0.8);
+        let verts = b.lines.as_chunks::<VERTEX_FLOATS>().0;
+        assert!(verts
+            .iter()
+            .any(|v| v[0].abs() < 1e-6 && (v[6] - AMBER[0]).abs() < 1e-4));
+        assert!(verts
+            .iter()
+            .any(|v| v[2].abs() < 1e-6 && (v[6] - AMBER[0]).abs() < 1e-4));
+        let (min_x, max_x) = verts
+            .iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v[0]), hi.max(v[0]))
+            });
+        let (min_z, max_z) = verts
+            .iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v[2]), hi.max(v[2]))
+            });
+        assert!((min_x + max_x).abs() < 1e-5);
+        assert!((min_z + max_z).abs() < 1e-5);
     }
 }

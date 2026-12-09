@@ -62,13 +62,19 @@ fn push_receipt_branch_node(batch: &mut SceneBatch, k: usize, fork_p: Vec3, grow
     }
 }
 
+/// Shared S07 trunk length (shared seasons before fork) across scenarios `0..4`.
+#[must_use]
+pub const fn receipt_trunk_len(scenario_idx: u8) -> usize {
+    [3usize, 2, 4, 5][(scenario_idx % 4) as usize]
+}
+
 /// S07 (`c6-receipt-fork-tree`): Hashed receipt cube tree forking cleanly on an edited row.
 pub fn build_receipt_fork_tree(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.2, 2.8, 0.7);
     let grow = p
         .progress
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.5).clamp(0.25, 1.0)));
-    let trunk_len = [3usize, 2, 4, 5][usize::from(p.scenario_idx % 4)];
+    let trunk_len = receipt_trunk_len(p.scenario_idx);
     let branch_len = 8 - trunk_len;
 
     // Shared trunk (seasons 0..trunk_len)
@@ -163,11 +169,17 @@ fn push_andon_lane(batch: &mut SceneBatch, z: f32, fault: bool, time_sec: f32) {
     }
 }
 
+/// Shared S08 halted-line index across scenarios `0..4` (`None` = all 3 lines running).
+#[must_use]
+pub const fn andon_halted_line(scenario_idx: u8) -> Option<usize> {
+    [Some(1usize), Some(0), Some(2), None][(scenario_idx % 4) as usize]
+}
+
 /// S08 (`c6-andon-parallel-lines`): Three parallel conveyor lines; halted line stops red while healthy lines continue.
 pub fn build_andon_parallel_lines(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.4, 3.0, 0.7);
     let zs = [-1.45_f32, 0.0, 1.45];
-    let halted = [Some(1usize), Some(0), Some(2), None][usize::from(p.scenario_idx % 4)];
+    let halted = andon_halted_line(p.scenario_idx);
     for (li, &z) in zs.iter().enumerate() {
         push_andon_lane(batch, z, halted == Some(li), p.time_sec);
     }
@@ -211,10 +223,21 @@ fn push_eval_loop_ring(batch: &mut SceneBatch, i: usize, focused: bool, time_sec
     pos
 }
 
+/// Shared S09 focused evaluation ring `(ring_idx, label)` across scenarios `0..4`.
+#[must_use]
+pub const fn nested_eval_focus(scenario_idx: u8) -> Option<(usize, &'static str)> {
+    [
+        None,
+        Some((1usize, "L1 Unit")),
+        Some((2, "L2 Gate")),
+        Some((5, "L4 Drift")),
+    ][(scenario_idx % 4) as usize]
+}
+
 /// S09 (`c6-nested-eval-loops`): Six concentric loops (`L0, L1, L2, L3a, L3b, L4`), each watched from outside.
 pub fn build_nested_eval_loops(_cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 4.0, 4.0, 0.7);
-    let focus_ring = [None, Some(1usize), Some(2), Some(5)][usize::from(p.scenario_idx % 4)];
+    let focus_ring = nested_eval_focus(p.scenario_idx).map(|(idx, _)| idx);
 
     let mut pkt_pos = [Vec3::new(0.0, 0.0, 0.0); 6];
     for i in 0..6 {
@@ -238,31 +261,31 @@ pub fn build_nested_eval_loops(_cache: &C6QueryCache, p: &SceneParams, batch: &m
     push_sphere_lit(batch, Vec3::new(0.0, 0.32, 0.0), 0.18, 10, 14, EMERALD, 1.0);
 }
 
-/// Shared accuracy domain `[0.35, 0.95]` used identically by S10 X (train), Y (test), and the
+/// Shared accuracy domain `[0.25, 1.00]` used identically by S10 X (train), Y (test), and the
 /// `test == train` diagonal plane so neither axis clips empirical split accuracies.
-pub const LEAKAGE_ACC_MIN: f32 = 0.35;
-pub const LEAKAGE_ACC_SPAN: f32 = 0.60;
+pub const LEAKAGE_ACC_MIN: f32 = 0.25;
+pub const LEAKAGE_ACC_SPAN: f32 = 0.75;
 
-/// Normalize accuracy in `[0.35, 0.95]` to `[0.0, 1.0]` identically for both S10 axes.
+/// Normalize accuracy in `[0.25, 1.00]` to `[0.0, 1.0]` identically for both S10 axes.
 #[must_use]
 pub fn leakage_acc_to_axis(acc: f32) -> f32 {
     ((acc - LEAKAGE_ACC_MIN) / LEAKAGE_ACC_SPAN).clamp(0.0, 1.0)
 }
 
-/// Shared accuracy-to-Y mapping over `[0.35, 0.95]` used identically by S10 points, equality plane, and drop lines.
+/// Shared accuracy-to-Y mapping over `[0.25, 1.00]` used identically by S10 points, equality plane, and drop lines.
 #[must_use]
 pub fn leakage_acc_to_y(acc: f32) -> f32 {
     0.20 + leakage_acc_to_axis(acc) * 2.55
 }
 
-/// S10 (`c6-leakage-gap-cloud`): 120 empirical `SoccerDb` splits on a unified `[0.35, 0.95]`
+/// S10 (`c6-leakage-gap-cloud`): 120 empirical `SoccerDb` splits on a unified `[0.25, 1.00]`
 /// train/test domain comparing clean splits (below the `test == train` diagonal) against leaky
 /// splits (collapsed onto the diagonal at elevated test accuracy).
 pub fn build_leakage_gap_cloud(cache: &C6QueryCache, _p: &SceneParams, batch: &mut SceneBatch) {
     push_studio_grid(batch, -0.02, 3.8, 3.6, 0.65);
     let pts = &cache.leakage_pts;
 
-    // Exact translucent diagonal plane where test_acc == train_acc over unified [0.35, 0.95]
+    // Exact translucent diagonal plane where test_acc == train_acc over unified [0.25, 1.00]
     let y_lo = leakage_acc_to_y(LEAKAGE_ACC_MIN);
     let y_hi = leakage_acc_to_y(LEAKAGE_ACC_MIN + LEAKAGE_ACC_SPAN);
     let d0 = Vec3::new(-2.8, y_lo, -2.6);
@@ -412,6 +435,25 @@ fn push_psi_ribbon(batch: &mut SceneBatch, psi: &[f32; 8]) {
     }
 }
 
+fn push_rollback_arc(batch: &mut SceneBatch, from: Vec3, to: Vec3, time_sec: f32) {
+    let ctrl = from.add(to).scale(0.5).add(Vec3::new(0.0, 0.85, 0.0));
+    push_bezier_arc(
+        batch,
+        from,
+        to,
+        ctrl,
+        22,
+        [AMBER[0], AMBER[1], AMBER[2], 0.98],
+    );
+    let t = ((time_sec * 0.6) % 1.0 + 1.0) % 1.0;
+    let omt = 1.0 - t;
+    let rb = from
+        .scale(omt * omt)
+        .add(ctrl.scale(2.0 * omt * t))
+        .add(to.scale(t * t));
+    push_sphere_lit(batch, rb, 0.12, 8, 10, AMBER, 1.0);
+}
+
 /// S12 (`c6-drift-rollback-stairs`): Rising PSI ribbon over Brier-encoded version stairs `v1..v6`,
 /// horizontal `BRIER_GATE_LIMIT` plane, and dynamic rollback arc from breaching version to best prior version.
 pub fn build_drift_rollback_stairs(cache: &C6QueryCache, p: &SceneParams, batch: &mut SceneBatch) {
@@ -419,7 +461,7 @@ pub fn build_drift_rollback_stairs(cache: &C6QueryCache, p: &SceneParams, batch:
     let (psi, brier) = cache.drift;
     push_psi_ribbon(batch, &psi);
 
-    let (breach_idx, rollback_idx, _) = drift_rollback_indices(&brier);
+    let (breach_idx, rollback_idx, breach_count) = drift_rollback_indices(&brier);
     let max_brier = brier
         .iter()
         .copied()
@@ -441,7 +483,7 @@ pub fn build_drift_rollback_stairs(cache: &C6QueryCache, p: &SceneParams, batch:
     for i in 0..6 {
         let x = -3.0 + (i as f32) * 1.20;
         let bad = brier[i] > BRIER_GATE_LIMIT;
-        let is_target = i == rollback_idx;
+        let is_target = breach_count > 0 && i == rollback_idx;
         let h = brier_to_h(brier[i]);
         let col = if bad {
             CORAL
@@ -466,23 +508,7 @@ pub fn build_drift_rollback_stairs(cache: &C6QueryCache, p: &SceneParams, batch:
         }
     }
 
-    let ctrl = tops[breach_idx]
-        .add(tops[rollback_idx])
-        .scale(0.5)
-        .add(Vec3::new(0.0, 0.85, 0.0));
-    push_bezier_arc(
-        batch,
-        tops[breach_idx],
-        tops[rollback_idx],
-        ctrl,
-        22,
-        [AMBER[0], AMBER[1], AMBER[2], 0.98],
-    );
-    let t = ((p.time_sec * 0.6) % 1.0 + 1.0) % 1.0;
-    let omt = 1.0 - t;
-    let rb = tops[breach_idx]
-        .scale(omt * omt)
-        .add(ctrl.scale(2.0 * omt * t))
-        .add(tops[rollback_idx].scale(t * t));
-    push_sphere_lit(batch, rb, 0.12, 8, 10, AMBER, 1.0);
+    if breach_count > 0 {
+        push_rollback_arc(batch, tops[breach_idx], tops[rollback_idx], p.time_sec);
+    }
 }

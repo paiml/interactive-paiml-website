@@ -6,24 +6,22 @@ use std::f32::consts::{PI, TAU};
 
 use crate::math3d::{lerp_rgb, SceneBatch, Vec3, AMBER, BORDER, ELEV, TEXT_PRIMARY};
 
-/// Push a studio reference floor grid centered at `(0, y, 0)` with subtle amber origin axes.
+/// Push a studio reference floor grid centered symmetrically at `(0, y, 0)` with amber origin axes.
 pub fn push_studio_grid(batch: &mut SceneBatch, y: f32, half_x: f32, half_z: f32, step: f32) {
-    let nx = ((2.0 * half_x) / step + 0.001).floor() as usize;
-    for i in 0..=nx {
-        let x = -half_x + (i as f32) * step;
-        let is_axis = x.abs() < 0.05;
-        let col = if is_axis {
+    let nx = (half_x / step + 0.001).floor() as i32;
+    for i in -nx..=nx {
+        let x = (i as f32) * step;
+        let col = if i == 0 {
             [AMBER[0], AMBER[1], AMBER[2], 0.34]
         } else {
             [BORDER[0], BORDER[1], BORDER[2], 0.55]
         };
         batch.push_line(Vec3::new(x, y, -half_z), Vec3::new(x, y, half_z), col);
     }
-    let nz = ((2.0 * half_z) / step + 0.001).floor() as usize;
-    for i in 0..=nz {
-        let z = -half_z + (i as f32) * step;
-        let is_axis = z.abs() < 0.05;
-        let col = if is_axis {
+    let nz = (half_z / step + 0.001).floor() as i32;
+    for i in -nz..=nz {
+        let z = (i as f32) * step;
+        let col = if i == 0 {
             [AMBER[0], AMBER[1], AMBER[2], 0.34]
         } else {
             [BORDER[0], BORDER[1], BORDER[2], 0.55]

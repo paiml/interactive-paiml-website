@@ -234,13 +234,35 @@ pub fn build_context_knee(cache: &C6QueryCache, p: &SceneParams, batch: &mut Sce
     push_se_crossing_markers(batch, &grid, target_se, thr_y, lift);
 }
 
-fn stage_hold_node_colors(scenario_idx: u8) -> ([[f32; 3]; 5], Option<usize>) {
+/// S04 stage-hold node status shared identically between `build_stage_hold_dag` and readout formatting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageNodeState {
+    Green,
+    Held,
+    Failed,
+}
+
+/// Shared single source of truth for S04 5-node DAG states across scenarios `0..4`.
+#[must_use]
+pub const fn stage_hold_node_states(scenario_idx: u8) -> [StageNodeState; 5] {
+    use StageNodeState::{Failed, Green, Held};
     match scenario_idx % 4 {
-        1 => ([CORAL, EMERALD, AMBER, AMBER, AMBER], Some(0)),
-        2 => ([EMERALD, EMERALD, EMERALD, CORAL, AMBER], Some(3)),
-        3 => ([EMERALD, EMERALD, EMERALD, EMERALD, EMERALD], None),
-        _ => ([EMERALD, EMERALD, CORAL, AMBER, AMBER], Some(2)),
+        1 => [Failed, Green, Held, Held, Held],
+        2 => [Green, Green, Green, Failed, Held],
+        3 => [Green, Green, Green, Green, Green],
+        _ => [Green, Green, Failed, Held, Held],
     }
+}
+
+fn stage_hold_node_colors(scenario_idx: u8) -> ([[f32; 3]; 5], Option<usize>) {
+    let states = stage_hold_node_states(scenario_idx);
+    let cols = std::array::from_fn(|i| match states[i] {
+        StageNodeState::Green => EMERALD,
+        StageNodeState::Held => AMBER,
+        StageNodeState::Failed => CORAL,
+    });
+    let failed_idx = states.iter().position(|&s| s == StageNodeState::Failed);
+    (cols, failed_idx)
 }
 
 fn push_stage_hold_edges(
