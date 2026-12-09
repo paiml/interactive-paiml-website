@@ -598,54 +598,68 @@ fn wire_pointer_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Mo
     wire_pointer_up_and_wheel(canvas, mount);
 }
 
+fn wire_toggle_button(root: &Element, mount: &Rc<RefCell<DdsC1Mount>>) {
+    let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") else {
+        return;
+    };
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
+            inner.controller.toggle_play();
+            inner.sync_toggle_button();
+            let active = inner.controller.is_playing() && !inner.manual_step && inner.in_view;
+            if active {
+                inner.last_tick_ms = None;
+            }
+            active
+        });
+        if should_run {
+            start_raf_loop(&m);
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn wire_reset_button(root: &Element, mount: &Rc<RefCell<DdsC1Mount>>) {
+    let Ok(Some(btn)) = root.query_selector("[data-sim-reset]") else {
+        return;
+    };
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m.try_borrow_mut() {
+            inner.controller.reset();
+            inner.render_current_frame();
+            inner.sync_toggle_button();
+            inner.sync_scenario_button();
+            inner.update_readouts();
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn wire_scenario_button(root: &Element, mount: &Rc<RefCell<DdsC1Mount>>) {
+    let Ok(Some(btn)) = root.query_selector("button[data-sim-scenario]") else {
+        return;
+    };
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m.try_borrow_mut() {
+            inner.controller.cycle_scenario();
+            inner.render_current_frame();
+            inner.sync_scenario_button();
+            inner.update_readouts();
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
 fn wire_controls(root: &Element, mount: &Rc<RefCell<DdsC1Mount>>) {
-    if let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") {
-        let m = Rc::clone(mount);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-            let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
-                inner.controller.toggle_play();
-                inner.sync_toggle_button();
-                if inner.controller.is_playing() && !inner.manual_step && inner.in_view {
-                    inner.last_tick_ms = None;
-                    true
-                } else {
-                    false
-                }
-            });
-            if should_run {
-                start_raf_loop(&m);
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
-    }
-    if let Ok(Some(btn)) = root.query_selector("[data-sim-reset]") {
-        let m = Rc::clone(mount);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-            if let Ok(mut inner) = m.try_borrow_mut() {
-                inner.controller.reset();
-                inner.render_current_frame();
-                inner.sync_toggle_button();
-                inner.sync_scenario_button();
-                inner.update_readouts();
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
-    }
-    if let Ok(Some(btn)) = root.query_selector("button[data-sim-scenario]") {
-        let m = Rc::clone(mount);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-            if let Ok(mut inner) = m.try_borrow_mut() {
-                inner.controller.cycle_scenario();
-                inner.render_current_frame();
-                inner.sync_scenario_button();
-                inner.update_readouts();
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
-    }
+    wire_toggle_button(root, mount);
+    wire_reset_button(root, mount);
+    wire_scenario_button(root, mount);
 }
 
 fn latest_js_entry_intersecting(entries: &js_sys::Array) -> Option<bool> {
@@ -658,6 +672,54 @@ fn latest_js_entry_intersecting(entries: &js_sys::Array) -> Option<bool> {
     latest_entry_intersecting(&states)
 }
 
+fn apply_intersection_visibility(
+    inner: &mut DdsC1Mount,
+    visible: bool,
+    observer: &IntersectionObserver,
+) -> bool {
+    if !inner.canvas.is_connected() {
+        observer.disconnect();
+        inner.in_view = false;
+        return false;
+    }
+    inner.in_view = visible;
+    if !visible {
+        return false;
+    }
+    if inner.renderer.is_none() {
+        inner.init_renderer();
+    }
+    inner.last_tick_ms = None;
+    !inner.manual_step && inner.controller.is_playing()
+}
+
+fn handle_intersection_event(
+    mount: &Rc<RefCell<DdsC1Mount>>,
+    entries: &js_sys::Array,
+    observer: &IntersectionObserver,
+) {
+    let Some(visible) = latest_js_entry_intersecting(entries) else {
+        return;
+    };
+    let should_run = mount
+        .try_borrow_mut()
+        .is_ok_and(|mut inner| apply_intersection_visibility(&mut inner, visible, observer));
+    if should_run {
+        start_raf_loop(mount);
+    }
+}
+
+fn fallback_start_visible(mount: &Rc<RefCell<DdsC1Mount>>) {
+    let should_run = mount.try_borrow_mut().is_ok_and(|mut inner| {
+        inner.in_view = true;
+        inner.init_renderer();
+        !inner.manual_step && inner.controller.is_playing()
+    });
+    if should_run {
+        start_raf_loop(mount);
+    }
+}
+
 fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Mount>>) {
     let options = IntersectionObserverInit::new();
     options.set_root_margin("200px");
@@ -665,29 +727,7 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Moun
     let m_cb = Rc::clone(mount);
     let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
         move |entries: js_sys::Array, observer: IntersectionObserver| {
-            let Some(visible) = latest_js_entry_intersecting(&entries) else {
-                return;
-            };
-            let should_run = m_cb.try_borrow_mut().is_ok_and(|mut inner| {
-                if !inner.canvas.is_connected() {
-                    observer.disconnect();
-                    inner.in_view = false;
-                    return false;
-                }
-                inner.in_view = visible;
-                if visible {
-                    if inner.renderer.is_none() {
-                        inner.init_renderer();
-                    }
-                    inner.last_tick_ms = None;
-                    !inner.manual_step && inner.controller.is_playing()
-                } else {
-                    false
-                }
-            });
-            if should_run {
-                start_raf_loop(&m_cb);
-            }
+            handle_intersection_event(&m_cb, &entries, &observer);
         },
     );
 
@@ -697,14 +737,7 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC1Moun
         observer.observe(canvas);
         callback.forget();
     } else {
-        let should_run = mount.try_borrow_mut().is_ok_and(|mut inner| {
-            inner.in_view = true;
-            inner.init_renderer();
-            !inner.manual_step && inner.controller.is_playing()
-        });
-        if should_run {
-            start_raf_loop(mount);
-        }
+        fallback_start_visible(mount);
     }
 }
 

@@ -65,6 +65,27 @@ pub const ALL_PRESETS: [DdsC1Preset; 11] = [
     DdsC1Preset::PointsRace,
 ];
 
+const SCHEMA_SCENARIO_LABELS: [&str; 7] = [
+    "Hub · Match",
+    "Node · Player_Attrs",
+    "Node · Player",
+    "Node · Team_Attrs",
+    "Node · Team",
+    "Node · League",
+    "Node · Country",
+];
+
+const SEASON_SCENARIO_LABELS: [&str; 8] = [
+    "Season · 2008/2009",
+    "Season · 2009/2010",
+    "Season · 2010/2011",
+    "Season · 2011/2012",
+    "Season · 2012/2013",
+    "Season · 2013/2014",
+    "Season · 2014/2015",
+    "Season · 2015/2016",
+];
+
 struct PresetMeta {
     slug: &'static str,
     aria_label: &'static str,
@@ -856,52 +877,50 @@ impl DdsC1Controller {
         s
     }
 
+    fn parquet_scan_label(query_all_cols: bool) -> &'static str {
+        if query_all_cols {
+            "Scan · All 10 Cols"
+        } else {
+            "Scan · 3 Projected"
+        }
+    }
+
+    fn normalize_strata_label(highlight_idx: usize) -> &'static str {
+        const SNAP_LABELS: [&str; 3] = ["Focus · Snap 1/3", "Focus · Snap 2/3", "Focus · Snap 3/3"];
+        if highlight_idx == 0 {
+            "Strata · All 3"
+        } else {
+            SNAP_LABELS[highlight_idx % 3]
+        }
+    }
+
+    fn static_scenario_label(&self) -> Option<&'static str> {
+        match self.preset {
+            DdsC1Preset::SchemaGraph => {
+                Some(SCHEMA_SCENARIO_LABELS[self.params.highlight_idx.min(6)])
+            }
+            DdsC1Preset::ParquetColumns => {
+                Some(Self::parquet_scan_label(self.params.query_all_cols))
+            }
+            DdsC1Preset::WhereFilterCloud => {
+                Some(SEASON_SCENARIO_LABELS[usize::from(self.params.season_idx).min(7)])
+            }
+            DdsC1Preset::NormalizeExplode => {
+                Some(Self::normalize_strata_label(self.params.highlight_idx))
+            }
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn scenario_label(&self) -> String {
-        const SCHEMA_LABELS: [&str; 7] = [
-            "Hub · Match",
-            "Node · Player_Attrs",
-            "Node · Player",
-            "Node · Team_Attrs",
-            "Node · Team",
-            "Node · League",
-            "Node · Country",
-        ];
-        const SEASON_LABELS: [&str; 8] = [
-            "Season · 2008/2009",
-            "Season · 2009/2010",
-            "Season · 2010/2011",
-            "Season · 2011/2012",
-            "Season · 2012/2013",
-            "Season · 2013/2014",
-            "Season · 2014/2015",
-            "Season · 2015/2016",
-        ];
-        const SNAP_LABELS: [&str; 3] = ["Focus · Snap 1/3", "Focus · Snap 2/3", "Focus · Snap 3/3"];
-        match self.preset {
-            DdsC1Preset::GlobeLeagues => Self::globe_focus_label(self.params.league_id),
-            DdsC1Preset::SchemaGraph => {
-                String::from(SCHEMA_LABELS[self.params.highlight_idx.min(6)])
-            }
-            DdsC1Preset::ParquetColumns => String::from(if self.params.query_all_cols {
-                "Scan · All 10 Cols"
-            } else {
-                "Scan · 3 Projected"
-            }),
-            DdsC1Preset::WhereFilterCloud => {
-                String::from(SEASON_LABELS[usize::from(self.params.season_idx).min(7)])
-            }
-            DdsC1Preset::NormalizeExplode => String::from(if self.params.highlight_idx == 0 {
-                "Strata · All 3"
-            } else {
-                SNAP_LABELS[self.params.highlight_idx % 3]
-            }),
-            DdsC1Preset::TwoEngines
-            | DdsC1Preset::JoinParticles
-            | DdsC1Preset::FanoutCheck
-            | DdsC1Preset::GroupBars
-            | DdsC1Preset::SeasonTeamTerrain
-            | DdsC1Preset::PointsRace => Self::league_label(self.params.league_id),
+        if let Some(label) = self.static_scenario_label() {
+            return String::from(label);
+        }
+        if self.preset == DdsC1Preset::GlobeLeagues {
+            Self::globe_focus_label(self.params.league_id)
+        } else {
+            Self::league_label(self.params.league_id)
         }
     }
 
@@ -1217,11 +1236,8 @@ mod tests {
             assert!(!ctrl.is_reduced_motion());
             ctrl.step_to(3.2);
             let (_cam, batch) = ctrl.prepare_scene();
-            assert!(
-                batch.total_vertices() > 150,
-                "{slug} emitted too few vertices: {}",
-                batch.total_vertices()
-            );
+            let verts = batch.total_vertices();
+            assert!(verts > 150, "{slug} emitted too few vertices: {verts}");
             assert_batch_finite_and_bounded(batch, slug);
             assert_ne!(ctrl.invariant_readout(), "");
             assert!(ctrl.metric_readout().contains("seed=1208"));
@@ -1439,29 +1455,19 @@ mod tests {
     }
 
     #[test]
-    fn scenario_labels_match_every_preset_semantics() {
-        // All-league presets must return preset-specific non-league-filter labels.
+    fn scenario_labels_match_non_league_presets() {
         let mut globe = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
         assert_eq!(globe.scenario_label(), "Focus · ENG");
         globe.cycle_scenario();
         assert_eq!(globe.scenario_label(), "Focus · ESP");
 
         let mut schema = DdsC1Controller::new(DdsC1Preset::SchemaGraph, false);
-        let expected_schema = [
-            "Hub · Match",
-            "Node · Player_Attrs",
-            "Node · Player",
-            "Node · Team_Attrs",
-            "Node · Team",
-            "Node · League",
-            "Node · Country",
-        ];
-        for label in expected_schema {
+        for label in SCHEMA_SCENARIO_LABELS {
             assert_eq!(schema.scenario_label(), label);
             schema.cycle_scenario();
         }
         assert_eq!(schema.scenario_label(), "Hub · Match");
-        for (idx, label) in expected_schema.iter().enumerate() {
+        for (idx, label) in SCHEMA_SCENARIO_LABELS.iter().enumerate() {
             schema.apply_params(&format!("scenario={idx}"));
             assert_eq!(schema.scenario_label(), *label);
         }
@@ -1486,8 +1492,10 @@ mod tests {
         assert_eq!(norm.scenario_label(), "Focus · Snap 3/3");
         norm.cycle_scenario();
         assert_eq!(norm.scenario_label(), "Focus · Snap 1/3");
+    }
 
-        // League-filtered presets must return league names matching their league_id filter.
+    #[test]
+    fn scenario_labels_match_league_filtered_presets() {
         for preset in [
             DdsC1Preset::TwoEngines,
             DdsC1Preset::JoinParticles,
@@ -1504,7 +1512,7 @@ mod tests {
             assert_eq!(ctrl.scenario_label(), "SUI · Switzerland");
         }
 
-        // Verify ALL 11 league IDs match LEAGUE_SPECS (specifically catching POL=9 / SCO=10).
+        let mut globe = DdsC1Controller::new(DdsC1Preset::GlobeLeagues, false);
         let mut league_ctrl = DdsC1Controller::new(DdsC1Preset::TwoEngines, false);
         for spec in &LEAGUE_SPECS {
             let expected_globe = format!("Focus · {}", spec.code);
