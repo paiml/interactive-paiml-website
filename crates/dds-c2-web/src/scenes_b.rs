@@ -287,15 +287,21 @@ fn push_zscore_pillar(row: &PlayerZRow, ranks: (usize, usize), w: f32, batch: &m
     }
 }
 
-/// 9. `c2-zscore-shelf` (C2 2.3.5): Ranked player z-score shelf ordered at the live weight `w`.
-pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut SceneBatch) {
-    push_studio_grid(batch, 0.0, 4.8, 2.4, 0.7);
-    let w = p.weight_override.unwrap_or_else(|| {
+/// Effective weight `w in [0.0, 1.0]` for `c2-zscore-shelf` (shared across geometry, label, and readout).
+#[must_use]
+pub(crate) fn zscore_weight(p: &SceneParams) -> f32 {
+    p.weight_override.unwrap_or_else(|| {
         p.merge.map_or_else(
             || 0.50 + 0.25 * (p.time_sec * 0.75).sin(),
             |m| 0.20 + 0.65 * m.clamp(0.0, 1.0),
         )
-    });
+    })
+}
+
+/// 9. `c2-zscore-shelf` (C2 2.3.5): Ranked player z-score shelf ordered at the live weight `w`.
+pub fn build_zscore_shelf(rows: &[PlayerZRow], p: &SceneParams, batch: &mut SceneBatch) {
+    push_studio_grid(batch, 0.0, 4.8, 2.4, 0.7);
+    let w = zscore_weight(p);
     let rank_base = sort_player_ranks(rows, 0.50);
     let rank_cur = sort_player_ranks(rows, w);
 

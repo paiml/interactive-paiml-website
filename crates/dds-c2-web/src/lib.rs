@@ -258,6 +258,7 @@ const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
 const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
+const FLAG_PAUSED_BY_REDUCED: u8 = 1 << 6;
 
 /// Unified pure-Rust controller for all 11 Course 2 WebGL2 simulations.
 pub struct DdsC2Controller {
@@ -288,6 +289,29 @@ fn parse_u32_simple(s: &str) -> Option<u32> {
     Some(acc)
 }
 
+fn split_sign_bytes(bytes: &[u8]) -> (bool, &[u8]) {
+    match bytes.split_first() {
+        Some((b'-', rest)) => (true, rest),
+        Some((b'+', rest)) => (false, rest),
+        _ => (false, bytes),
+    }
+}
+
+fn parse_exp_i32(bytes: &[u8]) -> Option<i32> {
+    let (neg, digits) = split_sign_bytes(bytes);
+    if digits.is_empty() {
+        return None;
+    }
+    let mut mag = 0i32;
+    for &b in digits {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        mag = mag.saturating_mul(10).saturating_add(i32::from(b - b'0'));
+    }
+    Some(if neg { -mag } else { mag })
+}
+
 fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     let mut val = 0.0_f32;
     let mut frac = 0.1_f32;
@@ -313,14 +337,29 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     seen.then_some(val)
 }
 
-fn parse_f32_simple(s: &str) -> Option<f32> {
-    let (neg, rest) = match s.as_bytes().split_first()? {
-        (b'-', r) => (true, r),
-        (b'+', r) => (false, r),
-        _ => (false, s.as_bytes()),
+fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    let (step, count) = if exp >= 0 {
+        (10.0_f32, exp)
+    } else {
+        (0.1_f32, -exp)
     };
-    let val = parse_unsigned_f32(rest)?;
-    Some(if neg { -val } else { val })
+    for _ in 0..count {
+        val *= step;
+    }
+    val
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = split_sign_bytes(s.as_bytes());
+    let (mantissa, exp) = match rest.iter().position(|&b| b == b'e' || b == b'E') {
+        Some(pos) => (&rest[..pos], parse_exp_i32(&rest[pos + 1..])?),
+        None => (rest, 0),
+    };
+    let base = parse_unsigned_f32(mantissa)?;
+    let scaled = scale_pow10(base, exp);
+    scaled
+        .is_finite()
+        .then_some(if neg { -scaled } else { scaled })
 }
 
 fn push_u64(dst: &mut String, mut n: u64) {
@@ -397,6 +436,11 @@ impl DdsC2Controller {
     }
 
     #[must_use]
+    pub const fn aria_label(&self) -> &'static str {
+        self.preset.aria_label()
+    }
+
+    #[must_use]
     pub const fn is_playing(&self) -> bool {
         (self.flags & FLAG_PLAYING) != 0
     }
@@ -420,24 +464,33 @@ impl DdsC2Controller {
 
     pub fn play(&mut self) {
         self.flags |= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
     }
 
     pub fn pause(&mut self) {
-        self.flags &= !FLAG_PLAYING;
+        self.flags &= !(FLAG_PLAYING | FLAG_PAUSED_BY_REDUCED);
     }
 
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
         self.flags |= FLAG_DIRTY;
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.params.reduced_motion = reduced;
         if reduced {
+            if (self.flags & FLAG_PLAYING) != 0 {
+                self.flags |= FLAG_PAUSED_BY_REDUCED;
+            }
             self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            if (self.flags & FLAG_PAUSED_BY_REDUCED) != 0 {
+                self.flags &= !FLAG_PAUSED_BY_REDUCED;
+                self.flags |= FLAG_PLAYING;
+            }
             self.flags |= FLAG_DIRTY;
         }
     }
@@ -454,10 +507,15 @@ impl DdsC2Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    /// Reset simulation time, steps, speed, camera, scenario, seed, and parameters to defaults
+    /// while intentionally preserving the currently active preset (including presets selected via
+    /// `setParams("preset=...")`).
     pub fn reset(&mut self) {
         self.camera = self.preset.default_camera();
-        self.params = SceneParams::default();
-        self.params.reduced_motion = self.is_reduced_motion();
+        self.params = SceneParams {
+            reduced_motion: self.is_reduced_motion(),
+            ..SceneParams::default()
+        };
         self.speed = 1.0;
         self.steps = 0;
         self.scenario_idx = 0;
@@ -465,7 +523,7 @@ impl DdsC2Controller {
             self.db = SoccerDb::generate(DEFAULT_SEED);
             self.cached = CachedData::build(self.preset, &self.db);
         }
-        self.flags &= !FLAG_YAW_OVERRIDE;
+        self.flags &= !(FLAG_YAW_OVERRIDE | FLAG_PAUSED_BY_REDUCED);
         self.flags |= FLAG_DIRTY;
     }
 
@@ -538,6 +596,10 @@ impl DdsC2Controller {
     }
 
     /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
+    ///
+    /// Sets `steps` to the canonical 60 Hz frame index `(t_sec * 60.0).round() as u64`, whereas
+    /// `step_deterministic(dt_sec)` increments `steps` by `1` per call while advancing `time_sec`
+    /// by `dt_sec * speed`, so `steps` differs between the two APIs when `speed != 1.0`.
     /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
@@ -594,6 +656,7 @@ impl DdsC2Controller {
 
     fn set_merge(&mut self, num: f32) {
         self.params.merge = Some(num.clamp(0.0, 1.0));
+        self.params.weight_override = None;
     }
 
     fn set_height(&mut self, num: f32) {
@@ -664,16 +727,25 @@ impl DdsC2Controller {
 
     fn set_preset_str(&mut self, val: &str) {
         if let Some(p) = DdsC2Preset::from_attr(val) {
+            let time_sec = self.params.time_sec;
+            let reduced_motion = self.is_reduced_motion();
             self.preset = p;
             self.camera = p.default_camera();
+            self.params = SceneParams {
+                time_sec,
+                reduced_motion,
+                ..SceneParams::default()
+            };
+            self.scenario_idx = 0;
             self.cached = CachedData::build(p, &self.db);
             self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
 
     fn set_scenario_str(&mut self, val: &str) {
-        let target = (parse_u32_simple(val).unwrap_or(0) % 4) as u8;
-        self.apply_scenario(target);
+        if let Some(idx) = parse_u32_simple(val) {
+            self.apply_scenario((idx % 4) as u8);
+        }
     }
 
     fn set_seed_str(&mut self, val: &str) {
@@ -684,7 +756,9 @@ impl DdsC2Controller {
     }
 
     fn set_league_str(&mut self, val: &str) {
-        self.params.league_id = self.db.resolve_league_id(val);
+        if let Some(id) = self.db.try_resolve_league_id(val) {
+            self.params.league_id = id;
+        }
     }
 
     fn set_mode_str(&mut self, val: &str) {
@@ -702,7 +776,6 @@ impl DdsC2Controller {
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
         type StrHandler = fn(&mut DdsC2Controller, &str);
         const TABLE: &[(&str, StrHandler)] = &[
-            ("preset", DdsC2Controller::set_preset_str),
             ("scenario", DdsC2Controller::set_scenario_str),
             ("seed", DdsC2Controller::set_seed_str),
             ("league", DdsC2Controller::set_league_str),
@@ -714,15 +787,33 @@ impl DdsC2Controller {
         }
     }
 
+    fn split_param_pair(pair: &str) -> Option<(&str, &str)> {
+        let (k, v) = pair.trim().split_once('=')?;
+        Some((k.trim(), v.trim()))
+    }
+
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
+    ///
+    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
+    /// keys so `league=GER&preset=c2-league-z-terrain` and `preset=c2-league-z-terrain&league=GER`
+    /// yield identical state.
     pub fn apply_params(&mut self, spec: &str) {
-        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
-            let Some((k, v)) = pair.trim().split_once('=') else {
-                continue;
-            };
-            let (key, val) = (k.trim(), v.trim());
-            self.apply_discrete_override(key, val);
-            self.apply_numeric_override(key, val);
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key == "preset" {
+                self.set_preset_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" {
+                self.apply_discrete_override(key, val);
+                self.apply_numeric_override(key, val);
+            }
         }
         self.flags |= FLAG_DIRTY;
     }
@@ -790,11 +881,33 @@ impl DdsC2Controller {
         s
     }
 
+    fn zscore_weight_label(p: &SceneParams) -> String {
+        if p.weight_override.is_none() && p.merge.is_none() {
+            return String::from("Wt · Sweep");
+        }
+        let w = scenes_b::zscore_weight(p);
+        let pct = (w * 100.0).round().clamp(0.0, 100.0) as u64;
+        let rem = 100u64.saturating_sub(pct);
+        let mut s = String::with_capacity(12);
+        s.push_str("Wt ");
+        if pct == 100 {
+            s.push_str("100");
+        } else {
+            push_two_digits(&mut s, pct);
+        }
+        s.push('/');
+        if rem == 100 {
+            s.push_str("100");
+        } else {
+            push_two_digits(&mut s, rem);
+        }
+        s
+    }
+
     #[must_use]
     pub fn scenario_label(&self) -> String {
-        const WEIGHTS: [&str; 4] = ["Wt · Sweep", "Wt 70/30", "Wt 30/70", "Wt 85/15"];
         match self.preset {
-            DdsC2Preset::ZscoreShelf => String::from(WEIGHTS[usize::from(self.scenario_idx % 4)]),
+            DdsC2Preset::ZscoreShelf => Self::zscore_weight_label(&self.params),
             DdsC2Preset::LeagueZTerrain => Self::terrain_mode_label(
                 self.params.league_id,
                 scenes_b::terrain_morph(&self.params),
@@ -828,6 +941,8 @@ impl DdsC2Controller {
                 push_fixed2(s, row.median);
                 s.push_str(" Q3=");
                 push_fixed2(s, row.q3);
+                s.push_str(" · out=");
+                push_u32(s, row.outlier_count);
             }
             CachedData::HomeAway(p) => {
                 let row = p[league_idx.min(10)];
@@ -841,17 +956,19 @@ impl DdsC2Controller {
         }
     }
 
+    fn format_ribbon_readout(r: &[stats::RunningRatePoint], s: &mut String) {
+        if let Some(&last) = r.last() {
+            s.push_str("p=");
+            push_fixed2(s, last.rate * 100.0);
+            s.push_str("% ±");
+            push_fixed2(s, last.ci_half_width * 100.0);
+            s.push('%');
+        }
+    }
+
     fn format_cached_2(cached: &CachedData, league_idx: usize, s: &mut String) {
         match cached {
-            CachedData::Ribbon(r) => {
-                if let Some(&last) = r.last() {
-                    s.push_str("p=");
-                    push_fixed2(s, last.rate * 100.0);
-                    s.push_str("% ±");
-                    push_fixed2(s, last.ci_half_width * 100.0);
-                    s.push('%');
-                }
-            }
+            CachedData::Ribbon(r) => Self::format_ribbon_readout(r, s),
             CachedData::Poisson(po) => {
                 s.push_str("Poisson lambda=");
                 push_fixed2(s, po.lambda);
@@ -874,27 +991,37 @@ impl DdsC2Controller {
         }
     }
 
-    fn format_cached_3(cached: &CachedData, league_idx: usize, morph: f32, s: &mut String) {
+    fn format_league_z_readout(m: &stats::LeagueZMatrix, li: usize, morph: f32, s: &mut String) {
+        if morph >= 1.0 {
+            s.push_str("11x8 z-grid · z=");
+            push_fixed2(s, m.z_scores[li][0]);
+        } else if morph <= 0.0 {
+            s.push_str("11x8 raw · gpm=");
+            push_fixed2(s, m.raw_gpm[li][0]);
+        } else {
+            s.push_str("11x8 mix · z=");
+            push_fixed2(s, m.z_scores[li][0]);
+            s.push_str(" gpm=");
+            push_fixed2(s, m.raw_gpm[li][0]);
+        }
+    }
+
+    fn format_cached_3(
+        cached: &CachedData,
+        league_idx: usize,
+        params: &SceneParams,
+        s: &mut String,
+    ) {
+        let morph = scenes_b::terrain_morph(params);
         match cached {
             CachedData::ZScores(z) => {
                 s.push_str("Top ");
                 push_u32(s, z.len() as u32);
-                s.push_str(" players · z-rank");
+                s.push_str(" players · w=");
+                push_fixed2(s, scenes_b::zscore_weight(params));
             }
             CachedData::LeagueZ(m) => {
-                let li = league_idx.min(10);
-                if morph >= 1.0 {
-                    s.push_str("11x8 z-grid · z=");
-                    push_fixed2(s, m.z_scores[li][0]);
-                } else if morph <= 0.0 {
-                    s.push_str("11x8 raw · gpm=");
-                    push_fixed2(s, m.raw_gpm[li][0]);
-                } else {
-                    s.push_str("11x8 mix · z=");
-                    push_fixed2(s, m.z_scores[li][0]);
-                    s.push_str(" gpm=");
-                    push_fixed2(s, m.raw_gpm[li][0]);
-                }
+                Self::format_league_z_readout(m, league_idx.min(10), morph, s);
             }
             CachedData::Bootstrap(b) => {
                 s.push_str("B=");
@@ -914,11 +1041,10 @@ impl DdsC2Controller {
     #[must_use]
     pub fn invariant_readout(&self) -> String {
         let li = usize::from(self.params.league_id.saturating_sub(1)).min(10);
-        let morph = scenes_b::terrain_morph(&self.params);
         let mut s = String::with_capacity(56);
         Self::format_cached_1(&self.cached, li, &mut s);
         Self::format_cached_2(&self.cached, li, &mut s);
-        Self::format_cached_3(&self.cached, li, morph, &mut s);
+        Self::format_cached_3(&self.cached, li, &self.params, &mut s);
         s
     }
 
@@ -1003,6 +1129,29 @@ pub fn parse_manual_step_query(search: &str) -> bool {
         .trim_start_matches('?')
         .split('&')
         .any(|pair| matches!(pair.split_once('='), Some(("manual_step", "1" | "true"))))
+}
+
+/// Return the latest (last) intersection state in an `IntersectionObserver` callback batch.
+/// Using the last entry ensures a fast-scroll batch `[true, false]` resolves to `Some(false)`.
+#[must_use]
+pub fn latest_entry_intersecting(entries: &[bool]) -> Option<bool> {
+    entries.last().copied()
+}
+
+/// Convert a Ctrl/Cmd+wheel (or trackpad pinch) delta into a camera zoom factor.
+///
+/// Plain vertical wheel scrolling (`modifier_held == false`), horizontal-only (`0.0`),
+/// and non-finite deltas return `None` so normal page scrolling over embedded canvases is
+/// never hijacked.
+#[must_use]
+pub fn wheel_zoom_factor(dy: f64, modifier_held: bool) -> Option<f32> {
+    if !modifier_held || !dy.is_finite() || dy == 0.0 {
+        None
+    } else if dy > 0.0 {
+        Some(1.10)
+    } else {
+        Some(1.0 / 1.10)
+    }
 }
 
 /// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides.
@@ -1645,5 +1794,146 @@ mod tests {
         let long_frac = "1.0000000000000000000000000000000000000000000000009";
         let parsed = parse_f32_simple(long_frac).unwrap();
         assert!((parsed - 1.0).abs() < 1e-6);
+        // Scientific notation & malformed exponents.
+        assert!((parse_f32_simple("1e-7").unwrap() - 1e-7).abs() < 1e-12);
+        assert!((parse_f32_simple("-2.5E+2").unwrap() + 250.0).abs() < 1e-4);
+        assert_eq!(parse_f32_simple("1e"), None);
+        assert_eq!(parse_f32_simple("1e+"), None);
+        assert_eq!(parse_f32_simple("1e1a"), None);
+        assert_eq!(parse_f32_simple("."), None);
+        assert_eq!(parse_f32_simple("1e999"), None);
+    }
+
+    #[test]
+    fn zscore_label_and_readout_sync_with_weight_and_merge_overrides() {
+        let mut zs = DdsC2Controller::new(DdsC2Preset::ZscoreShelf, false);
+        assert_eq!(zs.scenario_label(), "Wt · Sweep");
+        assert!(zs.invariant_readout().contains("w=0.50"));
+
+        zs.apply_params("weight=0.95");
+        assert_eq!(zs.scenario_label(), "Wt 95/05");
+        assert_eq!(zs.invariant_readout(), "Top 16 players · w=0.95");
+
+        zs.apply_params("weight=1.0");
+        assert_eq!(zs.scenario_label(), "Wt 100/00");
+        assert_eq!(zs.invariant_readout(), "Top 16 players · w=1.00");
+
+        zs.apply_params("weight=0.0");
+        assert_eq!(zs.scenario_label(), "Wt 00/100");
+        assert_eq!(zs.invariant_readout(), "Top 16 players · w=0.00");
+
+        // merge= clears weight_override and maps [0, 1] -> [0.20, 0.85].
+        zs.apply_params("merge=1.0");
+        assert_eq!(zs.scenario_label(), "Wt 85/15");
+        assert_eq!(zs.invariant_readout(), "Top 16 players · w=0.85");
+
+        zs.apply_params("scenario=0");
+        assert_eq!(zs.scenario_label(), "Wt · Sweep");
+    }
+
+    #[test]
+    fn league_box_outliers_sit_at_exact_data_y_and_zero_iqr_whisker_starts_at_q3() {
+        let synth = vec![stats::LeagueBoxStats {
+            league_id: 1,
+            whisker_lo: 2.0,
+            q1: 2.0,
+            median: 2.0,
+            q3: 2.0,
+            whisker_hi: 2.0,
+            outliers: vec![6.0, 6.0, 7.0, 8.0],
+            outlier_count: 4,
+        }];
+        let params = SceneParams {
+            reduced_motion: true,
+            ..SceneParams::default()
+        };
+        let mut batch = SceneBatch::new();
+        scenes_a::build_league_box_array(&synth, &params, &mut batch);
+        let y_scale = 0.36_f32;
+        let pts: Vec<f32> = batch
+            .points
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .map(|c| c[1])
+            .collect();
+        assert_eq!(pts.len(), 4);
+        for (&got_y, &expected_goals) in pts.iter().zip(&[6.0_f32, 6.0, 7.0, 8.0]) {
+            let want = expected_goals * y_scale;
+            assert!(
+                (got_y - want).abs() < 1e-5,
+                "outlier Y {got_y} != exact data height {want} (no Y jitter allowed)"
+            );
+        }
+        // Verify whisker lines for zero-IQR box start/end at exact q1 == q3 == 2.0 * y_scale.
+        // Each line segment stores 2 vertices * 10 floats (pos3, norm3, rgba4).
+        let exact_q = 2.0 * y_scale;
+        let has_exact_whisker = batch
+            .lines
+            .as_chunks::<20>()
+            .0
+            .iter()
+            .any(|seg| (seg[1] - exact_q).abs() < 1e-5 && (seg[11] - exact_q).abs() < 1e-5);
+        assert!(has_exact_whisker, "zero-IQR whisker must sit at exact Q3");
+    }
+
+    #[test]
+    fn preset_order_independence_reset_preserves_preset_and_browser_helpers() {
+        // Order-independent preset= in apply_params.
+        let mut a = DdsC2Controller::new(DdsC2Preset::PercentileStaircase, false);
+        let mut b = DdsC2Controller::new(DdsC2Preset::PercentileStaircase, false);
+        a.apply_params("league=GER&preset=c2-league-z-terrain");
+        b.apply_params("preset=c2-league-z-terrain&league=GER");
+        assert_eq!(a.preset(), DdsC2Preset::LeagueZTerrain);
+        assert_eq!(a.scenario_label(), "Z · GER");
+        assert_eq!(a.scenario_label(), b.scenario_label());
+        assert_eq!(a.aria_label(), DdsC2Preset::LeagueZTerrain.aria_label());
+
+        // Malformed scenario/league ignored.
+        a.apply_params("scenario=bad&league=INVALID&league=");
+        assert_eq!(a.scenario_label(), "Z · GER");
+
+        // reset() intentionally preserves the active preset selected via setParams("preset=...").
+        a.step_to(3.0);
+        a.reset();
+        assert_eq!(a.preset(), DdsC2Preset::LeagueZTerrain);
+        assert_eq!(a.steps(), 0);
+        assert_eq!(a.scenario_label(), "Z · ENG");
+
+        // prefers-reduced-motion auto-resume only when paused by reduced-motion.
+        let mut rm = DdsC2Controller::new(DdsC2Preset::SkewTailsHist, false);
+        assert!(rm.is_playing());
+        rm.set_reduced_motion(true);
+        assert!(!rm.is_playing());
+        rm.set_reduced_motion(false);
+        assert!(rm.is_playing(), "must auto-resume after reduced-motion off");
+        rm.pause();
+        rm.set_reduced_motion(true);
+        rm.set_reduced_motion(false);
+        assert!(
+            !rm.is_playing(),
+            "user-paused canvas must stay paused after reduced-motion cycle"
+        );
+
+        // step_to canonical 60 Hz steps vs speed-scaled step_deterministic.
+        let mut s = DdsC2Controller::new(DdsC2Preset::SkewTailsHist, false);
+        s.apply_params("speed=2.0");
+        s.step_deterministic(0.5);
+        assert_eq!(s.steps(), 1);
+        assert!(s.metric_readout().starts_with("t=1.00s"));
+        s.step_to(1.0);
+        assert_eq!(s.steps(), 60);
+
+        // wheel_zoom_factor & latest_entry_intersecting.
+        assert_eq!(wheel_zoom_factor(120.0, false), None);
+        assert_eq!(wheel_zoom_factor(0.0, true), None);
+        assert_eq!(wheel_zoom_factor(f64::NAN, true), None);
+        assert_eq!(wheel_zoom_factor(f64::INFINITY, true), None);
+        assert!((wheel_zoom_factor(120.0, true).unwrap() - 1.10).abs() < 1e-6);
+        assert!((wheel_zoom_factor(-120.0, true).unwrap() - (1.0 / 1.10)).abs() < 1e-6);
+
+        assert_eq!(latest_entry_intersecting(&[]), None);
+        assert_eq!(latest_entry_intersecting(&[true, false]), Some(false));
+        assert_eq!(latest_entry_intersecting(&[false, true]), Some(true));
     }
 }

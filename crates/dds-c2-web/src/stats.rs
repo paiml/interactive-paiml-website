@@ -123,7 +123,10 @@ pub fn compute_rating_histogram(db: &SoccerDb) -> RatingHistogram {
     }
 }
 
-/// Per-league box-and-whisker summary of total goals per match (symmetric Tukey `1.5 * IQR`).
+/// Per-league box-and-whisker summary of total goals per match (exact Tukey `1.5 * IQR`).
+///
+/// `outlier_count` records the exact total number of matches outside `[Q1 - 1.5*IQR, Q3 + 1.5*IQR]`,
+/// while `outliers` stores up to 4 lowest + 4 highest representative extreme values for bounded 3D rendering.
 #[derive(Clone, Debug)]
 pub struct LeagueBoxStats {
     pub league_id: u16,
@@ -133,6 +136,7 @@ pub struct LeagueBoxStats {
     pub q3: f32,
     pub whisker_hi: f32,
     pub outliers: Vec<f32>,
+    pub outlier_count: u32,
 }
 
 /// Compact shell-sort for `f32` slices (avoids pulling Rust's driftsort into WASM).
@@ -173,37 +177,42 @@ fn quantile_from_hist(hist: &[u32; 256], target_rank: u32) -> f32 {
     0.0
 }
 
-/// Extract lower Tukey whisker (`>= fence_lo`) and up to 4 representative low outliers.
+/// Extract lower Tukey whisker (`>= fence_lo`), exact lower outlier count,
+/// and up to 4 representative low outliers for bounded 3D rendering.
 fn extract_lower_whisker(
     hist: &[u32; 256],
     q1: f32,
     fence_lo: f32,
     outliers: &mut Vec<f32>,
-) -> f32 {
+) -> (f32, u32) {
     let mut whisker_lo = q1;
+    let mut count = 0u32;
     for (v, &cnt) in hist.iter().enumerate() {
         if cnt == 0 {
             continue;
         }
         let vf = v as f32;
         if vf < fence_lo {
+            count = count.saturating_add(cnt);
             let take = (cnt as usize).min(4usize.saturating_sub(outliers.len()));
             outliers.resize(outliers.len() + take, vf);
         } else if vf < whisker_lo {
             whisker_lo = vf;
         }
     }
-    whisker_lo
+    (whisker_lo, count)
 }
 
-/// Extract upper Tukey whisker (`<= fence_hi`) and up to 4 representative high outliers.
+/// Extract upper Tukey whisker (`<= fence_hi`), exact upper outlier count,
+/// and up to 4 representative high outliers for bounded 3D rendering.
 fn extract_upper_whisker(
     hist: &[u32; 256],
     q3: f32,
     fence_hi: f32,
     outliers: &mut Vec<f32>,
-) -> f32 {
+) -> (f32, u32) {
     let mut whisker_hi = q3;
+    let mut count = 0u32;
     let max_len = outliers.len() + 4;
     for (v, &cnt) in hist.iter().enumerate().rev() {
         if cnt == 0 {
@@ -211,13 +220,14 @@ fn extract_upper_whisker(
         }
         let vf = v as f32;
         if vf > fence_hi {
+            count = count.saturating_add(cnt);
             let take = (cnt as usize).min(max_len.saturating_sub(outliers.len()));
             outliers.resize(outliers.len() + take, vf);
         } else if vf > whisker_hi {
             whisker_hi = vf;
         }
     }
-    whisker_hi
+    (whisker_hi, count)
 }
 
 fn league_box_from_vals(league_id: u16, vals: &[u8]) -> LeagueBoxStats {
@@ -226,12 +236,12 @@ fn league_box_from_vals(league_id: u16, vals: &[u8]) -> LeagueBoxStats {
     let q1 = quantile_from_hist(&hist, n / 4);
     let median = quantile_from_hist(&hist, n / 2);
     let q3 = quantile_from_hist(&hist, (3 * n) / 4);
-    let iqr = (q3 - q1).max(1.0);
+    let iqr = q3 - q1;
     let fence_lo = (q1 - 1.5 * iqr).max(0.0);
     let fence_hi = q3 + 1.5 * iqr;
     let mut outliers = Vec::new();
-    let whisker_lo = extract_lower_whisker(&hist, q1, fence_lo, &mut outliers);
-    let whisker_hi = extract_upper_whisker(&hist, q3, fence_hi, &mut outliers);
+    let (whisker_lo, lo_cnt) = extract_lower_whisker(&hist, q1, fence_lo, &mut outliers);
+    let (whisker_hi, hi_cnt) = extract_upper_whisker(&hist, q3, fence_hi, &mut outliers);
     LeagueBoxStats {
         league_id,
         whisker_lo,
@@ -240,6 +250,7 @@ fn league_box_from_vals(league_id: u16, vals: &[u8]) -> LeagueBoxStats {
         q3,
         whisker_hi,
         outliers,
+        outlier_count: lo_cnt.saturating_add(hi_cnt),
     }
 }
 
@@ -347,14 +358,16 @@ pub fn compute_running_rate_ribbon(db: &SoccerDb) -> Vec<RunningRatePoint> {
         }
         seen += usize::from(day_tot[d]);
         wins += u32::from(day_wins[d]);
-        while next_sample < 72 && seen >= checkpoints[next_sample] {
+        if next_sample < 72 && seen >= checkpoints[next_sample] {
             let (lo, rate, hi) = wilson_95(wins, seen as u32);
             out.push(RunningRatePoint {
                 n_matches: seen as u32,
                 rate,
                 ci_half_width: (hi - lo) * 0.5,
             });
-            next_sample += 1;
+            while next_sample < 72 && seen >= checkpoints[next_sample] {
+                next_sample += 1;
+            }
         }
     }
     out
@@ -827,8 +840,9 @@ mod tests {
         assert!(pairs.iter().all(|r| r.home_rate > r.away_rate));
 
         let ribbon = compute_running_rate_ribbon(&db);
-        assert_eq!(ribbon.len(), 72);
-        assert!(ribbon[0].ci_half_width > ribbon[71].ci_half_width * 5.0);
+        assert!((40..=72).contains(&ribbon.len()));
+        assert!(ribbon.windows(2).all(|w| w[0].n_matches < w[1].n_matches));
+        assert!(ribbon[0].ci_half_width > ribbon.last().unwrap().ci_half_width * 5.0);
 
         let pois = compute_poisson_fit(&db);
         assert!(pois.lambda > 1.0 && pois.lambda < 2.0);
@@ -842,7 +856,11 @@ mod tests {
         assert_eq!(mc.seasons.len(), 1000);
         assert!((mc.mean_hw + mc.mean_dr + mc.mean_aw - 380.0).abs() < 0.01);
         assert!(mc.cov_hd < 0.0); // negative correlation on hw + dr + aw = 380 simplex
+    }
 
+    #[test]
+    fn c2_confounder_zscore_terrain_and_bootstrap_invariants() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
         let conf = compute_confounder_data(&db);
         assert_eq!(conf.points.len(), db.teams.len());
         assert!(conf.pooled_slope > 0.2);
@@ -904,6 +922,7 @@ mod tests {
         assert_eq!(b1.whisker_lo, 1.0);
         assert_eq!(b1.whisker_hi, 4.0);
         assert_eq!(b1.outliers, vec![0.0, 0.0, 8.0]);
+        assert_eq!(b1.outlier_count, 3);
 
         // Case 2: No observed value between fence_lo (0.5) and Q1 (2.0) => whisker_lo == Q1 (2.0).
         let gap_below = [0u8, 0, 2, 2, 2, 3, 3, 3, 3];
@@ -913,6 +932,7 @@ mod tests {
         assert_eq!(b2.whisker_lo, 2.0);
         assert_eq!(b2.whisker_hi, 3.0);
         assert_eq!(b2.outliers, vec![0.0, 0.0]);
+        assert_eq!(b2.outlier_count, 2);
 
         // Case 3: Goal totals >= 16 are preserved exactly (never folded into bin 15).
         let high_scoring = [10u8, 12, 16, 17, 18, 20, 22, 35];
@@ -922,6 +942,20 @@ mod tests {
         assert_eq!(b3.whisker_lo, 10.0);
         assert_eq!(b3.whisker_hi, 22.0);
         assert_eq!(b3.outliers, vec![35.0]);
+        assert_eq!(b3.outlier_count, 1);
+
+        // Case 4: Zero-IQR (Q1 == Q3 == 2) follows exact Tukey 1.5*IQR == 0 without artificial floor;
+        // outlier_count preserves all 6 outliers while representative `outliers` is capped at 4 per tail.
+        let zero_iqr = [
+            2u8, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 5, 6, 7, 8, 9, 10,
+        ];
+        let b4 = league_box_from_vals(4, &zero_iqr);
+        assert_eq!(b4.q1, 2.0);
+        assert_eq!(b4.q3, 2.0);
+        assert_eq!(b4.whisker_lo, 2.0);
+        assert_eq!(b4.whisker_hi, 2.0);
+        assert_eq!(b4.outlier_count, 6);
+        assert_eq!(b4.outliers.len(), 4);
     }
 
     #[test]

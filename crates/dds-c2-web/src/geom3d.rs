@@ -7,24 +7,22 @@ use std::f32::consts::{PI, TAU};
 
 use crate::math3d::{lerp_rgb, SceneBatch, Vec3, AMBER, BORDER, ELEV, TEXT_PRIMARY};
 
-/// Push a studio reference floor grid centered at `(0, y, 0)` with subtle amber origin axes.
+/// Push a studio reference floor grid centered symmetrically at `(0, y, 0)` with amber origin axes.
 pub fn push_studio_grid(batch: &mut SceneBatch, y: f32, half_x: f32, half_z: f32, step: f32) {
-    let nx = ((half_x * 2.0) / step + 0.001).floor() as i32;
-    for i in 0..=nx {
-        let x = -half_x + (i as f32) * step;
-        let is_axis = x.abs() < 0.05;
-        let col = if is_axis {
+    let nx = (half_x / step + 0.001).floor() as i32;
+    for i in -nx..=nx {
+        let x = (i as f32) * step;
+        let col = if i == 0 {
             [AMBER[0], AMBER[1], AMBER[2], 0.34]
         } else {
             [BORDER[0], BORDER[1], BORDER[2], 0.55]
         };
         batch.push_line(Vec3::new(x, y, -half_z), Vec3::new(x, y, half_z), col);
     }
-    let nz = ((half_z * 2.0) / step + 0.001).floor() as i32;
-    for i in 0..=nz {
-        let z = -half_z + (i as f32) * step;
-        let is_axis = z.abs() < 0.05;
-        let col = if is_axis {
+    let nz = (half_z / step + 0.001).floor() as i32;
+    for i in -nz..=nz {
+        let z = (i as f32) * step;
+        let col = if i == 0 {
             [AMBER[0], AMBER[1], AMBER[2], 0.34]
         } else {
             [BORDER[0], BORDER[1], BORDER[2], 0.55]
@@ -330,5 +328,35 @@ mod tests {
         assert!(b.solid_tris.len() > 200);
         assert!(b.glass_tris.len() > 50);
         assert!(b.lines.len() > 50);
+    }
+
+    #[test]
+    fn studio_grid_always_renders_symmetric_amber_origin_axes() {
+        let mut b = SceneBatch::new();
+        push_studio_grid(&mut b, 0.0, 4.4, 2.8, 0.7);
+        let mut meridian_axis_hits = 0usize;
+        let mut lateral_axis_hits = 0usize;
+        // Each line segment stores 2 vertices * 10 floats (pos3, norm3, rgba4).
+        for seg in b.lines.as_chunks::<20>().0 {
+            let (x0, z0, r0, g0, b0) = (seg[0], seg[2], seg[6], seg[7], seg[8]);
+            let (x1, z1) = (seg[10], seg[12]);
+            let is_amber = (r0 - AMBER[0]).abs() < 1e-4
+                && (g0 - AMBER[1]).abs() < 1e-4
+                && (b0 - AMBER[2]).abs() < 1e-4;
+            if is_amber && x0.abs() < 1e-5 && x1.abs() < 1e-5 {
+                meridian_axis_hits += 1;
+            }
+            if is_amber && z0.abs() < 1e-5 && z1.abs() < 1e-5 {
+                lateral_axis_hits += 1;
+            }
+        }
+        assert_eq!(
+            meridian_axis_hits, 1,
+            "expected exactly 1 amber x=0 origin axis"
+        );
+        assert_eq!(
+            lateral_axis_hits, 1,
+            "expected exactly 1 amber z=0 origin axis"
+        );
     }
 }

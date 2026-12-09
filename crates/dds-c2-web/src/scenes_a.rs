@@ -268,12 +268,12 @@ pub fn build_league_box_array(boxes: &[LeagueBoxStats], p: &SceneParams, batch: 
         let y_min = b.whisker_lo * y_scale * grow;
         let y_q1 = b.q1 * y_scale * grow;
         let y_med = b.median * y_scale * grow;
-        let y_q3 = (b.q3.max(b.q1 + 0.45)) * y_scale * grow;
+        let y_q3 = b.q3 * y_scale * grow;
         let y_hi = b.whisker_hi * y_scale * grow;
 
-        // Translucent IQR glass prism + crisp edges.
+        // Translucent IQR glass prism + crisp edges (minimum 0.04 half-slab only when Q3 == Q1).
         let mid_y = f32::midpoint(y_q1, y_q3);
-        let half_h = ((y_q3 - y_q1) * 0.5).max(0.08);
+        let half_h = ((y_q3 - y_q1) * 0.5).max(0.04);
         push_box_lit(
             batch,
             Vec3::new(x, mid_y, z),
@@ -313,11 +313,13 @@ pub fn build_league_box_array(boxes: &[LeagueBoxStats], p: &SceneParams, batch: 
         );
 
         // Floating outlier spheres outside both lower and upper Tukey 1.5*IQR fences.
+        // Offset strictly along X/Z so every outlier sits at its exact data height on Y.
         for (oi, &ov) in b.outliers.iter().take(8).enumerate() {
-            let oy = ov * y_scale * grow * out_show + (oi as f32) * 0.05;
-            let oz = z + ((oi as f32) - 1.5) * 0.10;
-            push_sphere_lit(batch, Vec3::new(x, oy, oz), 0.075, 6, 8, CORAL, 1.0);
-            batch.push_point(Vec3::new(x, oy, oz), [CORAL[0], CORAL[1], CORAL[2], 0.95]);
+            let oy = ov * y_scale * grow * out_show;
+            let ox = x + (((oi % 2) as f32) - 0.5) * 0.14;
+            let oz = z + ((oi as f32) - 3.5) * 0.06;
+            push_sphere_lit(batch, Vec3::new(ox, oy, oz), 0.075, 6, 8, CORAL, 1.0);
+            batch.push_point(Vec3::new(ox, oy, oz), [CORAL[0], CORAL[1], CORAL[2], 0.95]);
         }
     }
     batch.point_size = 10.0;

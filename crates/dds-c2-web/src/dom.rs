@@ -2,7 +2,7 @@
 //! and `SIM-BRIDGE-001` `window.__paimlSim` deterministic frame-step host (`wasm32` only).
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
@@ -14,11 +14,9 @@ use web_sys::{
 
 use crate::webgl::WebGl2Renderer;
 use crate::{
-    parse_embed_flags, parse_manual_step_query, parse_sim_query, select_bridge_canvas_index,
-    DdsC2Controller, DdsC2Preset,
+    latest_entry_intersecting, parse_embed_flags, parse_manual_step_query, parse_sim_query,
+    select_bridge_canvas_index, wheel_zoom_factor, DdsC2Controller, DdsC2Preset,
 };
-
-type RafSlot = Rc<RefCell<Option<Closure<dyn FnMut()>>>>;
 
 #[allow(clippy::struct_excessive_bools)]
 struct DdsC2Mount {
@@ -27,13 +25,16 @@ struct DdsC2Mount {
     canvas: HtmlCanvasElement,
     controller: DdsC2Controller,
     renderer: Option<WebGl2Renderer>,
+    active_raf: Option<Closure<dyn FnMut()>>,
     retired_raf: Option<Closure<dyn FnMut()>>,
+    raf_id: Option<i32>,
     last_tick_ms: Option<f64>,
     last_pointer: Option<(f64, f64)>,
     paused_by_context_loss: bool,
     raf_running: bool,
     in_view: bool,
     needs_poster_hide: bool,
+    author_aria_override: bool,
     raf_gen: u32,
     alpha_mode: bool,
     manual_step: bool,
@@ -77,6 +78,17 @@ impl DdsC2Mount {
         }
     }
 
+    fn sync_preset_attrs(&self) {
+        let _ = self
+            .canvas
+            .set_attribute("data-sim-preset", self.controller.preset().slug());
+        if !self.author_aria_override {
+            let _ = self
+                .canvas
+                .set_attribute("aria-label", self.controller.aria_label());
+        }
+    }
+
     fn set_text(&self, selector: &str, value: &str) {
         if let Ok(Some(el)) = self.root.query_selector(selector) {
             el.set_text_content(Some(value));
@@ -106,6 +118,12 @@ impl DdsC2Mount {
         false
     }
 
+    fn render_if_idle(&mut self) {
+        if !self.raf_running && !self.manual_step {
+            self.render_current_frame();
+        }
+    }
+
     fn init_renderer(&mut self) {
         if self.renderer.is_some() {
             return;
@@ -133,6 +151,25 @@ impl DdsC2Mount {
         }
     }
 
+    fn stop_tick(&mut self) -> bool {
+        if self.canvas.is_connected() {
+            self.update_readouts();
+            self.sync_toggle_button();
+        }
+        self.raf_running = false;
+        self.last_tick_ms = None;
+        false
+    }
+
+    fn cancel_pending_raf(&mut self) {
+        if let Some(id) = self.raf_id.take() {
+            let _ = self.window.cancel_animation_frame(id);
+        }
+        self.raf_running = false;
+        self.raf_gen = self.raf_gen.wrapping_add(1);
+        self.retired_raf = self.active_raf.take();
+    }
+
     fn tick(&mut self) -> bool {
         if self.manual_step
             || !self.in_view
@@ -142,9 +179,7 @@ impl DdsC2Mount {
             if !self.canvas.is_connected() {
                 self.renderer = None;
             }
-            self.raf_running = false;
-            self.last_tick_ms = None;
-            return false;
+            return self.stop_tick();
         }
 
         let now = self.now_ms();
@@ -167,9 +202,7 @@ impl DdsC2Mount {
             self.sync_toggle_button();
         }
         if !self.controller.is_playing() && !self.controller.should_render_frame() {
-            self.raf_running = false;
-            self.last_tick_ms = None;
-            return false;
+            return self.stop_tick();
         }
         true
     }
@@ -211,19 +244,24 @@ fn apply_embed_attrs(document: &Document, chrome_zero: bool, alpha: bool) {
     }
 }
 
-fn resolve_canvas_preset(
-    canvas: &HtmlCanvasElement,
-    is_primary: bool,
-    query_preset: Option<DdsC2Preset>,
-) -> Option<DdsC2Preset> {
-    let attr = canvas
-        .get_attribute("data-sim-preset")
-        .and_then(|s| DdsC2Preset::from_attr(&s));
-    if is_primary {
-        query_preset.or(attr)
-    } else {
-        attr
+fn collect_mountable_canvases(
+    nodes: &web_sys::NodeList,
+) -> Vec<(HtmlCanvasElement, Option<DdsC2Preset>, bool)> {
+    let mut out = Vec::with_capacity(nodes.length() as usize);
+    for i in 0..nodes.length() {
+        let Some(canvas) = nodes
+            .item(i)
+            .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
+        else {
+            continue;
+        };
+        let is_primary = canvas.get_attribute("data-sim-primary").as_deref() == Some("1");
+        let attr = canvas
+            .get_attribute("data-sim-preset")
+            .and_then(|s| DdsC2Preset::from_attr(&s));
+        out.push((canvas, attr, is_primary));
     }
+    out
 }
 
 fn mount_all(window: &Window, document: &Document) {
@@ -242,26 +280,19 @@ fn mount_all(window: &Window, document: &Document) {
         .flatten()
         .is_some_and(|mql| mql.matches());
 
-    let mut canvases = Vec::with_capacity(nodes.length() as usize);
-    let mut candidates = Vec::with_capacity(nodes.length() as usize);
-    for i in 0..nodes.length() {
-        if let Some(canvas) = nodes
-            .item(i)
-            .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
-        {
-            let is_primary = canvas.get_attribute("data-sim-primary").as_deref() == Some("1");
-            let has_valid_attr = canvas
-                .get_attribute("data-sim-preset")
-                .and_then(|s| DdsC2Preset::from_attr(&s))
-                .is_some();
-            candidates.push((is_primary, has_valid_attr));
-            canvases.push(canvas);
-        }
-    }
+    let entries = collect_mountable_canvases(&nodes);
+    let candidates: Vec<(bool, bool)> = entries
+        .iter()
+        .map(|(_, attr, is_primary)| (*is_primary, attr.is_some()))
+        .collect();
     let target_idx = select_bridge_canvas_index(&candidates, query_preset.is_some());
-    for (idx, canvas) in canvases.into_iter().enumerate() {
+    for (idx, (canvas, attr, _)) in entries.into_iter().enumerate() {
         let is_target = target_idx == Some(idx);
-        let Some(preset) = resolve_canvas_preset(&canvas, is_target, query_preset) else {
+        let Some(preset) = (if is_target {
+            query_preset.or(attr)
+        } else {
+            attr
+        }) else {
             continue;
         };
         mount_canvas(
@@ -308,9 +339,9 @@ fn mount_canvas(
     }
     let _ = canvas.set_attribute("data-dds-c2-mounted", "1");
     let _ = canvas.set_attribute("role", "img");
-    if canvas.get_attribute("aria-label").is_none()
-        && canvas.get_attribute("aria-labelledby").is_none()
-    {
+    let author_aria_override =
+        canvas.has_attribute("aria-label") || canvas.has_attribute("aria-labelledby");
+    if !author_aria_override {
         let _ = canvas.set_attribute("aria-label", preset.aria_label());
     }
 
@@ -327,13 +358,16 @@ fn mount_canvas(
         canvas: canvas.clone(),
         controller: DdsC2Controller::new(preset, reduced_motion),
         renderer: None,
+        active_raf: None,
         retired_raf: None,
+        raf_id: None,
         last_tick_ms: None,
         last_pointer: None,
         paused_by_context_loss: false,
         raf_running: false,
         in_view: embed,
         needs_poster_hide: true,
+        author_aria_override,
         raf_gen: 0,
         alpha_mode,
         manual_step: start_manual,
@@ -341,6 +375,7 @@ fn mount_canvas(
     }));
 
     if let Ok(m) = mount.try_borrow() {
+        m.sync_preset_attrs();
         m.sync_toggle_button();
         m.sync_scenario_button();
         m.update_readouts();
@@ -367,8 +402,8 @@ fn bind_manual_and_size(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC2Mount>>
         let should_resume = m_manual.try_borrow_mut().is_ok_and(|mut inner| {
             inner.manual_step = enabled;
             if enabled {
-                inner.raf_gen = inner.raf_gen.wrapping_add(1);
-                inner.raf_running = false;
+                inner.cancel_pending_raf();
+                inner.update_readouts();
                 false
             } else {
                 inner.last_tick_ms = None;
@@ -390,6 +425,7 @@ fn bind_manual_and_size(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC2Mount>>
                 gl.set_override_size(w, h);
             }
             inner.controller.mark_dirty();
+            inner.render_if_idle();
         }
     });
     set_bridge_prop(bridge, "setSize", set_size.as_ref());
@@ -400,9 +436,14 @@ fn bind_params_and_steps(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC2Mount>
     let m_params = Rc::clone(mount);
     let set_params = Closure::<dyn FnMut(String)>::new(move |spec: String| {
         if let Ok(mut inner) = m_params.try_borrow_mut() {
+            let prev = inner.controller.preset();
             inner.controller.apply_params(&spec);
+            if inner.controller.preset() != prev {
+                inner.sync_preset_attrs();
+            }
             inner.sync_scenario_button();
             inner.update_readouts();
+            inner.render_if_idle();
         }
     });
     set_bridge_prop(bridge, "setParams", set_params.as_ref());
@@ -413,6 +454,7 @@ fn bind_params_and_steps(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC2Mount>
         if let Ok(mut inner) = m_step.try_borrow_mut() {
             inner.controller.step_deterministic(dt_sec as f32);
             inner.update_readouts();
+            inner.render_if_idle();
         }
     });
     set_bridge_prop(bridge, "step", step_fn.as_ref());
@@ -423,6 +465,7 @@ fn bind_params_and_steps(bridge: &js_sys::Object, mount: &Rc<RefCell<DdsC2Mount>
         if let Ok(mut inner) = m_step_to.try_borrow_mut() {
             inner.controller.step_to(t_sec as f32);
             inner.update_readouts();
+            inner.render_if_idle();
         }
     });
     set_bridge_prop(bridge, "stepTo", step_to_fn.as_ref());
@@ -460,10 +503,20 @@ fn wire_reduced_motion(window: &Window, mount: &Rc<RefCell<DdsC2Mount>>) {
     let mql_cb = mql.clone();
     let m = Rc::clone(mount);
     let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-        if let Ok(mut inner) = m.try_borrow_mut() {
+        let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
             inner.controller.set_reduced_motion(mql_cb.matches());
             inner.sync_toggle_button();
             inner.render_current_frame();
+            inner.update_readouts();
+            if inner.controller.is_playing() && !inner.manual_step && inner.in_view {
+                inner.last_tick_ms = None;
+                true
+            } else {
+                false
+            }
+        });
+        if should_run {
+            start_raf_loop(&m);
         }
     });
     let _ = mql.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
@@ -494,11 +547,11 @@ fn wire_context_events(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount
             inner.controller.set_dragging(false);
             inner.last_pointer = None;
             inner.renderer = None;
-            inner.raf_running = false;
-            inner.raf_gen = inner.raf_gen.wrapping_add(1);
+            inner.cancel_pending_raf();
             inner.needs_poster_hide = true;
             inner.set_poster_visible(true);
             inner.sync_toggle_button();
+            inner.update_readouts();
         }
     });
     let _ = canvas
@@ -538,9 +591,7 @@ fn wire_pointer_move(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>
                 -((cur.0 - prev.0) as f32) * 0.008,
                 ((cur.1 - prev.1) as f32) * 0.008,
             );
-            if !inner.raf_running && !inner.manual_step {
-                inner.render_current_frame();
-            }
+            inner.render_if_idle();
         }
         inner.last_pointer = Some(cur);
     });
@@ -565,17 +616,13 @@ fn wire_pointer_up_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC
 
     let m_wheel = Rc::clone(mount);
     let on_wheel = Closure::<dyn FnMut(WheelEvent)>::new(move |ev: WheelEvent| {
-        let dy = ev.delta_y();
-        if !dy.is_finite() || dy == 0.0 {
+        let Some(factor) = wheel_zoom_factor(ev.delta_y(), ev.ctrl_key() || ev.meta_key()) else {
             return;
-        }
+        };
         ev.prevent_default();
-        let factor = if dy > 0.0 { 1.10 } else { 1.0 / 1.10 };
         if let Ok(mut inner) = m_wheel.try_borrow_mut() {
             inner.controller.zoom_camera(factor);
-            if !inner.raf_running && !inner.manual_step {
-                inner.render_current_frame();
-            }
+            inner.render_if_idle();
         }
     });
     let _ = canvas.add_event_listener_with_callback("wheel", on_wheel.as_ref().unchecked_ref());
@@ -598,63 +645,129 @@ fn wire_pointer_and_wheel(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mo
     wire_pointer_up_and_wheel(canvas, mount);
 }
 
+fn wire_toggle_button(root: &Element, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") else {
+        return;
+    };
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
+            inner.paused_by_context_loss = false;
+            inner.controller.toggle_play();
+            inner.sync_toggle_button();
+            inner.update_readouts();
+            let active = inner.controller.is_playing() && !inner.manual_step && inner.in_view;
+            if active {
+                inner.last_tick_ms = None;
+            }
+            active
+        });
+        if should_run {
+            start_raf_loop(&m);
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn wire_reset_button(root: &Element, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let Ok(Some(btn)) = root.query_selector("[data-sim-reset]") else {
+        return;
+    };
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m.try_borrow_mut() {
+            inner.paused_by_context_loss = false;
+            inner.controller.reset();
+            inner.render_current_frame();
+            inner.sync_toggle_button();
+            inner.sync_scenario_button();
+            inner.update_readouts();
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+fn wire_scenario_button(root: &Element, mount: &Rc<RefCell<DdsC2Mount>>) {
+    let Ok(Some(btn)) = root.query_selector("button[data-sim-scenario]") else {
+        return;
+    };
+    let m = Rc::clone(mount);
+    let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        if let Ok(mut inner) = m.try_borrow_mut() {
+            inner.controller.cycle_scenario();
+            inner.render_current_frame();
+            inner.sync_scenario_button();
+            inner.update_readouts();
+        }
+    });
+    let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
 fn wire_controls(root: &Element, mount: &Rc<RefCell<DdsC2Mount>>) {
-    if let Ok(Some(btn)) = root.query_selector("[data-sim-toggle]") {
-        let m = Rc::clone(mount);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-            let should_run = m.try_borrow_mut().is_ok_and(|mut inner| {
-                inner.controller.toggle_play();
-                inner.sync_toggle_button();
-                if inner.controller.is_playing() && !inner.manual_step && inner.in_view {
-                    inner.last_tick_ms = None;
-                    true
-                } else {
-                    false
-                }
-            });
-            if should_run {
-                start_raf_loop(&m);
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
+    wire_toggle_button(root, mount);
+    wire_reset_button(root, mount);
+    wire_scenario_button(root, mount);
+}
+
+fn latest_js_entry_intersecting(entries: &js_sys::Array) -> Option<bool> {
+    let mut states = Vec::with_capacity(entries.length() as usize);
+    for idx in 0..entries.length() {
+        if let Ok(entry) = entries.get(idx).dyn_into::<IntersectionObserverEntry>() {
+            states.push(entry.is_intersecting());
+        }
     }
-    if let Ok(Some(btn)) = root.query_selector("[data-sim-reset]") {
-        let m = Rc::clone(mount);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-            if let Ok(mut inner) = m.try_borrow_mut() {
-                inner.controller.reset();
-                inner.render_current_frame();
-                inner.sync_toggle_button();
-                inner.sync_scenario_button();
-                inner.update_readouts();
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
+    latest_entry_intersecting(&states)
+}
+
+fn apply_intersection_visibility(
+    inner: &mut DdsC2Mount,
+    visible: bool,
+    observer: &IntersectionObserver,
+) -> bool {
+    if !inner.canvas.is_connected() {
+        observer.disconnect();
+        inner.in_view = false;
+        return false;
     }
-    if let Ok(Some(btn)) = root.query_selector("button[data-sim-scenario]") {
-        let m = Rc::clone(mount);
-        let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-            if let Ok(mut inner) = m.try_borrow_mut() {
-                inner.controller.cycle_scenario();
-                inner.render_current_frame();
-                inner.sync_scenario_button();
-                inner.update_readouts();
-            }
-        });
-        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
+    inner.in_view = visible;
+    if !visible {
+        return false;
+    }
+    if inner.renderer.is_none() {
+        inner.init_renderer();
+    }
+    inner.last_tick_ms = None;
+    !inner.manual_step && inner.controller.is_playing()
+}
+
+fn handle_intersection_event(
+    mount: &Rc<RefCell<DdsC2Mount>>,
+    entries: &js_sys::Array,
+    observer: &IntersectionObserver,
+) {
+    let Some(visible) = latest_js_entry_intersecting(entries) else {
+        return;
+    };
+    let should_run = mount
+        .try_borrow_mut()
+        .is_ok_and(|mut inner| apply_intersection_visibility(&mut inner, visible, observer));
+    if should_run {
+        start_raf_loop(mount);
     }
 }
 
-fn any_entry_intersecting(entries: &js_sys::Array) -> bool {
-    (0..entries.length()).any(|idx| {
-        entries
-            .get(idx)
-            .dyn_into::<IntersectionObserverEntry>()
-            .is_ok_and(|entry| entry.is_intersecting())
-    })
+fn fallback_start_visible(mount: &Rc<RefCell<DdsC2Mount>>) {
+    let should_run = mount.try_borrow_mut().is_ok_and(|mut inner| {
+        inner.in_view = true;
+        inner.init_renderer();
+        !inner.manual_step && inner.controller.is_playing()
+    });
+    if should_run {
+        start_raf_loop(mount);
+    }
 }
 
 fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Mount>>) {
@@ -664,27 +777,7 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Moun
     let m_cb = Rc::clone(mount);
     let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
         move |entries: js_sys::Array, observer: IntersectionObserver| {
-            let visible = any_entry_intersecting(&entries);
-            let should_run = m_cb.try_borrow_mut().is_ok_and(|mut inner| {
-                if !inner.canvas.is_connected() {
-                    observer.disconnect();
-                    inner.in_view = false;
-                    return false;
-                }
-                inner.in_view = visible;
-                if visible {
-                    if inner.renderer.is_none() {
-                        inner.init_renderer();
-                    }
-                    inner.last_tick_ms = None;
-                    !inner.manual_step && inner.controller.is_playing()
-                } else {
-                    false
-                }
-            });
-            if should_run {
-                start_raf_loop(&m_cb);
-            }
+            handle_intersection_event(&m_cb, &entries, &observer);
         },
     );
 
@@ -694,77 +787,58 @@ fn observe_intersection(canvas: &HtmlCanvasElement, mount: &Rc<RefCell<DdsC2Moun
         observer.observe(canvas);
         callback.forget();
     } else {
-        let should_run = mount.try_borrow_mut().is_ok_and(|mut inner| {
-            inner.in_view = true;
-            inner.init_renderer();
-            !inner.manual_step && inner.controller.is_playing()
-        });
-        if should_run {
-            start_raf_loop(mount);
-        }
+        fallback_start_visible(mount);
     }
 }
 
-fn schedule_raf(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot) {
-    let Ok(m) = mount.try_borrow() else {
+fn schedule_active_raf(m: &mut DdsC2Mount) {
+    let scheduled = m.active_raf.as_ref().and_then(|cb| {
+        m.window
+            .request_animation_frame(cb.as_ref().unchecked_ref())
+            .ok()
+    });
+    m.raf_id = scheduled;
+    if scheduled.is_none() {
+        m.raf_running = false;
+        m.retired_raf = m.active_raf.take();
+    }
+}
+
+/// Defer dropping the currently-executing rAF `Closure` until the next loop start so
+/// `raf_step` never frees its own active closure while still on the stack.
+/// Capturing only `Weak<RefCell<DdsC2Mount>>` avoids rAF-closure `Rc` cycles across
+/// stop/start cycles; page-lifetime DOM event listeners remain `.forget()`-ed for the
+/// document lifetime.
+fn raf_step(mount_weak: &Weak<RefCell<DdsC2Mount>>, epoch: u32) {
+    let Some(mount) = mount_weak.upgrade() else {
         return;
     };
-    let Ok(cb_ref) = slot.try_borrow() else {
+    let Ok(mut m) = mount.try_borrow_mut() else {
         return;
     };
-    if let Some(cb) = cb_ref.as_ref() {
-        let _ = m
-            .window
-            .request_animation_frame(cb.as_ref().unchecked_ref());
-    }
-}
-
-/// Defer dropping the currently-executing rAF `Closure` until the next loop start or mount drop
-/// so `raf_step` never frees its own active closure while still on the stack.
-fn stop_raf_slot(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot, epoch: u32) {
-    let taken = slot.try_borrow_mut().ok().and_then(|mut s| s.take());
-    if let Ok(mut m) = mount.try_borrow_mut() {
-        if m.raf_gen == epoch {
-            m.raf_running = false;
-        }
-        m.retired_raf = taken;
-    }
-}
-
-fn raf_step(mount: &Rc<RefCell<DdsC2Mount>>, slot: &RafSlot, epoch: u32) {
-    let keep_going = match mount.try_borrow_mut() {
-        Ok(mut m) => m.raf_gen == epoch && m.tick(),
-        Err(_) => true,
-    };
-    if keep_going {
-        schedule_raf(mount, slot);
-    } else {
-        stop_raf_slot(mount, slot, epoch);
+    m.raf_id = None;
+    if m.raf_gen == epoch && m.tick() {
+        schedule_active_raf(&mut m);
+    } else if m.raf_gen == epoch {
+        m.raf_running = false;
+        m.retired_raf = m.active_raf.take();
     }
 }
 
 fn start_raf_loop(mount: &Rc<RefCell<DdsC2Mount>>) {
-    let epoch = {
-        let Ok(mut m) = mount.try_borrow_mut() else {
-            return;
-        };
-        if m.raf_running || m.renderer.is_none() || !m.canvas.is_connected() {
-            return;
-        }
-        m.retired_raf = None;
-        m.raf_running = true;
-        m.raf_gen = m.raf_gen.wrapping_add(1);
-        m.raf_gen
+    let Ok(mut m) = mount.try_borrow_mut() else {
+        return;
     };
-
-    let slot: RafSlot = Rc::new(RefCell::new(None));
-    let slot_inner = Rc::clone(&slot);
-    let mount_inner = Rc::clone(mount);
-
-    if let Ok(mut guard) = slot.try_borrow_mut() {
-        *guard = Some(Closure::new(move || {
-            raf_step(&mount_inner, &slot_inner, epoch);
-        }));
+    if m.raf_running || m.renderer.is_none() || !m.canvas.is_connected() {
+        return;
     }
-    schedule_raf(mount, &slot);
+    m.retired_raf = None;
+    m.raf_running = true;
+    m.raf_gen = m.raf_gen.wrapping_add(1);
+    let epoch = m.raf_gen;
+    let weak = Rc::downgrade(mount);
+    m.active_raf = Some(Closure::new(move || {
+        raf_step(&weak, epoch);
+    }));
+    schedule_active_raf(&mut m);
 }
