@@ -11,7 +11,7 @@ use dds_sim_core::SplitMix64;
 use crate::analytics::{ModelEvalData, RatingOlsData, SplitSummary};
 use crate::geom3d::{push_bar_lit, push_box_lit, push_ring, push_sphere_lit, push_studio_grid};
 use crate::math3d::{
-    SceneBatch, Vec3, AMBER, BLUE, CORAL, ELEV, EMERALD, TEXT_MUTED, TEXT_PRIMARY,
+    lerp_rgb, SceneBatch, Vec3, AMBER, BLUE, CORAL, ELEV, EMERALD, TEXT_MUTED, TEXT_PRIMARY,
 };
 use crate::scenes_a::{anim_ease, anim_smooth, SceneParams};
 
@@ -249,14 +249,14 @@ pub fn build_calibration_surface(
         Vec3::new(x0 + span, 1.65, z0 + span),
         [AMBER[0], AMBER[1], AMBER[2], 0.55],
     );
-    // Translucent diagonal curtain wall.
+    // Translucent diagonal curtain wall spanning full bar height [0.12..3.25].
     let diag_n = Vec3::new(-1.0, 0.0, 1.0).normalize_or(Vec3::new(0.0, 1.0, 0.0));
     let dc = [AMBER[0], AMBER[1], AMBER[2], 0.14];
-    batch.push_glass_tri(d0, d1, Vec3::new(x0 + span, 2.2, z0 + span), diag_n, dc);
+    batch.push_glass_tri(d0, d1, Vec3::new(x0 + span, 3.25, z0 + span), diag_n, dc);
     batch.push_glass_tri(
         d0,
-        Vec3::new(x0 + span, 2.2, z0 + span),
-        Vec3::new(x0, 2.2, z0),
+        Vec3::new(x0 + span, 3.25, z0 + span),
+        Vec3::new(x0, 3.25, z0),
         diag_n,
         dc,
     );
@@ -280,20 +280,118 @@ pub fn build_calibration_surface(
             BLUE
         };
         push_bar_lit(batch, x, z, 0.44, 0.44, 0.0, h, col);
-        // Horizontal calibration-error tether from column top directly to the y=x diagonal!
-        let on_diag = Vec3::new(x, h + 0.05, x);
+        // Horizontal calibration-error tether to the y=x diagonal curtain wall, plus drop pin to the y=0.12 rail.
+        let on_wall = Vec3::new(x, h + 0.05, x);
+        let on_rail = Vec3::new(x, 0.12, x);
         batch.push_line(
             Vec3::new(x, h + 0.05, z),
-            on_diag,
+            on_wall,
             [TEXT_PRIMARY[0], TEXT_PRIMARY[1], TEXT_PRIMARY[2], 0.85],
         );
+        batch.push_line(on_wall, on_rail, [AMBER[0], AMBER[1], AMBER[2], 0.65]);
         push_sphere_lit(batch, Vec3::new(x, h + 0.12, z), 0.11, 8, 10, col, 1.0);
         batch.push_point(Vec3::new(x, h + 0.14, z), [col[0], col[1], col[2], 1.0]);
     }
     batch.point_size = 11.5;
 }
 
-/// 11. `c3-model-compare-bars` (C3 3.1.4): Per-season Accuracy & Log Loss pairs comparing Baseline vs Logistic.
+fn push_compare_season_pair(
+    eval: &ModelEvalData,
+    s: usize,
+    x: f32,
+    rise: f32,
+    batch: &mut SceneBatch,
+) {
+    let held_out = s >= 6;
+    let mute = |rgb: [f32; 3]| -> [f32; 3] {
+        if held_out {
+            rgb
+        } else {
+            lerp_rgb(rgb, TEXT_MUTED, 0.55)
+        }
+    };
+    let (acc_base_col, acc_log_col) = (mute(BLUE), mute(EMERALD));
+    let (loss_base_col, loss_log_col) = (mute(CORAL), mute(AMBER));
+    let line_alpha = if held_out { 0.95 } else { 0.45 };
+
+    // Front deck: Accuracy (higher is better): Baseline vs Logistic.
+    let base_acc_h = (eval.base_acc[s] * 4.4) * rise;
+    let log_acc_h = (eval.log_acc[s] * 4.4) * rise;
+    push_bar_lit(
+        batch,
+        x - 0.19,
+        0.72,
+        0.30,
+        0.36,
+        0.08,
+        0.08 + base_acc_h,
+        acc_base_col,
+    );
+    push_bar_lit(
+        batch,
+        x + 0.19,
+        0.72,
+        0.30,
+        0.36,
+        0.08,
+        0.08 + log_acc_h,
+        acc_log_col,
+    );
+    batch.push_line(
+        Vec3::new(x - 0.19, 0.12 + base_acc_h, 0.72),
+        Vec3::new(x + 0.19, 0.12 + log_acc_h, 0.72),
+        [acc_log_col[0], acc_log_col[1], acc_log_col[2], line_alpha],
+    );
+
+    // Back deck: Log Loss (lower is better): Baseline vs Logistic.
+    let base_loss_h = (eval.base_loss[s] * 3.4) * rise;
+    let log_loss_h = (eval.log_loss[s] * 3.4) * rise;
+    push_bar_lit(
+        batch,
+        x - 0.19,
+        -0.72,
+        0.30,
+        0.36,
+        0.08,
+        0.08 + base_loss_h,
+        loss_base_col,
+    );
+    push_bar_lit(
+        batch,
+        x + 0.19,
+        -0.72,
+        0.30,
+        0.36,
+        0.08,
+        0.08 + log_loss_h,
+        loss_log_col,
+    );
+    batch.push_line(
+        Vec3::new(x - 0.19, 0.12 + base_loss_h, -0.72),
+        Vec3::new(x + 0.19, 0.12 + log_loss_h, -0.72),
+        [
+            loss_log_col[0],
+            loss_log_col[1],
+            loss_log_col[2],
+            line_alpha,
+        ],
+    );
+    if held_out {
+        batch.push_point(
+            Vec3::new(x + 0.19, 0.18 + log_acc_h, 0.72),
+            [EMERALD[0], EMERALD[1], EMERALD[2], 1.0],
+        );
+        batch.push_point(
+            Vec3::new(x + 0.19, 0.18 + log_loss_h, -0.72),
+            [AMBER[0], AMBER[1], AMBER[2], 1.0],
+        );
+    }
+}
+
+/// 11. `c3-model-compare-bars` (C3 3.1.4): Per-season Accuracy & Log Loss bar pairs.
+///
+/// Separates muted in-sample training seasons (`0..6`) from highlighted held-out test
+/// seasons (`6..8`) with a temporal cutoff wall and held-out deck beacons.
 pub fn build_model_compare_bars(
     eval: &ModelEvalData,
     params: &SceneParams,
@@ -320,6 +418,25 @@ pub fn build_model_compare_bars(
         1.0,
         0.35,
     );
+    // Temporal train/test cutoff wall between in-sample seasons (0–5) and held-out seasons (6–7).
+    let cut_x = x0 + 5.5 * spacing;
+    push_box_lit(
+        batch,
+        Vec3::new(cut_x, 1.50, 0.0),
+        Vec3::new(0.03, 1.45, 1.50),
+        EMERALD,
+        0.24,
+        0.92,
+    );
+    // Highlighted emerald floor pad strictly under held-out test seasons (6–7).
+    push_box_lit(
+        batch,
+        Vec3::new(x0 + 6.5 * spacing, 0.09, 0.0),
+        Vec3::new(spacing * 1.02, 0.015, 1.42),
+        EMERALD,
+        0.18,
+        0.78,
+    );
     batch.push_line(
         Vec3::new(-4.35, 0.10, 0.0),
         Vec3::new(4.35, 0.10, 0.0),
@@ -327,72 +444,7 @@ pub fn build_model_compare_bars(
     );
 
     for s in 0..8usize {
-        let x = x0 + (s as f32) * spacing;
-        // Front deck: Accuracy (higher is better): Baseline (BLUE) vs Logistic (EMERALD).
-        let base_acc_h = (eval.base_acc[s] * 4.4) * rise;
-        let log_acc_h = (eval.log_acc[s] * 4.4) * rise;
-        push_bar_lit(
-            batch,
-            x - 0.19,
-            0.72,
-            0.30,
-            0.36,
-            0.08,
-            0.08 + base_acc_h,
-            BLUE,
-        );
-        push_bar_lit(
-            batch,
-            x + 0.19,
-            0.72,
-            0.30,
-            0.36,
-            0.08,
-            0.08 + log_acc_h,
-            EMERALD,
-        );
-        batch.push_line(
-            Vec3::new(x - 0.19, 0.12 + base_acc_h, 0.72),
-            Vec3::new(x + 0.19, 0.12 + log_acc_h, 0.72),
-            [EMERALD[0], EMERALD[1], EMERALD[2], 0.90],
-        );
-        batch.push_point(
-            Vec3::new(x + 0.19, 0.18 + log_acc_h, 0.72),
-            [EMERALD[0], EMERALD[1], EMERALD[2], 1.0],
-        );
-
-        // Back deck: Log Loss (lower is better): Baseline (CORAL) vs Logistic (AMBER).
-        let base_loss_h = (eval.base_loss[s] * 3.4) * rise;
-        let log_loss_h = (eval.log_loss[s] * 3.4) * rise;
-        push_bar_lit(
-            batch,
-            x - 0.19,
-            -0.72,
-            0.30,
-            0.36,
-            0.08,
-            0.08 + base_loss_h,
-            CORAL,
-        );
-        push_bar_lit(
-            batch,
-            x + 0.19,
-            -0.72,
-            0.30,
-            0.36,
-            0.08,
-            0.08 + log_loss_h,
-            AMBER,
-        );
-        batch.push_line(
-            Vec3::new(x - 0.19, 0.12 + base_loss_h, -0.72),
-            Vec3::new(x + 0.19, 0.12 + log_loss_h, -0.72),
-            [AMBER[0], AMBER[1], AMBER[2], 0.90],
-        );
-        batch.push_point(
-            Vec3::new(x + 0.19, 0.18 + log_loss_h, -0.72),
-            [AMBER[0], AMBER[1], AMBER[2], 1.0],
-        );
+        push_compare_season_pair(eval, s, x0 + (s as f32) * spacing, rise, batch);
     }
-    batch.point_size = 10.5;
+    batch.point_size = 11.5;
 }

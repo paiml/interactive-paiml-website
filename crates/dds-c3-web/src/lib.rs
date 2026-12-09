@@ -20,7 +20,8 @@ mod webgl;
 use dds_sim_core::{SoccerDb, DEFAULT_SEED};
 
 pub use math3d::{
-    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
+    bounded_canvas_dims, capped_dpr, Camera3D, SceneBatch, Vec3, CAMERA_MAX_DISTANCE,
+    CAMERA_MIN_DISTANCE, MAX_DPR, MIN_DPR, VERTEX_FLOATS,
 };
 pub use scenes_a::SceneParams;
 
@@ -78,7 +79,7 @@ const PRESET_META: [PresetMeta; 11] = [
     },
     PresetMeta {
         slug: "c3-duplicate-stacks",
-        aria_label: "3D match date timeline where duplicate match keys stack vertically and gaps leave empty track",
+        aria_label: "3D ETL teaching fixture on match date timeline where injected duplicate keys stack vertically and schedule gaps leave empty track",
         cam: [0.32, 0.34, 9.6, 0.0, 0.85, 0.0],
         orbit_rate: 0.08,
     },
@@ -90,7 +91,7 @@ const PRESET_META: [PresetMeta; 11] = [
     },
     PresetMeta {
         slug: "c3-rest-surface",
-        aria_label: "3D home-win rate surface by rest-day advantage across 11 European soccer leagues",
+        aria_label: "3D home-win rate surface by synthetic kickoff rest-day advantage across 11 European soccer leagues",
         cam: [0.64, 0.44, 9.2, 0.0, 1.05, 0.0],
         orbit_rate: 0.16,
     },
@@ -132,7 +133,7 @@ const PRESET_META: [PresetMeta; 11] = [
     },
     PresetMeta {
         slug: "c3-model-compare-bars",
-        aria_label: "3D per-season accuracy and log-loss bar pairs comparing baseline against logistic regression",
+        aria_label: "3D per-season accuracy and log-loss bar pairs comparing baseline against logistic regression, separated into in-sample seasons 0-5 and held-out seasons 6-7",
         cam: [0.34, 0.36, 9.6, 0.0, 1.25, 0.0],
         orbit_rate: 0.08,
     },
@@ -194,31 +195,31 @@ enum CachedData {
     Eval(Box<analytics::ModelEvalData>),
 }
 
-fn build_null_grid(db: &SoccerDb, _lid: u16) -> CachedData {
+fn build_null_grid(db: &SoccerDb, _lid: u16, _sc: u8) -> CachedData {
     CachedData::NullGrid(analytics::compute_null_grid(db))
 }
-fn build_dups(db: &SoccerDb, _lid: u16) -> CachedData {
-    CachedData::Duplicates(analytics::compute_duplicate_timeline(db))
+fn build_dups(db: &SoccerDb, _lid: u16, sc: u8) -> CachedData {
+    CachedData::Duplicates(analytics::compute_duplicate_timeline(db, sc))
 }
-fn build_trails(db: &SoccerDb, lid: u16) -> CachedData {
+fn build_trails(db: &SoccerDb, lid: u16, _sc: u8) -> CachedData {
     CachedData::FormTrails(analytics::compute_form_trails(db, lid))
 }
-fn build_rest(db: &SoccerDb, _lid: u16) -> CachedData {
+fn build_rest(db: &SoccerDb, _lid: u16, _sc: u8) -> CachedData {
     CachedData::RestSurface(Box::new(analytics::compute_rest_surface(db)))
 }
-fn build_split(db: &SoccerDb, _lid: u16) -> CachedData {
+fn build_split(db: &SoccerDb, _lid: u16, _sc: u8) -> CachedData {
     CachedData::Split(analytics::compute_split_summary(db, db.seed))
 }
-fn build_ols(db: &SoccerDb, _lid: u16) -> CachedData {
+fn build_ols(db: &SoccerDb, _lid: u16, _sc: u8) -> CachedData {
     CachedData::Ols(Box::new(analytics::compute_rating_ols(db)))
 }
-fn build_eval(db: &SoccerDb, _lid: u16) -> CachedData {
+fn build_eval(db: &SoccerDb, _lid: u16, _sc: u8) -> CachedData {
     CachedData::Eval(Box::new(analytics::compute_model_eval(db)))
 }
 
 impl CachedData {
-    fn build(preset: DdsC3Preset, db: &SoccerDb, league_id: u16) -> Self {
-        const BUILDERS: [fn(&SoccerDb, u16) -> CachedData; 11] = [
+    fn build(preset: DdsC3Preset, db: &SoccerDb, league_id: u16, scenario_idx: u8) -> Self {
+        const BUILDERS: [fn(&SoccerDb, u16, u8) -> CachedData; 11] = [
             build_null_grid,
             build_dups,
             build_trails,
@@ -231,7 +232,7 @@ impl CachedData {
             build_eval,
             build_eval,
         ];
-        BUILDERS[preset as usize](db, league_id)
+        BUILDERS[preset as usize](db, league_id, scenario_idx)
     }
 }
 
@@ -273,11 +274,12 @@ fn parse_u32_simple(s: &str) -> Option<u32> {
 
 fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     let mut val = 0.0_f32;
-    let mut frac = 0.0_f32;
+    let mut frac = 0.1_f32;
+    let mut seen_dot = false;
     let mut seen = false;
     for &b in rest {
-        if b == b'.' && frac == 0.0 {
-            frac = 0.1;
+        if b == b'.' && !seen_dot {
+            seen_dot = true;
             continue;
         }
         if !b.is_ascii_digit() {
@@ -285,13 +287,11 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
         }
         seen = true;
         let d = f32::from(b - b'0');
-        val = if frac == 0.0 {
-            val * 10.0 + d
-        } else {
-            val + d * frac
-        };
-        if frac != 0.0 {
+        if seen_dot {
+            val += d * frac;
             frac *= 0.1;
+        } else {
+            val = val * 10.0 + d;
         }
     }
     seen.then_some(val)
@@ -355,7 +355,7 @@ impl DdsC3Controller {
             flags |= FLAG_PLAYING;
         }
         let db = SoccerDb::generate(DEFAULT_SEED);
-        let cached = CachedData::build(preset, &db, 1);
+        let cached = CachedData::build(preset, &db, 1, 0);
         let params = SceneParams {
             reduced_motion,
             ..SceneParams::default()
@@ -444,12 +444,13 @@ impl DdsC3Controller {
             reduced_motion: self.is_reduced_motion(),
             ..SceneParams::default()
         };
+        self.speed = 1.0;
         self.steps = 0;
         self.scenario_idx = 0;
         if self.db.seed != DEFAULT_SEED {
             self.db = SoccerDb::generate(DEFAULT_SEED);
         }
-        self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+        self.cached = CachedData::build(self.preset, &self.db, self.params.league_id, 0);
         self.flags &= !FLAG_CAM_OVERRIDE;
         self.flags |= FLAG_DIRTY;
     }
@@ -461,8 +462,8 @@ impl DdsC3Controller {
         self.params.league_id = leagues[usize::from(s)];
         self.params.clean_mode = !s.is_multiple_of(2);
         match self.preset {
-            DdsC3Preset::FormTrails => {
-                self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+            DdsC3Preset::DuplicateStacks | DdsC3Preset::FormTrails => {
+                self.cached = CachedData::build(self.preset, &self.db, self.params.league_id, s);
             }
             DdsC3Preset::RestSurface | DdsC3Preset::LeakageBeams => {}
             _ => {
@@ -470,7 +471,8 @@ impl DdsC3Controller {
                 if self.db.seed != new_seed {
                     self.db = SoccerDb::generate(new_seed);
                     self.params.seed = new_seed;
-                    self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+                    self.cached =
+                        CachedData::build(self.preset, &self.db, self.params.league_id, s);
                 }
             }
         }
@@ -526,7 +528,7 @@ impl DdsC3Controller {
     fn step_inner(&mut self, dt_sec: f32) {
         self.params.time_sec += dt_sec;
         self.steps = self.steps.saturating_add(1);
-        if (self.flags & FLAG_DRAGGING) == 0 {
+        if (self.flags & (FLAG_DRAGGING | FLAG_CAM_OVERRIDE)) == 0 {
             self.camera
                 .orbit(dt_sec * self.preset.auto_orbit_rate(), 0.0);
         }
@@ -578,8 +580,8 @@ impl DdsC3Controller {
 
     fn set_zoom(&mut self, num: f32) {
         if num > 0.0 {
-            self.camera.distance =
-                (self.preset.default_camera().distance * num.clamp(0.25, 4.0)).clamp(2.2, 42.0);
+            self.camera.distance = (self.preset.default_camera().distance * num.clamp(0.25, 4.0))
+                .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
             self.flags |= FLAG_CAM_OVERRIDE;
         }
     }
@@ -622,7 +624,7 @@ impl DdsC3Controller {
         if let Some(p) = DdsC3Preset::from_attr(val) {
             self.preset = p;
             self.camera = p.default_camera();
-            self.cached = CachedData::build(p, &self.db, self.params.league_id);
+            self.cached = CachedData::build(p, &self.db, self.params.league_id, self.scenario_idx);
             self.flags &= !FLAG_CAM_OVERRIDE;
         }
     }
@@ -636,14 +638,24 @@ impl DdsC3Controller {
         if let Some(s) = parse_u32_simple(val) {
             self.db = SoccerDb::generate(u64::from(s));
             self.params.seed = u64::from(s);
-            self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+            self.cached = CachedData::build(
+                self.preset,
+                &self.db,
+                self.params.league_id,
+                self.scenario_idx,
+            );
         }
     }
 
     fn set_league_str(&mut self, val: &str) {
         self.params.league_id = self.db.resolve_league_id(val);
         if self.preset == DdsC3Preset::FormTrails {
-            self.cached = CachedData::build(self.preset, &self.db, self.params.league_id);
+            self.cached = CachedData::build(
+                self.preset,
+                &self.db,
+                self.params.league_id,
+                self.scenario_idx,
+            );
         }
     }
 
@@ -734,7 +746,14 @@ impl DdsC3Controller {
             "POL · Ekstra",
             "SUI · Alpine",
         ];
+        const FIXTURES: [&str; 4] = [
+            "Fixture · Base",
+            "Fixture · Burst",
+            "Fixture · Sparse",
+            "Fixture · Heavy",
+        ];
         match self.preset {
+            DdsC3Preset::DuplicateStacks => FIXTURES[usize::from(self.scenario_idx % 4)],
             DdsC3Preset::LeakageBeams if self.params.clean_mode => "Mode · Clean",
             DdsC3Preset::LeakageBeams => "Mode · Leaky",
             DdsC3Preset::FormTrails | DdsC3Preset::RestSurface => {
@@ -753,7 +772,7 @@ impl DdsC3Controller {
                 push_u32(s, g.total_cells);
             }
             CachedData::Duplicates(d) => {
-                s.push_str("Dup rows=");
+                s.push_str("Fixture · dup=");
                 push_u32(s, d.dup_rows);
                 s.push_str(" · gaps=");
                 push_u32(s, d.gap_slots);
@@ -763,7 +782,7 @@ impl DdsC3Controller {
                 s.push_str(" teams · 5-game window");
             }
             CachedData::RestSurface(r) => {
-                s.push_str("11 leagues · base=");
+                s.push_str("Synth rest · base=");
                 push_fixed2(s, r.baseline_rate * 100.0);
                 s.push('%');
             }
@@ -791,9 +810,9 @@ impl DdsC3Controller {
                 push_fixed2(s, o.b1);
             }
             CachedData::Eval(e) => {
-                s.push_str("ECE=");
+                s.push_str("Held-out ECE=");
                 push_fixed2(s, e.ece);
-                s.push_str(" · logLoss=");
+                s.push_str(" · S7 LL=");
                 push_fixed2(s, e.log_loss[7]);
             }
             _ => {}
@@ -924,14 +943,24 @@ pub fn parse_manual_step_query(search: &str) -> bool {
         .any(|pair| matches!(pair.split_once('='), Some(("manual_step", "1" | "true"))))
 }
 
-/// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
-/// prefers the first canvas marked `data-sim-primary="1"`, falling back to canvas `0` only if none is marked.
+/// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides.
+///
+/// Each entry in `candidates` is `(is_primary, has_valid_attr)`. Prefers the first mountable
+/// primary canvas, falling back to the first mountable canvas so an unrecognized
+/// `data-sim-preset` on a primary element never strands the bridge unbound.
 #[must_use]
-pub fn select_bridge_canvas_index(is_primary: &[bool]) -> Option<usize> {
-    if is_primary.is_empty() {
-        return None;
-    }
-    is_primary.iter().position(|&p| p).or(Some(0))
+pub fn select_bridge_canvas_index(
+    candidates: &[(bool, bool)],
+    has_query_preset: bool,
+) -> Option<usize> {
+    candidates
+        .iter()
+        .position(|&(is_primary, valid_attr)| is_primary && (valid_attr || has_query_preset))
+        .or_else(|| {
+            candidates
+                .iter()
+                .position(|&(_, valid_attr)| valid_attr || has_query_preset)
+        })
 }
 
 /// Extract optional `?sim=<slug>` override from query string.
@@ -1003,10 +1032,41 @@ mod tests {
             assert_ne!(ctrl.invariant_readout(), "");
             assert!(ctrl.metric_readout().contains("seed=1208"));
 
-            // Reduced-motion renders full final-state geometry even at t=0.
+            // Reduced-motion renders exact final-state geometry even at t=0.
             let mut rm = DdsC3Controller::new(preset, true);
             let (_cam_rm, batch_rm) = rm.prepare_scene();
-            assert!(batch_rm.total_vertices() > 150);
+            let rm_solid = batch_rm.solid_tris.clone();
+            let rm_glass = batch_rm.glass_tris.clone();
+            let rm_lines = batch_rm.lines.clone();
+            let rm_pts = batch_rm.points.clone();
+            if preset == DdsC3Preset::LeakageBeams {
+                let mut peak = DdsC3Controller::new(preset, false);
+                peak.apply_params("merge=1.0");
+                let (_, b_peak) = peak.prepare_scene();
+                assert_eq!(rm_lines, b_peak.lines);
+            } else {
+                let mut final_ctrl = DdsC3Controller::new(preset, false);
+                final_ctrl.step_to(10.0);
+                let (_, b_fin) = final_ctrl.prepare_scene();
+                assert_eq!(rm_solid, b_fin.solid_tris, "{slug} rm solid != final");
+                assert_eq!(rm_glass, b_fin.glass_tris, "{slug} rm glass != final");
+                assert_eq!(rm_lines, b_fin.lines, "{slug} rm lines != final");
+                assert_eq!(rm_pts, b_fin.points, "{slug} rm points != final");
+
+                let mut start_ctrl = DdsC3Controller::new(preset, false);
+                let (_, b_start) = start_ctrl.prepare_scene();
+                let differs = (&rm_solid, &rm_glass, &rm_lines, &rm_pts)
+                    != (
+                        &b_start.solid_tris,
+                        &b_start.glass_tris,
+                        &b_start.lines,
+                        &b_start.points,
+                    );
+                assert!(
+                    differs,
+                    "{slug} rm geometry must differ from t=0 non-reduced-motion frame"
+                );
+            }
         }
         assert_eq!(DdsC3Preset::from_attr("unknown"), None);
     }
@@ -1018,8 +1078,18 @@ mod tests {
         assert!(!ctrl.is_playing());
         ctrl.advance_frame(0.1);
         assert_eq!(ctrl.steps(), 0);
+        // Verify set_reduced_motion marks dirty on BOTH transitions after a rendered frame.
+        ctrl.mark_frame_rendered();
+        assert!(!ctrl.should_render_frame());
         ctrl.set_reduced_motion(false);
+        assert!(!ctrl.is_reduced_motion());
+        assert!(ctrl.should_render_frame());
+        ctrl.mark_frame_rendered();
+        assert!(!ctrl.should_render_frame());
         ctrl.set_reduced_motion(true);
+        assert!(ctrl.is_reduced_motion());
+        assert!(!ctrl.is_playing());
+        assert!(ctrl.should_render_frame());
         ctrl.play();
         assert!(ctrl.is_playing());
         ctrl.advance_frame(1.0 / 60.0);
@@ -1070,7 +1140,11 @@ mod tests {
         ft_ctrl.reset();
         assert_eq!(ft_ctrl.scenario_label(), "ENG · Premier");
         assert_eq!(ft_ctrl.prepare_scene().1.lines, eng_lines);
+    }
 
+    #[test]
+    fn params_override_idempotency_and_reset_restore_speed() {
+        let mut ctrl = DdsC3Controller::new(DdsC3Preset::LeakageBeams, false);
         ctrl.apply_params("league=ESP");
         ctrl.apply_params(
             "preset=bad&seed=bad&preset=c3-form-trails&scenario=1&league=FRA&mode=leaky&speed=2.0\
@@ -1107,6 +1181,7 @@ mod tests {
         ctrl.reset();
         assert_eq!(ctrl.steps(), 0);
         assert_eq!(ctrl.steps_text(), "0");
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -1151,11 +1226,35 @@ mod tests {
         // Verify RandomSplitConveyor readout reports leaked future count and calibration skips empty bins.
         let rsc = DdsC3Controller::new(DdsC3Preset::RandomSplitConveyor, true);
         assert!(rsc.invariant_readout().contains("Leaked="));
+    }
 
-        assert_eq!(select_bridge_canvas_index(&[]), None);
-        assert_eq!(select_bridge_canvas_index(&[false, false]), Some(0));
-        assert_eq!(select_bridge_canvas_index(&[false, true, false]), Some(1));
-        assert_eq!(select_bridge_canvas_index(&[true, true]), Some(0));
+    #[test]
+    fn bridge_canvas_selection_calibration_and_boot_js() {
+        assert_eq!(select_bridge_canvas_index(&[], false), None);
+        assert_eq!(
+            select_bridge_canvas_index(&[(false, true), (false, true)], false),
+            Some(0)
+        );
+        assert_eq!(
+            select_bridge_canvas_index(&[(false, true), (true, true), (false, true)], false),
+            Some(1)
+        );
+        assert_eq!(
+            select_bridge_canvas_index(&[(true, true), (true, true)], false),
+            Some(0)
+        );
+        assert_eq!(
+            select_bridge_canvas_index(&[(true, false), (false, true)], false),
+            Some(1)
+        );
+        assert_eq!(
+            select_bridge_canvas_index(&[(true, false), (false, true)], true),
+            Some(0)
+        );
+        assert_eq!(
+            select_bridge_canvas_index(&[(true, false), (false, false)], false),
+            None
+        );
 
         let mut cal_eval = analytics::ModelEvalData {
             cal_pred_mean: [0.0; 10],
@@ -1200,5 +1299,168 @@ mod tests {
         assert!(boot_js("bad.txt").is_err());
         assert!(boot_js(".js").is_err());
         assert!(boot_js("bad/name.js").is_err());
+    }
+
+    #[test]
+    fn step_deterministic_preserves_camera_override_and_matches_step_to() {
+        let mut stepped = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        let mut jumped = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        stepped.apply_params("yaw=0.1&pitch=0.05&zoom=1.1");
+        jumped.apply_params("yaw=0.1&pitch=0.05&zoom=1.1");
+        let expected_yaw = stepped.camera.yaw;
+
+        for _ in 0..120 {
+            stepped.step_deterministic(1.0 / 60.0);
+        }
+        jumped.step_to(2.0);
+
+        assert!((stepped.camera.yaw - expected_yaw).abs() < 1e-6);
+        assert!((stepped.camera.yaw - jumped.camera.yaw).abs() < 1e-6);
+        assert!((stepped.camera.pitch - jumped.camera.pitch).abs() < 1e-6);
+        assert!((stepped.camera.distance - jumped.camera.distance).abs() < 1e-6);
+
+        let (_, b_step) = stepped.prepare_scene();
+        let (_, b_jump) = jumped.prepare_scene();
+        assert_eq!(b_step.solid_tris.len(), b_jump.solid_tris.len());
+        assert_eq!(b_step.lines.len(), b_jump.lines.len());
+    }
+
+    #[test]
+    fn set_zoom_clamps_to_camera3d_bounds_without_wheel_snap() {
+        let mut ctrl = DdsC3Controller::new(DdsC3Preset::ResidualWall, false);
+        ctrl.apply_params("zoom=4");
+        assert!((ctrl.camera.distance - CAMERA_MAX_DISTANCE).abs() < 1e-5);
+        ctrl.zoom_camera(1.0 / 1.10);
+        assert!((ctrl.camera.distance - (CAMERA_MAX_DISTANCE / 1.10)).abs() < 1e-4);
+
+        let mut close = DdsC3Controller::new(DdsC3Preset::RestSurface, false);
+        close.apply_params("zoom=0.25");
+        assert!(close.camera.distance >= CAMERA_MIN_DISTANCE);
+        assert!(close.camera.distance <= CAMERA_MAX_DISTANCE);
+
+        // Verify parse_f32_simple does not corrupt integer part after >45 fractional digits.
+        let long_frac = "2.0000000000000000000000000000000000000000000000009";
+        let parsed = parse_f32_simple(long_frac).unwrap();
+        assert!((parsed - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn duplicate_stacks_scenario_cycling_mutates_geometry_and_readout() {
+        let mut dup = DdsC3Controller::new(DdsC3Preset::DuplicateStacks, true);
+        let mut seen_labels = Vec::new();
+        let mut seen_readouts = Vec::new();
+        let mut seen_tris = Vec::new();
+        for _ in 0..4 {
+            let label = dup.scenario_label();
+            let readout = dup.invariant_readout();
+            assert!(readout.starts_with("Fixture · dup="));
+            let tris = dup.prepare_scene().1.solid_tris.clone();
+            assert!(!seen_labels.contains(&label));
+            assert!(!seen_readouts.contains(&readout));
+            assert!(!seen_tris.contains(&tris));
+            seen_labels.push(label);
+            seen_readouts.push(readout);
+            seen_tris.push(tris);
+            dup.cycle_scenario();
+        }
+        assert_eq!(dup.scenario_label(), "Fixture · Base");
+    }
+
+    #[test]
+    fn scene_controls_actually_mutate_emitted_geometry() {
+        // bar_scale mutates DuplicateStacks & ModelCompareBars solid geometry.
+        let mut dup = DdsC3Controller::new(DdsC3Preset::DuplicateStacks, false);
+        dup.apply_params("bar_scale=0.2");
+        let dup_lo = dup.prepare_scene().1.solid_tris.clone();
+        dup.apply_params("bar_scale=1.0");
+        assert_ne!(dup.prepare_scene().1.solid_tris, dup_lo);
+
+        let mut mc = DdsC3Controller::new(DdsC3Preset::ModelCompareBars, false);
+        mc.apply_params("bar_scale=0.2");
+        let mc_lo = mc.prepare_scene().1.solid_tris.clone();
+        mc.apply_params("bar_scale=1.0");
+        let (_, mc_hi) = mc.prepare_scene();
+        assert_ne!(mc_hi.solid_tris, mc_lo);
+        // Only held-out seasons 6 & 7 emit luminous top beacons (2 decks * 2 seasons = 4 points).
+        assert_eq!(mc_hi.points.len() / VERTEX_FLOATS, 4);
+        assert!(mc.invariant_readout().starts_with("Held-out ECE="));
+
+        // explode mutates NullVoids, RandomSplitConveyor, and RatingPlaneFit geometry.
+        let mut nv = DdsC3Controller::new(DdsC3Preset::NullVoids, false);
+        nv.apply_params("explode=0.1");
+        let nv_lo = nv.prepare_scene().1.points.clone();
+        nv.apply_params("explode=1.0");
+        assert_ne!(nv.prepare_scene().1.points, nv_lo);
+
+        let mut rsc = DdsC3Controller::new(DdsC3Preset::RandomSplitConveyor, false);
+        rsc.apply_params("explode=0.1");
+        let rsc_lo = rsc.prepare_scene().1.solid_tris.clone();
+        rsc.apply_params("explode=1.0");
+        assert_ne!(rsc.prepare_scene().1.solid_tris, rsc_lo);
+
+        let mut ols = DdsC3Controller::new(DdsC3Preset::RatingPlaneFit, false);
+        ols.apply_params("explode=0.1");
+        let ols_lo = ols.prepare_scene().1.lines.clone();
+        ols.apply_params("explode=1.0");
+        assert_ne!(ols.prepare_scene().1.lines, ols_lo);
+
+        // height mutates RestSurface, ResidualWall, and CalibrationSurface geometry.
+        let mut rs = DdsC3Controller::new(DdsC3Preset::RestSurface, false);
+        assert!(rs.invariant_readout().starts_with("Synth rest · "));
+        rs.apply_params("height=0.2");
+        let rest_lo = rs.prepare_scene().1.solid_tris.clone();
+        rs.apply_params("height=1.2");
+        assert_ne!(rs.prepare_scene().1.solid_tris, rest_lo);
+
+        let mut rw = DdsC3Controller::new(DdsC3Preset::ResidualWall, false);
+        rw.apply_params("height=0.2");
+        let rw_lo = rw.prepare_scene().1.solid_tris.clone();
+        rw.apply_params("height=1.2");
+        assert_ne!(rw.prepare_scene().1.solid_tris, rw_lo);
+
+        // plane_sweep mutates FormTrails and TimeCutoffPlane geometry.
+        let mut ft = DdsC3Controller::new(DdsC3Preset::FormTrails, false);
+        ft.apply_params("plane_sweep=0.2");
+        let ft_lo = ft.prepare_scene().1.lines.len();
+        ft.apply_params("plane_sweep=1.0");
+        assert!(ft.prepare_scene().1.lines.len() > ft_lo);
+
+        let mut tc = DdsC3Controller::new(DdsC3Preset::TimeCutoffPlane, false);
+        tc.apply_params("plane_sweep=0.1");
+        let tc_lo = tc.prepare_scene().1.glass_tris.clone();
+        tc.apply_params("plane_sweep=1.0");
+        assert_ne!(tc.prepare_scene().1.glass_tris, tc_lo);
+    }
+
+    #[test]
+    fn form_trails_partial_zone_aligns_with_short_league_rounds() {
+        // 20-round synthetic league (fewer than 38 rounds): partial_cutoff=4 must sit at 4/19 of x_span.
+        let short_data = analytics::FormTrailsData {
+            trails: vec![vec![
+                3, 6, 7, 10, 12, 11, 9, 8, 10, 13, 12, 10, 9, 8, 7, 6, 9, 10, 11, 12,
+            ]],
+            partial_cutoff: 4,
+        };
+        let mut batch = SceneBatch::new();
+        let params = SceneParams {
+            reduced_motion: true,
+            ..SceneParams::default()
+        };
+        scenes_a::build_form_trails(&short_data, &params, &mut batch);
+        let expected_part_x = -4.2_f32 + (4.0_f32 / 19.0_f32) * 8.4_f32;
+        // After the 6 glass floor vertices from push_studio_grid, the next 36 vertices form the partial-window box.
+        let max_glass_x = batch
+            .glass_tris
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .skip(6)
+            .take(36)
+            .map(|v| v[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            (max_glass_x - expected_part_x).abs() < 1e-4,
+            "partial zone right edge {max_glass_x} != expected {expected_part_x}"
+        );
     }
 }

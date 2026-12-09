@@ -249,8 +249,10 @@ pub fn build_form_trails(data: &FormTrailsData, params: &SceneParams, batch: &mu
     let z_step = 0.54_f32;
     let z0 = -((data.trails.len() as f32 - 1.0) * 0.5) * z_step;
 
-    // Translucent CORAL "partial-window start bias" zone covering matchdays 1..4.
-    let part_x = x0 + (data.partial_cutoff as f32 / 37.0) * x_span;
+    // Translucent CORAL "partial-window start bias" zone scaled to the actual league round count.
+    let max_rounds = data.trails.iter().map(Vec::len).max().unwrap_or(2);
+    let denom = max_rounds.saturating_sub(1).max(1) as f32;
+    let part_x = x0 + ((data.partial_cutoff as f32) / denom).min(1.0) * x_span;
     push_box_lit(
         batch,
         Vec3::new(f32::midpoint(x0, part_x), 1.45, 0.0),
@@ -480,20 +482,7 @@ pub fn build_leakage_beams(split: &SplitSummary, params: &SceneParams, batch: &m
     batch.point_size = 12.0;
 }
 
-fn shuffle_test_slots(seed: u64) -> [bool; 40] {
-    let mut rng = SplitMix64::new(seed ^ 0xC3_212);
-    let mut is_test_slot = [false; 40];
-    for slot in is_test_slot.iter_mut().take(8) {
-        *slot = true;
-    }
-    for i in (1..40usize).rev() {
-        let j = rng.next_usize(i + 1);
-        is_test_slot.swap(i, j);
-    }
-    is_test_slot
-}
-
-/// 6. `c3-random-split-conveyor` (C3 2.1.2): Random 80/20 split conveyor interleaving train & test across time.
+/// 6. `c3-random-split-conveyor` (C3 2.1.2): Random 80/20 Bernoulli split conveyor interleaving train & test across time.
 pub fn build_random_split_conveyor(
     split: &SplitSummary,
     params: &SceneParams,
@@ -527,15 +516,17 @@ pub fn build_random_split_conveyor(
         0.75,
     );
 
-    let n = 40usize;
+    let n = split.conveyor_test_slots.len();
     let x0 = -4.1_f32;
     let dx = 8.2 / ((n - 1) as f32);
-    let is_test_slot = shuffle_test_slots(params.seed);
-    let cutoff_season = usize::from(split.cutoff_season);
 
-    for (i, &is_test) in is_test_slot.iter().enumerate() {
+    for (i, (&is_test, &is_future)) in split
+        .conveyor_test_slots
+        .iter()
+        .zip(&split.conveyor_is_future)
+        .enumerate()
+    {
         let x = x0 + (i as f32) * dx;
-        let block_season = (i * 8) / n;
         if is_test {
             let z = -0.55 + 1.90 * divert;
             let arc_y = 0.38 + (divert * (1.0 - divert) * 3.4).max(0.0);
@@ -562,7 +553,6 @@ pub fn build_random_split_conveyor(
             );
         } else {
             // Training block staying on main belt (future-season blocks >= cutoff_season leak future data into train).
-            let is_future = block_season >= cutoff_season;
             let col = if is_future { AMBER } else { BLUE };
             push_box_lit(
                 batch,

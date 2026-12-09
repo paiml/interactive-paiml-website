@@ -3,7 +3,7 @@
 
 use dds_sim_core::{SoccerDb, SplitMix64};
 
-/// Null-audit matrix (`18 × 8 = 144` sampled `Player_Attributes` stamina records) (`c3-null-voids`).
+/// Null-audit matrix (`18 × 8 = 144` evenly-spaced `Player_Attributes` stamina records across the full table) (`c3-null-voids`).
 #[derive(Clone, Debug)]
 pub struct NullGridData {
     pub rows: usize,
@@ -20,14 +20,16 @@ pub struct NullGridData {
 pub fn compute_null_grid(db: &SoccerDb) -> NullGridData {
     let rows = 18usize;
     let cols = 8usize;
-    let mut is_null = Vec::with_capacity(rows * cols);
-    let mut values = Vec::with_capacity(rows * cols);
+    let total_cells = rows * cols;
+    let mut is_null = Vec::with_capacity(total_cells);
+    let mut values = Vec::with_capacity(total_cells);
     let mut null_count = 0u32;
     let total_attrs = db.player_attributes.len().max(1);
 
     for r in 0..rows {
         for c in 0..cols {
-            let sample_idx = ((r * cols + c) * 54) % total_attrs;
+            let cell_idx = r * cols + c;
+            let sample_idx = (cell_idx * total_attrs) / total_cells;
             let row = &db.player_attributes[sample_idx];
             let missing = row.stamina.is_none();
             null_count += u32::from(missing);
@@ -41,11 +43,11 @@ pub fn compute_null_grid(db: &SoccerDb) -> NullGridData {
         is_null,
         values,
         null_count,
-        total_cells: (rows * cols) as u32,
+        total_cells: total_cells as u32,
     }
 }
 
-/// Chronological date slots with duplicate `match_api_id` stacks & schedule gaps (`c3-duplicate-stacks`).
+/// Chronological date slots for an injected ETL corruption teaching fixture (`c3-duplicate-stacks`).
 #[derive(Clone, Debug)]
 pub struct TimelineDupSlot {
     pub slot: u8,
@@ -61,9 +63,28 @@ pub struct TimelineDupData {
     pub gap_slots: u32,
 }
 
-fn build_audit_batch(db: &SoccerDb) -> Vec<(u8, u32)> {
-    // Deterministic ETL corruption fixture built from real league-1 season-0 match_api_ids:
-    // removes international/winter break stages and replays duplicate match_api_id records.
+fn fixture_profile(variant: u8) -> (&'static [u8], &'static [(u8, u8)]) {
+    match variant % 4 {
+        0 => (
+            &[7, 8, 19, 20, 21],
+            &[(4, 3), (10, 2), (13, 3), (16, 2), (25, 3), (28, 2)],
+        ),
+        1 => (&[6, 14, 22], &[(2, 4), (9, 3), (15, 4), (20, 4), (27, 4)]),
+        2 => (
+            &[3, 4, 11, 12, 18, 24, 25],
+            &[(7, 2), (15, 3), (21, 2), (29, 3)],
+        ),
+        _ => (
+            &[5, 13, 21, 29],
+            &[(1, 3), (8, 4), (11, 3), (17, 4), (23, 4), (26, 4)],
+        ),
+    }
+}
+
+fn build_audit_batch(db: &SoccerDb, variant: u8) -> Vec<(u8, u32)> {
+    // Deterministic ETL corruption teaching fixture built from real league-1 season-0 match_api_ids:
+    // removes selected stages as schedule gaps and replays duplicate match_api_id records.
+    let (gap_list, dup_plan) = fixture_profile(variant);
     let mut batch = Vec::with_capacity(340);
     for m in db
         .matches
@@ -71,13 +92,13 @@ fn build_audit_batch(db: &SoccerDb) -> Vec<(u8, u32)> {
         .filter(|m| m.league_id == 1 && m.season_idx == 0 && (1..=32).contains(&m.stage))
     {
         let s = m.stage - 1;
-        if matches!(s, 7 | 8 | 19 | 20 | 21) {
+        if gap_list.contains(&s) {
             continue;
         }
         batch.push((s, m.match_api_id));
     }
     let mut extras = Vec::new();
-    for &(slot, copies) in &[(4u8, 3u8), (10, 2), (13, 3), (16, 2), (25, 3), (28, 2)] {
+    for &(slot, copies) in dup_plan {
         if let Some(&(_, id)) = batch.iter().find(|&&(s, _)| s == slot) {
             for _ in 0..copies {
                 extras.push((slot, id));
@@ -111,11 +132,11 @@ fn count_slot_duplicates(batch: &[(u8, u32)], slot: u8) -> (u32, u32) {
     (ids.len() as u32, dups)
 }
 
-/// Inspects an ETL audit batch derived from league-1 season-0 `match_api_id` records to
-/// detect exact duplicate keys and missing schedule stages (`c3-duplicate-stacks`).
+/// Builds and counts an injected ETL corruption teaching fixture derived from league-1 season-0
+/// `match_api_id` records to illustrate duplicate-key stacks and schedule gaps (`c3-duplicate-stacks`).
 #[must_use]
-pub fn compute_duplicate_timeline(db: &SoccerDb) -> TimelineDupData {
-    let batch = build_audit_batch(db);
+pub fn compute_duplicate_timeline(db: &SoccerDb, variant: u8) -> TimelineDupData {
+    let batch = build_audit_batch(db, variant);
     let mut slots = Vec::with_capacity(32);
     let mut dup_rows = 0u32;
     let mut gap_slots = 0u32;
@@ -212,35 +233,79 @@ pub fn compute_form_trails(db: &SoccerDb, league_id: u16) -> FormTrailsData {
     }
 }
 
-/// Strictly sorted `(team_api_id, dense_index)` lookup table shared across analytics kernels.
-fn build_sorted_team_ids(db: &SoccerDb) -> Vec<u32> {
-    let mut ids: Vec<u32> = db.teams.iter().map(|t| t.team_api_id).collect();
-    sort_u32_slice(&mut ids);
-    ids
+/// Compact insertion sort for `(api_id, orig_idx)` pairs (avoids pulling driftsort into WASM).
+fn sort_id_pairs(pairs: &mut [(u32, usize)]) {
+    for i in 1..pairs.len() {
+        let key = pairs[i];
+        let mut j = i;
+        while j > 0 && pairs[j - 1].0 > key.0 {
+            pairs[j] = pairs[j - 1];
+            j -= 1;
+        }
+        pairs[j] = key;
+    }
 }
 
-fn team_slot(sorted_ids: &[u32], id: u32) -> Option<usize> {
-    sorted_ids.binary_search(&id).ok()
+/// Strictly sorted `(team_api_id, orig_db_index)` lookup table independent of `db.teams` order.
+fn build_team_index(db: &SoccerDb) -> Vec<(u32, usize)> {
+    let mut pairs: Vec<(u32, usize)> = db
+        .teams
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.team_api_id, i))
+        .collect();
+    sort_id_pairs(&mut pairs);
+    pairs
 }
 
-/// Empirical home-win rate surface by rest-day advantage bin (`-3..=+4` days -> `0..=7`) × `11` leagues (`c3-rest-surface`).
+/// Strictly sorted `(player_api_id, orig_db_index)` lookup table independent of `db.players` order.
+fn build_player_index(db: &SoccerDb) -> Vec<(u32, usize)> {
+    let mut pairs: Vec<(u32, usize)> = db
+        .players
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.player_api_id, i))
+        .collect();
+    sort_id_pairs(&mut pairs);
+    pairs
+}
+
+fn lookup_orig_idx(sorted_pairs: &[(u32, usize)], id: u32) -> Option<usize> {
+    sorted_pairs
+        .binary_search_by_key(&id, |&(k, _)| k)
+        .ok()
+        .map(|pos| sorted_pairs[pos].1)
+}
+
+/// Home-win rate surface across synthetic rest-day advantage bins (`-3..=+4` days -> `0..=7`).
+///
+/// Outcomes come from `SoccerDb` across all 11 leagues (`c3-rest-surface`); intra-stage kickoff
+/// offsets are deterministic synthetic Fri–Tue offsets hashed from `match_api_id`.
 #[derive(Clone, Debug)]
 pub struct RestSurfaceData {
     pub rates: [[f32; 8]; 11],
+    pub bin_counts: [[u32; 8]; 11],
     pub baseline_rate: f32,
+}
+
+fn advance_last_day(slot: &mut Option<u16>, kickoff: u16) {
+    if slot.is_none_or(|prev| kickoff >= prev) {
+        *slot = Some(kickoff);
+    }
 }
 
 fn record_rest_match(
     m: &dds_sim_core::MatchRow,
-    team_ids: &[u32],
+    team_idx: &[(u32, usize)],
     last_day: &mut [Option<u16>],
     hw: &mut [[u32; 8]; 11],
     tot: &mut [[u32; 8]; 11],
 ) -> (u32, u32) {
-    let kickoff = m.day_index + ((m.match_api_id % 4) as u16);
+    let offset = ((m.match_api_id.wrapping_mul(2_654_435_761) >> 24) % 5) as u16;
+    let kickoff = m.day_index + offset;
     let (Some(h), Some(a)) = (
-        team_slot(team_ids, m.home_team_api_id),
-        team_slot(team_ids, m.away_team_api_id),
+        lookup_orig_idx(team_idx, m.home_team_api_id),
+        lookup_orig_idx(team_idx, m.away_team_api_id),
     ) else {
         return (0, 0);
     };
@@ -259,25 +324,26 @@ fn record_rest_match(
             }
         }
     }
-    last_day[h] = Some(kickoff);
-    last_day[a] = Some(kickoff);
+    // Preserve monotonicity: never overwrite last_day with an earlier synthetic kickoff.
+    advance_last_day(&mut last_day[h], kickoff);
+    advance_last_day(&mut last_day[a], kickoff);
     delta
 }
 
-/// Computes empirical home-win rates across rest-day advantage bins (`home_rest - away_rest`).
+/// Computes home-win rates across synthetic kickoff rest-day advantage bins (`home_rest - away_rest`).
 ///
-/// Rest days are derived from per-team previous kickoff days using deterministic Fri–Mon
-/// weekend offsets on `MatchRow.day_index`, with zero hand-injected slope.
+/// Match outcomes are observed from `SoccerDb`; intra-stage kickoff days use deterministic synthetic
+/// Fri–Tue (`match_api_id % 5`) offsets on `MatchRow.day_index`, populating all 8 bins (`-3..=+4` days).
 #[must_use]
 pub fn compute_rest_surface(db: &SoccerDb) -> RestSurfaceData {
-    let team_ids = build_sorted_team_ids(db);
-    let mut last_day: Vec<Option<u16>> = vec![None; team_ids.len()];
+    let team_idx = build_team_index(db);
+    let mut last_day: Vec<Option<u16>> = vec![None; db.teams.len()];
     let mut hw = [[0u32; 8]; 11];
     let mut tot = [[0u32; 8]; 11];
     let (mut all_hw, mut all_tot) = (0u32, 0u32);
 
     for m in &db.matches {
-        let (dhw, dtot) = record_rest_match(m, &team_ids, &mut last_day, &mut hw, &mut tot);
+        let (dhw, dtot) = record_rest_match(m, &team_idx, &mut last_day, &mut hw, &mut tot);
         all_hw += dhw;
         all_tot += dtot;
     }
@@ -293,11 +359,13 @@ pub fn compute_rest_surface(db: &SoccerDb) -> RestSurfaceData {
     }
     RestSurfaceData {
         rates,
+        bin_counts: tot,
         baseline_rate: baseline,
     }
 }
 
-/// Temporal train/test split & leakage counts (`c3-leakage-beams`, `c3-random-split-conveyor`, `c3-time-cutoff-plane`).
+/// Temporal train/test split & Bernoulli(0.80) leakage summary shared between readout and conveyor
+/// (`c3-leakage-beams`, `c3-random-split-conveyor`, `c3-time-cutoff-plane`).
 #[derive(Clone, Copy, Debug)]
 pub struct SplitSummary {
     pub total_rows: u32,
@@ -305,20 +373,37 @@ pub struct SplitSummary {
     pub test_rows: u32,
     pub cutoff_season: u8,
     pub random_leaked_future: u32,
+    /// 40 evenly-spaced timeline matches sampled from the exact same Bernoulli(0.80) split pass.
+    pub conveyor_test_slots: [bool; 40],
+    /// Whether each sampled conveyor match falls in the held-out future era (`season_idx >= cutoff`).
+    pub conveyor_is_future: [bool; 40],
 }
 
 #[must_use]
 pub fn compute_split_summary(db: &SoccerDb, seed: u64) -> SplitSummary {
     let cutoff = 6u8;
-    let total = db.matches.len() as u32;
+    let total_len = db.matches.len();
+    let total = total_len as u32;
     let train_rows = db.matches.iter().filter(|m| m.season_idx < cutoff).count() as u32;
     let test_rows = total - train_rows;
     let mut rng = SplitMix64::new(seed ^ 0xC3_212);
     let mut leaked = 0u32;
-    for m in &db.matches {
+    let mut conveyor_test_slots = [false; 40];
+    let mut conveyor_is_future = [false; 40];
+    let mut next_slot = 0usize;
+    let mut next_sample_idx = 0usize;
+
+    for (idx, m) in db.matches.iter().enumerate() {
         let in_train = rng.next_f64() < 0.80;
-        if in_train && m.season_idx >= cutoff {
+        let is_future = m.season_idx >= cutoff;
+        if in_train && is_future {
             leaked += 1;
+        }
+        while next_slot < 40 && idx == next_sample_idx {
+            conveyor_test_slots[next_slot] = !in_train;
+            conveyor_is_future[next_slot] = is_future;
+            next_slot += 1;
+            next_sample_idx = (next_slot * total_len) / 40;
         }
     }
     SplitSummary {
@@ -327,6 +412,8 @@ pub fn compute_split_summary(db: &SoccerDb, seed: u64) -> SplitSummary {
         test_rows,
         cutoff_season: cutoff,
         random_leaked_future: leaked,
+        conveyor_test_slots,
+        conveyor_is_future,
     }
 }
 
@@ -409,14 +496,15 @@ fn fit_rating_beta(db: &SoccerDb) -> (f32, f32, f32) {
     (beta[0] as f32, beta[1] as f32, beta[2] as f32)
 }
 
-fn player_league_idx(db: &SoccerDb, team_ids: &[u32], player_api_id: u32) -> usize {
-    let team_id = db
-        .players
-        .binary_search_by_key(&player_api_id, |p| p.player_api_id)
-        .ok()
-        .map(|pi| db.players[pi].team_api_id);
-    team_id
-        .and_then(|tid| team_slot(team_ids, tid))
+fn player_league_idx(
+    db: &SoccerDb,
+    player_idx: &[(u32, usize)],
+    team_idx: &[(u32, usize)],
+    player_api_id: u32,
+) -> usize {
+    lookup_orig_idx(player_idx, player_api_id)
+        .map(|pi| db.players[pi].team_api_id)
+        .and_then(|tid| lookup_orig_idx(team_idx, tid))
         .map_or(0, |ti| {
             usize::from(db.teams[ti].league_id.saturating_sub(1)).min(10)
         })
@@ -425,7 +513,8 @@ fn player_league_idx(db: &SoccerDb, team_ids: &[u32], player_api_id: u32) -> usi
 #[must_use]
 pub fn compute_rating_ols(db: &SoccerDb) -> RatingOlsData {
     let (b0, b1, b2) = fit_rating_beta(db);
-    let team_ids = build_sorted_team_ids(db);
+    let player_idx = build_player_index(db);
+    let team_idx = build_team_index(db);
     let mut sq_err = 0.0_f64;
     let mut residual_wall = [[0u32; 15]; 11];
     let mut sample_pts = Vec::with_capacity(180);
@@ -440,7 +529,7 @@ pub fn compute_rating_ols(db: &SoccerDb) -> RatingOlsData {
         let pred = b0 + b1 * x1 + b2 * x2;
         let res = y - pred;
         sq_err += f64::from(res) * f64::from(res);
-        let league_idx = player_league_idx(db, &team_ids, r.player_api_id);
+        let league_idx = player_league_idx(db, &player_idx, &team_idx, r.player_api_id);
         // 15 bins of width 2 rating points spanning [-14..=+14] (bin 7 centered at 0; tails clamp to edge bins).
         let bin = (f32::midpoint(res, 15.0).floor() as i32).clamp(0, 14) as usize;
         residual_wall[league_idx][bin] += 1;
@@ -485,46 +574,87 @@ pub struct ModelEvalData {
     pub log_loss: [f32; 8],
 }
 
-fn fit_train_team_gd(db: &SoccerDb, team_ids: &[u32]) -> (Vec<f64>, f64) {
-    let mut gd_sum = vec![0.0_f64; team_ids.len()];
-    let mut m_cnt = vec![0u32; team_ids.len()];
+struct TrainGdStats {
+    gd_sum: Vec<f64>,
+    m_cnt: Vec<u32>,
+    p_base: f64,
+}
+
+fn fit_train_team_gd(db: &SoccerDb, team_idx: &[(u32, usize)]) -> TrainGdStats {
+    let mut gd_sum = vec![0.0_f64; db.teams.len()];
+    let mut m_cnt = vec![0u32; db.teams.len()];
     let (mut train_hw, mut train_n) = (0u32, 0u32);
     for m in db.matches.iter().filter(|m| m.season_idx < 6) {
         let diff = f64::from(m.home_team_goal) - f64::from(m.away_team_goal);
-        if let Some(h) = team_slot(team_ids, m.home_team_api_id) {
+        if let Some(h) = lookup_orig_idx(team_idx, m.home_team_api_id) {
             gd_sum[h] += diff;
             m_cnt[h] += 1;
         }
-        if let Some(a) = team_slot(team_ids, m.away_team_api_id) {
+        if let Some(a) = lookup_orig_idx(team_idx, m.away_team_api_id) {
             gd_sum[a] -= diff;
             m_cnt[a] += 1;
         }
         train_hw += u32::from(m.home_team_goal > m.away_team_goal);
         train_n += 1;
     }
-    let gd_mean: Vec<f64> = gd_sum
-        .iter()
-        .zip(&m_cnt)
-        .map(|(&s, &c)| if c > 0 { s / f64::from(c) } else { 0.0 })
-        .collect();
     let p_base = (f64::from(train_hw) / f64::from(train_n.max(1))).clamp(0.05, 0.95);
-    (gd_mean, p_base)
+    TrainGdStats {
+        gd_sum,
+        m_cnt,
+        p_base,
+    }
+}
+
+/// Computes a team's training-era mean goal difference, leaving out `exclude_diff` on training rows
+/// so no match ever leaks its own goal difference into its feature.
+fn team_gd_feature(
+    team_idx: &[(u32, usize)],
+    stats: &TrainGdStats,
+    team_api_id: u32,
+    exclude_diff: Option<f64>,
+) -> f64 {
+    let Some(i) = lookup_orig_idx(team_idx, team_api_id) else {
+        return 0.0;
+    };
+    let (sum, cnt) = exclude_diff.map_or_else(
+        || (stats.gd_sum[i], stats.m_cnt[i]),
+        |d| (stats.gd_sum[i] - d, stats.m_cnt[i].saturating_sub(1)),
+    );
+    if cnt > 0 {
+        sum / f64::from(cnt)
+    } else {
+        0.0
+    }
+}
+
+fn match_gd_diff_feature(
+    m: &dds_sim_core::MatchRow,
+    team_idx: &[(u32, usize)],
+    stats: &TrainGdStats,
+) -> f64 {
+    let (ex_h, ex_a) = if m.season_idx < 6 {
+        let d = f64::from(m.home_team_goal) - f64::from(m.away_team_goal);
+        (Some(d), Some(-d))
+    } else {
+        (None, None)
+    };
+    let h_gd = team_gd_feature(team_idx, stats, m.home_team_api_id, ex_h);
+    let a_gd = team_gd_feature(team_idx, stats, m.away_team_api_id, ex_a);
+    h_gd - a_gd
 }
 
 fn sigmoid(z: f64) -> f64 {
     1.0 / (1.0 + (-z).exp())
 }
 
-fn fit_logistic_gd(db: &SoccerDb, team_ids: &[u32], gd_mean: &[f64]) -> (f64, f64) {
-    // Fit intercept w0 and slope w1 strictly on training seasons (0..6) via batch gradient descent.
+fn fit_logistic_gd(db: &SoccerDb, team_idx: &[(u32, usize)], stats: &TrainGdStats) -> (f64, f64) {
+    // Fit intercept w0 and slope w1 strictly on training seasons (0..6) with leave-one-match-out GD features.
     let (mut w0, mut w1) = (0.0_f64, 0.0_f64);
     let lr = 1.4_f64;
     for _ in 0..32 {
         let (mut g0, mut g1, mut count) = (0.0_f64, 0.0_f64, 0.0_f64);
         for row in db.matches.iter().filter(|m| m.season_idx < 6) {
-            let h_gd = team_slot(team_ids, row.home_team_api_id).map_or(0.0, |i| gd_mean[i]);
-            let a_gd = team_slot(team_ids, row.away_team_api_id).map_or(0.0, |i| gd_mean[i]);
-            let feat = h_gd - a_gd;
+            let feat = match_gd_diff_feature(row, team_idx, stats);
             let target = f64::from(u8::from(row.home_team_goal > row.away_team_goal));
             let err = sigmoid(w0 + w1 * feat) - target;
             g0 += err;
@@ -552,11 +682,12 @@ struct EvalAccum {
 
 fn accumulate_eval_matches(
     db: &SoccerDb,
-    team_ids: &[u32],
-    gd_mean: &[f64],
-    model: (f64, f64, f64),
+    team_idx: &[(u32, usize)],
+    stats: &TrainGdStats,
+    weights: (f64, f64),
 ) -> EvalAccum {
-    let (w0, w1, p_base) = model;
+    let (w0, w1) = weights;
+    let p_base = stats.p_base;
     let base_pred_home = p_base >= 0.5;
     let mut acc = EvalAccum {
         cal_pred_sum: [0.0; 10],
@@ -570,9 +701,8 @@ fn accumulate_eval_matches(
         s_cnt: [0; 8],
     };
     for m in &db.matches {
-        let h = team_slot(team_ids, m.home_team_api_id).map_or(0.0, |i| gd_mean[i]);
-        let a = team_slot(team_ids, m.away_team_api_id).map_or(0.0, |i| gd_mean[i]);
-        let prob = sigmoid(w0 + w1 * (h - a)).clamp(0.02, 0.98);
+        let feat = match_gd_diff_feature(m, team_idx, stats);
+        let prob = sigmoid(w0 + w1 * feat).clamp(0.02, 0.98);
         let home_won = m.home_team_goal > m.away_team_goal;
         let y = f64::from(u8::from(home_won));
         let si = usize::from(m.season_idx).min(7);
@@ -611,16 +741,17 @@ fn summarize_calibration(acc: &EvalAccum) -> ([f32; 10], [f32; 10], u32, f32) {
     (cal_pred_mean, cal_obs_rate, max_cal_count, ece as f32)
 }
 
-/// Fits an un-leaked 1-feature logistic regression strictly on training seasons `0..6`.
+/// Fits a 1-feature logistic regression strictly on training seasons `0..6`.
 ///
-/// Uses observable training-set team goal-difference per match, evaluates calibration on
-/// held-out seasons `6..8`, and tracks per-season accuracy & log-loss across all 8 seasons.
+/// Uses leave-one-match-out team goal difference on training rows so no match leaks its own
+/// target, and evaluates strictly held-out out-of-sample calibration, accuracy, and log-loss
+/// on seasons `6..8`. Seasons `0..6` metrics are in-sample (visually separated in scene 11).
 #[must_use]
 pub fn compute_model_eval(db: &SoccerDb) -> ModelEvalData {
-    let team_ids = build_sorted_team_ids(db);
-    let (gd_mean, p_base) = fit_train_team_gd(db, &team_ids);
-    let (w0, w1) = fit_logistic_gd(db, &team_ids, &gd_mean);
-    let acc = accumulate_eval_matches(db, &team_ids, &gd_mean, (w0, w1, p_base));
+    let team_idx = build_team_index(db);
+    let stats = fit_train_team_gd(db, &team_idx);
+    let (w0, w1) = fit_logistic_gd(db, &team_idx, &stats);
+    let acc = accumulate_eval_matches(db, &team_idx, &stats, (w0, w1));
     let (cal_pred_mean, cal_obs_rate, max_cal_count, ece) = summarize_calibration(&acc);
 
     let mut base_acc = [0.0_f32; 8];
@@ -643,7 +774,7 @@ pub fn compute_model_eval(db: &SoccerDb) -> ModelEvalData {
         ece,
         w0: w0 as f32,
         w1: w1 as f32,
-        p_base: p_base as f32,
+        p_base: stats.p_base as f32,
         base_acc,
         log_acc,
         base_loss,
@@ -666,10 +797,16 @@ mod tests {
         assert_eq!(ng.null_count, exact_nulls);
         assert!(ng.null_count > 0 && ng.null_count < ng.total_cells);
 
-        let dup = compute_duplicate_timeline(&db);
+        let dup = compute_duplicate_timeline(&db, 0);
         assert_eq!(dup.slots.len(), 32);
         assert_eq!(dup.dup_rows, 15);
         assert_eq!(dup.gap_slots, 5);
+        let dup1 = compute_duplicate_timeline(&db, 1);
+        let dup2 = compute_duplicate_timeline(&db, 2);
+        let dup3 = compute_duplicate_timeline(&db, 3);
+        assert_eq!((dup1.dup_rows, dup1.gap_slots), (19, 3));
+        assert_eq!((dup2.dup_rows, dup2.gap_slots), (10, 7));
+        assert_eq!((dup3.dup_rows, dup3.gap_slots), (22, 4));
 
         let ft = compute_form_trails(&db, 1);
         assert_eq!(ft.trails.len(), 10);
@@ -679,10 +816,18 @@ mod tests {
         let rs = compute_rest_surface(&db);
         assert!(rs.baseline_rate > 0.40 && rs.baseline_rate < 0.55);
         assert!(rs.rates.iter().flatten().all(|&r| (0.0..=1.0).contains(&r)));
+        // Every league must have real matches in bin 7 (+4 days rest diff), not a baseline-filled flat edge.
+        for (l, row) in rs.bin_counts.iter().enumerate() {
+            assert!(row[7] > 0, "league {l} bin 7 (+4 rest diff) was empty");
+        }
 
         let sp = compute_split_summary(&db, DEFAULT_SEED);
         assert_eq!(sp.train_rows + sp.test_rows, sp.total_rows);
         assert!(sp.random_leaked_future > 4000);
+        let test_slots = sp.conveyor_test_slots.iter().filter(|&&t| t).count();
+        assert!(test_slots > 0 && test_slots < 40);
+        assert!(sp.conveyor_is_future.iter().any(|&f| f));
+        assert!(sp.conveyor_is_future.iter().any(|&f| !f));
 
         let ols = compute_rating_ols(&db);
         assert_eq!(ols.sample_pts.len(), 180);
@@ -691,7 +836,7 @@ mod tests {
         let wall_sum: u32 = ols.residual_wall.iter().flatten().sum();
         assert_eq!(wall_sum, db.player_attributes.len() as u32);
 
-        // Cover singular 3x3 branch & out-of-order team lookup insertion sort.
+        // Cover singular 3x3 branch.
         assert_eq!(solve_3x3([[0.0; 3]; 3], [1.0, 2.0, 3.0]), [0.0; 3]);
 
         let eval = compute_model_eval(&db);
@@ -710,14 +855,74 @@ mod tests {
         partial.matches.reverse();
         let rev_rest = compute_rest_surface(&partial);
         assert!(rev_rest.baseline_rate <= 1.0);
+        // Verify team_gd_feature zero-count branch (team with 0 matches in seasons 0..6).
+        let zero_stats = TrainGdStats {
+            gd_sum: vec![0.0; partial.teams.len()],
+            m_cnt: vec![0; partial.teams.len()],
+            p_base: 0.5,
+        };
+        let t_idx = build_team_index(&partial);
+        assert_eq!(
+            team_gd_feature(&t_idx, &zero_stats, partial.teams[0].team_api_id, None),
+            0.0
+        );
         partial.teams.clear();
         let empty_rest = compute_rest_surface(&partial);
         assert_eq!(empty_rest.baseline_rate, 0.0);
         let empty_eval = compute_model_eval(&partial);
         assert!(empty_eval.p_base > 0.40);
         partial.matches.clear();
-        let empty_dup = compute_duplicate_timeline(&partial);
+        let empty_dup = compute_duplicate_timeline(&partial, 0);
         assert_eq!(empty_dup.dup_rows, 0);
         assert_eq!(empty_dup.gap_slots, 32);
+    }
+
+    #[test]
+    fn out_of_order_teams_and_players_preserve_exact_ols_rest_and_eval() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let ols_orig = compute_rating_ols(&db);
+        let rest_orig = compute_rest_surface(&db);
+        let eval_orig = compute_model_eval(&db);
+
+        let mut reordered = db;
+        reordered.teams.reverse();
+        reordered.players.reverse();
+
+        let ols_rev = compute_rating_ols(&reordered);
+        let rest_rev = compute_rest_surface(&reordered);
+        let eval_rev = compute_model_eval(&reordered);
+
+        assert_eq!(ols_rev.residual_wall, ols_orig.residual_wall);
+        assert_eq!(rest_rev.bin_counts, rest_orig.bin_counts);
+        assert_eq!(rest_rev.rates, rest_orig.rates);
+        assert!((eval_rev.ece - eval_orig.ece).abs() < 1e-6);
+        assert_eq!(eval_rev.log_loss, eval_orig.log_loss);
+    }
+
+    #[test]
+    fn null_grid_samples_evenly_across_entire_player_attributes_table() {
+        let mut db = SoccerDb::generate(DEFAULT_SEED);
+        let len = db.player_attributes.len();
+        assert!(len > 144);
+        // Place a distinct sentinel in the last evenly-spaced sample slot ((143 * len) / 144).
+        let last_slot_idx = (143 * len) / 144;
+        assert!(last_slot_idx > (len * 9) / 10);
+        db.player_attributes[last_slot_idx].stamina = None;
+        let ng_null = compute_null_grid(&db);
+        assert!(ng_null.is_null[143]);
+
+        db.player_attributes[last_slot_idx].stamina = Some(88);
+        let ng_val = compute_null_grid(&db);
+        assert!(!ng_val.is_null[143]);
+        assert!((ng_val.values[143] - 0.88).abs() < 1e-5);
+    }
+
+    #[test]
+    fn rest_surface_preserves_monotonic_last_day_on_out_of_order_kickoffs() {
+        let mut slot = Some(100u16);
+        advance_last_day(&mut slot, 90);
+        assert_eq!(slot, Some(100));
+        advance_last_day(&mut slot, 107);
+        assert_eq!(slot, Some(107));
     }
 }
