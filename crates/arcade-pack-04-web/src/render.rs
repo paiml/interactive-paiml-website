@@ -5,6 +5,7 @@ use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use crate::common::{bounded_canvas_dims, fmt_fixed2, GameStatus, Palette, Rgb, ARENA_H, ARENA_W};
+use crate::heat_runner::{heat_color, HeatGame, CELL_PX, GRID_H, GRID_LEFT, GRID_TOP, GRID_W};
 use crate::pinball::{
     flipper_tip, PinballGame, BALL_R, BUMPER_POS, ENERGY_HIST_LEN, FLIPPER_R, LANE_X, LEFT_PIVOT,
     PLUNGER_X, PLUNGER_Y, RIGHT_PIVOT, TABLE_BOTTOM, TABLE_LEFT, TABLE_RIGHT, TABLE_TOP,
@@ -77,6 +78,7 @@ impl Canvas2dRenderer {
                 draw_pinball_table(ctx, &self.pal, g);
                 draw_pinball_scope(ctx, &self.pal, g);
             }
+            GameKind::Heat(g) => draw_heat_field(ctx, &self.pal, g),
         }
         draw_hud(ctx, &self.pal, ctrl);
     }
@@ -185,6 +187,65 @@ fn draw_ball_and_trail(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &Pinbal
     let _ = ctx.arc(g.bx, g.by, BALL_R, 0.0, TAU);
     ctx.set_fill_style_str(&col.css_rgb());
     ctx.fill();
+}
+
+fn draw_heat_field(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &HeatGame) {
+    let cell = |x: usize, y: usize| {
+        (
+            GRID_LEFT + x as f64 * CELL_PX,
+            GRID_TOP + y as f64 * CELL_PX,
+        )
+    };
+    for y in 0..GRID_H {
+        for x in 0..GRID_W {
+            let t = g.field.at(x, y);
+            let (px, py) = cell(x, y);
+            ctx.set_fill_style_str(&heat_color(pal, t).css_rgb());
+            ctx.fill_rect(px, py, CELL_PX - 1.0, CELL_PX - 1.0);
+            if t > g.params.burn {
+                ctx.set_stroke_style_str(&pal.coral.css_rgb());
+                ctx.set_line_width(1.5);
+                ctx.stroke_rect(px + 1.0, py + 1.0, CELL_PX - 3.0, CELL_PX - 3.0);
+            }
+        }
+    }
+    for s in &g.sources {
+        let (px, py) = cell(s.x, s.y);
+        let on = s.on <= g.tick;
+        ctx.begin_path();
+        let _ = ctx.arc(px + CELL_PX / 2.0, py + CELL_PX / 2.0, 5.0, 0.0, TAU);
+        ctx.set_stroke_style_str(&pal.accent.css_rgba(if on { 1.0 } else { 0.35 }));
+        ctx.set_line_width(2.0);
+        ctx.stroke();
+    }
+    ctx.set_fill_style_str(&pal.green.css_rgb());
+    for &(x, y) in &g.coolant {
+        let (px, py) = cell(x, y);
+        ctx.fill_rect(px + 11.0, py + 11.0, 11.0, 11.0);
+    }
+    for (r, col) in g.runners.iter().zip([pal.text_primary, pal.green]) {
+        let (px, py) = cell(r.x, r.y);
+        ctx.set_stroke_style_str(&col.css_rgb());
+        ctx.set_line_width(3.0);
+        ctx.stroke_rect(px + 4.0, py + 4.0, CELL_PX - 9.0, CELL_PX - 9.0);
+    }
+    let y = GRID_TOP + GRID_H as f64 * CELL_PX + 14.0;
+    for (i, r) in g.runners.iter().enumerate() {
+        let x = GRID_LEFT + i as f64 * 290.0;
+        let lbl = if i == 0 { "YOU" } else { "RIVAL" };
+        draw_meter_row(
+            ctx,
+            pal,
+            (x, y, 254.0),
+            (lbl, &r.score.to_string(), r.integrity, pal.accent),
+        );
+    }
+    if g.status == GameStatus::GameOver {
+        ctx.set_font("700 13px ui-monospace, SFMono-Regular, Menlo, monospace");
+        ctx.set_text_align("right");
+        ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+        let _ = ctx.fill_text(g.win_label(), GRID_LEFT + GRID_W as f64 * CELL_PX, 42.0);
+    }
 }
 
 fn draw_meter_row(

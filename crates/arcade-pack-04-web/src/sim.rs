@@ -1,8 +1,10 @@
 //! Unified controller for `arcade-pack-04-web` managing Pinball Bumper Physics, touch/key inputs, and apr-editor recovery.
 
+use crate::apr::PolicyMlp;
 use crate::common::{
     base64url_decode, base64url_encode, DragDirs, GamePreset, GameStatus, InputState, Key,
 };
+use crate::heat_runner::{project_and_recover as fix_heat, HeatGame, HeatParams};
 use crate::pinball::{project_and_recover as fix_pinball, PinballGame, PinballParams};
 
 pub const AUTO_RESET_SECS: f64 = 2.0;
@@ -10,6 +12,7 @@ pub const AUTO_RESET_SECS: f64 = 2.0;
 #[derive(Clone, Debug)]
 pub enum GameKind {
     Pinball(Box<PinballGame>),
+    Heat(Box<HeatGame>),
 }
 
 impl GameKind {
@@ -17,6 +20,7 @@ impl GameKind {
         let seed = preset.default_seed();
         match preset {
             GamePreset::Pinball2d => Self::Pinball(Box::new(PinballGame::new(seed))),
+            GamePreset::HeatRunner2d => Self::Heat(Box::new(HeatGame::new(seed))),
         }
     }
 
@@ -27,24 +31,28 @@ impl GameKind {
         }
         match self {
             Self::Pinball(g) => g.reset(seed),
+            Self::Heat(g) => g.reset(seed),
         }
     }
 
     fn apply_default_params(&mut self) {
         match self {
             Self::Pinball(g) => g.apply_params(PinballParams::default()),
+            Self::Heat(g) => g.apply_params(HeatParams::default()),
         }
     }
 
     fn invariant_ok(&self) -> bool {
         match self {
             Self::Pinball(g) => g.invariant_ok(),
+            Self::Heat(g) => g.invariant_ok(),
         }
     }
 
     pub fn apply_spec_str(&mut self, raw: &str) -> Result<(), String> {
         match self {
             Self::Pinball(g) => PinballParams::from_spec(raw).map(|p| g.apply_params(p)),
+            Self::Heat(g) => HeatParams::from_spec(raw).map(|p| g.apply_params(p)),
         }
     }
 
@@ -55,51 +63,70 @@ impl GameKind {
                 fix_pinball(&mut p, g);
                 p.to_spec()
             }
+            Self::Heat(g) => {
+                let mut p = g.params;
+                fix_heat(&mut p, g);
+                p.to_spec()
+            }
+        }
+    }
+
+    pub fn apply_apr_result(&mut self, res: Result<PolicyMlp, &'static str>) {
+        match self {
+            Self::Heat(g) => g.apply_apr_result(res),
+            Self::Pinball(_) => {}
         }
     }
 
     pub fn spec_text(&self) -> String {
         match self {
             Self::Pinball(g) => g.params.to_spec(),
+            Self::Heat(g) => g.params.to_spec(),
         }
     }
 
     pub fn step(&mut self, dt: f64, ai_mode: bool, input: InputState) {
         match self {
             Self::Pinball(g) => g.step(dt, ai_mode, input),
+            Self::Heat(g) => g.step(dt, ai_mode, input),
         }
     }
 
     pub fn steps(&self) -> u64 {
         match self {
             Self::Pinball(g) => g.steps,
+            Self::Heat(g) => g.steps,
         }
     }
 
     pub fn status(&self) -> GameStatus {
         match self {
             Self::Pinball(g) => g.status,
+            Self::Heat(g) => g.status,
         }
     }
 
     pub fn invariant_text(&self) -> String {
         match self {
             Self::Pinball(g) => g.invariant_text(),
+            Self::Heat(g) => g.invariant_text(),
         }
     }
 
     pub fn metric_text(&self, ai_mode: bool) -> String {
         match self {
             Self::Pinball(g) => g.metric_text(ai_mode),
+            Self::Heat(g) => g.metric_text(ai_mode),
         }
     }
 
     pub fn handle_canvas_tap(&mut self, arena_x: f64, arena_y: f64) -> bool {
-        if !(crate::pinball::TABLE_LEFT..=crate::pinball::TABLE_RIGHT).contains(&arena_x) {
-            return false;
-        }
         match self {
+            Self::Heat(g) => g.handle_tap(arena_x, arena_y),
             Self::Pinball(g) => {
+                if !(crate::pinball::TABLE_LEFT..=crate::pinball::TABLE_RIGHT).contains(&arena_x) {
+                    return false;
+                }
                 if g.in_lane {
                     g.plunger_charge = 0.90;
                     return true;
@@ -200,6 +227,19 @@ impl ArcadePack04Controller {
         self.auto_reset_timer = 0.0;
         self.dirty = true;
         fixed
+    }
+
+    /// Decode and apply a fetched `APR1` binary blob verified against `expected_sha`.
+    pub fn apply_apr_bytes(&mut self, bytes: &[u8], expected_sha: &str) {
+        let res = PolicyMlp::decode_apr(bytes, Some(expected_sha));
+        self.game.apply_apr_result(res);
+        self.dirty = true;
+    }
+
+    /// Record an `APR1` network or fetch error on the active game.
+    pub fn apply_apr_error(&mut self, err: &'static str) {
+        self.game.apply_apr_result(Err(err));
+        self.dirty = true;
     }
 
     pub fn spec_text(&self) -> String {
@@ -329,12 +369,29 @@ impl ArcadePack04Controller {
 mod tests {
     use super::*;
 
+    fn pinball_mut(c: &mut ArcadePack04Controller) -> Option<&mut PinballGame> {
+        match &mut c.game {
+            GameKind::Pinball(g) => Some(g),
+            GameKind::Heat(_) => None,
+        }
+    }
+
+    fn heat_mut(c: &mut ArcadePack04Controller) -> Option<&mut HeatGame> {
+        match &mut c.game {
+            GameKind::Heat(g) => Some(g),
+            GameKind::Pinball(_) => None,
+        }
+    }
+
     #[test]
     fn pinball_controller_lifecycle_edit_hash_and_recovery_work() {
         let mut ctrl = ArcadePack04Controller::new(GamePreset::Pinball2d, false);
         assert!(ctrl.is_playing());
         assert!(ctrl.ai_mode);
         assert!(ctrl.invariant_text().starts_with("OK: e=0.90"));
+        ctrl.apply_apr_error("APR1 HTTP error");
+        assert!(ctrl.invariant_text().starts_with("OK: e=0.90"));
+        assert!(heat_mut(&mut ctrl).is_none());
 
         let initial_spec = ctrl.spec_text();
         let hash = ArcadePack04Controller::encode_share_hash(&initial_spec);
@@ -407,21 +464,54 @@ mod tests {
         assert!(ctrl.handle_canvas_tap(100.0, 200.0));
         ctrl.advance_frame(f64::NAN);
 
-        let GameKind::Pinball(ref mut g) = ctrl.game;
-        g.in_lane = false;
+        pinball_mut(&mut ctrl).expect("pinball").in_lane = false;
         assert!(ctrl.handle_canvas_tap(100.0, 200.0));
         assert!(ctrl.handle_canvas_tap(300.0, 200.0));
-        let GameKind::Pinball(ref mut g) = ctrl.game;
-        g.status = GameStatus::GameOver;
+        pinball_mut(&mut ctrl).expect("pinball").status = GameStatus::GameOver;
         ctrl.ai_mode = false;
         ctrl.advance_frame(0.05);
         assert!(ctrl.handle_key_down(" "));
-        let GameKind::Pinball(ref mut g) = ctrl.game;
-        g.status = GameStatus::GameOver;
+        pinball_mut(&mut ctrl).expect("pinball").status = GameStatus::GameOver;
         ctrl.ai_mode = true;
         for _ in 0..50 {
             ctrl.advance_frame(0.05);
         }
+        assert_eq!(ctrl.game.status(), GameStatus::Playing);
+    }
+
+    #[test]
+    fn heat_controller_lifecycle_apr_edit_tap_and_recovery_work() {
+        let mut ctrl = ArcadePack04Controller::new(GamePreset::HeatRunner2d, false);
+        assert!(pinball_mut(&mut ctrl).is_none());
+        assert!(ctrl.invariant_text().starts_with("OK: 4k=0.80<=1.00"));
+        let brain = crate::heat_runner::default_policy();
+        ctrl.apply_apr_bytes(&brain.encode_apr(), &brain.file_sha256_hex());
+        assert!(ctrl.invariant_text().ends_with("APR1=OK"));
+        ctrl.apply_apr_error("APR1 HTTP error");
+        assert_eq!(ctrl.invariant_text(), "FALSIFIED: APR1 HTTP error");
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        ctrl.apply_spec_str("diffusion=0.40\ncooling=0.03\nburn=0.60\nsource_heat=0.10");
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED: 4k=1.60"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+        ctrl.apply_spec_str("diffusion=0.40\ncooling=0.03\nburn=0.60\nsource_heat=0.10");
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("diffusion=0.25"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+        assert_eq!(ctrl.spec_text(), fixed);
+
+        assert!(ctrl.handle_canvas_tap(48.0 + 34.0 * 9.5, 56.0 + 34.0 * 3.5));
+        assert!(!ctrl.ai_mode);
+        assert!(!ctrl.handle_canvas_tap(5.0, 5.0));
+        for _ in 0..10 {
+            ctrl.advance_frame(0.05);
+        }
+        assert_eq!(ctrl.steps(), 2);
+        assert!(ctrl.metric_text().contains("MODE HUMAN"));
+        heat_mut(&mut ctrl).expect("heat").status = GameStatus::GameOver;
+        assert!(ctrl.handle_key_down(" "));
         assert_eq!(ctrl.game.status(), GameStatus::Playing);
     }
 }

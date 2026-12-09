@@ -725,6 +725,20 @@ fn late_arcade_graphic(preset: &str, t: &Tokens) -> Option<String> {
             grn = t.green,
             pri = t.text_primary
         )),
+        "heat_runner_2d" => Some(format!(
+            "<rect x=\"128\" y=\"84\" width=\"384\" height=\"184\" fill=\"none\" stroke=\"{blu}\" stroke-width=\"2\"/>\
+             <circle cx=\"300\" cy=\"176\" r=\"66\" fill=\"{cor}\" fill-opacity=\"0.18\"/>\
+             <circle cx=\"300\" cy=\"176\" r=\"38\" fill=\"{acc}\" fill-opacity=\"0.30\"/>\
+             <circle cx=\"300\" cy=\"176\" r=\"8\" fill=\"none\" stroke=\"{acc}\" stroke-width=\"3\"/>\
+             <rect x=\"380\" y=\"196\" width=\"12\" height=\"12\" fill=\"{grn}\"/>\
+             <rect x=\"166\" y=\"170\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"{pri}\" stroke-width=\"3\"/>\
+             <rect x=\"456\" y=\"150\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"{grn}\" stroke-width=\"3\"/>",
+            blu = t.blue,
+            cor = t.coral,
+            acc = t.accent,
+            grn = t.green,
+            pri = t.text_primary
+        )),
         _ => None,
     }
 }

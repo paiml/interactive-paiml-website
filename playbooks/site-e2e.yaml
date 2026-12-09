@@ -195,6 +195,14 @@ machine:
           condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_heat_runner_stage:
+      id: "game_heat_runner_stage"
+      description: "Live Heat Field Runner WASM stage (/games/heat-field-runner-2d/) enforcing explicit diffusion stability 4k <= 1 and T in [0,1], >=48px touch D-pad + NEXT, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Heat Field Runner runs live canvas, >=48px touch D-pad + NEXT, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count >= 1 && script_count <= 2 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     sim_coupled_oscillators_stage:
       id: "sim_coupled_oscillators_stage"
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
@@ -574,6 +582,19 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"ArrowLeft\"]"
         - type: element_exists
           selector: "[data-touch-pad] [data-touch-key=\"ArrowRight\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "pinball_to_heat_runner"
+      from: "game_pinball_stage"
+      to: "game_heat_runner_stage"
+      event: "open_heat_runner_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"heat_runner_2d\"]"
+        - type: element_exists
+          selector: "[data-touch-pad] [data-touch-key=\"ArrowLeft\"]"
         - type: element_exists
           selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
         - type: element_exists

@@ -2300,6 +2300,89 @@ async fn verify_spatial_seir_stage(
     assert_no_network_or_console_errors(log, srv, route);
 }
 
+async fn verify_heat_runner_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/games/heat-field-runner-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-games-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: 4k=0.80<=1.00"),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    assert_touch_pad_geometry(page, width as f64, route).await;
+    click_element(page, route, "[data-touch-key=\"ArrowLeft\"]").await;
+    click_element(page, route, "[data-touch-key=\"Space\"]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Human"),
+    )
+    .await;
+    click_element(page, route, "button[data-sim-scenario]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("AI"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Project to Verified Manifold",
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "diffusion=0.40\ncooling=0.03\nburn=0.60\nsource_heat=0.10",
+        "4k=1.60 > 1.00",
+        "diffusion=0.25",
+        ("canvas[data-sim-canvas]", "data-games-mounted", "1"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: 4k="),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
 async fn verify_hour10_viewport(
     page: &CdpPage,
     log: &CdpErrorLog,
@@ -2311,6 +2394,7 @@ async fn verify_hour10_viewport(
     set_viewport(page, width, height, mobile).await;
     verify_pinball_stage(page, log, srv, width).await;
     verify_spatial_seir_stage(page, log, srv, width).await;
+    verify_heat_runner_stage(page, log, srv, width).await;
 }
 
 async fn assert_hydrated_controls_have_explicit_labels(page: &CdpPage, route: &str) {

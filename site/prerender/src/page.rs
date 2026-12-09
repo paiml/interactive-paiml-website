@@ -1340,6 +1340,10 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "epidemic_seir_spatial",
         "beta=0.720\nsigma=0.320\ngamma=0.140\ndiff=0.180\ndt=0.250",
     ),
+    (
+        "heat_runner_2d",
+        "diffusion=0.20\ncooling=0.03\nburn=0.60\nsource_heat=0.10",
+    ),
 ];
 
 fn default_apr_spec(preset: &str) -> &'static str {
@@ -2406,6 +2410,7 @@ fn game_touch_pad_for(preset: &str) -> El {
         ("centipede_2d", "FIRE", "Fire laser bolt", None),
         ("flappy_physics_2d", "FLAP", "Flap impulse upward", None),
         ("galaga_2d", "FIRE", "Fire plasma shot", None),
+        ("heat_runner_2d", "NEXT", "Start next round", None),
         ("grid_2048", "STEP", "Step optimal merge", None),
         (
             "minesweeper_2d",
@@ -4248,6 +4253,7 @@ mod tests {
             ("astar_dijkstra_lab", "mud_cost="),
             ("pinball_2d", "restitution="),
             ("epidemic_seir_spatial", "diff="),
+            ("heat_runner_2d", "source_heat="),
         ] {
             assert!(
                 default_apr_spec(preset).contains(needle),
@@ -4286,6 +4292,7 @@ mod tests {
             ("centipede_2d", &[">FIRE</button>"]),
             ("flappy_physics_2d", &[">FLAP</button>"]),
             ("galaga_2d", &[">FIRE</button>"]),
+            ("heat_runner_2d", &[">NEXT</button>"]),
             ("grid_2048", &[">STEP</button>"]),
             ("minesweeper_2d", &[">REVEAL</button>", ">FLAG</button>"]),
             (
