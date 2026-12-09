@@ -15,8 +15,13 @@ const ROUTE: &str = "/simulations/wave-equation-2d/";
 const OUTPUT: &str = "output[data-mp4-output]";
 const TRIGGER: &str = "[data-mp4-export-trigger]";
 const CANCEL: &str = "[data-mp4-cancel]";
-const WEBCODECS_MODE: &str = "Encoding 1080p MP4 (Worker):";
-const FALLBACK_MODE: &str = "Encoding 1080p Video:";
+/// Backend suffix after the tier tag in `Encoding <tier> <suffix> <progress>`.
+const WEBCODECS_MODE: &str = "MP4 (Worker):";
+const FALLBACK_MODE: &str = "Video:";
+/// The export cascade, best first: 4K60, then 1440p60 (the default), 1080p60, 1080p30.
+const CASCADE_TIERS: [&str; 4] = ["4k60", "1440p60", "1080p60", "1080p30"];
+/// `MediaRecorder` has no tier negotiation: the page locks it to 1080p30.
+const FALLBACK_TIER: &str = "1080p30";
 /// Chrome switches that leave no H.264 `VideoEncoder`, hardware or software.
 const NO_H264_ENCODER: &[&str] = &[
     "--disable-features=OpenH264SoftwareEncoder",
@@ -132,9 +137,39 @@ async fn first_progress(page: &CdpPage) -> String {
     .await
 }
 
+/// Split `Encoding <tier> <mode> ...` into its tier tag. The tag must be one of the cascade
+/// tiers and `mode` must name the backend; nothing looser is accepted.
+fn progress_tier(progress: &str, mode: &str) -> String {
+    let rest = progress
+        .strip_prefix("Encoding ")
+        .unwrap_or_else(|| panic!("not an encoding status: {progress}"));
+    let (tier, after) = rest
+        .split_once(' ')
+        .unwrap_or_else(|| panic!("no tier tag in: {progress}"));
+    assert!(
+        CASCADE_TIERS.contains(&tier),
+        "tier {tier:?} is not one of {CASCADE_TIERS:?}: {progress}"
+    );
+    assert!(
+        after.starts_with(mode),
+        "wrong export backend, expected {mode:?} after the tier: {progress}"
+    );
+    tier.to_string()
+}
+
+/// The download is named `<slug>-<tier>.<ext>`, so the saved file reports the tier that ran.
+fn assert_file_tier(name: &str, tier: &str) {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    assert!(
+        stem.ends_with(&format!("-{tier}")),
+        "saved {name:?} does not report the {tier} tier the progress named"
+    );
+}
+
 /// Record the default duration on `session`, require the backend tagged `mode`,
-/// and read the downloaded file back. Returns its name.
-async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> String {
+/// and read the downloaded file back. Returns the tier tag shown while encoding and the
+/// file name.
+async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> (String, String) {
     let srv = StaticSiteServer::start(public_dir()).await;
     let downloads = std::env::temp_dir().join(format!("ipaiml-mp4-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&downloads);
@@ -144,10 +179,7 @@ async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> Stri
 
     click_element(&page, ROUTE, TRIGGER).await;
     let progress = first_progress(&page).await;
-    assert!(
-        progress.starts_with(mode),
-        "wrong export backend, expected {mode:?}: {progress}"
-    );
+    let tier = progress_tier(&progress, mode);
     let status = wait_element_text(&page, ROUTE, OUTPUT, Duration::from_secs(120), |t| {
         t.starts_with("Saved ") || t.starts_with("Export failed:")
     })
@@ -156,6 +188,7 @@ async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> Stri
     assert_controls_reset(&page).await;
 
     let name = status.split_whitespace().nth(1).expect("saved file name");
+    assert_file_tier(name, &tier);
     let bytes = read_download(&downloads.join(name)).await;
     let is_mp4 = name.ends_with(".mp4") && bytes.get(4..8) == Some(b"ftyp".as_slice());
     // MediaRecorder may only offer WebM (EBML magic).
@@ -170,20 +203,22 @@ async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> Stri
 
     session.close().await;
     let _ = std::fs::remove_dir_all(&downloads);
-    name.to_string()
+    (tier, name.to_string())
 }
 
 #[tokio::test]
 async fn webcodecs_recording_runs_to_a_saved_mp4() {
     let session = HeadlessSession::launch().await;
-    let name = record_to_file(session, WEBCODECS_MODE, "webcodecs").await;
+    let (tier, name) = record_to_file(session, WEBCODECS_MODE, "webcodecs").await;
+    println!("WebCodecs tier selected in headless Chrome: {tier}");
     assert_eq!(Path::new(&name).extension(), Some("mp4".as_ref()));
 }
 
 #[tokio::test]
 async fn fallback_recording_runs_to_a_saved_file() {
     let session = HeadlessSession::launch_with_args(NO_H264_ENCODER).await;
-    record_to_file(session, FALLBACK_MODE, "fallback").await;
+    let (tier, _name) = record_to_file(session, FALLBACK_MODE, "fallback").await;
+    assert_eq!(tier, FALLBACK_TIER, "MediaRecorder is locked to 1080p30");
 }
 
 /// Cancelling a running `MediaRecorder` queues one more `dataavailable`, which
@@ -196,8 +231,9 @@ async fn fallback_cancel_mid_recording_throws_nothing() {
 
     click_element(&page, ROUTE, TRIGGER).await;
     let progress = first_progress(&page).await;
-    assert!(
-        progress.starts_with(FALLBACK_MODE),
+    assert_eq!(
+        progress_tier(&progress, FALLBACK_MODE),
+        FALLBACK_TIER,
         "fallback not exercised: {progress}"
     );
     click_element(&page, ROUTE, CANCEL).await;
