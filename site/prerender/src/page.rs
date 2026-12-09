@@ -1375,6 +1375,10 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "epidemic_seir_spatial",
         "beta=0.720\nsigma=0.320\ngamma=0.140\ndiff=0.180\ndt=0.250",
     ),
+    (
+        "heat_equation_2d",
+        "alpha=0.180\ndt=0.500\ndx=1.000\nt_min=0.000\nt_max=100.000",
+    ),
 ];
 
 fn default_apr_spec(preset: &str) -> &'static str {
@@ -4288,6 +4292,7 @@ mod tests {
             ("astar_dijkstra_lab", "mud_cost="),
             ("pinball_2d", "restitution="),
             ("epidemic_seir_spatial", "diff="),
+            ("heat_equation_2d", "alpha="),
         ] {
             assert!(
                 default_apr_spec(preset).contains(needle),
