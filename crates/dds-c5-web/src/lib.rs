@@ -265,6 +265,7 @@ const FLAG_DRAGGING: u8 = 1 << 2;
 const FLAG_DIRTY: u8 = 1 << 3;
 const FLAG_FIRST_FRAME: u8 = 1 << 4;
 const FLAG_YAW_OVERRIDE: u8 = 1 << 5;
+const FLAG_PAUSED_BY_REDUCED: u8 = 1 << 6;
 
 /// Unified pure-Rust controller for all 11 Course 5 WebGL2 simulations.
 pub struct DdsC5Controller {
@@ -281,12 +282,12 @@ pub struct DdsC5Controller {
     last_readout_ms: f64,
 }
 
-fn parse_u32_simple(s: &str) -> Option<u32> {
-    if s.is_empty() {
+fn parse_u32_bytes(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() {
         return None;
     }
     let mut acc = 0u32;
-    for b in s.bytes() {
+    for &b in bytes {
         if !b.is_ascii_digit() {
             return None;
         }
@@ -295,13 +296,32 @@ fn parse_u32_simple(s: &str) -> Option<u32> {
     Some(acc)
 }
 
+fn parse_u32_simple(s: &str) -> Option<u32> {
+    parse_u32_bytes(s.as_bytes())
+}
+
+fn split_sign_bytes(bytes: &[u8]) -> (bool, &[u8]) {
+    match bytes.split_first() {
+        Some((b'-', r)) => (true, r),
+        Some((b'+', r)) => (false, r),
+        _ => (false, bytes),
+    }
+}
+
+fn parse_exp_i32(bytes: &[u8]) -> Option<i32> {
+    let (neg, digits) = split_sign_bytes(bytes);
+    let mag = parse_u32_bytes(digits)?.min(50) as i32;
+    Some(if neg { -mag } else { mag })
+}
+
 fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
     let mut val = 0.0_f32;
-    let mut frac = 0.0_f32;
+    let mut frac = 0.1_f32;
+    let mut seen_dot = false;
     let mut seen = false;
     for &b in rest {
-        if b == b'.' && frac == 0.0 {
-            frac = 0.1;
+        if b == b'.' && !seen_dot {
+            seen_dot = true;
             continue;
         }
         if !b.is_ascii_digit() {
@@ -309,26 +329,45 @@ fn parse_unsigned_f32(rest: &[u8]) -> Option<f32> {
         }
         seen = true;
         let d = f32::from(b - b'0');
-        val = if frac == 0.0 {
-            val * 10.0 + d
-        } else {
-            val + d * frac
-        };
-        if frac != 0.0 {
+        if seen_dot {
+            val += d * frac;
             frac *= 0.1;
+        } else {
+            val = val * 10.0 + d;
         }
     }
     seen.then_some(val)
 }
 
-fn parse_f32_simple(s: &str) -> Option<f32> {
-    let (neg, rest) = match s.as_bytes().split_first()? {
-        (b'-', r) => (true, r),
-        (b'+', r) => (false, r),
-        _ => (false, s.as_bytes()),
+fn scale_pow10(mut val: f32, exp: i32) -> f32 {
+    if exp > 40 {
+        return if val == 0.0 { 0.0 } else { f32::INFINITY };
+    }
+    if exp < -40 {
+        return 0.0;
+    }
+    let (step, count) = if exp >= 0 {
+        (10.0_f32, exp)
+    } else {
+        (0.1_f32, -exp)
     };
-    let val = parse_unsigned_f32(rest)?;
-    Some(if neg { -val } else { val })
+    for _ in 0..count {
+        val *= step;
+    }
+    val
+}
+
+fn parse_f32_simple(s: &str) -> Option<f32> {
+    let (neg, rest) = split_sign_bytes(s.as_bytes());
+    let (mantissa, exp) = match rest.iter().position(|&b| b == b'e' || b == b'E') {
+        Some(pos) => (&rest[..pos], parse_exp_i32(&rest[pos + 1..])?),
+        None => (rest, 0),
+    };
+    let base = parse_unsigned_f32(mantissa)?;
+    let scaled = scale_pow10(base, exp);
+    scaled
+        .is_finite()
+        .then_some(if neg { -scaled } else { scaled })
 }
 
 fn push_u64(dst: &mut String, mut n: u64) {
@@ -364,7 +403,7 @@ impl DdsC5Controller {
     pub fn new(preset: DdsC5Preset, reduced_motion: bool) -> Self {
         let mut flags = FLAG_DIRTY;
         if reduced_motion {
-            flags |= FLAG_REDUCED;
+            flags |= FLAG_REDUCED | FLAG_PAUSED_BY_REDUCED;
         } else {
             flags |= FLAG_PLAYING;
         }
@@ -418,6 +457,11 @@ impl DdsC5Controller {
     }
 
     #[must_use]
+    pub fn aria_label(&self) -> &'static str {
+        self.preset.aria_label()
+    }
+
+    #[must_use]
     pub const fn is_playing(&self) -> bool {
         (self.flags & FLAG_PLAYING) != 0
     }
@@ -441,23 +485,32 @@ impl DdsC5Controller {
 
     pub fn play(&mut self) {
         self.flags |= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
     }
 
     pub fn pause(&mut self) {
-        self.flags &= !FLAG_PLAYING;
+        self.flags &= !(FLAG_PLAYING | FLAG_PAUSED_BY_REDUCED);
     }
 
     pub fn toggle_play(&mut self) {
         self.flags ^= FLAG_PLAYING;
+        self.flags &= !FLAG_PAUSED_BY_REDUCED;
         self.flags |= FLAG_DIRTY;
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if reduced {
+            if (self.flags & FLAG_PLAYING) != 0 {
+                self.flags |= FLAG_PAUSED_BY_REDUCED;
+            }
             self.flags |= FLAG_REDUCED | FLAG_DIRTY;
             self.flags &= !FLAG_PLAYING;
         } else {
             self.flags &= !FLAG_REDUCED;
+            if (self.flags & FLAG_PAUSED_BY_REDUCED) != 0 {
+                self.flags &= !FLAG_PAUSED_BY_REDUCED;
+                self.flags |= FLAG_PLAYING;
+            }
             self.flags |= FLAG_DIRTY;
         }
     }
@@ -474,6 +527,9 @@ impl DdsC5Controller {
         self.flags |= FLAG_DIRTY;
     }
 
+    /// Reset simulation time, steps, speed, camera, scenario, seed, and parameters to defaults
+    /// while intentionally preserving the currently active preset (including presets selected via
+    /// `setParams("preset=...")`).
     pub fn reset(&mut self) {
         if self.db.seed != DEFAULT_SEED {
             self.db = SoccerDb::generate(DEFAULT_SEED);
@@ -531,7 +587,12 @@ impl DdsC5Controller {
         self.step_inner(dt_sec * self.speed);
     }
 
-    /// Deterministic absolute jump to `t_sec` (`SIM-BRIDGE-001` convenience `stepTo(t_sec)`).
+    /// Deterministic absolute jump to simulation time `t_sec` (`SIM-BRIDGE-001` `stepTo(t_sec)`).
+    ///
+    /// Sets `time_sec = t_sec` directly regardless of playback `speed` and records the canonical
+    /// 60 Hz frame index `steps = round(t_sec * 60.0)` for that timestamp. By contrast,
+    /// `step_deterministic(dt_sec)` increments `steps` by `1` per call while advancing `time_sec`
+    /// by `dt_sec * speed`, so `steps` differs between the two APIs when `speed != 1.0`.
     /// Preserves custom pitch/zoom overrides and locks yaw only when `FLAG_YAW_OVERRIDE` is active.
     pub fn step_to(&mut self, t_sec: f32) {
         if !t_sec.is_finite() || t_sec < 0.0 {
@@ -589,8 +650,18 @@ impl DdsC5Controller {
 
     fn set_preset_str(&mut self, val: &str) {
         if let Some(p) = DdsC5Preset::from_attr(val) {
+            let time_sec = self.params.time_sec;
+            if self.db.seed != DEFAULT_SEED {
+                self.db = SoccerDb::generate(DEFAULT_SEED);
+            }
             self.preset = p;
             self.camera = p.default_camera();
+            self.params = SceneParams {
+                time_sec,
+                ..SceneParams::default()
+            };
+            self.speed = 1.0;
+            self.scenario_idx = 0;
             self.flags &= !FLAG_YAW_OVERRIDE;
         }
     }
@@ -609,7 +680,9 @@ impl DdsC5Controller {
         }
     }
     fn set_league_str(&mut self, val: &str) {
-        self.params.league_id = self.db.resolve_league_id(val);
+        if let Some(id) = self.db.try_resolve_league_id(val) {
+            self.params.league_id = id;
+        }
     }
     fn set_season_str(&mut self, val: &str) {
         if let Some(idx) = parse_u32_simple(val) {
@@ -655,7 +728,6 @@ impl DdsC5Controller {
     fn apply_discrete_override(&mut self, key: &str, val: &str) {
         type StrSetter = fn(&mut DdsC5Controller, &str);
         const TABLE: &[(&str, StrSetter)] = &[
-            ("preset", DdsC5Controller::set_preset_str),
             ("scenario", DdsC5Controller::set_scenario_str),
             ("step", DdsC5Controller::set_step_str),
             ("league", DdsC5Controller::set_league_str),
@@ -670,15 +742,33 @@ impl DdsC5Controller {
         }
     }
 
+    fn split_param_pair(pair: &str) -> Option<(&str, &str)> {
+        let (k, v) = pair.trim().split_once('=')?;
+        Some((k.trim(), v.trim()))
+    }
+
     /// Apply `SIM-BRIDGE-001` `key=val&key2=val2` parameter specification string.
+    ///
+    /// Any `preset=` key is applied first (resetting preset-specific defaults) before remaining
+    /// keys so `league=GER&preset=c5-view-dag` and `preset=c5-view-dag&league=GER` yield
+    /// identical state.
     pub fn apply_params(&mut self, spec: &str) {
-        for pair in spec.split(['&', ';', ',', '\n', ' ']) {
-            let Some((k, v)) = pair.trim().split_once('=') else {
-                continue;
-            };
-            let (key, val) = (k.trim(), v.trim());
-            self.apply_discrete_override(key, val);
-            self.apply_numeric_override(key, val);
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key == "preset" {
+                self.set_preset_str(val);
+            }
+        }
+        for (key, val) in spec
+            .split(['&', ';', ',', '\n', ' '])
+            .filter_map(Self::split_param_pair)
+        {
+            if key != "preset" {
+                self.apply_discrete_override(key, val);
+                self.apply_numeric_override(key, val);
+            }
         }
         self.sync_cache();
         self.flags |= FLAG_DIRTY;
@@ -829,6 +919,29 @@ pub fn parse_embed_flags(search: &str) -> (bool, bool, bool) {
     (embed, chrome_zero, alpha)
 }
 
+/// Return the latest (last) intersection state in an `IntersectionObserver` callback batch.
+/// Using the last entry ensures a fast-scroll batch `[true, false]` resolves to `Some(false)`.
+#[must_use]
+pub fn latest_entry_intersecting(entries: &[bool]) -> Option<bool> {
+    entries.last().copied()
+}
+
+/// Convert a Ctrl/Cmd+wheel (or trackpad pinch) delta into a camera zoom factor.
+///
+/// Plain vertical wheel scrolling (`modifier_held == false`), horizontal-only (`0.0`),
+/// and non-finite deltas return `None` so normal page scrolling over embedded canvases is
+/// never hijacked.
+#[must_use]
+pub fn wheel_zoom_factor(dy: f64, modifier_held: bool) -> Option<f32> {
+    if !modifier_held || !dy.is_finite() || dy == 0.0 {
+        None
+    } else if dy > 0.0 {
+        Some(1.10)
+    } else {
+        Some(1.0 / 1.10)
+    }
+}
+
 /// Select which canvas index receives `window.__paimlSim` and `?sim=` overrides:
 /// prefers the first canvas marked `data-sim-primary="1"`, falling back to canvas `0` only if none is marked.
 #[must_use]
@@ -927,12 +1040,22 @@ mod tests {
         ctrl.mark_frame_rendered();
         assert!(!ctrl.should_render_frame());
         ctrl.set_reduced_motion(false);
+        assert!(ctrl.is_playing());
         assert!(ctrl.should_render_frame());
         ctrl.mark_frame_rendered();
         ctrl.set_reduced_motion(true);
+        assert!(!ctrl.is_playing());
         assert!(ctrl.should_render_frame());
+        ctrl.pause();
+        ctrl.set_reduced_motion(true);
+        ctrl.set_reduced_motion(false);
+        assert!(!ctrl.is_playing());
         ctrl.play();
         assert!(ctrl.is_playing());
+        assert_eq!(
+            ctrl.aria_label(),
+            DdsC5Preset::UpdateRuleLayers.aria_label()
+        );
         ctrl.advance_frame(1.0 / 60.0);
         assert_eq!(ctrl.steps(), 1);
         assert_eq!(ctrl.steps_text(), "1");
@@ -1022,6 +1145,20 @@ mod tests {
         assert_eq!(parse_f32_simple("+1.25"), Some(1.25));
         assert_eq!(parse_f32_simple("-0.5"), Some(-0.5));
         assert_eq!(parse_f32_simple("1.2.3"), None);
+        assert!((parse_f32_simple("1.5e-2").unwrap() - 0.015).abs() < 1e-6);
+        assert!((parse_f32_simple("2E+2").unwrap() - 200.0).abs() < 1e-4);
+        assert_eq!(parse_f32_simple("1e"), None);
+        let many_zeros = format!("0.{}1", "0".repeat(50));
+        assert_eq!(parse_f32_simple(&many_zeros), Some(0.0));
+        let bad_second_dot = format!("0.{}.1", "0".repeat(50));
+        assert_eq!(parse_f32_simple(&bad_second_dot), None);
+        assert_eq!(latest_entry_intersecting(&[]), None);
+        assert_eq!(latest_entry_intersecting(&[true, false]), Some(false));
+        assert_eq!(wheel_zoom_factor(120.0, false), None);
+        assert_eq!(wheel_zoom_factor(0.0, true), None);
+        assert_eq!(wheel_zoom_factor(f64::NAN, true), None);
+        assert_eq!(wheel_zoom_factor(120.0, true), Some(1.10));
+        assert_eq!(wheel_zoom_factor(-120.0, true), Some(1.0 / 1.10));
 
         assert_eq!(select_bridge_canvas_index(&[]), None);
         assert_eq!(select_bridge_canvas_index(&[false, false]), Some(0));
@@ -1104,6 +1241,26 @@ mod tests {
         ctrl.reset();
         assert_eq!(ctrl.db.seed, DEFAULT_SEED);
         assert_eq!(ctrl.invariant_readout(), default_invariant);
+
+        // reset() intentionally preserves the active preset selected via setParams("preset=...").
+        ctrl.apply_params("preset=c5-rank-ribbons&league=GER&t=2.5");
+        assert_eq!(ctrl.preset(), DdsC5Preset::RankRibbons);
+        assert_eq!(ctrl.scenario_label(), "GER · Germany");
+        ctrl.reset();
+        assert_eq!(ctrl.preset(), DdsC5Preset::RankRibbons);
+        assert_eq!(ctrl.scenario_label(), "ENG · England");
+        assert_eq!(ctrl.steps(), 0);
+
+        // apply_params processes preset= first for order independence; invalid league= leaves state.
+        let mut p1 = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
+        let mut p2 = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
+        p1.apply_params("league=GER&preset=c5-view-dag");
+        p2.apply_params("preset=c5-view-dag&league=GER");
+        assert_eq!(p1.preset(), p2.preset());
+        assert_eq!(p1.scenario_label(), "GER · Germany");
+        assert_eq!(p2.scenario_label(), "GER · Germany");
+        p1.apply_params("league=bad");
+        assert_eq!(p1.scenario_label(), "GER · Germany");
     }
 
     fn count_line_color(batch: &SceneBatch, col: [f32; 3]) -> usize {
@@ -1206,14 +1363,69 @@ mod tests {
         let mut batch = SceneBatch::new();
         scenes_b::build_score_breakdown_stacks(&cache, &params, &mut batch);
         // Only 1 stack should be drawn -> centered at x = -3.25 (none at x = -1.95).
-        let x_slots: usize = batch
-            .solid_tris
-            .as_chunks::<VERTEX_FLOATS>()
-            .0
+        let verts = batch.solid_tris.as_chunks::<VERTEX_FLOATS>().0;
+        let slot1_verts = verts
             .iter()
             .filter(|v| v[1] > 0.0 && (v[0] - (-1.95)).abs() < 0.35)
             .count();
-        assert_eq!(x_slots, 0, "non-shortlisted player should not be stacked");
+        assert_eq!(slot1_verts, 0, "non-shortlisted player must not be stacked");
+        let slot0_blue_max_y = verts
+            .iter()
+            .filter(|v| {
+                (v[0] - (-3.25)).abs() < 0.40
+                    && v[2].abs() < 0.40
+                    && (v[6] - math3d::BLUE[0]).abs() < 0.05
+                    && (v[8] - math3d::BLUE[2]).abs() < 0.05
+            })
+            .map(|v| v[1])
+            .fold(0.0_f32, f32::max);
+        let slot0_amber_max_y = verts
+            .iter()
+            .filter(|v| {
+                (v[0] - (-3.25)).abs() < 0.40
+                    && v[2].abs() < 0.40
+                    && (v[6] - math3d::AMBER[0]).abs() < 0.05
+                    && (v[7] - math3d::AMBER[1]).abs() < 0.05
+            })
+            .map(|v| v[1])
+            .fold(0.0_f32, f32::max);
+        // Shortlisted player #2 (rating_norm=0.60, win_share=0.85) exact block heights:
+        // h_rat = 0.7 * 0.60 * 2.4 = 1.008; h_win = 0.3 * 0.85 * 2.4 = 0.612; top = h_rat + 0.04 + h_win = 1.660
+        assert!((slot0_blue_max_y - 1.008).abs() < 1e-3);
+        assert!((slot0_amber_max_y - 1.660).abs() < 1e-3);
+    }
+
+    #[test]
+    fn c5_studio_grid_always_draws_origin_axes() {
+        for (hx, hz, step) in [
+            (3.8_f32, 2.4_f32, 0.65_f32),
+            (4.6, 2.8, 0.75),
+            (4.4, 2.2, 0.7),
+        ] {
+            let mut gb = SceneBatch::new();
+            geom3d::push_studio_grid(&mut gb, 0.0, hx, hz, step);
+            let axes: Vec<([f32; 3], [f32; 3])> = gb
+                .lines
+                .as_chunks::<VERTEX_FLOATS>()
+                .0
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .filter(|s| {
+                    (s[0][6] - math3d::AMBER[0]).abs() < 0.03
+                        && (s[0][7] - math3d::AMBER[1]).abs() < 0.03
+                        && (s[0][8] - math3d::AMBER[2]).abs() < 0.03
+                })
+                .map(|s| ([s[0][0], s[0][1], s[0][2]], [s[1][0], s[1][1], s[1][2]]))
+                .collect();
+            assert_eq!(
+                axes.len(),
+                2,
+                "expected x=0 & z=0 amber axes for {hx}/{step}"
+            );
+            assert!(axes.iter().any(|(a, b)| a[0] == 0.0 && b[0] == 0.0));
+            assert!(axes.iter().any(|(a, b)| a[2] == 0.0 && b[2] == 0.0));
+        }
     }
 
     #[test]
@@ -1291,5 +1503,21 @@ mod tests {
         scenes_b::build_team_elo_colors(&low_cache, &params, &mut sbatch);
         scenes_b::build_sql_params_sweep(&low_cache, &params, &mut sbatch);
         assert!(sbatch.total_vertices() > 150);
+    }
+
+    #[test]
+    fn c5_extreme_sci_exponent_and_preset_seed_reset() {
+        assert_eq!(parse_f32_simple("1e2147483647"), None);
+        assert_eq!(parse_f32_simple("0e2147483647"), Some(0.0));
+        assert_eq!(parse_f32_simple("1e-2147483647"), Some(0.0));
+        let mut ctrl = DdsC5Controller::new(DdsC5Preset::UpdateRuleLayers, false);
+        ctrl.apply_params("seed=1209&speed=2.5&scenario=2");
+        assert_eq!(ctrl.db.seed, 1209);
+        ctrl.apply_params("preset=c5-view-dag");
+        assert_eq!(ctrl.db.seed, DEFAULT_SEED);
+        assert!((ctrl.speed - 1.0).abs() < 1e-6);
+        assert_eq!(ctrl.scenario_idx, 0);
+        ctrl.apply_params("seed=1211&preset=c5-check-towers");
+        assert_eq!(ctrl.db.seed, 1211);
     }
 }

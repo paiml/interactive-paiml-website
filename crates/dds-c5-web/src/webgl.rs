@@ -35,7 +35,6 @@ impl WebGl2Renderer {
         attrs.set_preserve_drawing_buffer(true);
         attrs.set_antialias(true);
         attrs.set_alpha(alpha_mode);
-        attrs.set_premultiplied_alpha(false);
         attrs.set_depth(true);
         let ctx = canvas
             .get_context_with_context_options("webgl2", &attrs)

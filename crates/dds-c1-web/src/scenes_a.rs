@@ -72,38 +72,47 @@ fn league_tier_color(match_count: u32) -> [f32; 3] {
     }
 }
 
-/// Stylized European spherical projection centered near `(48°N, 7°E)` with `2.15×` longitudinal
-/// expansion for 3D visual legibility (not an equal-area or cartographic globe projection).
-fn europe_sphere_point(lat_deg: f32, lon_deg: f32, radius: f32) -> Vec3 {
-    let phi = (lat_deg - 24.0).to_radians();
-    let theta = (lon_deg - 7.0).to_radians() * 2.15;
+const GLOBE_REF_LAT_DEG: f32 = 24.0;
+const GLOBE_REF_LON_DEG: f32 = 7.0;
+const GLOBE_LON_SCALE: f32 = 2.15;
+
+/// Stylized spherical projection mapping `(lat_deg, lon_deg)` with visual equator shifted to
+/// `24°N` (framing Europe's `38°N–56°N` band in the upper-front hemisphere facing the studio
+/// camera) and longitude centered at `7°E` with `2.15×` longitudinal expansion for legibility.
+/// Shared by both league markers and graticule curves so markers sit directly on matching
+/// latitude/longitude grid lines.
+fn globe_point(lat_deg: f32, lon_deg: f32, radius: f32) -> Vec3 {
+    let phi = (lat_deg - GLOBE_REF_LAT_DEG)
+        .clamp(-89.5, 89.5)
+        .to_radians();
+    let theta = (lon_deg - GLOBE_REF_LON_DEG).to_radians() * GLOBE_LON_SCALE;
     sphere_dir(phi, theta).scale(radius)
 }
 
 fn push_globe_graticule(batch: &mut SceneBatch, radius: f32) {
     let grid_col = [BORDER[0] * 1.4, BORDER[1] * 1.35, BORDER[2] * 1.25, 0.55];
-    for lat in [-60, -30, 0, 30, 60] {
-        let phi = (lat as f32).to_radians();
+    let lon_span = 360.0 / GLOBE_LON_SCALE;
+    for lat_deg in [-36.0_f32, -6.0, 24.0, 48.0, 72.0] {
         let segs = 48usize;
         for i in 0..segs {
-            let t0 = TAU * (i as f32) / (segs as f32);
-            let t1 = TAU * ((i + 1) as f32) / (segs as f32);
+            let lon0 = GLOBE_REF_LON_DEG + lon_span * (i as f32) / (segs as f32);
+            let lon1 = GLOBE_REF_LON_DEG + lon_span * ((i + 1) as f32) / (segs as f32);
             batch.push_line(
-                sphere_dir(phi, t0).scale(radius),
-                sphere_dir(phi, t1).scale(radius),
+                globe_point(lat_deg, lon0, radius),
+                globe_point(lat_deg, lon1, radius),
                 grid_col,
             );
         }
     }
-    for lon in 0..12 {
-        let theta = TAU * (lon as f32) / 12.0;
-        let segs = 32usize;
+    for m in 0..12usize {
+        let lon_deg = GLOBE_REF_LON_DEG + lon_span * (m as f32) / 12.0;
+        let segs = 30usize;
         for i in 0..segs {
-            let p0 = -PI * 0.5 + PI * (i as f32) / (segs as f32);
-            let p1 = -PI * 0.5 + PI * ((i + 1) as f32) / (segs as f32);
+            let lat0 = (GLOBE_REF_LAT_DEG - 90.0) + 180.0 * (i as f32) / (segs as f32);
+            let lat1 = (GLOBE_REF_LAT_DEG - 90.0) + 180.0 * ((i + 1) as f32) / (segs as f32);
             batch.push_line(
-                sphere_dir(p0, theta).scale(radius),
-                sphere_dir(p1, theta).scale(radius),
+                globe_point(lat0, lon_deg, radius),
+                globe_point(lat1, lon_deg, radius),
                 grid_col,
             );
         }
@@ -118,7 +127,7 @@ fn push_globe_pillar(
     batch: &mut SceneBatch,
 ) -> Vec3 {
     let [radius, max_m, grow] = scale_params;
-    let base = europe_sphere_point(row.lat_deg, row.lon_deg, radius);
+    let base = globe_point(row.lat_deg, row.lon_deg, radius);
     let axis = base.normalize_or(Vec3::new(0.0, 1.0, 0.0));
     let frac = (row.match_count as f32) / max_m;
     let is_focus = row.league_id == p.league_id;
@@ -686,10 +695,132 @@ pub fn build_normalize_explode(split: &PlayerSplitStats, p: &SceneParams, batch:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math3d::VERTEX_FLOATS;
     use dds_sim_core::{SoccerDb, DEFAULT_SEED};
 
+    fn buf_bounds(buf: &[f32]) -> ([f32; 3], [f32; 3]) {
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for v in buf.as_chunks::<VERTEX_FLOATS>().0 {
+            for axis in 0..3 {
+                lo[axis] = lo[axis].min(v[axis]);
+                hi[axis] = hi[axis].max(v[axis]);
+            }
+        }
+        (lo, hi)
+    }
+
+    fn color_spread(buf: &[f32]) -> [f32; 3] {
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for v in buf.as_chunks::<VERTEX_FLOATS>().0 {
+            for c in 0..3 {
+                lo[c] = lo[c].min(v[6 + c]);
+                hi[c] = hi[c].max(v[6 + c]);
+            }
+        }
+        [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]
+    }
+
+    fn max_radius(buf: &[f32]) -> f32 {
+        buf.as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt())
+            .fold(0.0_f32, f32::max)
+    }
+
     #[test]
-    fn scenes_a_all_render_rich_geometry() {
+    fn globe_and_two_engines_geometry_behavior() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let counts = db.league_match_counts();
+        let mut batch = SceneBatch::new();
+
+        let p_short = SceneParams {
+            time_sec: 3.5,
+            bar_scale: Some(0.2),
+            ..SceneParams::default()
+        };
+        build_globe_leagues(&counts, &p_short, &mut batch);
+        let r_short = max_radius(&batch.solid_tris);
+        batch.clear();
+
+        let p = SceneParams {
+            time_sec: 3.5,
+            ..SceneParams::default()
+        };
+        build_globe_leagues(&counts, &p, &mut batch);
+        let (lo, hi) = buf_bounds(&batch.solid_tris);
+        let spread = color_spread(&batch.solid_tris);
+        assert!(hi[0] - lo[0] > 3.5 && hi[1] - lo[1] > 3.5 && hi[2] - lo[2] > 3.5);
+        assert!(max_radius(&batch.solid_tris) > r_short + 0.5);
+        assert!(spread[0] > 0.3 && spread[1] > 0.3 && spread[2] > 0.3);
+        batch.clear();
+
+        let sql = db.goals_per_season_sql(p.league_id);
+        let py = db.goals_per_season_python(p.league_id);
+        let p_sep = SceneParams {
+            merge: Some(0.0),
+            ..p.clone()
+        };
+        build_two_engines(&sql, &py, &p_sep, &mut batch);
+        let (sep_lo, sep_hi) = buf_bounds(&batch.solid_tris);
+        assert!(sep_lo[0] < -2.0 && sep_hi[0] > 2.0);
+        assert!(batch
+            .solid_tris
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .any(|v| v[0] < -1.5 && v[6] > v[8]));
+        assert!(batch
+            .solid_tris
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .any(|v| v[0] > 1.5 && v[8] > v[6]));
+        batch.clear();
+
+        let p_merged = SceneParams {
+            merge: Some(1.0),
+            ..p
+        };
+        build_two_engines(&sql, &py, &p_merged, &mut batch);
+        let (m_lo, m_hi) = buf_bounds(&batch.solid_tris);
+        assert!(m_hi[0] - m_lo[0] < (sep_hi[0] - sep_lo[0]) - 2.0);
+        assert!(batch
+            .points
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .any(|v| v[7] > v[6] && v[7] > v[8]));
+    }
+
+    #[test]
+    fn globe_marker_projection_aligns_with_graticule_curves() {
+        let mut batch = SceneBatch::new();
+        let radius = 1.80_f32;
+        push_globe_graticule(&mut batch, radius);
+        let marker = globe_point(48.0, 7.0, radius);
+        let hits = batch
+            .lines
+            .as_chunks::<VERTEX_FLOATS>()
+            .0
+            .iter()
+            .filter(|v| {
+                let d = Vec3::new(v[0] - marker.x, v[1] - marker.y, v[2] - marker.z).len();
+                d < 1e-4
+            })
+            .count();
+        // Closed 48°N parallel emits 2 segment endpoints at lon=7°E (start of i=0 and end of i=47)
+        // and the 7°E meridian emits 2 segment endpoints at lat=48°N (i=18->19 and i=19->20) => 4 hits.
+        assert!(
+            hits >= 4,
+            "expected parallel+meridian intersection at (48°N, 7°E), got {hits}"
+        );
+    }
+
+    #[test]
+    fn schema_and_parquet_geometry_behavior() {
         let db = SoccerDb::generate(DEFAULT_SEED);
         let mut batch = SceneBatch::new();
         let mut p = SceneParams {
@@ -697,36 +828,41 @@ mod tests {
             ..SceneParams::default()
         };
 
-        let counts = db.league_match_counts();
-        build_globe_leagues(&counts, &p, &mut batch);
-        assert!(batch.total_vertices() > 500);
-        batch.clear();
-
-        let sql = db.goals_per_season_sql(p.league_id);
-        let py = db.goals_per_season_python(p.league_id);
-        build_two_engines(&sql, &py, &p, &mut batch);
-        assert!(batch.total_vertices() > 300);
-        batch.clear();
-
-        p.merge = Some(1.0);
-        build_two_engines(&sql, &py, &p, &mut batch);
-        assert!(batch.total_vertices() > 200);
-        batch.clear();
-
         let schema = db.schema_summary();
         build_schema_graph(&schema, &p, &mut batch);
-        assert!(batch.total_vertices() > 400);
+        let (lo, hi) = buf_bounds(&batch.solid_tris);
+        let spread = color_spread(&batch.solid_tris);
+        assert!(hi[0] - lo[0] > 3.5 && hi[2] - lo[2] > 3.5);
+        assert!(spread[0] > 0.3 && spread[1] > 0.3 && spread[2] > 0.3);
+        let base_tris = batch.solid_tris.clone();
+        batch.clear();
+
+        p.highlight_idx = 2;
+        build_schema_graph(&schema, &p, &mut batch);
+        assert_ne!(batch.solid_tris, base_tris);
         batch.clear();
 
         let cols = db.match_parquet_column_bytes();
+        p.highlight_idx = 0;
         build_parquet_columns(&cols, &p, &mut batch);
-        assert!(batch.total_vertices() > 200);
+        let (p_lo, p_hi) = buf_bounds(&batch.solid_tris);
+        let projected_pts = batch.points.len();
+        assert!(p_hi[1] - p_lo[1] > 2.0 && projected_pts > 0);
         batch.clear();
 
         p.query_all_cols = true;
         build_parquet_columns(&cols, &p, &mut batch);
-        assert!(batch.total_vertices() > 200);
-        batch.clear();
+        assert!(batch.points.len() > projected_pts * 2);
+    }
+
+    #[test]
+    fn where_cloud_and_normalize_geometry_behavior() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let mut batch = SceneBatch::new();
+        let mut p = SceneParams {
+            time_sec: 3.5,
+            ..SceneParams::default()
+        };
 
         let filt = db.filter_matches_by_season(p.season_idx);
         let stride = (db.matches.len() / 2000).max(1);
@@ -737,21 +873,36 @@ mod tests {
             .map(|m| m.season_idx)
             .collect();
         build_where_filter_cloud(&filt, &sampled, &p, &mut batch);
-        assert!(batch.total_vertices() > 1500);
+        assert_eq!(batch.glass_tris.len(), 12 * VERTEX_FLOATS);
+        let p_spread = color_spread(&batch.points);
+        assert!(p_spread[0] > 0.3 && p_spread[1] > 0.3);
         batch.clear();
 
         p.plane_sweep = Some(0.45);
         build_where_filter_cloud(&filt, &sampled, &p, &mut batch);
-        assert!(batch.total_vertices() > 1500);
+        let expected_x = -4.1 + 0.45 * 8.2;
+        let plane_verts = &batch.glass_tris.as_chunks::<VERTEX_FLOATS>().0[6..12];
+        assert!(plane_verts.iter().all(|v| (v[0] - expected_x).abs() < 1e-4));
+        let mid_spread = color_spread(&batch.points);
+        assert!(mid_spread[0] > 0.3 && mid_spread[1] > 0.3 && mid_spread[2] > 0.5);
         batch.clear();
 
         let split = db.player_attribute_split_stats();
+        p.explode = Some(0.0);
         build_normalize_explode(&split, &p, &mut batch);
-        assert!(batch.total_vertices() > 400);
+        let (_, z0_hi) = buf_bounds(&batch.solid_tris);
+        assert!(batch.points.is_empty() && z0_hi[2] < 0.6);
+        batch.clear();
+
+        p.explode = Some(1.0);
+        build_normalize_explode(&split, &p, &mut batch);
+        let (_, z1_hi) = buf_bounds(&batch.solid_tris);
+        let base_norm = batch.glass_tris.clone();
+        assert!(!batch.points.is_empty() && z1_hi[2] > z0_hi[2] + 1.0);
         batch.clear();
 
         p.highlight_idx = 1;
         build_normalize_explode(&split, &p, &mut batch);
-        assert!(batch.total_vertices() > 400);
+        assert_ne!(batch.glass_tris, base_norm);
     }
 }

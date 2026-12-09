@@ -118,8 +118,9 @@ pub fn sql_recursive_cte_layers(
     (layers, teams, mse)
 }
 
-/// High-precision `f64` `10^(diff/400)` numerical cross-check evaluator (same match ordering &
-/// update rule as `sql_recursive_cte_layers`, verifying `f32` `exp(diff * ln(10)/400)` parity).
+/// Independent `f64` numerical cross-check evaluator (`10^(diff/400)`): filters, sorts,
+/// resolves teams, and scores matches directly without sharing `ordered_season_matches`,
+/// `resolve_season_matches`, `sql_elo_expected`, or `sql_actual_case` with the `f32` replay.
 fn reference_elo_mse_f64(
     db: &SoccerDb,
     league_id: u16,
@@ -127,26 +128,40 @@ fn reference_elo_mse_f64(
     k_factor: f64,
     home_adv: f64,
 ) -> f32 {
-    let mut teams: Vec<(u32, f64)> = db
+    let clamped = season_idx.min(7);
+    let mut ratings: Vec<(u32, f64)> = db
         .teams
         .iter()
         .filter(|t| t.league_id == league_id)
-        .map(|t| (t.team_api_id, f64::from(ELO_BASE)))
+        .map(|t| (t.team_api_id, 1500.0_f64))
         .collect();
-    sort_small_by(&mut teams, |a, b| a.0.cmp(&b.0));
-    let team_ids: Vec<u32> = teams.iter().map(|t| t.0).collect();
-    let resolved = resolve_season_matches(db, league_id, season_idx, &team_ids);
+    let mut rows: Vec<&MatchRow> = db
+        .matches
+        .iter()
+        .filter(|m| m.league_id == league_id && m.season_idx == clamped)
+        .collect();
+    rows.sort_by_key(|m| (m.day_index, m.match_api_id));
     let mut sq_err = 0.0_f64;
     let mut cnt = 0usize;
-    for (hi, ai, hg, ag) in resolved {
-        let exp = 1.0 / (1.0 + 10.0_f64.powf((teams[ai].1 - (teams[hi].1 + home_adv)) / 400.0));
-        let act = f64::from(sql_actual_case(hg, ag));
+    for m in rows {
+        let (Some(hi), Some(ai)) = (
+            ratings.iter().position(|&(id, _)| id == m.home_team_api_id),
+            ratings.iter().position(|&(id, _)| id == m.away_team_api_id),
+        ) else {
+            continue;
+        };
+        let exp = 1.0 / (1.0 + 10.0_f64.powf((ratings[ai].1 - (ratings[hi].1 + home_adv)) / 400.0));
+        let act = match m.home_team_goal.cmp(&m.away_team_goal) {
+            std::cmp::Ordering::Greater => 1.0_f64,
+            std::cmp::Ordering::Equal => 0.5_f64,
+            std::cmp::Ordering::Less => 0.0_f64,
+        };
         let err = act - exp;
         sq_err += err * err;
         cnt += 1;
         let delta = k_factor * err;
-        teams[hi].1 += delta;
-        teams[ai].1 -= delta;
+        ratings[hi].1 += delta;
+        ratings[ai].1 -= delta;
     }
     (sq_err / (cnt.max(1) as f64)) as f32
 }
@@ -165,7 +180,7 @@ pub fn count_k_grid_parity(sql_grid: &[[f32; 7]; 7], ref_grid: &[[f32; 7]; 7], t
     ok
 }
 
-/// Dual-engine 7×7 `(K, home_adv)` MSE result comparing the recursive-CTE `f32` model
+/// 7×7 `(K, home_adv)` MSE precision cross-check comparing the `f32` recursive-CTE replay
 /// against the independent `f64` reference evaluator.
 #[derive(Clone, Copy, Debug)]
 pub struct SqlKGridResult {
@@ -796,5 +811,61 @@ mod tests {
         no_attr.player_attributes.clear();
         assert!(sql_mvp_scores(&no_attr, 1, 5, 0.7, 0).is_empty());
         assert_eq!(sql_params_sweep_grid(&no_attr, 1, 5).1[0][0], 0.5);
+    }
+
+    #[test]
+    fn sql_check_towers_fail_individually_for_towers_2_3_and_4() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let league_teams: Vec<u32> = db
+            .teams
+            .iter()
+            .filter(|t| t.league_id == 1)
+            .map(|t| t.team_api_id)
+            .collect();
+        // Tower 2 (rating bounds 1100..1900): repeated away wins across all opponents push Elo > 1900.
+        let mut runaway = db.clone();
+        for k in 0..240u32 {
+            let opp = league_teams[1 + (k as usize % (league_teams.len() - 1))];
+            runaway.matches.push(MatchRow {
+                id: 700_000 + k,
+                country_id: 1,
+                league_id: 1,
+                season_idx: 0,
+                stage: 40,
+                day_index: 400 + k as u16,
+                match_api_id: 700_000 + k,
+                home_team_api_id: opp,
+                away_team_api_id: league_teams[0],
+                home_team_goal: 0,
+                away_team_goal: 4,
+            });
+        }
+        assert!(!sql_check_towers(&runaway, 1, 0, false)[2].passed);
+
+        // Tower 3 (rating separation > 20.0): single draw match keeps Elo spread <= 6.0.
+        let mut flat = db.clone();
+        let mut kept = false;
+        flat.matches.retain_mut(|m| {
+            if m.league_id == 1 && m.season_idx == 0 {
+                if kept {
+                    return false;
+                }
+                kept = true;
+                m.home_team_goal = 1;
+                m.away_team_goal = 1;
+            }
+            true
+        });
+        assert!(!sql_check_towers(&flat, 1, 0, false)[3].passed);
+
+        // Tower 4 (calibration mse < 0.25): all-away-wins defeats home-advantage model.
+        let mut upsets = db;
+        for m in &mut upsets.matches {
+            if m.league_id == 1 && m.season_idx == 0 {
+                m.home_team_goal = 0;
+                m.away_team_goal = 3;
+            }
+        }
+        assert!(!sql_check_towers(&upsets, 1, 0, false)[4].passed);
     }
 }

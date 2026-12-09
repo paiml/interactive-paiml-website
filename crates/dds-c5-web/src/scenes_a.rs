@@ -314,13 +314,19 @@ pub fn build_sql_k_grid(cache: &C5QueryCache, p: &SceneParams, batch: &mut Scene
         .height
         .unwrap_or_else(|| ease_out_cubic(((p.time_sec + 0.8) / 3.0).clamp(0.25, 1.0)));
 
+    let cell_norm =
+        |ki: usize, hi: usize| -> f32 { ((grid[ki][hi] - min_err) / span_err).clamp(0.0, 1.0) };
     for ki in 0..(K_GRID.len() - 1) {
         for hi in 0..(HA_GRID.len() - 1) {
             let p00 = k_grid_point(grid, ki, hi, min_err, span_err, lift, 0.0);
             let p10 = k_grid_point(grid, ki + 1, hi, min_err, span_err, lift, 0.0);
             let p11 = k_grid_point(grid, ki + 1, hi + 1, min_err, span_err, lift, 0.0);
             let p01 = k_grid_point(grid, ki, hi + 1, min_err, span_err, lift, 0.0);
-            let avg = ((p00.y + p10.y + p11.y + p01.y) * 0.25 - 0.35).clamp(0.0, 2.25) / 2.25;
+            let avg = (cell_norm(ki, hi)
+                + cell_norm(ki + 1, hi)
+                + cell_norm(ki + 1, hi + 1)
+                + cell_norm(ki, hi + 1))
+                * 0.25;
             let rgb = lerp_rgb(BLUE, AMBER, avg);
             push_terrain_quad(batch, p00, p10, p11, p01, rgb, 0.45);
         }
