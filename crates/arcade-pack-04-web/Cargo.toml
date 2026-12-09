@@ -3,7 +3,7 @@ name = "arcade-pack-04-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Hourly Pareto arcade pack 04 (Pinball Bumper Physics) in standalone zero-JS Rust+WASM Canvas2D"
+description = "Hourly Pareto arcade pack 04 (Pinball Bumper Physics, Tron Lightcycles) in standalone zero-JS Rust+WASM Canvas2D"
 
 [workspace]
 
@@ -37,12 +37,17 @@ web-sys = { version = "0.3.95", features = [
     "Node",
     "NodeList",
     "PointerEvent",
+    "Response",
     "Window",
 ] }
 
 [[example]]
 name = "arcade_pack_04_boot"
 path = "examples/arcade_pack_04_boot.rs"
+
+[[example]]
+name = "gen_tron_lookahead_apr"
+path = "examples/gen_tron_lookahead_apr.rs"
 
 [profile.release]
 opt-level = "z"

@@ -1,15 +1,18 @@
-//! Unified controller for `arcade-pack-04-web` managing Pinball Bumper Physics, touch/key inputs, and apr-editor recovery.
+//! Unified controller for `arcade-pack-04-web` managing Pinball Bumper Physics, Tron Lightcycles, touch/key inputs, and apr-editor recovery.
 
+use crate::apr::PolicyMlp;
 use crate::common::{
     base64url_decode, base64url_encode, DragDirs, GamePreset, GameStatus, InputState, Key,
 };
 use crate::pinball::{project_and_recover as fix_pinball, PinballGame, PinballParams};
+use crate::tron_cycles::{project_and_recover as fix_tron, TronGame, TronParams};
 
 pub const AUTO_RESET_SECS: f64 = 2.0;
 
 #[derive(Clone, Debug)]
 pub enum GameKind {
     Pinball(Box<PinballGame>),
+    Tron(Box<TronGame>),
 }
 
 impl GameKind {
@@ -17,6 +20,7 @@ impl GameKind {
         let seed = preset.default_seed();
         match preset {
             GamePreset::Pinball2d => Self::Pinball(Box::new(PinballGame::new(seed))),
+            GamePreset::TronCycles2d => Self::Tron(Box::new(TronGame::new(seed))),
         }
     }
 
@@ -27,24 +31,31 @@ impl GameKind {
         }
         match self {
             Self::Pinball(g) => g.reset(seed),
+            Self::Tron(g) => g.reset(seed),
         }
     }
 
     fn apply_default_params(&mut self) {
         match self {
             Self::Pinball(g) => g.apply_params(PinballParams::default()),
+            Self::Tron(g) => {
+                let mut p = TronParams::default();
+                fix_tron(&mut p, g);
+            }
         }
     }
 
     fn invariant_ok(&self) -> bool {
         match self {
             Self::Pinball(g) => g.invariant_ok(),
+            Self::Tron(g) => g.invariant_ok(),
         }
     }
 
     pub fn apply_spec_str(&mut self, raw: &str) -> Result<(), String> {
         match self {
             Self::Pinball(g) => PinballParams::from_spec(raw).map(|p| g.apply_params(p)),
+            Self::Tron(g) => TronParams::from_spec(raw).map(|p| g.apply_params(p)),
         }
     }
 
@@ -55,51 +66,68 @@ impl GameKind {
                 fix_pinball(&mut p, g);
                 p.to_spec()
             }
+            Self::Tron(g) => {
+                let mut p = g.params;
+                fix_tron(&mut p, g);
+                p.to_spec()
+            }
+        }
+    }
+
+    pub fn apply_apr_result(&mut self, res: Result<PolicyMlp, &'static str>) {
+        if let Self::Tron(g) = self {
+            g.apply_apr_result(res);
         }
     }
 
     pub fn spec_text(&self) -> String {
         match self {
             Self::Pinball(g) => g.params.to_spec(),
+            Self::Tron(g) => g.params.to_spec(),
         }
     }
 
     pub fn step(&mut self, dt: f64, ai_mode: bool, input: InputState) {
         match self {
             Self::Pinball(g) => g.step(dt, ai_mode, input),
+            Self::Tron(g) => g.step(dt, ai_mode, input),
         }
     }
 
     pub fn steps(&self) -> u64 {
         match self {
             Self::Pinball(g) => g.steps,
+            Self::Tron(g) => g.steps,
         }
     }
 
     pub fn status(&self) -> GameStatus {
         match self {
             Self::Pinball(g) => g.status,
+            Self::Tron(g) => g.status,
         }
     }
 
     pub fn invariant_text(&self) -> String {
         match self {
             Self::Pinball(g) => g.invariant_text(),
+            Self::Tron(g) => g.invariant_text(),
         }
     }
 
     pub fn metric_text(&self, ai_mode: bool) -> String {
         match self {
             Self::Pinball(g) => g.metric_text(ai_mode),
+            Self::Tron(g) => g.metric_text(ai_mode),
         }
     }
 
     pub fn handle_canvas_tap(&mut self, arena_x: f64, arena_y: f64) -> bool {
-        if !(crate::pinball::TABLE_LEFT..=crate::pinball::TABLE_RIGHT).contains(&arena_x) {
-            return false;
-        }
         match self {
             Self::Pinball(g) => {
+                if !(crate::pinball::TABLE_LEFT..=crate::pinball::TABLE_RIGHT).contains(&arena_x) {
+                    return false;
+                }
                 if g.in_lane {
                     g.plunger_charge = 0.90;
                     return true;
@@ -112,6 +140,7 @@ impl GameKind {
                 let _ = arena_y;
                 true
             }
+            Self::Tron(g) => g.handle_tap(arena_x, arena_y),
         }
     }
 }
@@ -201,6 +230,19 @@ impl ArcadePack04Controller {
         self.auto_reset_timer = 0.0;
         self.dirty = true;
         fixed
+    }
+
+    /// Decode and apply a fetched `APR1` binary blob verified against `expected_sha`.
+    pub fn apply_apr_bytes(&mut self, bytes: &[u8], expected_sha: &str) {
+        let res = PolicyMlp::decode_apr(bytes, Some(expected_sha));
+        self.game.apply_apr_result(res);
+        self.dirty = true;
+    }
+
+    /// Record an `APR1` network/fetch error on the active game.
+    pub fn apply_apr_error(&mut self, err: &'static str) {
+        self.game.apply_apr_result(Err(err));
+        self.dirty = true;
     }
 
     pub fn spec_text(&self) -> String {
@@ -408,21 +450,59 @@ mod tests {
         assert!(ctrl.handle_canvas_tap(100.0, 200.0));
         ctrl.advance_frame(f64::NAN);
 
-        let GameKind::Pinball(ref mut g) = ctrl.game;
-        g.in_lane = false;
+        if let GameKind::Pinball(ref mut g) = ctrl.game {
+            g.in_lane = false;
+        }
         assert!(ctrl.handle_canvas_tap(100.0, 200.0));
         assert!(ctrl.handle_canvas_tap(300.0, 200.0));
-        let GameKind::Pinball(ref mut g) = ctrl.game;
-        g.status = GameStatus::GameOver;
+        if let GameKind::Pinball(ref mut g) = ctrl.game {
+            g.status = GameStatus::GameOver;
+        }
         ctrl.ai_mode = false;
         ctrl.advance_frame(0.05);
         assert!(ctrl.handle_key_down(" "));
-        let GameKind::Pinball(ref mut g) = ctrl.game;
-        g.status = GameStatus::GameOver;
+        if let GameKind::Pinball(ref mut g) = ctrl.game {
+            g.status = GameStatus::GameOver;
+        }
         ctrl.ai_mode = true;
         for _ in 0..50 {
             ctrl.advance_frame(0.05);
         }
         assert_eq!(ctrl.game.status(), GameStatus::Playing);
+    }
+
+    #[test]
+    fn tron_controller_lifecycle_apr_edit_and_recovery_work() {
+        let mut ctrl = ArcadePack04Controller::new(GamePreset::TronCycles2d, false);
+        assert!(ctrl.invariant_text().starts_with("OK: trail_excl=1"));
+        let brain = crate::tron_cycles::default_tron_policy();
+        let blob = brain.encode_apr();
+        let sha = brain.file_sha256_hex();
+        ctrl.apply_apr_bytes(&blob, &sha);
+        assert!(ctrl.invariant_text().contains("APR1=OK"));
+
+        ctrl.apply_apr_error("APR1 HTTP error");
+        assert!(ctrl
+            .invariant_text()
+            .starts_with("FALSIFIED: APR1 HTTP error"));
+        ctrl.reset();
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        ctrl.apply_spec_str(
+            "grid_speed=11.00\nlookahead_depth=6.00\nmlp_w0=12.00\ntrail_check=0.00",
+        );
+        assert!(ctrl.invariant_text().starts_with("FALSIFIED:"));
+        let fixed = ctrl.fix_and_recover();
+        assert!(fixed.contains("trail_check=1.00"));
+        assert!(ctrl.invariant_text().starts_with("OK:"));
+
+        assert!(ctrl.handle_canvas_tap(400.0, 200.0));
+        assert!(!ctrl.ai_mode);
+        for _ in 0..10 {
+            ctrl.advance_frame(0.05);
+        }
+        assert!(ctrl.steps() > 0);
+        assert!(ctrl.metric_text().contains("Mode:Human"));
+        let _ = ctrl.spec_text();
     }
 }

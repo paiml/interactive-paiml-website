@@ -4,6 +4,7 @@ use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use crate::common::{bounded_canvas_dims, fmt_fixed2, fmt_fixed3, Palette, Rgb, ARENA_H, ARENA_W};
+use crate::heat_equation::{HeatEquationSim, GRID_H as HEAT_H, GRID_W as HEAT_W};
 use crate::sim::{SimKind, SimPack04Controller};
 use crate::spatial_seir::{Cell, SpatialSeirSim, GRID_H, GRID_W, POP_N};
 
@@ -71,6 +72,10 @@ impl Canvas2dRenderer {
             SimKind::SpatialSeir(sim) => {
                 draw_seir_grid(ctx, &self.pal, sim);
                 draw_seir_scope(ctx, &self.pal, sim);
+            }
+            SimKind::HeatPlate(sim) => {
+                draw_heat_grid(ctx, &self.pal, sim);
+                draw_heat_scope(ctx, &self.pal, sim);
             }
         }
         draw_hud(ctx, &self.pal, ctrl);
@@ -219,15 +224,139 @@ fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &SimPack04Contr
     ctx.set_text_align("left");
     ctx.set_fill_style_str(&pal.accent.css_rgb());
     let _ = ctx.fill_text(ctrl.preset.hud_title(), 24.0, 30.0);
-    let SimKind::SpatialSeir(sim) = &ctrl.sim;
-    let (max_err, _, ok) = sim.simplex_stats();
-    let all_ok = ok && sim.invariant_ok();
-    let status = if all_ok {
-        format!("WAVE #{} | ERR {}", sim.wave_num, fmt_fixed2(max_err))
-    } else {
-        "CONTRACT FALSIFIED".into()
+    let (all_ok, status) = match &ctrl.sim {
+        SimKind::SpatialSeir(sim) => {
+            let (max_err, _, ok) = sim.simplex_stats();
+            let all_ok = ok && sim.invariant_ok();
+            let st = if all_ok {
+                format!("WAVE #{} | ERR {}", sim.wave_num, fmt_fixed2(max_err))
+            } else {
+                "CONTRACT FALSIFIED".into()
+            };
+            (all_ok, st)
+        }
+        SimKind::HeatPlate(sim) => {
+            let all_ok = sim.invariant_ok();
+            let st = if all_ok {
+                format!("4r={} <= 1.000", fmt_fixed3(sim.params.fourier_4r()))
+            } else {
+                "CONTRACT FALSIFIED".into()
+            };
+            (all_ok, st)
+        }
     };
     ctx.set_text_align("right");
     ctx.set_fill_style_str(&if all_ok { pal.text_muted } else { pal.coral }.css_rgb());
     let _ = ctx.fill_text(&status, ARENA_W - 24.0, 30.0);
+}
+
+fn temp_color(pal: &Palette, t: f64, lo: f64, hi: f64, ok: bool) -> (Rgb, f64) {
+    if !ok || !t.is_finite() || !(lo - 1e-4..=hi + 1e-4).contains(&t) {
+        return (pal.coral, 0.90);
+    }
+    let u = ((t - lo) / (hi - lo).max(1.0)).clamp(0.0, 1.0);
+    let stops = [
+        (0.72, pal.coral, 0.35, 2.2),
+        (0.38, pal.accent, 0.25, 1.8),
+        (0.14, pal.green, 0.20, 1.4),
+        (0.00, pal.blue, 0.16, 1.2),
+    ];
+    let (thr, col, base, gain) = stops.into_iter().find(|s| u >= s.0).unwrap_or(stops[3]);
+    (col, base + (u - thr) * gain)
+}
+
+fn draw_heat_grid(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &HeatEquationSim) {
+    let (gx, gy, gw, gh) = (24.0, 44.0, 360.0, 290.0);
+    let ok = sim.invariant_ok();
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.9));
+    ctx.fill_rect(gx, gy, gw, gh);
+    let cw = gw / (HEAT_W as f64);
+    let ch = gh / (HEAT_H as f64);
+    for y in 0..HEAT_H {
+        for x in 0..HEAT_W {
+            let t = sim.temp[y * HEAT_W + x];
+            let (col, alpha) = temp_color(pal, t, sim.params.t_min, sim.params.t_max, ok);
+            ctx.set_fill_style_str(&col.css_rgba(alpha.clamp(0.14, 0.96)));
+            ctx.fill_rect(
+                gx + (x as f64) * cw + 0.4,
+                gy + (y as f64) * ch + 0.4,
+                cw - 0.8,
+                ch - 0.8,
+            );
+        }
+    }
+    ctx.set_stroke_style_str(&if ok { pal.border_subtle } else { pal.coral }.css_rgb());
+    ctx.set_line_width(1.5);
+    ctx.stroke_rect(gx, gy, gw, gh);
+}
+
+fn draw_heat_chart(
+    ctx: &CanvasRenderingContext2d,
+    pal: &Palette,
+    sim: &HeatEquationSim,
+    rect: (f64, f64, f64, f64),
+) {
+    let (cx, cy, cw, ch) = rect;
+    ctx.set_fill_style_str(&pal.bg_surface.css_rgb());
+    ctx.fill_rect(cx, cy, cw, ch);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.stroke_rect(cx, cy, cw, ch);
+    let n = sim.mean_hist.len();
+    if n < 2 {
+        return;
+    }
+    let span = (sim.params.t_max - sim.params.t_min).max(1.0);
+    for (series, col) in [(&sim.max_hist, pal.coral), (&sim.mean_hist, pal.accent)] {
+        ctx.begin_path();
+        for (i, &val) in series.iter().enumerate() {
+            let px = cx + 4.0 + (i as f64 / (n - 1) as f64) * (cw - 8.0);
+            let u = ((val - sim.params.t_min) / span).clamp(0.0, 1.0);
+            let py = cy + ch - 6.0 - u * (ch - 12.0);
+            if i == 0 {
+                ctx.move_to(px, py);
+            } else {
+                ctx.line_to(px, py);
+            }
+        }
+        ctx.set_stroke_style_str(&col.css_rgb());
+        ctx.set_line_width(1.8);
+        ctx.stroke();
+    }
+}
+
+fn draw_heat_scope(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &HeatEquationSim) {
+    let (sx, sy, sw, sh) = (396.0, 44.0, 220.0, 290.0);
+    let ok = sim.invariant_ok();
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.86));
+    ctx.fill_rect(sx, sy, sw, sh);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.set_line_width(1.2);
+    ctx.stroke_rect(sx, sy, sw, sh);
+
+    let (lo, hi, mean) = sim.stats();
+    ctx.set_font("700 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.accent.css_rgb());
+    let _ = ctx.fill_text("MAX PRINCIPLE TELEMETRY", sx + 10.0, sy + 20.0);
+
+    let rows: [(&str, String, Rgb); 4] = [
+        (
+            "4*a*dt/dx^2",
+            fmt_fixed3(sim.params.fourier_4r()),
+            if ok { pal.green } else { pal.coral },
+        ),
+        ("T_max", fmt_fixed2(hi), pal.coral),
+        ("T_mean", fmt_fixed2(mean), pal.accent),
+        ("T_min", fmt_fixed2(lo), pal.blue),
+    ];
+    for (i, (label, val, col)) in rows.iter().enumerate() {
+        let ry = sy + 42.0 + (i as f64) * 24.0;
+        ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+        let _ = ctx.fill_text(label, sx + 10.0, ry);
+        ctx.set_text_align("right");
+        ctx.set_fill_style_str(&col.css_rgb());
+        let _ = ctx.fill_text(val, sx + sw - 10.0, ry);
+        ctx.set_text_align("left");
+    }
+    draw_heat_chart(ctx, pal, sim, (sx + 10.0, sy + 146.0, sw - 20.0, 130.0));
 }

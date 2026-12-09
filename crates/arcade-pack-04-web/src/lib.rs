@@ -1,8 +1,10 @@
-//! `arcade-pack-04-web` — Pinball Bumper Physics in zero-JS Rust+WASM Canvas2D.
+//! `arcade-pack-04-web` — Pinball Bumper Physics & Tron Lightcycles in zero-JS Rust+WASM Canvas2D.
 
+pub mod apr;
 pub mod common;
 pub mod pinball;
 pub mod sim;
+pub mod tron_cycles;
 
 #[cfg(target_arch = "wasm32")]
 mod dom;

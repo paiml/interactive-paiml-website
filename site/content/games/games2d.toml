@@ -694,3 +694,46 @@ action = "Toggle Human or AI"
 [[game.controls]]
 key = "Esc"
 action = "Release focus"
+
+[[game]]
+slug = "tron-cycles-2d"
+game_id = "GAME-2D-018"
+title = "Tron Lightcycles"
+category = "games2d"
+bundle = "arcade-pack-04"
+preset = "tron_cycles_2d"
+seed = 8018
+featured = true
+apr_blob = "tron-lookahead.apr"
+summary = "Deterministic 2D lightcycle arena enforcing strict trail occupancy exclusion and powered by a SHA-256-verified 412 B APR1 PolicyMlp lookahead brain, with touch D-pad steering and live client-side manifold projection."
+emc_ref = "EMC-GAME-018 (Trail occupancy exclusion & APR1 PolicyMlp lookahead)"
+contract = "Trail occupancy exclusion trail_check == 1.00 prevents cycles from entering occupied cells, grid_speed lies in [6.00, 18.00], lookahead_depth in [2.00, 12.00], and all 92 APR1 PolicyMlp weights stay finite in [-6.00, 6.00]."
+falsification = "Falsified if trail_check != 1.00 disables trail occupancy exclusion, APR1 PolicyMlp weights exceed [-6.00, 6.00], or a cycle overlaps an occupied trail cell; project_and_recover projects finite weights onto [-6.00, 6.00] and restores a valid trail grid."
+equation_label = "Trail Exclusion & APR1 PolicyMlp Lookahead"
+equation_mathml = "<math display=\"block\"><mrow><mi>G</mi><mo>[</mo><msub><mi>p</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>]</mo><mo>=</mo><mn>0</mn><mo>,</mo><mspace width=\"0.5em\"/><mi>y</mi><mo>=</mo><mi>&#x3C3;</mi><mo>(</mo><msub><mi>W</mi><mn>2</mn></msub><mi>tanh</mi><mo>(</mo><msub><mi>W</mi><mn>1</mn></msub><mi>x</mi><mo>+</mo><msub><mi>b</mi><mn>1</mn></msub><mo>)</mo><mo>+</mo><msub><mi>b</mi><mn>2</mn></msub><mo>)</mo></mrow></math>"
+course_url = "https://noahgift.com/courses/"
+course_label = "Rust & WebAssembly Systems Courses"
+
+[[game.controls]]
+key = "Arrow / WASD"
+action = "Steer lightcycle"
+
+[[game.controls]]
+key = "Space"
+action = "Start next round"
+
+[[game.controls]]
+key = "P"
+action = "Pause or resume"
+
+[[game.controls]]
+key = "R"
+action = "Reset match"
+
+[[game.controls]]
+key = "M"
+action = "Toggle Human or AI"
+
+[[game.controls]]
+key = "Esc"
+action = "Release focus"

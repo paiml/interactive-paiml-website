@@ -247,6 +247,8 @@ async fn verifies_static_indexes_and_live_wasm_canvases() {
     verify_hour9_viewport(&page, &log, &srv, 375, 812, true).await;
     verify_hour10_viewport(&page, &log, &srv, 1440, 900, false).await;
     verify_hour10_viewport(&page, &log, &srv, 375, 812, true).await;
+    verify_hour11_viewport(&page, &log, &srv, 1440, 900, false).await;
+    verify_hour11_viewport(&page, &log, &srv, 375, 812, true).await;
 
     session.close().await;
 }
@@ -2291,4 +2293,174 @@ async fn verify_hour10_viewport(
     set_viewport(page, width, height, mobile).await;
     verify_pinball_stage(page, log, srv, width).await;
     verify_spatial_seir_stage(page, log, srv, width).await;
+}
+
+async fn verify_tron_stage(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer, width: i64) {
+    let route = "/games/tron-cycles-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-games-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: trail_excl=1 APR1=OK"),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    assert_touch_pad_geometry(page, width as f64, route).await;
+    click_element(page, route, "[data-touch-key=\"ArrowUp\"]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Human"),
+    )
+    .await;
+    click_element(page, route, "button[data-sim-scenario]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("AI"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Fix .apr Policy & Contract",
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "grid_speed=11.00\nlookahead_depth=6.00\nmlp_w0=12.00\ntrail_check=0.00",
+        "mlp_w0=12.00",
+        "trail_check=1.00",
+        ("canvas[data-sim-canvas]", "data-games-mounted", "1"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: trail_excl=1"),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_heat_equation_stage(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+) {
+    let route = "/simulations/heat-equation-2d/";
+    verify_stage_canvas(
+        page,
+        log,
+        srv,
+        &StageCheck {
+            route,
+            readout_sel: "[data-sim-steps]",
+            canvas_sel: "canvas[data-sim-canvas]",
+            poster_sel: "[data-sim-poster]",
+            mounted_attr: Some(("canvas[data-sim-canvas]", "data-sim-mounted", "1")),
+        },
+        parse_positive_f64,
+    )
+    .await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(5),
+        |t| t.starts_with("OK: 4r="),
+    )
+    .await;
+    assert_no_horizontal_overflow(page, width as f64, route).await;
+    let touch_pads = page
+        .find_elements("[data-touch-pad]")
+        .await
+        .expect("query touch-pad on sim");
+    assert!(
+        touch_pads.is_empty(),
+        "{route}: 2D Heat Plate simulation must not render [data-touch-pad]"
+    );
+    assert_canvas_animates(page, "canvas[data-sim-canvas]", route).await;
+    click_element(page, route, "button[data-sim-scenario]").await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-sim-scenario]",
+        Duration::from_secs(3),
+        |t| t.contains("Split Dipole"),
+    )
+    .await;
+    verify_fullscreen_toggle(page, route).await;
+    ensure_apr_editor_open(page, route).await;
+    wait_element_text(
+        page,
+        route,
+        "button[data-apr-fix]",
+        Duration::from_secs(3),
+        |t| t.trim() == "Project to Verified Manifold",
+    )
+    .await;
+    verify_apr_editor_roundtrip(
+        page,
+        srv,
+        route,
+        "alpha=0.900\ndt=0.500\ndx=1.000\nt_min=0.000\nt_max=100.000",
+        "FTCS unstable",
+        "alpha=0.500",
+        ("canvas[data-sim-canvas]", "data-sim-mounted", "1"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    wait_element_text(
+        page,
+        route,
+        "[data-sim-invariant]",
+        Duration::from_secs(3),
+        |t| t.starts_with("OK: 4r="),
+    )
+    .await;
+    assert_no_network_or_console_errors(log, srv, route);
+}
+
+async fn verify_hour11_viewport(
+    page: &CdpPage,
+    log: &CdpErrorLog,
+    srv: &StaticSiteServer,
+    width: i64,
+    height: i64,
+    mobile: bool,
+) {
+    set_viewport(page, width, height, mobile).await;
+    verify_tron_stage(page, log, srv, width).await;
+    verify_heat_equation_stage(page, log, srv, width).await;
 }

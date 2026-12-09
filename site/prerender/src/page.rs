@@ -1221,6 +1221,14 @@ const DEFAULT_APR_SPECS: &[(&str, &str)] = &[
         "epidemic_seir_spatial",
         "beta=0.720\nsigma=0.320\ngamma=0.140\ndiff=0.180\ndt=0.250",
     ),
+    (
+        "tron_cycles_2d",
+        "grid_speed=11.00\nlookahead_depth=6.00\nmlp_w0=2.40\ntrail_check=1.00",
+    ),
+    (
+        "heat_equation_2d",
+        "alpha=0.180\ndt=0.500\ndx=1.000\nt_min=0.000\nt_max=100.000",
+    ),
 ];
 
 fn default_apr_spec(preset: &str) -> &'static str {
@@ -2231,6 +2239,7 @@ fn game_touch_pad_for(preset: &str) -> El {
             "Place tower at cursor",
             Some(("touch-flag", "u", "UPGRADE", "Upgrade tower at cursor")),
         ),
+        ("tron_cycles_2d", "NEXT", "Start next round", None),
     ];
     let (_, sym, aria, extra) = MAP
         .iter()
@@ -3080,6 +3089,8 @@ mod tests {
             ("astar_dijkstra_lab", "mud_cost="),
             ("pinball_2d", "restitution="),
             ("epidemic_seir_spatial", "diff="),
+            ("tron_cycles_2d", "trail_check="),
+            ("heat_equation_2d", "alpha="),
         ] {
             assert!(
                 default_apr_spec(preset).contains(needle),
@@ -3109,6 +3120,7 @@ mod tests {
                 "pinball_2d",
                 &[">L-FLIP</button>", ">R-FLIP</button>", ">PLUNGE</button>"],
             ),
+            ("tron_cycles_2d", &[">NEXT</button>"]),
         ];
         for (preset, tokens) in expected {
             let g = c

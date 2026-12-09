@@ -11,6 +11,7 @@ use crate::pinball::{
     TARGET_POS, TARGET_R, WALL_SEGS,
 };
 use crate::sim::{ArcadePack04Controller, GameKind};
+use crate::tron_cycles::{TronGame, ARENA_LEFT, ARENA_TOP, CELL_PX, GRID_H, GRID_W};
 
 pub struct Canvas2dRenderer {
     ctx: CanvasRenderingContext2d,
@@ -76,6 +77,10 @@ impl Canvas2dRenderer {
             GameKind::Pinball(g) => {
                 draw_pinball_table(ctx, &self.pal, g);
                 draw_pinball_scope(ctx, &self.pal, g);
+            }
+            GameKind::Tron(g) => {
+                draw_tron_arena(ctx, &self.pal, g);
+                draw_tron_panel(ctx, &self.pal, g);
             }
         }
         draw_hud(ctx, &self.pal, ctrl);
@@ -308,4 +313,113 @@ fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &ArcadePack04Co
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(tag, 358.0, 42.0);
     let _ = ENERGY_HIST_LEN;
+}
+
+fn draw_tron_trails(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &TronGame) {
+    for gy in 0..GRID_H {
+        for gx in 0..GRID_W {
+            let c = g.cell(gx, gy);
+            if c == 0 {
+                continue;
+            }
+            let x = ARENA_LEFT + f64::from(gx) * CELL_PX + 1.5;
+            let y = ARENA_TOP + f64::from(gy) * CELL_PX + 1.5;
+            let col = if c == 1 { pal.blue } else { pal.coral };
+            ctx.set_fill_style_str(&col.css_rgba(0.78));
+            ctx.fill_rect(x, y, CELL_PX - 3.0, CELL_PX - 3.0);
+        }
+    }
+}
+
+fn draw_tron_arena(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &TronGame) {
+    let ok = g.invariant_ok();
+    let aw = f64::from(GRID_W) * CELL_PX;
+    let ah = f64::from(GRID_H) * CELL_PX;
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.92));
+    ctx.fill_rect(ARENA_LEFT, ARENA_TOP, aw, ah);
+
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgba(0.35));
+    ctx.set_line_width(0.6);
+    for gx in (0..=GRID_W).step_by(4) {
+        let x = ARENA_LEFT + f64::from(gx) * CELL_PX;
+        ctx.begin_path();
+        ctx.move_to(x, ARENA_TOP);
+        ctx.line_to(x, ARENA_TOP + ah);
+        ctx.stroke();
+    }
+    for gy in (0..=GRID_H).step_by(4) {
+        let y = ARENA_TOP + f64::from(gy) * CELL_PX;
+        ctx.begin_path();
+        ctx.move_to(ARENA_LEFT, y);
+        ctx.line_to(ARENA_LEFT + aw, y);
+        ctx.stroke();
+    }
+
+    draw_tron_trails(ctx, pal, g);
+
+    let draw_head = |hx: i32, hy: i32, col: Rgb| {
+        let cx = ARENA_LEFT + f64::from(hx) * CELL_PX;
+        let cy = ARENA_TOP + f64::from(hy) * CELL_PX;
+        ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+        ctx.fill_rect(cx + 1.0, cy + 1.0, CELL_PX - 2.0, CELL_PX - 2.0);
+        ctx.set_stroke_style_str(&col.css_rgb());
+        ctx.set_line_width(2.0);
+        ctx.stroke_rect(cx + 0.5, cy + 0.5, CELL_PX - 1.0, CELL_PX - 1.0);
+    };
+    draw_head(g.player_x, g.player_y, pal.blue);
+    draw_head(g.rival_x, g.rival_y, pal.coral);
+
+    ctx.set_stroke_style_str(&if ok { pal.blue } else { pal.coral }.css_rgb());
+    ctx.set_line_width(1.8);
+    ctx.stroke_rect(ARENA_LEFT, ARENA_TOP, aw, ah);
+}
+
+fn draw_tron_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, g: &TronGame) {
+    let px = 514.0;
+    let py = ARENA_TOP;
+    let pw = 108.0;
+    let ph = f64::from(GRID_H) * CELL_PX;
+    ctx.set_fill_style_str(&pal.bg_ground.css_rgba(0.86));
+    ctx.fill_rect(px, py, pw, ph);
+    ctx.set_stroke_style_str(&pal.border_subtle.css_rgb());
+    ctx.set_line_width(1.2);
+    ctx.stroke_rect(px, py, pw, ph);
+
+    ctx.set_font("700 10px ui-monospace, SFMono-Regular, Menlo, monospace");
+    ctx.set_text_align("left");
+    ctx.set_fill_style_str(&pal.accent.css_rgb());
+    let _ = ctx.fill_text("APR1 LOOKAHEAD", px + 8.0, py + 18.0);
+
+    let labels = ["FWD", "LEFT", "RIGHT", "CUT"];
+    for (i, &label) in labels.iter().enumerate() {
+        let val = f64::from(g.last_out[i]).clamp(0.0, 1.0);
+        let row_y = py + 34.0 + (i as f64) * 30.0;
+        ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+        let _ = ctx.fill_text(label, px + 8.0, row_y);
+        ctx.set_fill_style_str(&pal.bg_surface.css_rgb());
+        ctx.fill_rect(px + 8.0, row_y + 5.0, pw - 16.0, 10.0);
+        let bar_col = if g.invariant_ok() {
+            pal.green
+        } else {
+            pal.coral
+        };
+        ctx.set_fill_style_str(&bar_col.css_rgb());
+        ctx.fill_rect(px + 8.0, row_y + 5.0, (pw - 16.0) * val, 10.0);
+    }
+
+    ctx.set_fill_style_str(&pal.blue.css_rgb());
+    let _ = ctx.fill_text(&format!("P1: {}", g.player_score), px + 8.0, py + 186.0);
+    ctx.set_fill_style_str(&pal.coral.css_rgb());
+    let _ = ctx.fill_text(&format!("AI: {}", g.rival_score), px + 8.0, py + 206.0);
+    ctx.set_fill_style_str(&pal.text_muted.css_rgb());
+    let _ = ctx.fill_text(
+        &format!("w0: {}", fmt_fixed2(g.params.mlp_w0)),
+        px + 8.0,
+        py + 232.0,
+    );
+    let _ = ctx.fill_text(
+        &format!("TRAILS: {}", g.trail_count()),
+        px + 8.0,
+        py + 252.0,
+    );
 }

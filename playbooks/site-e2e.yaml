@@ -195,6 +195,14 @@ machine:
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
+    game_tron_stage:
+      id: "game_tron_stage"
+      description: "Live Tron Lightcycles WASM stage (/games/tron-cycles-2d/) enforcing trail occupancy exclusion and SHA-256-verified APR1 PolicyMlp lookahead, >=48px touch D-pad, fullscreen, and apr-editor manifold recovery"
+      invariants:
+        - description: "Tron Lightcycles runs live canvas, loads tron-lookahead.apr, >=48px touch pad, fullscreen, and OK:/FALSIFIED: contract"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
     sim_coupled_oscillators_stage:
       id: "sim_coupled_oscillators_stage"
       description: "Live Coupled Oscillators WASM stage (/simulations/coupled-oscillators-2d/) conserving E1+E2==E0 with apr-editor manifold recovery"
@@ -272,6 +280,14 @@ machine:
       description: "Live Spatial SEIR Grid WASM stage (/simulations/epidemic-seir-spatial/) verifying 2D per-cell simplex S+E+I+R == N and conservative non-negative diffusion with apr-editor manifold recovery"
       invariants:
         - description: "Spatial SEIR Grid conserves S+E+I+R == N and supports negative rate / non-conservative diffusion falsification and simplex re-normalization"
+          condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
+          severity: error
+
+    sim_heat_equation_stage:
+      id: "sim_heat_equation_stage"
+      description: "Live 2D Heat Plate WASM stage (/simulations/heat-equation-2d/) verifying 2D FTCS stability 4*alpha*dt/dx^2 <= 1 and discrete maximum principle min <= T <= max with apr-editor manifold recovery"
+      invariants:
+        - description: "2D Heat Plate preserves min <= T <= max and supports unstable diffusivity falsification and stability projection"
           condition: "script_count == 1 && sim_steps > 0 && poster_hidden == true && canvas_non_blank == true"
           severity: error
 
@@ -397,8 +413,17 @@ machine:
           selector: "canvas[data-sim-canvas][data-sim-preset=\"epidemic_seir_spatial\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "spatial_seir_to_solutions"
+    - id: "spatial_seir_to_heat_equation"
       from: "sim_spatial_seir_stage"
+      to: "sim_heat_equation_stage"
+      event: "open_heat_equation_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"heat_equation_2d\"]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "heat_equation_to_solutions"
+      from: "sim_heat_equation_stage"
       to: "solutions_index"
       event: "navigate_solutions"
       assertions:
@@ -578,8 +603,17 @@ machine:
           selector: "[data-touch-pad] [data-touch-key=\"Space\"]"
         - type: element_exists
           selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
-    - id: "pinball_to_battlezone"
+    - id: "pinball_to_tron"
       from: "game_pinball_stage"
+      to: "game_tron_stage"
+      event: "open_tron_cycles_2d"
+      assertions:
+        - type: element_exists
+          selector: "canvas[data-sim-canvas][data-sim-preset=\"tron_cycles_2d\"][data-apr-url=\"/games-apr/tron-lookahead.apr\"][data-apr-sha256]"
+        - type: element_exists
+          selector: "details.apr-editor[data-apr-editor] textarea[data-apr-spec]"
+    - id: "tron_to_battlezone"
+      from: "game_tron_stage"
       to: "game_3d_stage"
       event: "open_battlezone_3d"
       assertions:
