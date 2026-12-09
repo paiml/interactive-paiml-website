@@ -64,13 +64,17 @@ fn scalar(value: &str) -> &str {
     &value[..end.unwrap_or(value.len())]
 }
 
+fn is_whole_number(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// A size `config.json` may leave out.
 fn optional_size(config: &Config, key: &str) -> Result<Option<usize>, String> {
     let digits = match config.get(key) {
         None | Some(&"null") => return Ok(None),
         Some(value) => *value,
     };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if !is_whole_number(digits) {
         return Err(format!("{key} is not a whole number in config.json"));
     }
     match digits.parse::<u64>() {
