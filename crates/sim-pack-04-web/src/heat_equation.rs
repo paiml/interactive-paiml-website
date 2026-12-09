@@ -503,6 +503,15 @@ mod tests {
         assert!(p_nan.fourier_4r() <= 1.0 + 1e-9);
         assert!(sim.invariant_ok());
 
+        // A non-positive or non-finite dt must not advance simulated time.
+        let t_before = sim.sim_time;
+        sim.params.dt = 0.0;
+        sim.step(0.016);
+        assert_eq!(sim.sim_time, t_before);
+        sim.params.dt = f64::NAN;
+        sim.step(0.016);
+        assert_eq!(sim.sim_time, t_before);
+
         // Zero dx fallback in step()
         sim.params.dx = 0.0;
         sim.step(0.016);
