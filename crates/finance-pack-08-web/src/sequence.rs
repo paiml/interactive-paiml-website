@@ -61,15 +61,17 @@ pub const MODEL: ModelDef = ModelDef {
 };
 
 /// Yearly log returns, worst years first. The shape is antisymmetric, so it sums to zero and the
-/// geometric mean is exactly `mean_pct`.
+/// geometric mean is exactly `mean_pct`. The sine wave is not monotone, so the years are sorted.
 pub fn log_returns(p: &Params) -> Vec<f64> {
     let n = p[3] as usize;
     let mean = (p[1] / 100.0).ln_1p();
-    (0..n)
+    let mut logs: Vec<f64> = (0..n)
         .map(|i| 2.0 * (i as f64) / ((n - 1) as f64) - 1.0)
         .map(|u| u + 0.35 * (3.0 * std::f64::consts::PI * u).sin())
         .map(|shape| mean + p[2] / 100.0 * shape)
-        .collect()
+        .collect();
+    logs.sort_by(f64::total_cmp);
+    logs
 }
 
 /// Year-end wealth ($k), starting at `START_K` and withdrawing `draw_k` each year until empty.
@@ -231,6 +233,16 @@ mod tests {
         assert!((path[1] - 400.0).abs() < 1e-9 && (path[2] - 700.0).abs() < 1e-9);
         let back = wealth_path(&[logs[1], logs[0]], 100.0);
         assert!((back[2] - 850.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_worst_years_come_first_at_every_setting() {
+        for years in 10..=40 {
+            for spread in 0..=20 {
+                let logs = log_returns(&[4.0, 5.0, f64::from(spread), f64::from(years)]);
+                assert!(logs.windows(2).all(|w| w[0] <= w[1]), "{years}/{spread}");
+            }
+        }
     }
 
     #[test]

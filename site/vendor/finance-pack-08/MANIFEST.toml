@@ -3,5 +3,5 @@ aprender_rev = "57e1d1874e9494c1fcb05c240d168bf6a6429127"
 
 [sha256]
 "finance_pack_08_boot.js" = "305300db943c7e7eee5905df646222a595189806db3dd04c911739665eea3b81"
-"finance_pack_08_web.js" = "3d271980a7e779c77f9926cd4a7fca7b0559a144b2dd3879ff9bc3dcc07f213a"
-"finance_pack_08_web_bg.wasm" = "85b4377b5b2883d3bb38e74be15c12441b232d857286e7efceb7862b13b10f79"
+"finance_pack_08_web.js" = "ae7f7731ef4964ff91da4be1d4d6f960b23130a78c72cc9ba7dc4ef5301e3a3b"
+"finance_pack_08_web_bg.wasm" = "077225023bda5298fa244c36ffbb08d064b5a05dc01d5dba5f117919b6b13393"
