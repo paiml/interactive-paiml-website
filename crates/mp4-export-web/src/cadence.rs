@@ -448,6 +448,24 @@ pub fn format_progress_telemetry_for(
     out
 }
 
+/// Tier for the main-thread retry after the worker failed, or `None` to fail the export.
+///
+/// An init failure (`step_down == false`) retries the requested tier before the first frame; an
+/// encoder error within the first frame steps down one tier, and at the lowest tier retries
+/// that same tier instead of failing.
+#[must_use]
+pub fn worker_retry_tier(
+    step_down: bool,
+    frame_idx: u32,
+    requested: ExportTier,
+    actual: ExportTier,
+) -> Option<ExportTier> {
+    if !step_down {
+        return (frame_idx == 0).then_some(requested);
+    }
+    (frame_idx <= 1).then(|| actual.fallback().unwrap_or(actual))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,6 +674,31 @@ mod tests {
         replace_guard(&mut slot, || Some(LogGuard("third", log.clone())));
         assert_eq!(log.borrow().len(), 3);
         assert!(slot.is_some());
+    }
+
+    #[test]
+    fn worker_failure_retries_the_same_or_next_tier_never_fails_at_the_bottom() {
+        use ExportTier::{Hd1080p30, Hd1080p60, Qhd1440p60, Uhd4k60};
+        // Init failure: the requested tier, only before the first frame.
+        assert_eq!(
+            worker_retry_tier(false, 0, Uhd4k60, Hd1080p60),
+            Some(Uhd4k60)
+        );
+        assert_eq!(worker_retry_tier(false, 1, Uhd4k60, Uhd4k60), None);
+        // Encoder error within the first frame: next tier down, and the lowest tier retries itself.
+        assert_eq!(
+            worker_retry_tier(true, 1, Qhd1440p60, Qhd1440p60),
+            Some(Hd1080p60)
+        );
+        assert_eq!(
+            worker_retry_tier(true, 0, Hd1080p60, Hd1080p60),
+            Some(Hd1080p30)
+        );
+        assert_eq!(
+            worker_retry_tier(true, 0, Hd1080p30, Hd1080p30),
+            Some(Hd1080p30)
+        );
+        assert_eq!(worker_retry_tier(true, 2, Hd1080p60, Hd1080p60), None);
     }
 
     #[test]

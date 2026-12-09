@@ -18,7 +18,7 @@ use web_sys::{CanvasRenderingContext2d, Document, Element, HtmlCanvasElement, Pa
 
 use crate::cadence::{
     cap_reached_for, format_progress_telemetry_for, progress_percent_for, push_u64, replace_guard,
-    BackpressureGate, CaptureDuration, ExportTier, MAX_IN_FLIGHT,
+    worker_retry_tier, BackpressureGate, CaptureDuration, ExportTier, MAX_IN_FLIGHT,
 };
 use crate::encoder::{
     get_prop, has_global, new_video_frame, probe_webcodecs_tier, set_f64, set_prop, set_str,
@@ -254,19 +254,14 @@ fn sync_preset(bar: &Element) {
 
 fn read_burn_mask(bar: &Element) -> u8 {
     let mut mask = 0u8;
-    let mut found_any = false;
     for (sel, bit) in BURN_CONTROLS {
-        if let Some(el) = qs(bar, sel) {
-            found_any = true;
-            if get_prop(&el, "checked").as_bool().unwrap_or(false) {
-                mask |= bit;
-            }
+        let checked =
+            qs(bar, sel).is_some_and(|el| get_prop(&el, "checked").as_bool().unwrap_or(false));
+        if checked {
+            mask |= bit;
         }
     }
-    if found_any {
-        return mask;
-    }
-    burn_mask_for_preset(&read_select_value(bar, "[data-mp4-preset]")).unwrap_or(BURN_URL)
+    mask
 }
 
 fn collect_telemetry(doc: &Document, selectors_csv: &str) -> Vec<String> {
@@ -787,15 +782,11 @@ fn retry_or_fail_worker(job: &Rc<RefCell<ExportJob>>, step_down: bool, err: &'st
         if let Some(ActiveBackend::Worker(ws)) = j.backend.take() {
             ws.worker.terminate();
         }
-        if step_down {
-            if j.frame_idx <= 1 {
-                j.frame_idx = 0;
-                return j.actual_tier.fallback();
-            }
-            None
-        } else {
-            (j.frame_idx == 0).then_some(j.requested_tier)
+        let tier = worker_retry_tier(step_down, j.frame_idx, j.requested_tier, j.actual_tier);
+        if step_down && tier.is_some() {
+            j.frame_idx = 0;
         }
+        tier
     });
     if let Some(t) = retry_tier {
         start_main_thread_backend(Rc::clone(job), t);
