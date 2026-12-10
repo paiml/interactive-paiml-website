@@ -160,13 +160,13 @@ finance_queue:
     status: queued
   - id: F19
     slug: purchasing-power-parity-fx
-    pack: finance-pack-10
+    pack: finance-pack-12
     route: /finance/purchasing-power-parity-fx/
-    title: "Real Exchange Rates & Purchasing Power Parity (FRED FX + CPI)"
-    dataset: "FRED DEXUSEU, DEXJPUS, CPIAUCSL (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
+    title: "Real Exchange Rates & Purchasing Power Parity"
+    dataset: "Illustrative synthetic exchange rate and prices (no market data)"
+    license_spdx: "CC0-1.0"
     contract: "q_t = e_t * P*_t / P_t; log-PPP mean-reversion half-life estimation in f64."
-    status: queued
+    status: shipped
   - id: F20
     slug: tax-advantaged-compound-drag
     pack: finance-pack-10
@@ -198,11 +198,11 @@ finance_queue:
     slug: tips-breakeven-inflation
     pack: finance-pack-12
     route: /finance/tips-breakeven-inflation/
-    title: "TIPS Real Yields & 10Y Breakeven Inflation (2003-2024)"
-    dataset: "FRED DGS10, DFII10, T10YIE (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
+    title: "TIPS Real Yields & Breakeven Inflation"
+    dataset: "Illustrative synthetic yields (no market data)"
+    license_spdx: "CC0-1.0"
     contract: "Exact Fisher breakeven (1+y_nom)/(1+y_real) - 1 vs linear spread y_nom - y_real in f64."
-    status: queued
+    status: shipped
   - id: F24
     slug: portfolio-rebalancing-bonus
     pack: finance-pack-12
@@ -241,13 +241,13 @@ finance_queue:
     status: queued
   - id: F28
     slug: gini-tax-transfer-redistribution
-    pack: finance-pack-14
+    pack: finance-pack-12
     route: /finance/gini-tax-transfer-redistribution/
     title: "Progressive Tax & Transfer Redistribution (Musgrave-Thin Index)"
-    dataset: "US Census H-2 quintile baseline (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
-    contract: "Post-tax Lorenz dominates pre-tax Lorenz iff effective tax rate increases monotonically with income."
-    status: queued
+    dataset: "Illustrative synthetic income shares and tax rates (no survey data)"
+    license_spdx: "CC0-1.0"
+    contract: "Post-tax Lorenz dominates pre-tax Lorenz for every income mix iff the net tax rate never falls with income."
+    status: shipped
   - id: F29
     slug: social-security-trust-fund
     pack: finance-pack-15

@@ -3242,3 +3242,51 @@ async fn verifies_every_control_of_the_risk_simulations() {
     }
     session.close().await;
 }
+
+const PACK12_SIMS: [RiskSim; 3] = [
+    RiskSim {
+        route: "/finance/purchasing-power-parity-fx/",
+        id: "f19",
+        keys: ["gap_pct", "half_life_yr", "infl_diff_pct", "shock_pct"],
+        bad_spec: "gap_pct=25.0000\nhalf_life_yr=0.0000\ninfl_diff_pct=1.0000\nshock_pct=2.0000",
+        bad_text: "half_life_yr must be",
+        fixed_text: "half_life_yr=0.5000",
+    },
+    RiskSim {
+        route: "/finance/tips-breakeven-inflation/",
+        id: "f23",
+        keys: ["nominal_pct", "real_pct", "inflation_pct", "years"],
+        bad_spec: "nominal_pct=4.2500\nreal_pct=12.0000\ninflation_pct=3.0000\nyears=10",
+        bad_text: "real_pct must be",
+        fixed_text: "real_pct=8.0000",
+    },
+    RiskSim {
+        route: "/finance/gini-tax-transfer-redistribution/",
+        id: "f28",
+        keys: [
+            "bottom_rate_pct",
+            "top_rate_pct",
+            "transfer_pct",
+            "top_share_pct",
+        ],
+        bad_spec: "bottom_rate_pct=10.0000\ntop_rate_pct=90.0000\ntransfer_pct=50.0000\ntop_share_pct=52.0000",
+        bad_text: "top_rate_pct must be",
+        fixed_text: "top_rate_pct=60.0000",
+    },
+];
+
+#[tokio::test]
+async fn verifies_every_control_of_the_finance_pack_12_simulations() {
+    let srv = StaticSiteServer::start(public_dir()).await;
+    let session = HeadlessSession::launch().await;
+    let (page, log) = session.open_page().await;
+    install_csp_listener(&page).await;
+    for (width, height, mobile) in [(1440, 900, false), (375, 812, true)] {
+        set_viewport(&page, width, height, mobile).await;
+        for sim in &PACK12_SIMS {
+            verify_risk_sim(&page, &log, &srv, sim).await;
+            assert_no_horizontal_overflow(&page, width as f64, sim.route).await;
+        }
+    }
+    session.close().await;
+}

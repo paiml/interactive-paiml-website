@@ -554,3 +554,99 @@ license = "CC0-1.0"
 label = "Method: Duffie, D. & Singleton, K. J. (1999), Modeling Term Structures of Defaultable Bonds, Review of Financial Studies 12(4)"
 url = ""
 license = "Citation only"
+
+[[finance]]
+slug = "purchasing-power-parity-fx"
+finance_id = "F19"
+preset = "purchasing_power_parity_fx"
+bundle = "finance-pack-12"
+seed = 1973
+featured = true
+title = "Real Exchange Rates & Purchasing Power Parity"
+summary = "If the same basket of goods costs more abroad than at home, the exchange rate is away from purchasing power parity. The real exchange rate measures that gap, and the half-life says how long half of it takes to fade. Set the starting gap, the half-life, the inflation difference and the shocks, and see how close an estimate from the data comes. Every series is illustrative, not market data."
+equation_label = "Real exchange rate and the half-life of its gap from parity"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>q</mi><mi>t</mi></msub><mo>=</mo><mfrac><mrow><msub><mi>e</mi><mi>t</mi></msub><msubsup><mi>P</mi><mi>t</mi><mo>*</mo></msubsup></mrow><msub><mi>P</mi><mi>t</mi></msub></mfrac><mo>,</mo><mspace width=\"1em\"/><mi>h</mi><mo>=</mo><mo>&#x2212;</mo><mfrac><mrow><mi>ln</mi><mn>2</mn></mrow><mrow><mn>4</mn><mi>ln</mi><mi>&#x03C1;</mi></mrow></mfrac></math>"
+default_spec = """gap_pct=25.0000
+half_life_yr=4.0000
+infl_diff_pct=1.0000
+shock_pct=2.0000"""
+contract = "The exchange rate moves by the change in the log real rate plus the inflation difference within 1e-9, and with no shocks the fitted half-life equals the chosen one within 1e-6 relative, in f64."
+falsification = "Set half_life_yr to zero, or push any input outside its bounds -> FALSIFIED -> Repair projects parameters back onto the valid exchange-rate domain."
+vintage_date = "2026-12-09"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "85d917f78204973a5879fe2cae17622e94c55e8e54be853adf1b32fd021bc7d3"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Illustrative synthetic exchange rate and price levels (CC0-1.0): a gap that fades at the chosen half-life plus fixed pseudo-random shocks; no market data. The dataset hash covers the default spec."
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Method: Rogoff, K. (1996), The Purchasing Power Parity Puzzle, Journal of Economic Literature 34(2)"
+url = ""
+license = "Citation only"
+
+[[finance]]
+slug = "tips-breakeven-inflation"
+finance_id = "F23"
+preset = "tips_breakeven_inflation"
+bundle = "finance-pack-12"
+seed = 1997
+featured = true
+title = "TIPS Real Yields & Breakeven Inflation"
+summary = "A Treasury pays a fixed yield. An inflation-protected Treasury (TIPS) pays a lower real yield and adds whatever inflation turns out to be. Breakeven inflation is the rate at which both pay the same; above it TIPS win, below it the Treasury wins. Set both yields, the inflation and the holding period. Every yield here is an illustrative input, not market data."
+equation_label = "Exact Fisher breakeven inflation and the subtraction shortcut"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msup><mi>&#x03C0;</mi><mo>*</mo></msup><mo>=</mo><mfrac><mrow><mn>1</mn><mo>+</mo><mi>n</mi></mrow><mrow><mn>1</mn><mo>+</mo><mi>r</mi></mrow></mfrac><mo>&#x2212;</mo><mn>1</mn><mo>,</mo><mspace width=\"1em\"/><mo>(</mo><mi>n</mi><mo>&#x2212;</mo><mi>r</mi><mo>)</mo><mo>&#x2212;</mo><msup><mi>&#x03C0;</mi><mo>*</mo></msup><mo>=</mo><msup><mi>&#x03C0;</mi><mo>*</mo></msup><mi>r</mi></math>"
+default_spec = """nominal_pct=4.2500
+real_pct=1.9000
+inflation_pct=3.0000
+years=10"""
+contract = "At the exact breakeven (1+n)/(1+r) - 1 both bonds grow equally within 1e-12, and the shortcut n - r is off by breakeven x real yield within 1e-12, in f64."
+falsification = "Push nominal_pct, real_pct, inflation_pct or years outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid yield domain."
+vintage_date = "2026-12-09"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "217fa4c748ca0db1f7a57aaea16d4f21a46b082e0bc260b57025f781d3a330d8"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Illustrative synthetic yields and inflation (CC0-1.0); no market data. The dataset hash covers the default spec."
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Method: Fisher, I. (1896), Appreciation and Interest, Publications of the American Economic Association 11(4)"
+url = ""
+license = "Citation only"
+
+[[finance]]
+slug = "gini-tax-transfer-redistribution"
+finance_id = "F28"
+preset = "gini_tax_transfer_redistribution"
+bundle = "finance-pack-12"
+seed = 1948
+featured = true
+title = "Progressive Tax & Transfer Redistribution (Musgrave-Thin Index)"
+summary = "Split a country into fifths by income, tax each fifth, and pay some of the money back equally. If the net tax rate rises with income, incomes end up more equal; if it falls, they end up less equal. Set the tax rates, the payback and the richest fifth's share, and watch the Lorenz curve and the Gini move. The incomes and rates are illustrative, not survey data."
+equation_label = "Gini coefficient of five groups and the Musgrave-Thin index"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>G</mi><mo>=</mo><mn>1</mn><mo>&#x2212;</mo><munderover><mo>&#x2211;</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mn>5</mn></munderover><mfrac><mrow><msub><mi>L</mi><mrow><mi>i</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>L</mi><mi>i</mi></msub></mrow><mn>5</mn></mfrac><mo>,</mo><mspace width=\"1em\"/><mi>MT</mi><mo>=</mo><mfrac><mrow><mn>1</mn><mo>&#x2212;</mo><msub><mi>G</mi><mtext>after</mtext></msub></mrow><mrow><mn>1</mn><mo>&#x2212;</mo><msub><mi>G</mi><mtext>before</mtext></msub></mrow></mfrac></math>"
+default_spec = """bottom_rate_pct=10.0000
+top_rate_pct=35.0000
+transfer_pct=50.0000
+top_share_pct=52.0000"""
+contract = "The after-tax Lorenz curve is on or above the before-tax one for every income mix iff the net tax rate never falls with income; where it falls, those two groups alone become less equal, in f64."
+falsification = "Push a tax rate, the payback or the top share outside its bounds -> FALSIFIED -> Repair projects parameters back onto the valid tax domain."
+vintage_date = "2026-12-09"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "75a69990833b1659862e73f15af9790d71284d7a17f79ac473469d9a4168edce"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Illustrative synthetic income shares and tax rates (CC0-1.0); no survey or market data. The dataset hash covers the default spec."
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Method: Musgrave, R. A. & Thin, T. (1948), Income Tax Progression, 1929-48, Journal of Political Economy 56(6); Fellman, J. (1976), The Effect of Transformations on Lorenz Curves, Econometrica 44(4)"
+url = ""
+license = "Citation only"
