@@ -720,7 +720,9 @@ self_test() {
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing api/v1/build.json accepted"
     fi
-    printf '{"commit":"0123456789abcdef0123456789abcdef01234567","commit_time":"2026-01-01T00:00:00Z"}\n' > "${work}/empty/api/v1/build.json"
+    cat > "${work}/empty/api/v1/build.json" <<'BUILD_JSON'
+{"commit":"0123456789abcdef0123456789abcdef01234567","commit_time":"2026-01-01T00:00:00Z"}
+BUILD_JSON
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing robots.txt accepted"
     fi
