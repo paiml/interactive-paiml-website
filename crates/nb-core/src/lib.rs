@@ -27,12 +27,7 @@ pub mod n04_roc_pr_drift;
 pub mod n05_rnaseq_volcano;
 #[cfg(feature = "pack06")]
 pub mod n06_bio_align;
-#[cfg(any(
-    feature = "pack11",
-    feature = "pack12",
-    feature = "pack13",
-    feature = "pack14"
-))]
+#[cfg(feature = "n11-n14")]
 pub mod n11_n14;
 #[cfg(feature = "pack11")]
 pub mod n11_pca;

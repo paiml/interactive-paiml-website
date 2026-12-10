@@ -448,12 +448,7 @@ impl NotebookController {
             }
             #[cfg(feature = "pack06")]
             NotebookId::N06BioAlign => toggle_pair(&self.spec, "view=0", "view=1"),
-            #[cfg(any(
-                feature = "pack11",
-                feature = "pack12",
-                feature = "pack13",
-                feature = "pack14"
-            ))]
+            #[cfg(feature = "n11-n14")]
             id => {
                 let (a, b) = crate::n11_n14::preset(id).toggle;
                 toggle_pair(&self.spec, a, b)
@@ -484,12 +479,7 @@ impl NotebookController {
             }
             #[cfg(feature = "pack06")]
             NotebookId::N06BioAlign => "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
-            #[cfg(any(
-                feature = "pack11",
-                feature = "pack12",
-                feature = "pack13",
-                feature = "pack14"
-            ))]
+            #[cfg(feature = "n11-n14")]
             id => crate::n11_n14::preset(id).falsify,
         };
         let _ = self.apply_spec(bad);
