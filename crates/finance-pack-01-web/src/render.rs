@@ -139,8 +139,13 @@ fn draw_lorenz_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Income
     ctx.set_font("600 10px ui-monospace, SFMono-Regular, Menlo, monospace");
     ctx.set_text_align("left");
     ctx.set_fill_style_str(&pal.text_primary.css_rgb());
+    let kind = if sim.params.series == 1 {
+        "APPROX "
+    } else {
+        ""
+    };
     let _ = ctx.fill_text(
-        &format!("LORENZ CURVE (G={})", fmt_fixed3(g_trap)),
+        &format!("{kind}LORENZ CURVE (G={})", fmt_fixed3(g_trap)),
         lx + 10.0,
         ly + 15.0,
     );
@@ -156,9 +161,11 @@ fn draw_inequality_history_panel(
     let (gx, gy, gw, gh) = (rx + 36.0, ry + 26.0, rw - 50.0, rh - 52.0);
     let span = (CENSUS_END_YEAR - CENSUS_START_YEAR) as f64;
     let (ymin, ymax, series_col, title) = if sim.params.series == 1 {
-        (0.08, 0.24, pal.blue, "WID.world DINA TOP 1% (1967-2023)")
+        let title = "APPROX TOP 1% SHARE, NOT THE PUBLISHED SERIES";
+        (0.08, 0.24, pal.blue, title)
     } else {
-        (0.36, 0.52, pal.green, "CENSUS H-4 GINI INDEX (1967-2023)")
+        let title = "CENSUS H-4 GINI, 1967-2023 (NOT CHECKED)";
+        (0.36, 0.52, pal.green, title)
     };
     ctx.begin_path();
     for y in CENSUS_START_YEAR..=CENSUS_END_YEAR {

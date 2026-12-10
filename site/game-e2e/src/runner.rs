@@ -44,28 +44,35 @@ impl GameRunTelemetry {
     /// True iff every playability, rendering, input, resize, and error-free check passed.
     #[must_use]
     pub fn all_passed(&self) -> bool {
+        self.failed_checks().is_empty()
+    }
+
+    /// The names of the checks that failed.
+    pub(crate) fn failed_checks(&self) -> Vec<&'static str> {
         [
-            self.wasm_compiled,
-            self.console_error_count == 0,
-            self.http_error_count == 0,
-            self.poster_hidden,
-            self.canvas_non_blank,
-            self.canvas_animated,
-            self.steps_advanced,
-            self.steps_after > self.steps_before,
-            self.input_responded,
-            self.human_ai_toggled,
-            self.key_action_responded,
-            self.differential_input_ok,
-            self.pause_froze_steps,
-            self.resume_advanced_steps,
-            self.reset_clean,
-            self.resize_responsive,
-            self.deterministic_replay,
-            self.invariant_ok,
+            ("wasm_compiled", self.wasm_compiled),
+            ("console_error_count", self.console_error_count == 0),
+            ("http_error_count", self.http_error_count == 0),
+            ("poster_hidden", self.poster_hidden),
+            ("canvas_non_blank", self.canvas_non_blank),
+            ("canvas_animated", self.canvas_animated),
+            ("steps_advanced", self.steps_advanced),
+            ("steps_after", self.steps_after > self.steps_before),
+            ("input_responded", self.input_responded),
+            ("human_ai_toggled", self.human_ai_toggled),
+            ("key_action_responded", self.key_action_responded),
+            ("differential_input_ok", self.differential_input_ok),
+            ("pause_froze_steps", self.pause_froze_steps),
+            ("resume_advanced_steps", self.resume_advanced_steps),
+            ("reset_clean", self.reset_clean),
+            ("resize_responsive", self.resize_responsive),
+            ("deterministic_replay", self.deterministic_replay),
+            ("invariant_ok", self.invariant_ok),
         ]
         .into_iter()
-        .all(|ok| ok)
+        .filter(|&(_, ok)| !ok)
+        .map(|(name, _)| name)
+        .collect()
     }
 }
 
@@ -501,13 +508,15 @@ fn traces_match(slug: &str, first: &[ReplayPoint], second: &[ReplayPoint]) -> bo
 }
 
 /// Play the game twice from a fresh load with the same seed, inputs and frame count, and
-/// report whether both plays showed the same thing.
+/// report whether both plays showed the same thing. `between` runs before the second load.
 fn measure_replay(
     driver: &mut dyn CdpDriver,
     url: &str,
     game: &GameTarget,
+    between: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<bool, String> {
     let first = replay_trace(driver, url, game.seed)?;
+    between()?;
     let second = replay_trace(driver, url, game.seed)?;
     Ok(traces_match(&game.slug, &first, &second))
 }
@@ -517,6 +526,17 @@ pub fn verify_game_with_driver(
     driver: &mut dyn CdpDriver,
     server: &StaticServer,
     game: &GameTarget,
+) -> Result<GameRunTelemetry, String> {
+    verify_game_changing(driver, server, game, &mut || Ok(()))
+}
+
+/// Like [`verify_game_with_driver`], but runs `between_replays` before the second replay
+/// load, so the self-test can serve a page that does not replay.
+pub(crate) fn verify_game_changing(
+    driver: &mut dyn CdpDriver,
+    server: &StaticServer,
+    game: &GameTarget,
+    between_replays: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<GameRunTelemetry, String> {
     server.take_errors();
     driver.take_console_errors();
@@ -546,7 +566,8 @@ pub fn verify_game_with_driver(
     let (reset_clean, reset_snap) = exercise_reset(driver, &post_resize_snap)?;
     let (pause_froze_steps, resume_advanced_steps, final_snap) =
         exercise_pause_resume(driver, &reset_snap)?;
-    let deterministic_replay = measure_replay(driver, &server.url(&game.route), game)?;
+    let deterministic_replay =
+        measure_replay(driver, &server.url(&game.route), game, between_replays)?;
 
     let console_errs = driver.take_console_errors();
     let net_errs = driver.take_network_errors();
@@ -886,7 +907,15 @@ mod tests {
             .unwrap()
             .is_none());
         // A game that never mounts, or never moves, shows no replay.
-        assert!(!measure_replay(&mut stuck_timeout, "/games/pong/", &target).unwrap());
+        let replay = measure_replay(&mut stuck_timeout, "/games/pong/", &target, &mut || Ok(()));
+        assert_eq!(replay, Ok(false));
+
+        drop(srv);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_still_game_shows_no_replay() {
         let still = || ReplayPoint {
             steps: 0,
             scenario_text: String::new(),
@@ -899,8 +928,5 @@ mod tests {
             &[still(), still()],
             &[still(), still()]
         ));
-
-        drop(srv);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

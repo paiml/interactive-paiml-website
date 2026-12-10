@@ -1,5 +1,6 @@
-//! F03: Stock Market History — Shiller S&P Composite (`stock-market-history-shiller`).
-//! Robert J. Shiller Yale *Irrational Exuberance* Annual S&P Composite + CPI (`1871-2024`).
+//! F03: Stock Market Total Return on Approximate Prices (`stock-market-history-shiller`).
+//! The price, dividend and CPI columns are approximate, not the published series: most points sit
+//! on straight lines between a few years, so every return here is an illustration.
 //! Verifies exact multiplicative log total-return identity:
 //! `|ln(TR_end/TR_start) - Σ[ln(1 + (P_t - P_{t-1} + D_t)/P_{t-1}) + ln(1 - f)]| <= 1e-9`.
 
@@ -127,7 +128,7 @@ impl ShillerScenario {
     pub fn label(self) -> &'static str {
         match self {
             Self::ModernReal1926 => "Window: 1926-2024 (Real CPI-Deflated)",
-            Self::FullHistory1871 => "Window: 1871-2024 (Nominal Shiller)",
+            Self::FullHistory1871 => "Window: 1871-2024 (Nominal)",
             Self::HighFeeDrag1970 => "Window: 1970-2024 (1.50% Fee Drag)",
         }
     }
@@ -266,7 +267,7 @@ impl ShillerHistorySim {
             Ok(()) => {
                 let tr = compute_total_return(&self.params);
                 format!(
-                    "OK: |ln(TR)-sum(ln)|={} <= 1e-9 CAGR={}%",
+                    "OK: |ln(TR)-sum(ln)|={} <= 1e-9 illustrative CAGR={}%",
                     fmt_sci1(tr.log_identity_residual),
                     fmt_fixed2(tr.cagr * 100.0)
                 )
@@ -287,7 +288,7 @@ impl ShillerHistorySim {
             tr.nominal_end
         };
         format!(
-            "{} TR {}->{}: ${} (CAGR {}%) | Annual Jan snapshots (monthly-vs-annual residual & US survivorship)",
+            "Illustrative {} TR {}->{}: ${} (CAGR {}%) | approximate figures, not the published series",
             mode,
             self.params.start_year,
             self.params.end_year,
@@ -331,7 +332,9 @@ mod tests {
         assert!(sim.invariant_ok());
         assert!(sim.invariant_text().starts_with("OK:"));
         assert!(sim.metric_text().contains("Real TR 1926->2024"));
-        assert!(sim.metric_text().contains("monthly-vs-annual"));
+        assert!(sim
+            .metric_text()
+            .contains("approximate figures, not the published series"));
 
         let spec = sim.params.to_spec();
         let parsed = ShillerParams::from_spec(&spec).unwrap();

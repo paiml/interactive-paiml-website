@@ -1,5 +1,5 @@
 # Machine-verified empirical dataset lockfile for /finance/ simulations.
-# Every dataset is open-licensed (US-Gov-PD, CC-BY-4.0, or public academic dataset).
+# Each dataset states its license; NOASSERTION means the origin of at least one column is not established.
 # Zero proprietary series (no ICE BofA, Kenneth French CRSP, Case-Shiller, Freddie Mac PMMS).
 
 schema_version = 1
@@ -22,15 +22,15 @@ methodology_note = "Household money income quintile shares (H-2) and Gini index 
 id = "wid-us-dina-top1"
 sim_ids = ["F01"]
 file = "data/wid_us_dina_top1.csv"
-title = "World Inequality Database (WID.world) US Pre-Tax National Income DINA Top 1%, Top 10%, Bottom 50% & Gini, 1967-2023"
-source_url = "https://wid.world/country/usa/"
-license_spdx = "CC-BY-4.0"
-attribution = "World Inequality Database (WID.world); Piketty, Saez, and Zucman (2018) Distributional National Accounts (CC-BY-4.0)."
-vintage_date = "2024-11-15"
+title = "Approximate US top 1%, top 10% and bottom 50% income shares and Gini, 1967-2023 (not the published series)"
+source_url = ""
+license_spdx = "NOASSERTION"
+attribution = "Approximate figures held on this site, not the published series and not an official source."
+vintage_date = "None (approximate values)"
 coverage_years = "1967-2023"
 rows = 57
 sha256 = "b0d37e9debf8cf231ef66bb30f55706416a8cafe38b79fc0765c6e9ca889069f"
-methodology_note = "Pre-tax national income among equal-split adults (DINA); kept strictly separate from Census money income via series selector."
+methodology_note = "All four columns are straight segments that bend in the same years, so any reading from them is an illustration. Kept separate from Census money income by the series selector."
 
 [[datasets]]
 id = "bls-cpi-u-annual"
@@ -49,15 +49,15 @@ methodology_note = "Pre-1978 historical linkage uses CPI-W; 1983 shelter methodo
 id = "shiller-sp-annual"
 sim_ids = ["F03", "F04"]
 file = "data/shiller_sp_annual.csv"
-title = "Robert J. Shiller Yale Irrational Exuberance S&P Composite Price, Dividends, Earnings, CPI, GS10 & CAPE-10, 1871-2024"
-source_url = "https://shillerdata.com/"
-license_spdx = "Academic-Public-Dataset"
-attribution = "Robert J. Shiller, Yale University Department of Economics (Irrational Exuberance public dataset) with BLS CPI-U & FRED GS10 (US-Gov-PD)."
-vintage_date = "2025-01-02"
+title = "Approximate S&P Composite price, dividend, earnings, CPI and 10-year rate figures, 1871-2024 (not the published series)"
+source_url = ""
+license_spdx = "NOASSERTION"
+attribution = "Approximate figures held on this site, not the published series and not an official source."
+vintage_date = "None (approximate values)"
 coverage_years = "1871-2024"
 rows = 154
 sha256 = "5ab81efb18125129bbad98ef8e6a62b5a6b2abf2ad0802ab996c782377936185"
-methodology_note = "Annual January snapshots (monthly-vs-annual compounding residual disclosed in F03); CAPE-10 starts 1881; forward 10Y return scatter strictly capped at 2014 with Newey-West HAC disclosure."
+methodology_note = "Most points lie on straight lines between a few years, so any return, volatility or valuation worked out from them is an illustration. CAPE-10 starts 1881; the forward 10Y return scatter stops at 2014."
 
 [[datasets]]
 id = "fred-treasury-yields-annual"
@@ -74,16 +74,16 @@ methodology_note = "Annual average benchmarks of Federal Reserve H.15 DTB3 (3-Mo
 
 [[datasets]]
 id = "fred-taylor-rule-annual"
-sim_ids = ["F07"]
+sim_ids = ["F07", "F27"]
 file = "data/fred_taylor_rule_annual.csv"
-title = "Federal Reserve / FRED Effective Federal Funds Rate (FEDFUNDS), Core PCE Inflation (PCEPILFE), and CBO Output Gap (GDPC1/GDPPOT), 1960-2024"
+title = "Federal Reserve / FRED Effective Federal Funds Rate (FEDFUNDS), Core PCE Inflation (PCEPILFE), and an Approximate Output Gap (not the published series), 1960-2024"
 source_url = "https://fred.stlouisfed.org/series/FEDFUNDS"
-license_spdx = "US-Gov-PD"
+license_spdx = "NOASSERTION"
 vintage_date = "2025-03-01"
 coverage_years = "1960-2024"
 rows = 65
 sha256 = "406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5"
-methodology_note = "Annual average Effective Federal Funds Rate (FEDFUNDS), Core PCE YoY inflation (PCEPILFE), and CBO output gap ((GDPC1-GDPPOT)/GDPPOT * 100) from 1960 to 2024 for Taylor (1993) and Taylor (1999) monetary policy benchmarking."
+methodology_note = "Annual average Effective Federal Funds Rate (FEDFUNDS), Core PCE YoY inflation (PCEPILFE), and an output gap from 1960 to 2024 for Taylor (1993) and Taylor (1999) monetary policy benchmarking. The output_gap_pct column is approximate and does not match the published series ((GDPC1-GDPPOT)/GDPPOT * 100). Its license is not established, so the file is NOASSERTION; the FEDFUNDS and PCEPILFE columns are US-Gov-PD."
 
 [[datasets]]
 id = "fhfa-hpi-affordability-annual"
@@ -113,26 +113,26 @@ methodology_note = "Annual US BLS Nonfarm Business Output Per Hour (OPHNFB) and 
 
 [[datasets]]
 id = "fred-phillips-nairu-annual"
-sim_ids = ["F11"]
+sim_ids = ["F11", "F27"]
 file = "data/fred_phillips_nairu_annual.csv"
-title = "Federal Reserve / FRED Civilian Unemployment Rate (UNRATE), CPI-U YoY Inflation (CPIAUCSL), and CBO Noncyclical Rate of Unemployment (NROU / NAIRU), 1960-2024"
+title = "Federal Reserve / FRED Civilian Unemployment Rate (UNRATE), CPI-U YoY Inflation (CPIAUCSL), and a NAIRU Column with No Established Source, 1960-2024"
 source_url = "https://fred.stlouisfed.org/series/UNRATE"
-license_spdx = "US-Gov-PD"
+license_spdx = "NOASSERTION"
 vintage_date = "2025-03-01"
 coverage_years = "1960-2024"
 rows = 65
 sha256 = "63c1ea28a49d5f07c288e894f5b00f0de1e722f817edb239816990a1622923b4"
-methodology_note = "Annual average BLS Civilian Unemployment Rate (UNRATE), BLS CPI-U YoY inflation (CPIAUCSL), and Congressional Budget Office Noncyclical Rate of Unemployment (NROU / NAIRU) from 1960 to 2024 for expectations-augmented Phillips Curve and regime-split OLS estimation."
+methodology_note = "Annual average BLS Civilian Unemployment Rate (UNRATE), BLS CPI-U YoY inflation (CPIAUCSL), and a natural unemployment rate (NAIRU) from 1960 to 2024 for expectations-augmented Phillips Curve and regime-split OLS estimation. The source and license of the nrou column are not established, so the file is NOASSERTION; the UNRATE and CPIAUCSL columns are US-Gov-PD."
 
 [[datasets]]
 id = "fred-federal-debt-gdp-annual"
-sim_ids = ["F12"]
+sim_ids = ["F12", "F21"]
 file = "data/fred_federal_debt_gdp_annual.csv"
-title = "FRED Federal Debt Total Public Debt as Percent of GDP (GFDEGDQ188S) / OMB Historical Table 7.1, Primary Balance (% GDP), Effective Interest Rate r (%), and Nominal GDP Growth g (%), 1966-2024"
+title = "FRED Federal Debt Total Public Debt as Percent of GDP (GFDEGDQ188S), Approximate Primary Balance (% GDP, not the published series), and Effective Interest Rate r (%) and Nominal GDP Growth g (%) with No Established Source, 1966-2024"
 source_url = "https://fred.stlouisfed.org/series/GFDEGDQ188S"
-license_spdx = "US-Gov-PD"
+license_spdx = "NOASSERTION"
 vintage_date = "2025-03-01"
 coverage_years = "1966-2024"
 rows = 59
 sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
-methodology_note = "Annual US Federal Debt-to-GDP (GFDEGDQ188S / OMB Historical Table 7.1), federal primary balance as a percentage of GDP, effective nominal interest rate on federal debt r (%), and nominal GDP growth g (%) from 1966 to 2024 for sovereign debt-to-GDP recurrence and primary-balance stabilization analysis."
+methodology_note = "Annual US Federal Debt-to-GDP (GFDEGDQ188S), federal primary balance as a percentage of GDP, effective nominal interest rate on federal debt r (%), and nominal GDP growth g (%) from 1966 to 2024 for sovereign debt-to-GDP recurrence and primary-balance stabilization analysis. The primary_bal_pct column is approximate and does not match the published series. Its license, and the source of the eff_r_pct and nom_g_pct columns, are not established, so the file is NOASSERTION; the GFDEGDQ188S column is US-Gov-PD."

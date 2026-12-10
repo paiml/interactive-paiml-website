@@ -1117,9 +1117,9 @@ pub fn home_page(c: &Content) -> El {
 
     let finance_sec = el("section")
         .attr("id", "featured-finance")
-        .child(el("h2").text("Cited Financial Simulations (Rust + WASM)"))
+        .child(el("h2").text("Financial Simulations (Rust + WASM)"))
         .child(el("p").class("lede").text(format!(
-            "{} open-licensed financial simulations backed by US Census, BLS CPI-U, Shiller Yale, FRED, and WID.world datasets with f64 contracts, Presentation MathML, and live parameter repair.",
+            "{} financial simulations with math you can check and break. Some use recorded public series. Others use approximate or synthetic values. Each page says which.",
             c.finance.len()
         )))
         .child(el("div").class("grid").children(featured_finance))
@@ -3359,19 +3359,16 @@ pub fn terminal_detail_page(
 pub fn finance_index_page(c: &Content) -> El {
     let url = format!("{}finance/", c.site.origin);
     let count = c.finance.len();
-    let title = format!(
-        "Cited Financial Simulations ({count}) — {}",
-        c.site.site_name
-    );
-    let intro = "Open-licensed empirical financial simulations executing in zero-JS Rust+WASM with f64 mathematical contracts, machine-verified dataset SHA-256 locks, Presentation MathML, and live parameter repair.";
+    let title = format!("Financial Simulations ({count}) — {}", c.site.site_name);
+    let intro = "Financial simulations in Rust and WASM, with math you can check and break. Some use recorded public series. Others use approximate or synthetic values. Each page says which.";
     let main = el("main").attr("id", "main").class("wrap").child(
         el("section")
             .child(
                 el("p")
                     .class("eyebrow")
-                    .text(format!("CATALOG // {count} CITED FINANCIAL SIMULATIONS")),
+                    .text(format!("CATALOG // {count} FINANCIAL SIMULATIONS")),
             )
-            .child(el("h1").text("Cited Financial Simulations"))
+            .child(el("h1").text("Financial Simulations"))
             .child(el("p").class("lede").text(intro))
             .child(share_menu(&url, &title, "Share Financial Simulations"))
             .child(
@@ -3379,7 +3376,7 @@ pub fn finance_index_page(c: &Content) -> El {
                     .class("muted")
                     .text("Educational simulation only - not investment advice"),
             )
-            .child(el("h2").text("Seed Wave Empirical Simulations"))
+            .child(el("h2").text("All simulations"))
             .child(
                 el("div")
                     .class("grid")
@@ -3468,7 +3465,7 @@ fn finance_live_stage(f: &FinanceEntry, poster_src: &str) -> El {
             let page_url = format!("interactive.paiml.com/finance/{}/", f.slug);
             let static_contract = format!("{} | {}", f.finance_id, f.contract);
             let code_link = f.citations.iter().find(|c| !c.url.is_empty()).map_or_else(
-                || format!("{} | {}", f.license_spdx, f.vintage_date),
+                || format!("{} | {}", f.license_spdx, f.vintage_label()),
                 |c| c.url.clone(),
             );
             mp4_export_bar(
@@ -3525,11 +3522,11 @@ pub fn finance_detail_page(
         .child(
             el("div")
                 .class("meta-item")
-                .child(el("dt").text("Dataset Vintage"))
+                .child(el("dt").text("Data Vintage"))
                 .child(
                     el("dd")
                         .attr("data-finance-vintage", "")
-                        .text(&f.vintage_date),
+                        .text(f.vintage_label()),
                 ),
         )
         .child(
@@ -3624,7 +3621,7 @@ pub fn finance_detail_page(
                         .child(
                             el("thead").child(
                                 el("tr")
-                                    .child(el("th").text("Authoritative Source"))
+                                    .child(el("th").text("Source or method"))
                                     .child(el("th").text("License")),
                             ),
                         )

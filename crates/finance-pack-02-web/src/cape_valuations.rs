@@ -1,7 +1,8 @@
-//! F04: Stock Market Valuations & CAPE-10 (`stock-market-valuations-cape`).
-//! Shiller CAPE-10 (`1881-2024`) + Excess CAPE Yield (`1/CAPE - Real 10Y`).
+//! F04: CAPE-10 & Excess CAPE Yield on Approximate Prices (`stock-market-valuations-cape`).
+//! CAPE-10 (`1881-2024`) + Excess CAPE Yield (`1/CAPE - Real 10Y`), both worked out from approximate
+//! figures that are not the published series, so each ratio here is an illustration.
 //! Total-Payout Gordon Growth `P_fair = (D_1 + Buybacks_1)/(r - g)` requiring `r > g`.
-//! Forward 10Y real return scatter strictly capped at `2014` with Newey-West HAC disclosure.
+//! Forward 10Y real return scatter strictly capped at `2014`.
 
 use crate::common::{
     check_tol, fmt_fixed2, fmt_fixed3, fmt_fixed4, fmt_sci1, in_closed, in_closed_open,
@@ -118,8 +119,8 @@ impl CapeScenario {
     pub fn label(self) -> &'static str {
         match self {
             Self::Current2024 => "Regime: 2024 Total-Payout CAPE",
-            Self::DotComPeak2000 => "Regime: 2000 Dot-Com Peak (CAPE ~44)",
-            Self::VolckerBottom1982 => "Regime: 1982 Value Trough (CAPE ~7)",
+            Self::DotComPeak2000 => "Regime: 2000 High-CAPE Example",
+            Self::VolckerBottom1982 => "Regime: 1982 Low-CAPE Example",
         }
     }
 
@@ -250,7 +251,7 @@ impl CapeValuationsSim {
                 let (p_fair, res) = gordon_total_payout(p.d1, p.buybacks1, p.r, p.g);
                 let (cape, _, ecy) = excess_cape_yield(p.year);
                 format!(
-                    "OK: CAPE={} ECY={}% P_fair={} |res|={} <= 1e-9",
+                    "OK: illustrative CAPE={} ECY={}% P_fair={} |res|={} <= 1e-9",
                     fmt_fixed2(cape),
                     fmt_fixed2(ecy * 100.0),
                     fmt_fixed2(p_fair),
@@ -263,7 +264,7 @@ impl CapeValuationsSim {
     pub fn metric_text(&self) -> String {
         let (cape, real10, ecy) = excess_cape_yield(self.params.year);
         format!(
-            "Year {} | CAPE={} Real10Y={}% ECY={}% | Fwd-10Y scatter <= 2014 (Newey-West HAC)",
+            "Illustrative {} | CAPE={} Real10Y={}% ECY={}% | approximate figures, not the published series",
             self.params.year,
             fmt_fixed3(cape),
             fmt_fixed2(real10 * 100.0),
@@ -311,7 +312,9 @@ mod tests {
         let mut sim = CapeValuationsSim::new(CapeScenario::Current2024);
         assert!(sim.invariant_ok());
         assert!(sim.invariant_text().starts_with("OK:"));
-        assert!(sim.metric_text().contains("Newey-West HAC"));
+        assert!(sim
+            .metric_text()
+            .contains("approximate figures, not the published series"));
 
         let spec = sim.params.to_spec();
         let parsed = CapeParams::from_spec(&spec).unwrap();

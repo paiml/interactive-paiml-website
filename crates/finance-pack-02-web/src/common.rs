@@ -25,8 +25,8 @@ impl SimPreset {
 
     pub fn hud_title(self) -> &'static str {
         match self {
-            Self::StockMarketHistoryShiller => "STOCK MARKET HISTORY - SHILLER (F03)",
-            Self::StockMarketValuationsCape => "CAPE-10 & TOTAL-PAYOUT VALUATIONS (F04)",
+            Self::StockMarketHistoryShiller => "STOCK TOTAL RETURN, APPROXIMATE PRICES (F03)",
+            Self::StockMarketValuationsCape => "CAPE-10 & PAYOUT VALUE, APPROXIMATE PRICES (F04)",
         }
     }
 }
