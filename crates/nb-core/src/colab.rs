@@ -1011,11 +1011,7 @@ const BUTTONS: &[(NotebookId, [&str; 3])] = &[
     #[cfg(feature = "pack08")]
     (
         NotebookId::N08Survival,
-        [
-            "weight=0",
-            "weight=1",
-            "horizon=1\nalpha=0.05\nweight=0",
-        ],
+        ["weight=0", "weight=1", "horizon=1\nalpha=0.05\nweight=0"],
     ),
     #[cfg(feature = "pack09")]
     (

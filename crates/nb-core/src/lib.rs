@@ -35,13 +35,6 @@ pub mod n08_survival;
 pub mod n09_resampling;
 #[cfg(feature = "pack10")]
 pub mod n10_power;
-#[cfg(any(
-    feature = "pack07",
-    feature = "pack08",
-    feature = "pack09",
-    feature = "pack10"
-))]
-pub mod stat_lab;
 #[cfg(feature = "pack15")]
 pub mod n15_cart_pruning;
 #[cfg(feature = "pack16")]
@@ -52,6 +45,13 @@ pub mod n17_michaelis_menten;
 pub mod n18_drift;
 #[cfg(feature = "kit")]
 pub mod nb_kit;
+#[cfg(any(
+    feature = "pack07",
+    feature = "pack08",
+    feature = "pack09",
+    feature = "pack10"
+))]
+pub mod stat_lab;
 
 use gg_core::PlotIr;
 
