@@ -1,5 +1,5 @@
 //! F21: federal budget identity (`federal-budget-deficits-cbo`). Revenue, programme spending and
-//! interest are illustrative inputs; the recorded primary balance is shown beside them.
+//! interest are illustrative inputs; approximate past primary balances (not the published series) are shown beside them.
 
 use crate::common::{check_tol, fmt_fixed2};
 use crate::data::primary_balance;
@@ -160,7 +160,7 @@ fn history_panel(primary: f64, cursor: f64) -> Panel {
     let now = rows[((at - x.0 - 0.5) as usize).min(rows.len() - 1)];
     Panel {
         title: format!(
-            "RECORDED US PRIMARY BALANCE 1966-2024, % of GDP | {}: {}%",
+            "APPROXIMATE PRIMARY BALANCE, % of GDP (not the published series) | {}: {}%",
             now.0 as i64,
             fmt_fixed2(now.1)
         ),
@@ -236,7 +236,9 @@ mod tests {
     }
 
     #[test]
-    fn the_history_cursor_reads_the_recorded_year() {
+    fn the_history_cursor_reads_the_approximate_year() {
+        let title = history_panel(0.0, 0.0).title;
+        assert!(title.contains("APPROXIMATE") && title.contains("not the published series"));
         assert!(history_panel(0.0, 0.0).title.ends_with("1966: 0.65%"));
         assert!(history_panel(0.0, 1.0).title.ends_with("2024: -3.10%"));
         let mid = history_panel(0.0, (2000.0 - 1966.0 + 0.5) / 59.0);

@@ -1,4 +1,5 @@
-//! Recorded annual series already held in `site/content/finance/data/` (see the lock file there).
+//! Annual series already held in `site/content/finance/data/`. Only unemployment matches its
+//! published series; the primary balance and the output gap are approximate.
 
 use crate::common::parse_f64_decimal;
 
@@ -22,17 +23,17 @@ fn column(csv: &str, col: usize) -> Series {
         .collect()
 }
 
-/// Federal primary balance, percent of GDP.
+/// Approximate federal primary balance, percent of GDP; not the published series.
 pub fn primary_balance() -> Series {
     column(DEBT_CSV, 2)
 }
 
-/// Civilian unemployment rate, percent.
+/// Recorded civilian unemployment rate (UNRATE), percent.
 pub fn unemployment() -> Series {
     column(PHILLIPS_CSV, 1)
 }
 
-/// Output gap, percent of potential GDP.
+/// Approximate output gap, percent of potential GDP; not the published series.
 pub fn output_gap() -> Series {
     column(TAYLOR_CSV, 3)
 }
@@ -42,7 +43,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn series_match_the_recorded_files() {
+    fn series_match_the_csv_files() {
         let pb = primary_balance();
         assert_eq!((pb.len(), pb[0]), (59, (1966.0, 0.65)));
         assert_eq!(pb[58], (2024.0, -3.10));

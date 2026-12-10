@@ -181,8 +181,8 @@ finance_queue:
     pack: finance-pack-11
     route: /finance/federal-budget-deficits-cbo/
     title: "Federal Revenue, Outlays & Primary Deficit: an Illustrative Budget"
-    dataset: "Illustrative budget inputs (no published budget) beside the recorded primary balance 1966-2024 (fred-federal-debt-gdp-annual)"
-    license_spdx: "US-Gov-PD"
+    dataset: "Illustrative budget inputs (no published budget) beside approximate primary balances (not the published series)"
+    license_spdx: "CC0-1.0"
     contract: "Deficit = Revenue - Outlays; interest share + primary balance identity in f64."
     status: shipped
   - id: F22
@@ -234,8 +234,8 @@ finance_queue:
     slug: okuns-law-output-gap
     pack: finance-pack-11
     route: /finance/okuns-law-output-gap/
-    title: "Okun's Law: Output Gap vs Unemployment Change (1961-2024)"
-    dataset: "FRED UNRATE (fred-phillips-nairu-annual) and CBO output gap (fred-taylor-rule-annual)"
+    title: "Okun's Law: Approximate Output Gap vs Unemployment Change"
+    dataset: "FRED UNRATE (US-Gov-PD) and approximate output gap figures (not the published series)"
     license_spdx: "US-Gov-PD"
     contract: "Delta(u) = a - b*Delta(gap); OLS slope & R^2 consistency in f64."
     status: shipped

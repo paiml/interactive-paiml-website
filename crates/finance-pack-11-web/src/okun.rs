@@ -1,5 +1,6 @@
-//! F27: Okun's law in output-gap form (`okuns-law-output-gap`), fitted by least squares to the
-//! recorded unemployment rate and output gap: `du = a - b * dgap`.
+//! F27: Okun's law in output-gap form (`okuns-law-output-gap`), fitted by least squares to
+//! recorded unemployment and an approximate output gap (not the published series):
+//! `du = a - b * dgap`. The fit shows the method; its slope is not an empirical estimate.
 
 use crate::common::{check_tol, fmt_fixed2};
 use crate::data::{output_gap, unemployment};
@@ -8,7 +9,7 @@ use crate::model::{padded, rule, Ink, Line, ModelDef, Panel, ParamDef, Params, V
 pub const MODEL: ModelDef = ModelDef {
     id: "f27",
     slug: "okuns-law-output-gap",
-    hud: "OKUN'S LAW & THE OUTPUT GAP (F27)",
+    hud: "OKUN'S LAW, APPROXIMATE GAP (F27)",
     select_label: "Sample Window Preset",
     params: [
         ParamDef {
@@ -142,13 +143,13 @@ fn solve(p: &Params) -> Verdict {
     let fit = Fit::new(&obs);
     fit.check(&obs)?;
     let inv = format!(
-        "OK: least squares holds | du = {} - {} x dgap | R2 = {}",
+        "OK: least squares holds | illustrative fit du = {} - {} x dgap | R2 = {}",
         fmt_fixed2(fit.a),
         fmt_fixed2(fit.b),
         fmt_fixed2(fit.r2)
     );
     let met = format!(
-        "{} years | gap change {} pts -> unemployment {}% to {}%",
+        "{} years | gap change {} pts -> unemployment {}% to {}% | illustrative, approximate gap",
         obs.len(),
         fmt_fixed2(dgap),
         fmt_fixed2(u0),
@@ -166,12 +167,13 @@ fn scatter(obs: &[Obs], fit: Fit, dgap: f64, now: &Obs) -> Panel {
     marks.push((Ink::Accent, now.1, now.2, 3.0));
     Panel {
         title: format!(
-            "CHANGE IN UNEMPLOYMENT (up) vs CHANGE IN OUTPUT GAP (across) | {}: {} vs {}",
+            "UNEMPLOYMENT CHANGE (up) vs APPROXIMATE OUTPUT GAP CHANGE (across) | {}: {} vs {}",
             now.0 as i64,
             fmt_fixed2(now.2),
             fmt_fixed2(now.1)
         ),
-        legend: "Gray: one year each | Blue: fitted line | Green: your what-if | Amber: year shown",
+        legend:
+            "Gray: one year each | Blue: illustrative fit | Green: your what-if | Amber: year shown",
         x,
         y,
         lines: vec![Line {
@@ -195,7 +197,8 @@ fn timeline(obs: &[Obs], fit: Fit, at: f64, x: (f64, f64)) -> Panel {
             "CHANGE IN UNEMPLOYMENT BY YEAR, {}-{} (pts)",
             x.0 as i64, x.1 as i64
         ),
-        legend: "Coral: recorded | Blue: Okun fit from the output gap",
+        legend:
+            "Coral: recorded | Blue: illustrative fit (approximate gap, not the published series)",
         x: (x.0 - 0.5, x.1 + 0.5),
         y,
         lines: vec![
@@ -259,7 +262,13 @@ mod tests {
     }
 
     #[test]
-    fn recorded_years_show_unemployment_falling_as_the_gap_closes() {
+    fn approximate_gap_figures_are_labelled_and_slope_the_way_okun_expects() {
+        let [top, bottom] = panels(&MODEL.regimes[0].1, 0.0);
+        assert!(top.title.contains("APPROXIMATE OUTPUT GAP"));
+        assert!(bottom.legend.contains("illustrative fit"));
+        assert!(bottom.legend.contains("not the published series"));
+        let (inv, met) = solve(&MODEL.regimes[0].1).expect("default holds");
+        assert!(inv.contains("illustrative fit") && met.ends_with("approximate gap"));
         let obs = observations(1961.0, 2019.0);
         assert_eq!(obs.len(), 59);
         let (year, dgap, du) = obs[0];

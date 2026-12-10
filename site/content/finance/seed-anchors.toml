@@ -563,7 +563,7 @@ bundle = "finance-pack-11"
 seed = 1966
 featured = true
 title = "Federal Revenue, Outlays & Primary Deficit: an Illustrative Budget"
-summary = "A government can balance its books on programs and still run a deficit, because it also pays interest on its debt. Set revenue, program spending, the interest rate and the debt, and see what is left. Your budget is illustrative, not a published one. Above it, for comparison, are the primary balances on record for 1966 to 2024."
+summary = "A government can balance its books on programs and still run a deficit, because it also pays interest on its debt. Set revenue, program spending, the interest rate and the debt, and see what is left. Your budget is illustrative, not a published one. The past primary balances above it are approximate figures, not the published series."
 equation_label = "Total balance as primary balance minus interest"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>B</mi><mo>=</mo><mi>R</mi><mo>&#x2212;</mo><mi>O</mi><mo>=</mo><mo>(</mo><mi>R</mi><mo>&#x2212;</mo><mi>G</mi><mo>)</mo><mo>&#x2212;</mo><mi>r</mi><mi>D</mi><mo>,</mo><mspace width=\"1em\"/><mfrac><mi>G</mi><mi>O</mi></mfrac><mo>+</mo><mfrac><mrow><mi>r</mi><mi>D</mi></mrow><mi>O</mi></mfrac><mo>=</mo><mn>1</mn></math>"
 default_spec = """revenue_pct=18.0000
@@ -573,14 +573,14 @@ debt_pct=100.0000"""
 contract = "Revenue minus outlays equals the primary balance minus interest, and the interest and program shares of outlays sum to 1, within 1e-9 in f64."
 falsification = "Push revenue_pct, program_pct, rate_pct or debt_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid budget domain."
 vintage_date = "2025-03-01"
-license_spdx = "US-Gov-PD"
+license_spdx = "CC0-1.0"
 dataset_sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
 disclaimer = "Educational simulation only - not investment advice"
 
 [[finance.citations]]
-label = "Top chart only: federal primary balance as a percent of GDP, 1966-2024, from this site's recorded federal debt series (FRED GFDEGDQ188S / OMB Historical Table 7.1 file; the dataset hash covers it). Revenue, programs, interest rate and debt are illustrative inputs."
+label = "Illustrative inputs (CC0-1.0) for revenue, programs, interest rate and debt. Top chart: approximate primary balances held on this site, not the published series and not an official source. The dataset hash covers that file."
 url = ""
-license = "US-Gov-PD"
+license = "CC0-1.0"
 
 [[finance.citations]]
 label = "Method: Blanchard, O. (2019), Public Debt and Low Interest Rates, American Economic Review 109(4)"
@@ -594,9 +594,9 @@ preset = "okuns_law_output_gap"
 bundle = "finance-pack-11"
 seed = 1962
 featured = true
-title = "Okun's Law: Output Gap vs Unemployment Change (1961-2024)"
-summary = "When the economy falls below its potential, unemployment rises. Arthur Okun put a number on it. Pick a span of years and fit the line yourself on recorded United States data. Then ask what a deeper slump would do to unemployment. The slope changes with the years you choose, so this is a rule of thumb, not a law."
-equation_label = "Okun's law in changes, fitted by least squares"
+title = "Okun's Law: Approximate Output Gap vs Unemployment Change"
+summary = "When the economy falls below its potential, unemployment rises. Pick a span of years, fit the line yourself, and ask what a deeper slump would do. Unemployment is recorded. The output gap figures are approximate, not the published series, so the slope shows how the fit works. It is not a measured result."
+equation_label = "Okun's law in changes, an illustrative least-squares fit"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>&#x0394;</mi><msub><mi>u</mi><mi>t</mi></msub><mo>=</mo><mi>a</mi><mo>&#x2212;</mo><mi>b</mi><mi>&#x0394;</mi><msub><mi>gap</mi><mi>t</mi></msub><mo>+</mo><msub><mi>e</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msup><mi>R</mi><mn>2</mn></msup><mo>=</mo><mn>1</mn><mo>&#x2212;</mo><mfrac><mi>SSE</mi><mi>SST</mi></mfrac></math>"
 default_spec = """from_year=1961
 to_year=2019
@@ -615,9 +615,9 @@ url = ""
 license = "US-Gov-PD"
 
 [[finance.citations]]
-label = "CBO output gap from FRED GDPC1 and GDPPOT, 1960-2024 (file sha256 406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5)"
+label = "Output gap: approximate figures held on this site, not the published series and not an official source (file sha256 406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5). The fitted slope is an illustration, not an empirical estimate."
 url = ""
-license = "US-Gov-PD"
+license = "Approximate, no published source"
 
 [[finance.citations]]
 label = "Method: Okun, A. M. (1962), Potential GNP: Its Measurement and Significance, American Statistical Association Proceedings"
