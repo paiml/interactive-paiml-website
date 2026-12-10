@@ -255,8 +255,8 @@ impl Cells for Conformal {
     fn plot(&self) -> PlotSpec {
         plot_of(
             "Conformal band and its calibration",
-            "left: x; right: share of misses",
-            "left: y; right: size of miss",
+            "x / share of misses",
+            "y / size of miss",
             vec![self.band(), self.ladder()],
         )
     }

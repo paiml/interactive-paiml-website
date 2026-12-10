@@ -192,7 +192,9 @@ impl Pca {
     fn scree(&self) -> PanelSpec {
         let at = |dx: f64| (1..=VARS).map(|i| i as f64 + dx).collect::<Vec<f64>>();
         let shares: Vec<f64> = (0..VARS).map(|i| self.share(i)).collect();
-        let running: Vec<f64> = (1..=VARS).map(|n| shares[..n].iter().sum()).collect();
+        // From the second axis on: on the first, the total is the bar itself.
+        let running: Vec<f64> = (2..=VARS).map(|n| shares[..n].iter().sum()).collect();
+        let second_on = at(0.0).split_off(1);
         let mut bars = Layer::segments(
             at(-0.3),
             vec![0.0; VARS],
@@ -212,8 +214,8 @@ impl Pca {
             y_scale: AxisScale::Linear,
             layers: vec![
                 bars,
-                Layer::path(at(0.0), running.clone(), CORAL),
-                Layer::points(at(0.0), running, CORAL),
+                Layer::path(second_on.clone(), running.clone(), CORAL),
+                Layer::points(second_on, running, CORAL),
                 Layer::text(at(-0.3), above, labels, TEXT_PRIMARY),
                 Layer::text(
                     vec![0.2],
@@ -230,6 +232,14 @@ impl Pca {
         let reach = xs.iter().chain(&ys).fold(0.0_f64, |m, v| m.max(v.abs()));
         let tip = |axis: usize, by: f64| -> Vec<f64> {
             self.axes[axis].iter().map(|l| l * by * reach).collect()
+        };
+        // V1 and V2 nearly coincide: every second name stands further out.
+        let label = |axis: usize| -> Vec<f64> {
+            let far = tip(axis, 1.25);
+            let near = tip(axis, 0.92);
+            (0..VARS)
+                .map(|i| if i % 2 == 0 { near[i] } else { far[i] })
+                .collect()
         };
         let mut arrows = Layer::segments(
             vec![0.0; VARS],
@@ -251,7 +261,7 @@ impl Pca {
             layers: vec![
                 brushed_points(xs, ys, &self.sel, |_| ACCENT),
                 arrows,
-                Layer::text(tip(0, 0.92), tip(1, 0.92), names, TEXT_PRIMARY),
+                Layer::text(label(0), label(1), names, TEXT_PRIMARY),
             ],
         }
     }
@@ -265,8 +275,8 @@ impl Cells for Pca {
     fn plot(&self) -> PlotSpec {
         plot_of(
             "Scree plot and biplot",
-            "left: axis number; right: score on PC1",
-            "left: share; right: score on PC2",
+            "axis number / PC1 score",
+            "share / PC2 score",
             vec![self.scree(), self.biplot()],
         )
     }

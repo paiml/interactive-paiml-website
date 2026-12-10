@@ -276,8 +276,8 @@ impl Cells for Kmeans {
     fn plot(&self) -> PlotSpec {
         plot_of(
             "k-means clusters, elbow and silhouette",
-            "left: x; right: number of clusters",
-            "left: y; right: share or score",
+            "x / clusters (k)",
+            "y / share or score",
             vec![self.clusters(), self.elbow()],
         )
     }

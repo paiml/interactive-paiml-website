@@ -280,25 +280,25 @@ impl Race {
         let log = |v: f64| (v.max(1e-300).ln() / core::f64::consts::LN_10).max(FLOOR);
         let mut layers = Vec::new();
         let mut top = 3.0_f64;
-        for (i, (method, path)) in self.runs.iter().enumerate() {
+        for (method, path) in &self.runs {
             let heights = self
                 .selected(path)
                 .map(|(n, p)| (n as f64, log(self.surface.loss(p))));
             let (xs, ys): (Vec<f64>, Vec<f64>) = heights.unzip();
             top = ys.iter().copied().fold(top, f64::max);
             layers.push(Layer::path(xs, ys, method.color()));
-            let label = Layer::text(
-                vec![4.0 + 82.0 * i as f64],
-                vec![FLOOR + 0.4],
-                vec![method.name().into()],
-                method.color(),
-            );
+        }
+        let ceiling = if top > 3.0 { 9.0 } else { 3.0 };
+        for (i, (method, _)) in self.runs.iter().enumerate() {
+            let x = 4.0 + 82.0 * i as f64;
+            let name = vec![method.name().into()];
+            let label = Layer::text(vec![x], vec![ceiling - 0.9], name, method.color());
             layers.push(label);
         }
         PanelSpec {
             title: "Loss at each step, as a power of ten".into(),
             x_domain: Domain::new(0.0, STEPS as f64),
-            y_domain: Domain::new(FLOOR, if top > 3.0 { 9.0 } else { 3.0 }),
+            y_domain: Domain::new(FLOOR, ceiling),
             x_scale: AxisScale::Linear,
             y_scale: AxisScale::Linear,
             layers,
@@ -319,8 +319,8 @@ impl Cells for Race {
     fn plot(&self) -> PlotSpec {
         plot_of(
             "Three ways downhill",
-            "left: x; right: step",
-            "left: y; right: power of ten",
+            "x / step",
+            "y / power of ten",
             vec![self.map(), self.losses()],
         )
     }
