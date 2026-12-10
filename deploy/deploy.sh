@@ -641,9 +641,10 @@ verify_live_build() {
     local attempt=1
     local live_file=''
     # Unset means 5 s. Set but empty is refused: `-` (not `:-`) keeps the empty value, and it fails the digits test.
+    # At most 3 digits and at most 120 s, so a typo cannot stall the deploy.
     local delay="${READBACK_DELAY-5}"
-    if ! [[ "${delay}" =~ ^[0-9]+$ ]]; then
-        err "read-back refused: READBACK_DELAY must be whole seconds, got '${delay}'"
+    if ! [[ "${delay}" =~ ^[0-9]{1,3}$ ]] || [ "${delay}" -gt 120 ]; then
+        err "read-back refused: READBACK_DELAY must be whole seconds from 0 to 120, got '${delay}'"
         return 1
     fi
     if [ "${DRY_RUN}" -eq 1 ]; then
@@ -657,7 +658,8 @@ verify_live_build() {
     # The match runs inside jq. Command substitution would strip a trailing newline before any shell check
     # saw it, so a newline-suffixed commit is refused here. \A and \z anchor the whole string; $ would
     # match before a newline.
-    if ! want="$(jq -er '.commit | select(length == 40 and test("\\A[0-9a-f]{40}\\z"))' "${local_json}" 2>/dev/null)"; then
+    # -s reads every document: exactly one object is accepted, so a second document cannot hide behind the last output.
+    if ! want="$(jq -er -s 'if length == 1 then .[0] | objects | .commit | strings | select(length == 40 and test("\\A[0-9a-f]{40}\\z")) else empty end' "${local_json}" 2>/dev/null)"; then
         err "read-back refused: no full 40-hex commit string in local ${local_json}"
         return 1
     fi
@@ -670,7 +672,7 @@ verify_live_build() {
     while [ "${attempt}" -le 3 ]; do
         # The body goes to a file; jq compares the commit with the local one. A non-JSON body, a missing commit or any other commit fails the try.
         if curl -fsS --connect-timeout 5 --max-time 20 -H 'Cache-Control: no-cache' "${url%/}/api/v1/build.json?c=${want}" > "${live_file}" &&
-            jq -e --arg want "${want}" '.commit == $want' "${live_file}" > /dev/null; then
+            jq -e -s --arg want "${want}" 'if length == 1 then .[0] | objects | .commit == $want else false end' "${live_file}" > /dev/null; then
             rm -f -- "${live_file}"
             TMP_WORK=''
             printf 'deploy: live build commit verified: %s\n' "${want}"
@@ -904,9 +906,42 @@ LIVE_NEWLINE
     if ! STUB_LIVE_BUILD_OVERRIDE="${f_live_newline}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
         die "self-test failed: read-back accepted a live commit with a trailing newline"
     fi
-    # READBACK_DELAY must be whole seconds; a bad or empty value is refused before any curl try.
+    # A live body with two JSON documents fails whichever one matches (jq -e alone used the last output),
+    # and so does a non-object body. A local build.json with two documents is refused too.
+    local live_case=''
+    local live_idx=0
+    local live_multi_wrong="${work}/live-multi-wrong-first.json"
+    local live_multi_right="${work}/live-multi-right-first.json"
+    local live_array="${work}/live-array.json"
+    local live_string="${work}/live-string.json"
+    local f_live_bad=''
+    cat > "${live_multi_wrong}" <<'LIVE_MULTI_WRONG'
+{"commit":"ffffffffffffffffffffffffffffffffffffffff"} {"commit":"0123456789abcdef0123456789abcdef01234567"}
+LIVE_MULTI_WRONG
+    cat > "${live_multi_right}" <<'LIVE_MULTI_RIGHT'
+{"commit":"0123456789abcdef0123456789abcdef01234567"} {"commit":"ffffffffffffffffffffffffffffffffffffffff"}
+LIVE_MULTI_RIGHT
+    cat > "${live_array}" <<'LIVE_ARRAY'
+["0123456789abcdef0123456789abcdef01234567"]
+LIVE_ARRAY
+    cat > "${live_string}" <<'LIVE_STRING'
+"0123456789abcdef0123456789abcdef01234567"
+LIVE_STRING
+    for f_live_bad in "${live_multi_wrong}" "${live_multi_right}" "${live_array}" "${live_string}"; do
+        if ! STUB_LIVE_BUILD_OVERRIDE="${f_live_bad}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+            die "self-test failed: live read-back accepted a non-single-object body: ${f_live_bad}"
+        fi
+    done
+    local f_local_multi="${work}/local-multi.json"
+    cat > "${f_local_multi}" <<'LOCAL_MULTI'
+{"commit":"0123456789abcdef0123456789abcdef01234567"} {"commit":"ffffffffffffffffffffffffffffffffffffffff"}
+LOCAL_MULTI
+    if ! must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${f_local_multi}" "https://self-test.invalid"; then
+        die "self-test failed: read-back accepted a local build.json with two documents"
+    fi
+    # READBACK_DELAY must be whole seconds from 0 to 120; a bad, empty or over-long value is refused before any curl try.
     local bad_delay=''
-    for bad_delay in '5s' ''; do
+    for bad_delay in '5s' '' '121' '1000'; do
         set +e
         READBACK_DELAY="${bad_delay}" with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid" > "${log}" 2>&1
         rc=$?
