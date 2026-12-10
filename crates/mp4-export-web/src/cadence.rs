@@ -548,10 +548,7 @@ mod tests {
         assert_eq!(ExportTier::Hd1080p30.keyframe_interval(), 60);
         assert_eq!(ExportTier::Hd1080p30.tag(), "1080p30");
         assert_eq!(ExportTier::Hd1080p30.codec_probes()[0], "avc1.42E029");
-        assert_eq!(
-            ExportTier::Hd1080p30.fallback(),
-            Some(ExportTier::Hd720p30)
-        );
+        assert_eq!(ExportTier::Hd1080p30.fallback(), Some(ExportTier::Hd720p30));
 
         assert_eq!(ExportTier::Hd720p30.dims(), (1280, 720));
         assert_eq!(ExportTier::Hd720p30.fps(), 30);
