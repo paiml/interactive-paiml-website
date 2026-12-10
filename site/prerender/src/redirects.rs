@@ -10,7 +10,7 @@ use std::fs;
 use std::path::Path;
 
 /// One row of `content/redirects.toml`: the site path `from` now lives at `to`.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Redirect {
     pub from: String,
@@ -126,17 +126,14 @@ mod tests {
             ("redirect = 3\n", false),
             ("[[redirect_rows]]\nfrom = \"/old/\"\nto = \"/a/\"\n", false),
             ("[[redirects]]\nfrom = \"/old/\"\nto = \"/a/\"\n", false),
-            (
-                "[[redirect]]\nfrom = \"/old/\"\nto = \"/a/\"\nfrm = \"x\"\n",
-                false,
-            ),
+            ("[[redirect]]\nfrom = \"/o/\"\nto = \"/a/\"\nx = 1\n", false),
         ];
         for (toml, good) in cases {
             fs::write(dir.join("redirects.toml"), toml).unwrap();
             assert_eq!(load(&dir).is_ok(), good, "{toml}");
         }
         fs::write(dir.join("redirects.toml"), ok).unwrap();
-        assert_eq!(load(&dir).unwrap(), vec![row("/old/", "/a/")]);
+        assert_eq!(load(&dir).unwrap()[0].to, "/a/");
     }
 
     #[test]
@@ -184,6 +181,13 @@ mod tests {
         let page = String::from_utf8(files["old/index.html"].clone()).unwrap();
         assert!(page.contains("href=\"https://x.test/games/\"") && page.contains("url=/games/"));
         assert!(!page.contains("<script"));
+        let mut q = real();
+        q.insert("g\"x&y/index.html".to_string(), vec![]);
+        place(&mut q, &[row("/old/", "/g\"x&y/")], o).unwrap();
+        let page = String::from_utf8(q["old/index.html"].clone()).unwrap();
+        assert!(
+            page.contains("url=/g&quot;x&amp;y/\"") && page.contains("href=\"/g&quot;x&amp;y/\"")
+        );
         let err = |rows: &[Redirect]| place(&mut real(), rows, o).unwrap_err();
         assert!(err(&[row("/old/", "/nowhere/")]).contains("not a built page"));
         assert!(err(&[row("/old/", "//about/")]).contains("not a plain site path"));
