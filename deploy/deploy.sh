@@ -23,6 +23,7 @@ TMP_WORK=''
 TMP_WASM_STAGE=''
 # Stage timing (RM-08): TIMING_T0 is set when deploy_site starts; T_* are seconds since it, set at each stage end.
 TIMING_T0=''
+TIMING_DONE=0
 T_PRE=0
 T_SNAP=0
 T_UPLOAD=0
@@ -418,6 +419,7 @@ deploy_site() {
     T_UPLOAD=0
     T_INV=0
     T_POST=0
+    TIMING_DONE=0
     validate_safe_path "${dir}"
     validate_safe_path "${BUCKET}"
     # Both gates are plain calls so errexit stays on inside them; never append `|| ...`.
@@ -465,13 +467,13 @@ deploy_site() {
     stage_compressed_wasm "${dir}" "${wasm_stage}" "${wasm_encoding}"
     local wasm_probe_key=''
     wasm_probe_key="$(first_staged_wasm_key "${wasm_stage}")"
-    T_PRE=$((SECONDS - TIMING_T0))
+    phase_done 1
 
     # 1. Pre-cutover snapshot (excludes _backups/ to prevent recursion)
     run_cmd aws s3 sync "s3://${BUCKET}/" "${backup_prefix}" \
         --region "${REGION}" \
         --exclude "_backups/*"
-    T_SNAP=$((SECONDS - TIMING_T0))
+    phase_done 2
 
     # 2. Non-destructive upload WITHOUT --delete (never uploads .active-bundles).
     # Order is load-bearing (RM-06): immutable hash-named bundles and posters first, then the
@@ -558,43 +560,67 @@ deploy_site() {
         --exclude ".active-bundles" \
         --content-type "text/html; charset=utf-8" \
         --cache-control "public, max-age=300, must-revalidate"
-    T_UPLOAD=$((SECONDS - TIMING_T0))
+    phase_done 3
 
     # 4. Invalidate CloudFront distribution
     run_cmd aws cloudfront create-invalidation \
         --distribution-id "${DIST_ID}" \
         --paths "/*"
-    T_INV=$((SECONDS - TIMING_T0))
+    phase_done 4
 
     # 5. Post-deploy live smoke + 100%-route LayoutAudit verification, then the live commit read-back (RM-08)
     run_post_deploy_layout_gate "${dir}" "${LIVE_URL}"
     verify_live_build "${dir}/api/v1/build.json" "${LIVE_URL}"
-    T_POST=$((SECONDS - TIMING_T0))
+    phase_done 5
     print_timing
 }
 
-# Prints the timing line once. Phases that did not run report the last phase reached (0 s), so a
-# failed deploy still prints a complete line. Called on success from deploy_site and on exit from cleanup.
-timing_max() {
-    if [ "$1" -gt "$2" ]; then
-        printf '%s\n' "$1"
-    else
+# Records that stage N finished now: 1 pre_gate, 2 snapshot, 3 upload, 4 invalidate, 5 post_gate.
+phase_done() {
+    local now=$((SECONDS - TIMING_T0))
+    case "$1" in
+        1) T_PRE="${now}" ;;
+        2) T_SNAP="${now}" ;;
+        3) T_UPLOAD="${now}" ;;
+        4) T_INV="${now}" ;;
+        5) T_POST="${now}" ;;
+    esac
+    TIMING_DONE="$1"
+}
+
+# Prints the timing line for elapsed time NOW (seconds since deploy_site started). Finished stages keep
+# their recorded end. The stage in progress when the deploy stopped ends at NOW, so a failure is charged
+# to the stage that failed; stages after it take zero time.
+# Cumulative end of stage $1: its recorded mark ($3) if finished, NOW ($2) if it is the stage in
+# progress, otherwise the previous stage's end ($4), so later stages take zero time.
+stage_end() {
+    if [ "$1" -le "${TIMING_DONE}" ]; then
+        printf '%s\n' "$3"
+    elif [ "$1" -eq "$((TIMING_DONE + 1))" ]; then
         printf '%s\n' "$2"
+    else
+        printf '%s\n' "$4"
     fi
 }
 
+timing_report() {
+    local now="$1"
+    local e1 e2 e3 e4 e5
+    e1="$(stage_end 1 "${now}" "${T_PRE}" 0)"
+    e2="$(stage_end 2 "${now}" "${T_SNAP}" "${e1}")"
+    e3="$(stage_end 3 "${now}" "${T_UPLOAD}" "${e2}")"
+    e4="$(stage_end 4 "${now}" "${T_INV}" "${e3}")"
+    e5="$(stage_end 5 "${now}" "${T_POST}" "${e4}")"
+    printf 'deploy: timing pre_gate=%s snapshot=%s upload=%s invalidate=%s post_gate=%s total=%s\n' \
+        "${e1}" "$((e2 - e1))" "$((e3 - e2))" "$((e4 - e3))" "$((e5 - e4))" "${now}"
+}
+
+# Called on success from deploy_site and on exit from cleanup; prints once.
 print_timing() {
     if [ -z "${TIMING_T0}" ]; then
         return 0
     fi
-    local s_snap s_upload s_inv s_post
-    s_snap="$(timing_max "${T_SNAP}" "${T_PRE}")"
-    s_upload="$(timing_max "${T_UPLOAD}" "${s_snap}")"
-    s_inv="$(timing_max "${T_INV}" "${s_upload}")"
-    s_post="$(timing_max "${T_POST}" "${s_inv}")"
-    printf 'deploy: timing pre_gate=%s snapshot=%s upload=%s invalidate=%s post_gate=%s total=%s\n' \
-        "${T_PRE}" "$((s_snap - T_PRE))" "$((s_upload - s_snap))" "$((s_inv - s_upload))" \
-        "$((s_post - s_inv))" "$((SECONDS - TIMING_T0))"
+    timing_report "$((SECONDS - TIMING_T0))"
     TIMING_T0=''
 }
 
@@ -613,6 +639,11 @@ verify_live_build() {
     local want=''
     local attempt=1
     local live_file=''
+    local delay="${READBACK_DELAY:-5}"
+    if ! [[ "${delay}" =~ ^[0-9]+$ ]]; then
+        err "read-back refused: READBACK_DELAY must be whole seconds, got '${delay}'"
+        return 1
+    fi
     if [ "${DRY_RUN}" -eq 1 ]; then
         printf 'deploy: dry-run, would check live build commit at %s/api/v1/build.json against %s\n' "${url%/}" "${local_json}"
         return 0
@@ -621,8 +652,11 @@ verify_live_build() {
         err "read-back refused: jq not found on PATH"
         return 1
     fi
-    if ! want="$(jq -er '.commit | strings' "${local_json}" 2>/dev/null)"; then
-        err "read-back refused: no commit string in local ${local_json}"
+    # The match runs inside jq. Command substitution would strip a trailing newline before any shell check
+    # saw it, so a newline-suffixed commit is refused here. \A and \z anchor the whole string; $ would
+    # match before a newline.
+    if ! want="$(jq -er '.commit | select(length == 40 and test("\\A[0-9a-f]{40}\\z"))' "${local_json}" 2>/dev/null)"; then
+        err "read-back refused: no full 40-hex commit string in local ${local_json}"
         return 1
     fi
     if ! is_full_commit "${want}"; then
@@ -641,7 +675,7 @@ verify_live_build() {
             return 0
         fi
         if [ "${attempt}" -lt 3 ]; then
-            sleep "${READBACK_DELAY:-5}"
+            sleep "${delay}"
         fi
         attempt=$((attempt + 1))
     done
@@ -851,6 +885,30 @@ LOCAL_EMPTY
     fi
     if ! must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${f_local_empty}" "https://self-test.invalid"; then
         die "self-test failed: read-back compared against an empty local commit"
+    fi
+    # A local or live commit with a trailing newline is not a full commit, even though the newline is
+    # invisible once command substitution strips it.
+    local f_local_newline="${work}/local-newline.json"
+    local f_live_newline="${work}/live-newline.json"
+    cat > "${f_local_newline}" <<'LOCAL_NEWLINE'
+{"commit":"0123456789abcdef0123456789abcdef01234567\n","commit_time":"2026-01-01T00:00:00Z"}
+LOCAL_NEWLINE
+    cat > "${f_live_newline}" <<'LIVE_NEWLINE'
+{"commit":"0123456789abcdef0123456789abcdef01234567\n","commit_time":"2026-01-01T00:00:00Z"}
+LIVE_NEWLINE
+    if ! must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${f_local_newline}" "https://self-test.invalid"; then
+        die "self-test failed: read-back accepted a local commit with a trailing newline"
+    fi
+    if ! STUB_LIVE_BUILD_OVERRIDE="${f_live_newline}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+        die "self-test failed: read-back accepted a live commit with a trailing newline"
+    fi
+    # READBACK_DELAY must be whole seconds; a bad value is refused before any curl try.
+    set +e
+    READBACK_DELAY='5s' with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid" > "${log}" 2>&1
+    rc=$?
+    set -e
+    if [ "${rc}" -eq 0 ] || grep -q 'build.json' "${calls}"; then
+        die "self-test failed: READBACK_DELAY accepted a non-numeric value"
     fi
     # A hung endpoint (curl 28), and HTTP 404 and 500 (curl -f 22): each fails after 3 tries, every try with the time limits.
     check_readback_failure "${stubs}" "${calls}" "${public}" HANG
@@ -1068,6 +1126,15 @@ BUILD_JSON
     if ! grep -qE '^deploy: timing pre_gate=[0-9]+ snapshot=[0-9]+ upload=[0-9]+ invalidate=[0-9]+ post_gate=[0-9]+ total=[0-9]+$' "${dry_log}"; then
         die "self-test failed: timing line missing from dry-run"
     fi
+    # A failure at snapshot (phase 2, 12 s in, pre_gate done at 5 s) is charged to snapshot, not to 0 s.
+    local timing_unit="${work}/timing-unit.txt"
+    TIMING_DONE=1
+    T_PRE=5
+    timing_report 12 > "${timing_unit}"
+    if ! grep -qxF 'deploy: timing pre_gate=5 snapshot=7 upload=0 invalidate=0 post_gate=0 total=12' "${timing_unit}"; then
+        die "self-test failed: timing line did not charge the failing stage"
+    fi
+    TIMING_DONE=0
     local pat_api='api/v1/*.json'
     if ! grep -qF "${pat_api}" "${dry_log}"; then
         die "self-test failed: api/v1/*.json sync missing from dry-run"
