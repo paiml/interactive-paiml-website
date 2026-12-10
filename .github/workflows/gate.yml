@@ -200,6 +200,7 @@ jobs:
               finance-pack-05-web finance-pack-06-web finance-pack-07-web finance-pack-08-web
               finance-pack-09-web finance-pack-10-web
               finance-pack-11-web
+              finance-pack-12-web
             locked: --locked
             coverage: --show-missing-lines --fail-under-lines 100
           - shard: notebooks-mp4

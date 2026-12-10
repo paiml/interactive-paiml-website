@@ -318,6 +318,7 @@ mod tests {
         assert!(active.contains("finance-pack-09"));
         assert!(active.contains("finance-pack-10"));
         assert!(active.contains("finance-pack-11"));
+        assert!(active.contains("finance-pack-12"));
         assert!(active.contains("nb-pack-01"));
         assert!(active.contains("nb-pack-02"));
         assert!(active.contains("nb-pack-03"));
