@@ -325,6 +325,10 @@ mod tests {
         assert!(active.contains("nb-pack-04"));
         assert!(active.contains("nb-pack-05"));
         assert!(active.contains("nb-pack-06"));
+        assert!(active.contains("nb-pack-15"));
+        assert!(active.contains("nb-pack-16"));
+        assert!(active.contains("nb-pack-17"));
+        assert!(active.contains("nb-pack-18"));
         assert!(active.contains("gamestudio"));
         assert!(active.contains("termsim"));
         assert!(active.contains("maps"));
