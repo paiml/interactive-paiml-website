@@ -607,7 +607,8 @@ fn days_in_month(year: u32, month: u32) -> u32 {
     const DAYS: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
     let extra = u32::from(month == 2 && leap);
-    DAYS.get(month.wrapping_sub(1) as usize).map_or(28, |days| days + extra)
+    DAYS.get(month.wrapping_sub(1) as usize)
+        .map_or(28, |days| days + extra)
 }
 
 fn parse_iso_date(date: &str) -> Option<(u32, u32, u32)> {
