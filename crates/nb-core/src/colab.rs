@@ -431,54 +431,15 @@ impl NotebookController {
 
     /// Cycle preset view/scenario for the active notebook.
     pub fn cycle_scenario(&mut self) {
-        let next = match self.id {
-            #[cfg(feature = "pack01")]
-            NotebookId::N01Anscombe => toggle_pair(&self.spec, "view=0", "view=1"),
-            #[cfg(feature = "pack05")]
-            NotebookId::N02CpiStl => toggle_pair(&self.spec, "period=10", "period=7"),
-            #[cfg(feature = "pack02")]
-            NotebookId::N03BiasVariance => toggle_pair(&self.spec, "model=0", "model=1"),
-            #[cfg(feature = "pack04")]
-            NotebookId::N04RocPrDrift => {
-                toggle_pair(&self.spec, "drift_shift=0.45", "drift_shift=1.20")
-            }
-            #[cfg(feature = "pack03")]
-            NotebookId::N05RnaseqVolcano => {
-                toggle_pair(&self.spec, "lfc_thresh=1.00", "lfc_thresh=2.00")
-            }
-            #[cfg(feature = "pack06")]
-            NotebookId::N06BioAlign => toggle_pair(&self.spec, "view=0", "view=1"),
-            #[cfg(feature = "kit")]
-            other => kit_toggle(&self.spec, other),
-        };
+        let [from, to, _] = buttons(self.id);
+        let next = toggle_pair(&self.spec, from, to);
         let _ = self.apply_spec(&next);
         let _ = self.run_all(self.last_run_ms);
     }
 
     /// Trigger documented falsification perturbation (`OK:` -> `FALSIFIED:`).
     pub fn falsify(&mut self) {
-        let bad = match self.id {
-            #[cfg(feature = "pack01")]
-            NotebookId::N01Anscombe => "view=0\noutlier_y3=25.00\ndept_a_weight=1.00",
-            #[cfg(feature = "pack05")]
-            NotebookId::N02CpiStl => {
-                "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=0.00"
-            }
-            #[cfg(feature = "pack02")]
-            NotebookId::N03BiasVariance => "degree=5\nlambda=-0.5000\nnoise_std=0.25\nmodel=0",
-            #[cfg(feature = "pack04")]
-            NotebookId::N04RocPrDrift => {
-                "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.00"
-            }
-            #[cfg(feature = "pack03")]
-            NotebookId::N05RnaseqVolcano => {
-                "lfc_thresh=1.00\nfdr_alpha=0.0000\nmin_base_mean=10.00"
-            }
-            #[cfg(feature = "pack06")]
-            NotebookId::N06BioAlign => "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
-            #[cfg(feature = "kit")]
-            other => crate::nb_kit::buttons(other)[2],
-        };
+        let bad = buttons(self.id)[2];
         let _ = self.apply_spec(bad);
         let _ = self.run_all(self.last_run_ms);
     }
@@ -982,11 +943,66 @@ pub fn push_u32(out: &mut String, mut n: u32) {
     }
 }
 
-/// Swap the scenario pair of a notebook built on `nb_kit`.
-#[cfg(feature = "kit")]
-fn kit_toggle(spec: &str, id: NotebookId) -> String {
-    let [from, to, _] = crate::nb_kit::buttons(id);
-    toggle_pair(spec, from, to)
+/// Scenario pair (from, to) and falsifying spec of each notebook.
+const BUTTONS: &[(NotebookId, [&str; 3])] = &[
+    #[cfg(feature = "pack01")]
+    (
+        NotebookId::N01Anscombe,
+        ["view=0", "view=1", "view=0\noutlier_y3=25.00\ndept_a_weight=1.00"],
+    ),
+    #[cfg(feature = "pack05")]
+    (
+        NotebookId::N02CpiStl,
+        [
+            "period=10",
+            "period=7",
+            "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=0.00",
+        ],
+    ),
+    #[cfg(feature = "pack02")]
+    (
+        NotebookId::N03BiasVariance,
+        [
+            "model=0",
+            "model=1",
+            "degree=5\nlambda=-0.5000\nnoise_std=0.25\nmodel=0",
+        ],
+    ),
+    #[cfg(feature = "pack04")]
+    (
+        NotebookId::N04RocPrDrift,
+        [
+            "drift_shift=0.45",
+            "drift_shift=1.20",
+            "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.00",
+        ],
+    ),
+    #[cfg(feature = "pack03")]
+    (
+        NotebookId::N05RnaseqVolcano,
+        [
+            "lfc_thresh=1.00",
+            "lfc_thresh=2.00",
+            "lfc_thresh=1.00\nfdr_alpha=0.0000\nmin_base_mean=10.00",
+        ],
+    ),
+    #[cfg(feature = "pack06")]
+    (
+        NotebookId::N06BioAlign,
+        [
+            "view=0",
+            "view=1",
+            "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
+        ],
+    ),
+];
+
+/// The Scenario and Falsify buttons of `id`; notebooks built on `nb_kit` keep theirs there.
+fn buttons(id: NotebookId) -> [&'static str; 3] {
+    let own = BUTTONS.iter().find(|b| b.0 == id).map(|b| b.1);
+    #[cfg(feature = "kit")]
+    let own = own.or(Some(crate::nb_kit::buttons(id)));
+    own.unwrap_or([""; 3])
 }
 
 fn toggle_pair(spec: &str, a: &str, b: &str) -> String {
