@@ -1165,7 +1165,7 @@ fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
     }
 }
 
-/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08`, `-09` and `-10`.
+/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08`, `-09`, `-10` and `-12`.
 fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'static str); 4]> {
     let strokes = match slug {
         "sequence-of-returns-risk" => [
@@ -1224,6 +1224,33 @@ fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'st
                 "M 104 252 C 150 56 214 60 284 148 S 430 240 536 246",
             ),
             (&t.green, "M 202 88 V 112"),
+        ],
+        "purchasing-power-parity-fx" => [
+            (&t.text_muted, "M 104 224 H 536"),
+            (&t.green, "M 104 224 Q 320 206 536 176"),
+            (&t.blue, "M 104 108 Q 200 190 536 196"),
+            (
+                &t.accent,
+                "M 104 108 L 150 152 L 190 148 L 240 186 L 300 178 L 360 204 L 430 182 L 536 190",
+            ),
+        ],
+        "tips-breakeven-inflation" => [
+            (&t.text_muted, "M 104 180 H 536"),
+            (&t.green, "M 104 248 L 536 104"),
+            (&t.blue, "M 308 104 V 248"),
+            (&t.coral, "M 326 104 V 248"),
+        ],
+        "gini-tax-transfer-redistribution" => [
+            (&t.text_muted, "M 200 248 H 440 V 104"),
+            (&t.text_muted, "M 200 248 L 440 104"),
+            (
+                &t.coral,
+                "M 200 248 L 248 244 L 296 232 L 344 212 L 392 180 L 440 104",
+            ),
+            (
+                &t.green,
+                "M 200 248 L 248 238 L 296 222 L 344 198 L 392 162 L 440 104",
+            ),
         ],
         _ => return None,
     };
