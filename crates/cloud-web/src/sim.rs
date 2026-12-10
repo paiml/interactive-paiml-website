@@ -19,6 +19,10 @@ pub const TOTAL_TARGETS: usize = AZ_COUNT * TARGETS_PER_AZ;
 const LATENCY_WINDOW: usize = 256;
 /// Maximum simultaneous visual/tracked packets to bound memory.
 const MAX_IN_FLIGHT: usize = 512;
+/// Largest `dt` accepted by `step_fixed`, in seconds. A bake at 30 fps uses
+/// 1/30 s; 1.0 s leaves generous headroom while keeping the per-call arrival
+/// loop bounded (about arrival_rate * dt samples).
+pub const FIXED_DT_MAX: f64 = 1.0;
 
 /// Health state of an Availability Zone circuit breaker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,10 +237,12 @@ impl LoadBalancerSim {
     }
 
     /// Advances the simulation by exactly `dt` seconds with no clamping and no
-    /// wall clock. Non-finite or non-positive values are ignored. Two runs from
-    /// the same seed with the same fixed `dt` and step count are bit-identical.
+    /// wall clock. Non-finite, non-positive, or above `FIXED_DT_MAX` values are
+    /// ignored: arrivals are sampled per event, so an unbounded `dt` would not
+    /// terminate. Two runs from the same seed with the same fixed `dt` and step
+    /// count are bit-identical.
     pub fn step_fixed(&mut self, dt: f64) {
-        if !dt.is_finite() || dt <= 0.0 {
+        if !dt.is_finite() || dt <= 0.0 || dt > FIXED_DT_MAX {
             return;
         }
         self.advance(dt);
@@ -680,6 +686,35 @@ mod tests {
         let mut sim = LoadBalancerSim::new(4);
         sim.step_fixed(0.5);
         assert_eq!(sim.sim_time, 0.5);
+        assert_eq!(sim.steps, 1);
+    }
+
+    #[test]
+    fn step_fixed_ignores_dt_above_max() {
+        let mut sim = LoadBalancerSim::new(5);
+        sim.step_fixed(0.02);
+        let before = (
+            sim.steps,
+            sim.sim_time.to_bits(),
+            sim.area_in_flight.to_bits(),
+        );
+        sim.step_fixed(FIXED_DT_MAX + f64::EPSILON);
+        sim.step_fixed(1e15);
+        assert_eq!(
+            before,
+            (
+                sim.steps,
+                sim.sim_time.to_bits(),
+                sim.area_in_flight.to_bits()
+            )
+        );
+    }
+
+    #[test]
+    fn step_fixed_advances_at_exactly_max() {
+        let mut sim = LoadBalancerSim::new(6);
+        sim.step_fixed(FIXED_DT_MAX);
+        assert_eq!(sim.sim_time, FIXED_DT_MAX);
         assert_eq!(sim.steps, 1);
     }
 }
