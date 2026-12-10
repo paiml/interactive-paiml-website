@@ -22,6 +22,6 @@ Use `not measured` for any number that could not be read. Do not estimate it.
 
 ## Ledger
 
-| Date | (a) merge to live, min | (b) items live 24 h | (c) gate wall, min | (d) deploys per success | Ticket | PR | Expected to move | Value after |
+| Date | (a) merge to live, min | (b) items live 24 h | (c) run wall, min | (d) deploys per success | Ticket | PR | Expected to move | Value after |
 |---|---|---|---|---|---|---|---|---|
-| 2026-12-10 | not measured (main is two merges ahead of live, #136 and #137) | not measured | 9 min 47 s (run 48624780511, created 19:09:35Z, updated 19:19:22Z) | not measured (last run was cut off; fails on load, #139) | none (baseline) | #196 | none (baseline) | n/a |
+| 2026-12-10 | not measured: /api/v1/build.json not deployed yet; #141 recorded live 0090ac1; re-measure after the first deploy that ships build.json | not measured | 9 min 47 s (run 48624780511, whole run created 19:09:35Z to updated 19:19:22Z; job `gate` itself ran about 7 s) | not measured: #139 was closed as fixed by #191 (18:13:47Z) and the next main gate run (48613698430, 18:13:49Z) succeeded | none (baseline) | #196 | none (baseline) | n/a |
