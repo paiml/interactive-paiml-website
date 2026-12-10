@@ -4,7 +4,7 @@
 //! (Jakobsson-Fellman). Incomes and rates are illustrative, not survey data.
 
 use crate::common::{check_tol, fmt_fixed2, fmt_fixed4};
-use crate::model::{Bar, Ink, Line, ModelDef, Panel, ParamDef, Params, Verdict};
+use crate::model::{upright, Bar, Ink, Line, ModelDef, Panel, ParamDef, Params, Verdict};
 
 pub const MODEL: ModelDef = ModelDef {
     id: "f28",
@@ -188,12 +188,13 @@ fn pct(x: f64) -> String {
     format!("{}%", fmt_fixed2(x * 100.0))
 }
 
+fn poorest_first(income: &Fifths) -> bool {
+    income.windows(2).all(|w| w[0] <= w[1])
+}
+
 fn solve(p: &Params) -> Verdict {
     let o = apply(p);
-    check_tol(
-        o.after.windows(2).all(|w| w[0] <= w[1]),
-        "tax reorders the groups",
-    )?;
+    check_tol(poorest_first(&o.after), "tax reorders the groups")?;
     let (before, after) = (lorenz(&o.before), lorenz(&o.after));
     let kind = shape(&o.net_rate);
     check_tol(curves_hold(kind, &before, &after), "Lorenz curve is wrong")?;
@@ -216,13 +217,6 @@ fn curve_line(ink: Ink, width: f64, curve: &[f64; 6]) -> Line {
         .map(|(i, y)| (i as f64 * 20.0, y * 100.0))
         .collect();
     Line { ink, width, pts }
-}
-
-/// Curve height at a share of people in `[0, 1]`, in percent.
-fn height(curve: &[f64; 6], at: f64) -> f64 {
-    let i = ((at * 5.0) as usize).min(4);
-    let part = at * 5.0 - i as f64;
-    100.0 * (curve[i] * (1.0 - part) + curve[i + 1] * part)
 }
 
 fn share_bars(before: &[f64; 6], after: &[f64; 6]) -> Vec<Bar> {
@@ -256,17 +250,16 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
             legend: "Coral: before tax | Green: after tax and transfer | Muted: all equal",
             x: (0.0, 100.0),
             y: (0.0, 100.0),
-            marks: [&before, &after]
-                .map(|c| (Ink::Text, 100.0 * cursor, height(c, cursor)))
-                .to_vec(),
+            marks: Vec::new(),
+                upright(Ink::Text, 0.8, 100.0 * cursor, (0.0, 100.0)),
             lines: vec![
                 Line {
                     ink: Ink::Muted,
                     width: 1.0,
                     pts: vec![(0.0, 0.0), (100.0, 100.0)],
                 },
-                curve_line(Ink::Coral, 2.4, &before),
-                curve_line(Ink::Green, 2.4, &after),
+                curve_line(Ink::Coral, 4.4, &before),
+                curve_line(Ink::Green, 2.0, &after),
             ],
             bars: Vec::new(),
         },
@@ -300,7 +293,6 @@ mod tests {
         assert!((musgrave_thin(0.2, 0.1) - 1.125).abs() < 1e-12);
         assert!((incomes(0.52)[4] - 0.52).abs() < 1e-12);
         assert!((incomes(0.52).iter().sum::<f64>() - 1.0).abs() < 1e-12);
-        assert_eq!(height(&even, 1.0), 100.0);
     }
 
     #[test]
@@ -389,6 +381,8 @@ mod tests {
             assert!(!curves_hold(kind, &b, &a), "{kind:?}");
         }
         assert!(pairs_hold(&o));
+        assert!(poorest_first(&o.after));
+        assert!(!poorest_first(&[1.0, 2.0, 4.0, 3.0, 5.0]));
         o.net_rate.reverse();
         assert!(!pairs_hold(&o));
         assert!(gini(&a) < gini(&b));

@@ -88,6 +88,15 @@ pub struct Panel {
     pub marks: Vec<(Ink, f64, f64)>,
 }
 
+/// A vertical line across a panel's whole height.
+pub fn upright(ink: Ink, width: f64, x: f64, y: (f64, f64)) -> Line {
+    Line {
+        ink,
+        width,
+        pts: vec![(x, y.0), (x, y.1)],
+    }
+}
+
 /// Sample `f` at `n + 1` evenly spaced points of `[lo, hi]`.
 pub fn sample(ink: Ink, width: f64, lo: f64, hi: f64, f: impl Fn(f64) -> f64) -> Line {
     let n = 96;

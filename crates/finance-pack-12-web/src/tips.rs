@@ -3,7 +3,7 @@
 //! inflation-protected Treasury pay the same. Yields are illustrative inputs, not market data.
 
 use crate::common::{check_tol, fmt_fixed2};
-use crate::model::{sample, Ink, Line, ModelDef, Panel, ParamDef, Params, Verdict};
+use crate::model::{sample, upright, Ink, Line, ModelDef, Panel, ParamDef, Params, Verdict};
 
 pub const MODEL: ModelDef = ModelDef {
     id: "f23",
@@ -132,14 +132,6 @@ fn solve(p: &Params) -> Verdict {
     Ok((inv, met))
 }
 
-fn upright(ink: Ink, width: f64, x: f64, y: (f64, f64)) -> Line {
-    Line {
-        ink,
-        width,
-        pts: vec![(x, y.0), (x, y.1)],
-    }
-}
-
 /// TIPS lead over the Treasury (% a year) against the inflation that happens.
 fn lead_panel(p: &Params, cursor: f64) -> Panel {
     let [nominal, real, inflation, _] = unpack(p);
@@ -164,17 +156,15 @@ fn lead_panel(p: &Params, cursor: f64) -> Panel {
         legend: "Blue: exact breakeven | Coral: subtraction shortcut | Amber: your inflation",
         x,
         y,
-        marks: vec![
-            (Ink::Text, dot, lead(dot)),
-            (Ink::Accent, yours, lead(yours)),
-        ],
+        marks: vec![(Ink::Accent, yours, lead(yours))],
         lines: vec![
             Line {
                 ink: Ink::Muted,
                 width: 1.0,
                 pts: vec![(x.0, 0.0), (x.1, 0.0)],
             },
-            upright(Ink::Coral, 1.6, linear, y),
+            upright(Ink::Text, 0.8, dot, y),
+            upright(Ink::Coral, 4.0, linear, y),
             upright(Ink::Blue, 1.6, exact, y),
             sample(Ink::Green, 2.4, x.0, x.1, lead),
         ],
@@ -201,11 +191,12 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
             legend: "Green: TIPS, growing with your inflation | Blue: Treasury (illustrative)",
             x: (0.0, t),
             y: (low - pad, top + pad),
-            marks: vec![(Ink::Text, dot, tips(dot)), (Ink::Text, dot, treasury(dot))],
+            marks: Vec::new(),
             lines: vec![
                 sample(Ink::Muted, 1.0, 0.0, t, |_| 100.0),
-                sample(Ink::Blue, 2.4, 0.0, t, treasury),
-                sample(Ink::Green, 2.4, 0.0, t, tips),
+                upright(Ink::Text, 0.8, dot, (low - pad, top + pad)),
+                sample(Ink::Blue, 4.4, 0.0, t, treasury),
+                sample(Ink::Green, 2.0, 0.0, t, tips),
             ],
             bars: Vec::new(),
         },

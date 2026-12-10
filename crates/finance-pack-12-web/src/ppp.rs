@@ -3,7 +3,7 @@
 //! a set half-life, with optional shocks. Every series is synthetic, not market data.
 
 use crate::common::{check_tol, fmt_fixed2, fmt_fixed4};
-use crate::model::{Ink, Line, ModelDef, Panel, ParamDef, Params, Verdict};
+use crate::model::{upright, Ink, Line, ModelDef, Panel, ParamDef, Params, Verdict};
 
 pub const MODEL: ModelDef = ModelDef {
     id: "f19",
@@ -195,14 +195,6 @@ fn quarter_line(ink: Ink, width: f64, ys: impl Iterator<Item = f64>) -> Line {
     Line { ink, width, pts }
 }
 
-/// Value at a fractional year, along the drawn line between quarters.
-fn at_year(line: &Line, year: f64) -> f64 {
-    let pos = year * 4.0;
-    let q = (pos as usize).min(QUARTERS - 1);
-    let part = pos - q as f64;
-    line.pts[q].1 * (1.0 - part) + line.pts[q + 1].1 * part
-}
-
 /// Range of every line, padded so no curve touches the frame.
 fn padded_range(lines: &[Line], floor: f64) -> (f64, f64) {
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -220,21 +212,21 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
     let rho = quarterly_rho(p[1]);
     let fair = (0..=QUARTERS).map(|i| s.home[i] / s.foreign[i]);
     let smooth = move |q: f64| pct(gaps[0] * rho.powf(q));
-    let rates = vec![
-        quarter_line(Ink::Green, 2.0, fair),
-        quarter_line(Ink::Accent, 2.4, s.rate.iter().copied()),
+    let mut rates = vec![
+        quarter_line(Ink::Green, 4.4, fair),
+        quarter_line(Ink::Accent, 2.0, s.rate.iter().copied()),
     ];
     let real = log_gaps(&s);
-    let fades = vec![
+    let mut fades = vec![
         quarter_line(Ink::Muted, 1.0, real.iter().map(|_| 0.0)),
-        quarter_line(Ink::Blue, 1.6, (0..=QUARTERS).map(|q| smooth(q as f64))),
-        quarter_line(Ink::Coral, 2.4, real.iter().map(|g| pct(*g))),
+        quarter_line(Ink::Blue, 4.4, (0..=QUARTERS).map(|q| smooth(q as f64))),
+        quarter_line(Ink::Coral, 2.0, real.iter().map(|g| pct(*g))),
     ];
+    let half = (p[0] != 0.0).then(|| (Ink::Blue, p[1], smooth(4.0 * p[1])));
     let year = cursor * YEARS;
-    let mut marks = vec![(Ink::Text, year, at_year(&fades[2], year))];
-    if p[0] != 0.0 {
-        marks.insert(0, (Ink::Blue, p[1], smooth(4.0 * p[1])));
-    }
+    let (rates_y, fades_y) = (padded_range(&rates, 0.2), padded_range(&fades, 2.0));
+    rates.insert(0, upright(Ink::Text, 0.8, year, rates_y));
+    fades.insert(1, upright(Ink::Text, 0.8, year, fades_y));
     [
         Panel {
             title: format!(
@@ -243,11 +235,8 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
             ),
             legend: "Amber: the rate | Green: the PPP rate, home / foreign prices (synthetic)",
             x: (0.0, YEARS),
-            y: padded_range(&rates, 0.2),
-            marks: rates
-                .iter()
-                .map(|l| (Ink::Text, year, at_year(l, year)))
-                .collect(),
+            y: rates_y,
+            marks: Vec::new(),
             lines: rates,
             bars: Vec::new(),
         },
@@ -259,8 +248,8 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
             ),
             legend: "Coral: gap with shocks | Blue: gap without them, square at one half-life",
             x: (0.0, YEARS),
-            y: padded_range(&fades, 2.0),
-            marks,
+            y: fades_y,
+            marks: half.into_iter().collect(),
             lines: fades,
             bars: Vec::new(),
         },
