@@ -145,8 +145,10 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           listed="$(yq -o=json '.jobs["site-e2e"].strategy.matrix.include' .github/workflows/gate.yml | jq -r '.[].files' | tr ' ' '\n' | sed '/^$/d' | sort)"
-          # Cargo also auto-discovers tests/<name>/main.rs as a target, so count those too.
-          actual="$(cd site/e2e/tests && { for f in *.rs; do echo "${f%.rs}"; done; for d in */main.rs; do if test -e "${d}"; then dirname "${d}"; fi; done; } | sort)"
+          # The real test targets cargo builds: auto-discovered tests/*.rs and tests/*/main.rs,
+          # plus any [[test]] entry in the manifest.
+          actual="$(cargo metadata --locked --no-deps --format-version 1 --manifest-path site/e2e/Cargo.toml | jq -r '.packages[] | select(.name == "site-e2e") | .targets[] | select(.kind | index("test")) | .name' | sort)"
+          test -n "${actual}" || { echo "cargo metadata lists no test targets" >&2; exit 1; }
           dupes="$(uniq -d <<< "${listed}")"
           missing="$(comm -23 <(echo "${actual}") <(echo "${listed}"))"
           unknown="$(comm -13 <(echo "${actual}") <(echo "${listed}"))"
