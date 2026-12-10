@@ -568,6 +568,82 @@ pub struct NotebookEntry {
     pub citations: Vec<NotebookCitation>,
 }
 
+/// HTML valid floating-point number: optional "-", digits, optional "." digits, optional exponent.
+fn is_html_float(s: &str) -> bool {
+    let t = s.strip_prefix('-').unwrap_or(s);
+    let (num, exp) = t
+        .split_once(['e', 'E'])
+        .map_or((t, None), |(n, e)| (n, Some(e)));
+    let (int, frac) = num
+        .split_once('.')
+        .map_or((num, None), |(i, f)| (i, Some(f)));
+    let digits = |x: &str| !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit());
+    (digits(int) || (int.is_empty() && frac.is_some()))
+        && frac.is_none_or(digits)
+        && exp.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)))
+}
+
+/// Range bounds, step and val must be HTML floats that parse finite, step > 0, min <= max, val in range.
+fn check_range(
+    slug: &str,
+    key: &str,
+    min: &str,
+    max: &str,
+    step: &str,
+    val: &str,
+) -> Result<(), String> {
+    let bound = |s: &str| {
+        s.parse::<f64>()
+            .ok()
+            .filter(|x| x.is_finite() && is_html_float(s))
+            .ok_or_else(|| format!("{slug}: control '{key}' bound '{s}' is not a finite number"))
+    };
+    let (lo, hi, v) = (bound(min)?, bound(max)?, bound(val)?);
+    if bound(step)? <= 0.0 {
+        return Err(format!("{slug}: control '{key}' step {step} must be > 0"));
+    }
+    if lo > hi {
+        return Err(format!("{slug}: control '{key}' has min {min} > max {max}"));
+    }
+    if v < lo || v > hi {
+        return Err(format!(
+            "{slug}: control '{key}' has val {val} outside [{min}, {max}]"
+        ));
+    }
+    Ok(())
+}
+
+/// Reject parameter controls that would emit duplicate or empty input ids, or a bad range.
+pub fn validate_param_controls(n: &NotebookEntry) -> Result<(), String> {
+    let mut keys = BTreeSet::new();
+    for (i, c) in n.param_control.iter().enumerate() {
+        let key = match c {
+            NotebookParamControl::Range {
+                key,
+                min,
+                max,
+                step,
+                val,
+                ..
+            } => {
+                check_range(&n.slug, key, min, max, step, val)?;
+                key
+            }
+            NotebookParamControl::Select { key, .. } => key,
+        };
+        if key.is_empty() {
+            return Err(format!(
+                "{}: parameter control #{i} has an empty key",
+                n.slug
+            ));
+        }
+        if !keys.insert(key.as_str()) {
+            return Err(format!("{}: duplicate parameter key '{key}'", n.slug));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NotebooksFile {
@@ -1138,7 +1214,7 @@ fn validate_notebooks(entries: &[NotebookEntry]) -> Result<(), String> {
     Ok(())
 }
 
-fn load_notebooks_dir(dir: &Path) -> Result<Vec<NotebookEntry>, String> {
+pub fn load_notebooks_dir(dir: &Path) -> Result<Vec<NotebookEntry>, String> {
     let mut paths: Vec<_> = fmt_err(dir, fs::read_dir(dir))?
         .filter_map(Result::ok)
         .map(|e| e.path())
@@ -1153,6 +1229,9 @@ fn load_notebooks_dir(dir: &Path) -> Result<Vec<NotebookEntry>, String> {
     for p in paths {
         let file: NotebooksFile = read_toml(&p)?;
         out.extend(file.notebook);
+    }
+    for n in &out {
+        validate_param_controls(n)?;
     }
     validate_notebooks(&out)?;
     Ok(out)
