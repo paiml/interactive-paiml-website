@@ -311,13 +311,9 @@ fn fonts_for_tier(tier: ExportTier) -> (&'static str, &'static str) {
             "700 24px \"JetBrains Mono\",monospace",
             "600 26px \"JetBrains Mono\",monospace",
         ),
-        ExportTier::Hd1080p60 | ExportTier::Hd1080p30 => (
+        ExportTier::Hd1080p60 | ExportTier::Hd720p30 => (
             "700 18px \"JetBrains Mono\",monospace",
             "600 20px \"JetBrains Mono\",monospace",
-        ),
-        ExportTier::Hd720p30 => (
-            "700 14px \"JetBrains Mono\",monospace",
-            "600 16px \"JetBrains Mono\",monospace",
         ),
     }
 }
@@ -721,8 +717,8 @@ fn start_main_thread_backend(job: Rc<RefCell<ExportJob>>, requested: ExportTier)
                 j.backend = Some(ActiveBackend::WebCodecs(wc));
                 Ok(())
             } else {
-                // Safe MediaRecorder fallback locked to 1080p30 @ 6 Mbps
-                j.lock_tier(ExportTier::Hd1080p30);
+                // Safe MediaRecorder fallback locked to 720p30 @ 4 Mbps
+                j.lock_tier(ExportTier::Hd720p30);
                 MediaRecorderSession::start_from_canvas(&j.offscreen).map(|rec| {
                     j.backend = Some(ActiveBackend::Recorder(rec));
                 })

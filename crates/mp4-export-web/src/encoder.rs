@@ -448,7 +448,7 @@ impl MediaRecorderSession {
         let stream = cap_fn
             .call1(
                 canvas,
-                &JsValue::from_f64(f64::from(ExportTier::Hd1080p30.fps())),
+                &JsValue::from_f64(f64::from(ExportTier::Hd720p30.fps())),
             )
             .map_err(|_| "captureStream failed")?;
 
@@ -457,7 +457,7 @@ impl MediaRecorderSession {
         set_f64(
             &opts,
             "videoBitsPerSecond",
-            f64::from(ExportTier::Hd1080p30.bitrate_bps()),
+            f64::from(ExportTier::Hd720p30.bitrate_bps()),
         );
         let recorder = JsMediaRecorder::new_recorder(&stream, &opts);
 
