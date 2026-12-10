@@ -609,7 +609,7 @@ simulations_queue:
     title: "Logistic Map: Bifurcation Diagram & Fixed Point"
     dataset: "Synthetic pedagogical exact model (invented growth-rate inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "For r in (1, 3) the fixed point x* = 1 - 1/r satisfies |r x* (1 - x*) - x*| <= 1e-12 in f64."
+    contract: "For r in (1, 3) the returned x is the nonzero fixed point: x > 0, |x - (1 - 1/r)| <= 1e-12 and |r x (1 - x) - x| <= 1e-12 in f64, so x = 0 fails; r = 2 gives 0.5 and r = 2.5 gives 0.6."
     status: queued
   - id: S09
     slug: bubble-sort-pass-trace
@@ -627,7 +627,7 @@ simulations_queue:
     title: "Newsvendor Order Quantity & the Critical Fractile"
     dataset: "Synthetic pedagogical exact model (invented cost and demand inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Demand is discrete with 0 < c_u and 0 < c_o, where c_u is the underage cost per unit of unmet demand and c_o the overage cost per unsold unit, so the ratio c_u / (c_u + c_o) lies in (0,1); q* is the smallest integer q >= 0 with F(q) >= c_u / (c_u + c_o), which minimises expected cost over integer q."
+    contract: "Demand is discrete with 0 < c_u and 0 < c_o, where c_u is the underage cost per unit of unmet demand and c_o the overage cost per unsold unit, so the ratio c_u / (c_u + c_o) lies in (0,1); F(q) = P(D <= q) for demand D, and q* is the smallest integer q >= 0 with F(q) >= c_u / (c_u + c_o), which minimises expected cost over integer q."
     status: queued
   - id: S12
     slug: nagel-schreckenberg-traffic
@@ -645,13 +645,13 @@ simulations_queue:
     title: "Schelling Neighborhood Segregation: Agent Conservation"
     dataset: "Synthetic pedagogical exact model (invented preference inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "On an 8-neighbour (Moore) grid, an agent with zero occupied neighbours counts as satisfied, an agent is satisfied iff its same-type share of occupied neighbours is >= its threshold, and only unsatisfied agents move, each to a vacant cell, so type counts are unchanged and no cell holds two agents."
+    contract: "On an 8-neighbour (Moore) grid, an agent with zero occupied neighbours counts as satisfied, each agent has a threshold in [0,1] and is satisfied iff its same-type share of occupied neighbours is >= that threshold, and only unsatisfied agents move, each to a vacant cell, so type counts are unchanged and no cell holds two agents."
     status: queued
   - id: S14
     slug: forest-fire-percolation
     pack: sim-pack-11
     route: /simulations/forest-fire-percolation/
-    title: "Forest Fire Percolation: Burned Cell Monotonicity"
+    title: "Forest Fire Spread: Ignition Only by Neighbour Contact"
     dataset: "Synthetic pedagogical exact model (invented ignition inputs, no external data)"
     license_spdx: "CC0-1.0"
     contract: "Ignition happens only by spread from a burning 4-neighbour at the previous step, plus the initial burning set at step 0 (no lightning or spontaneous ignition), so each newly burned cell at step t >= 1 is 4-adjacent to a cell burning at step t-1, and a planted lightning strike fails."
