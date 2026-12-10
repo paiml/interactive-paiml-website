@@ -1165,7 +1165,7 @@ fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
     }
 }
 
-/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08`, `finance-pack-10` and `finance-pack-11`.
+/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08` to `-11`.
 fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'static str); 4]> {
     let strokes = match slug {
         "sequence-of-returns-risk" => [
@@ -1185,6 +1185,24 @@ fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'st
             (&t.blue, "M 104 248 L 500 88"),
             (&t.coral, "M 104 248 Q 300 169 536 124"),
             (&t.green, "M 104 248 Q 320 206 536 182"),
+        ],
+        "dollar-cost-averaging-vs-lump-sum" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.accent, "M 104 216 L 190 178 L 270 200 L 370 136 L 440 154 L 536 100"),
+            (&t.blue, "M 104 216 L 190 208 L 270 206 L 370 160 L 440 170 L 536 124"),
+            (&t.green, "M 120 248 V 238 M 150 248 V 238 M 180 248 V 238 M 210 248 V 238"),
+        ],
+        "equity-risk-premium-decomposition" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.green, "M 120 248 V 214 H 180 V 180 H 240 V 144 H 300 V 108 H 360"),
+            (&t.blue, "M 380 108 V 176 H 440"),
+            (&t.accent, "M 360 108 H 380 M 460 248 V 176 H 520 V 248"),
+        ],
+        "portfolio-rebalancing-bonus" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.coral, "M 104 190 L 180 172 L 250 180 L 340 142 L 430 130 L 536 102"),
+            (&t.green, "M 104 190 L 180 172 V 190 L 250 200 V 190 L 340 160 V 190 L 430 180 V 190 L 536 166"),
+            (&t.accent, "M 104 190 H 128"),
         ],
         "tax-advantaged-compound-drag" => [
             (&t.text_muted, "M 104 252 H 536"),
