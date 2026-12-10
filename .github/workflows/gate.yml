@@ -146,15 +146,29 @@ jobs:
           export LC_ALL=C
           listed="$(yq -o=json '.jobs["site-e2e"].strategy.matrix.include' .github/workflows/gate.yml | jq -r '.[].files' | tr ' ' '\n' | sed '/^$/d' | sort)"
           # The real test targets cargo builds: auto-discovered tests/*.rs and tests/*/main.rs,
-          # plus any [[test]] entry in the manifest.
-          actual="$(cargo metadata --locked --no-deps --format-version 1 --manifest-path site/e2e/Cargo.toml | jq -r '.packages[] | select(.name == "site-e2e") | .targets[] | select(.kind | index("test")) | .name' | sort)"
-          test -n "${actual}" || { echo "cargo metadata lists no test targets" >&2; exit 1; }
+          # plus any [[test]] entry in the manifest, each with its source path.
+          targets="$(cargo metadata --locked --no-deps --format-version 1 --manifest-path site/e2e/Cargo.toml | jq -r '.packages[] | select(.name == "site-e2e") | .targets[] | select(.kind | index("test")) | "\(.name) \(.src_path)"' | sort)"
+          test -n "${targets}" || { echo "cargo metadata lists no test targets" >&2; exit 1; }
+          actual="$(cut -d' ' -f1 <<< "${targets}" | sort)"
+          srcs="$(cut -d' ' -f2- <<< "${targets}" | sort)"
+          root="$(cd site/e2e && pwd -P)"
+          # Every on-disk test source is the source of exactly one target (a [[test]] of the same
+          # name shadows tests/<name>.rs, so that file would be owned by no target).
+          disk=""
+          for f in site/e2e/tests/*.rs site/e2e/tests/*/main.rs; do
+            if test -e "${f}"; then disk="${disk}${root}/${f#site/e2e/}"$'\n'; fi
+          done
+          disk="$(sort <<< "${disk}" | sed '/^$/d')"
           dupes="$(uniq -d <<< "${listed}")"
           missing="$(comm -23 <(echo "${actual}") <(echo "${listed}"))"
           unknown="$(comm -13 <(echo "${actual}") <(echo "${listed}"))"
+          owned_twice="$(uniq -d <<< "${srcs}")"
+          unowned="$(comm -23 <(sed '/^$/d' <<< "${disk}") <(cut -d' ' -f2- <<< "${targets}" | sort))"
           test -z "${dupes}" || { echo "in two shards: ${dupes}" >&2; exit 1; }
           test -z "${missing}" || { echo "in no shard: ${missing}" >&2; exit 1; }
           test -z "${unknown}" || { echo "shard names no test file: ${unknown}" >&2; exit 1; }
+          test -z "${owned_twice}" || { echo "two targets share a source: ${owned_twice}" >&2; exit 1; }
+          test -z "${unowned}" || { echo "test source owned by no target: ${unowned}" >&2; exit 1; }
           echo "test files, each in exactly one shard: $(wc -l <<< "${actual}")"
       - name: E2E Playbook & Headless Chrome Probar Gate
         if: matrix.shard == 'playbook'
