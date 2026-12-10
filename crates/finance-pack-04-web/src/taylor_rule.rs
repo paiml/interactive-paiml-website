@@ -1,6 +1,7 @@
 //! F07: Taylor Rule vs Effective Federal Funds Rate (1960-2024) (`taylor-rule-fed-funds`).
 //! Pure-Rust `f64` Taylor (1993) / Taylor (1999) monetary policy rule with ZLB floor toggle,
-//! grounded in FRED `FEDFUNDS`, `PCEPILFE` (Core PCE YoY %), and `GDPC1`/`GDPPOT` (CBO Output Gap %).
+//! with recorded FRED `FEDFUNDS` and `PCEPILFE` (Core PCE YoY %). The output gap column is approximate,
+//! not the published series, so the rule's rate and the stance gap are illustrations.
 
 use crate::common::{
     check_tol, fmt_fixed2, fmt_fixed4, fmt_sci1, in_closed, parse_kv_pairs, quantize_4,
@@ -339,12 +340,12 @@ impl TaylorRuleSim {
         let gap = policy_stance_gap(&self.params, row);
         let stance = if gap >= 0.0 { "tighter" } else { "looser" };
         format!(
-            "FRED {} FFR={}% Taylor={}% Gap={}% ({stance}) | PCE={}% Ygap={}%",
+            "{} FRED FFR={}% PCE={}% | Illustrative Taylor={}% stance={}% ({stance}) | Approximate output gap={}%",
             row.year,
             fmt_fixed2(row.fedfunds),
+            fmt_fixed2(row.core_pce),
             fmt_fixed2(i_t),
             fmt_fixed2(gap),
-            fmt_fixed2(row.core_pce),
             fmt_fixed2(row.output_gap)
         )
     }
@@ -379,7 +380,8 @@ mod tests {
         let mut sim = TaylorRuleSim::new(MonetaryRegime::Taylor1993Baseline);
         assert!(sim.invariant_ok());
         assert!(sim.invariant_text().starts_with("OK:"));
-        assert!(sim.metric_text().contains("FRED 1993"));
+        assert!(sim.metric_text().starts_with("1993 FRED FFR="));
+        assert!(sim.metric_text().contains("Approximate output gap="));
 
         let spec = sim.params.to_spec();
         let parsed = TaylorParams::from_spec(&spec).unwrap();

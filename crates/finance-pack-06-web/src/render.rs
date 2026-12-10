@@ -558,7 +558,7 @@ fn draw_snowball_pb_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &F
     );
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(
-        "Coral: Historical (r-g) Snowball Term (% GDP) | Blue: Historical Primary Balance (% GDP)",
+        "Coral: (r-g) snowball term | Blue: approximate primary balance, not the published series",
         px + 10.0,
         py + ph - 6.0,
     );
