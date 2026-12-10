@@ -7,7 +7,7 @@ use crate::catalog::GameTarget;
 use crate::cdp::{CdpDriver, ChromeProcess};
 use crate::clock::VIRTUAL_CLOCK_INIT_JS;
 use crate::ctx_err;
-use crate::runner::{verify_game_changing, verify_game_with_driver};
+use crate::runner::{verify_game_changing, verify_game_with_driver, GameRunTelemetry};
 use crate::server::StaticServer;
 use std::fs;
 use std::path::Path;
@@ -123,6 +123,50 @@ fn change_before_replay(root: &Path, slug: &str) -> Result<(), String> {
     ctx_err("change fixture", fs::write(path, html))
 }
 
+/// Each defective fixture and the checks it must fail, and no others. An empty list marks a
+/// page whose injected fault is itself an error, so an error kills it too.
+const MUTANTS: &[(&str, &[&str])] = &[
+    ("console-error", &[]),
+    ("http-404", &[]),
+    (
+        "frozen-canvas",
+        &["canvas_animated", "deterministic_replay"],
+    ),
+    (
+        "swallowed-keydown",
+        &[
+            "input_responded",
+            "key_action_responded",
+            "differential_input_ok",
+        ],
+    ),
+    ("nondeterministic", &["deterministic_replay"]),
+];
+
+/// Accept `outcome` only if it shows the fixture `slug` was caught for its own defect.
+fn check_killed(
+    slug: &str,
+    must_fail: &[&str],
+    outcome: Result<GameRunTelemetry, String>,
+) -> Result<(), String> {
+    let failed = match outcome {
+        Err(_) if must_fail.is_empty() => return Ok(()),
+        Err(e) => return Err(format!("cdp self-test mutant '{slug}' was not tested: {e}")),
+        Ok(t) => t.failed_checks(),
+    };
+    if failed.is_empty() {
+        return Err(format!(
+            "cdp self-test mutant '{slug}' unexpectedly passed live detection"
+        ));
+    }
+    if must_fail.is_empty() || failed == must_fail {
+        return Ok(());
+    }
+    Err(format!(
+        "cdp self-test mutant '{slug}' failed {failed:?}, but must fail exactly {must_fail:?}"
+    ))
+}
+
 /// Run the 6 real-HTML CDP self-test fixtures, written under `root` and served by `server`,
 /// against any `CdpDriver`.
 pub fn run_self_test_cdp_with_driver(
@@ -137,22 +181,11 @@ pub fn run_self_test_cdp_with_driver(
     }
     let mut log = vec!["cdp-positive-control: PASS".to_string()];
 
-    for slug in [
-        "console-error",
-        "http-404",
-        "frozen-canvas",
-        "swallowed-keydown",
-        "nondeterministic",
-    ] {
+    for &(slug, must_fail) in MUTANTS {
         let outcome = verify_game_changing(driver, server, &fixture_target(slug), &mut || {
             change_before_replay(root, slug)
         });
-        let passed = matches!(outcome, Ok(ref t) if t.all_passed());
-        if passed {
-            return Err(format!(
-                "cdp self-test mutant '{slug}' unexpectedly passed live detection"
-            ));
-        }
+        check_killed(slug, must_fail, outcome)?;
         log.push(format!("cdp-mutant-killed: {slug}"));
     }
     Ok(log)
@@ -184,9 +217,13 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::cell::Cell;
+    use std::path::PathBuf;
 
     struct FixtureMockDriver {
+        root: PathBuf,
         route: String,
+        metric: String,
+        refuse_changed: bool,
         steps: u64,
         paused: bool,
         human: bool,
@@ -196,6 +233,21 @@ mod tests {
     }
 
     impl FixtureMockDriver {
+        fn new(root: &Path) -> Self {
+            Self {
+                root: root.to_path_buf(),
+                route: String::new(),
+                metric: String::new(),
+                refuse_changed: false,
+                steps: 0,
+                paused: false,
+                human: false,
+                frame: Cell::new(1),
+                pass_mutants: false,
+                fail_positive: false,
+            }
+        }
+
         fn probe_json(&self) -> serde_json::Value {
             let is_frozen = self.route.contains("frozen-canvas") && !self.pass_mutants;
             let v = if is_frozen { 0 } else { self.frame.get() };
@@ -222,7 +274,7 @@ mod tests {
             json!({
                 "steps": self.steps, "poster_hidden": true, "canvas_visible": true,
                 "wasm_mounted": true, "scenario_text": scen, "invariant_text": inv,
-                "metric_text": "SCORE 0", "canvas_clip": {"w":320.0,"h":180.0},
+                "metric_text": self.metric, "canvas_clip": {"w":320.0,"h":180.0},
                 "canvas_center": {"x":160.0,"y":90.0}, "scenario_btn": {"x":10.0,"y":10.0},
                 "toggle_btn": {"x":20.0,"y":10.0}, "reset_btn": {"x":30.0,"y":10.0}
             })
@@ -235,8 +287,14 @@ mod tests {
             self.steps = 0;
             self.paused = false;
             self.human = false;
-            if !url.contains("nondeterministic") || self.pass_mutants {
-                self.frame.set(1);
+            self.frame.set(1);
+            let (_, slug) = url.split_once("/fixtures/").unwrap();
+            let page = self.root.join("fixtures").join(slug).join("index.html");
+            let html = fs::read_to_string(page).unwrap();
+            let (_, metric) = html.split_once("<span data-sim-metric>").unwrap();
+            self.metric = metric.split_once('<').unwrap().0.to_string();
+            if self.refuse_changed && self.metric != "SCORE 0" {
+                return Err("page did not load".into());
             }
             Ok(())
         }
@@ -318,15 +376,7 @@ mod tests {
         write_cdp_fixtures(&dir).unwrap();
         let srv = StaticServer::start(dir.clone()).unwrap();
 
-        let mut ok_drv = FixtureMockDriver {
-            route: String::new(),
-            steps: 0,
-            paused: false,
-            human: false,
-            frame: Cell::new(1),
-            pass_mutants: false,
-            fail_positive: false,
-        };
+        let mut ok_drv = FixtureMockDriver::new(&dir);
         assert!(ok_drv
             .grant_clipboard_permission("http://127.0.0.1")
             .is_ok());
@@ -343,29 +393,53 @@ mod tests {
             .unwrap()
             .is_empty());
 
-        let mut bad_pos = FixtureMockDriver {
-            route: String::new(),
-            steps: 0,
-            paused: false,
-            human: false,
-            frame: Cell::new(1),
-            pass_mutants: false,
-            fail_positive: true,
-        };
+        let mut bad_pos = FixtureMockDriver::new(&dir);
+        bad_pos.fail_positive = true;
         assert!(run_self_test_cdp_with_driver(&mut bad_pos, &srv, &dir).is_err());
 
-        let mut leaky = FixtureMockDriver {
-            route: String::new(),
-            steps: 0,
-            paused: false,
-            human: false,
-            frame: Cell::new(1),
-            pass_mutants: true,
-            fail_positive: false,
-        };
+        let mut leaky = FixtureMockDriver::new(&dir);
+        leaky.pass_mutants = true;
         assert!(run_self_test_cdp_with_driver(&mut leaky, &srv, &dir).is_err());
         assert!(run_self_test_cdp("/nonexistent-chrome-bin").is_err());
 
+        drop(srv);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Run the self-test on fresh pages, rewriting the copy of them in `changed` under the
+    /// same directory, with a driver that may refuse to load a rewritten page.
+    fn self_test_error(name: &str, changed: &str, refuse_changed: bool) -> String {
+        let dir = std::env::temp_dir().join(format!("ipaiml-cdp-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        write_cdp_fixtures(&dir).unwrap();
+        let srv = StaticServer::start(dir.clone()).unwrap();
+        let mut driver = FixtureMockDriver::new(&dir);
+        driver.refuse_changed = refuse_changed;
+        let result = run_self_test_cdp_with_driver(&mut driver, &srv, &dir.join(changed));
+        drop(srv);
+        let _ = fs::remove_dir_all(&dir);
+        result.expect_err("the self-test must fail")
+    }
+
+    #[test]
+    fn an_error_is_not_a_killed_nondeterministic_mutant() {
+        let load = self_test_error("load", "", true);
+        let said = "mutant 'nondeterministic' was not tested: page did not load";
+        assert!(load.contains(said), "{load}");
+        let write = self_test_error("write", "absent", false);
+        let said = "mutant 'nondeterministic' was not tested: change fixture";
+        assert!(write.contains(said), "{write}");
+    }
+
+    #[test]
+    fn a_mutant_that_fails_another_check_is_not_killed() {
+        let dir = std::env::temp_dir().join(format!("ipaiml-cdp-other-{}", std::process::id()));
+        write_cdp_fixtures(&dir).unwrap();
+        let srv = StaticServer::start(dir.clone()).unwrap();
+        let mut driver = FixtureMockDriver::new(&dir);
+        let run = verify_game_with_driver(&mut driver, &srv, &fixture_target("frozen-canvas"));
+        let err = check_killed("nondeterministic", &["deterministic_replay"], run).unwrap_err();
+        assert!(err.contains("canvas_animated"), "{err}");
         drop(srv);
         let _ = fs::remove_dir_all(&dir);
     }

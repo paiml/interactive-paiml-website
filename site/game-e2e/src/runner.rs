@@ -44,28 +44,35 @@ impl GameRunTelemetry {
     /// True iff every playability, rendering, input, resize, and error-free check passed.
     #[must_use]
     pub fn all_passed(&self) -> bool {
+        self.failed_checks().is_empty()
+    }
+
+    /// The names of the checks that failed.
+    pub(crate) fn failed_checks(&self) -> Vec<&'static str> {
         [
-            self.wasm_compiled,
-            self.console_error_count == 0,
-            self.http_error_count == 0,
-            self.poster_hidden,
-            self.canvas_non_blank,
-            self.canvas_animated,
-            self.steps_advanced,
-            self.steps_after > self.steps_before,
-            self.input_responded,
-            self.human_ai_toggled,
-            self.key_action_responded,
-            self.differential_input_ok,
-            self.pause_froze_steps,
-            self.resume_advanced_steps,
-            self.reset_clean,
-            self.resize_responsive,
-            self.deterministic_replay,
-            self.invariant_ok,
+            ("wasm_compiled", self.wasm_compiled),
+            ("console_error_count", self.console_error_count == 0),
+            ("http_error_count", self.http_error_count == 0),
+            ("poster_hidden", self.poster_hidden),
+            ("canvas_non_blank", self.canvas_non_blank),
+            ("canvas_animated", self.canvas_animated),
+            ("steps_advanced", self.steps_advanced),
+            ("steps_after", self.steps_after > self.steps_before),
+            ("input_responded", self.input_responded),
+            ("human_ai_toggled", self.human_ai_toggled),
+            ("key_action_responded", self.key_action_responded),
+            ("differential_input_ok", self.differential_input_ok),
+            ("pause_froze_steps", self.pause_froze_steps),
+            ("resume_advanced_steps", self.resume_advanced_steps),
+            ("reset_clean", self.reset_clean),
+            ("resize_responsive", self.resize_responsive),
+            ("deterministic_replay", self.deterministic_replay),
+            ("invariant_ok", self.invariant_ok),
         ]
         .into_iter()
-        .all(|ok| ok)
+        .filter(|&(_, ok)| !ok)
+        .map(|(name, _)| name)
+        .collect()
     }
 }
 
