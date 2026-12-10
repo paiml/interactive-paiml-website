@@ -494,6 +494,9 @@ mod tests {
             st.steps = 0;
             st.paused = false;
             st.human = false;
+            if !st.route.contains("nondeterministic") {
+                st.frame = 0;
+            }
         } else if method == "Runtime.evaluate" {
             let expr = req["params"]["expression"].as_str().unwrap_or("");
             return mock_eval_reply(expr, st);
@@ -640,6 +643,7 @@ mod tests {
         .expect("cdp self-test via run_cli");
         assert!(cdp_st.contains("cdp-positive-control: PASS"));
         assert!(cdp_st.contains("cdp-mutant-killed: swallowed-keydown"));
+        assert!(cdp_st.contains("cdp-mutant-killed: nondeterministic"));
 
         // Exercise --build success path (into temp dir) failing cleanly at missing Chrome binary.
         let built_pub = tmp.join("built-public");

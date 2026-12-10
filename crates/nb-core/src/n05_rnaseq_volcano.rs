@@ -249,6 +249,10 @@ impl DagStages for N05Runner<'_> {
             &self.vp.lfcs,
             &self.vp.ys,
             &self.vp.labels,
+            (
+                self.params.lfc_thresh,
+                -self.params.fdr_alpha.max(1e-300).log10(),
+            ),
             self.width,
             self.height,
         ));
@@ -336,6 +340,25 @@ mod tests {
         assert!(ev.assertion_ok, "{}", ev.assertion_msg);
         assert_eq!(ev.passed_count, 38);
         assert!(ev.sig_count >= 20);
+
+        // Either threshold redraws the plot.
+        for moved in [
+            N05Params {
+                lfc_thresh: def.lfc_thresh + 1.0,
+                ..def
+            },
+            N05Params {
+                fdr_alpha: def.fdr_alpha / 10.0,
+                ..def
+            },
+        ] {
+            let ev_moved = evaluate(moved, &sel, 640.0, 360.0);
+            assert_ne!(
+                ev_moved.plot.digest_hex(),
+                ev.plot.digest_hex(),
+                "{moved:?}"
+            );
+        }
 
         // Falsification via alpha <= 0
         let bad = N05Params {

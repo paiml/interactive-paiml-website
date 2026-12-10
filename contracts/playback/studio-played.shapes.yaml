@@ -74,11 +74,12 @@ shapes:
         minCount: 1
         maxCount: 1
         hasValue: true
+      # Present only where an adapter reports it, and then true. Which runs must report it
+      # is `replay-required-run`, below.
       - path: pb:deterministicReplay
         datatype: xsd:boolean
-        minCount: 1
         maxCount: 1
-        hasValue: true
+        in: [true]
       - path: pb:invariantOk
         datatype: xsd:boolean
         minCount: 1
@@ -125,6 +126,10 @@ shapes:
         minCount: 1
         maxCount: 1
         hasValue: true
+
+  - id: replay-required-run
+    targetClass: ont:ReplayRequiredRun
+    properties:
       - path: pb:deterministicReplay
         datatype: xsd:boolean
         minCount: 1

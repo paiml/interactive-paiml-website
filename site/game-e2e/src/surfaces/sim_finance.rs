@@ -65,7 +65,7 @@ pub fn verify_sim_or_finance(
         canvas_non_blank: non_blank,
         differential_input_ok: diff_ok,
         resize_responsive: resize_ok,
-        deterministic_replay: true,
+        deterministic_replay: None,
         invariant_ok: editor_ok && non_blank,
         assertion_passed: non_blank && diff_ok && resize_ok && editor_ok,
         frame_hash_before: frame_a.frame_hash,
