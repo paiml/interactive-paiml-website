@@ -1571,9 +1571,54 @@ mod tests {
 
     #[test]
     fn valid_row_controls_pass_validation() {
-        let n = entry_with("");
-        assert!(crate::content::validate_param_controls(&n).is_ok());
+        let fixture: Fixture = toml::from_str(include_str!(
+            "../../content/notebooks/fixtures/param-controls.toml"
+        ))
+        .expect("fixture parses");
+        assert!(crate::content::validate_param_controls(&fixture.notebook[0]).is_ok());
         assert!(crate::content::validate_param_controls(&entry_with(RANGE_OK)).is_ok());
+    }
+
+    #[test]
+    fn non_finite_bounds_are_rejected() {
+        for bad in ["NaN", "inf", "-inf"] {
+            for field in ["min", "max", "step", "val"] {
+                let mut row = [("min", "0"), ("max", "1"), ("step", "1"), ("val", "0")];
+                for slot in row.iter_mut().filter(|s| s.0 == field) {
+                    slot.1 = bad;
+                }
+                let body: String = row
+                    .iter()
+                    .map(|(k, v)| format!("{k} = \"{v}\"\n"))
+                    .collect();
+                let err = rejected(&format!(
+                    "[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\n{body}"
+                ));
+                assert!(
+                    err.contains("is not a finite number"),
+                    "{bad} in {field}: {err}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn non_numeric_bound_is_rejected() {
+        let err = rejected("[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\nmin = \"abc\"\nmax = \"1\"\nstep = \"1\"\nval = \"0\"\n");
+        assert!(err.contains("control 'gain' bound 'abc'"), "{err}");
+    }
+
+    #[test]
+    fn invalid_row_fails_load_notebooks_dir() {
+        let dir = std::env::temp_dir().join(format!("ipw-rm11a2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let text = include_str!("../../content/notebooks/fixtures/param-controls.toml")
+            .replace("min = \"0.10\"", "min = \"NaN\"");
+        std::fs::write(dir.join("bad.toml"), text).expect("write fixture");
+        let err = crate::content::load_notebooks_dir(&dir).expect_err("invalid row must fail");
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+        assert!(err.contains("fixture-param-controls"), "{err}");
+        assert!(err.contains("is not a finite number"), "{err}");
     }
 
     #[test]

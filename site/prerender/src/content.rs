@@ -568,13 +568,23 @@ pub struct NotebookEntry {
     pub citations: Vec<NotebookCitation>,
 }
 
-/// Range bounds must parse as numbers, satisfy min <= max, and contain val.
-fn check_range(slug: &str, key: &str, min: &str, max: &str, val: &str) -> Result<(), String> {
+/// Range bounds, step and val must parse as finite numbers, satisfy min <= max, and contain val.
+fn check_range(
+    slug: &str,
+    key: &str,
+    min: &str,
+    max: &str,
+    step: &str,
+    val: &str,
+) -> Result<(), String> {
     let bound = |s: &str| {
         s.parse::<f64>()
-            .map_err(|_| format!("{slug}: '{s}' is not a number"))
+            .ok()
+            .filter(|x| x.is_finite())
+            .ok_or_else(|| format!("{slug}: control '{key}' bound '{s}' is not a finite number"))
     };
     let (lo, hi, v) = (bound(min)?, bound(max)?, bound(val)?);
+    bound(step)?;
     if lo > hi {
         return Err(format!("{slug}: control '{key}' has min {min} > max {max}"));
     }
@@ -589,18 +599,26 @@ fn check_range(slug: &str, key: &str, min: &str, max: &str, val: &str) -> Result
 /// Reject parameter controls that would emit duplicate or empty input ids, or a bad range.
 pub fn validate_param_controls(n: &NotebookEntry) -> Result<(), String> {
     let mut keys = BTreeSet::new();
-    for c in &n.param_control {
+    for (i, c) in n.param_control.iter().enumerate() {
         let key = match c {
             NotebookParamControl::Range {
-                key, min, max, val, ..
+                key,
+                min,
+                max,
+                step,
+                val,
+                ..
             } => {
-                check_range(&n.slug, key, min, max, val)?;
+                check_range(&n.slug, key, min, max, step, val)?;
                 key
             }
             NotebookParamControl::Select { key, .. } => key,
         };
         if key.is_empty() {
-            return Err(format!("{}: parameter control has an empty key", n.slug));
+            return Err(format!(
+                "{}: parameter control #{i} has an empty key",
+                n.slug
+            ));
         }
         if !keys.insert(key.as_str()) {
             return Err(format!("{}: duplicate parameter key '{key}'", n.slug));
@@ -1179,7 +1197,7 @@ fn validate_notebooks(entries: &[NotebookEntry]) -> Result<(), String> {
     Ok(())
 }
 
-fn load_notebooks_dir(dir: &Path) -> Result<Vec<NotebookEntry>, String> {
+pub fn load_notebooks_dir(dir: &Path) -> Result<Vec<NotebookEntry>, String> {
     let mut paths: Vec<_> = fmt_err(dir, fs::read_dir(dir))?
         .filter_map(Result::ok)
         .map(|e| e.path())
