@@ -21,8 +21,17 @@ PLAYBOOK_FILE="${ROOT_DIR}/playbooks/site-e2e.yaml"
 DRY_RUN=0
 TMP_WORK=''
 TMP_WASM_STAGE=''
+# Stage timing (RM-08): TIMING_T0 is set when deploy_site starts; T_* are seconds since it, set at each stage end.
+TIMING_T0=''
+T_PRE=0
+T_SNAP=0
+T_UPLOAD=0
+T_INV=0
+T_POST=0
 
 cleanup() {
+    # The timing line prints on success from deploy_site and on failure here (once).
+    print_timing
     if [ -n "${TMP_WASM_STAGE}" ] && [ -e "${TMP_WASM_STAGE}" ]; then
         rm -rf -- "${TMP_WASM_STAGE:?}"
     fi
@@ -403,8 +412,12 @@ run_post_deploy_layout_gate() {
 
 deploy_site() {
     local dir="$1"
-    local t_start="${SECONDS}"
-    local e_pre=0 e_snap=0 e_upload=0 e_inv=0 e_post=0
+    TIMING_T0="${SECONDS}"
+    T_PRE=0
+    T_SNAP=0
+    T_UPLOAD=0
+    T_INV=0
+    T_POST=0
     validate_safe_path "${dir}"
     validate_safe_path "${BUCKET}"
     # Both gates are plain calls so errexit stays on inside them; never append `|| ...`.
@@ -413,6 +426,10 @@ deploy_site() {
     run_pre_deploy_layout_gate "${dir}"
     if [ "${DRY_RUN}" -eq 0 ] && ! command -v aws >/dev/null 2>&1; then
         die "aws CLI not found on PATH"
+    fi
+    # The read-back needs jq: refuse before anything is published, not after the cutover.
+    if [ "${DRY_RUN}" -eq 0 ] && ! command -v jq >/dev/null 2>&1; then
+        die "jq not found on PATH"
     fi
 
     local -a js_includes=(--exclude "*")
@@ -448,13 +465,13 @@ deploy_site() {
     stage_compressed_wasm "${dir}" "${wasm_stage}" "${wasm_encoding}"
     local wasm_probe_key=''
     wasm_probe_key="$(first_staged_wasm_key "${wasm_stage}")"
-    e_pre=$((SECONDS - t_start))
+    T_PRE=$((SECONDS - TIMING_T0))
 
     # 1. Pre-cutover snapshot (excludes _backups/ to prevent recursion)
     run_cmd aws s3 sync "s3://${BUCKET}/" "${backup_prefix}" \
         --region "${REGION}" \
         --exclude "_backups/*"
-    e_snap=$((SECONDS - t_start))
+    T_SNAP=$((SECONDS - TIMING_T0))
 
     # 2. Non-destructive upload WITHOUT --delete (never uploads .active-bundles).
     # Order is load-bearing (RM-06): immutable hash-named bundles and posters first, then the
@@ -541,31 +558,61 @@ deploy_site() {
         --exclude ".active-bundles" \
         --content-type "text/html; charset=utf-8" \
         --cache-control "public, max-age=300, must-revalidate"
-    e_upload=$((SECONDS - t_start))
+    T_UPLOAD=$((SECONDS - TIMING_T0))
 
     # 4. Invalidate CloudFront distribution
     run_cmd aws cloudfront create-invalidation \
         --distribution-id "${DIST_ID}" \
         --paths "/*"
-    e_inv=$((SECONDS - t_start))
+    T_INV=$((SECONDS - TIMING_T0))
 
     # 5. Post-deploy live smoke + 100%-route LayoutAudit verification, then the live commit read-back (RM-08)
     run_post_deploy_layout_gate "${dir}" "${LIVE_URL}"
     verify_live_build "${dir}/api/v1/build.json" "${LIVE_URL}"
-    e_post=$((SECONDS - t_start))
+    T_POST=$((SECONDS - TIMING_T0))
+    print_timing
+}
+
+# Prints the timing line once. Phases that did not run report the last phase reached (0 s), so a
+# failed deploy still prints a complete line. Called on success from deploy_site and on exit from cleanup.
+timing_max() {
+    if [ "$1" -gt "$2" ]; then
+        printf '%s\n' "$1"
+    else
+        printf '%s\n' "$2"
+    fi
+}
+
+print_timing() {
+    if [ -z "${TIMING_T0}" ]; then
+        return 0
+    fi
+    local s_snap s_upload s_inv s_post
+    s_snap="$(timing_max "${T_SNAP}" "${T_PRE}")"
+    s_upload="$(timing_max "${T_UPLOAD}" "${s_snap}")"
+    s_inv="$(timing_max "${T_INV}" "${s_upload}")"
+    s_post="$(timing_max "${T_POST}" "${s_inv}")"
     printf 'deploy: timing pre_gate=%s snapshot=%s upload=%s invalidate=%s post_gate=%s total=%s\n' \
-        "${e_pre}" "$((e_snap - e_pre))" "$((e_upload - e_snap))" "$((e_inv - e_upload))" \
-        "$((e_post - e_inv))" "$((SECONDS - t_start))"
+        "${T_PRE}" "$((s_snap - T_PRE))" "$((s_upload - s_snap))" "$((s_inv - s_upload))" \
+        "$((s_post - s_inv))" "$((SECONDS - TIMING_T0))"
+    TIMING_T0=''
+}
+
+# A full 40-hex git commit. build_json.rs writes "unknown" when no stamp is set, so that is refused too.
+is_full_commit() {
+    [[ "$1" =~ ^[0-9a-f]{40}$ ]]
 }
 
 # RM-08: the live site must serve the commit this build was made from.
-# Fails closed on a missing or non-JSON live file, a missing commit, or a different commit.
+# Both commits must be full 40-hex strings. Each try has a connect and total time limit; up to 3 tries
+# cover the edge cache going stale after invalidation (cache-bust query and no-cache header).
+# Fails closed on a missing, hung, non-JSON or non-matching live file.
 verify_live_build() {
     local local_json="$1"
     local url="$2"
-    local live=''
     local want=''
-    local got=''
+    local attempt=1
+    local live_file=''
     if [ "${DRY_RUN}" -eq 1 ]; then
         printf 'deploy: dry-run, would check live build commit at %s/api/v1/build.json against %s\n' "${url%/}" "${local_json}"
         return 0
@@ -578,19 +625,30 @@ verify_live_build() {
         err "read-back refused: no commit string in local ${local_json}"
         return 1
     fi
-    if ! live="$(curl -fsS "${url%/}/api/v1/build.json")"; then
-        err "read-back failed: cannot fetch ${url%/}/api/v1/build.json"
+    if ! is_full_commit "${want}"; then
+        err "read-back refused: local build commit '${want}' is not a full 40-hex commit"
         return 1
     fi
-    if ! got="$(printf '%s\n' "${live}" | jq -er '.commit | strings' 2>/dev/null)"; then
-        err "read-back failed: live build.json is not JSON with a commit string"
-        return 1
-    fi
-    if [ -z "${got}" ] || [ "${got}" != "${want}" ]; then
-        err "read-back failed: live commit '${got}' is not the built commit '${want}'"
-        return 1
-    fi
-    printf 'deploy: live build commit verified: %s\n' "${got}"
+    live_file="$(mktemp)"
+    TMP_WORK="${live_file}"
+    while [ "${attempt}" -le 3 ]; do
+        # The body goes to a file; jq compares the commit with the local one. A non-JSON body, a missing commit or any other commit fails the try.
+        if curl -fsS --connect-timeout 5 --max-time 20 -H 'Cache-Control: no-cache' "${url%/}/api/v1/build.json?c=${want}" > "${live_file}" &&
+            jq -e --arg want "${want}" '.commit == $want' "${live_file}" > /dev/null; then
+            rm -f -- "${live_file}"
+            TMP_WORK=''
+            printf 'deploy: live build commit verified: %s\n' "${want}"
+            return 0
+        fi
+        if [ "${attempt}" -lt 3 ]; then
+            sleep "${READBACK_DELAY:-5}"
+        fi
+        attempt=$((attempt + 1))
+    done
+    rm -f -- "${live_file}"
+    TMP_WORK=''
+    err "read-back failed after 3 tries: the live build.json does not serve commit ${want}"
+    return 1
 }
 
 write_fixture_bundle() {
@@ -621,7 +679,11 @@ fi
 if [ "${tool}" = "curl" ]; then
     case "$*" in
         *build.json*)
-            [ -f "${STUB_LIVE_BUILD:?}" ] || exit 22
+            case "${STUB_LIVE_BUILD:?}" in
+                HANG) exit 28 ;;
+                HTTP_404|HTTP_500) exit 22 ;;
+            esac
+            [ -f "${STUB_LIVE_BUILD}" ] || exit 22
             cat "${STUB_LIVE_BUILD}"
             exit 0
             ;;
@@ -671,6 +733,25 @@ with_stubbed_tools() {
         LIVE_URL='https://self-test.invalid'
         "$@"
     )
+}
+
+# One planted read-back failure (curl double mode $4): verify_live_build must fail, make exactly 3 curl
+# tries, and every try must carry the connect and total time limits.
+check_readback_failure() {
+    local stubs="$1"
+    local call_log="$2"
+    local public="$3"
+    local mode="$4"
+    : > "${call_log}"
+    if ! STUB_LIVE_BUILD_OVERRIDE="${mode}" must_fail with_stubbed_tools "${stubs}" none "${call_log}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+        die "self-test failed: live read-back accepted ${mode}"
+    fi
+    if [ "$(grep -c 'build.json' "${call_log}")" -ne 3 ]; then
+        die "self-test failed: live read-back did not make 3 tries on ${mode}"
+    fi
+    if ! grep -qF -- '--connect-timeout 5 --max-time 20' "${call_log}"; then
+        die "self-test failed: live read-back ran curl without the time limits on ${mode}"
+    fi
 }
 
 # A real (not dry-run) deploy whose gate step fails must exit non-zero and publish nothing.
@@ -742,6 +823,47 @@ LIVE_BAD
     if ! STUB_LIVE_BUILD_OVERRIDE="${live_bad}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
         die "self-test failed: live read-back accepted invalid JSON"
     fi
+    # Unknown or empty commits on either side are refused: "unknown" is what build_json.rs writes with no stamp.
+    local f_live_unknown="${work}/live-unknown.json"
+    local f_live_empty="${work}/live-empty.json"
+    local f_local_unknown="${work}/local-unknown.json"
+    local f_local_empty="${work}/local-empty.json"
+    cat > "${f_live_unknown}" <<'LIVE_UNKNOWN'
+{"commit":"unknown","commit_time":"2026-01-01T00:00:00Z"}
+LIVE_UNKNOWN
+    cat > "${f_live_empty}" <<'LIVE_EMPTY'
+{"commit":"","commit_time":"2026-01-01T00:00:00Z"}
+LIVE_EMPTY
+    cat > "${f_local_unknown}" <<'LOCAL_UNKNOWN'
+{"commit":"unknown","commit_time":"2026-01-01T00:00:00Z"}
+LOCAL_UNKNOWN
+    cat > "${f_local_empty}" <<'LOCAL_EMPTY'
+{"commit":"","commit_time":"2026-01-01T00:00:00Z"}
+LOCAL_EMPTY
+    if ! STUB_LIVE_BUILD_OVERRIDE="${f_live_unknown}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+        die "self-test failed: live read-back accepted an unknown commit"
+    fi
+    if ! STUB_LIVE_BUILD_OVERRIDE="${f_live_empty}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+        die "self-test failed: live read-back accepted an empty commit"
+    fi
+    if ! must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${f_local_unknown}" "https://self-test.invalid"; then
+        die "self-test failed: read-back compared against an unknown local commit"
+    fi
+    if ! must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${f_local_empty}" "https://self-test.invalid"; then
+        die "self-test failed: read-back compared against an empty local commit"
+    fi
+    # A hung endpoint (curl 28), and HTTP 404 and 500 (curl -f 22): each fails after 3 tries, every try with the time limits.
+    check_readback_failure "${stubs}" "${calls}" "${public}" HANG
+    check_readback_failure "${stubs}" "${calls}" "${public}" HTTP_404
+    check_readback_failure "${stubs}" "${calls}" "${public}" HTTP_500
+    # A deploy whose read-back fails exits non-zero: a `|| true` on the read-back must fail this test.
+    set +e
+    STUB_LIVE_BUILD_OVERRIDE="${live_other}" with_stubbed_tools "${stubs}" none "${calls}" deploy_site "${public}" > "${log}" 2>&1
+    rc=$?
+    set -e
+    if [ "${rc}" -eq 0 ]; then
+        die "self-test failed: deploy exited 0 when the live commit is not the built commit"
+    fi
     # A compressed .wasm stored without its encoding fails the deploy before the CDN is invalidated.
     set +e
     STUB_WASM_ENCODING_OVERRIDE='None' with_stubbed_tools "${stubs}" none "${calls}" deploy_site "${public}" > "${log}" 2>&1
@@ -775,6 +897,8 @@ LIVE_BAD
 
 self_test() {
     local work
+    # The read-back retries sleep between tries; the self-test runs them without the delay.
+    export READBACK_DELAY=0
     work="$(mktemp -d)"
     TMP_WORK="${work}"
     # 1. Missing directory refused
