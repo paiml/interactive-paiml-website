@@ -638,12 +638,16 @@ pub fn boxplot_spec(title: &str, groups: &[Vec<f64>], w: f64, h: f64) -> PlotSpe
     }
 }
 
-/// Composed Preset 5: Volcano (`Point` + 2 threshold `Segment`s + `Text` callouts).
+/// Composed Preset 5: Volcano (`Point` + threshold `Segment`s + `Text` callouts).
+///
+/// `(fc_min, q_min)` are the |log2FC| and -log10(q) a point needs to be highlighted. Each is
+/// drawn as a dashed line where the axes reach it.
 pub fn volcano_spec(
     title: &str,
     log2fc: &[f64],
     neg_log10_q: &[f64],
     labels: &[String],
+    (fc_min, q_min): (f64, f64),
     w: f64,
     h: f64,
 ) -> PlotSpec {
@@ -654,21 +658,23 @@ pub fn volcano_spec(
         .iter()
         .zip(neg_log10_q.iter())
         .map(|(&fc, &q)| {
-            if fc.abs() >= 1.0 && q >= 1.3 {
+            if fc.abs() >= fc_min && q >= q_min {
                 CORAL
             } else {
                 TEXT_MUTED
             }
         })
         .collect();
-    let thresh = Layer::segments(
-        vec![x_dom.min, -1.0, 1.0],
-        vec![1.3, y_dom.min, y_dom.min],
-        vec![x_dom.max, -1.0, 1.0],
-        vec![1.3, y_dom.max, y_dom.max],
-        ACCENT,
-        true,
-    );
+    let lines: Vec<[f64; 4]> = [
+        [x_dom.min, q_min, x_dom.max, q_min],
+        [-fc_min, y_dom.min, -fc_min, y_dom.max],
+        [fc_min, y_dom.min, fc_min, y_dom.max],
+    ]
+    .into_iter()
+    .filter(|l| (x_dom.min..=x_dom.max).contains(&l[0]) && (y_dom.min..=y_dom.max).contains(&l[1]))
+    .collect();
+    let end = |i: usize| lines.iter().map(|l| l[i]).collect::<Vec<f64>>();
+    let thresh = Layer::segments(end(0), end(1), end(2), end(3), ACCENT, true);
     let callouts = Layer::text(
         log2fc.to_vec(),
         neg_log10_q.to_vec(),
@@ -734,15 +740,31 @@ mod tests {
         ));
         assert!(bx_ir.to_svg().contains("<line"));
 
-        let v_ir = compile_plot(&volcano_spec(
-            "Volcano",
-            &[-2.0, 0.1, 2.2],
-            &[2.5, 0.4, 3.1],
-            &["G1".into(), "G2".into(), "G3".into()],
-            400.0,
-            220.0,
-        ));
+        let volcano = |limits: (f64, f64)| {
+            volcano_spec(
+                "Volcano",
+                &[-2.0, 0.1, 2.2],
+                &[2.5, 0.4, 3.1],
+                &["G1".into(), "G2".into(), "G3".into()],
+                limits,
+                400.0,
+                220.0,
+            )
+        };
+        let v_spec = volcano((1.0, 1.3));
+        let v_ir = compile_plot(&v_spec);
         assert!(v_ir.to_svg().contains("G1"));
+        // Either threshold moves its line; one past the axes draws no line and lights no point.
+        for limits in [(2.1, 1.3), (1.0, 2.8)] {
+            assert_ne!(compile_plot(&volcano(limits)), v_ir, "{limits:?}");
+        }
+        assert_eq!(v_spec.panels[0].layers[1].xs.len(), 3);
+        let beyond = volcano((9.0, 300.0));
+        assert!(beyond.panels[0].layers[1].xs.is_empty());
+        assert!(beyond.panels[0].layers[0]
+            .colors
+            .iter()
+            .all(|&c| c == TEXT_MUTED));
 
         // Exercise Path, Summary (non-empty + empty), and tiny panel early return
         let summary_layer = Layer::base(

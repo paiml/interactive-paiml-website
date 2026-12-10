@@ -13,7 +13,7 @@ controls:
 viewports: [[1440, 900], [768, 1024], [375, 812]]
 differential_assertions:
   - "run_all_and_scenario_advance_execution_counter"
-  - "scenario_mutates_canvas_hash_except_rnaseq_volcano"
+  - "scenario_mutates_canvas_hash"
   - "falsify_mutates_canvas_hash"
   - "falsify_and_repair_restores_ok_assertion"
   - "run_all_scenario_back_and_repair_restore_first_canvas_hash"

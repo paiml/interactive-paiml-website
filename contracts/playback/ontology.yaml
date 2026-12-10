@@ -15,6 +15,8 @@ concepts:
     doc: "DOM-only interactive surface run without canvas/rAF (e.g. bashrs strict CI lab)."
   CdpAutomationRun:
     doc: "CDP browser automation journey run (local fixture or external verification)."
+  ReplayRequiredRun:
+    doc: "Run on a surface that must report deterministicReplay (games, notebooks); other runs may leave it out."
   WasmModule:
     doc: "Vendored WebAssembly binary verified by static baseline bytecode validation."
 
@@ -24,6 +26,8 @@ subsumes:
   - sub: DomInteractiveRun
     sup: PlaybackRun
   - sub: CdpAutomationRun
+    sup: PlaybackRun
+  - sub: ReplayRequiredRun
     sup: PlaybackRun
 
 roles:

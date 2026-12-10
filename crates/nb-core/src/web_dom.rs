@@ -14,8 +14,8 @@ use web_sys::{
 };
 
 use crate::colab::{
-    push_hex8, push_u32, InteractionMode, NotebookCell, NotebookController, ParamViewMode,
-    SidebarTab,
+    layout_for_width, push_hex8, push_u32, InteractionMode, NotebookCell, NotebookController,
+    ParamViewMode, SidebarTab,
 };
 use crate::keys::{shortcut_for, KeyTarget, Modifiers, Shortcut};
 use crate::markdown::{match_span, parse_heading_line};
@@ -686,9 +686,7 @@ fn mount_one(window: &Window, doc: &Document, canvas: HtmlCanvasElement, git_sha
     let wasm_sha = canvas
         .get_attribute("data-nb-wasm-sha256")
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
-    let rw = canvas.get_bounding_client_rect().width();
-    let css_w = if rw >= 280.0 { rw } else { 640.0 };
-    let css_h = if css_w < 540.0 { 460.0 } else { 380.0 };
+    let (css_w, css_h) = layout_for_width(canvas.get_bounding_client_rect().width());
     let mut ctrl = NotebookController::new(id, css_w, css_h, dataset_sha, wasm_sha, git_sha.into());
     hydrate_prose_and_hash(window, &scope, &mut ctrl);
 
@@ -753,6 +751,26 @@ fn wire_events(scope: &Element, canvas: &HtmlCanvasElement, state: &Rc<RefCell<M
     kd.forget();
 
     wire_pointer_and_wheel(canvas, state);
+    wire_resize(state);
+}
+
+/// Lay the plot out again for the canvas's new width whenever the window changes size.
+fn wire_resize(state: &Rc<RefCell<MountedNotebook>>) {
+    let window = state.borrow().window.clone();
+    let s = Rc::clone(state);
+    let rs = Closure::<dyn FnMut(Event)>::new(move |_| {
+        let Ok(mut m) = s.try_borrow_mut() else {
+            return;
+        };
+        let (w, h) = layout_for_width(m.canvas.get_bounding_client_rect().width());
+        if m.ctrl.resize(w, h) {
+            txt_q(&m.scope, "[data-nb-live]", &m.ctrl.crosshair_text());
+            txt_q(&m.scope, "[data-nb-telemetry]", &m.ctrl.frame.telemetry);
+        }
+        paint_canvas(&m.canvas, m.window.device_pixel_ratio(), &m.ctrl);
+    });
+    let _ = window.add_event_listener_with_callback("resize", rs.as_ref().unchecked_ref());
+    rs.forget();
 }
 
 fn handle_view_or_tab_click(m: &mut MountedNotebook, btn: &Element) {

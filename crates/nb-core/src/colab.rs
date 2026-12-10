@@ -124,6 +124,14 @@ impl NotebookCell {
     }
 }
 
+/// Plot size, in CSS px, for a canvas shown `shown` px wide: taller on a narrow screen.
+/// A canvas too narrow to plot on (not laid out yet, say) gets a default size.
+pub fn layout_for_width(shown: f64) -> (f64, f64) {
+    let w = if shown >= 280.0 { shown } else { 640.0 };
+    let h = if w < 540.0 { 460.0 } else { 380.0 };
+    (w, h)
+}
+
 /// Pure-Rust controller driving one mounted `/notebooks/<slug>/` Colab stage.
 #[derive(Clone, Debug)]
 pub struct NotebookController {
@@ -371,11 +379,27 @@ impl NotebookController {
         parse_kv_pairs(&self.spec).unwrap_or_default()
     }
 
-    /// Resize logical CSS viewport.
-    pub fn resize(&mut self, width: f64, height: f64) {
-        self.width = clamp_f64(width, 280.0, 1400.0);
-        self.height = clamp_f64(height, 220.0, 900.0);
-        let _ = self.recompute();
+    /// Lay the plot out again for a new logical CSS size. Returns whether the size changed.
+    ///
+    /// Only the drawing changes: cleared outputs stay cleared and a reported spec error stays
+    /// reported. The hover point and the brush outline are pixel positions in the old drawing,
+    /// so they go; the rows the brush selected stay selected.
+    pub fn resize(&mut self, width: f64, height: f64) -> bool {
+        let w = clamp_f64(width, 280.0, 1400.0);
+        let h = clamp_f64(height, 220.0, 900.0);
+        if (w, h) == (self.width, self.height) {
+            return false;
+        }
+        self.width = w;
+        self.height = h;
+        self.hover = None;
+        self.brush_rect = None;
+        if let Ok(frame) = evaluate_notebook(self.id, &self.spec, &self.selection, w, h) {
+            let old = core::mem::replace(&mut self.frame, frame);
+            self.frame.assertion_ok = old.assertion_ok;
+            self.frame.assertion_msg = old.assertion_msg;
+        }
+        true
     }
 
     /// Apply a user-edited `key=val` spec string.
@@ -1126,24 +1150,73 @@ mod tests {
         assert!(c.export_svg().starts_with("<svg"));
     }
 
+    const SIX: [NotebookId; 6] = [
+        NotebookId::N01Anscombe,
+        NotebookId::N02CpiStl,
+        NotebookId::N03BiasVariance,
+        NotebookId::N04RocPrDrift,
+        NotebookId::N05RnaseqVolcano,
+        NotebookId::N06BioAlign,
+    ];
+
+    fn controller(id: NotebookId, w: f64, h: f64) -> NotebookController {
+        NotebookController::new(id, w, h, "dsha".into(), "wsha".into(), "gsha".into())
+    }
+
+    #[test]
+    fn every_scenario_button_redraws_the_plot_and_comes_back() {
+        for id in SIX {
+            let mut c = controller(id, 640.0, 380.0);
+            let first = c.frame.plot.clone();
+            c.cycle_scenario();
+            assert_ne!(c.frame.plot, first, "{id:?} kept the plot");
+            c.cycle_scenario();
+            assert_eq!(c.frame.plot, first, "{id:?} lost the plot");
+        }
+    }
+
+    #[test]
+    fn resizing_lays_out_like_a_fresh_load_and_keeps_what_the_reader_did() {
+        assert_eq!(layout_for_width(343.0), (343.0, 460.0));
+        assert_eq!(layout_for_width(540.0), (540.0, 380.0));
+        assert_eq!(layout_for_width(0.0), (640.0, 380.0));
+        for id in SIX {
+            let mut c = controller(id, 900.0, 380.0);
+            c.commit_brush(100.0, 20.0, 300.0, 140.0);
+            c.set_hover(100.0, 80.0);
+            let selection = c.selection.clone();
+            assert!(!c.resize(900.0, 380.0));
+            assert!(c.brush_rect.is_some() && c.hover.is_some());
+            assert!(c.resize(343.0, 460.0));
+            assert!(c.brush_rect.is_none() && c.hover.is_none());
+            assert_eq!(c.selection, selection);
+
+            let mut kept = controller(id, 900.0, 380.0);
+            assert!(kept.resize(343.0, 460.0));
+            let fresh = controller(id, 343.0, 460.0);
+            assert_eq!(kept.frame.plot, fresh.frame.plot, "{id:?}");
+            assert_eq!(kept.exec_counter, fresh.exec_counter);
+
+            kept.clear_outputs();
+            assert!(kept.apply_spec("invalid_line_no_eq").is_err());
+            let error = kept.frame.assertion_msg.clone();
+            assert!(kept.resize(900.0, 380.0));
+            assert!(kept.outputs_cleared);
+            assert!(!kept.frame.assertion_ok);
+            assert_eq!(kept.frame.assertion_msg, error);
+
+            // Parameters that cannot be evaluated keep the last good drawing.
+            kept.spec = "invalid_line_no_eq".into();
+            let last = kept.frame.plot.clone();
+            assert!(kept.resize(343.0, 460.0));
+            assert_eq!(kept.frame.plot, last);
+        }
+    }
+
     #[test]
     fn colab_controller_covers_all_six_notebooks_scenarios_falsify_and_repair() {
-        for id in [
-            NotebookId::N01Anscombe,
-            NotebookId::N02CpiStl,
-            NotebookId::N03BiasVariance,
-            NotebookId::N04RocPrDrift,
-            NotebookId::N05RnaseqVolcano,
-            NotebookId::N06BioAlign,
-        ] {
-            let mut c = NotebookController::new(
-                id,
-                640.0,
-                380.0,
-                "dsha".into(),
-                "wsha".into(),
-                "gsha".into(),
-            );
+        for id in SIX {
+            let mut c = controller(id, 640.0, 380.0);
             c.cycle_scenario();
             c.cycle_scenario();
             c.commit_brush(100.0, 20.0, 300.0, 140.0);
