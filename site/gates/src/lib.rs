@@ -847,28 +847,34 @@ fn sim_index_facts(raw: &str) -> Vec<SimIndexFact> {
         .unwrap_or_default()
 }
 
-/// `api/v1/build.json` must hold exactly the two provenance keys, both matching the gated commit.
+/// The exact shape of `api/v1/build.json`. Serde refuses unknown keys and duplicate keys.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BuildJsonRead {
+    commit: String,
+    commit_time: String,
+}
+
+/// `api/v1/build.json` must be exactly the two provenance keys, once each, matching the gated commit.
 fn check_build_json(raw: &str, stamp: &site_prerender::stamp::BuildStamp) -> Vec<Finding> {
     let path = "api/v1/build.json";
-    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return vec![Finding::new("build-json", path, "build.json is not a JSON object")];
+    let parsed = match serde_json::from_str::<BuildJsonRead>(raw) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            let message =
+                format!("build.json must be exactly commit and commit_time, once each: {err}");
+            return vec![Finding::new("build-json", path, message)];
+        }
     };
     let mut out = Vec::new();
-    if map.len() != 2 {
-        out.push(Finding::new(
-            "build-json",
-            path,
-            "build.json must have exactly commit and commit_time",
-        ));
-    }
-    if map.get("commit").and_then(serde_json::Value::as_str) != Some(stamp.commit()) {
+    if parsed.commit != stamp.commit() {
         out.push(Finding::new(
             "build-json",
             path,
             "commit is not the commit being gated",
         ));
     }
-    if map.get("commit_time").and_then(serde_json::Value::as_str) != Some(stamp.time()) {
+    if parsed.commit_time != stamp.time() {
         out.push(Finding::new(
             "build-json",
             path,
@@ -1041,9 +1047,17 @@ mod tests {
         assert!(check_build_json(&extra, &stamp)
             .iter()
             .any(|f| f.message.contains("exactly")));
+        let dup = format!(r#"{{"commit":"{other}","commit_time":"{time}","commit":"{commit}"}}"#);
+        let dup_findings = check_build_json(&dup, &stamp);
+        assert_eq!(
+            dup_findings.len(),
+            1,
+            "a duplicate key is refused, not last-wins"
+        );
+        assert!(dup_findings[0].message.contains("once each"));
         assert!(check_build_json("[]", &stamp)
             .iter()
-            .any(|f| f.message.contains("not a JSON object")));
+            .any(|f| f.message.contains("once each")));
     }
 
     #[test]

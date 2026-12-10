@@ -718,6 +718,10 @@ self_test() {
     fi
     printf '{"simulations":[]}\n' > "${work}/empty/api/v1/sim-index.json"
     if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: missing api/v1/build.json accepted"
+    fi
+    printf '{"commit":"0123456789abcdef0123456789abcdef01234567","commit_time":"2026-01-01T00:00:00Z"}\n' > "${work}/empty/api/v1/build.json"
+    if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing robots.txt accepted"
     fi
     # 3. Missing posters/site-og.png and per-category PNGs refused
