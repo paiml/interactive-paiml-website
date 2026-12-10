@@ -124,7 +124,7 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(FP12_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --manifest-path $(GG_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100
-	for m in $(NB_PACK_MANIFESTS); do cargo llvm-cov --locked --manifest-path $$m --show-missing-lines --fail-under-lines 100 || exit 1; done
+	test -n "$(NB_PACK_MANIFESTS)" || { echo no nb-pack crates found; exit 1; }; for m in $(NB_PACK_MANIFESTS); do cargo llvm-cov --locked --manifest-path $$m --show-missing-lines --fail-under-lines 100 || exit 1; done
 	cargo llvm-cov --locked --manifest-path $(MP4_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_C1_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
@@ -597,7 +597,7 @@ test: build gate
 	cargo clippy --locked --manifest-path $(NB_CORE_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(NB_CORE_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(NB_CORE_MANIFEST)
-	for m in $(NB_PACK_MANIFESTS); do \
+	test -n "$(NB_PACK_MANIFESTS)" || { echo no nb-pack crates found; exit 1; }; for m in $(NB_PACK_MANIFESTS); do \
 	  cargo fmt --manifest-path $$m -- --check || exit 1; \
 	  cargo clippy --locked --manifest-path $$m --all-targets -- -D warnings || exit 1; \
 	  cargo clippy --locked --manifest-path $$m --target wasm32-unknown-unknown --all-targets -- -D warnings || exit 1; \
