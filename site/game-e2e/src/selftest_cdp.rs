@@ -473,6 +473,27 @@ mod tests {
     }
 
     #[test]
+    fn a_checks_mutant_that_passes_every_check_is_not_killed() {
+        let dir = std::env::temp_dir().join(format!("ipaiml-cdp-pass-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        write_cdp_fixtures(&dir).unwrap();
+        let srv = StaticServer::start(dir.clone()).unwrap();
+        let mut driver = FixtureMockDriver::new(&dir);
+        driver.pass_mutants = true;
+        let run = verify_game_changing(
+            &mut driver,
+            &srv,
+            &fixture_target("frozen-canvas"),
+            &mut || Ok(()),
+        );
+        let kill = Kill::Checks(&["canvas_animated", "deterministic_replay"]);
+        let err = check_killed("frozen-canvas", &kill, run).unwrap_err();
+        assert!(err.contains("unexpectedly passed live detection"), "{err}");
+        drop(srv);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_mutant_that_fails_another_check_is_not_killed() {
         let dir = std::env::temp_dir().join(format!("ipaiml-cdp-other-{}", std::process::id()));
         write_cdp_fixtures(&dir).unwrap();
