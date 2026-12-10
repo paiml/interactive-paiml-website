@@ -45,45 +45,59 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "${BRANCH}"
           git add "marketing-queue/${DATE}"
+          DIFF_CHANGED=1
           if git diff --cached --quiet; then
             printf 'No new draft changes for %s\n' "${DATE}"
-            exit 0
+            DIFF_CHANGED=0
+          else
+            git commit -m "chore(marketing): daily draft (${DATE})"
+            git push -f origin "${BRANCH}"
+            EXISTING="$(gh pr list --head "${BRANCH}" --state open --json number -q '.[0].number')"
+            if [ -z "${EXISTING}" ]; then
+              gh pr create \
+                --base main \
+                --head "${BRANCH}" \
+                --title "chore(marketing): daily draft (${DATE})" \
+                --body "Automated daily rotating proof-first draft for human approval and manual copy/paste publishing: \`marketing-queue/${DRAFT}\`."
+            fi
           fi
-          git commit -m "chore(marketing): daily draft (${DATE})"
-          git push -f origin "${BRANCH}"
-          EXISTING="$(gh pr list --head "${BRANCH}" --state open --json number -q '.[0].number')"
-          if [ -z "${EXISTING}" ]; then
-            gh pr create \
-              --base main \
-              --head "${BRANCH}" \
-              --title "chore(marketing): daily draft (${DATE})" \
-              --body "Automated daily rotating proof-first draft for human approval and manual copy/paste publishing: \`marketing-queue/${DRAFT}\`."
-          fi
-          # Keep one open marketing draft PR: close every older open marketing/queue-* PR,
-          # linking the current one. Branches are kept (no --delete-branch).
-          # Only PRs this job opened: same-repo, authored by the workflow's
+          # Keep rule. Only PRs this job opened: same-repo, authored by the
           # GITHUB_TOKEN identity, on the exact bot branch shape.
+          # - Draft changed: keep the day's bot PR (required to exist).
+          # - No change: keep the newest bot PR by date; zero allowed if none is open.
+          # Every other bot PR is closed with a comment linking the kept PR.
+          # Branches are kept (no --delete-branch).
           BOT_FILTER='select(.isCrossRepository == false and .author.login == "app/github-actions" and (.headRefName | test("^marketing/queue-[0-9]{4}-[0-9]{2}-[0-9]{2}$")))'
-          CURRENT_JSON="$(gh pr list --head "${BRANCH}" --state open --json number,url,isCrossRepository,author,headRefName \
-            -q "[.[] | ${BOT_FILTER}] | if length == 0 then \"\" else (.[0] | \"\(.number) \(.url)\") end")"
-          CURRENT="${CURRENT_JSON%% *}"
-          CURRENT_URL="${CURRENT_JSON#* }"
-          if [ -z "${CURRENT}" ]; then
-            printf 'No bot-owned open PR found for %s after create\n' "${BRANCH}" >&2
-            exit 1
+          BOT_FIELDS=number,url,isCrossRepository,author,headRefName
+          if [ "${DIFF_CHANGED}" = "1" ]; then
+            KEEP_JSON="$(gh pr list --head "${BRANCH}" --state open --json "${BOT_FIELDS}" \
+              -q "[.[] | ${BOT_FILTER}] | if length == 0 then \"\" else (.[0] | \"\(.number) \(.url)\") end")"
+            if [ -z "${KEEP_JSON}" ]; then
+              printf 'No bot-owned open PR found for %s after create\n' "${BRANCH}" >&2
+              exit 1
+            fi
+          else
+            KEEP_JSON="$(gh pr list --state open --limit 500 --json "${BOT_FIELDS}" \
+              -q "[.[] | ${BOT_FILTER}] | sort_by(.headRefName) | if length == 0 then \"\" else (.[-1] | \"\(.number) \(.url)\") end")"
           fi
-          for OLD in $(gh pr list --state open --limit 500 --json number,isCrossRepository,author,headRefName \
+          KEEP="${KEEP_JSON%% *}"
+          KEEP_URL="${KEEP_JSON#* }"
+          for OLD in $(gh pr list --state open --limit 500 --json "${BOT_FIELDS}" \
             -q "[.[] | ${BOT_FILTER}] | .[].number"); do
-            if [ "${OLD}" = "${CURRENT}" ]; then
+            if [ "${OLD}" = "${KEEP}" ]; then
               continue
             fi
-            if ! gh pr close "${OLD}" --comment "Superseded by ${CURRENT_URL} (daily draft for ${DATE}). The branch is kept."; then
+            if ! gh pr close "${OLD}" --comment "Superseded by ${KEEP_URL} (daily draft). The branch is kept."; then
               printf 'close failed for PR #%s; the exactly-one check decides\n' "${OLD}" >&2
             fi
           done
-          OPEN_COUNT="$(gh pr list --state open --limit 500 --json number,isCrossRepository,author,headRefName \
+          EXPECTED=0
+          if [ -n "${KEEP}" ]; then
+            EXPECTED=1
+          fi
+          OPEN_COUNT="$(gh pr list --state open --limit 500 --json "${BOT_FIELDS}" \
             -q "[.[] | ${BOT_FILTER}] | length")"
-          if [ "${OPEN_COUNT}" != "1" ]; then
-            printf 'Expected exactly one open marketing/queue- PR, found %s\n' "${OPEN_COUNT}" >&2
+          if [ "${OPEN_COUNT}" != "${EXPECTED}" ]; then
+            printf 'Expected %s open marketing/queue- PR(s), found %s\n' "${EXPECTED}" "${OPEN_COUNT}" >&2
             exit 1
           fi
