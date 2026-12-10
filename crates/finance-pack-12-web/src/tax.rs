@@ -251,8 +251,8 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
             x: (0.0, 100.0),
             y: (0.0, 100.0),
             marks: Vec::new(),
-                upright(Ink::Text, 0.8, 100.0 * cursor, (0.0, 100.0)),
             lines: vec![
+                upright(Ink::Text, 0.8, 100.0 * cursor, (0.0, 100.0)),
                 Line {
                     ink: Ink::Muted,
                     width: 1.0,
