@@ -13,8 +13,9 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-fn fixture_html(mode: &str) -> String {
-    let extra_boot = match mode {
+/// What the defective page named `mode` also does as it loads.
+fn extra_boot(mode: &str) -> &'static str {
+    match mode {
         "console-error" => "console.error('injected-cdp-defect');",
         "http-404" => "fetch('/missing-cdp-asset.wasm');",
         // The harness seeds Math.random and the clocks; the load time is still real.
@@ -23,7 +24,11 @@ fn fixture_html(mode: &str) -> String {
              document.querySelector('[data-sim-metric]').textContent = `SCORE ${tick}`;"
         }
         _ => "",
-    };
+    }
+}
+
+fn fixture_html(mode: &str) -> String {
+    let extra_boot = extra_boot(mode);
     let frozen = if mode == "frozen-canvas" {
         "true"
     } else {

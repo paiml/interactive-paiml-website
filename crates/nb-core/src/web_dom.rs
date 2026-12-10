@@ -150,8 +150,6 @@ struct MountedNotebook {
 
 impl MountedNotebook {
     fn render_and_sync(&mut self) {
-        let dpr = self.window.device_pixel_ratio();
-        paint_canvas(&self.canvas, dpr, &self.ctrl);
         hid_q(&self.scope, ".poster", !self.ctrl.outputs_cleared);
         set_attr(&self.canvas, "class", self.ctrl.mode.css_class());
         txt_q(&self.scope, "[data-nb-mode]", self.ctrl.mode.label());
@@ -254,7 +252,24 @@ impl MountedNotebook {
         }
     }
 
-    fn sync_cells(&self) {
+    /// Lay the plot out for the width it is shown at, then paint it. A plot hidden by cleared
+    /// outputs or a folded cell has no width; it keeps its layout until it is shown again.
+    fn fit_plot(&mut self) {
+        let shown = self.canvas.get_bounding_client_rect().width();
+        let (w, h) = layout_for_width(shown);
+        if shown > 0.0 && self.ctrl.resize(w, h) {
+            txt_q(&self.scope, "[data-nb-live]", &self.ctrl.crosshair_text());
+            txt_q(
+                &self.scope,
+                "[data-nb-telemetry]",
+                &self.ctrl.frame.telemetry,
+            );
+        }
+        paint_canvas(&self.canvas, self.window.device_pixel_ratio(), &self.ctrl);
+    }
+
+    /// Show what each cell's state says, then draw the plot, which that may have revealed.
+    fn sync_cells(&mut self) {
         for (idx, cell) in self.ctrl.cells.iter().enumerate() {
             let Some(sec) = cell_sec(&self.scope, &cell.id) else {
                 continue;
@@ -282,6 +297,7 @@ impl MountedNotebook {
                 hid_q(&sec, ".nb-md-editor-wrap", !cell.editing);
             }
         }
+        self.fit_plot();
     }
 
     fn sync_sidebar(&self) {
@@ -759,15 +775,9 @@ fn wire_resize(state: &Rc<RefCell<MountedNotebook>>) {
     let window = state.borrow().window.clone();
     let s = Rc::clone(state);
     let rs = Closure::<dyn FnMut(Event)>::new(move |_| {
-        let Ok(mut m) = s.try_borrow_mut() else {
-            return;
-        };
-        let (w, h) = layout_for_width(m.canvas.get_bounding_client_rect().width());
-        if m.ctrl.resize(w, h) {
-            txt_q(&m.scope, "[data-nb-live]", &m.ctrl.crosshair_text());
-            txt_q(&m.scope, "[data-nb-telemetry]", &m.ctrl.frame.telemetry);
+        if let Ok(mut m) = s.try_borrow_mut() {
+            m.fit_plot();
         }
-        paint_canvas(&m.canvas, m.window.device_pixel_ratio(), &m.ctrl);
     });
     let _ = window.add_event_listener_with_callback("resize", rs.as_ref().unchecked_ref());
     rs.forget();

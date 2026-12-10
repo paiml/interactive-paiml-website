@@ -409,7 +409,8 @@ fn exercise_reset(
 const REPLAY_MOUNT_POLLS: u32 = 300;
 
 /// Real frames a mounted page gets to finish loading its brain and layout. The virtual
-/// clock stands still meanwhile, so load speed cannot change what is replayed.
+/// clock stands still meanwhile, but the wait is fixed: a page that loads more slowly than
+/// this can still replay differently because of its load speed.
 const REPLAY_SETTLE_FRAMES: u32 = 30;
 
 /// Keys pressed, in order, in each replay: key, code, virtual key code.

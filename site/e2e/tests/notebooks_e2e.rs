@@ -7,6 +7,8 @@
 //! - resize: the plot stays visible, inside the page and undistorted at 768 and
 //!   375 px. Resizing the open page to 375 px draws the mobile layout a 375 px load
 //!   draws, and resizing it back draws the desktop one again.
+//! - hidden plot: resizing keeps cleared or folded output hidden; shown again, the plot
+//!   fits the new size.
 
 use chromiumoxide::page::Page as CdpPage;
 use site_e2e::{
@@ -25,6 +27,13 @@ const RUNS: &str = "[data-nb-kpi-exec]";
 /// A notebook less than 540 CSS px wide draws a plot this tall; a wider one is shorter.
 const NARROW_PLOT_HEIGHT: f64 = 460.0;
 const WAIT: Duration = Duration::from_secs(10);
+/// Time for the page to handle a resize that shows no sign of having been handled.
+const RESIZE_SETTLE: Duration = Duration::from_millis(500);
+const PLOT_OUTPUT: &str = "#cell-plot .nb-cell-output";
+/// The buttons that hide the plot and show it again.
+const CLEAR_THEN_RUN: (&str, &str) = ("[data-nb-clear-outputs]", "[data-nb-run-all]");
+const FOLD_THEN_UNFOLD: (&str, &str) = (FOLD, FOLD);
+const FOLD: &str = "[data-nb-cell-fold=\"plot\"]";
 
 fn public_dir() -> PathBuf {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public");
@@ -229,6 +238,52 @@ impl Notebook<'_> {
         }
     }
 
+    /// Wait until the plot cell's output is hidden, or shown again.
+    async fn wait_output_hidden(&self, hidden: bool) {
+        let start = Instant::now();
+        while self.output_hidden().await != hidden {
+            assert!(
+                start.elapsed() < WAIT,
+                "{}: plot output never became hidden={hidden}",
+                self.route
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    async fn output_hidden(&self) -> bool {
+        let el = self.page.find_element(PLOT_OUTPUT).await;
+        let hidden = el.expect("plot output").attribute("hidden").await;
+        hidden.expect("read hidden attribute").is_some()
+    }
+
+    /// Hide the plot with `hide` and resize the page: the plot stays hidden. Bring it back
+    /// with `show`: it is laid out for the new size, as `expected`.
+    async fn check_hidden_resize(
+        &self,
+        (hide, show): (&str, &str),
+        (width, height, mobile): (i64, i64, bool),
+        expected: &Drawn,
+    ) {
+        let route = self.route;
+        self.click(hide).await;
+        self.wait_output_hidden(true).await;
+        set_viewport(self.page, width, height, mobile).await;
+        tokio::time::sleep(RESIZE_SETTLE).await;
+        assert!(
+            self.output_hidden().await,
+            "{route}: resizing to {width}px brought back the plot hidden by {hide}"
+        );
+        self.click(show).await;
+        self.wait_output_hidden(false).await;
+        let drawn = self.export_until(|d| d == expected).await;
+        assert_eq!(
+            drawn, *expected,
+            "{route}: {hide}, resize to {width}px, {show} drew another plot"
+        );
+        self.check_layout(width).await;
+    }
+
     /// The plot is laid out for a narrow screen.
     async fn check_narrow(&self, how: &str) {
         let (shown_width, drawn) = self.check_layout(375).await;
@@ -379,6 +434,10 @@ async fn notebooks_redraw_exactly_and_survive_resize() {
             resized, mobile.hash,
             "{route}: resizing to 375px drew another plot than loading at 375px"
         );
+        nb.check_hidden_resize(CLEAR_THEN_RUN, (1440, 900, false), &desktop)
+            .await;
+        nb.check_hidden_resize(FOLD_THEN_UNFOLD, (375, 812, true), &mobile)
+            .await;
         assert_no_network_or_console_errors(&log, &srv, &route);
         page.close().await.expect("close page");
     }
