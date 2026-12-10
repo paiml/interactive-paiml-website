@@ -3067,7 +3067,7 @@ const RISK_SIMS: [RiskSim; 9] = [
         fixed_text: "alpha=1.0000",
     },
     RiskSim {
-        route: "/finance/federal-budget-deficits-cbo/",
+        route: "/finance/federal-budget-deficits/",
         id: "f21",
         keys: ["revenue_pct", "program_pct", "rate_pct", "debt_pct"],
         bad_spec: "revenue_pct=18.0000\nprogram_pct=20.0000\nrate_pct=15.0000\ndebt_pct=100.0000",

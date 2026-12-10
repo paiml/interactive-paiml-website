@@ -1,4 +1,4 @@
-//! F21: federal budget identity (`federal-budget-deficits-cbo`). Revenue, programme spending and
+//! F21: federal budget identity (`federal-budget-deficits`). Revenue, programme spending and
 //! interest are illustrative inputs; approximate past primary balances (not the published series) are shown beside them.
 
 use crate::common::{check_tol, fmt_fixed2};
@@ -7,7 +7,7 @@ use crate::model::{padded, rule, Bar, Ink, Line, ModelDef, Panel, ParamDef, Para
 
 pub const MODEL: ModelDef = ModelDef {
     id: "f21",
-    slug: "federal-budget-deficits-cbo",
+    slug: "federal-budget-deficits",
     hud: "FEDERAL BUDGET BALANCE (F21)",
     select_label: "Budget Preset",
     params: [
@@ -32,7 +32,7 @@ pub const MODEL: ModelDef = ModelDef {
             label: "Interest Rate on Debt (%)",
             lo: 0.0,
             hi: 12.0,
-            step: 0.25,
+            step: 0.2,
             int: false,
         },
         ParamDef {
@@ -47,7 +47,7 @@ pub const MODEL: ModelDef = ModelDef {
     regimes: [
         ("Deficit (illustrative)", [18.0, 20.0, 3.0, 100.0]),
         (
-            "Primary balance, still in deficit",
+            "Programs balanced, total in deficit",
             [20.0, 20.0, 4.0, 100.0],
         ),
         ("Balanced after interest", [21.0, 18.0, 3.0, 100.0]),
@@ -119,12 +119,21 @@ fn solve(p: &Params) -> Verdict {
         fmt_fixed2(b.interest)
     );
     let met = format!(
-        "{} {}% of GDP | interest takes {}% of outlays | illustrative inputs",
-        if balance < 0.0 { "Deficit" } else { "Surplus" },
-        fmt_fixed2(balance.abs()),
+        "{} | interest takes {}% of outlays | illustrative inputs",
+        outcome(balance),
         fmt_fixed2(share * 100.0)
     );
     Ok((inv, met))
+}
+
+/// Deficit, surplus, or balanced when the figure shown would be 0.00.
+fn outcome(balance: f64) -> String {
+    let size = fmt_fixed2(balance.abs());
+    if size == "0.00" {
+        return "Balanced".into();
+    }
+    let side = if balance < 0.0 { "Deficit" } else { "Surplus" };
+    format!("{side} {size}% of GDP")
 }
 
 fn sign_ink(v: f64) -> Ink {
@@ -229,10 +238,23 @@ mod tests {
     fn presets_tell_the_story_they_name() {
         let at = |i: usize| Budget::new(&MODEL.regimes[i].1);
         assert!(at(1).primary() == 0.0 && at(1).balance() < 0.0);
+        assert!(MODEL.regimes[1].0.ends_with("total in deficit"));
         assert!(at(2).balance().abs() < 1e-12);
         assert!(at(3).balance() < at(0).balance());
         let (_, met) = solve(&MODEL.regimes[4].1).expect("surplus holds");
         assert!(met.starts_with("Surplus 2.50%"), "{met}");
+    }
+
+    #[test]
+    fn a_balance_that_shows_as_zero_is_called_balanced() {
+        let (_, met) = solve(&MODEL.regimes[2].1).expect("balanced preset holds");
+        assert!(met.starts_with("Balanced | "), "{met}");
+        for v in [0.0, -0.0, 0.004, -0.004] {
+            assert_eq!(outcome(v), "Balanced");
+        }
+        assert_eq!(outcome(-0.006), "Deficit 0.01% of GDP");
+        assert_eq!(outcome(0.006), "Surplus 0.01% of GDP");
+        assert_eq!(outcome(-60.0), "Deficit 60.00% of GDP");
     }
 
     #[test]

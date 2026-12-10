@@ -262,19 +262,44 @@ mod tests {
     }
 
     #[test]
-    fn approximate_gap_figures_are_labelled_and_slope_the_way_okun_expects() {
+    fn the_approximate_gap_is_labelled_on_every_readout() {
         let [top, bottom] = panels(&MODEL.regimes[0].1, 0.0);
         assert!(top.title.contains("APPROXIMATE OUTPUT GAP"));
         assert!(bottom.legend.contains("illustrative fit"));
         assert!(bottom.legend.contains("not the published series"));
         let (inv, met) = solve(&MODEL.regimes[0].1).expect("default holds");
         assert!(inv.contains("illustrative fit") && met.ends_with("approximate gap"));
+    }
+
+    /// Pins the arithmetic on the bundled file. The gap is approximate: these are not findings.
+    #[test]
+    fn bundled_file_fit_regression_check() {
         let obs = observations(1961.0, 2019.0);
         assert_eq!(obs.len(), 59);
         let (year, dgap, du) = obs[0];
         assert!(year == 1961.0 && (dgap + 1.30).abs() < 1e-9 && (du - 1.15).abs() < 1e-9);
         let fit = Fit::new(&obs);
-        assert!(fit.b > 0.0 && fit.r2 > 0.5, "b {} r2 {}", fit.b, fit.r2);
+        let got = [fit.a, fit.b, fit.r2];
+        for (v, want) in got
+            .into_iter()
+            .zip([-0.018_313_657, 0.493_433_889, 0.753_115_335])
+        {
+            assert!((v - want).abs() < 1e-8, "{got:?}");
+        }
+    }
+
+    /// Every slider window gives a readout that makes sense: no minus-minus and no negative rate.
+    #[test]
+    fn every_window_reads_sensibly_at_the_slider_ends() {
+        for from in 1961..=2014 {
+            for to in (from + 10)..=2024 {
+                let fit = Fit::new(&observations(f64::from(from), f64::from(to)));
+                assert!(fit.b > 0.0, "{from}-{to}");
+                for dgap in [-6.0, 3.0] {
+                    assert!(3.0 + fit.at(dgap) > 0.0, "{from}-{to}");
+                }
+            }
+        }
     }
 
     #[test]

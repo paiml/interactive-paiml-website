@@ -652,14 +652,14 @@ url = ""
 license = "Citation only"
 
 [[finance]]
-slug = "federal-budget-deficits-cbo"
+slug = "federal-budget-deficits"
 finance_id = "F21"
-preset = "federal_budget_deficits_cbo"
+preset = "federal_budget_deficits"
 bundle = "finance-pack-11"
 seed = 1966
 featured = true
 title = "Federal Revenue, Outlays & Primary Deficit: an Illustrative Budget"
-summary = "A government can balance its books on programs and still run a deficit, because it also pays interest on its debt. Set revenue, program spending, the interest rate and the debt, and see what is left. Your budget is illustrative, not a published one. The past primary balances above it are approximate figures, not the published series."
+summary = "A government can balance its books on programs and still run a deficit, because it also pays interest on its debt. Set revenue, program spending, the interest rate and the debt, and see what is left. Your budget is illustrative, not a published one. The past primary balances in the top chart are approximate figures, not the published series."
 equation_label = "Total balance as primary balance minus interest"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>B</mi><mo>=</mo><mi>R</mi><mo>&#x2212;</mo><mi>O</mi><mo>=</mo><mo>(</mo><mi>R</mi><mo>&#x2212;</mo><mi>G</mi><mo>)</mo><mo>&#x2212;</mo><mi>r</mi><mi>D</mi><mo>,</mo><mspace width=\"1em\"/><mfrac><mi>G</mi><mi>O</mi></mfrac><mo>+</mo><mfrac><mrow><mi>r</mi><mi>D</mi></mrow><mi>O</mi></mfrac><mo>=</mo><mn>1</mn></math>"
 default_spec = """revenue_pct=18.0000
@@ -669,14 +669,19 @@ debt_pct=100.0000"""
 contract = "Revenue minus outlays equals the primary balance minus interest, and the interest and program shares of outlays sum to 1, within 1e-9 in f64."
 falsification = "Push revenue_pct, program_pct, rate_pct or debt_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid budget domain."
 vintage_date = "2025-03-01"
-license_spdx = "CC0-1.0"
+license_spdx = "NOASSERTION"
 dataset_sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
 disclaimer = "Educational simulation only - not investment advice"
 
 [[finance.citations]]
-label = "Illustrative inputs (CC0-1.0) for revenue, programs, interest rate and debt. Top chart: approximate primary balances held on this site, not the published series and not an official source. The dataset hash covers that file."
+label = "Illustrative inputs (CC0-1.0) for revenue, programs, interest rate and debt"
 url = ""
 license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Primary balance: approximate figures held on this site, not the published series and not an official source; no license is established. The dataset hash covers the whole file, which also holds columns this page does not use."
+url = ""
+license = "NOASSERTION"
 
 [[finance.citations]]
 label = "Method: Blanchard, O. (2019), Public Debt and Low Interest Rates, American Economic Review 109(4)"
@@ -691,7 +696,7 @@ bundle = "finance-pack-11"
 seed = 1962
 featured = true
 title = "Okun's Law: Approximate Output Gap vs Unemployment Change"
-summary = "When the economy falls below its potential, unemployment rises. Pick a span of years, fit the line yourself, and ask what a deeper slump would do. Unemployment is recorded. The output gap figures are approximate, not the published series, so the slope shows how the fit works. It is not a measured result."
+summary = "When the economy falls further below its potential, unemployment tends to rise. Pick a span of years, fit the line yourself, and ask what a slump or a boom would do. Unemployment is recorded. The output gap figures are approximate, not the published series, so the slope shows how the fit works. It is not a measured result."
 equation_label = "Okun's law in changes, an illustrative least-squares fit"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>&#x0394;</mi><msub><mi>u</mi><mi>t</mi></msub><mo>=</mo><mi>a</mi><mo>&#x2212;</mo><mi>b</mi><mi>&#x0394;</mi><msub><mi>gap</mi><mi>t</mi></msub><mo>+</mo><msub><mi>e</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msup><mi>R</mi><mn>2</mn></msup><mo>=</mo><mn>1</mn><mo>&#x2212;</mo><mfrac><mi>SSE</mi><mi>SST</mi></mfrac></math>"
 default_spec = """from_year=1961
@@ -701,19 +706,19 @@ u_start_pct=4.0000"""
 contract = "Least-squares residuals sum to zero and are orthogonal to the output-gap change, and R2 equals 1 - SSE/SST, within 1e-9 in f64."
 falsification = "Choose a window shorter than 10 years, or push any input outside its bounds -> FALSIFIED -> Repair widens the window and projects inputs back onto the valid domain."
 vintage_date = "2025-03-01"
-license_spdx = "US-Gov-PD"
+license_spdx = "NOASSERTION"
 dataset_sha256 = "63c1ea28a49d5f07c288e894f5b00f0de1e722f817edb239816990a1622923b4"
 disclaimer = "Educational simulation only - not investment advice"
 
 [[finance.citations]]
-label = "FRED UNRATE, civilian unemployment rate, annual average, 1960-2024 (the dataset hash covers this file)"
+label = "FRED UNRATE, civilian unemployment rate, annual average, 1960-2024. The dataset hash covers the whole file, which also holds consumer price inflation and NAIRU columns this page does not use."
 url = ""
 license = "US-Gov-PD"
 
 [[finance.citations]]
-label = "Output gap: approximate figures held on this site, not the published series and not an official source (file sha256 406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5). The fitted slope is an illustration, not an empirical estimate."
+label = "Output gap: approximate figures held on this site, not the published series and not an official source; no license is established (file sha256 406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5). The fitted slope is an illustration, not an empirical estimate."
 url = ""
-license = "Approximate, no published source"
+license = "NOASSERTION"
 
 [[finance.citations]]
 label = "Method: Okun, A. M. (1962), Potential GNP: Its Measurement and Significance, American Statistical Association Proceedings"
@@ -728,7 +733,7 @@ bundle = "finance-pack-11"
 seed = 1935
 featured = true
 title = "Pension Trust Fund & Dependency Ratio: an Illustrative Model"
-summary = "Social Security style pensions are mostly paid by today's workers. When there are fewer workers for each retiree, the payroll rate must rise, benefits must fall, or a reserve must cover the gap until it runs out. Set all three and watch the reserve over 60 years. Every number here is illustrative. None is an official projection."
+summary = "Social Security style pensions are mostly paid by today's workers. When there are fewer workers for each retiree, the payroll rate must rise, benefits must fall, or a reserve must cover the gap until it runs out. Set the benefit, the payroll rate, and the workers per retiree now and in year 40, then watch the reserve over 60 years. Every number here is illustrative. None is an official projection."
 equation_label = "Pay-as-you-go payroll rate and reserve recurrence"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msubsup><mi>&#x03C4;</mi><mi>t</mi><mo>*</mo></msubsup><mo>=</mo><mi>&#x03C1;</mi><mo>&#x22C5;</mo><msub><mi>d</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msub><mi>A</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mn>1.01</mn><msub><mi>A</mi><mi>t</mi></msub><mo>+</mo><mi>&#x03C4;</mi><mo>&#x2212;</mo><msubsup><mi>&#x03C4;</mi><mi>t</mi><mo>*</mo></msubsup><mo>)</mo></math>"
 default_spec = """replacement_pct=40.0000

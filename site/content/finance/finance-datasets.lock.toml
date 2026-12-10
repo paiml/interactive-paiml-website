@@ -1,5 +1,6 @@
 # Machine-verified empirical dataset lockfile for /finance/ simulations.
-# Every dataset is open-licensed (US-Gov-PD, CC-BY-4.0, or public academic dataset).
+# Every dataset is open-licensed (US-Gov-PD, CC-BY-4.0, or public academic dataset), except the
+# columns an entry calls approximate: no license is established for those (NOASSERTION).
 # Zero proprietary series (no ICE BofA, Kenneth French CRSP, Case-Shiller, Freddie Mac PMMS).
 
 schema_version = 1
@@ -76,14 +77,14 @@ methodology_note = "Annual average benchmarks of Federal Reserve H.15 DTB3 (3-Mo
 id = "fred-taylor-rule-annual"
 sim_ids = ["F07", "F27"]
 file = "data/fred_taylor_rule_annual.csv"
-title = "Federal Reserve / FRED Effective Federal Funds Rate (FEDFUNDS), Core PCE Inflation (PCEPILFE), and CBO Output Gap (GDPC1/GDPPOT), 1960-2024"
+title = "Federal Reserve / FRED Effective Federal Funds Rate (FEDFUNDS), Core PCE Inflation (PCEPILFE), and an Approximate Output Gap (not the published CBO series), 1960-2024"
 source_url = "https://fred.stlouisfed.org/series/FEDFUNDS"
 license_spdx = "US-Gov-PD"
 vintage_date = "2025-03-01"
 coverage_years = "1960-2024"
 rows = 65
 sha256 = "406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5"
-methodology_note = "Annual average Effective Federal Funds Rate (FEDFUNDS), Core PCE YoY inflation (PCEPILFE), and CBO output gap ((GDPC1-GDPPOT)/GDPPOT * 100) from 1960 to 2024 for Taylor (1993) and Taylor (1999) monetary policy benchmarking."
+methodology_note = "Annual average Effective Federal Funds Rate (FEDFUNDS), Core PCE YoY inflation (PCEPILFE), and an output gap from 1960 to 2024 for Taylor (1993) and Taylor (1999) monetary policy benchmarking. The output_gap_pct column is approximate and does not match the published CBO series ((GDPC1-GDPPOT)/GDPPOT * 100); license_spdx does not cover it."
 
 [[datasets]]
 id = "fhfa-hpi-affordability-annual"
@@ -128,11 +129,11 @@ methodology_note = "Annual average BLS Civilian Unemployment Rate (UNRATE), BLS 
 id = "fred-federal-debt-gdp-annual"
 sim_ids = ["F12", "F21"]
 file = "data/fred_federal_debt_gdp_annual.csv"
-title = "FRED Federal Debt Total Public Debt as Percent of GDP (GFDEGDQ188S) / OMB Historical Table 7.1, Primary Balance (% GDP), Effective Interest Rate r (%), and Nominal GDP Growth g (%), 1966-2024"
+title = "FRED Federal Debt Total Public Debt as Percent of GDP (GFDEGDQ188S) / OMB Historical Table 7.1, Approximate Primary Balance (% GDP, not the published OMB series), Effective Interest Rate r (%), and Nominal GDP Growth g (%), 1966-2024"
 source_url = "https://fred.stlouisfed.org/series/GFDEGDQ188S"
 license_spdx = "US-Gov-PD"
 vintage_date = "2025-03-01"
 coverage_years = "1966-2024"
 rows = 59
 sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
-methodology_note = "Annual US Federal Debt-to-GDP (GFDEGDQ188S / OMB Historical Table 7.1), federal primary balance as a percentage of GDP, effective nominal interest rate on federal debt r (%), and nominal GDP growth g (%) from 1966 to 2024 for sovereign debt-to-GDP recurrence and primary-balance stabilization analysis."
+methodology_note = "Annual US Federal Debt-to-GDP (GFDEGDQ188S / OMB Historical Table 7.1), federal primary balance as a percentage of GDP, effective nominal interest rate on federal debt r (%), and nominal GDP growth g (%) from 1966 to 2024 for sovereign debt-to-GDP recurrence and primary-balance stabilization analysis. The primary_bal_pct column is approximate and does not match the published OMB series; license_spdx does not cover it."

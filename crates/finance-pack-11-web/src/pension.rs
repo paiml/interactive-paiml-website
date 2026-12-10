@@ -128,7 +128,7 @@ fn solve(p: &Params) -> Verdict {
     );
     let met = match empty_year(&path) {
         Some(y) => format!(
-            "Reserve empty in year {y} | in year {HORIZON} payroll covers {}% of benefits",
+            "Reserve first empty in year {y} | in year {HORIZON} payroll covers {}% of benefits",
             fmt_fixed2((p[3] / later).min(1.0) * 100.0)
         ),
         None => format!(
@@ -154,7 +154,8 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
     let cost_top = paygo_rate(&p, 0.0)
         .max(paygo_rate(&p, SHIFT_YEARS))
         .max(rate);
-    let fate = empty_year(&path).map_or("never empty".into(), |y| format!("empty in year {y}"));
+    let fate =
+        empty_year(&path).map_or("never empty".into(), |y| format!("first empty in year {y}"));
     [
         Panel {
             title: format!(

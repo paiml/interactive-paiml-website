@@ -1207,7 +1207,7 @@ fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'st
             ),
             (&t.green, "M 202 88 V 112"),
         ],
-        "federal-budget-deficits-cbo" => [
+        "federal-budget-deficits" => [
             (&t.text_muted, "M 104 188 H 536"),
             (&t.green, "M 128 188 V 108 H 208 V 188"),
             (&t.blue, "M 248 188 V 124 H 328 V 188"),
