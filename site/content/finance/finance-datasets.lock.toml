@@ -1,5 +1,5 @@
 # Machine-verified empirical dataset lockfile for /finance/ simulations.
-# Every dataset is open-licensed (US-Gov-PD, CC-BY-4.0, or public academic dataset).
+# Each dataset states its license; NOASSERTION means the origin of its values is not established.
 # Zero proprietary series (no ICE BofA, Kenneth French CRSP, Case-Shiller, Freddie Mac PMMS).
 
 schema_version = 1
@@ -22,15 +22,15 @@ methodology_note = "Household money income quintile shares (H-2) and Gini index 
 id = "wid-us-dina-top1"
 sim_ids = ["F01"]
 file = "data/wid_us_dina_top1.csv"
-title = "World Inequality Database (WID.world) US Pre-Tax National Income DINA Top 1%, Top 10%, Bottom 50% & Gini, 1967-2023"
-source_url = "https://wid.world/country/usa/"
-license_spdx = "CC-BY-4.0"
-attribution = "World Inequality Database (WID.world); Piketty, Saez, and Zucman (2018) Distributional National Accounts (CC-BY-4.0)."
-vintage_date = "2024-11-15"
+title = "Approximate US top 1%, top 10% and bottom 50% income shares and Gini, 1967-2023 (not the published series)"
+source_url = ""
+license_spdx = "NOASSERTION"
+attribution = "Approximate figures held on this site, not the published series and not an official source."
+vintage_date = "None (approximate values)"
 coverage_years = "1967-2023"
 rows = 57
 sha256 = "b0d37e9debf8cf231ef66bb30f55706416a8cafe38b79fc0765c6e9ca889069f"
-methodology_note = "Pre-tax national income among equal-split adults (DINA); kept strictly separate from Census money income via series selector."
+methodology_note = "All four columns are straight segments that bend in the same years, so any reading from them is an illustration. Kept separate from Census money income by the series selector."
 
 [[datasets]]
 id = "bls-cpi-u-annual"
@@ -49,15 +49,15 @@ methodology_note = "Pre-1978 historical linkage uses CPI-W; 1983 shelter methodo
 id = "shiller-sp-annual"
 sim_ids = ["F03", "F04"]
 file = "data/shiller_sp_annual.csv"
-title = "Robert J. Shiller Yale Irrational Exuberance S&P Composite Price, Dividends, Earnings, CPI, GS10 & CAPE-10, 1871-2024"
-source_url = "https://shillerdata.com/"
-license_spdx = "Academic-Public-Dataset"
-attribution = "Robert J. Shiller, Yale University Department of Economics (Irrational Exuberance public dataset) with BLS CPI-U & FRED GS10 (US-Gov-PD)."
-vintage_date = "2025-01-02"
+title = "Approximate S&P Composite price, dividend, earnings, CPI and 10-year rate figures, 1871-2024 (not the published series)"
+source_url = ""
+license_spdx = "NOASSERTION"
+attribution = "Approximate figures held on this site, not the published series and not an official source."
+vintage_date = "None (approximate values)"
 coverage_years = "1871-2024"
 rows = 154
 sha256 = "5ab81efb18125129bbad98ef8e6a62b5a6b2abf2ad0802ab996c782377936185"
-methodology_note = "Annual January snapshots (monthly-vs-annual compounding residual disclosed in F03); CAPE-10 starts 1881; forward 10Y return scatter strictly capped at 2014 with Newey-West HAC disclosure."
+methodology_note = "Most points lie on straight lines between a few years, so any return, volatility or valuation worked out from them is an illustration. CAPE-10 starts 1881; the forward 10Y return scatter stops at 2014."
 
 [[datasets]]
 id = "fred-treasury-yields-annual"

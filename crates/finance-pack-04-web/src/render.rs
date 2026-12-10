@@ -230,7 +230,7 @@ fn draw_rates_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &TaylorR
     ctx.set_fill_style_str(&pal.text_primary.css_rgb());
     let _ = ctx.fill_text(
         &format!(
-            "FEDFUNDS vs TAYLOR RULE (1960-2024) | {}: FFR={}% Taylor={}%",
+            "FEDFUNDS vs ILLUSTRATIVE TAYLOR RULE (1960-2024) | {}: FFR={}% Taylor={}%",
             cy,
             fmt_fixed2(row.fedfunds),
             fmt_fixed2(it)
@@ -305,7 +305,7 @@ fn draw_gap_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &TaylorRul
     ctx.set_fill_style_str(&pal.text_primary.css_rgb());
     let _ = ctx.fill_text(
         &format!(
-            "POLICY STANCE GAP (FFR - i_taylor) | {}: {}% [{zlb_tag}]",
+            "ILLUSTRATIVE STANCE (FFR - i_taylor) | {}: {}% [{zlb_tag}]",
             cy,
             fmt_fixed2(gap)
         ),
@@ -315,7 +315,7 @@ fn draw_gap_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &TaylorRul
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(
         &format!(
-            "FRED {}: Core PCE={}% CBO Output Gap={}% | i_raw={}%",
+            "{}: FRED core PCE={}% | Approximate output gap={}% (not published) | i_raw={}%",
             cy,
             fmt_fixed2(row.core_pce),
             fmt_fixed2(row.output_gap),
