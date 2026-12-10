@@ -424,7 +424,7 @@ fn bytes_to_blob(bytes: &[u8], mime: &str) -> JsBlob {
     JsBlob::new_blob(&parts, &bag)
 }
 
-/// Fallback `MediaRecorder` session locked to safe `1080p30` @ 6 Mbps when WebCodecs is unavailable.
+/// Fallback `MediaRecorder` session locked to safe `720p30` @ 4 Mbps when WebCodecs is unavailable.
 pub struct MediaRecorderSession {
     recorder: JsMediaRecorder,
     chunks: Rc<RefCell<Array>>,
@@ -435,7 +435,7 @@ pub struct MediaRecorderSession {
 }
 
 impl MediaRecorderSession {
-    /// Start a fallback `MediaRecorder` capturing `canvas.captureStream(30)` at 6 Mbps.
+    /// Start a fallback `MediaRecorder` capturing `canvas.captureStream(30)` at 4 Mbps.
     pub fn start_from_canvas(canvas: &HtmlCanvasElement) -> Result<Self, &'static str> {
         if !has_global("MediaRecorder") {
             return Err("No WebCodecs or MediaRecorder");

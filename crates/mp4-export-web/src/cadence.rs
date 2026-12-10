@@ -3,10 +3,10 @@
 //! Supports 720p30 default, 1440p60 and 4K60 opt-in, 1080p60/720p30 graceful fallback,
 //! backpressure bounds, manual recording limits, and MediaRecorder fallback selection.
 
-/// Default target capture and output frame rate (60 fps).
+/// Frame rate used when a caller passes 0 (the 720p30 default is 30 fps; 1440p60 is 60 fps).
 pub const EXPORT_FPS: u32 = 60;
 
-/// Default target H.264 bitrate in bits per second (18 Mbps for 1440p60).
+/// Target H.264 bitrate in bits per second for the 1440p60 option (the 720p30 default is 4 Mbps).
 pub const EXPORT_BITRATE_BPS: u32 = 18_000_000;
 
 /// Nominal microseconds per frame at 60 fps (exact timestamps use `frame_timestamp_us_for`).
