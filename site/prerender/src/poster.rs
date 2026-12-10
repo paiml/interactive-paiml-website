@@ -1165,7 +1165,7 @@ fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
     }
 }
 
-/// Poster strokes `(colour, path)` for the risk simulations of `finance-pack-08`.
+/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08` and `finance-pack-11`.
 fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'static str); 4]> {
     let strokes = match slug {
         "sequence-of-returns-risk" => [
@@ -1185,6 +1185,27 @@ fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'st
             (&t.blue, "M 104 248 L 500 88"),
             (&t.coral, "M 104 248 Q 300 169 536 124"),
             (&t.green, "M 104 248 Q 320 206 536 182"),
+        ],
+        "federal-budget-deficits-cbo" => [
+            (&t.text_muted, "M 104 188 H 536"),
+            (&t.green, "M 128 188 V 108 H 208 V 188"),
+            (&t.blue, "M 248 188 V 124 H 328 V 188"),
+            (&t.coral, "M 368 188 V 244 H 448 V 188"),
+        ],
+        "okuns-law-output-gap" => [
+            (&t.text_muted, "M 104 176 H 536 M 320 100 V 252"),
+            (&t.blue, "M 136 108 L 504 244"),
+            (
+                &t.accent,
+                "M 176 138 h 8 M 244 130 h 8 M 300 182 h 8 M 372 178 h 8 M 440 236 h 8",
+            ),
+            (&t.green, "M 216 138 h 12"),
+        ],
+        "social-security-trust-fund" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.accent, "M 104 168 Q 200 120 280 150 T 420 248 H 536"),
+            (&t.coral, "M 104 208 L 400 118 H 536"),
+            (&t.green, "M 104 188 H 536"),
         ],
         _ => return None,
     };

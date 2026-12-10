@@ -74,7 +74,7 @@ methodology_note = "Annual average benchmarks of Federal Reserve H.15 DTB3 (3-Mo
 
 [[datasets]]
 id = "fred-taylor-rule-annual"
-sim_ids = ["F07"]
+sim_ids = ["F07", "F27"]
 file = "data/fred_taylor_rule_annual.csv"
 title = "Federal Reserve / FRED Effective Federal Funds Rate (FEDFUNDS), Core PCE Inflation (PCEPILFE), and CBO Output Gap (GDPC1/GDPPOT), 1960-2024"
 source_url = "https://fred.stlouisfed.org/series/FEDFUNDS"
@@ -113,7 +113,7 @@ methodology_note = "Annual US BLS Nonfarm Business Output Per Hour (OPHNFB) and 
 
 [[datasets]]
 id = "fred-phillips-nairu-annual"
-sim_ids = ["F11"]
+sim_ids = ["F11", "F27"]
 file = "data/fred_phillips_nairu_annual.csv"
 title = "Federal Reserve / FRED Civilian Unemployment Rate (UNRATE), CPI-U YoY Inflation (CPIAUCSL), and CBO Noncyclical Rate of Unemployment (NROU / NAIRU), 1960-2024"
 source_url = "https://fred.stlouisfed.org/series/UNRATE"
@@ -126,7 +126,7 @@ methodology_note = "Annual average BLS Civilian Unemployment Rate (UNRATE), BLS 
 
 [[datasets]]
 id = "fred-federal-debt-gdp-annual"
-sim_ids = ["F12"]
+sim_ids = ["F12", "F21"]
 file = "data/fred_federal_debt_gdp_annual.csv"
 title = "FRED Federal Debt Total Public Debt as Percent of GDP (GFDEGDQ188S) / OMB Historical Table 7.1, Primary Balance (% GDP), Effective Interest Rate r (%), and Nominal GDP Growth g (%), 1966-2024"
 source_url = "https://fred.stlouisfed.org/series/GFDEGDQ188S"

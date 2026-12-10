@@ -180,11 +180,11 @@ finance_queue:
     slug: federal-budget-deficits-cbo
     pack: finance-pack-11
     route: /finance/federal-budget-deficits-cbo/
-    title: "US Federal Revenue, Outlays & Primary Deficit (1962-2024)"
-    dataset: "FRED FYFSD, FYONET, FYFR, GDP (US-Gov-PD)"
+    title: "Federal Revenue, Outlays & Primary Deficit: an Illustrative Budget"
+    dataset: "Illustrative budget inputs (no published budget) beside the recorded primary balance 1966-2024 (fred-federal-debt-gdp-annual)"
     license_spdx: "US-Gov-PD"
     contract: "Deficit = Revenue - Outlays; interest share + primary balance identity in f64."
-    status: queued
+    status: shipped
   - id: F22
     slug: equity-risk-premium-decomposition
     pack: finance-pack-11
@@ -232,13 +232,13 @@ finance_queue:
     status: queued
   - id: F27
     slug: okuns-law-output-gap
-    pack: finance-pack-14
+    pack: finance-pack-11
     route: /finance/okuns-law-output-gap/
-    title: "Okun's Law: Real GDP Growth vs Unemployment Change (1949-2024)"
-    dataset: "FRED GDPC1, UNRATE (US-Gov-PD)"
+    title: "Okun's Law: Output Gap vs Unemployment Change (1961-2024)"
+    dataset: "FRED UNRATE (fred-phillips-nairu-annual) and CBO output gap (fred-taylor-rule-annual)"
     license_spdx: "US-Gov-PD"
-    contract: "Delta(u) = a - b*(g_y - g*); OLS slope & R^2 consistency in f64."
-    status: queued
+    contract: "Delta(u) = a - b*Delta(gap); OLS slope & R^2 consistency in f64."
+    status: shipped
   - id: F28
     slug: gini-tax-transfer-redistribution
     pack: finance-pack-14
@@ -250,13 +250,13 @@ finance_queue:
     status: queued
   - id: F29
     slug: social-security-trust-fund
-    pack: finance-pack-15
+    pack: finance-pack-11
     route: /finance/social-security-trust-fund/
-    title: "OASDI Social Security Trust Fund & Dependency Ratio Dynamics"
-    dataset: "SSA Trustees Report Historical Series (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
+    title: "Pension Trust Fund & Dependency Ratio: an Illustrative Model"
+    dataset: "Illustrative synthetic pension inputs (no official figures)"
+    license_spdx: "CC0-1.0"
     contract: "Pay-as-you-go balance: payroll_rate = replacement_rate * dependency_ratio; reserve trajectory in f64."
-    status: queued
+    status: shipped
 
 terminal_queue:
   - id: T01

@@ -3007,7 +3007,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     session.close().await;
 }
 
-/// One F15-F17 simulation: its sliders and an out-of-contract spec with its expected outcome.
+/// One F15-F17, F21, F27 or F29 simulation: its sliders and an out-of-contract spec with its expected outcome.
 struct RiskSim {
     route: &'static str,
     id: &'static str,
@@ -3017,7 +3017,7 @@ struct RiskSim {
     fixed_text: &'static str,
 }
 
-const RISK_SIMS: [RiskSim; 3] = [
+const RISK_SIMS: [RiskSim; 6] = [
     RiskSim {
         route: "/finance/sequence-of-returns-risk/",
         id: "f15",
@@ -3041,6 +3041,36 @@ const RISK_SIMS: [RiskSim; 3] = [
         bad_spec: "aaa_bp=250\nbaa_bp=100\nrecovery_pct=40.0000\nyears=10",
         bad_text: "Baa spread is below Aaa spread",
         fixed_text: "baa_bp=250",
+    },
+    RiskSim {
+        route: "/finance/federal-budget-deficits-cbo/",
+        id: "f21",
+        keys: ["revenue_pct", "program_pct", "rate_pct", "debt_pct"],
+        bad_spec: "revenue_pct=18.0000\nprogram_pct=20.0000\nrate_pct=15.0000\ndebt_pct=100.0000",
+        bad_text: "rate_pct must be",
+        fixed_text: "rate_pct=12.0000",
+    },
+    RiskSim {
+        route: "/finance/okuns-law-output-gap/",
+        id: "f27",
+        keys: ["from_year", "to_year", "gap_change_pct", "u_start_pct"],
+        bad_spec: "from_year=2010\nto_year=2015\ngap_change_pct=-2.0000\nu_start_pct=4.0000",
+        bad_text: "window must span 10 years or more",
+        fixed_text: "to_year=2020",
+    },
+    RiskSim {
+        route: "/finance/social-security-trust-fund/",
+        id: "f29",
+        keys: [
+            "replacement_pct",
+            "workers_now",
+            "workers_later",
+            "payroll_pct",
+        ],
+        bad_spec:
+            "replacement_pct=40.0000\nworkers_now=3.0000\nworkers_later=2.0000\npayroll_pct=60.0000",
+        bad_text: "payroll_pct must be",
+        fixed_text: "payroll_pct=30.0000",
     },
 ];
 

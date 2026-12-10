@@ -554,3 +554,104 @@ license = "CC0-1.0"
 label = "Method: Duffie, D. & Singleton, K. J. (1999), Modeling Term Structures of Defaultable Bonds, Review of Financial Studies 12(4)"
 url = ""
 license = "Citation only"
+
+[[finance]]
+slug = "federal-budget-deficits-cbo"
+finance_id = "F21"
+preset = "federal_budget_deficits_cbo"
+bundle = "finance-pack-11"
+seed = 1966
+featured = true
+title = "Federal Revenue, Outlays & Primary Deficit: an Illustrative Budget"
+summary = "A government can balance its books on programs and still run a deficit, because it also pays interest on its debt. Set revenue, program spending, the interest rate and the debt, and see what is left. Your budget is illustrative, not a published one. Above it, for comparison, are the primary balances on record for 1966 to 2024."
+equation_label = "Total balance as primary balance minus interest"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>B</mi><mo>=</mo><mi>R</mi><mo>&#x2212;</mo><mi>O</mi><mo>=</mo><mo>(</mo><mi>R</mi><mo>&#x2212;</mo><mi>G</mi><mo>)</mo><mo>&#x2212;</mo><mi>r</mi><mi>D</mi><mo>,</mo><mspace width=\"1em\"/><mfrac><mi>G</mi><mi>O</mi></mfrac><mo>+</mo><mfrac><mrow><mi>r</mi><mi>D</mi></mrow><mi>O</mi></mfrac><mo>=</mo><mn>1</mn></math>"
+default_spec = """revenue_pct=18.0000
+program_pct=20.0000
+rate_pct=3.0000
+debt_pct=100.0000"""
+contract = "Revenue minus outlays equals the primary balance minus interest, and the interest and program shares of outlays sum to 1, within 1e-9 in f64."
+falsification = "Push revenue_pct, program_pct, rate_pct or debt_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid budget domain."
+vintage_date = "2025-03-01"
+license_spdx = "US-Gov-PD"
+dataset_sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Top chart only: federal primary balance as a percent of GDP, 1966-2024, from this site's recorded federal debt series (FRED GFDEGDQ188S / OMB Historical Table 7.1 file; the dataset hash covers it). Revenue, programs, interest rate and debt are illustrative inputs."
+url = ""
+license = "US-Gov-PD"
+
+[[finance.citations]]
+label = "Method: Blanchard, O. (2019), Public Debt and Low Interest Rates, American Economic Review 109(4)"
+url = ""
+license = "Citation only"
+
+[[finance]]
+slug = "okuns-law-output-gap"
+finance_id = "F27"
+preset = "okuns_law_output_gap"
+bundle = "finance-pack-11"
+seed = 1962
+featured = true
+title = "Okun's Law: Output Gap vs Unemployment Change (1961-2024)"
+summary = "When the economy falls below its potential, unemployment rises. Arthur Okun put a number on it. Pick a span of years and fit the line yourself on recorded United States data. Then ask what a deeper slump would do to unemployment. The slope changes with the years you choose, so this is a rule of thumb, not a law."
+equation_label = "Okun's law in changes, fitted by least squares"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>&#x0394;</mi><msub><mi>u</mi><mi>t</mi></msub><mo>=</mo><mi>a</mi><mo>&#x2212;</mo><mi>b</mi><mi>&#x0394;</mi><msub><mi>gap</mi><mi>t</mi></msub><mo>+</mo><msub><mi>e</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msup><mi>R</mi><mn>2</mn></msup><mo>=</mo><mn>1</mn><mo>&#x2212;</mo><mfrac><mi>SSE</mi><mi>SST</mi></mfrac></math>"
+default_spec = """from_year=1961
+to_year=2019
+gap_change_pct=-2.0000
+u_start_pct=4.0000"""
+contract = "Least-squares residuals sum to zero and are orthogonal to the output-gap change, and R2 equals 1 - SSE/SST, within 1e-9 in f64."
+falsification = "Choose a window shorter than 10 years, or push any input outside its bounds -> FALSIFIED -> Repair widens the window and projects inputs back onto the valid domain."
+vintage_date = "2025-03-01"
+license_spdx = "US-Gov-PD"
+dataset_sha256 = "63c1ea28a49d5f07c288e894f5b00f0de1e722f817edb239816990a1622923b4"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "FRED UNRATE, civilian unemployment rate, annual average, 1960-2024 (the dataset hash covers this file)"
+url = ""
+license = "US-Gov-PD"
+
+[[finance.citations]]
+label = "CBO output gap from FRED GDPC1 and GDPPOT, 1960-2024 (file sha256 406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5)"
+url = ""
+license = "US-Gov-PD"
+
+[[finance.citations]]
+label = "Method: Okun, A. M. (1962), Potential GNP: Its Measurement and Significance, American Statistical Association Proceedings"
+url = ""
+license = "Citation only"
+
+[[finance]]
+slug = "social-security-trust-fund"
+finance_id = "F29"
+preset = "social_security_trust_fund"
+bundle = "finance-pack-11"
+seed = 1935
+featured = true
+title = "Pension Trust Fund & Dependency Ratio: an Illustrative Model"
+summary = "Social Security style pensions are mostly paid by today's workers. When there are fewer workers for each retiree, the payroll rate must rise, benefits must fall, or a reserve must cover the gap until it runs out. Set all three and watch the reserve over 60 years. Every number here is illustrative. None is an official projection."
+equation_label = "Pay-as-you-go payroll rate and reserve recurrence"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msubsup><mi>&#x03C4;</mi><mi>t</mi><mo>*</mo></msubsup><mo>=</mo><mi>&#x03C1;</mi><mo>&#x22C5;</mo><msub><mi>d</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msub><mi>A</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mn>1.01</mn><msub><mi>A</mi><mi>t</mi></msub><mo>+</mo><mi>&#x03C4;</mi><mo>&#x2212;</mo><msubsup><mi>&#x03C4;</mi><mi>t</mi><mo>*</mo></msubsup><mo>)</mo></math>"
+default_spec = """replacement_pct=40.0000
+workers_now=3.0000
+workers_later=2.0000
+payroll_pct=14.0000"""
+contract = "A payroll rate equal to the replacement rate times the dependency ratio leaves zero cash flow, and the reserve before its zero floor matches its closed form within 1e-9 relative, in f64."
+falsification = "Push replacement_pct, workers_now, workers_later or payroll_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid pension domain."
+vintage_date = "2026-12-10"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "88b43c57072b4c0b5fa2020b285a9ba42f5e7c12229d557568cac8a89d16ac56"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Illustrative synthetic pension inputs (CC0-1.0); no official figures. Fixed assumptions: a 60-year horizon, an opening reserve of half a year's payroll, and a reserve that earns 1% a year more than payroll grows. The dataset hash covers the default spec."
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Method: Samuelson, P. A. (1958), An Exact Consumption-Loan Model of Interest, Journal of Political Economy 66(6)"
+url = ""
+license = "Citation only"
