@@ -921,8 +921,6 @@ LIVE_NEWLINE
     fi
     # A live body with two JSON documents fails whichever one matches (jq -e alone used the last output),
     # and so does a non-object body. A local build.json with two documents is refused too.
-    local live_case=''
-    local live_idx=0
     local live_multi_wrong="${work}/live-multi-wrong-first.json"
     local live_multi_right="${work}/live-multi-right-first.json"
     local live_array="${work}/live-array.json"
