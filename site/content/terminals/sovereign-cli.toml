@@ -425,24 +425,27 @@ deploy: self-test PASS
 slug = "pmat-tdg-score-report"
 title = "pmat tdg: the quality grade of one Rust file, part by part"
 tool = "pmat"
-command = "pmat tdg site/prerender/src/termtape.rs --include-components"
+command = "pmat tdg site/prerender/src/termtape.rs --format markdown --include-components"
 exit_code = 0
-sha256 = "ad05babc3a9cf9a103a107d221ef517dcb1e419bd16392c6131316f443150289"
+sha256 = "5f665e9273a5d3a39da17d0f8a8d078548e1bc41843ad488cc2347fec2c6ad50"
 output = '''
-╭─────────────────────────────────────────────────╮
-│  TDG Score Report: site/prerender/src/termtape.r│
-├─────────────────────────────────────────────────┤
-│  Overall Score: 98.6/100 (A+)                   │
-│  Language: Rust (confidence: 100%)              │
-│                                                 │
-│  📊 Breakdown:                                  │
-│  ├─ Structural:     25.0/25.0                   │
-│  ├─ Semantic:       19.5/20.0                   │
-│  ├─ Duplication:    20.0/20.0                   │
-│  ├─ Coupling:       15.0/15.0                   │
-│  ├─ Documentation:  10.0/10.0                   │
-│  └─ Consistency:    10.0/10.0                   │
-╰─────────────────────────────────────────────────╯
+# TDG Score Report
+
+**File**: `site/prerender/src/termtape.rs`
+
+**Overall Score**: 98.6/100 (A+)
+**Language**: Rust (confidence: 100%)
+
+## Component Breakdown
+
+| Component | Score | Max |
+|-----------|-------|-----|
+| Structural Complexity | 25.0 | 25 |
+| Semantic Complexity | 19.5 | 20 |
+| Duplication | 20.0 | 20 |
+| Coupling | 15.0 | 15 |
+| Documentation | 10.0 | 10 |
+| Consistency | 10.0 | 10 |
 '''
 
 [[terminal]]
