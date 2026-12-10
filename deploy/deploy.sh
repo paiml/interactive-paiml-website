@@ -213,7 +213,7 @@ validate_public_dir() {
         return 1
     fi
     local req
-    for req in index.html sitemap.xml marketing-feed.json api/v1/catalog.json api/v1/surfaces.json api/v1/sim-index.json robots.txt site.css favicon.svg img/paiml-logo.svg posters/site-og.png .active-bundles; do
+    for req in index.html sitemap.xml marketing-feed.json api/v1/catalog.json api/v1/surfaces.json api/v1/sim-index.json api/v1/build.json robots.txt site.css favicon.svg img/paiml-logo.svg posters/site-og.png .active-bundles; do
         if [ ! -s "${dir}/${req}" ]; then
             err "missing or empty required file: ${dir}/${req}"
             return 1
