@@ -232,7 +232,7 @@ impl Kernel for Kinetics {
         };
         plot(
             "Enzyme speed against substrate",
-            ("substrate, ppm (left)", "rate, counts/min/min (left)"),
+            ("substrate, ppm", "rate, counts/min/min"),
             size,
             vec![rates_panel(m), right],
         )

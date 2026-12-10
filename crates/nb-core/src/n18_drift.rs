@@ -219,10 +219,7 @@ impl Kernel for Drift {
         };
         plot(
             "Hardy-Weinberg and genetic drift",
-            (
-                "moths in the middle group (left), generation (right)",
-                "share (right)",
-            ),
+            ("middle count, generation", "distance, share"),
             size,
             vec![moth_panel(m), right],
         )

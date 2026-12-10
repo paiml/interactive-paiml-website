@@ -346,7 +346,7 @@ impl Kernel for Cart {
         let widest = m.path[0].leaves as f64 + 1.0;
         plot(
             "Grow a tree, then prune it",
-            ("x1 (left), leaves (right)", "x2 (left), error (right)"),
+            ("x1, leaves", "x2, error"),
             size,
             vec![
                 panel(&left, (0.0, 1.0), (0.0, 1.0), map_layers(m)),

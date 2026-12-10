@@ -318,6 +318,9 @@ mod tests {
             assert!(parse_params(DEMO, bad).is_err(), "{bad}");
         }
         assert_eq!(number(0.0125, 3), "0.013");
+        // `param` also runs outside a `const`, as a kernel may build one at run time.
+        let k = std::hint::black_box("k");
+        assert_eq!(param(k, 1.0, 0.0, 2.0, 2).key, "k");
     }
 
     #[test]

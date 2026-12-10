@@ -83,10 +83,9 @@ pub fn irls(rows: &[Row]) -> Fit {
             gx += (t - p) * x;
             g1 += t - p;
         }
-        if let Some((da, db)) = solve2(sxx, sx, s1, gx, g1) {
-            f.a = clamp_f64(f.a + da, -20.0, 20.0);
-            f.b = clamp_f64(f.b + db, -60.0, 60.0);
-        }
+        let (da, db) = solve2(sxx, sx, s1, gx, g1).unwrap_or((0.0, 0.0));
+        f.a = clamp_f64(f.a + da, -20.0, 20.0);
+        f.b = clamp_f64(f.b + db, -60.0, 60.0);
         f.losses.push(log_loss(rows, f.a, f.b));
     }
     f
