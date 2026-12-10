@@ -1,0 +1,17 @@
+[workspace]
+[package]
+name = "replay-picker-web"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "emit-boot"
+path = "src/bin/emit_boot.rs"
+[dependencies]
+js-sys = "=0.3.95"
+sha2 = "0.10"
+wasm-bindgen = "=0.2.118"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "=0.3.95", features = ["Blob", "Document", "Element", "Event", "File", "FileList", "HtmlElement", "HtmlInputElement", "Node", "Window"] }
