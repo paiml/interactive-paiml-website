@@ -1543,4 +1543,123 @@ mod tests {
         assert!(html.contains("data-nb-param=\"max_depth\""));
         assert!(!html.contains("data-nb-param=\"gain\""));
     }
+
+    const RANGE_OK: &str = "[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\nmin = \"0\"\nmax = \"1\"\nstep = \"1\"\nval = \"0\"\n";
+
+    #[derive(serde::Deserialize)]
+    struct Controls {
+        #[serde(default)]
+        param_control: Vec<NotebookParamControl>,
+    }
+
+    fn entry_with(controls: &str) -> NotebookEntry {
+        let fixture: Fixture = toml::from_str(include_str!(
+            "../../content/notebooks/fixtures/param-controls.toml"
+        ))
+        .expect("fixture parses");
+        let mut n = fixture.notebook[0].clone();
+        n.param_control = toml::from_str::<Controls>(controls)
+            .expect("controls parse")
+            .param_control;
+        n
+    }
+
+    fn rejected(controls: &str) -> String {
+        crate::content::validate_param_controls(&entry_with(controls))
+            .expect_err("row must be rejected")
+    }
+
+    #[test]
+    fn valid_row_controls_pass_validation() {
+        let fixture: Fixture = toml::from_str(include_str!(
+            "../../content/notebooks/fixtures/param-controls.toml"
+        ))
+        .expect("fixture parses");
+        assert!(crate::content::validate_param_controls(&fixture.notebook[0]).is_ok());
+        assert!(crate::content::validate_param_controls(&entry_with(RANGE_OK)).is_ok());
+    }
+
+    fn range_row(over: &[&str]) -> String {
+        let mut f = [("min", "0"), ("max", "1"), ("step", "1"), ("val", "0")];
+        for (k, v) in over.iter().filter_map(|o| o.split_once('=')) {
+            for slot in f.iter_mut().filter(|s| s.0 == k) {
+                slot.1 = v;
+            }
+        }
+        let body: String = f.iter().map(|(k, v)| format!("{k} = \"{v}\"\n")).collect();
+        format!("[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\n{body}")
+    }
+
+    #[test]
+    fn malformed_range_fields_are_rejected() {
+        let bad = [
+            "min=NaN",
+            "max=inf",
+            "step=-inf",
+            "val=NaN",
+            "min=abc",
+            "min=+1",
+            "max=5.",
+            "val= 1",
+            "max=1e400",
+            "val=0x10",
+            "val=1_0",
+            "min=infinity",
+            "min=",
+            "step=0",
+            "step=-1",
+            "val=1e",
+        ];
+        for o in bad {
+            let err = rejected(&range_row(&[o]));
+            assert!(err.contains("control 'gain'"), "{o}: {err}");
+        }
+    }
+
+    #[test]
+    fn html_float_forms_are_accepted() {
+        for row in [
+            range_row(&["min=-1.5", "max=1e+2", "step=1E-2", "val=1"]),
+            range_row(&["min=-.5", "max=.5", "step=1e2", "val=-0"]),
+        ] {
+            assert!(crate::content::validate_param_controls(&entry_with(&row)).is_ok());
+        }
+    }
+
+    #[test]
+    fn invalid_row_fails_load_notebooks_dir() {
+        let dir = std::env::temp_dir().join(format!("ipw-rm11a2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let text = include_str!("../../content/notebooks/fixtures/param-controls.toml")
+            .replace("min = \"0.10\"", "min = \"NaN\"");
+        std::fs::write(dir.join("bad.toml"), text).expect("write fixture");
+        let err = crate::content::load_notebooks_dir(&dir).expect_err("invalid row must fail");
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+        assert!(err.contains("fixture-param-controls"), "{err}");
+        assert!(err.contains("is not a finite number"), "{err}");
+    }
+
+    #[test]
+    fn empty_key_is_rejected() {
+        let err = rejected("[[param_control]]\nkind = \"range\"\nkey = \"\"\nlabel = \"x\"\nmin = \"0\"\nmax = \"1\"\nstep = \"1\"\nval = \"0\"\n");
+        assert!(err.contains("empty key"), "{err}");
+    }
+
+    #[test]
+    fn duplicate_key_is_rejected() {
+        let err = rejected(&format!("{RANGE_OK}{RANGE_OK}"));
+        assert!(err.contains("duplicate parameter key 'gain'"), "{err}");
+    }
+
+    #[test]
+    fn min_above_max_is_rejected() {
+        let err = rejected("[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\nmin = \"2\"\nmax = \"1\"\nstep = \"1\"\nval = \"1\"\n");
+        assert!(err.contains("min 2 > max 1"), "{err}");
+    }
+
+    #[test]
+    fn val_outside_range_is_rejected() {
+        let err = rejected("[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\nmin = \"0\"\nmax = \"1\"\nstep = \"1\"\nval = \"5\"\n");
+        assert!(err.contains("outside [0, 1]"), "{err}");
+    }
 }
