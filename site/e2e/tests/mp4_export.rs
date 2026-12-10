@@ -18,10 +18,10 @@ const CANCEL: &str = "[data-mp4-cancel]";
 /// Backend suffix after the tier tag in `Encoding <tier> <suffix> <progress>`.
 const WEBCODECS_MODE: &str = "MP4 (Worker):";
 const FALLBACK_MODE: &str = "Video:";
-/// The export cascade, best first: 4K60, then 1440p60 (the default), 1080p60, 1080p30.
-const CASCADE_TIERS: [&str; 4] = ["4k60", "1440p60", "1080p60", "1080p30"];
-/// `MediaRecorder` has no tier negotiation: the page locks it to 1080p30.
-const FALLBACK_TIER: &str = "1080p30";
+/// The export cascade, best first: 4K60, 1440p60, 1080p60, then 720p30 (the default).
+const CASCADE_TIERS: [&str; 4] = ["4k60", "1440p60", "1080p60", "720p30"];
+/// `MediaRecorder` has no tier negotiation: the page locks it to 720p30.
+const FALLBACK_TIER: &str = "720p30";
 /// Chrome switches that leave no H.264 `VideoEncoder`, hardware or software.
 const NO_H264_ENCODER: &[&str] = &[
     "--disable-features=OpenH264SoftwareEncoder",
@@ -189,10 +189,15 @@ async fn shorten_clip(page: &CdpPage) {
     step_select(page, "[data-mp4-duration]", "ArrowUp").await;
 }
 
-/// Record a 5 s clip on `session`, require the backend tagged `mode`,
-/// and read the downloaded file back. Returns the tier tag shown while encoding and the
-/// file name.
-async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> (String, String) {
+/// Record a 5 s clip on `session`, require the backend tagged `mode`, after `quality_downs`
+/// ArrowDown steps on Quality (0 keeps the preselected 720p30), and read the downloaded file
+/// back. Returns the tier tag shown while encoding, the file name and the file bytes.
+async fn record_to_file(
+    session: HeadlessSession,
+    mode: &str,
+    tag: &str,
+    quality_downs: usize,
+) -> (String, String, Vec<u8>) {
     let srv = StaticSiteServer::start(public_dir()).await;
     let downloads = std::env::temp_dir().join(format!("ipaiml-mp4-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&downloads);
@@ -200,6 +205,15 @@ async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> (Str
     session.allow_downloads(&downloads).await;
     let (page, log) = open_sim(&session, &srv).await;
     shorten_clip(&page).await;
+    for _ in 0..quality_downs {
+        step_select(&page, QUALITY, "ArrowDown").await;
+    }
+    if quality_downs > 0 {
+        wait_element_text(&page, ROUTE, TRIGGER, Duration::from_secs(10), |t| {
+            t == "Download MP4 (1440p60)"
+        })
+        .await;
+    }
 
     click_element(&page, ROUTE, TRIGGER).await;
     let progress = first_progress(&page).await;
@@ -227,22 +241,87 @@ async fn record_to_file(session: HeadlessSession, mode: &str, tag: &str) -> (Str
 
     session.close().await;
     let _ = std::fs::remove_dir_all(&downloads);
-    (tier, name.to_string())
+    (tier, name.to_string(), bytes)
+}
+
+/// `(width, height, fps)` from an MP4's headers: the tkhd size, the avc1 sample entry, the mdhd
+/// timescale and the first stts sample delta (fps = timescale / delta).
+fn mp4_header_geometry(file: &[u8]) -> (u32, u32, u32) {
+    let be = |b: &[u8]| u32::from_be_bytes(b.try_into().expect("4 bytes"));
+    let trak = child(child(file, b"moov"), b"trak");
+    let tkhd = child(trak, b"tkhd");
+    let n = tkhd.len();
+    let (tw, th) = (be(&tkhd[n - 8..n - 4]) >> 16, be(&tkhd[n - 4..]) >> 16);
+    let mdia = child(trak, b"mdia");
+    let mdhd = child(mdia, b"mdhd");
+    let timescale = be(&mdhd[if mdhd[0] == 1 { 20 } else { 12 }..][..4]);
+    let stbl = child(child(mdia, b"minf"), b"stbl");
+    // Visual sample entry: width and height are u16 at offsets 24 and 26 of the avc1 payload.
+    let avc1 = child(&child(stbl, b"stsd")[8..], b"avc1");
+    let aw = u32::from(u16::from_be_bytes([avc1[24], avc1[25]]));
+    let ah = u32::from(u16::from_be_bytes([avc1[26], avc1[27]]));
+    assert_eq!((tw, th), (aw, ah), "tkhd and avc1 disagree on the size");
+    let delta = be(&child(stbl, b"stts")[12..16]);
+    (tw, th, timescale / delta)
+}
+
+/// The payload of the first ISO-BMFF box of type `kind` in `buf`, header stripped.
+fn child<'a>(buf: &'a [u8], kind: &[u8; 4]) -> &'a [u8] {
+    let mut at = 0;
+    while at + 8 <= buf.len() {
+        let size = u32::from_be_bytes(buf[at..at + 4].try_into().expect("4 bytes"));
+        let (size, head) = match size {
+            0 => (buf.len() - at, 8),
+            1 => (
+                u64::from_be_bytes(buf[at + 8..at + 16].try_into().expect("8 bytes")) as usize,
+                16,
+            ),
+            n => (n as usize, 8),
+        };
+        assert!(size >= head && at + size <= buf.len(), "malformed MP4 box");
+        if buf[at + 4..at + 8] == kind[..] {
+            return &buf[at + head..at + size];
+        }
+        at += size;
+    }
+    panic!("no {} box in the MP4", String::from_utf8_lossy(kind));
 }
 
 #[tokio::test]
 async fn webcodecs_recording_runs_to_a_saved_mp4() {
     let session = HeadlessSession::launch().await;
-    let (tier, name) = record_to_file(session, WEBCODECS_MODE, "webcodecs").await;
+    let (tier, name, bytes) = record_to_file(session, WEBCODECS_MODE, "webcodecs", 0).await;
     println!("WebCodecs tier selected in headless Chrome: {tier}");
     assert_eq!(Path::new(&name).extension(), Some("mp4".as_ref()));
+    assert_eq!(
+        tier, "720p30",
+        "no choice made: the 720p30 default must run"
+    );
+    assert_eq!(
+        mp4_header_geometry(&bytes),
+        (1280, 720, 30),
+        "default export headers"
+    );
+}
+
+/// With the 1440p60 option chosen, the file's headers report 2560x1440 at 60 fps.
+#[tokio::test]
+async fn webcodecs_1440p60_option_exports_2560x1440_at_60fps() {
+    let session = HeadlessSession::launch().await;
+    let (tier, _name, bytes) = record_to_file(session, WEBCODECS_MODE, "webcodecs-1440", 1).await;
+    assert_eq!(tier, "1440p60", "the 1440p60 option did not run");
+    assert_eq!(
+        mp4_header_geometry(&bytes),
+        (2560, 1440, 60),
+        "1440p60 export headers"
+    );
 }
 
 #[tokio::test]
 async fn fallback_recording_runs_to_a_saved_file() {
     let session = HeadlessSession::launch_with_args(NO_H264_ENCODER).await;
-    let (tier, _name) = record_to_file(session, FALLBACK_MODE, "fallback").await;
-    assert_eq!(tier, FALLBACK_TIER, "MediaRecorder is locked to 1080p30");
+    let (tier, _name, _bytes) = record_to_file(session, FALLBACK_MODE, "fallback", 0).await;
+    assert_eq!(tier, FALLBACK_TIER, "MediaRecorder is locked to 720p30");
 }
 
 /// Cancelling a running `MediaRecorder` queues one more `dataavailable`, which
@@ -357,13 +436,19 @@ async fn quality_change_relabels_the_idle_button() {
         })
     };
 
-    step_select(&page, QUALITY, "ArrowDown").await; // 1440p60 -> 4k60
+    // The page preselects 720p30; option order is 720p30, 1440p60, 4k60, 1080p60.
+    label("Download MP4 (720p30)").await;
+    step_select(&page, QUALITY, "ArrowDown").await; // 720p30 -> 1440p60
+    label("Download MP4 (1440p60)").await;
+    step_select(&page, QUALITY, "ArrowDown").await; // -> 4k60
     label("Download MP4 (4k60)").await;
     step_select(&page, QUALITY, "ArrowDown").await; // -> 1080p60
     label("Download MP4 (1080p60)").await;
     step_select(&page, QUALITY, "ArrowUp").await;
     step_select(&page, QUALITY, "ArrowUp").await; // back to 1440p60
     label("Download MP4 (1440p60)").await;
+    step_select(&page, QUALITY, "ArrowUp").await; // back to 720p30
+    label("Download MP4 (720p30)").await;
     assert_no_network_or_console_errors(&log, &srv, ROUTE);
     session.close().await;
 }

@@ -137,7 +137,7 @@ type ProbeCb = Box<dyn FnOnce(Option<(ExportTier, Object)>)>;
 type FinishCb = Box<dyn FnOnce(Result<(JsBlob, &'static str), &'static str>)>;
 
 /// Probe WebCodecs H.264 starting from `requested` and walking down the fallback ladder
-/// (`4k60 -> 1440p60 -> 1080p60 -> 1080p30`), returning `(negotiated_tier, config)`.
+/// (`4k60 -> 1440p60 -> 1080p60 -> 720p30`), returning `(negotiated_tier, config)`.
 pub fn probe_webcodecs_tier<F: FnOnce(Option<(ExportTier, Object)>) + 'static>(
     requested: ExportTier,
     on_done: F,
@@ -424,7 +424,7 @@ fn bytes_to_blob(bytes: &[u8], mime: &str) -> JsBlob {
     JsBlob::new_blob(&parts, &bag)
 }
 
-/// Fallback `MediaRecorder` session locked to safe `1080p30` @ 6 Mbps when WebCodecs is unavailable.
+/// Fallback `MediaRecorder` session locked to safe `720p30` @ 4 Mbps when WebCodecs is unavailable.
 pub struct MediaRecorderSession {
     recorder: JsMediaRecorder,
     chunks: Rc<RefCell<Array>>,
@@ -435,7 +435,7 @@ pub struct MediaRecorderSession {
 }
 
 impl MediaRecorderSession {
-    /// Start a fallback `MediaRecorder` capturing `canvas.captureStream(30)` at 6 Mbps.
+    /// Start a fallback `MediaRecorder` capturing `canvas.captureStream(30)` at 4 Mbps.
     pub fn start_from_canvas(canvas: &HtmlCanvasElement) -> Result<Self, &'static str> {
         if !has_global("MediaRecorder") {
             return Err("No WebCodecs or MediaRecorder");
@@ -448,7 +448,7 @@ impl MediaRecorderSession {
         let stream = cap_fn
             .call1(
                 canvas,
-                &JsValue::from_f64(f64::from(ExportTier::Hd1080p30.fps())),
+                &JsValue::from_f64(f64::from(ExportTier::Hd720p30.fps())),
             )
             .map_err(|_| "captureStream failed")?;
 
@@ -457,7 +457,7 @@ impl MediaRecorderSession {
         set_f64(
             &opts,
             "videoBitsPerSecond",
-            f64::from(ExportTier::Hd1080p30.bitrate_bps()),
+            f64::from(ExportTier::Hd720p30.bitrate_bps()),
         );
         let recorder = JsMediaRecorder::new_recorder(&stream, &opts);
 

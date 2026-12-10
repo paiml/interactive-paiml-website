@@ -527,7 +527,7 @@ mod tests {
             ExportTier::Uhd4k60,
             ExportTier::Qhd1440p60,
             ExportTier::Hd1080p60,
-            ExportTier::Hd1080p30,
+            ExportTier::Hd720p30,
         ];
         let mut cases = 0;
         for framing in [FramingMode::HudWatermark, FramingMode::FullFrameWatermarked] {

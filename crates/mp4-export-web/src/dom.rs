@@ -2,8 +2,8 @@
 //!
 //! - Zero `wasm-bindgen-futures`, zero `thread_local!`, zero `format!` so
 //!   `mp4_export_web_bg.wasm.gz` stays comfortably under the `34,816 B` site gate.
-//! - Multi-tier negotiation (`1440p60` default, `4K60` opt-in, `1080p60`/`1080p30`
-//!   automatic fallback) synchronized cleanly between main thread and Dedicated Worker.
+//! - Multi-tier negotiation (`720p30` default, `1440p60`/`4K60` opt-in, `1080p60`
+//!   automatic fallback to `720p30`) synchronized cleanly between main thread and Dedicated Worker.
 //! - Non-occluding perimeter bands (`T` optional top math/contract band and `B` bottom
 //!   dynamic telemetry + deep-link page URL / code link pills) around aspect-preserving stage.
 
@@ -311,7 +311,7 @@ fn fonts_for_tier(tier: ExportTier) -> (&'static str, &'static str) {
             "700 24px \"JetBrains Mono\",monospace",
             "600 26px \"JetBrains Mono\",monospace",
         ),
-        ExportTier::Hd1080p60 | ExportTier::Hd1080p30 => (
+        ExportTier::Hd1080p60 | ExportTier::Hd720p30 => (
             "700 18px \"JetBrains Mono\",monospace",
             "600 20px \"JetBrains Mono\",monospace",
         ),
@@ -717,8 +717,8 @@ fn start_main_thread_backend(job: Rc<RefCell<ExportJob>>, requested: ExportTier)
                 j.backend = Some(ActiveBackend::WebCodecs(wc));
                 Ok(())
             } else {
-                // Safe MediaRecorder fallback locked to 1080p30 @ 6 Mbps
-                j.lock_tier(ExportTier::Hd1080p30);
+                // Safe MediaRecorder fallback locked to 720p30 @ 4 Mbps
+                j.lock_tier(ExportTier::Hd720p30);
                 MediaRecorderSession::start_from_canvas(&j.offscreen).map(|rec| {
                     j.backend = Some(ActiveBackend::Recorder(rec));
                 })
