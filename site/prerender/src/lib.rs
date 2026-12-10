@@ -1,5 +1,6 @@
 //! Pure-Rust deterministic site builder for interactive.paiml.com.
 
+pub mod build_json;
 pub mod content;
 pub mod feed;
 pub mod html;
@@ -314,6 +315,10 @@ pub fn build(site_dir: &Path, out_dir: &Path, stamp: &stamp::BuildStamp) -> Resu
         "api/v1/surfaces.json".into(),
         feed::render_api_surfaces(&c).into_bytes(),
     );
+    files.insert(
+        "api/v1/build.json".into(),
+        build_json::render(Some(stamp)).into_bytes(),
+    );
 
     files.insert(
         "index.html".into(),
@@ -554,6 +559,15 @@ mod tests {
         assert!(out_a.join("api/v1/catalog.json").exists());
         assert!(out_a.join("api/v1/surfaces.json").exists());
         assert!(out_a.join("api/v1/sim-index.json").exists());
+        let build_raw = fs::read_to_string(out_a.join("api/v1/build.json")).unwrap();
+        let build_v: serde_json::Value = serde_json::from_str(&build_raw).unwrap();
+        assert_eq!(build_v["commit"], stamp.commit());
+        assert_eq!(build_v["commit_time"], stamp.time());
+        assert_eq!(build_v.as_object().unwrap().len(), 2);
+        assert_eq!(
+            fs::read(out_a.join("api/v1/build.json")).unwrap(),
+            fs::read(out_b.join("api/v1/build.json")).unwrap()
+        );
         assert_eq!(
             fs::read(out_a.join("api/v1/catalog.json")).unwrap(),
             fs::read(out_b.join("api/v1/catalog.json")).unwrap()

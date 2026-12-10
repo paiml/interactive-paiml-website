@@ -213,7 +213,7 @@ validate_public_dir() {
         return 1
     fi
     local req
-    for req in index.html sitemap.xml marketing-feed.json api/v1/catalog.json api/v1/surfaces.json api/v1/sim-index.json robots.txt site.css favicon.svg img/paiml-logo.svg posters/site-og.png .active-bundles; do
+    for req in index.html sitemap.xml marketing-feed.json api/v1/catalog.json api/v1/surfaces.json api/v1/sim-index.json api/v1/build.json robots.txt site.css favicon.svg img/paiml-logo.svg posters/site-og.png .active-bundles; do
         if [ ! -s "${dir}/${req}" ]; then
             err "missing or empty required file: ${dir}/${req}"
             return 1
@@ -717,6 +717,12 @@ self_test() {
         die "self-test failed: missing api/v1/sim-index.json accepted"
     fi
     printf '{"simulations":[]}\n' > "${work}/empty/api/v1/sim-index.json"
+    if ! must_fail validate_public_dir "${work}/empty"; then
+        die "self-test failed: missing api/v1/build.json accepted"
+    fi
+    cat > "${work}/empty/api/v1/build.json" <<'BUILD_JSON'
+{"commit":"0123456789abcdef0123456789abcdef01234567","commit_time":"2026-01-01T00:00:00Z"}
+BUILD_JSON
     if ! must_fail validate_public_dir "${work}/empty"; then
         die "self-test failed: missing robots.txt accepted"
     fi

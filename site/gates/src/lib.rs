@@ -847,6 +847,43 @@ fn sim_index_facts(raw: &str) -> Vec<SimIndexFact> {
         .unwrap_or_default()
 }
 
+/// The exact shape of `api/v1/build.json`. Serde refuses unknown keys and duplicate keys.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BuildJsonRead {
+    commit: String,
+    commit_time: String,
+}
+
+/// `api/v1/build.json` must be exactly the two provenance keys, once each, matching the gated commit.
+fn check_build_json(raw: &str, stamp: &site_prerender::stamp::BuildStamp) -> Vec<Finding> {
+    let path = "api/v1/build.json";
+    let parsed = match serde_json::from_str::<BuildJsonRead>(raw) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            let message =
+                format!("build.json must be exactly commit and commit_time, once each: {err}");
+            return vec![Finding::new("build-json", path, message)];
+        }
+    };
+    let mut out = Vec::new();
+    if parsed.commit != stamp.commit() {
+        out.push(Finding::new(
+            "build-json",
+            path,
+            "commit is not the commit being gated",
+        ));
+    }
+    if parsed.commit_time != stamp.time() {
+        out.push(Finding::new(
+            "build-json",
+            path,
+            "commit_time is not the committer time of the gated commit",
+        ));
+    }
+    out
+}
+
 /// Run the complete conformance gate over `built_dir` against `site_dir/content`.
 pub fn verify(site_dir: &Path, built_dir: &Path) -> Result<Vec<Finding>, String> {
     verify_with_nt(site_dir, built_dir, None)
@@ -914,6 +951,8 @@ pub fn verify_with_nt(
         &ledger,
         &stamp,
     ));
+    let build_raw = read_text(&built_dir.join("api/v1/build.json"))?;
+    acc.findings.extend(check_build_json(&build_raw, &stamp));
     for (name, raw) in [
         ("marketing-feed.json", &feed_raw),
         ("api/v1/catalog.json", &api_catalog_raw),
@@ -986,6 +1025,39 @@ mod tests {
             assert_eq!(wasm_findings(pack, limit - 1024), 0, "{pack} under {limit}");
             assert_eq!(wasm_findings(pack, limit + 1), 1, "{pack} over {limit}");
         }
+    }
+
+    #[test]
+    fn build_json_must_name_exactly_the_gated_commit() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let time = "2026-12-08T19:03:22Z";
+        let stamp = site_prerender::stamp::BuildStamp::new(commit, time).expect("stamp");
+        let good = format!(r#"{{"commit":"{commit}","commit_time":"{time}"}}"#);
+        assert!(check_build_json(&good, &stamp).is_empty());
+        let other = "e".repeat(40);
+        let moved = format!(r#"{{"commit":"{other}","commit_time":"{time}"}}"#);
+        assert!(check_build_json(&moved, &stamp)
+            .iter()
+            .any(|f| f.message.contains("not the commit being gated")));
+        let late = format!(r#"{{"commit":"{commit}","commit_time":"2020-01-01T00:00:00Z"}}"#);
+        assert!(check_build_json(&late, &stamp)
+            .iter()
+            .any(|f| f.message.contains("committer time")));
+        let extra = format!(r#"{{"commit":"{commit}","commit_time":"{time}","x":1}}"#);
+        assert!(check_build_json(&extra, &stamp)
+            .iter()
+            .any(|f| f.message.contains("exactly")));
+        let dup = format!(r#"{{"commit":"{other}","commit_time":"{time}","commit":"{commit}"}}"#);
+        let dup_findings = check_build_json(&dup, &stamp);
+        assert_eq!(
+            dup_findings.len(),
+            1,
+            "a duplicate key is refused, not last-wins"
+        );
+        assert!(dup_findings[0].message.contains("once each"));
+        assert!(check_build_json("[]", &stamp)
+            .iter()
+            .any(|f| f.message.contains("once each")));
     }
 
     #[test]
