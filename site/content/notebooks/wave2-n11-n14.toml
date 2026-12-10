@@ -27,7 +27,7 @@ dataset_sha256 = "d2100e1675678efc231927fa8b9551e5f48f434a6bdc0bf76a26ed03b41ba4
 sibling_route = "/models/pca-projection/"
 sibling_label = "PCA Projection (.apr Model Studio)"
 prose_cells = [
-  "Principal component analysis looks for the direction in which the rows of a table differ most, then the next direction at a right angle to it, and so on. The scree plot comes first and shows how much of the spread each direction holds. The biplot next to it shows every row as a dot on the first two directions, and every column of the table as an arrow.",
+  "Principal component analysis looks for the direction in which the rows of a table differ most, then the next direction at a right angle to it, and so on. The scree plot comes first and shows how much of the spread each direction holds. The biplot after it shows every row as a dot on the first two directions, and every column of the table as an arrow.",
   "Arrows that point the same way belong to columns that rise and fall together. V1, V2 and V3 share one hidden cause, with V3 running the other way. V4 and V5 share a second one. The data is synthetic: 60 rows from a seeded generator.",
   "V4 is measured in a unit you can change. Move the unit slider and V4 grabs the first direction just because its numbers are bigger. Press Cycle View to scale every column to the same spread, and the unit stops mattering.",
   "Press Falsify to turn the two directions away from the best ones. The scores then overlap in what they measure, and the check says so."
