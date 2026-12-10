@@ -597,7 +597,7 @@ simulations_queue:
     slug: random-walk-msd-diffusion
     pack: sim-pack-07
     route: /simulations/random-walk-msd-diffusion/
-    title: "Random Walk Ensemble: Mean Squared Displacement & Diffusion"
+    title: "Random Walk Ensemble: Exact Mean Squared Displacement Identity"
     dataset: "Synthetic pedagogical exact model (invented unit-step walkers, no external data)"
     license_spdx: "CC0-1.0"
     contract: "Over all 2^n unit-step sign sequences, the sum of (sum of steps)^2 equals n * 2^n exactly in integer arithmetic, checked for n from 1 to 20."
@@ -618,7 +618,7 @@ simulations_queue:
     title: "Bubble Sort Pass Trace: The Sorted Suffix Invariant"
     dataset: "Synthetic pedagogical exact model (invented input arrays, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "After k passes the last k entries are the k largest values in ascending order (monotonic suffix)."
+    contract: "For integer 0 <= k <= n (n = array length), after k passes of bubble sort the last k entries are the k largest values in ascending order; k = n sorts the whole array, so [3,1,2] has last entry 3 after k = 1 and tail [2,3] after k = 2."
     status: queued
   - id: S11
     slug: newsvendor-critical-fractile
@@ -636,7 +636,7 @@ simulations_queue:
     title: "Cellular Traffic Flow: Speed Limits & Jam Formation"
     dataset: "Synthetic pedagogical exact model (invented road and driver inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "On a ring with v_max = 5, each update is parallel: v_i' = min(v_i + 1, v_max, gap_i), where gap_i is the number of empty cells ahead of car i measured before any car moves, and then all cars move by v_i'; so no two cars share a cell, and a planted implementation that ignores the gap fails."
+    contract: "On a ring with v_max = 5, each update is parallel: v_i' = min(v_i + 1, v_max, gap_i), where gap_i is the number of empty cells ahead of car i measured before any car moves, and then all cars move by v_i'; so no two cars share a cell, and a planted implementation that ignores the gap fails; a single car on a ring of L cells has gap L-1; worked example L=5, v_max=5, car X at 0 with v=1 and car Y at 2 with v=0 gives gaps 1 and 2 and updates in parallel to X=1, Y=3."
     status: queued
   - id: S13
     slug: schelling-segregation
