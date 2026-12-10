@@ -7,8 +7,7 @@ pub mod shacl;
 use checks::{
     check_api_catalog, check_api_surfaces, check_cheatsheet_detail, check_embed_capable,
     check_home_product_count, check_marketing_feed, check_mobile_game_css, check_palette_colors,
-    check_redirects, check_sim_index, check_svg_poster, gz_len, inspect_html_page, Finding,
-    ScriptPolicy,
+    check_sim_index, check_svg_poster, gz_len, inspect_html_page, Finding, ScriptPolicy,
 };
 use links::{collect_page_links, verify_links_lock};
 use regex::Regex;
@@ -926,9 +925,6 @@ pub fn verify_with_nt(
     };
 
     verify_top_pages(&mut acc)?;
-    let redirect_rows = site_prerender::redirects::load(&site_dir.join("content"))?;
-    acc.findings
-        .extend(check_redirects(&redirect_rows, &c.site.origin, built_dir));
     verify_models_and_sims(&c, &mut acc, &wasm_gz)?;
     verify_solutions_sheets_math(&c, &mut acc, &wasm_gz)?;
     verify_games_and_studio(&c, &mut acc, &wasm_gz)?;

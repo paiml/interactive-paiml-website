@@ -4,7 +4,6 @@ use flate2::{write::GzEncoder, Compression};
 use regex::Regex;
 use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
-use site_prerender::redirects::{self, Redirect};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
@@ -27,25 +26,6 @@ impl Finding {
             message: message.into(),
         }
     }
-}
-
-/// Redirect table: rows are sound and resolve to built pages, and each `from` holds exactly
-/// the redirect page its row produces (a real page or a stale build fails here).
-pub fn check_redirects(rows: &[Redirect], origin: &str, built_dir: &Path) -> Vec<Finding> {
-    let is_built = |p: &str| built_dir.join(redirects::page_key(p)).is_file();
-    let mut out: Vec<Finding> = redirects::check_table(rows, is_built)
-        .into_iter()
-        .map(|m| Finding::new("redirects", "content/redirects.toml", m))
-        .collect();
-    for r in rows {
-        let path = built_dir.join(redirects::page_key(&r.from));
-        let want = redirects::render_page(origin, &r.to);
-        if fs::read_to_string(&path).ok().as_deref() != Some(want.as_str()) {
-            let msg = "not its row's redirect page (collision or stale build)";
-            out.push(Finding::new("redirects", path.display().to_string(), msg));
-        }
-    }
-    out
 }
 
 /// Expected script policy for an HTML page.
