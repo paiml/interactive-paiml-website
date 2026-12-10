@@ -157,7 +157,7 @@ fn draw(ans: &Answer, size: (f64, f64)) -> PlotIr {
         up(ans.range.0, CORAL),
         up(ans.range.1, CORAL),
         up(0.0, gg_core::TEXT_MUTED),
-        label(-5.8, 0.40, "coral: the range", CORAL),
+        label(-5.8, 0.40, "coral: range", CORAL),
         label(-5.8, 0.36, "grey: no gap", gg_core::TEXT_MUTED),
     ];
     let observed = vec![

@@ -130,8 +130,8 @@ fn run(p: [f64; 4], sel: &SelectionMask) -> Test {
 fn rate_panel(posteriors: &[Beta; 2]) -> PanelSpec {
     let mut layers = Vec::new();
     for (beta, name, color, y) in [
-        (&posteriors[0], "A", BLUE, 1.06),
-        (&posteriors[1], "B", ACCENT, 1.12),
+        (&posteriors[0], "A", BLUE, 1.05),
+        (&posteriors[1], "B", ACCENT, 1.14),
     ] {
         let xs = (0..DRAWN).map(|i| (i as f64 + 0.5) / GRID as f64).collect();
         layers.push(Layer::path(xs, beta.height[..DRAWN].to_vec(), color));
@@ -173,7 +173,7 @@ fn chance_panel(days: &[Day]) -> PanelSpec {
 fn draw(t: &Test, size: (f64, f64)) -> PlotIr {
     plot(
         "Does version B sell more than A?",
-        ("left: buy rate; right: day", "height; chance"),
+        ("buy rate; day", "height; chance"),
         size,
         vec![rate_panel(&t.posteriors), chance_panel(&t.days)],
     )

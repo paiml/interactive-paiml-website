@@ -92,7 +92,7 @@ fn curve_panel(
 ) -> PanelSpec {
     let mut layers = vec![
         dash((0.0, line.0), (MOST, line.0), CORAL),
-        label(176.0, line.0 - top * 0.06, line.1, CORAL),
+        label(160.0, line.0 - top * 0.06, line.1, CORAL),
         curve(&f),
     ];
     layers.extend(marks(&f, mark.0, mark.1));
