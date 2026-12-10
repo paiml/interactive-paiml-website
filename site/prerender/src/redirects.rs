@@ -1,7 +1,4 @@
-//! Static redirect pages for renamed routes, from `content/redirects.toml`.
-//!
-//! Each `[[redirect]]` row writes one HTML page at `from` pointing at `to`: a meta refresh,
-//! a canonical link, `noindex` and a visible link. The page carries no script.
+//! Static redirect pages from `content/redirects.toml`: meta refresh, canonical, `noindex`, no script.
 
 use crate::html::escape_attr;
 use serde::Deserialize;
@@ -126,7 +123,9 @@ mod tests {
             ("redirect = 3\n", false),
             ("[[redirect_rows]]\nfrom = \"/old/\"\nto = \"/a/\"\n", false),
             ("[[redirects]]\nfrom = \"/old/\"\nto = \"/a/\"\n", false),
-            ("[[redirect]]\nfrom = \"/o/\"\nto = \"/a/\"\nx = 1\n", false),
+            ("[[redirect]]\nfrom = \"/o/\"\nx = 1\n", false),
+            ("[[redirect]]\nto = \"/a/\"\n", false),
+            ("[[redirect]]\nfrom = \"/o/\"\n", false),
         ];
         for (toml, good) in cases {
             fs::write(dir.join("redirects.toml"), toml).unwrap();
