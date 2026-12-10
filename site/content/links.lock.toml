@@ -205,3 +205,33 @@ href = "https://en.wikipedia.org/wiki/BLOSUM"
 status = 200
 final_url = "https://en.wikipedia.org/wiki/BLOSUM"
 checked_at = "2026-12-07"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Beta-binomial_distribution"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Beta-binomial_distribution"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Kaplan%E2%80%93Meier_estimator"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Kaplan%E2%80%93Meier_estimator"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Bootstrapping_(statistics)"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Bootstrapping_(statistics)"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Permutation_test"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Permutation_test"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Power_of_a_test"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Power_of_a_test"
+checked_at = "2026-12-10"

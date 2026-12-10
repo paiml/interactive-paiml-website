@@ -262,6 +262,142 @@ const PARAM_TABLE: &[(&str, &[ParamControl])] = &[
             },
         ],
     ),
+    (
+        "bayesian_ab_beta_binomial",
+        &[
+            ParamControl::Range {
+                key: "rate_a",
+                label: "True buy rate of A",
+                min: "0.02",
+                max: "0.25",
+                step: "0.01",
+                val: "0.10",
+            },
+            ParamControl::Range {
+                key: "rate_b",
+                label: "True buy rate of B",
+                min: "0.02",
+                max: "0.25",
+                step: "0.01",
+                val: "0.15",
+            },
+            ParamControl::Range {
+                key: "visitors",
+                label: "Visitors a day, each version",
+                min: "10",
+                max: "100",
+                step: "5",
+                val: "40",
+            },
+            ParamControl::Select {
+                key: "prior",
+                label: "Starting belief",
+                options: &[("0", "No opinion"), ("1", "Rates are near 10%")],
+            },
+        ],
+    ),
+    (
+        "kaplan_meier_logrank_survival",
+        &[
+            ParamControl::Range {
+                key: "horizon",
+                label: "Weeks followed",
+                min: "1",
+                max: "35",
+                step: "1",
+                val: "35",
+            },
+            ParamControl::Range {
+                key: "alpha",
+                label: "Cutoff for p",
+                min: "0.01",
+                max: "0.10",
+                step: "0.01",
+                val: "0.05",
+            },
+            ParamControl::Select {
+                key: "weight",
+                label: "Test",
+                options: &[("0", "Log-rank"), ("1", "Gehan, early weeks count more")],
+            },
+        ],
+    ),
+    (
+        "bootstrap_permutation_ci",
+        &[
+            ParamControl::Range {
+                key: "shift",
+                label: "Extra wait in group B, minutes",
+                min: "0.00",
+                max: "6.00",
+                step: "0.25",
+                val: "3.00",
+            },
+            ParamControl::Range {
+                key: "reps",
+                label: "Repeats",
+                min: "200",
+                max: "4000",
+                step: "200",
+                val: "1000",
+            },
+            ParamControl::Range {
+                key: "level",
+                label: "Confidence level",
+                min: "0.80",
+                max: "0.99",
+                step: "0.01",
+                val: "0.95",
+            },
+            ParamControl::Select {
+                key: "stat",
+                label: "Compare",
+                options: &[("0", "Averages"), ("1", "Medians")],
+            },
+        ],
+    ),
+    (
+        "power_analysis_mde_curves",
+        &[
+            ParamControl::Range {
+                key: "effect",
+                label: "Effect size",
+                min: "0.10",
+                max: "1.00",
+                step: "0.05",
+                val: "0.50",
+            },
+            ParamControl::Range {
+                key: "n",
+                label: "People in each group",
+                min: "10",
+                max: "240",
+                step: "5",
+                val: "80",
+            },
+            ParamControl::Range {
+                key: "alpha",
+                label: "False alarm rate",
+                min: "0.01",
+                max: "0.10",
+                step: "0.01",
+                val: "0.05",
+            },
+            ParamControl::Range {
+                key: "target",
+                label: "Target power",
+                min: "0.50",
+                max: "0.95",
+                step: "0.05",
+                val: "0.80",
+            },
+            ParamControl::Select {
+                key: "tails",
+                label: "Look for a change",
+                options: &[("2", "In either direction"), ("1", "In one direction")],
+            },
+        ],
+    ),
 ];
 
 const N06_PARAMS: &[ParamControl] = &[

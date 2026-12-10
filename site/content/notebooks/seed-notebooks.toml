@@ -231,3 +231,162 @@ license = "CC-BY-SA-4.0"
 label = "S. Henikoff & J. G. Henikoff (1992), Amino acid substitution matrices from protein blocks (BLOSUM62), PNAS 89: 10915-10919; UniProt P68871 (CC-BY-4.0)"
 url = "https://en.wikipedia.org/wiki/BLOSUM"
 license = "CC-BY-4.0"
+
+[[notebook]]
+slug = "bayesian-ab-beta-binomial"
+notebook_id = "N07"
+domain = "Data Science"
+preset = "bayesian_ab_beta_binomial"
+bundle = "nb-pack-07"
+seed = 2007
+featured = true
+title = "Bayesian A/B Testing & Beta-Binomial Credible Intervals"
+summary = "Two versions of a page, 30 days of made-up visitors. See what you would believe about each buy rate, and how sure you are that B beats A. Every number comes from a seeded generator; nothing was measured."
+equation_label = "After k buyers out of n visitors, a Beta(a, b) belief becomes Beta(a + k, b + n - k)"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>rate</mi><mo>&#x223C;</mo><mtext>Beta</mtext><mo>(</mo><mi>a</mi><mo>+</mo><mi>k</mi><mo>,</mo><mi>b</mi><mo>+</mo><mi>n</mi><mo>&#x2212;</mo><mi>k</mi><mo>)</mo></math>"
+default_spec = """rate_a=0.10
+rate_b=0.15
+visitors=40
+prior=0"""
+contract = "OK means the chance that B beats A is at least 0.95. The chance is computed on a 1,000-cell grid from the two Beta curves."
+falsification = "Falsify gives both versions the same true rate, 0.10. With no real difference the chance stays under 0.95, so the claim fails. Repair sets B back to 0.15."
+reference_vector = "Worked by hand: a draw from Beta(2,1) beats Beta(1,1) with chance 2/3 and Beta(1,2) with chance 5/6; the x-quantile of Beta(2,1) is the square root of x."
+vintage_date = "2026-12-10"
+license_spdx = "MIT"
+dataset_id = "ab-test-synthetic"
+dataset_sha256 = "89c667bde583f7f3c74a60e24beb1a891e0f67a77e9c75f480069f8425a4ca69"
+sibling_route = "/models/thompson-sampling/"
+sibling_label = "Thompson Sampling model"
+prose_cells = [
+  "A shop shows half its visitors page A and half page B. The visitors here are made up: a seeded generator decides who buys. The left chart shows what you would believe about each buy rate after the test. The bar above each curve holds 95% of that belief. The table lists every day.",
+  "The right chart follows the chance that B beats A as the days pass. Early on it swings a lot. Stopping the first time it crosses the 0.95 line will fool you more often than waiting for the end. Drag the visitors slider down to see the swings grow.",
+  "Start from no opinion, or switch to a starting belief that rates are near 10%. Select days on the chart in Brush mode to count only those days."
+]
+
+[[notebook.citations]]
+label = "Beta-binomial distribution, Wikipedia"
+url = "https://en.wikipedia.org/wiki/Beta-binomial_distribution"
+license = "CC-BY-SA-4.0"
+
+[[notebook]]
+slug = "kaplan-meier-logrank-survival"
+notebook_id = "N08"
+domain = "Data Science"
+preset = "kaplan_meier_logrank_survival"
+bundle = "nb-pack-08"
+seed = 1963
+featured = true
+title = "Kaplan-Meier Survival Curves & Log-Rank Test"
+summary = "A real 1963 leukaemia trial: 21 children on the drug 6-MP, 21 on placebo. See how long each group stayed in remission, and whether the gap could be luck."
+equation_label = "Share still in remission at week t: one factor for each week with relapses"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>S</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><munder><mo>&#x220F;</mo><mrow><msub><mi>t</mi><mi>i</mi></msub><mo>&#x2264;</mo><mi>t</mi></mrow></munder><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mfrac><msub><mi>d</mi><mi>i</mi></msub><msub><mi>n</mi><mi>i</mi></msub></mfrac><mo>)</mo></math>"
+default_spec = """horizon=35
+alpha=0.05
+weight=0"""
+contract = "OK means the two curves differ at the chosen cutoff: the p-value of the log-rank test, or of its Gehan version, is below alpha."
+falsification = "Falsify stops the trial after week 1. Only two patients have relapsed by then, so the test cannot tell the groups apart. Repair follows everyone for 35 weeks."
+reference_vector = "Kleinbaum & Klein, Survival Analysis, chapter 2, same patients: log-rank chi-square 16.79, Gehan-Wilcoxon 13.46; 6-MP share in remission 0.857 at week 6 and 0.448 at week 23."
+vintage_date = "1963-06-01"
+license_spdx = "NOASSERTION"
+dataset_id = "freireich-1963-6mp"
+dataset_sha256 = "3d6ae9006613ce08960a3554037153904500691d4a4399044f725560eebe8b1a"
+sibling_route = "/simulations/pkpd-drug-dosing/"
+sibling_label = "Drug dosing simulation"
+prose_cells = [
+  "Each curve starts at 1, with everyone in remission, and steps down when someone relapses. A small tick marks a patient who was still well when last seen. They count until that week and then drop out of the sum. Leaving them out, or calling them cured, would both give a wrong curve.",
+  "The right chart shows how far apart the groups are, in standard errors, as the weeks go by. Above the dashed cutoff, luck is a poor explanation. Pull the weeks slider back to see how early the answer was clear.",
+  "The button switches between two tests. The log-rank test counts every relapse the same. Gehan's test counts early relapses more. Select patients in Brush mode to test only those; in the list they run from the shortest time to the longest."
+]
+
+[[notebook.citations]]
+label = "Freireich et al. (1963), The effect of 6-mercaptopurine on the duration of steroid-induced remissions in acute leukemia, Blood 21(6): 699-716"
+url = ""
+license = "NOASSERTION"
+
+[[notebook.citations]]
+label = "Gehan (1965), A generalized Wilcoxon test for comparing arbitrarily singly-censored samples, Biometrika 52: 203-223"
+url = ""
+license = "NOASSERTION"
+
+[[notebook.citations]]
+label = "Kaplan-Meier estimator, Wikipedia"
+url = "https://en.wikipedia.org/wiki/Kaplan%E2%80%93Meier_estimator"
+license = "CC-BY-SA-4.0"
+
+[[notebook]]
+slug = "bootstrap-permutation-ci"
+notebook_id = "N09"
+domain = "Data Science"
+preset = "bootstrap_permutation_ci"
+bundle = "nb-pack-09"
+seed = 2009
+featured = true
+title = "Bootstrap Intervals & Permutation Tests"
+summary = "Two groups of made-up waiting times. Draw them again to see how sure you can be of the gap, then shuffle the labels to see what luck alone would do. A seeded generator made the times; nobody was timed."
+equation_label = "Permutation p-value: the share of R shuffles with a gap g* at least as big as the real gap g"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>p</mi><mo>=</mo><mfrac><mrow><mn>1</mn><mo>+</mo><mo>#</mo><mo>{</mo><mo>|</mo><msup><mi>g</mi><mo>*</mo></msup><mo>|</mo><mo>&#x2265;</mo><mo>|</mo><mi>g</mi><mo>|</mo><mo>}</mo></mrow><mrow><mn>1</mn><mo>+</mo><mi>R</mi></mrow></mfrac></math>"
+default_spec = """shift=3.00
+reps=1000
+level=0.95
+stat=0"""
+contract = "OK means both methods find a gap: the bootstrap range leaves out zero, and the permutation p-value is at most 1 minus the level."
+falsification = "Falsify removes the extra wait in group B, so there is no real gap to find. Repair puts the 3 minutes back."
+reference_vector = "Worked by hand: splitting 1 to 6 into threes, 2 of 20 splits have a gap of 3, so p = 0.10; the gap between two means of four draws from 1, 2, 3, 4 has standard error 0.791."
+vintage_date = "2026-12-10"
+license_spdx = "MIT"
+dataset_id = "wait-times-synthetic"
+dataset_sha256 = "9303fc70868a0c2cd7dc8a022ac600972ee1bce310064b2eada154a1198c7b0e"
+sibling_route = "/simulations/bootstrap-confidence/"
+sibling_label = "Bootstrap confidence simulation"
+prose_cells = [
+  "Group B waits longer than group A. Is that real, or would 30 other people give another answer? The left chart draws each group again and again, with repeats allowed, and collects the gaps. The two coral lines hold the middle 95% of them.",
+  "The right chart asks the opposite question. It mixes up who was in which group, so any gap left is luck. If the real gap, the coral line, sits far outside the bars, luck is a poor explanation.",
+  "Compare averages, or press the button to compare medians, which a few very long waits cannot drag about. Move the extra wait toward zero and watch the two answers fade together. Select rows in Brush mode to use fewer people."
+]
+
+[[notebook.citations]]
+label = "Bootstrapping (statistics), Wikipedia"
+url = "https://en.wikipedia.org/wiki/Bootstrapping_(statistics)"
+license = "CC-BY-SA-4.0"
+
+[[notebook.citations]]
+label = "Permutation test, Wikipedia"
+url = "https://en.wikipedia.org/wiki/Permutation_test"
+license = "CC-BY-SA-4.0"
+
+[[notebook]]
+slug = "power-analysis-mde-curves"
+notebook_id = "N10"
+domain = "Data Science"
+preset = "power_analysis_mde_curves"
+bundle = "nb-pack-10"
+seed = 1988
+featured = true
+title = "Statistical Power, Sample Size & Minimum Detectable Effect"
+summary = "Plan a test before you run it. Pick the effect you care about and see how many people you need, and the smallest effect a smaller test could find. All numbers come from a formula; there is no data here."
+equation_label = "People needed in each group to find an effect of d standard deviations"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>n</mi><mo>=</mo><mn>2</mn><msup><mrow><mo>(</mo><mfrac><mrow><msub><mi>z</mi><mi>&#x3B1;</mi></msub><mo>+</mo><msub><mi>z</mi><mi>power</mi></msub></mrow><mi>d</mi></mfrac><mo>)</mo></mrow><mn>2</mn></msup></math>"
+default_spec = """effect=0.50
+n=80
+alpha=0.05
+target=0.80
+tails=2"""
+contract = "OK means the test has enough people: its power, by the normal approximation, is at least the target."
+falsification = "Falsify cuts each group to 30 people. Power falls to about 0.49, under the 0.80 target. Repair brings back 80."
+reference_vector = "Worked by hand: for d = 0.5, alpha 0.05 and power 0.80, n = 2((1.960 + 0.842) / 0.5) squared = 62.8, so 63 in each group; one-sided, 50."
+vintage_date = "2026-12-10"
+license_spdx = "MIT"
+dataset_id = "power-table"
+dataset_sha256 = "256d930cd610ae068d5c92f959222a17a52e094f8bc1f8f311d9f0b8eeedcfff"
+sibling_route = "/simulations/importance-sampling-tail/"
+sibling_label = "Rare-event sampling simulation"
+prose_cells = [
+  "Power is the chance that your test finds an effect that is really there. The effect is the gap between two groups, counted in standard deviations: 0.2 is small, 0.8 is large. The left chart shows power rising as you add people. The coral dot is your test.",
+  "The right chart turns the question around: with this many people, what is the smallest effect you would still find at your target power? Halving that effect takes four times the people.",
+  "The button switches between looking for a change in either direction and looking in one direction only. One direction needs fewer people, but you have to choose it before you look. Select group sizes in Brush mode to list only those. Real studies with few people should use the t-test, which asks for one or two more in each group."
+]
+
+[[notebook.citations]]
+label = "Power of a test, Wikipedia"
+url = "https://en.wikipedia.org/wiki/Power_of_a_test"
+license = "CC-BY-SA-4.0"

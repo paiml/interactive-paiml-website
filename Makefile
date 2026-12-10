@@ -44,6 +44,10 @@ NB03_MANIFEST := crates/nb-pack-03-web/Cargo.toml
 NB04_MANIFEST := crates/nb-pack-04-web/Cargo.toml
 NB05_MANIFEST := crates/nb-pack-05-web/Cargo.toml
 NB06_MANIFEST := crates/nb-pack-06-web/Cargo.toml
+NB07_MANIFEST := crates/nb-pack-07-web/Cargo.toml
+NB08_MANIFEST := crates/nb-pack-08-web/Cargo.toml
+NB09_MANIFEST := crates/nb-pack-09-web/Cargo.toml
+NB10_MANIFEST := crates/nb-pack-10-web/Cargo.toml
 MP4_MANIFEST := crates/mp4-export-web/Cargo.toml
 DDS_CORE_MANIFEST := crates/dds-sim-core/Cargo.toml
 DDS_C1_MANIFEST := crates/dds-c1-web/Cargo.toml
@@ -133,6 +137,10 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(NB04_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB05_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB06_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB07_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB08_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB09_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB10_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(MP4_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
 	cargo llvm-cov --locked --lib --manifest-path $(DDS_C1_MANIFEST) --show-missing-lines --fail-under-lines 100 --fail-under-functions 100
@@ -625,6 +633,22 @@ test: build gate
 	cargo clippy --locked --manifest-path $(NB06_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(NB06_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(NB06_MANIFEST)
+	cargo fmt --manifest-path $(NB07_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB07_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB07_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB07_MANIFEST)
+	cargo fmt --manifest-path $(NB08_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB08_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB08_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB08_MANIFEST)
+	cargo fmt --manifest-path $(NB09_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB09_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB09_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB09_MANIFEST)
+	cargo fmt --manifest-path $(NB10_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB10_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB10_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB10_MANIFEST)
 	cargo fmt --manifest-path $(MP4_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(MP4_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(MP4_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings

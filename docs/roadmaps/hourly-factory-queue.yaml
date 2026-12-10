@@ -386,31 +386,31 @@ notebooks_queue:
   - id: N07
     slug: bayesian-ab-beta-binomial
     domain: Data Science
-    pack: nb-pack-04
+    pack: nb-pack-07
     route: /notebooks/bayesian-ab-beta-binomial/
     title: "Bayesian A/B Testing & Beta-Binomial Credible Intervals"
-    status: queued
+    status: shipped
   - id: N08
     slug: kaplan-meier-logrank-survival
     domain: Data Science
-    pack: nb-pack-04
+    pack: nb-pack-08
     route: /notebooks/kaplan-meier-logrank-survival/
-    title: "Kaplan-Meier Survival Curves & Log-Rank Test (Right-Censored)"
-    status: queued
+    title: "Kaplan-Meier Survival Curves & Log-Rank Test"
+    status: shipped
   - id: N09
     slug: bootstrap-permutation-ci
     domain: Data Science
-    pack: nb-pack-05
+    pack: nb-pack-09
     route: /notebooks/bootstrap-permutation-ci/
-    title: "Nonparametric Bootstrap & Exact Permutation Confidence Intervals"
-    status: queued
+    title: "Bootstrap Intervals & Permutation Tests"
+    status: shipped
   - id: N10
     slug: power-analysis-mde-curves
     domain: Data Science
-    pack: nb-pack-05
+    pack: nb-pack-10
     route: /notebooks/power-analysis-mde-curves/
     title: "Statistical Power, Sample Size & Minimum Detectable Effect"
-    status: queued
+    status: shipped
   - id: N11
     slug: pca-scree-loadings-biplot
     domain: Machine Learning

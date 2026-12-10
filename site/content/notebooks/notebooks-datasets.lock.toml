@@ -241,3 +241,147 @@ dtype = "fasta"
 unit = "nt_or_aa"
 range = "A..Y"
 na_policy = "strip_ambiguous"
+
+[[datasets]]
+id = "ab-test-synthetic"
+notebook_ids = ["N07"]
+file = "data/ab_test_synthetic.csv"
+title = "Made-up daily visitors and buyers for two versions"
+source_url = ""
+accession_version = "n07-seed-2007"
+license_spdx = "MIT"
+attribution = "Synthetic. Written by the seeded generator in crates/nb-core/src/n07_bayesian_ab.rs; no real visitors."
+vintage_date = "2026-12-10"
+rows = 30
+source_sha256 = "89c667bde583f7f3c74a60e24beb1a891e0f67a77e9c75f480069f8425a4ca69"
+normalized_sha256 = "89c667bde583f7f3c74a60e24beb1a891e0f67a77e9c75f480069f8425a4ca69"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "day"
+dtype = "i32"
+unit = "day"
+range = "1..30"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "visitors_each"
+dtype = "i32"
+unit = "visitors"
+range = "40..40"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "buyers_a"
+dtype = "i32"
+unit = "buyers"
+range = "1..11"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "buyers_b"
+dtype = "i32"
+unit = "buyers"
+range = "1..11"
+na_policy = "forbid"
+
+[[datasets]]
+id = "freireich-1963-6mp"
+notebook_ids = ["N08"]
+file = "data/freireich_1963_remission.csv"
+title = "Weeks in remission, 6-MP and placebo, 21 patients each"
+source_url = ""
+accession_version = "Freireich-1963"
+license_spdx = "NOASSERTION"
+attribution = "Freireich et al. (1963) Blood 21(6):699-716, as tabulated by Gehan (1965) Biometrika 52:203-223."
+vintage_date = "1963-06-01"
+rows = 42
+source_sha256 = "3d6ae9006613ce08960a3554037153904500691d4a4399044f725560eebe8b1a"
+normalized_sha256 = "3d6ae9006613ce08960a3554037153904500691d4a4399044f725560eebe8b1a"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "arm"
+dtype = "string"
+unit = "group"
+range = "6-MP | placebo"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "weeks"
+dtype = "i32"
+unit = "weeks"
+range = "1..35"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "relapsed"
+dtype = "i32"
+unit = "1 relapsed, 0 still in remission"
+range = "0..1"
+na_policy = "forbid"
+
+[[datasets]]
+id = "wait-times-synthetic"
+notebook_ids = ["N09"]
+file = "data/wait_times_synthetic.csv"
+title = "Made-up waiting times for two groups"
+source_url = ""
+accession_version = "n09-seed-2009"
+license_spdx = "MIT"
+attribution = "Synthetic. Written by the seeded generator in crates/nb-core/src/n09_resampling.rs; nobody was timed."
+vintage_date = "2026-12-10"
+rows = 60
+source_sha256 = "9303fc70868a0c2cd7dc8a022ac600972ee1bce310064b2eada154a1198c7b0e"
+normalized_sha256 = "9303fc70868a0c2cd7dc8a022ac600972ee1bce310064b2eada154a1198c7b0e"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "group"
+dtype = "string"
+unit = "group"
+range = "A | B"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "minutes"
+dtype = "f64"
+unit = "minutes"
+range = "4.0..19.6"
+na_policy = "forbid"
+
+[[datasets]]
+id = "power-table"
+notebook_ids = ["N10"]
+file = "data/power_table.csv"
+title = "Power and smallest effect found, by group size"
+source_url = ""
+accession_version = "n10-formula"
+license_spdx = "MIT"
+attribution = "Computed from the two-group z-test formula in crates/nb-core/src/n10_power.rs; no data."
+vintage_date = "2026-12-10"
+rows = 24
+source_sha256 = "256d930cd610ae068d5c92f959222a17a52e094f8bc1f8f311d9f0b8eeedcfff"
+normalized_sha256 = "256d930cd610ae068d5c92f959222a17a52e094f8bc1f8f311d9f0b8eeedcfff"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "n_per_group"
+dtype = "i32"
+unit = "people"
+range = "10..240"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "power"
+dtype = "f64"
+unit = "probability"
+range = "0.201..1.000"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "smallest_effect"
+dtype = "f64"
+unit = "standard deviations"
+range = "0.256..1.253"
+na_policy = "forbid"
