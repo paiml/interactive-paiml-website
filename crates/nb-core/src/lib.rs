@@ -15,26 +15,48 @@ pub mod web_dom;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub mod web_render;
 
-#[cfg(feature = "pack01")]
-pub mod n01_anscombe;
-#[cfg(feature = "pack05")]
-pub mod n02_cpi_stl;
-#[cfg(feature = "pack02")]
-pub mod n03_bias_variance;
-#[cfg(feature = "pack04")]
-pub mod n04_roc_pr_drift;
-#[cfg(feature = "pack03")]
-pub mod n05_rnaseq_volcano;
-#[cfg(feature = "pack06")]
-pub mod n06_bio_align;
+/// Declarative registration: one sorted line per notebook declares its module
+/// (`pub mod $m`, gated by `$feat`) and its `MACRO_REGISTRY` entry.
+macro_rules! register_notebooks {
+    ($($feat:literal, $m:ident, $id:ident, $code:literal, $preset:literal, $slug:literal, $title:literal, $seed:expr, $rows:expr, $spec:literal, $eval:path;)*) => {
+        $(
+            #[cfg(feature = $feat)]
+            pub mod $m;
+        )*
+
+        const MACRO_REGISTRY: &[NotebookMeta] = &[
+            $(
+                #[cfg(feature = $feat)]
+                NotebookMeta {
+                    id: NotebookId::$id,
+                    code: $code,
+                    preset: $preset,
+                    slug: $slug,
+                    title: $title,
+                    seed: $seed,
+                    rows: $rows,
+                    default_spec: $spec,
+                    eval: $eval,
+                },
+            )*
+        ];
+    };
+}
+
+register_notebooks! {
+    "pack01", n01_anscombe, N01Anscombe, "N01", "anscombe_simpson_paradox", "anscombe-simpson-paradox", "Anscombe's Quartet & UC Berkeley Simpson's Paradox", 1973, 44, "view=0\noutlier_y3=12.74\ndept_a_weight=1.00", eval_n01;
+    "pack05", n02_cpi_stl, N02CpiStl, "N02", "bls_cpi_seasonal_decomposition", "bls-cpi-seasonal-decomposition", "BLS CPI-U (CUUR0000SA0) ln(CPI) LOESS-STL Decomposition", 1983, n02_cpi_stl::BLS_CPI_U.len(), "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=1.00", eval_n02;
+    "pack02", n03_bias_variance, N03BiasVariance, "N03", "bias_variance_regularization", "bias-variance-regularization", "Bias-Variance Tradeoff & Ridge/Lasso Regularization", 2025, 40, "degree=5\nlambda=0.0500\nnoise_std=0.25\nmodel=0", eval_n03;
+    "pack04", n04_roc_pr_drift, N04RocPrDrift, "N04", "roc_pr_calibration_drift", "roc-pr-calibration-drift", "ROC/PR Curves, Equal-Mass Calibration (ECE) & PSI Drift", 2026, 200, "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.35", eval_n04;
+    "pack03", n05_rnaseq_volcano, N05RnaseqVolcano, "N05", "rnaseq_volcano_differential_expr", "rnaseq-volcano-differential-expr", "RNA-seq Differential Expression & BH-FDR Volcano Plot", 2014, n05_rnaseq_volcano::AIRWAY_GENES.len(), "lfc_thresh=1.00\nfdr_alpha=0.0500\nmin_base_mean=10.00", eval_n05;
+    "pack06", n06_bio_align, N06BioAlign, "N06", "protein_kmer_gc_alignment", "protein-kmer-gc-alignment", "HBB RefSeq GC%/k-mers, Kyte-Doolittle & BLOSUM62 Gotoh SW", 1992, 147, "view=0\nkd_window=9\nkmer_k=3\ngap_open=10\ngap_extend=1", eval_n06;
+    "pack11", n11_pca, N11Pca, "N11", "pca_scree_loadings_biplot", "pca-scree-loadings-biplot", "Principal Component Analysis: Scree Plot, Loadings & Biplot", 1901, n11_pca::ROWS, "scale=0\nunit=3.00\nnoise=0.50\ntilt=0", n11_pca::eval;
+    "pack12", n12_kmeans, N12Kmeans, "N12", "kmeans_elbow_silhouette_drift", "kmeans-elbow-silhouette-drift", "K-Means Clustering: Elbow & Silhouette", 1957, n12_kmeans::ROWS, "k=3\ninit=0\nspread=0.80\nshift=0.00", n12_kmeans::eval;
+    "pack13", n13_optimizers, N13Optimizers, "N13", "gradient_descent_momentum_adam", "gradient-descent-momentum-adam", "Gradient Descent, Nesterov Momentum & Adam", 1960, n13_optimizers::STEPS, "surface=0\nkappa=50\nstep=1.00\nmomentum=0.90\nadam=0.10", n13_optimizers::eval;
+}
+
 #[cfg(feature = "n11-n14")]
 pub mod n11_n14;
-#[cfg(feature = "pack11")]
-pub mod n11_pca;
-#[cfg(feature = "pack12")]
-pub mod n12_kmeans;
-#[cfg(feature = "pack13")]
-pub mod n13_optimizers;
 #[cfg(feature = "pack14")]
 pub mod n14_conformal;
 #[cfg(feature = "pack15")]
@@ -98,114 +120,6 @@ struct NotebookMeta {
 }
 
 const REGISTRY: &[NotebookMeta] = &[
-    #[cfg(feature = "pack01")]
-    NotebookMeta {
-        id: NotebookId::N01Anscombe,
-        code: "N01",
-        preset: "anscombe_simpson_paradox",
-        slug: "anscombe-simpson-paradox",
-        title: "Anscombe's Quartet & UC Berkeley Simpson's Paradox",
-        seed: 1973,
-        rows: 44,
-        default_spec: "view=0\noutlier_y3=12.74\ndept_a_weight=1.00",
-        eval: eval_n01,
-    },
-    #[cfg(feature = "pack05")]
-    NotebookMeta {
-        id: NotebookId::N02CpiStl,
-        code: "N02",
-        preset: "bls_cpi_seasonal_decomposition",
-        slug: "bls-cpi-seasonal-decomposition",
-        title: "BLS CPI-U (CUUR0000SA0) ln(CPI) LOESS-STL Decomposition",
-        seed: 1983,
-        rows: n02_cpi_stl::BLS_CPI_U.len(),
-        default_spec: "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=1.00",
-        eval: eval_n02,
-    },
-    #[cfg(feature = "pack02")]
-    NotebookMeta {
-        id: NotebookId::N03BiasVariance,
-        code: "N03",
-        preset: "bias_variance_regularization",
-        slug: "bias-variance-regularization",
-        title: "Bias-Variance Tradeoff & Ridge/Lasso Regularization",
-        seed: 2025,
-        rows: 40,
-        default_spec: "degree=5\nlambda=0.0500\nnoise_std=0.25\nmodel=0",
-        eval: eval_n03,
-    },
-    #[cfg(feature = "pack04")]
-    NotebookMeta {
-        id: NotebookId::N04RocPrDrift,
-        code: "N04",
-        preset: "roc_pr_calibration_drift",
-        slug: "roc-pr-calibration-drift",
-        title: "ROC/PR Curves, Equal-Mass Calibration (ECE) & PSI Drift",
-        seed: 2026,
-        rows: 200,
-        default_spec: "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.35",
-        eval: eval_n04,
-    },
-    #[cfg(feature = "pack03")]
-    NotebookMeta {
-        id: NotebookId::N05RnaseqVolcano,
-        code: "N05",
-        preset: "rnaseq_volcano_differential_expr",
-        slug: "rnaseq-volcano-differential-expr",
-        title: "RNA-seq Differential Expression & BH-FDR Volcano Plot",
-        seed: 2014,
-        rows: n05_rnaseq_volcano::AIRWAY_GENES.len(),
-        default_spec: "lfc_thresh=1.00\nfdr_alpha=0.0500\nmin_base_mean=10.00",
-        eval: eval_n05,
-    },
-    #[cfg(feature = "pack06")]
-    NotebookMeta {
-        id: NotebookId::N06BioAlign,
-        code: "N06",
-        preset: "protein_kmer_gc_alignment",
-        slug: "protein-kmer-gc-alignment",
-        title: "HBB RefSeq GC%/k-mers, Kyte-Doolittle & BLOSUM62 Gotoh SW",
-        seed: 1992,
-        rows: 147,
-        default_spec: "view=0\nkd_window=9\nkmer_k=3\ngap_open=10\ngap_extend=1",
-        eval: eval_n06,
-    },
-    #[cfg(feature = "pack11")]
-    NotebookMeta {
-        id: NotebookId::N11Pca,
-        code: "N11",
-        preset: "pca_scree_loadings_biplot",
-        slug: "pca-scree-loadings-biplot",
-        title: "Principal Component Analysis: Scree Plot, Loadings & Biplot",
-        seed: 1901,
-        rows: n11_pca::ROWS,
-        default_spec: "scale=0\nunit=3.00\nnoise=0.50\ntilt=0",
-        eval: n11_pca::eval,
-    },
-    #[cfg(feature = "pack12")]
-    NotebookMeta {
-        id: NotebookId::N12Kmeans,
-        code: "N12",
-        preset: "kmeans_elbow_silhouette_drift",
-        slug: "kmeans-elbow-silhouette-drift",
-        title: "K-Means Clustering: Elbow & Silhouette",
-        seed: 1957,
-        rows: n12_kmeans::ROWS,
-        default_spec: "k=3\ninit=0\nspread=0.80\nshift=0.00",
-        eval: n12_kmeans::eval,
-    },
-    #[cfg(feature = "pack13")]
-    NotebookMeta {
-        id: NotebookId::N13Optimizers,
-        code: "N13",
-        preset: "gradient_descent_momentum_adam",
-        slug: "gradient-descent-momentum-adam",
-        title: "Gradient Descent, Nesterov Momentum & Adam",
-        seed: 1960,
-        rows: n13_optimizers::STEPS,
-        default_spec: "surface=0\nkappa=50\nstep=1.00\nmomentum=0.90\nadam=0.10",
-        eval: n13_optimizers::eval,
-    },
     #[cfg(feature = "pack14")]
     NotebookMeta {
         id: NotebookId::N14Conformal,
@@ -268,19 +182,21 @@ const REGISTRY: &[NotebookMeta] = &[
     },
 ];
 
+fn registry() -> impl Iterator<Item = &'static NotebookMeta> {
+    REGISTRY.iter().chain(MACRO_REGISTRY.iter())
+}
+
 impl NotebookId {
     fn meta(self) -> &'static NotebookMeta {
-        REGISTRY
-            .iter()
+        registry()
             .find(|m| m.id == self)
-            .unwrap_or(&REGISTRY[0])
+            .expect("every NotebookId has a registry entry")
     }
 
     /// Parse from DOM `data-notebook-preset`, slug, or code attribute.
     pub fn from_attr(raw: &str) -> Option<Self> {
         let key = raw.trim();
-        REGISTRY
-            .iter()
+        registry()
             .find(|m| m.preset == key || m.slug == key || m.code == key)
             .map(|m| m.id)
     }
