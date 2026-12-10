@@ -24,4 +24,4 @@ Use `not measured` for any number that could not be read. Do not estimate it.
 
 | Date | (a) merge to live, min | (b) items live 24 h | (c) gate wall, min | (d) deploys per success | Ticket | PR | Expected to move | Value after |
 |---|---|---|---|---|---|---|---|---|
-| 2026-12-10 | not measured (main is three merges ahead of live, #141) | not measured | 8-12 (`site-e2e` 11 min 54 s sets it) | not measured (last run was cut off; fails on load, #139) | none (baseline) | this PR | none (baseline) | n/a |
+| 2026-12-10 | not measured (main is two merges ahead of live, #136 and #137) | not measured | 9 min 47 s (run 48624780511, created 19:09:35Z, updated 19:19:22Z) | not measured (last run was cut off; fails on load, #139) | none (baseline) | #196 | none (baseline) | n/a |
