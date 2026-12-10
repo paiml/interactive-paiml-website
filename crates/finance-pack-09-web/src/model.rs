@@ -323,6 +323,24 @@ mod tests {
         assert_eq!(m.repair(&half)[0], 13.0);
     }
 
+    /// The model tables build these at compile time, so call them at run time here.
+    #[test]
+    fn whole_and_real_parameters_show_accept_and_repair_differently() {
+        let hi = std::hint::black_box(9.0);
+        let (whole, part) = (
+            num("w", "Whole", 1.0, hi, 1.0),
+            real("r", "Real", 1.0, hi, 0.5),
+        );
+        assert_eq!((whole.key, whole.label, whole.step), ("w", "Whole", 1.0));
+        assert_eq!((part.key, part.label, part.step), ("r", "Real", 0.5));
+        assert_eq!(
+            (whole.show(2.0), part.show(2.5)),
+            ("2".into(), "2.50".into())
+        );
+        assert!(!whole.valid(2.5) && part.valid(2.5) && !part.valid(9.5));
+        assert_eq!((whole.repair(2.5, 1.0), part.repair(2.5, 1.0)), (3.0, 2.5));
+    }
+
     #[test]
     fn lines_bars_and_ranges() {
         let line = Line::steps(Ink::Text, 1.0, &[10.0, 20.0, 0.0]);
