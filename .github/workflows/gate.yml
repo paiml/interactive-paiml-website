@@ -207,7 +207,9 @@ jobs:
             crates: >-
               nb-core nb-pack-01-web nb-pack-02-web nb-pack-03-web nb-pack-04-web
               nb-pack-05-web nb-pack-06-web nb-pack-07-web nb-pack-08-web
-              nb-pack-09-web nb-pack-10-web mp4-export-web
+              nb-pack-09-web nb-pack-10-web
+              nb-pack-15-web nb-pack-16-web nb-pack-17-web nb-pack-18-web
+              mp4-export-web
             locked: --locked
             coverage: --show-missing-lines --fail-under-lines 100
           - shard: dds

@@ -223,3 +223,45 @@ href = "https://en.wikipedia.org/wiki/Power_of_a_test"
 status = 200
 final_url = "https://en.wikipedia.org/wiki/Power_of_a_test"
 checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Decision_tree_learning"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Decision_tree_learning"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Logistic_regression"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Logistic_regression"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Platt_scaling"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Platt_scaling"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/Puromycin.html"
+status = 200
+final_url = "https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/Puromycin.html"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Lineweaver%E2%80%93Burk_plot"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Lineweaver%E2%80%93Burk_plot"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Hardy%E2%80%93Weinberg_principle"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Hardy%E2%80%93Weinberg_principle"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Genetic_drift"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Genetic_drift"
+checked_at = "2026-12-10"

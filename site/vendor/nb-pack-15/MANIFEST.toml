@@ -1,0 +1,7 @@
+# Machine-generated WASM runtime bundle (nb-pack-15).
+aprender_rev = "65af0147a6d721f428a713def9f71921174a8a85"
+
+[sha256]
+"nb_pack_15_boot.js" = "07e4a3a77e13fbb70d7103b2a7c36b23305bc3904e622e541e83cc11eee0ed2a"
+"nb_pack_15_web.js" = "ae534ea3a03dfa5d4ff2ba6732b35938d55a8c0da1703e8251dab5a6d9d2f5bb"
+"nb_pack_15_web_bg.wasm" = "073b19b545e3723a3da59b95061a4bbb1993e1908a47e93b3354c787bad5864f"

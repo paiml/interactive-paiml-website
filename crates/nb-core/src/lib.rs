@@ -42,6 +42,16 @@ pub mod n10_power;
     feature = "pack10"
 ))]
 pub mod stat_lab;
+#[cfg(feature = "pack15")]
+pub mod n15_cart_pruning;
+#[cfg(feature = "pack16")]
+pub mod n16_logistic_platt;
+#[cfg(feature = "pack17")]
+pub mod n17_michaelis_menten;
+#[cfg(feature = "pack18")]
+pub mod n18_drift;
+#[cfg(feature = "kit")]
+pub mod nb_kit;
 
 use gg_core::PlotIr;
 
@@ -68,6 +78,14 @@ pub enum NotebookId {
     N09Resampling,
     #[cfg(feature = "pack10")]
     N10Power,
+    #[cfg(feature = "pack15")]
+    N15CartPruning,
+    #[cfg(feature = "pack16")]
+    N16LogisticPlatt,
+    #[cfg(feature = "pack17")]
+    N17MichaelisMenten,
+    #[cfg(feature = "pack18")]
+    N18Drift,
 }
 
 type EvalFn = fn(&str, &dag::SelectionMask, f64, f64) -> Result<NotebookFrame, String>;
@@ -82,10 +100,6 @@ struct NotebookMeta {
     rows: usize,
     default_spec: &'static str,
     eval: EvalFn,
-    /// The two specs Cycle View switches between.
-    cycle: [&'static str; 2],
-    /// A spec whose claim fails: what Falsify applies.
-    falsify: &'static str,
 }
 
 const REGISTRY: &[NotebookMeta] = &[
@@ -100,8 +114,6 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: 44,
         default_spec: "view=0\noutlier_y3=12.74\ndept_a_weight=1.00",
         eval: eval_n01,
-        cycle: ["view=0", "view=1"],
-        falsify: "view=0\noutlier_y3=25.00\ndept_a_weight=1.00",
     },
     #[cfg(feature = "pack05")]
     NotebookMeta {
@@ -114,8 +126,6 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n02_cpi_stl::BLS_CPI_U.len(),
         default_spec: "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=1.00",
         eval: eval_n02,
-        cycle: ["period=10", "period=7"],
-        falsify: "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=0.00",
     },
     #[cfg(feature = "pack02")]
     NotebookMeta {
@@ -128,8 +138,6 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: 40,
         default_spec: "degree=5\nlambda=0.0500\nnoise_std=0.25\nmodel=0",
         eval: eval_n03,
-        cycle: ["model=0", "model=1"],
-        falsify: "degree=5\nlambda=-0.5000\nnoise_std=0.25\nmodel=0",
     },
     #[cfg(feature = "pack04")]
     NotebookMeta {
@@ -142,8 +150,6 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: 200,
         default_spec: "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.35",
         eval: eval_n04,
-        cycle: ["drift_shift=0.45", "drift_shift=1.20"],
-        falsify: "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.00",
     },
     #[cfg(feature = "pack03")]
     NotebookMeta {
@@ -156,8 +162,6 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n05_rnaseq_volcano::AIRWAY_GENES.len(),
         default_spec: "lfc_thresh=1.00\nfdr_alpha=0.0500\nmin_base_mean=10.00",
         eval: eval_n05,
-        cycle: ["lfc_thresh=1.00", "lfc_thresh=2.00"],
-        falsify: "lfc_thresh=1.00\nfdr_alpha=0.0000\nmin_base_mean=10.00",
     },
     #[cfg(feature = "pack06")]
     NotebookMeta {
@@ -170,8 +174,6 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: 147,
         default_spec: "view=0\nkd_window=9\nkmer_k=3\ngap_open=10\ngap_extend=1",
         eval: eval_n06,
-        cycle: ["view=0", "view=1"],
-        falsify: "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
     },
     #[cfg(feature = "pack07")]
     NotebookMeta {
@@ -184,8 +186,6 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n07_bayesian_ab::DAYS,
         default_spec: "rate_a=0.10\nrate_b=0.15\nvisitors=40\nprior=0",
         eval: n07_bayesian_ab::eval,
-        cycle: ["prior=0", "prior=1"],
-        falsify: "rate_a=0.10\nrate_b=0.10\nvisitors=40\nprior=0",
     },
     #[cfg(feature = "pack08")]
     NotebookMeta {
@@ -198,8 +198,6 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n08_survival::ROWS,
         default_spec: "horizon=35\nalpha=0.05\nweight=0",
         eval: n08_survival::eval,
-        cycle: ["weight=0", "weight=1"],
-        falsify: "horizon=1\nalpha=0.05\nweight=0",
     },
     #[cfg(feature = "pack09")]
     NotebookMeta {
@@ -212,8 +210,6 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n09_resampling::ROWS,
         default_spec: "shift=3.00\nreps=1000\nlevel=0.95\nstat=0",
         eval: n09_resampling::eval,
-        cycle: ["stat=0", "stat=1"],
-        falsify: "shift=0.00\nreps=1000\nlevel=0.95\nstat=0",
     },
     #[cfg(feature = "pack10")]
     NotebookMeta {
@@ -226,8 +222,54 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n10_power::ROWS,
         default_spec: "effect=0.50\nn=80\nalpha=0.05\ntarget=0.80\ntails=2",
         eval: n10_power::eval,
-        cycle: ["tails=2", "tails=1"],
-        falsify: "effect=0.50\nn=30\nalpha=0.05\ntarget=0.80\ntails=2",
+    },
+    #[cfg(feature = "pack15")]
+    NotebookMeta {
+        id: NotebookId::N15CartPruning,
+        code: "N15",
+        preset: "decision_tree_gini_entropy_pruning",
+        slug: "decision-tree-gini-entropy-pruning",
+        title: "CART Gini vs Entropy Splits & Cost-Complexity Pruning",
+        seed: n15_cart_pruning::SEED,
+        rows: n15_cart_pruning::TRAIN_ROWS,
+        default_spec: "criterion=0\nmax_depth=6\nalpha=0.020\nflip=0.15",
+        eval: n15_cart_pruning::eval,
+    },
+    #[cfg(feature = "pack16")]
+    NotebookMeta {
+        id: NotebookId::N16LogisticPlatt,
+        code: "N16",
+        preset: "logistic_log_loss_calibration",
+        slug: "logistic-log-loss-calibration",
+        title: "IRLS Logistic Regression, Log-Loss & Platt Scaling",
+        seed: n16_logistic_platt::SEED,
+        rows: n16_logistic_platt::TRAIN_ROWS,
+        default_spec: "sharpen=3.00\ncal_shift=0.00\nslope=1.50\nview=0",
+        eval: n16_logistic_platt::eval,
+    },
+    #[cfg(feature = "pack17")]
+    NotebookMeta {
+        id: NotebookId::N17MichaelisMenten,
+        code: "N17",
+        preset: "michaelis_menten_enzyme_kinetics",
+        slug: "michaelis-menten-enzyme-kinetics",
+        title: "Michaelis-Menten Enzyme Kinetics & Lineweaver-Burk Residuals",
+        seed: 1974,
+        rows: n17_michaelis_menten::TREATED.len(),
+        default_spec: "state=0\nlow_scale=1.00\nmin_conc=0.00\nview=0",
+        eval: n17_michaelis_menten::eval,
+    },
+    #[cfg(feature = "pack18")]
+    NotebookMeta {
+        id: NotebookId::N18Drift,
+        code: "N18",
+        preset: "hardy_weinberg_wright_fisher_drift",
+        slug: "hardy-weinberg-wright-fisher-drift",
+        title: "Hardy-Weinberg Equilibrium & Wright-Fisher Genetic Drift",
+        seed: n18_drift::SEED,
+        rows: n18_drift::POPULATIONS,
+        default_spec: "middle=138\npop_size=50\ngenerations=40\nadvantage=0.00\nview=0",
+        eval: n18_drift::eval,
     },
 ];
 
@@ -424,6 +466,10 @@ mod tests {
             NotebookId::N04RocPrDrift,
             NotebookId::N05RnaseqVolcano,
             NotebookId::N06BioAlign,
+            NotebookId::N15CartPruning,
+            NotebookId::N16LogisticPlatt,
+            NotebookId::N17MichaelisMenten,
+            NotebookId::N18Drift,
         ] {
             assert!(!id.slug().is_empty());
             assert!(!id.title().is_empty());
