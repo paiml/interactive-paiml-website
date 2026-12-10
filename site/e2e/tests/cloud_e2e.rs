@@ -624,14 +624,30 @@ impl Lab {
     }
 }
 
+/// The bridge reports no p99 until a request completes, then a positive one.
+async fn assert_p99_waits_for_data(page: &CdpPage, route: &str) {
+    for _ in 0..100 {
+        js(page, "for (let i = 0; i < 5; i++) __paimlSim.step(50)").await;
+        let p99 = sim_state(page).await["p99_ms"].clone();
+        if !p99.is_null() {
+            assert!(p99.as_f64() > Some(0.0), "{route}: p99 {p99}");
+            return;
+        }
+    }
+    panic!("{route}: p99 never reported");
+}
+
 async fn check_stepped_scene(width: i64, height: i64, mobile: bool) {
     let lab = lab_session(width, height, mobile).await;
     let route = lab.open("?manual_step=1").await;
     // Nothing has completed yet, so there is no rate or latency to report.
     let metric = wait_element_text(&lab.page, &route, METRIC, WAIT, |t| t.contains("AZs")).await;
     assert_eq!(metric, "AZs 3/3 · — req/s · p99 —");
+    let p99 = sim_state(&lab.page).await["p99_ms"].clone();
+    assert!(p99.is_null(), "{route}: p99 {p99} before any data");
     assert_scene_drawn(&lab.page, &route, LAB_LENS).await;
     assert_packets_travel(&lab.page, &route, LAB_LENS).await;
+    assert_p99_waits_for_data(&lab.page, &route).await;
     lab.finish(&route).await;
 }
 
@@ -664,7 +680,28 @@ async fn reduced_motion_starts_still_and_never_orbits() {
     wait_text(&lab.page, TOGGLE, "Play").await;
     scroll_into_view(&lab.page, CANVAS).await;
     assert_still(&lab.page, "after reset").await;
-    lab.finish(&route).await;
+
+    let bare = lab.open("?canvas_only=1").await;
+    let before = sim_state(&lab.page).await;
+    assert_still(&lab.page, &bare).await;
+    js(&lab.page, "__paimlSim.triggerEvent('failover')").await;
+    assert_still(&lab.page, &format!("{bare} after an event")).await;
+    let steps = sim_state(&lab.page).await["steps"].clone();
+    assert_eq!(steps, before["steps"], "{bare}: no steps");
+
+    // A renderer that steps the stage itself still gets every frame.
+    let stepped = lab.open("?canvas_only=1&manual_step=1").await;
+    let before = sim_state(&lab.page).await;
+    js(
+        &lab.page,
+        "for (let i = 0; i < 20; i++) __paimlSim.step(50)",
+    )
+    .await;
+    let after = sim_state(&lab.page).await;
+    let moved = after["steps"].as_u64() > before["steps"].as_u64();
+    assert!(moved, "{stepped}: {before} {after}");
+    assert_ne!(after["yaw"], before["yaw"], "{stepped}: the camera moves");
+    lab.finish(&stepped).await;
 }
 
 async fn poster_hidden(page: &CdpPage) -> Option<String> {

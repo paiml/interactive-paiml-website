@@ -17,6 +17,8 @@ use chromiumoxide::cdp::browser_protocol::page::{
 use chromiumoxide::cdp::js_protocol::runtime::{
     ConsoleApiCalledType, EvaluateParams, EventConsoleApiCalled, EventExceptionThrown,
 };
+use chromiumoxide::error::CdpError;
+use chromiumoxide::handler::Handler;
 use chromiumoxide::page::{Page as CdpPage, ScreenshotParams};
 use futures::StreamExt;
 use image::GenericImageView;
@@ -280,6 +282,55 @@ fn unique_profile_dir() -> PathBuf {
     std::env::temp_dir().join(format!("ipaiml-chrome-{}-{n}", std::process::id()))
 }
 
+/// A cold CI runner starting several Chromes at once can pass chromiumoxide's default of 20 s.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
+/// The first launch and one retry.
+const LAUNCH_ATTEMPTS: usize = 2;
+
+async fn launch_once(
+    chrome: &str,
+    timeout: Duration,
+    extra: &[&str],
+    profile_dir: &StdPath,
+) -> Result<(CdpBrowser, Handler), CdpError> {
+    std::fs::create_dir_all(profile_dir).expect("create isolated chrome profile dir");
+    let cfg = CdpConfig::builder()
+        .no_sandbox()
+        .arg("--enable-unsafe-swiftshader")
+        .args(extra.iter().copied())
+        .window_size(1280, 900)
+        .user_data_dir(profile_dir)
+        .chrome_executable(chrome)
+        .launch_timeout(timeout)
+        .build()
+        .expect("build headless chrome config");
+    CdpBrowser::launch(cfg).await
+}
+
+/// Start Chrome in a fresh profile. A start that times out (chromiumoxide kills that Chrome) is
+/// tried once more; any other failure is returned at once.
+async fn launch_chrome(
+    chrome: &str,
+    timeout: Duration,
+    extra: &[&str],
+) -> Result<(CdpBrowser, Handler, PathBuf), CdpError> {
+    let mut attempt = 1;
+    loop {
+        let profile_dir = unique_profile_dir();
+        match launch_once(chrome, timeout, extra, &profile_dir).await {
+            Ok((browser, handler)) => return Ok((browser, handler, profile_dir)),
+            Err(err) => {
+                let _ = std::fs::remove_dir_all(&profile_dir);
+                if attempt == LAUNCH_ATTEMPTS || !matches!(err, CdpError::LaunchTimeout(_)) {
+                    return Err(err);
+                }
+                eprintln!("Chrome launch {attempt} of {LAUNCH_ATTEMPTS} failed: {err}");
+                attempt += 1;
+            }
+        }
+    }
+}
+
 /// Headless Chrome session owning an isolated temporary user-data-dir cleaned up on drop.
 pub struct HeadlessSession {
     browser: CdpBrowser,
@@ -295,20 +346,10 @@ impl HeadlessSession {
 
     /// [`Self::launch`] with extra Chrome switches, e.g. to take a codec away.
     pub async fn launch_with_args(extra: &[&str]) -> Self {
-        let profile_dir = unique_profile_dir();
-        std::fs::create_dir_all(&profile_dir).expect("create isolated chrome profile dir");
-        let cfg = CdpConfig::builder()
-            .no_sandbox()
-            .arg("--enable-unsafe-swiftshader")
-            .args(extra.iter().copied())
-            .window_size(1280, 900)
-            .user_data_dir(&profile_dir)
-            .chrome_executable(find_chrome())
-            .build()
-            .expect("build headless chrome config");
-        let (browser, mut handler) = CdpBrowser::launch(cfg)
-            .await
-            .expect("launch headless Chrome");
+        let (browser, mut handler, profile_dir) =
+            launch_chrome(&find_chrome(), LAUNCH_TIMEOUT, extra)
+                .await
+                .expect("launch headless Chrome");
         let pump = tokio::spawn(async move {
             while let Some(ev) = handler.next().await {
                 if ev.is_err() {
@@ -1246,5 +1287,42 @@ mod nav_tests {
         client_split.await.expect("join split");
         assert!(head.starts_with("GET /games/minesweeper-2d/ HTTP/1.1\r\n"));
         assert!(head.ends_with("\r\n\r\n"));
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Launch a stand-in for Chrome that runs `body`; returns the error and how often it started.
+    async fn launch_fake(body: &str) -> (CdpError, usize) {
+        let dir = unique_profile_dir();
+        std::fs::create_dir_all(&dir).expect("create fake chrome dir");
+        let (exe, starts) = (dir.join("chrome"), dir.join("starts"));
+        let script = format!("#!/bin/sh\necho x >> '{}'\n{body}\n", starts.display());
+        std::fs::write(&exe, script).expect("write fake chrome");
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let timeout = Duration::from_secs(2);
+        let err = launch_chrome(&exe.to_string_lossy(), timeout, &[])
+            .await
+            .err()
+            .expect("a fake Chrome cannot launch");
+        let started = std::fs::read_to_string(&starts)
+            .expect("fake chrome started")
+            .lines()
+            .count();
+        let _ = std::fs::remove_dir_all(&dir);
+        (err, started)
+    }
+
+    #[tokio::test]
+    async fn a_launch_that_times_out_is_retried_once_and_a_crash_is_not() {
+        let (err, started) = launch_fake("exec sleep 60").await;
+        assert!(matches!(err, CdpError::LaunchTimeout(_)), "{err}");
+        assert_eq!(started, LAUNCH_ATTEMPTS);
+        let (err, started) = launch_fake("exit 3").await;
+        assert!(!matches!(err, CdpError::LaunchTimeout(_)), "{err}");
+        assert_eq!(started, 1);
     }
 }

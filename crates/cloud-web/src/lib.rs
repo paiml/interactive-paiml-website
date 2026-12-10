@@ -15,6 +15,9 @@ mod renderer;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 
+/// The page's loader script, `cloud_boot.js`. `examples/cloud_boot.rs` prints it.
+pub const BOOT_JS: &str = "import init from \"./cloud_web.js\";\ninit();\n";
+
 /// WASM entry point invoked automatically by `cloud_boot.js`.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(start)]

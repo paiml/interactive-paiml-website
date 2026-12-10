@@ -257,7 +257,9 @@ impl AppState {
 
     fn cinema_tween(&mut self, yaw: f32, pitch: f32, dist: f32, dur_s: f32) {
         if self.cinema_only {
-            self.camera.animate_to(yaw, pitch, dist, dur_s);
+            let calm = self.reduced_motion && !self.manual_step;
+            self.camera
+                .animate_to(yaw, pitch, dist, if calm { 0.0 } else { dur_s });
         }
     }
 
@@ -283,9 +285,10 @@ impl AppState {
         }
     }
 
-    /// Visitors who ask for less motion start, and restart, on a still scene.
+    /// Visitors who ask for less motion start, and restart, on a still scene: on the page and on
+    /// the bare `?canvas_only=1` stage. `?manual_step=1` moves only when its driver steps it.
     fn autoplays(&self) -> bool {
-        !self.manual_step && !(self.reduced_motion && !self.cinema_only)
+        !self.manual_step && !self.reduced_motion
     }
 
     /// Makes the buttons say what a click on them does now.
@@ -332,6 +335,22 @@ impl AppState {
         self.context_lost = false;
         self.render_frame();
         self.show_scene(true);
+    }
+
+    /// What the automation bridge's `getState` returns. `p99_ms` is null until a request completes.
+    fn state_json(&self) -> String {
+        let p99 = self
+            .sim
+            .measured_p99_ms()
+            .map_or_else(|| "null".to_string(), |ms| format!("{ms:.1}"));
+        format!(
+            "{{\"skin\":\"{}\",\"steps\":{},\"packets\":{},\"healthy_azs\":{},\"p99_ms\":{p99},\"yaw\":{:.4}}}",
+            self.skin.slug,
+            self.sim.steps,
+            self.sim.packets.len(),
+            self.sim.healthy_az_count(),
+            self.camera.yaw
+        )
     }
 
     fn trigger_event(&mut self, name: &str) {
@@ -785,19 +804,9 @@ fn install_paiml_sim_bridge(window: &Window, state: &Rc<RefCell<AppState>>) {
 
     let st_info = Rc::clone(state);
     let info_fn = Closure::<dyn FnMut() -> String>::new(move || {
-        if let Ok(s) = st_info.try_borrow() {
-            format!(
-                "{{\"skin\":\"{}\",\"steps\":{},\"packets\":{},\"healthy_azs\":{},\"p99_ms\":{:.1},\"yaw\":{:.4}}}",
-                s.skin.slug,
-                s.sim.steps,
-                s.sim.packets.len(),
-                s.sim.healthy_az_count(),
-                s.sim.p99_ms(),
-                s.camera.yaw
-            )
-        } else {
-            "{}".to_string()
-        }
+        st_info
+            .try_borrow()
+            .map_or_else(|_| "{}".to_string(), |s| s.state_json())
     });
     let _ = Reflect::set(&api, &JsValue::from_str("getState"), info_fn.as_ref());
     info_fn.forget();
