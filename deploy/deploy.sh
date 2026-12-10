@@ -403,6 +403,8 @@ run_post_deploy_layout_gate() {
 
 deploy_site() {
     local dir="$1"
+    local t_start="${SECONDS}"
+    local e_pre=0 e_snap=0 e_upload=0 e_inv=0 e_post=0
     validate_safe_path "${dir}"
     validate_safe_path "${BUCKET}"
     # Both gates are plain calls so errexit stays on inside them; never append `|| ...`.
@@ -446,11 +448,13 @@ deploy_site() {
     stage_compressed_wasm "${dir}" "${wasm_stage}" "${wasm_encoding}"
     local wasm_probe_key=''
     wasm_probe_key="$(first_staged_wasm_key "${wasm_stage}")"
+    e_pre=$((SECONDS - t_start))
 
     # 1. Pre-cutover snapshot (excludes _backups/ to prevent recursion)
     run_cmd aws s3 sync "s3://${BUCKET}/" "${backup_prefix}" \
         --region "${REGION}" \
         --exclude "_backups/*"
+    e_snap=$((SECONDS - t_start))
 
     # 2. Non-destructive upload WITHOUT --delete (never uploads .active-bundles).
     # Order is load-bearing (RM-06): immutable hash-named bundles and posters first, then the
@@ -537,14 +541,56 @@ deploy_site() {
         --exclude ".active-bundles" \
         --content-type "text/html; charset=utf-8" \
         --cache-control "public, max-age=300, must-revalidate"
+    e_upload=$((SECONDS - t_start))
 
     # 4. Invalidate CloudFront distribution
     run_cmd aws cloudfront create-invalidation \
         --distribution-id "${DIST_ID}" \
         --paths "/*"
+    e_inv=$((SECONDS - t_start))
 
-    # 5. Post-deploy live smoke + 100%-route LayoutAudit verification
+    # 5. Post-deploy live smoke + 100%-route LayoutAudit verification, then the live commit read-back (RM-08)
     run_post_deploy_layout_gate "${dir}" "${LIVE_URL}"
+    verify_live_build "${dir}/api/v1/build.json" "${LIVE_URL}"
+    e_post=$((SECONDS - t_start))
+    printf 'deploy: timing pre_gate=%s snapshot=%s upload=%s invalidate=%s post_gate=%s total=%s\n' \
+        "${e_pre}" "$((e_snap - e_pre))" "$((e_upload - e_snap))" "$((e_inv - e_upload))" \
+        "$((e_post - e_inv))" "$((SECONDS - t_start))"
+}
+
+# RM-08: the live site must serve the commit this build was made from.
+# Fails closed on a missing or non-JSON live file, a missing commit, or a different commit.
+verify_live_build() {
+    local local_json="$1"
+    local url="$2"
+    local live=''
+    local want=''
+    local got=''
+    if [ "${DRY_RUN}" -eq 1 ]; then
+        printf 'deploy: dry-run, would check live build commit at %s/api/v1/build.json against %s\n' "${url%/}" "${local_json}"
+        return 0
+    fi
+    if ! command -v jq >/dev/null 2>&1; then
+        err "read-back refused: jq not found on PATH"
+        return 1
+    fi
+    if ! want="$(jq -er '.commit | strings' "${local_json}" 2>/dev/null)"; then
+        err "read-back refused: no commit string in local ${local_json}"
+        return 1
+    fi
+    if ! live="$(curl -fsS "${url%/}/api/v1/build.json")"; then
+        err "read-back failed: cannot fetch ${url%/}/api/v1/build.json"
+        return 1
+    fi
+    if ! got="$(printf '%s\n' "${live}" | jq -er '.commit | strings' 2>/dev/null)"; then
+        err "read-back failed: live build.json is not JSON with a commit string"
+        return 1
+    fi
+    if [ -z "${got}" ] || [ "${got}" != "${want}" ]; then
+        err "read-back failed: live commit '${got}' is not the built commit '${want}'"
+        return 1
+    fi
+    printf 'deploy: live build commit verified: %s\n' "${got}"
 }
 
 write_fixture_bundle() {
@@ -572,6 +618,15 @@ printf '%s %s %s\n' "${tool}" "${PWD}" "$*" >> "${STUB_CALLS:?}"
 if [ "${tool}" = "cargo" ]; then
     printf 'audit %s [%s]\n' "${LAYOUT_AUDIT_PUBLIC_DIR:-}" "${LAYOUT_AUDIT_BASE_URL:-}" >> "${STUB_CALLS:?}"
 fi
+if [ "${tool}" = "curl" ]; then
+    case "$*" in
+        *build.json*)
+            [ -f "${STUB_LIVE_BUILD:?}" ] || exit 22
+            cat "${STUB_LIVE_BUILD}"
+            exit 0
+            ;;
+    esac
+fi
 if [ "${tool}" = "curl" ] && [ "${1:-}" != "-fsSI" ]; then
     printf '404|text/html'
     exit 0
@@ -582,6 +637,10 @@ fi
 [ "${tool}" != "${STUB_FAIL:-}" ]
 STUB
     chmod 0755 "${bin}/stub"
+    # The live build.json the curl double serves unless a case plants another one (same commit as the self-test site).
+    cat > "${bin}/live-build.json" <<'LIVE_BUILD'
+{"commit":"0123456789abcdef0123456789abcdef01234567","commit_time":"2026-01-01T00:00:00Z"}
+LIVE_BUILD
     local tool
     for tool in aws cargo curl probador; do
         cp "${bin}/stub" "${bin}/${tool}"
@@ -606,6 +665,7 @@ with_stubbed_tools() {
         export STUB_FAIL="${fail_tool}"
         export STUB_CALLS="${calls}"
         export STUB_WASM_ENCODING="${STUB_WASM_ENCODING_OVERRIDE:-$(detect_wasm_encoding)}"
+        export STUB_LIVE_BUILD="${STUB_LIVE_BUILD_OVERRIDE:-${bin}/live-build.json}"
         BUCKET='self-test.invalid'
         DIST_ID='SELFTEST'
         LIVE_URL='https://self-test.invalid'
@@ -660,6 +720,27 @@ self_test_gate_failures() {
     if ! grep -qFx "audit ${public} []" "${calls}" ||
         ! grep -qFx "audit ${public} [https://self-test.invalid]" "${calls}"; then
         die "self-test failed: E2E tests did not receive the audit directory and URL"
+    fi
+    # RM-08: the live build.json read-back passes on the same commit and fails closed on three planted cases.
+    local live_other="${work}/live-other.json"
+    local live_bad="${work}/live-bad.json"
+    cat > "${live_other}" <<'LIVE_OTHER'
+{"commit":"ffffffffffffffffffffffffffffffffffffffff","commit_time":"2026-01-01T00:00:00Z"}
+LIVE_OTHER
+    cat > "${live_bad}" <<'LIVE_BAD'
+{"commit":
+LIVE_BAD
+    if ! with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+        die "self-test failed: live read-back rejected the matching commit"
+    fi
+    if ! STUB_LIVE_BUILD_OVERRIDE="${live_other}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+        die "self-test failed: live read-back accepted a different commit"
+    fi
+    if ! STUB_LIVE_BUILD_OVERRIDE="${work}/live-missing.json" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+        die "self-test failed: live read-back accepted a missing build.json"
+    fi
+    if ! STUB_LIVE_BUILD_OVERRIDE="${live_bad}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+        die "self-test failed: live read-back accepted invalid JSON"
     fi
     # A compressed .wasm stored without its encoding fails the deploy before the CDN is invalidated.
     set +e
@@ -856,6 +937,12 @@ BUILD_JSON
     fi
     if ! grep -qF 'does-not-exist-deploy-probe' "${dry_log}"; then
         die "self-test failed: post-deploy styled-404 probe missing from dry-run"
+    fi
+    if ! grep -qF 'would check live build commit' "${dry_log}"; then
+        die "self-test failed: live build read-back missing from dry-run"
+    fi
+    if ! grep -qE '^deploy: timing pre_gate=[0-9]+ snapshot=[0-9]+ upload=[0-9]+ invalidate=[0-9]+ post_gate=[0-9]+ total=[0-9]+$' "${dry_log}"; then
+        die "self-test failed: timing line missing from dry-run"
     fi
     local pat_api='api/v1/*.json'
     if ! grep -qF "${pat_api}" "${dry_log}"; then
