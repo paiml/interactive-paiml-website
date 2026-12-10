@@ -1579,33 +1579,48 @@ mod tests {
         assert!(crate::content::validate_param_controls(&entry_with(RANGE_OK)).is_ok());
     }
 
-    #[test]
-    fn non_finite_bounds_are_rejected() {
-        for bad in ["NaN", "inf", "-inf"] {
-            for field in ["min", "max", "step", "val"] {
-                let mut row = [("min", "0"), ("max", "1"), ("step", "1"), ("val", "0")];
-                for slot in row.iter_mut().filter(|s| s.0 == field) {
-                    slot.1 = bad;
-                }
-                let body: String = row
-                    .iter()
-                    .map(|(k, v)| format!("{k} = \"{v}\"\n"))
-                    .collect();
-                let err = rejected(&format!(
-                    "[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\n{body}"
-                ));
-                assert!(
-                    err.contains("is not a finite number"),
-                    "{bad} in {field}: {err}"
-                );
+    /// A range row with defaults min 0, max 1, step 1, val 0, overridden by `over`.
+    fn range_row(over: &[(&str, &str)]) -> String {
+        let mut f = [("min", "0"), ("max", "1"), ("step", "1"), ("val", "0")];
+        for slot in f.iter_mut() {
+            if let Some(o) = over.iter().find(|o| o.0 == slot.0) {
+                slot.1 = o.1;
             }
+        }
+        let body: String = f.iter().map(|(k, v)| format!("{k} = \"{v}\"\n")).collect();
+        format!("[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\n{body}")
+    }
+
+    #[test]
+    fn malformed_range_fields_are_rejected() {
+        let bad = [
+            ("min", "NaN"),
+            ("max", "inf"),
+            ("step", "-inf"),
+            ("val", "NaN"),
+            ("min", "abc"),
+            ("min", "+1"),
+            ("min", ".5"),
+            ("max", "5."),
+            ("val", " 1"),
+            ("max", "1e400"),
+            ("val", "0x10"),
+            ("val", "1_0"),
+            ("min", "infinity"),
+            ("min", ""),
+            ("step", "0"),
+            ("step", "-1"),
+        ];
+        for (field, value) in bad {
+            let err = rejected(&range_row(&[(field, value)]));
+            assert!(err.contains("control 'gain'"), "{field}={value:?}: {err}");
         }
     }
 
     #[test]
-    fn non_numeric_bound_is_rejected() {
-        let err = rejected("[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\nmin = \"abc\"\nmax = \"1\"\nstep = \"1\"\nval = \"0\"\n");
-        assert!(err.contains("control 'gain' bound 'abc'"), "{err}");
+    fn html_float_forms_are_accepted() {
+        let row = range_row(&[("min", "-1.5"), ("max", "1e2"), ("val", "1")]);
+        assert!(crate::content::validate_param_controls(&entry_with(&row)).is_ok());
     }
 
     #[test]

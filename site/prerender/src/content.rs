@@ -568,7 +568,24 @@ pub struct NotebookEntry {
     pub citations: Vec<NotebookCitation>,
 }
 
-/// Range bounds, step and val must parse as finite numbers, satisfy min <= max, and contain val.
+/// HTML valid floating-point number: optional "-", digits, optional "." digits, optional exponent.
+fn is_html_float(s: &str) -> bool {
+    let t = s.strip_prefix('-').unwrap_or(s);
+    let (num, exp) = match t.split_once(['e', 'E']) {
+        Some((n, e)) => (n, Some(e)),
+        None => (t, None),
+    };
+    let (int, frac) = match num.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (num, None),
+    };
+    let digits = |x: &str| !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit());
+    digits(int)
+        && frac.is_none_or(digits)
+        && exp.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)))
+}
+
+/// Range bounds, step and val must be HTML floats that parse finite, step > 0, min <= max, val in range.
 fn check_range(
     slug: &str,
     key: &str,
@@ -578,13 +595,16 @@ fn check_range(
     val: &str,
 ) -> Result<(), String> {
     let bound = |s: &str| {
-        s.parse::<f64>()
-            .ok()
+        is_html_float(s)
+            .then(|| s.parse::<f64>().ok())
+            .flatten()
             .filter(|x| x.is_finite())
             .ok_or_else(|| format!("{slug}: control '{key}' bound '{s}' is not a finite number"))
     };
     let (lo, hi, v) = (bound(min)?, bound(max)?, bound(val)?);
-    bound(step)?;
+    if bound(step)? <= 0.0 {
+        return Err(format!("{slug}: control '{key}' step {step} must be > 0"));
+    }
     if lo > hi {
         return Err(format!("{slug}: control '{key}' has min {min} > max {max}"));
     }
