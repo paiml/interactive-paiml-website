@@ -27,6 +27,21 @@ pub mod n04_roc_pr_drift;
 pub mod n05_rnaseq_volcano;
 #[cfg(feature = "pack06")]
 pub mod n06_bio_align;
+#[cfg(feature = "pack07")]
+pub mod n07_bayesian_ab;
+#[cfg(feature = "pack08")]
+pub mod n08_survival;
+#[cfg(feature = "pack09")]
+pub mod n09_resampling;
+#[cfg(feature = "pack10")]
+pub mod n10_power;
+#[cfg(any(
+    feature = "pack07",
+    feature = "pack08",
+    feature = "pack09",
+    feature = "pack10"
+))]
+pub mod stat_lab;
 
 use gg_core::PlotIr;
 
@@ -45,6 +60,14 @@ pub enum NotebookId {
     N05RnaseqVolcano,
     #[cfg(feature = "pack06")]
     N06BioAlign,
+    #[cfg(feature = "pack07")]
+    N07BayesianAb,
+    #[cfg(feature = "pack08")]
+    N08Survival,
+    #[cfg(feature = "pack09")]
+    N09Resampling,
+    #[cfg(feature = "pack10")]
+    N10Power,
 }
 
 type EvalFn = fn(&str, &dag::SelectionMask, f64, f64) -> Result<NotebookFrame, String>;
@@ -133,6 +156,54 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: 147,
         default_spec: "view=0\nkd_window=9\nkmer_k=3\ngap_open=10\ngap_extend=1",
         eval: eval_n06,
+    },
+    #[cfg(feature = "pack07")]
+    NotebookMeta {
+        id: NotebookId::N07BayesianAb,
+        code: "N07",
+        preset: "bayesian_ab_beta_binomial",
+        slug: "bayesian-ab-beta-binomial",
+        title: "Bayesian A/B Testing & Beta-Binomial Credible Intervals",
+        seed: n07_bayesian_ab::SEED,
+        rows: n07_bayesian_ab::DAYS,
+        default_spec: "rate_a=0.10\nrate_b=0.15\nvisitors=40\nprior=0",
+        eval: n07_bayesian_ab::eval,
+    },
+    #[cfg(feature = "pack08")]
+    NotebookMeta {
+        id: NotebookId::N08Survival,
+        code: "N08",
+        preset: "kaplan_meier_logrank_survival",
+        slug: "kaplan-meier-logrank-survival",
+        title: "Kaplan-Meier Survival Curves & Log-Rank Test",
+        seed: 1963,
+        rows: n08_survival::ROWS,
+        default_spec: "horizon=35\nalpha=0.05\nweight=0",
+        eval: n08_survival::eval,
+    },
+    #[cfg(feature = "pack09")]
+    NotebookMeta {
+        id: NotebookId::N09Resampling,
+        code: "N09",
+        preset: "bootstrap_permutation_ci",
+        slug: "bootstrap-permutation-ci",
+        title: "Bootstrap Intervals & Permutation Tests",
+        seed: n09_resampling::SEED,
+        rows: n09_resampling::ROWS,
+        default_spec: "shift=3.00\nreps=1000\nlevel=0.95\nstat=0",
+        eval: n09_resampling::eval,
+    },
+    #[cfg(feature = "pack10")]
+    NotebookMeta {
+        id: NotebookId::N10Power,
+        code: "N10",
+        preset: "power_analysis_mde_curves",
+        slug: "power-analysis-mde-curves",
+        title: "Statistical Power, Sample Size & Minimum Detectable Effect",
+        seed: 1988,
+        rows: n10_power::ROWS,
+        default_spec: "effect=0.50\nn=80\nalpha=0.05\ntarget=0.80\ntails=2",
+        eval: n10_power::eval,
     },
 ];
 
