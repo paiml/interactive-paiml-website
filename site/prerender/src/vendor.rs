@@ -293,6 +293,42 @@ pub fn load_game_apr_assets(site_dir: &Path) -> Result<AprAssets, String> {
 mod tests {
     use super::*;
 
+    /// Names of the directories under `vendor` that hold a `MANIFEST.toml`.
+    fn manifest_packs(vendor: &Path) -> BTreeSet<String> {
+        fs::read_dir(vendor)
+            .expect("vendor dir readable")
+            .filter_map(|e| {
+                let e = e.ok()?;
+                e.path()
+                    .join("MANIFEST.toml")
+                    .is_file()
+                    .then(|| e.file_name().to_string_lossy().into_owned())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn active_set_mismatch_is_detected() {
+        let tmp = std::env::temp_dir().join(format!("ipaiml-manifest-set-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let vendor = tmp.join("vendor");
+        for dir in ["sim", "orphan"] {
+            fs::create_dir_all(vendor.join(dir)).unwrap();
+            fs::write(vendor.join(dir).join("MANIFEST.toml"), "x").unwrap();
+        }
+        let mut active: BTreeSet<String> = ["sim".to_string()].into();
+        // Planted case 1: a vendor dir with a manifest is missing from the active set.
+        assert_ne!(active, manifest_packs(&vendor));
+        // Planted case 2: the active set names a pack with no directory.
+        active.insert("missing-pack".to_string());
+        active.insert("orphan".to_string());
+        assert_ne!(active, manifest_packs(&vendor));
+        // Matching sets compare equal.
+        let matching: BTreeSet<String> = manifest_packs(&vendor);
+        assert_eq!(matching, ["orphan".to_string(), "sim".to_string()].into());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn loads_active_packs_from_real_catalog() {
         let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -305,38 +341,12 @@ mod tests {
         assert!(apr.hashes.contains_key("ngram-language-model"));
 
         let active = active_packs(&c, &apr.hashes);
-        assert!(active.contains("sim"));
-        assert!(active.contains("games2d"));
-        assert!(active.contains("finance-pack-01"));
-        assert!(active.contains("finance-pack-02"));
-        assert!(active.contains("finance-pack-03"));
-        assert!(active.contains("finance-pack-04"));
-        assert!(active.contains("finance-pack-05"));
-        assert!(active.contains("finance-pack-06"));
-        assert!(active.contains("finance-pack-07"));
-        assert!(active.contains("finance-pack-08"));
-        assert!(active.contains("finance-pack-09"));
-        assert!(active.contains("finance-pack-10"));
-        assert!(active.contains("finance-pack-11"));
-        assert!(active.contains("finance-pack-12"));
-        assert!(active.contains("nb-pack-01"));
-        assert!(active.contains("nb-pack-02"));
-        assert!(active.contains("nb-pack-03"));
-        assert!(active.contains("nb-pack-04"));
-        assert!(active.contains("nb-pack-05"));
-        assert!(active.contains("nb-pack-06"));
-        assert!(active.contains("nb-pack-11"));
-        assert!(active.contains("nb-pack-12"));
-        assert!(active.contains("nb-pack-13"));
-        assert!(active.contains("nb-pack-14"));
-        assert!(active.contains("nb-pack-15"));
-        assert!(active.contains("nb-pack-16"));
-        assert!(active.contains("nb-pack-17"));
-        assert!(active.contains("nb-pack-18"));
-        assert!(active.contains("gamestudio"));
-        assert!(active.contains("termsim"));
-        assert!(active.contains("maps"));
-        assert!(active.contains("mp4-export"));
+        // Active set == dirs under site/vendor/ holding MANIFEST.toml. No pack is excluded on purpose.
+        assert_eq!(
+            active,
+            manifest_packs(&site.join("vendor")),
+            "active packs must equal site/vendor/ dirs with MANIFEST.toml"
+        );
 
         let mut c_min = c.clone();
         c_min
