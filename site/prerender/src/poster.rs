@@ -1165,7 +1165,7 @@ fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
     }
 }
 
-/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08`, `-09`, `-10` and `-12`.
+/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08` to `-12`.
 fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'static str); 4]> {
     let strokes = match slug {
         "sequence-of-returns-risk" => [
@@ -1224,6 +1224,27 @@ fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'st
                 "M 104 252 C 150 56 214 60 284 148 S 430 240 536 246",
             ),
             (&t.green, "M 202 88 V 112"),
+        ],
+        "federal-budget-deficits" => [
+            (&t.text_muted, "M 104 188 H 536"),
+            (&t.green, "M 128 188 V 108 H 208 V 188"),
+            (&t.blue, "M 248 188 V 124 H 328 V 188"),
+            (&t.coral, "M 368 188 V 244 H 448 V 188"),
+        ],
+        "okuns-law-output-gap" => [
+            (&t.text_muted, "M 104 176 H 536 M 320 100 V 252"),
+            (&t.blue, "M 136 108 L 504 244"),
+            (
+                &t.accent,
+                "M 176 138 h 8 M 244 130 h 8 M 300 182 h 8 M 372 178 h 8 M 440 236 h 8",
+            ),
+            (&t.green, "M 216 138 h 12"),
+        ],
+        "social-security-trust-fund" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.accent, "M 104 168 Q 200 120 280 150 T 420 248 H 536"),
+            (&t.coral, "M 104 208 L 400 118 H 536"),
+            (&t.green, "M 104 188 H 536"),
         ],
         "purchasing-power-parity-fx" => [
             (&t.text_muted, "M 104 224 H 536"),

@@ -199,6 +199,7 @@ jobs:
               finance-pack-01-web finance-pack-02-web finance-pack-03-web finance-pack-04-web
               finance-pack-05-web finance-pack-06-web finance-pack-07-web finance-pack-08-web
               finance-pack-09-web finance-pack-10-web
+              finance-pack-11-web
               finance-pack-12-web
             locked: --locked
             coverage: --show-missing-lines --fail-under-lines 100

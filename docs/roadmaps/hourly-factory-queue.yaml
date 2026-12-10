@@ -58,7 +58,7 @@ finance_queue:
     route: /finance/taylor-rule-fed-funds/
     title: "Taylor Rule vs Fed Funds Rate, Approximate Output Gap"
     dataset: "FRED FEDFUNDS, PCEPILFE (US-Gov-PD) and approximate output gap figures (not the published series)"
-    license_spdx: "US-Gov-PD + NOASSERTION"
+    license_spdx: "NOASSERTION"
     contract: "i_taylor = r* + pi + 0.5*(pi - pi*) + 0.5*output_gap with ZLB floor toggle in f64."
     status: shipped
   - id: F08
@@ -93,8 +93,8 @@ finance_queue:
     pack: finance-pack-06
     route: /finance/phillips-curve-unemployment/
     title: "US Phillips Curve & NAIRU Expectations (1960-2024)"
-    dataset: "FRED UNRATE, CPIAUCSL, NROU (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
+    dataset: "FRED UNRATE, CPIAUCSL (US-Gov-PD) and NAIRU figures with no established source"
+    license_spdx: "NOASSERTION"
     contract: "pi_t = pi_e - beta*(u_t - u*); regime-split OLS residual orthogonality in f64."
     status: shipped
   - id: F12
@@ -102,8 +102,8 @@ finance_queue:
     pack: finance-pack-06
     route: /finance/federal-debt-to-gdp-dynamics/
     title: "Debt-to-GDP Dynamics (r - g), Approximate Primary Balance"
-    dataset: "FRED GFDEGDQ188S (US-Gov-PD) and approximate primary balances (not the published series)"
-    license_spdx: "US-Gov-PD + NOASSERTION"
+    dataset: "FRED GFDEGDQ188S debt ratio (US-Gov-PD, not checked against the source), approximate primary balances (not the published series), interest rate and growth with no established source"
+    license_spdx: "NOASSERTION"
     contract: "Delta(b_t) = ((r - g)/(1 + g))*b_{t-1} - pb_t; debt stabilization threshold pb* = ((r-g)/(1+g))*b."
     status: shipped
   - id: F13
@@ -179,14 +179,14 @@ finance_queue:
     contract: "When tau_0 == tau_T, Traditional (1-tau_T)*(1+r)^T == Roth (1-tau_0)*(1+r)^T identically."
     status: shipped
   - id: F21
-    slug: federal-budget-deficits-cbo
+    slug: federal-budget-deficits
     pack: finance-pack-11
-    route: /finance/federal-budget-deficits-cbo/
-    title: "US Federal Revenue, Outlays & Primary Deficit (1962-2024)"
-    dataset: "FRED FYFSD, FYONET, FYFR, GDP (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
+    route: /finance/federal-budget-deficits/
+    title: "Federal Revenue, Outlays & Primary Deficit: an Illustrative Budget"
+    dataset: "Illustrative budget inputs (no published budget) beside approximate primary balances (not the published series)"
+    license_spdx: "NOASSERTION"
     contract: "Deficit = Revenue - Outlays; interest share + primary balance identity in f64."
-    status: queued
+    status: shipped
   - id: F22
     slug: equity-risk-premium-decomposition
     pack: finance-pack-09
@@ -234,13 +234,13 @@ finance_queue:
     status: shipped
   - id: F27
     slug: okuns-law-output-gap
-    pack: finance-pack-14
+    pack: finance-pack-11
     route: /finance/okuns-law-output-gap/
-    title: "Okun's Law: Real GDP Growth vs Unemployment Change (1949-2024)"
-    dataset: "FRED GDPC1, UNRATE (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
-    contract: "Delta(u) = a - b*(g_y - g*); OLS slope & R^2 consistency in f64."
-    status: queued
+    title: "Okun's Law: Approximate Output Gap vs Unemployment Change"
+    dataset: "FRED UNRATE (US-Gov-PD) and approximate output gap figures (not the published series)"
+    license_spdx: "NOASSERTION"
+    contract: "Delta(u) = a - b*Delta(gap); OLS slope & R^2 consistency in f64."
+    status: shipped
   - id: F28
     slug: gini-tax-transfer-redistribution
     pack: finance-pack-12
@@ -252,13 +252,13 @@ finance_queue:
     status: shipped
   - id: F29
     slug: social-security-trust-fund
-    pack: finance-pack-15
+    pack: finance-pack-11
     route: /finance/social-security-trust-fund/
-    title: "OASDI Social Security Trust Fund & Dependency Ratio Dynamics"
-    dataset: "SSA Trustees Report Historical Series (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
+    title: "Pension Trust Fund & Dependency Ratio: an Illustrative Model"
+    dataset: "Illustrative synthetic pension inputs (no official figures)"
+    license_spdx: "CC0-1.0"
     contract: "Pay-as-you-go balance: payroll_rate = replacement_rate * dependency_ratio; reserve trajectory in f64."
-    status: queued
+    status: shipped
 
 terminal_queue:
   - id: T01
