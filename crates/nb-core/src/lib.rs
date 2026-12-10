@@ -82,6 +82,10 @@ struct NotebookMeta {
     rows: usize,
     default_spec: &'static str,
     eval: EvalFn,
+    /// The two specs Cycle View switches between.
+    cycle: [&'static str; 2],
+    /// A spec whose claim fails: what Falsify applies.
+    falsify: &'static str,
 }
 
 const REGISTRY: &[NotebookMeta] = &[
@@ -96,6 +100,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: 44,
         default_spec: "view=0\noutlier_y3=12.74\ndept_a_weight=1.00",
         eval: eval_n01,
+        cycle: ["view=0", "view=1"],
+        falsify: "view=0\noutlier_y3=25.00\ndept_a_weight=1.00",
     },
     #[cfg(feature = "pack05")]
     NotebookMeta {
@@ -108,6 +114,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n02_cpi_stl::BLS_CPI_U.len(),
         default_spec: "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=1.00",
         eval: eval_n02,
+        cycle: ["period=10", "period=7"],
+        falsify: "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=0.00",
     },
     #[cfg(feature = "pack02")]
     NotebookMeta {
@@ -120,6 +128,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: 40,
         default_spec: "degree=5\nlambda=0.0500\nnoise_std=0.25\nmodel=0",
         eval: eval_n03,
+        cycle: ["model=0", "model=1"],
+        falsify: "degree=5\nlambda=-0.5000\nnoise_std=0.25\nmodel=0",
     },
     #[cfg(feature = "pack04")]
     NotebookMeta {
@@ -132,6 +142,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: 200,
         default_spec: "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.35",
         eval: eval_n04,
+        cycle: ["drift_shift=0.45", "drift_shift=1.20"],
+        falsify: "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.00",
     },
     #[cfg(feature = "pack03")]
     NotebookMeta {
@@ -144,6 +156,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n05_rnaseq_volcano::AIRWAY_GENES.len(),
         default_spec: "lfc_thresh=1.00\nfdr_alpha=0.0500\nmin_base_mean=10.00",
         eval: eval_n05,
+        cycle: ["lfc_thresh=1.00", "lfc_thresh=2.00"],
+        falsify: "lfc_thresh=1.00\nfdr_alpha=0.0000\nmin_base_mean=10.00",
     },
     #[cfg(feature = "pack06")]
     NotebookMeta {
@@ -156,6 +170,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: 147,
         default_spec: "view=0\nkd_window=9\nkmer_k=3\ngap_open=10\ngap_extend=1",
         eval: eval_n06,
+        cycle: ["view=0", "view=1"],
+        falsify: "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
     },
     #[cfg(feature = "pack07")]
     NotebookMeta {
@@ -168,6 +184,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n07_bayesian_ab::DAYS,
         default_spec: "rate_a=0.10\nrate_b=0.15\nvisitors=40\nprior=0",
         eval: n07_bayesian_ab::eval,
+        cycle: ["prior=0", "prior=1"],
+        falsify: "rate_a=0.10\nrate_b=0.10\nvisitors=40\nprior=0",
     },
     #[cfg(feature = "pack08")]
     NotebookMeta {
@@ -180,6 +198,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n08_survival::ROWS,
         default_spec: "horizon=35\nalpha=0.05\nweight=0",
         eval: n08_survival::eval,
+        cycle: ["weight=0", "weight=1"],
+        falsify: "horizon=1\nalpha=0.05\nweight=0",
     },
     #[cfg(feature = "pack09")]
     NotebookMeta {
@@ -192,6 +212,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n09_resampling::ROWS,
         default_spec: "shift=3.00\nreps=1000\nlevel=0.95\nstat=0",
         eval: n09_resampling::eval,
+        cycle: ["stat=0", "stat=1"],
+        falsify: "shift=0.00\nreps=1000\nlevel=0.95\nstat=0",
     },
     #[cfg(feature = "pack10")]
     NotebookMeta {
@@ -204,6 +226,8 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n10_power::ROWS,
         default_spec: "effect=0.50\nn=80\nalpha=0.05\ntarget=0.80\ntails=2",
         eval: n10_power::eval,
+        cycle: ["tails=2", "tails=1"],
+        falsify: "effect=0.50\nn=30\nalpha=0.05\ntarget=0.80\ntails=2",
     },
 ];
 

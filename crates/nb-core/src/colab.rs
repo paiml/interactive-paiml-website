@@ -431,68 +431,15 @@ impl NotebookController {
 
     /// Cycle preset view/scenario for the active notebook.
     pub fn cycle_scenario(&mut self) {
-        let next = match self.id {
-            #[cfg(feature = "pack01")]
-            NotebookId::N01Anscombe => toggle_pair(&self.spec, "view=0", "view=1"),
-            #[cfg(feature = "pack05")]
-            NotebookId::N02CpiStl => toggle_pair(&self.spec, "period=10", "period=7"),
-            #[cfg(feature = "pack02")]
-            NotebookId::N03BiasVariance => toggle_pair(&self.spec, "model=0", "model=1"),
-            #[cfg(feature = "pack04")]
-            NotebookId::N04RocPrDrift => {
-                toggle_pair(&self.spec, "drift_shift=0.45", "drift_shift=1.20")
-            }
-            #[cfg(feature = "pack03")]
-            NotebookId::N05RnaseqVolcano => {
-                toggle_pair(&self.spec, "lfc_thresh=1.00", "lfc_thresh=2.00")
-            }
-            #[cfg(feature = "pack06")]
-            NotebookId::N06BioAlign => toggle_pair(&self.spec, "view=0", "view=1"),
-            #[cfg(any(
-                feature = "pack07",
-                feature = "pack08",
-                feature = "pack09",
-                feature = "pack10"
-            ))]
-            id => {
-                let [a, b] = crate::stat_lab::presets(id).cycle;
-                toggle_pair(&self.spec, a, b)
-            }
-        };
+        let [a, b] = self.id.meta().cycle;
+        let next = toggle_pair(&self.spec, a, b);
         let _ = self.apply_spec(&next);
         let _ = self.run_all(self.last_run_ms);
     }
 
     /// Trigger documented falsification perturbation (`OK:` -> `FALSIFIED:`).
     pub fn falsify(&mut self) {
-        let bad = match self.id {
-            #[cfg(feature = "pack01")]
-            NotebookId::N01Anscombe => "view=0\noutlier_y3=25.00\ndept_a_weight=1.00",
-            #[cfg(feature = "pack05")]
-            NotebookId::N02CpiStl => {
-                "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=0.00"
-            }
-            #[cfg(feature = "pack02")]
-            NotebookId::N03BiasVariance => "degree=5\nlambda=-0.5000\nnoise_std=0.25\nmodel=0",
-            #[cfg(feature = "pack04")]
-            NotebookId::N04RocPrDrift => {
-                "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.00"
-            }
-            #[cfg(feature = "pack03")]
-            NotebookId::N05RnaseqVolcano => {
-                "lfc_thresh=1.00\nfdr_alpha=0.0000\nmin_base_mean=10.00"
-            }
-            #[cfg(feature = "pack06")]
-            NotebookId::N06BioAlign => "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
-            #[cfg(any(
-                feature = "pack07",
-                feature = "pack08",
-                feature = "pack09",
-                feature = "pack10"
-            ))]
-            id => crate::stat_lab::presets(id).falsify,
-        };
-        let _ = self.apply_spec(bad);
+        let _ = self.apply_spec(self.id.meta().falsify);
         let _ = self.run_all(self.last_run_ms);
     }
 
