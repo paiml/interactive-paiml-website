@@ -159,14 +159,14 @@ fn draw_shiller_history(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Shi
         "LOG NOMINAL TOTAL RETURN"
     };
     let _ = ctx.fill_text(
-        &format!("SHILLER S&P COMPOSITE {mode} ({s}-{e})"),
+        &format!("ILLUSTRATIVE S&P COMPOSITE {mode} ({s}-{e})"),
         px + 10.0,
         py + 16.0,
     );
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(
         &format!(
-            "Year {}: mult={}x | Annual Jan snapshots (monthly-vs-annual residual disclosed)",
+            "Year {}: mult={}x | approximate figures, not the published series",
             cy,
             fmt_fixed2(log_vals[cidx].exp())
         ),
@@ -202,7 +202,7 @@ fn draw_cape_valuations(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Cap
     let (cape, _, ecy) = excess_cape_yield(sim.params.year);
     let _ = ctx.fill_text(
         &format!(
-            "CAPE-10={} ECY={}%",
+            "ILLUSTRATIVE CAPE-10={} ECY={}%",
             fmt_fixed2(cape),
             fmt_fixed2(ecy * 100.0)
         ),
@@ -232,9 +232,17 @@ fn draw_cape_valuations(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &Cap
         ctx.fill_rect(px_pt - r, py_pt - r, r * 2.0, r * 2.0);
     }
     ctx.set_fill_style_str(&pal.text_primary.css_rgb());
-    let _ = ctx.fill_text("CAPE vs FWD-10Y REAL (<=2014)", rx + 10.0, ry + 15.0);
+    let _ = ctx.fill_text(
+        "ILLUSTRATIVE CAPE vs FWD-10Y REAL (<=2014)",
+        rx + 10.0,
+        ry + 15.0,
+    );
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
-    let _ = ctx.fill_text("Newey-West HAC overlapping SEs", rx + 10.0, ry + rh - 8.0);
+    let _ = ctx.fill_text(
+        "Approximate, not the published series",
+        rx + 10.0,
+        ry + rh - 8.0,
+    );
 }
 
 fn draw_hud(ctx: &CanvasRenderingContext2d, pal: &Palette, ctrl: &FinancePack02Controller) {

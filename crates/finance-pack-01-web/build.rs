@@ -1,4 +1,4 @@
-//! Build-time CSV codegen: compiles cited Census H-2/H-4, WID.world DINA, and BLS CPI-U CSVs
+//! Build-time CSV codegen: compiles Census H-2/H-4, approximate top-share, and BLS CPI-U CSVs
 //! into compact delta-encoded fixed-point `i32` static tables reconstructed to `f64` at runtime.
 
 use std::env;
@@ -115,7 +115,7 @@ fn main() {
         &delta_encode(&c_gini),
     ));
 
-    // 2. WID.world US DINA (1967-2023, CC-BY-4.0)
+    // 2. Approximate income shares (1967-2023, not the published series)
     let wid = read_csv_rows("wid_us_dina_top1.csv", 5);
     let w_start: i32 = wid[0][0].parse().expect("wid start year");
     let mut w_top1 = Vec::with_capacity(wid.len());

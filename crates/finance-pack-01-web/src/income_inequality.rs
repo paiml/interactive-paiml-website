@@ -1,5 +1,6 @@
 //! F01: Income Inequality & Gini (`income-inequality-gini`).
-//! Separate US Census Bureau H-2/H-4 (1967-2023, US-Gov-PD) vs WID.world DINA (CC-BY-4.0) series.
+//! Two separate series: US Census Bureau H-2/H-4 (1967-2023, US-Gov-PD) and approximate top-income
+//! shares, which are not the published series.
 //! Verifies exact `f64` Lorenz-Gini trapezoid integral, density-slope `s_i / w_i` monotonicity, and Pareto tail `alpha > 1`.
 
 use crate::common::{
@@ -15,7 +16,7 @@ pub const MIN_PARETO_ALPHA: f64 = 1.05;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InequalityParams {
-    /// `0` = US Census Bureau H-2/H-4 (Money Income), `1` = WID.world DINA (Pre-Tax National Income, CC-BY-4.0).
+    /// `0` = US Census Bureau H-2/H-4 (Money Income), `1` = approximate top-income shares.
     pub series: i32,
     pub year: i32,
     pub q1: f64,
@@ -50,7 +51,7 @@ impl InequalityParams {
     pub fn from_wid_year(year: i32) -> Self {
         let w = wid_row(year);
         let middle40 = (1.0 - w.bottom50_share - w.top10_share).max(0.05);
-        // Derive monotone quintile approximation solely from WID DINA brackets (never Census).
+        // Derive monotone quintile approximation solely from the approximate top shares (never Census).
         let approx = project_monotone_simplex([
             w.bottom50_share * 0.25,
             w.bottom50_share * 0.45,
@@ -240,7 +241,7 @@ impl InequalityScenario {
         match self {
             Self::Census2023 => "Series: Census H-2/H-4 (2023)",
             Self::Census1967 => "Series: Census H-2/H-4 (1967)",
-            Self::WidDina2023 => "Series: WID.world DINA (2023, CC-BY-4.0)",
+            Self::WidDina2023 => "Series: approximate top shares (2023)",
         }
     }
 
@@ -293,6 +294,15 @@ impl IncomeInequalitySim {
     }
 
     pub fn apply_params(&mut self, next: InequalityParams) {
+        // Keep the series button true when a spec or share link switches series.
+        match (
+            next.series == 1,
+            self.scenario == InequalityScenario::WidDina2023,
+        ) {
+            (true, false) => self.scenario = InequalityScenario::WidDina2023,
+            (false, true) => self.scenario = InequalityScenario::Census2023,
+            _ => {}
+        }
         self.params = next;
         self.cursor_year = next.year.clamp(CENSUS_START_YEAR, CENSUS_END_YEAR);
     }
@@ -360,7 +370,10 @@ impl IncomeInequalitySim {
     pub fn contract_error(&self) -> Result<(), String> {
         let p = &self.params;
         if !matches!(p.series, 0 | 1) {
-            return Err(format!("series={} must be 0 (Census) or 1 (WID)", p.series));
+            return Err(format!(
+                "series={} must be 0 (Census) or 1 (approximate)",
+                p.series
+            ));
         }
         let (y_lo, y_hi) = p.year_bounds();
         if !(y_lo..=y_hi).contains(&p.year) {
@@ -401,7 +414,7 @@ impl IncomeInequalitySim {
         if self.params.series == 1 {
             let w = wid_row(self.params.year);
             format!(
-                "WID DINA {} (CC-BY-4.0) | Top1={}% Top10={}% | G={}",
+                "Approximate {}, not the published series | Top1={}% Top10={}% | G={}",
                 w.year,
                 fmt_fixed3(w.top1_share * 100.0),
                 fmt_fixed3(w.top10_share * 100.0),
@@ -513,15 +526,23 @@ mod tests {
         project_and_recover(&mut nan_p, &mut sim);
         assert!(sim.invariant_ok());
 
-        // Scenario cycling including WID DINA CC-BY-4.0
+        // Scenario cycling including the approximate top shares
         assert!(sim.scenario.label().contains("2023"));
         sim.cycle_scenario();
         assert_eq!(sim.scenario.label(), "Series: Census H-2/H-4 (1967)");
         sim.cycle_scenario();
-        assert!(sim.scenario.label().contains("WID.world DINA"));
+        assert!(sim.scenario.label().contains("approximate top shares"));
         assert!(sim.invariant_ok());
-        assert!(sim.metric_text().contains("WID DINA 2023"));
+        assert!(sim
+            .metric_text()
+            .contains("Approximate 2023, not the published series"));
         sim.cycle_scenario();
+        assert_eq!(sim.scenario, InequalityScenario::Census2023);
+
+        // A spec that switches series also switches the button label
+        sim.apply_params(InequalityParams::from_wid_year(2023));
+        assert!(sim.scenario.label().contains("approximate top shares"));
+        sim.apply_params(InequalityParams::from_census_year(2023));
         assert_eq!(sim.scenario, InequalityScenario::Census2023);
 
         // Step animation wraps year cleanly

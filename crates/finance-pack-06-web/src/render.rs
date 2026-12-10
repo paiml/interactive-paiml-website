@@ -486,7 +486,7 @@ fn draw_debt_trajectory_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim
     );
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(
-        "Blue: FRED Historical 1966-2024 | Coral/Amber: Projected b_t | Green: Stabilizing pb* Flat",
+        "Blue: 1966-2024, not checked | Coral/Amber: Projected b_t | Green: Stabilizing pb* Flat",
         px + 10.0,
         py + ph - 7.0,
     );
@@ -558,7 +558,7 @@ fn draw_snowball_pb_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim: &F
     );
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(
-        "Coral: Historical (r-g) Snowball Term (% GDP) | Blue: Historical Primary Balance (% GDP)",
+        "Coral: (r-g) snowball term | Blue: approximate primary balance, not the published series",
         px + 10.0,
         py + ph - 6.0,
     );

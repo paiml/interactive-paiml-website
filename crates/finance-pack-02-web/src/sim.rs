@@ -344,7 +344,7 @@ mod tests {
             ctrl.advance_frame(0.05);
         }
         assert_eq!(ctrl.steps(), 10);
-        assert!(ctrl.metric_text().contains("Newey-West HAC"));
+        assert!(ctrl.metric_text().contains("approximate figures"));
         ctrl.cycle_scenario();
         assert!(ctrl.scenario_label().contains("2000"));
         ctrl.reset();
