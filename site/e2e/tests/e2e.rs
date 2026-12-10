@@ -3007,7 +3007,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     session.close().await;
 }
 
-/// One finance-pack-08 or -09 simulation: its sliders and an out-of-contract spec with its expected outcome.
+/// One simulation of finance-pack-08, -09 or -10: its sliders and an out-of-contract spec with its expected outcome.
 struct RiskSim {
     route: &'static str,
     id: &'static str,
@@ -3017,7 +3017,7 @@ struct RiskSim {
     fixed_text: &'static str,
 }
 
-const RISK_SIMS: [RiskSim; 6] = [
+const RISK_SIMS: [RiskSim; 9] = [
     RiskSim {
         route: "/finance/sequence-of-returns-risk/",
         id: "f15",
@@ -3071,6 +3071,30 @@ const RISK_SIMS: [RiskSim; 6] = [
         bad_spec: "stock_pct=130\nedge_pct=3.0000\nvol_pct=16.0000\ncorr=0.0000\ncost_bp=10",
         bad_text: "stock_pct must be whole",
         fixed_text: "stock_pct=100",
+    },
+    RiskSim {
+        route: "/finance/tax-advantaged-compound-drag/",
+        id: "f20",
+        keys: &["return_pct", "years", "tax_now_pct", "tax_later_pct"],
+        bad_spec: "return_pct=7.0000\nyears=30\ntax_now_pct=24.0000\ntax_later_pct=80.0000",
+        bad_text: "tax_later_pct must be",
+        fixed_text: "tax_later_pct=50.0000",
+    },
+    RiskSim {
+        route: "/finance/bank-run-diamond-dybvig/",
+        id: "f25",
+        keys: &["early_pct", "payout", "reserve_pct", "sale_pct"],
+        bad_spec: "early_pct=25.0000\npayout=1.1000\nreserve_pct=120.0000\nsale_pct=60.0000",
+        bad_text: "reserve_pct must be",
+        fixed_text: "reserve_pct=100.0000",
+    },
+    RiskSim {
+        route: "/finance/hyperinflation-cagan-money-demand/",
+        id: "f26",
+        keys: &["alpha", "inflation_pct", "money_pct", "deficit_pct"],
+        bad_spec: "alpha=0.0000\ninflation_pct=10.0000\nmoney_pct=100.0000\ndeficit_pct=5.0000",
+        bad_text: "alpha must be",
+        fixed_text: "alpha=1.0000",
     },
 ];
 

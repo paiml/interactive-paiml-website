@@ -1165,7 +1165,7 @@ fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
     }
 }
 
-/// Poster strokes `(colour, path)` for the risk simulations of `finance-pack-08` and `-09`.
+/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08`, `-09` and `-10`.
 fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'static str); 4]> {
     let strokes = match slug {
         "sequence-of-returns-risk" => [
@@ -1203,6 +1203,27 @@ fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'st
             (&t.coral, "M 104 190 L 180 172 L 250 180 L 340 142 L 430 130 L 536 102"),
             (&t.green, "M 104 190 L 180 172 V 190 L 250 200 V 190 L 340 160 V 190 L 430 180 V 190 L 536 166"),
             (&t.accent, "M 104 190 H 128"),
+        ],
+        "tax-advantaged-compound-drag" => [
+            (&t.text_muted, "M 104 252 H 536"),
+            (&t.coral, "M 104 240 Q 370 222 536 158"),
+            (&t.green, "M 104 240 Q 380 204 536 104"),
+            (&t.accent, "M 522 104 H 550"),
+        ],
+        "bank-run-diamond-dybvig" => [
+            (&t.text_muted, "M 104 252 H 536"),
+            (&t.green, "M 104 108 Q 260 112 330 160 T 420 252"),
+            (&t.coral, "M 104 160 H 372 Q 440 186 536 200"),
+            (&t.blue, "M 330 148 V 172"),
+        ],
+        "hyperinflation-cagan-money-demand" => [
+            (&t.text_muted, "M 104 252 H 536"),
+            (&t.coral, "M 104 172 H 536"),
+            (
+                &t.accent,
+                "M 104 252 C 150 56 214 60 284 148 S 430 240 536 246",
+            ),
+            (&t.green, "M 202 88 V 112"),
         ],
         _ => return None,
     };
