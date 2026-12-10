@@ -386,7 +386,7 @@ dataset_sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c12424
 disclaimer = "Educational simulation only - not investment advice"
 
 [[finance.citations]]
-label = "FRED GFDEGDQ188S: US federal debt as a percent of GDP, 1966-2024"
+label = "FRED GFDEGDQ188S: US federal debt as a percent of GDP, 1966-2024. The values held on this site have not been checked against the source."
 url = ""
 license = "US-Gov-PD"
 

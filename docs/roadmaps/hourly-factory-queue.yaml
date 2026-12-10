@@ -102,7 +102,7 @@ finance_queue:
     pack: finance-pack-06
     route: /finance/federal-debt-to-gdp-dynamics/
     title: "Debt-to-GDP Dynamics (r - g), Approximate Primary Balance"
-    dataset: "FRED GFDEGDQ188S (US-Gov-PD) and approximate primary balances (not the published series)"
+    dataset: "FRED GFDEGDQ188S debt ratio (US-Gov-PD, not checked against the source), approximate primary balances (not the published series), interest rate and growth with no established source"
     license_spdx: "NOASSERTION"
     contract: "Delta(b_t) = ((r - g)/(1 + g))*b_{t-1} - pb_t; debt stabilization threshold pb* = ((r-g)/(1+g))*b."
     status: shipped
