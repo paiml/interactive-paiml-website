@@ -1306,8 +1306,7 @@ mod launch_tests {
         let timeout = Duration::from_secs(2);
         let err = launch_chrome(&exe.to_string_lossy(), timeout, &[])
             .await
-            .err()
-            .expect("a fake Chrome cannot launch");
+            .expect_err("a fake Chrome cannot launch");
         let started = std::fs::read_to_string(&starts)
             .expect("fake chrome started")
             .lines()
