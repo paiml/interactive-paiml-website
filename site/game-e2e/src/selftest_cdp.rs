@@ -7,28 +7,18 @@ use crate::catalog::GameTarget;
 use crate::cdp::{CdpDriver, ChromeProcess};
 use crate::clock::VIRTUAL_CLOCK_INIT_JS;
 use crate::ctx_err;
-use crate::runner::verify_game_with_driver;
+use crate::runner::{verify_game_changing, verify_game_with_driver};
 use crate::server::StaticServer;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-/// What the defective page named `mode` also does as it loads.
-fn extra_boot(mode: &str) -> &'static str {
-    match mode {
+fn fixture_html(mode: &str) -> String {
+    let extra_boot = match mode {
         "console-error" => "console.error('injected-cdp-defect');",
         "http-404" => "fetch('/missing-cdp-asset.wasm');",
-        // The harness seeds Math.random and the clocks; the load time is still real.
-        "nondeterministic" => {
-            "tick = Math.floor(performance.timeOrigin); \
-             document.querySelector('[data-sim-metric]').textContent = `SCORE ${tick}`;"
-        }
         _ => "",
-    }
-}
-
-fn fixture_html(mode: &str) -> String {
-    let extra_boot = extra_boot(mode);
+    };
     let frozen = if mode == "frozen-canvas" {
         "true"
     } else {
@@ -122,10 +112,23 @@ fn write_cdp_fixtures(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Run the 6 real-HTML CDP self-test fixtures against any `CdpDriver` + `StaticServer`.
+/// Make the page `slug` show another score the next time it is loaded, if it is the fixture
+/// that must not replay.
+fn change_before_replay(root: &Path, slug: &str) -> Result<(), String> {
+    if slug != "nondeterministic" {
+        return Ok(());
+    }
+    let path = root.join("fixtures").join(slug).join("index.html");
+    let html = fixture_html(slug).replace("SCORE 0", "SCORE 1");
+    ctx_err("change fixture", fs::write(path, html))
+}
+
+/// Run the 6 real-HTML CDP self-test fixtures, written under `root` and served by `server`,
+/// against any `CdpDriver`.
 pub fn run_self_test_cdp_with_driver(
     driver: &mut dyn CdpDriver,
     server: &StaticServer,
+    root: &Path,
 ) -> Result<Vec<String>, String> {
     driver.add_init_script(VIRTUAL_CLOCK_INIT_JS)?;
     let pos = verify_game_with_driver(driver, server, &fixture_target("positive-control"))?;
@@ -141,7 +144,9 @@ pub fn run_self_test_cdp_with_driver(
         "swallowed-keydown",
         "nondeterministic",
     ] {
-        let outcome = verify_game_with_driver(driver, server, &fixture_target(slug));
+        let outcome = verify_game_changing(driver, server, &fixture_target(slug), &mut || {
+            change_before_replay(root, slug)
+        });
         let passed = matches!(outcome, Ok(ref t) if t.all_passed());
         if passed {
             return Err(format!(
@@ -166,7 +171,7 @@ pub fn run_self_test_cdp(chrome_bin: &str) -> Result<Vec<String>, String> {
     let server = StaticServer::start(root.clone())?;
     let chrome = ChromeProcess::launch(chrome_bin, Duration::from_secs(15))?;
     let mut client = chrome.connect_page()?;
-    let res = run_self_test_cdp_with_driver(&mut client, &server);
+    let res = run_self_test_cdp_with_driver(&mut client, &server, &root);
     drop(client);
     drop(chrome);
     drop(server);
@@ -326,8 +331,13 @@ mod tests {
             .grant_clipboard_permission("http://127.0.0.1")
             .is_ok());
         assert!(ok_drv.set_download_dir(&dir).is_ok());
-        let log = run_self_test_cdp_with_driver(&mut ok_drv, &srv).expect("cdp self-test");
+        let log = run_self_test_cdp_with_driver(&mut ok_drv, &srv, &dir).expect("cdp self-test");
         assert_eq!(log.len(), 6);
+        let page = |slug: &str| {
+            fs::read_to_string(dir.join("fixtures").join(slug).join("index.html")).unwrap()
+        };
+        assert!(page("nondeterministic").contains("SCORE 1"));
+        assert!(page("frozen-canvas").contains("SCORE 0"));
         assert!(ok_drv
             .capture_clip_png(0.0, 0.0, 1.0, 1.0)
             .unwrap()
@@ -342,7 +352,7 @@ mod tests {
             pass_mutants: false,
             fail_positive: true,
         };
-        assert!(run_self_test_cdp_with_driver(&mut bad_pos, &srv).is_err());
+        assert!(run_self_test_cdp_with_driver(&mut bad_pos, &srv, &dir).is_err());
 
         let mut leaky = FixtureMockDriver {
             route: String::new(),
@@ -353,7 +363,7 @@ mod tests {
             pass_mutants: true,
             fail_positive: false,
         };
-        assert!(run_self_test_cdp_with_driver(&mut leaky, &srv).is_err());
+        assert!(run_self_test_cdp_with_driver(&mut leaky, &srv, &dir).is_err());
         assert!(run_self_test_cdp("/nonexistent-chrome-bin").is_err());
 
         drop(srv);

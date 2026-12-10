@@ -501,13 +501,15 @@ fn traces_match(slug: &str, first: &[ReplayPoint], second: &[ReplayPoint]) -> bo
 }
 
 /// Play the game twice from a fresh load with the same seed, inputs and frame count, and
-/// report whether both plays showed the same thing.
+/// report whether both plays showed the same thing. `between` runs before the second load.
 fn measure_replay(
     driver: &mut dyn CdpDriver,
     url: &str,
     game: &GameTarget,
+    between: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<bool, String> {
     let first = replay_trace(driver, url, game.seed)?;
+    between()?;
     let second = replay_trace(driver, url, game.seed)?;
     Ok(traces_match(&game.slug, &first, &second))
 }
@@ -517,6 +519,17 @@ pub fn verify_game_with_driver(
     driver: &mut dyn CdpDriver,
     server: &StaticServer,
     game: &GameTarget,
+) -> Result<GameRunTelemetry, String> {
+    verify_game_changing(driver, server, game, &mut || Ok(()))
+}
+
+/// Like [`verify_game_with_driver`], but runs `between_replays` before the second replay
+/// load, so the self-test can serve a page that does not replay.
+pub(crate) fn verify_game_changing(
+    driver: &mut dyn CdpDriver,
+    server: &StaticServer,
+    game: &GameTarget,
+    between_replays: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<GameRunTelemetry, String> {
     server.take_errors();
     driver.take_console_errors();
@@ -546,7 +559,8 @@ pub fn verify_game_with_driver(
     let (reset_clean, reset_snap) = exercise_reset(driver, &post_resize_snap)?;
     let (pause_froze_steps, resume_advanced_steps, final_snap) =
         exercise_pause_resume(driver, &reset_snap)?;
-    let deterministic_replay = measure_replay(driver, &server.url(&game.route), game)?;
+    let deterministic_replay =
+        measure_replay(driver, &server.url(&game.route), game, between_replays)?;
 
     let console_errs = driver.take_console_errors();
     let net_errs = driver.take_network_errors();
@@ -886,7 +900,15 @@ mod tests {
             .unwrap()
             .is_none());
         // A game that never mounts, or never moves, shows no replay.
-        assert!(!measure_replay(&mut stuck_timeout, "/games/pong/", &target).unwrap());
+        let replay = measure_replay(&mut stuck_timeout, "/games/pong/", &target, &mut || Ok(()));
+        assert_eq!(replay, Ok(false));
+
+        drop(srv);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_still_game_shows_no_replay() {
         let still = || ReplayPoint {
             steps: 0,
             scenario_text: String::new(),
@@ -899,8 +921,5 @@ mod tests {
             &[still(), still()],
             &[still(), still()]
         ));
-
-        drop(srv);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
