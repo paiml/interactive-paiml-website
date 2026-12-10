@@ -577,7 +577,8 @@ deploy_site() {
 
 # Records that stage N finished now: 1 pre_gate, 2 snapshot, 3 upload, 4 invalidate, 5 post_gate.
 phase_done() {
-    local now=$((SECONDS - TIMING_T0))
+    local now
+    now=$((SECONDS - TIMING_T0))
     case "$1" in
         1) T_PRE="${now}" ;;
         2) T_SNAP="${now}" ;;
@@ -639,7 +640,8 @@ verify_live_build() {
     local want=''
     local attempt=1
     local live_file=''
-    local delay="${READBACK_DELAY:-5}"
+    # Unset means 5 s. Set but empty is refused: `-` (not `:-`) keeps the empty value, and it fails the digits test.
+    local delay="${READBACK_DELAY-5}"
     if ! [[ "${delay}" =~ ^[0-9]+$ ]]; then
         err "read-back refused: READBACK_DELAY must be whole seconds, got '${delay}'"
         return 1
@@ -902,14 +904,17 @@ LIVE_NEWLINE
     if ! STUB_LIVE_BUILD_OVERRIDE="${f_live_newline}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
         die "self-test failed: read-back accepted a live commit with a trailing newline"
     fi
-    # READBACK_DELAY must be whole seconds; a bad value is refused before any curl try.
-    set +e
-    READBACK_DELAY='5s' with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid" > "${log}" 2>&1
-    rc=$?
-    set -e
-    if [ "${rc}" -eq 0 ] || grep -q 'build.json' "${calls}"; then
-        die "self-test failed: READBACK_DELAY accepted a non-numeric value"
-    fi
+    # READBACK_DELAY must be whole seconds; a bad or empty value is refused before any curl try.
+    local bad_delay=''
+    for bad_delay in '5s' ''; do
+        set +e
+        READBACK_DELAY="${bad_delay}" with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid" > "${log}" 2>&1
+        rc=$?
+        set -e
+        if [ "${rc}" -eq 0 ] || grep -q 'build.json' "${calls}"; then
+            die "self-test failed: READBACK_DELAY accepted the value '${bad_delay}'"
+        fi
+    done
     # A hung endpoint (curl 28), and HTTP 404 and 500 (curl -f 22): each fails after 3 tries, every try with the time limits.
     check_readback_failure "${stubs}" "${calls}" "${public}" HANG
     check_readback_failure "${stubs}" "${calls}" "${public}" HTTP_404
