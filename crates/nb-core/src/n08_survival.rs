@@ -2,7 +2,7 @@
 //! 6-mercaptopurine leukaemia trial of Freireich et al. (1963) Blood 21(6):699-716.
 
 use crate::dag::SelectionMask;
-use crate::fmt::{fmt_fixed2, fmt_fixed3};
+use crate::fmt::fmt_fixed2;
 use crate::stat_lab::{
     dash, frame, int, keeps, label, normal_cdf, normal_quantile, p_text, panel, parse, plot,
     spec_of, steps, Draft, Field,
@@ -189,7 +189,6 @@ fn row(w: &Week) -> Vec<String> {
     for arm in 0..2 {
         cells.push(int(w.at_risk[arm]));
         cells.push(int(w.relapses[arm]));
-        cells.push(fmt_fixed3(w.remission[arm]));
     }
     cells
 }
@@ -229,10 +228,8 @@ pub fn eval(spec: &str, sel: &SelectionMask, w: f64, h: f64) -> Result<NotebookF
             "Week",
             "6-MP at risk",
             "6-MP relapses",
-            "6-MP in remission",
             "Placebo at risk",
             "Placebo relapses",
-            "Placebo in remission",
         ],
         rows: weeks.iter().map(row).collect(),
         ok,
