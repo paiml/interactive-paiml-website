@@ -1,0 +1,7 @@
+# Machine-generated WASM runtime bundle (finance-pack-11).
+aprender_rev = "57e1d1874e9494c1fcb05c240d168bf6a6429127"
+
+[sha256]
+"finance_pack_11_boot.js" = "e7f6d00f4d2eec6722f335a3dc04111221920001e6cb9971a828f67fad54c7d0"
+"finance_pack_11_web.js" = "f998eee4d20b69f9e290d9909d014dabd697c97b077947d3378c7a2eddc790bc"
+"finance_pack_11_web_bg.wasm" = "2be62b1e4e6c8161a86bf4b5159f041176fda1905fa86f48a7a1725dd5e17f87"

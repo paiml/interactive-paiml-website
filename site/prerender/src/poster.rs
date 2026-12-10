@@ -1165,7 +1165,7 @@ fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
     }
 }
 
-/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08`, `-09`, `-10` and `-12`.
+/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08` to `-12`.
 fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'static str); 4]> {
     let strokes = match slug {
         "sequence-of-returns-risk" => [
@@ -1225,6 +1225,27 @@ fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'st
             ),
             (&t.green, "M 202 88 V 112"),
         ],
+        "federal-budget-deficits" => [
+            (&t.text_muted, "M 104 188 H 536"),
+            (&t.green, "M 128 188 V 108 H 208 V 188"),
+            (&t.blue, "M 248 188 V 124 H 328 V 188"),
+            (&t.coral, "M 368 188 V 244 H 448 V 188"),
+        ],
+        "okuns-law-output-gap" => [
+            (&t.text_muted, "M 104 176 H 536 M 320 100 V 252"),
+            (&t.blue, "M 136 108 L 504 244"),
+            (
+                &t.accent,
+                "M 176 138 h 8 M 244 130 h 8 M 300 182 h 8 M 372 178 h 8 M 440 236 h 8",
+            ),
+            (&t.green, "M 216 138 h 12"),
+        ],
+        "social-security-trust-fund" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.accent, "M 104 168 Q 200 120 280 150 T 420 248 H 536"),
+            (&t.coral, "M 104 208 L 400 118 H 536"),
+            (&t.green, "M 104 188 H 536"),
+        ],
         "purchasing-power-parity-fx" => [
             (&t.text_muted, "M 104 224 H 536"),
             (&t.green, "M 104 224 Q 320 206 536 176"),
@@ -1270,15 +1291,15 @@ fn finance_risk_graphic(slug: &str, t: &Tokens) -> Option<String> {
     ))
 }
 
-/// Generate a deterministic SVG poster for a cited financial simulation (`<= 4,000 B`).
+/// Generate a deterministic SVG poster for a financial simulation (`<= 4,000 B`).
 pub fn finance_poster(f: &FinanceEntry, t: &Tokens) -> String {
     let body = finance_core_graphic(&f.slug, t)
         .or_else(|| finance_macro_graphic(&f.slug, t))
         .or_else(|| finance_portfolio_graphic(&f.slug, t))
         .or_else(|| finance_risk_graphic(&f.slug, t))
         .unwrap_or_else(|| finance_rates_graphic(&f.slug, t));
-    let badge = format!("{} // CITED FINANCE ({})", f.finance_id, f.license_spdx);
-    let footer = format!("vintage: {} | pack: {}", f.vintage_date, f.bundle);
+    let badge = format!("{} // FINANCE ({})", f.finance_id, f.license_spdx);
+    let footer = format!("vintage: {} | pack: {}", f.vintage_label(), f.bundle);
     wrap_poster(t, &badge, &f.title, &footer, &body)
 }
 
