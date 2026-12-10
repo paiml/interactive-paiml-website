@@ -562,7 +562,8 @@ fn mp4_burnins(slug: &str, preset_id: &str) -> El {
 }
 
 /// Render the dedicated `.sim-export-bar` wrapping flex row below `.sim-controls`
-/// for universal 1440p60 MP4 export (`VIDEO-EXPORT-002` / `NASA-ERS-EXPORT-001`).
+/// for universal 720p30 MP4 export, with 1440p60 as a selectable quality
+/// (`VIDEO-EXPORT-002` / `NASA-ERS-EXPORT-001`).
 pub(crate) fn mp4_export_bar(
     slug: &str,
     title: &str,
@@ -597,10 +598,11 @@ pub(crate) fn mp4_export_bar(
                 .attr("data-mp4-resolution", "")
                 .child(
                     el("option")
-                        .attr("value", "1440p60")
+                        .attr("value", "720p30")
                         .attr("selected", "")
-                        .text("1440p 60fps"),
+                        .text("720p 30fps"),
                 )
+                .child(el("option").attr("value", "1440p60").text("1440p 60fps"))
                 .child(el("option").attr("value", "4k60").text("4K 60fps"))
                 .child(el("option").attr("value", "1080p60").text("1080p 60fps")),
         )
@@ -626,7 +628,7 @@ pub(crate) fn mp4_export_bar(
             el("button")
                 .attr("type", "button")
                 .attr("data-mp4-export-trigger", "")
-                .text("Download MP4 (1440p60)"),
+                .text("Download MP4 (720p30)"),
         )
         .child(
             el("button")
@@ -649,7 +651,7 @@ pub(crate) fn mp4_export_bar(
             el("output")
                 .attr("aria-live", "polite")
                 .attr("data-mp4-output", "")
-                .text("1440p60 ready"),
+                .text("720p30 ready"),
         )
 }
 

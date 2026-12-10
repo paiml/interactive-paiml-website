@@ -1,6 +1,6 @@
 //! Multi-tier 60 Hz capture cadence and H.264 level probe ladder.
 //!
-//! Supports 1440p60 default, 4K60 opt-in, 1080p60/1080p30 graceful fallback,
+//! Supports 720p30 default, 1440p60 and 4K60 opt-in, 1080p60/1080p30/720p30 graceful fallback,
 //! backpressure bounds, manual recording limits, and MediaRecorder fallback selection.
 
 /// Default target capture and output frame rate (60 fps).
@@ -44,6 +44,9 @@ pub const AVC_PROBES_1080P60: &[&str] = &["avc1.64002A", "avc1.4D402A", "avc1.42
 pub const AVC_PROBES_1080P30: &[&str] =
     &["avc1.42E029", "avc1.640029", "avc1.42E028", "avc1.640028"];
 
+/// H.264 Level 3.1 probes for 720p30 default (`1280x720 @ 30fps`).
+pub const AVC_PROBES_720P30: &[&str] = &["avc1.42E01F", "avc1.4D401F", "avc1.64001F"];
+
 /// MediaRecorder fallback candidate MIME types in preference order.
 pub const RECORDER_MIME_PROBES: &[(&str, &str, &str)] = &[
     ("video/mp4;codecs=avc1", "mp4", "video/mp4"),
@@ -56,12 +59,14 @@ pub const RECORDER_MIME_PROBES: &[(&str, &str, &str)] = &[
 pub enum ExportTier {
     /// 3840x2160 @ 60fps, 36 Mbps, H.264 Level 5.2 (opt-in).
     Uhd4k60,
-    /// 2560x1440 @ 60fps, 18 Mbps, H.264 Level 5.1 (default).
+    /// 2560x1440 @ 60fps, 18 Mbps, H.264 Level 5.1 (selectable, not the default).
     Qhd1440p60,
     /// 1920x1080 @ 60fps, 10 Mbps, H.264 Level 4.2 (first fallback).
     Hd1080p60,
-    /// 1920x1080 @ 30fps, 6 Mbps, H.264 Level 4.1 (last-resort / MediaRecorder fallback).
+    /// 1920x1080 @ 30fps, 6 Mbps, H.264 Level 4.1 (MediaRecorder fallback).
     Hd1080p30,
+    /// 1280x720 @ 30fps, 4 Mbps, H.264 Level 3.1 (default; last-resort fallback).
+    Hd720p30,
 }
 
 struct TierSpec {
@@ -73,7 +78,7 @@ struct TierSpec {
     probes: &'static [&'static str],
 }
 
-const TIER_SPECS: [TierSpec; 4] = [
+const TIER_SPECS: [TierSpec; 5] = [
     TierSpec {
         w: 3840,
         h: 2160,
@@ -106,6 +111,14 @@ const TIER_SPECS: [TierSpec; 4] = [
         tag: "1080p30",
         probes: AVC_PROBES_1080P30,
     },
+    TierSpec {
+        w: 1280,
+        h: 720,
+        fps: 30,
+        bitrate: 4_000_000,
+        tag: "720p30",
+        probes: AVC_PROBES_720P30,
+    },
 ];
 
 impl ExportTier {
@@ -120,7 +133,8 @@ impl ExportTier {
             "4k60" | "4k" | "2160p60" => Self::Uhd4k60,
             "1080p60" | "1080p" => Self::Hd1080p60,
             "1080p30" => Self::Hd1080p30,
-            _ => Self::Qhd1440p60,
+            "1440p60" | "1440p" => Self::Qhd1440p60,
+            _ => Self::Hd720p30,
         }
     }
 
@@ -195,7 +209,8 @@ impl ExportTier {
             Self::Uhd4k60 => Some(Self::Qhd1440p60),
             Self::Qhd1440p60 => Some(Self::Hd1080p60),
             Self::Hd1080p60 => Some(Self::Hd1080p30),
-            Self::Hd1080p30 => None,
+            Self::Hd1080p30 => Some(Self::Hd720p30),
+            Self::Hd720p30 => None,
         }
     }
 }
@@ -490,7 +505,10 @@ mod tests {
     fn export_tiers_match_nasa_ers_001_envelope() {
         assert_eq!(ExportTier::from_value("4k60"), ExportTier::Uhd4k60);
         assert_eq!(ExportTier::from_value("1440p60"), ExportTier::Qhd1440p60);
-        assert_eq!(ExportTier::from_value(""), ExportTier::Qhd1440p60);
+        assert_eq!(ExportTier::from_value("1440p"), ExportTier::Qhd1440p60);
+        assert_eq!(ExportTier::from_value(""), ExportTier::Hd720p30);
+        assert_eq!(ExportTier::from_value("720p30"), ExportTier::Hd720p30);
+        assert_eq!(ExportTier::from_value("720p"), ExportTier::Hd720p30);
         assert_eq!(ExportTier::from_value("1080p60"), ExportTier::Hd1080p60);
         assert_eq!(ExportTier::from_value("1080p30"), ExportTier::Hd1080p30);
 
@@ -530,7 +548,23 @@ mod tests {
         assert_eq!(ExportTier::Hd1080p30.keyframe_interval(), 60);
         assert_eq!(ExportTier::Hd1080p30.tag(), "1080p30");
         assert_eq!(ExportTier::Hd1080p30.codec_probes()[0], "avc1.42E029");
-        assert_eq!(ExportTier::Hd1080p30.fallback(), None);
+        assert_eq!(
+            ExportTier::Hd1080p30.fallback(),
+            Some(ExportTier::Hd720p30)
+        );
+
+        assert_eq!(ExportTier::Hd720p30.dims(), (1280, 720));
+        assert_eq!(ExportTier::Hd720p30.fps(), 30);
+        assert_eq!(ExportTier::Hd720p30.bitrate_bps(), 4_000_000);
+        assert_eq!(ExportTier::Hd720p30.ticks_90k(), 3_000);
+        assert_eq!(ExportTier::Hd720p30.keyframe_interval(), 60);
+        assert_eq!(ExportTier::Hd720p30.tag(), "720p30");
+        assert_eq!(ExportTier::Hd720p30.codec_probes()[0], "avc1.42E01F");
+        assert_eq!(
+            ExportTier::Hd720p30.download_label(),
+            "Download MP4 (720p30)"
+        );
+        assert_eq!(ExportTier::Hd720p30.fallback(), None);
     }
 
     #[test]
@@ -694,7 +728,7 @@ mod tests {
 
     #[test]
     fn worker_failure_retries_the_same_or_next_tier_never_fails_at_the_bottom() {
-        use ExportTier::{Hd1080p30, Hd1080p60, Qhd1440p60, Uhd4k60};
+        use ExportTier::{Hd1080p30, Hd1080p60, Hd720p30, Qhd1440p60, Uhd4k60};
         // Init failure: the requested tier, only before the first frame.
         assert_eq!(
             worker_retry_tier(false, 0, Uhd4k60, Hd1080p60),
@@ -712,7 +746,11 @@ mod tests {
         );
         assert_eq!(
             worker_retry_tier(true, 0, Hd1080p30, Hd1080p30),
-            Some(Hd1080p30)
+            Some(Hd720p30)
+        );
+        assert_eq!(
+            worker_retry_tier(true, 0, Hd720p30, Hd720p30),
+            Some(Hd720p30)
         );
         assert_eq!(worker_retry_tier(true, 2, Hd1080p60, Hd1080p60), None);
     }

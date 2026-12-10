@@ -315,6 +315,10 @@ fn fonts_for_tier(tier: ExportTier) -> (&'static str, &'static str) {
             "700 18px \"JetBrains Mono\",monospace",
             "600 20px \"JetBrains Mono\",monospace",
         ),
+        ExportTier::Hd720p30 => (
+            "700 14px \"JetBrains Mono\",monospace",
+            "600 16px \"JetBrains Mono\",monospace",
+        ),
     }
 }
 
