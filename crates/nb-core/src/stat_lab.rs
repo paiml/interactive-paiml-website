@@ -8,6 +8,53 @@ use gg_core::{
     compile_plot, AxisScale, Color, Domain, FacetWrap, Layer, MarkKind, PanelSpec, PlotIr, PlotSpec,
 };
 
+/// What Cycle View switches between, and a spec whose claim fails, for one notebook.
+pub struct Presets {
+    pub cycle: [&'static str; 2],
+    pub falsify: &'static str,
+}
+
+const PRESETS: &[(crate::NotebookId, Presets)] = &[
+    #[cfg(feature = "pack07")]
+    (
+        crate::NotebookId::N07BayesianAb,
+        Presets {
+            cycle: ["prior=0", "prior=1"],
+            falsify: "rate_a=0.10\nrate_b=0.10\nvisitors=40\nprior=0",
+        },
+    ),
+    #[cfg(feature = "pack08")]
+    (
+        crate::NotebookId::N08Survival,
+        Presets {
+            cycle: ["weight=0", "weight=1"],
+            falsify: "horizon=1\nalpha=0.05\nweight=0",
+        },
+    ),
+    #[cfg(feature = "pack09")]
+    (
+        crate::NotebookId::N09Resampling,
+        Presets {
+            cycle: ["stat=0", "stat=1"],
+            falsify: "shift=0.00\nreps=1000\nlevel=0.95\nstat=0",
+        },
+    ),
+    #[cfg(feature = "pack10")]
+    (
+        crate::NotebookId::N10Power,
+        Presets {
+            cycle: ["tails=2", "tails=1"],
+            falsify: "effect=0.50\nn=30\nalpha=0.05\ntarget=0.80\ntails=2",
+        },
+    ),
+];
+
+/// The presets of a statistics notebook. Only the controller asks, and only for these.
+pub fn presets(id: crate::NotebookId) -> &'static Presets {
+    let found = PRESETS.iter().find(|(of, _)| *of == id);
+    &found.expect("a statistics notebook").1
+}
+
 /// One notebook parameter: its allowed range, its default, and whether it is a whole number.
 pub struct Field {
     pub key: &'static str,

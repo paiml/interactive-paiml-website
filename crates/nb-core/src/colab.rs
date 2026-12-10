@@ -448,14 +448,16 @@ impl NotebookController {
             }
             #[cfg(feature = "pack06")]
             NotebookId::N06BioAlign => toggle_pair(&self.spec, "view=0", "view=1"),
-            #[cfg(feature = "pack07")]
-            NotebookId::N07BayesianAb => toggle_pair(&self.spec, "prior=0", "prior=1"),
-            #[cfg(feature = "pack08")]
-            NotebookId::N08Survival => toggle_pair(&self.spec, "weight=0", "weight=1"),
-            #[cfg(feature = "pack09")]
-            NotebookId::N09Resampling => toggle_pair(&self.spec, "stat=0", "stat=1"),
-            #[cfg(feature = "pack10")]
-            NotebookId::N10Power => toggle_pair(&self.spec, "tails=2", "tails=1"),
+            #[cfg(any(
+                feature = "pack07",
+                feature = "pack08",
+                feature = "pack09",
+                feature = "pack10"
+            ))]
+            id => {
+                let [a, b] = crate::stat_lab::presets(id).cycle;
+                toggle_pair(&self.spec, a, b)
+            }
         };
         let _ = self.apply_spec(&next);
         let _ = self.run_all(self.last_run_ms);
@@ -482,14 +484,13 @@ impl NotebookController {
             }
             #[cfg(feature = "pack06")]
             NotebookId::N06BioAlign => "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
-            #[cfg(feature = "pack07")]
-            NotebookId::N07BayesianAb => "rate_a=0.10\nrate_b=0.10\nvisitors=40\nprior=0",
-            #[cfg(feature = "pack08")]
-            NotebookId::N08Survival => "horizon=1\nalpha=0.05\nweight=0",
-            #[cfg(feature = "pack09")]
-            NotebookId::N09Resampling => "shift=0.00\nreps=1000\nlevel=0.95\nstat=0",
-            #[cfg(feature = "pack10")]
-            NotebookId::N10Power => "effect=0.50\nn=30\nalpha=0.05\ntarget=0.80\ntails=2",
+            #[cfg(any(
+                feature = "pack07",
+                feature = "pack08",
+                feature = "pack09",
+                feature = "pack10"
+            ))]
+            id => crate::stat_lab::presets(id).falsify,
         };
         let _ = self.apply_spec(bad);
         let _ = self.run_all(self.last_run_ms);
