@@ -85,7 +85,9 @@ pub struct PlaybackRunTelemetry {
     pub canvas_non_blank: bool,
     pub differential_input_ok: bool,
     pub resize_responsive: bool,
-    pub deterministic_replay: bool,
+    /// Whether the same input drew the same frame again; `None` on a surface whose adapter
+    /// does not check.
+    pub deterministic_replay: Option<bool>,
     pub invariant_ok: bool,
     pub assertion_passed: bool,
     pub frame_hash_before: String,
@@ -93,12 +95,26 @@ pub struct PlaybackRunTelemetry {
 }
 
 impl PlaybackRunTelemetry {
+    /// Whether this run's surface must report `deterministic_replay`.
+    #[must_use]
+    pub fn requires_replay(&self) -> bool {
+        [SurfaceKind::Games, SurfaceKind::Notebooks]
+            .iter()
+            .any(|k| k.as_str() == self.surface)
+    }
+
+    /// A reported replay must be exact, and a required one must be reported.
+    fn replay_ok(&self) -> bool {
+        self.deterministic_replay
+            .unwrap_or_else(|| !self.requires_replay())
+    }
+
     fn canvas_passed(&self) -> bool {
         [
             self.canvas_non_blank,
             self.differential_input_ok,
             self.resize_responsive,
-            self.deterministic_replay,
+            self.replay_ok(),
             self.invariant_ok,
             self.frame_hash_before != self.frame_hash_after,
         ]
@@ -112,7 +128,7 @@ impl PlaybackRunTelemetry {
         let errs_ok = self.console_error_count == 0 && self.http_error_count == 0;
         let body_ok = match self.kind {
             PlaybackRunKind::Canvas => self.canvas_passed(),
-            PlaybackRunKind::Dom => self.differential_input_ok && self.deterministic_replay,
+            PlaybackRunKind::Dom => self.differential_input_ok && self.replay_ok(),
             PlaybackRunKind::CdpAutomation => self.assertion_passed,
         };
         errs_ok && body_ok
@@ -261,7 +277,7 @@ fn verify_game_as_playback(
         canvas_non_blank: g.canvas_non_blank,
         differential_input_ok: g.differential_input_ok,
         resize_responsive: g.resize_responsive,
-        deterministic_replay: g.deterministic_replay,
+        deterministic_replay: Some(g.deterministic_replay),
         invariant_ok: g.invariant_ok,
         assertion_passed,
         frame_hash_before: g.frame_hash_before,

@@ -1,11 +1,15 @@
-//! Browser checks for the six `/notebooks/<slug>/` pages (apr-notebooks-001).
+//! Browser checks for the `/notebooks/<slug>/` page of every notebook that
+//! seed-notebooks.toml declares (apr-notebooks-001).
 //!
 //! The exported `.apr-nb.json` receipt carries the digest of every display list the
 //! notebook drew, so the checks read what was plotted without reading pixels:
 //! - display list: Run all reproduces it, the scenario button changes it, and
 //!   toggling back or repairing after a falsification restores it exactly.
 //! - resize: the plot stays visible, inside the page and undistorted at 768 and
-//!   375 px, and a 375 px load draws its own mobile layout.
+//!   375 px. Resizing the open page to 375 px draws the mobile layout a 375 px load
+//!   draws, and resizing it back draws the desktop one again.
+//! - hidden plot: resizing keeps cleared or folded output hidden; shown again, the plot
+//!   fits the new size.
 
 use chromiumoxide::page::Page as CdpPage;
 use site_e2e::{
@@ -16,17 +20,6 @@ use site_e2e::{
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const SLUGS: [&str; 6] = [
-    "anscombe-simpson-paradox",
-    "bias-variance-regularization",
-    "bls-cpi-seasonal-decomposition",
-    "protein-kmer-gc-alignment",
-    "rnaseq-volcano-differential-expr",
-    "roc-pr-calibration-drift",
-];
-/// Its scenario button moves the fold-change threshold, which this plot does not draw:
-/// the parameters change but the display list does not.
-const PLOT_IGNORES_SCENARIO: &str = "rnaseq-volcano-differential-expr";
 const CANVAS: &str = "canvas[data-notebook-preset]";
 const STAGE: &str = "[data-notebook-stage]";
 const ASSERTION: &str = "[data-nb-assertion]";
@@ -35,6 +28,13 @@ const RUNS: &str = "[data-nb-kpi-exec]";
 /// A notebook less than 540 CSS px wide draws a plot this tall; a wider one is shorter.
 const NARROW_PLOT_HEIGHT: f64 = 460.0;
 const WAIT: Duration = Duration::from_secs(10);
+/// Time for the page to handle a resize that shows no sign of having been handled.
+const RESIZE_SETTLE: Duration = Duration::from_millis(500);
+const PLOT_OUTPUT: &str = "#cell-plot .nb-cell-output";
+/// The buttons that hide the plot and show it again.
+const CLEAR_THEN_RUN: (&str, &str) = ("[data-nb-clear-outputs]", "[data-nb-run-all]");
+const FOLD_THEN_UNFOLD: (&str, &str) = (FOLD, FOLD);
+const FOLD: &str = "[data-nb-cell-fold=\"plot\"]";
 
 fn public_dir() -> PathBuf {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public");
@@ -43,6 +43,40 @@ fn public_dir() -> PathBuf {
         "site/public/index.html missing — run site-prerender first"
     );
     p
+}
+
+/// The slugs of the notebooks `seed` (the text of seed-notebooks.toml) declares.
+fn seed_slugs(seed: &str) -> Vec<String> {
+    let slugs: Vec<String> = seed
+        .lines()
+        .filter_map(|line| line.strip_prefix("slug = \"")?.strip_suffix('"'))
+        .map(String::from)
+        .collect();
+    let declared = seed.lines().filter(|l| l.trim() == "[[notebook]]").count();
+    assert!(declared > 0, "the seed declares no notebook");
+    assert_eq!(slugs.len(), declared, "a notebook's slug was not read");
+    slugs
+}
+
+/// The declared notebooks with no built page under `public`.
+fn missing_pages(public: &Path, slugs: &[String]) -> Vec<String> {
+    let built = |slug: &&String| public.join("notebooks").join(slug).join("index.html");
+    let missing = slugs.iter().filter(|slug| !built(slug).is_file());
+    missing.cloned().collect()
+}
+
+/// Every notebook the site declares; each must have a page.
+fn slugs() -> Vec<String> {
+    let seed =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/notebooks/seed-notebooks.toml");
+    let text = std::fs::read_to_string(&seed).unwrap_or_else(|e| panic!("{}: {e}", seed.display()));
+    let slugs = seed_slugs(&text);
+    let missing = missing_pages(&public_dir(), &slugs);
+    assert!(
+        missing.is_empty(),
+        "notebooks with no built page: {missing:?}"
+    );
+    slugs
 }
 
 /// Wait for Chrome to finish writing `path`, then return its bytes and delete it.
@@ -80,8 +114,7 @@ struct Transitions {
 
 impl Transitions {
     /// The first rule the drawings break, if any.
-    fn problem(&self, route: &str) -> Option<&'static str> {
-        let scenario_drawn = !route.contains(PLOT_IGNORES_SCENARIO);
+    fn problem(&self) -> Option<&'static str> {
         [
             (
                 self.rerun != self.first,
@@ -92,7 +125,7 @@ impl Transitions {
                 "scenario kept the parameters",
             ),
             (
-                scenario_drawn && self.scenario.hash == self.first.hash,
+                self.scenario.hash == self.first.hash,
                 "scenario kept the plot",
             ),
             (
@@ -210,8 +243,77 @@ impl Notebook<'_> {
             broken,
             repaired,
         };
-        assert_eq!(seen.problem(self.route), None, "{}", self.route);
+        assert_eq!(seen.problem(), None, "{}", self.route);
         seen.first
+    }
+
+    /// Export until the drawing satisfies `done`: a resized page redraws a moment later.
+    /// Returns the last drawing read, satisfied or not.
+    async fn export_until(&self, done: impl Fn(&Drawn) -> bool) -> Drawn {
+        let start = Instant::now();
+        loop {
+            let drawn = self.export(true).await;
+            if done(&drawn) || start.elapsed() > WAIT {
+                return drawn;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Wait until the plot cell's output is hidden, or shown again.
+    async fn wait_output_hidden(&self, hidden: bool) {
+        let start = Instant::now();
+        while self.output_hidden().await != hidden {
+            assert!(
+                start.elapsed() < WAIT,
+                "{}: plot output never became hidden={hidden}",
+                self.route
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    async fn output_hidden(&self) -> bool {
+        let el = self.page.find_element(PLOT_OUTPUT).await;
+        let hidden = el.expect("plot output").attribute("hidden").await;
+        hidden.expect("read hidden attribute").is_some()
+    }
+
+    /// Hide the plot with `hide` and resize the page: the plot stays hidden. Bring it back
+    /// with `show`: it is laid out for the new size, as `expected`.
+    async fn check_hidden_resize(
+        &self,
+        (hide, show): (&str, &str),
+        (width, height, mobile): (i64, i64, bool),
+        expected: &Drawn,
+    ) {
+        let route = self.route;
+        self.click(hide).await;
+        self.wait_output_hidden(true).await;
+        set_viewport(self.page, width, height, mobile).await;
+        tokio::time::sleep(RESIZE_SETTLE).await;
+        assert!(
+            self.output_hidden().await,
+            "{route}: resizing to {width}px brought back the plot hidden by {hide}"
+        );
+        self.click(show).await;
+        self.wait_output_hidden(false).await;
+        let drawn = self.export_until(|d| d == expected).await;
+        assert_eq!(
+            drawn, *expected,
+            "{route}: {hide}, resize to {width}px, {show} drew another plot"
+        );
+        self.check_layout(width).await;
+    }
+
+    /// The plot is laid out for a narrow screen.
+    async fn check_narrow(&self, how: &str) {
+        let (shown_width, drawn) = self.check_layout(375).await;
+        assert!(
+            is_narrow_layout(shown_width, drawn),
+            "{}: {how} 375px, the plot is {shown_width}px wide with aspect {drawn:.3}, not the narrow layout",
+            self.route
+        );
     }
 
     async fn canvas_backing(&self, name: &str) -> f64 {
@@ -260,7 +362,7 @@ fn working() -> Transitions {
 
 #[test]
 fn each_broken_button_is_reported() {
-    assert_eq!(working().problem("/notebooks/x/"), None);
+    assert_eq!(working().problem(), None);
     type Break = (fn(&mut Transitions), &'static str);
     let breaks: [Break; 7] = [
         (
@@ -283,12 +385,24 @@ fn each_broken_button_is_reported() {
     for (break_it, why) in breaks {
         let mut seen = working();
         break_it(&mut seen);
-        assert_eq!(seen.problem("/notebooks/x/"), Some(why));
+        assert_eq!(seen.problem(), Some(why));
     }
-    let mut volcano = working();
-    volcano.scenario.hash = "a".into();
-    volcano.scenario_rerun.hash = "a".into();
-    assert_eq!(volcano.problem(PLOT_IGNORES_SCENARIO), None);
+}
+
+#[test]
+fn a_declared_notebook_without_a_page_is_reported() {
+    let seed = "[[notebook]]\nslug = \"kept\"\n[[notebook]]\nslug = \"dropped\"\n";
+    let slugs = seed_slugs(seed);
+    assert_eq!(slugs, ["kept", "dropped"]);
+    let public = std::env::temp_dir().join(format!("ipaiml-nb-pages-{}", std::process::id()));
+    // `dropped` still has its directory, but no page in it.
+    for slug in &slugs {
+        std::fs::create_dir_all(public.join("notebooks").join(slug)).expect("create page dir");
+    }
+    std::fs::write(public.join("notebooks/kept/index.html"), "").expect("write page");
+    let missing = missing_pages(&public, &slugs);
+    std::fs::remove_dir_all(&public).expect("remove pages");
+    assert_eq!(missing, ["dropped"]);
 }
 
 #[test]
@@ -308,7 +422,7 @@ async fn notebooks_redraw_exactly_and_survive_resize() {
     std::fs::create_dir_all(&downloads).expect("create download dir");
     session.allow_downloads(&downloads).await;
 
-    for slug in SLUGS {
+    for slug in slugs() {
         let route = format!("/notebooks/{slug}/");
         let (page, log) = session.open_page().await;
         let nb = Notebook {
@@ -322,23 +436,47 @@ async fn notebooks_redraw_exactly_and_survive_resize() {
         nb.check_layout(1440).await;
         let desktop = nb.check_display_list().await;
 
+        let mut resized = String::new();
         for (width, height, mobile) in [(768, 1024, false), (375, 812, true)] {
+            let last = nb.export(true).await.hash;
             set_viewport(&page, width, height, mobile).await;
+            resized = nb.export_until(|d| d.hash != last).await.hash;
+            assert_ne!(
+                resized, last,
+                "{route}: resized to {width}px, kept the wider plot"
+            );
             nb.check_layout(width).await;
         }
+        nb.check_narrow("resized to").await;
 
+        set_viewport(&page, 1440, 900, false).await;
+        let widened = nb.export_until(|d| *d == desktop).await;
+        assert_eq!(
+            widened, desktop,
+            "{route}: resized back to 1440px, did not draw the first plot again"
+        );
+        nb.check_layout(1440).await;
+
+        set_viewport(&page, 375, 812, true).await;
         open_and_check_clean(&page, &log, &srv, &route).await;
         nb.wait_ready().await;
-        let (shown_width, drawn) = nb.check_layout(375).await;
-        assert!(
-            is_narrow_layout(shown_width, drawn),
-            "{route}: loaded at 375px, the plot is {shown_width}px wide with aspect {drawn:.3}, not the narrow layout"
-        );
+        nb.check_narrow("loaded at").await;
         let mobile = nb.export(true).await;
         assert_ne!(
             mobile.hash, desktop.hash,
             "{route}: loaded at 375px, drew the same plot as at 1440px"
         );
+        assert_eq!(
+            resized, mobile.hash,
+            "{route}: resizing to 375px drew another plot than loading at 375px"
+        );
+        nb.check_hidden_resize(CLEAR_THEN_RUN, (1440, 900, false), &desktop)
+            .await;
+        // Not at phone size: there the open file menu covers the Fold button.
+        set_viewport(&page, 768, 1024, false).await;
+        nb.check_layout(768).await;
+        nb.check_hidden_resize(FOLD_THEN_UNFOLD, (1440, 900, false), &desktop)
+            .await;
         assert_no_network_or_console_errors(&log, &srv, &route);
         page.close().await.expect("close page");
     }
