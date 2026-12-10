@@ -163,7 +163,8 @@ jobs:
         run: |
           cargo fmt -- --check
           cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked --lib --doc
+          cargo test --locked --lib
+          cargo test --locked --doc
       - name: Integration Test Files (this shard)
         if: matrix.files != ''
         working-directory: site/e2e
