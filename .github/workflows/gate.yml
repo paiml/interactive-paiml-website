@@ -145,7 +145,8 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           listed="$(yq -o=json '.jobs["site-e2e"].strategy.matrix.include' .github/workflows/gate.yml | jq -r '.[].files' | tr ' ' '\n' | sed '/^$/d' | sort)"
-          actual="$(cd site/e2e/tests && for f in *.rs; do echo "${f%.rs}"; done | sort)"
+          # Cargo also auto-discovers tests/<name>/main.rs as a target, so count those too.
+          actual="$(cd site/e2e/tests && { for f in *.rs; do echo "${f%.rs}"; done; for d in */main.rs; do if test -e "${d}"; then dirname "${d}"; fi; done; } | sort)"
           dupes="$(uniq -d <<< "${listed}")"
           missing="$(comm -23 <(echo "${actual}") <(echo "${listed}"))"
           unknown="$(comm -13 <(echo "${actual}") <(echo "${listed}"))"
