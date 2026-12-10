@@ -35,12 +35,7 @@ pub mod n16_logistic_platt;
 pub mod n17_michaelis_menten;
 #[cfg(feature = "pack18")]
 pub mod n18_drift;
-#[cfg(any(
-    feature = "pack15",
-    feature = "pack16",
-    feature = "pack17",
-    feature = "pack18"
-))]
+#[cfg(feature = "kit")]
 pub mod nb_kit;
 
 use gg_core::PlotIr;

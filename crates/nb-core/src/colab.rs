@@ -448,16 +448,8 @@ impl NotebookController {
             }
             #[cfg(feature = "pack06")]
             NotebookId::N06BioAlign => toggle_pair(&self.spec, "view=0", "view=1"),
-            #[cfg(any(
-                feature = "pack15",
-                feature = "pack16",
-                feature = "pack17",
-                feature = "pack18"
-            ))]
-            other => {
-                let [from, to, _] = crate::nb_kit::buttons(other);
-                toggle_pair(&self.spec, from, to)
-            }
+            #[cfg(feature = "kit")]
+            other => kit_toggle(&self.spec, other),
         };
         let _ = self.apply_spec(&next);
         let _ = self.run_all(self.last_run_ms);
@@ -484,12 +476,7 @@ impl NotebookController {
             }
             #[cfg(feature = "pack06")]
             NotebookId::N06BioAlign => "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
-            #[cfg(any(
-                feature = "pack15",
-                feature = "pack16",
-                feature = "pack17",
-                feature = "pack18"
-            ))]
+            #[cfg(feature = "kit")]
             other => crate::nb_kit::buttons(other)[2],
         };
         let _ = self.apply_spec(bad);
@@ -993,6 +980,13 @@ pub fn push_u32(out: &mut String, mut n: u32) {
     for &b in buf[..len].iter().rev() {
         out.push(b as char);
     }
+}
+
+/// Swap the scenario pair of a notebook built on `nb_kit`.
+#[cfg(feature = "kit")]
+fn kit_toggle(spec: &str, id: NotebookId) -> String {
+    let [from, to, _] = crate::nb_kit::buttons(id);
+    toggle_pair(spec, from, to)
 }
 
 fn toggle_pair(spec: &str, a: &str, b: &str) -> String {
