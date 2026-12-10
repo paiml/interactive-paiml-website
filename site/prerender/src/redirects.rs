@@ -11,12 +11,14 @@ use std::path::Path;
 
 /// One row of `content/redirects.toml`: the site path `from` now lives at `to`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Redirect {
     pub from: String,
     pub to: String,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RedirectsFile {
     #[serde(default)]
     redirect: Vec<Redirect>,
@@ -111,35 +113,34 @@ mod tests {
     }
 
     #[test]
-    fn loads_the_table_file() {
+    fn loads_the_table_file_and_refuses_unknown_keys() {
         let dir = std::env::temp_dir().join(format!("redirects-load-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let write = |s: &str| fs::write(dir.join("redirects.toml"), s).unwrap();
         assert!(load(Path::new("/nonexistent")).is_err());
-        write("");
-        assert!(load(&dir).unwrap().is_empty());
-        write("[[redirect]]\nfrom = \"/old/\"\nto = \"/a/\"\n");
+        let ok = "[[redirect]]\nfrom = \"/old/\"\nto = \"/a/\"\n";
+        let cases = [
+            ("", true),
+            (ok, true),
+            ("redirect = 3\n", false),
+            ("[[redirect_rows]]\nfrom = \"/old/\"\nto = \"/a/\"\n", false),
+            ("[[redirects]]\nfrom = \"/old/\"\nto = \"/a/\"\n", false),
+            (
+                "[[redirect]]\nfrom = \"/old/\"\nto = \"/a/\"\nfrm = \"x\"\n",
+                false,
+            ),
+        ];
+        for (toml, good) in cases {
+            fs::write(dir.join("redirects.toml"), toml).unwrap();
+            assert_eq!(load(&dir).is_ok(), good, "{toml}");
+        }
+        fs::write(dir.join("redirects.toml"), ok).unwrap();
         assert_eq!(load(&dir).unwrap(), vec![row("/old/", "/a/")]);
-        write("redirect = 3\n");
-        assert!(load(&dir).is_err());
     }
 
     #[test]
     fn rejects_non_plain_paths_as_from_or_to() {
-        let bad = [
-            "//games/",
-            "//old/",
-            "/games/../games/",
-            "/a/./b/",
-            "/a\\b/",
-            "https://x/",
-            "javascript:x",
-            "/a//b/",
-            "old",
-            "/a b/",
-            "/a\u{7}/",
-        ];
-        for p in bad {
+        const BAD: &str = "//games/ //old/ /games/../games/ /a/./b/ /a\\b/ https://x/ javascript:x /a//b/ old /a\tb/ /a\u{7}/";
+        for p in BAD.split(' ') {
             assert_eq!(
                 check_table(&[row(p, "/games/")], |_| true).len(),
                 1,
