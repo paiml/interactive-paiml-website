@@ -68,182 +68,6 @@ pub fn notebooks_index_page(c: &Content) -> El {
     shell_with_csp(c, &url, &title, intro, None, None, main)
 }
 
-enum ParamControl {
-    Range {
-        key: &'static str,
-        label: &'static str,
-        min: &'static str,
-        max: &'static str,
-        step: &'static str,
-        val: &'static str,
-    },
-    Select {
-        key: &'static str,
-        label: &'static str,
-        options: &'static [(&'static str, &'static str)],
-    },
-}
-
-const PARAM_TABLE: &[(&str, &[ParamControl])] = &[
-    (
-        "logistic_log_loss_calibration",
-        &[
-            ParamControl::Select {
-                key: "view",
-                label: "Right-hand plot",
-                options: &[("0", "Said against happened"), ("1", "Log-loss by step")],
-            },
-            ParamControl::Range {
-                key: "sharpen",
-                label: "Sharpen the scores by",
-                min: "0.50",
-                max: "5.00",
-                step: "0.25",
-                val: "3.00",
-            },
-            ParamControl::Range {
-                key: "cal_shift",
-                label: "Shift in the repair group",
-                min: "-2.00",
-                max: "2.00",
-                step: "0.25",
-                val: "0.00",
-            },
-            ParamControl::Range {
-                key: "slope",
-                label: "True slope of the curve",
-                min: "0.50",
-                max: "3.00",
-                step: "0.25",
-                val: "1.50",
-            },
-        ],
-    ),
-    (
-        "michaelis_menten_enzyme_kinetics",
-        &[
-            ParamControl::Select {
-                key: "state",
-                label: "Enzyme",
-                options: &[("0", "Treated with puromycin"), ("1", "Untreated")],
-            },
-            ParamControl::Range {
-                key: "low_scale",
-                label: "Multiply the weakest reading by",
-                min: "0.60",
-                max: "2.00",
-                step: "0.10",
-                val: "1.00",
-            },
-            ParamControl::Range {
-                key: "min_conc",
-                label: "Leave out concentrations below",
-                min: "0.00",
-                max: "0.20",
-                step: "0.02",
-                val: "0.00",
-            },
-            ParamControl::Select {
-                key: "view",
-                label: "Right-hand plot",
-                options: &[("0", "Straight-line view"), ("1", "Reading minus fit")],
-            },
-        ],
-    ),
-    (
-        "hardy_weinberg_wright_fisher_drift",
-        &[
-            ParamControl::Range {
-                key: "middle",
-                label: "Moths in the middle group",
-                min: "40",
-                max: "260",
-                step: "1",
-                val: "138",
-            },
-            ParamControl::Range {
-                key: "pop_size",
-                label: "Animals in each population",
-                min: "5",
-                max: "200",
-                step: "5",
-                val: "50",
-            },
-            ParamControl::Range {
-                key: "generations",
-                label: "Generations",
-                min: "5",
-                max: "80",
-                step: "5",
-                val: "40",
-            },
-            ParamControl::Range {
-                key: "advantage",
-                label: "Edge for one gene version",
-                min: "0.00",
-                max: "0.30",
-                step: "0.02",
-                val: "0.00",
-            },
-            ParamControl::Select {
-                key: "view",
-                label: "Right-hand plot",
-                options: &[("0", "Every population"), ("1", "Variety left")],
-            },
-        ],
-    ),
-];
-
-const N06_PARAMS: &[ParamControl] = &[
-    ParamControl::Select {
-        key: "view",
-        label: "Bioinformatics View",
-        options: &[
-            ("0", "Kyte-Doolittle Hydropathy & GC%"),
-            ("1", "BLOSUM62 Gotoh SW Heatmap"),
-        ],
-    },
-    ParamControl::Range {
-        key: "kd_window",
-        label: "Kyte-Doolittle Odd Window",
-        min: "3",
-        max: "25",
-        step: "2",
-        val: "9",
-    },
-    ParamControl::Range {
-        key: "kmer_k",
-        label: "Canonical DNA k-mer Size",
-        min: "2",
-        max: "5",
-        step: "1",
-        val: "3",
-    },
-    ParamControl::Range {
-        key: "gap_open",
-        label: "Gotoh Gap Open Penalty",
-        min: "2",
-        max: "20",
-        step: "1",
-        val: "10",
-    },
-    ParamControl::Range {
-        key: "gap_extend",
-        label: "Gotoh Gap Extend Penalty",
-        min: "1",
-        max: "5",
-        step: "1",
-        val: "1",
-    },
-];
-
-fn notebook_param_controls(preset: &str) -> &'static [ParamControl] {
-    PARAM_TABLE
-        .iter()
-        .find(|(k, _)| *k == preset)
-        .map_or(N06_PARAMS, |(_, v)| *v)
-}
-
 fn btn_act(attr_name: &'static str, act: &'static str, label: &str) -> El {
     el("button")
         .attr("type", "button")
@@ -508,7 +332,7 @@ fn syntax_highlighted_spec(n: &NotebookEntry) -> El {
     pre
 }
 
-/// A control as the form draws it, borrowed from `PARAM_TABLE` or from the notebook row.
+/// A control as the form draws it, borrowed from the notebook row.
 enum ParamView<'a> {
     Range {
         key: &'a str,
@@ -523,37 +347,6 @@ enum ParamView<'a> {
         label: &'a str,
         options: Vec<(&'a str, &'a str)>,
     },
-}
-
-impl<'a> From<&'a ParamControl> for ParamView<'a> {
-    fn from(c: &'a ParamControl) -> Self {
-        match *c {
-            ParamControl::Range {
-                key,
-                label,
-                min,
-                max,
-                step,
-                val,
-            } => ParamView::Range {
-                key,
-                label,
-                min,
-                max,
-                step,
-                val,
-            },
-            ParamControl::Select {
-                key,
-                label,
-                options,
-            } => ParamView::Select {
-                key,
-                label,
-                options: options.to_vec(),
-            },
-        }
-    }
 }
 
 impl<'a> From<&'a NotebookParamControl> for ParamView<'a> {
@@ -590,23 +383,11 @@ impl<'a> From<&'a NotebookParamControl> for ParamView<'a> {
     }
 }
 
-/// The notebook row's own controls when it has any; otherwise the `PARAM_TABLE` fallback.
-fn param_views(n: &NotebookEntry) -> Vec<ParamView<'_>> {
-    if n.param_control.is_empty() {
-        notebook_param_controls(&n.preset)
-            .iter()
-            .map(ParamView::from)
-            .collect()
-    } else {
-        n.param_control.iter().map(ParamView::from).collect()
-    }
-}
-
 fn param_form_fields(n: &NotebookEntry) -> El {
     let mut grid = el("div")
         .class("nb-param-form")
         .attr("data-nb-param-form", "");
-    for ctrl in param_views(n) {
+    for ctrl in n.param_control.iter().map(ParamView::from) {
         match ctrl {
             ParamView::Range {
                 key,
@@ -1153,32 +934,28 @@ mod tests {
     }
 
     #[test]
-    fn row_param_controls_replace_the_param_table_fallback() {
+    fn row_param_controls_render_the_form() {
         let fixture: Fixture = toml::from_str(include_str!(
             "../../content/notebooks/fixtures/param-controls.toml"
         ))
         .expect("fixture parses");
-        let n = &fixture.notebook[0];
-        assert!(!PARAM_TABLE.iter().any(|(k, _)| *k == n.preset));
-        let html = render_form(n);
+        let html = render_form(&fixture.notebook[0]);
         assert_eq!(html.matches("data-nb-param=\"").count(), 2);
         assert!(html.contains("data-nb-param=\"gain\""));
         assert!(html.contains("<option value=\"1\">Quadratic</option>"));
     }
 
     #[test]
-    fn rows_without_controls_keep_the_param_table_path() {
+    fn rows_without_controls_render_no_param_inputs() {
         let fixture: Fixture = toml::from_str(include_str!(
             "../../content/notebooks/fixtures/param-controls.toml"
         ))
         .expect("fixture parses");
         let mut n = fixture.notebook[0].clone();
         n.param_control.clear();
-        n.preset = "logistic_log_loss_calibration".to_string();
         let html = render_form(&n);
-        assert!(html.contains("data-nb-param=\"cal_shift\""));
-        assert!(html.contains("data-nb-param=\"slope\""));
-        assert!(!html.contains("data-nb-param=\"gain\""));
+        assert!(html.contains("data-nb-param-form"));
+        assert_eq!(html.matches("data-nb-param=\"").count(), 0);
     }
 
     const RANGE_OK: &str = "[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\nmin = \"0\"\nmax = \"1\"\nstep = \"1\"\nval = \"0\"\n";
