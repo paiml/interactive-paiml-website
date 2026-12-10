@@ -35,6 +35,16 @@ pub mod n08_survival;
 pub mod n09_resampling;
 #[cfg(feature = "pack10")]
 pub mod n10_power;
+#[cfg(feature = "n11-n14")]
+pub mod n11_n14;
+#[cfg(feature = "pack11")]
+pub mod n11_pca;
+#[cfg(feature = "pack12")]
+pub mod n12_kmeans;
+#[cfg(feature = "pack13")]
+pub mod n13_optimizers;
+#[cfg(feature = "pack14")]
+pub mod n14_conformal;
 #[cfg(feature = "pack15")]
 pub mod n15_cart_pruning;
 #[cfg(feature = "pack16")]
@@ -78,6 +88,14 @@ pub enum NotebookId {
     N09Resampling,
     #[cfg(feature = "pack10")]
     N10Power,
+    #[cfg(feature = "pack11")]
+    N11Pca,
+    #[cfg(feature = "pack12")]
+    N12Kmeans,
+    #[cfg(feature = "pack13")]
+    N13Optimizers,
+    #[cfg(feature = "pack14")]
+    N14Conformal,
     #[cfg(feature = "pack15")]
     N15CartPruning,
     #[cfg(feature = "pack16")]
@@ -222,6 +240,54 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n10_power::ROWS,
         default_spec: "effect=0.50\nn=80\nalpha=0.05\ntarget=0.80\ntails=2",
         eval: n10_power::eval,
+    },
+    #[cfg(feature = "pack11")]
+    NotebookMeta {
+        id: NotebookId::N11Pca,
+        code: "N11",
+        preset: "pca_scree_loadings_biplot",
+        slug: "pca-scree-loadings-biplot",
+        title: "Principal Component Analysis: Scree Plot, Loadings & Biplot",
+        seed: 1901,
+        rows: n11_pca::ROWS,
+        default_spec: "scale=0\nunit=3.00\nnoise=0.50\ntilt=0",
+        eval: n11_pca::eval,
+    },
+    #[cfg(feature = "pack12")]
+    NotebookMeta {
+        id: NotebookId::N12Kmeans,
+        code: "N12",
+        preset: "kmeans_elbow_silhouette_drift",
+        slug: "kmeans-elbow-silhouette-drift",
+        title: "K-Means Clustering: Elbow & Silhouette",
+        seed: 1957,
+        rows: n12_kmeans::ROWS,
+        default_spec: "k=3\ninit=0\nspread=0.80\nshift=0.00",
+        eval: n12_kmeans::eval,
+    },
+    #[cfg(feature = "pack13")]
+    NotebookMeta {
+        id: NotebookId::N13Optimizers,
+        code: "N13",
+        preset: "gradient_descent_momentum_adam",
+        slug: "gradient-descent-momentum-adam",
+        title: "Gradient Descent, Nesterov Momentum & Adam",
+        seed: 1960,
+        rows: n13_optimizers::STEPS,
+        default_spec: "surface=0\nkappa=50\nstep=1.00\nmomentum=0.90\nadam=0.10",
+        eval: n13_optimizers::eval,
+    },
+    #[cfg(feature = "pack14")]
+    NotebookMeta {
+        id: NotebookId::N14Conformal,
+        code: "N14",
+        preset: "conformal_prediction_intervals",
+        slug: "conformal-prediction-intervals",
+        title: "Split Conformal Prediction Intervals",
+        seed: 2005,
+        rows: n14_conformal::ROWS,
+        default_spec: "alpha=0.10\ncalib=60\nnoise=0.30\nmethod=0\nshift=0.00",
+        eval: n14_conformal::eval,
     },
     #[cfg(feature = "pack15")]
     NotebookMeta {

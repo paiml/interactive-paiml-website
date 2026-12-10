@@ -329,6 +329,10 @@ mod tests {
         assert!(active.contains("nb-pack-08"));
         assert!(active.contains("nb-pack-09"));
         assert!(active.contains("nb-pack-10"));
+        assert!(active.contains("nb-pack-11"));
+        assert!(active.contains("nb-pack-12"));
+        assert!(active.contains("nb-pack-13"));
+        assert!(active.contains("nb-pack-14"));
         assert!(active.contains("nb-pack-15"));
         assert!(active.contains("nb-pack-16"));
         assert!(active.contains("nb-pack-17"));

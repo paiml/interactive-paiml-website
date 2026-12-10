@@ -8,7 +8,26 @@ description = "Zero-dependency reactive notebook DAG, ChaCha8 per-cell PRNG, can
 [workspace]
 
 [features]
-default = ["pack01", "pack02", "pack03", "pack04", "pack05", "pack06", "pack07", "pack08", "pack09", "pack10", "pack15", "pack16", "pack17", "pack18"]
+default = [
+    "pack01",
+    "pack02",
+    "pack03",
+    "pack04",
+    "pack05",
+    "pack06",
+    "pack07",
+    "pack08",
+    "pack09",
+    "pack10",
+    "pack11",
+    "pack12",
+    "pack13",
+    "pack14",
+    "pack15",
+    "pack16",
+    "pack17",
+    "pack18",
+]
 pack01 = []
 pack02 = []
 pack03 = []
@@ -19,6 +38,12 @@ pack07 = []
 pack08 = []
 pack09 = []
 pack10 = []
+# Turned on by each of pack11-pack14; the code they share.
+n11-n14 = []
+pack11 = ["n11-n14"]
+pack12 = ["n11-n14"]
+pack13 = ["n11-n14"]
+pack14 = ["n11-n14"]
 pack15 = ["kit"]
 pack16 = ["kit"]
 pack17 = ["kit"]
