@@ -294,6 +294,7 @@ impl CdpDriver for AllSurfaceMockDriver {
         self.bashrs_fixed = false;
         self.tab_focused = false;
         self.apr_falsified = false;
+        self.frame.set(1);
         self.nb = MockNotebook {
             fault: self.nb.fault,
             ..MockNotebook::default()

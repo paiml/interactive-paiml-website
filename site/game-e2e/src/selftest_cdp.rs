@@ -1,6 +1,7 @@
 //! Layer-2 `--self-test-cdp`: serves real defective HTML fixtures through `StaticServer`
 //! to prove the live CDP observer kills console errors, 404 assets, frozen canvases,
-//! and swallowed `keydown` events while passing a clean positive-control fixture.
+//! swallowed `keydown` events, and games that do not replay, while passing a clean
+//! positive-control fixture.
 
 use crate::catalog::GameTarget;
 use crate::cdp::{CdpDriver, ChromeProcess};
@@ -16,6 +17,11 @@ fn fixture_html(mode: &str) -> String {
     let extra_boot = match mode {
         "console-error" => "console.error('injected-cdp-defect');",
         "http-404" => "fetch('/missing-cdp-asset.wasm');",
+        // The harness seeds Math.random and the clocks; the load time is still real.
+        "nondeterministic" => {
+            "tick = Math.floor(performance.timeOrigin); \
+             document.querySelector('[data-sim-metric]').textContent = `SCORE ${tick}`;"
+        }
         _ => "",
     };
     let frozen = if mode == "frozen-canvas" {
@@ -101,6 +107,7 @@ fn write_cdp_fixtures(root: &Path) -> Result<(), String> {
         "http-404",
         "frozen-canvas",
         "swallowed-keydown",
+        "nondeterministic",
     ] {
         let dir = root.join("fixtures").join(slug);
         ctx_err(&dir.display().to_string(), fs::create_dir_all(&dir))?;
@@ -110,7 +117,7 @@ fn write_cdp_fixtures(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Run the 5 real-HTML CDP self-test fixtures against any `CdpDriver` + `StaticServer`.
+/// Run the 6 real-HTML CDP self-test fixtures against any `CdpDriver` + `StaticServer`.
 pub fn run_self_test_cdp_with_driver(
     driver: &mut dyn CdpDriver,
     server: &StaticServer,
@@ -127,6 +134,7 @@ pub fn run_self_test_cdp_with_driver(
         "http-404",
         "frozen-canvas",
         "swallowed-keydown",
+        "nondeterministic",
     ] {
         let outcome = verify_game_with_driver(driver, server, &fixture_target(slug));
         let passed = matches!(outcome, Ok(ref t) if t.all_passed());
@@ -217,6 +225,9 @@ mod tests {
             self.steps = 0;
             self.paused = false;
             self.human = false;
+            if !url.contains("nondeterministic") || self.pass_mutants {
+                self.frame.set(1);
+            }
             Ok(())
         }
         fn eval_json(&mut self, expr: &str) -> Result<serde_json::Value, String> {
@@ -291,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn cdp_self_test_kills_all_four_defective_fixtures_and_rejects_bad_configs() {
+    fn cdp_self_test_kills_all_five_defective_fixtures_and_rejects_bad_configs() {
         let dir = std::env::temp_dir().join(format!("ipaiml-cdp-st-unit-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         write_cdp_fixtures(&dir).unwrap();
@@ -311,7 +322,7 @@ mod tests {
             .is_ok());
         assert!(ok_drv.set_download_dir(&dir).is_ok());
         let log = run_self_test_cdp_with_driver(&mut ok_drv, &srv).expect("cdp self-test");
-        assert_eq!(log.len(), 5);
+        assert_eq!(log.len(), 6);
         assert!(ok_drv
             .capture_clip_png(0.0, 0.0, 1.0, 1.0)
             .unwrap()

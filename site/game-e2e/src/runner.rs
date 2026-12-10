@@ -139,7 +139,7 @@ const READ_STATE_JS: &str = r#"(() => {
     steps,
     poster_hidden: posterHidden,
     canvas_visible: canvasVisible,
-    wasm_mounted: mountedAttr || (posterHidden && steps > 0),
+    wasm_mounted: mountedAttr || Boolean(q('[data-studio-mounted="1"]')) || (posterHidden && steps > 0),
     scenario_text: scenBtn ? (scenBtn.textContent || '').trim() : '',
     invariant_text: invEl ? (invEl.textContent || '').trim() : '',
     metric_text: metEl ? (metEl.textContent || '').trim() : '',
@@ -405,6 +405,112 @@ fn exercise_reset(
     Ok((clean, post2))
 }
 
+/// Real frames to wait for a page to mount before a replay load gives up.
+const REPLAY_MOUNT_POLLS: u32 = 300;
+
+/// Real frames a mounted page gets to finish loading its brain and layout. The virtual
+/// clock stands still meanwhile, so load speed cannot change what is replayed.
+const REPLAY_SETTLE_FRAMES: u32 = 30;
+
+/// Keys pressed, in order, in each replay: key, code, virtual key code.
+const REPLAY_KEYS: &[(&str, &str, i64)] = &[
+    (" ", "Space", 32),
+    ("ArrowLeft", "ArrowLeft", 37),
+    ("ArrowUp", "ArrowUp", 38),
+    ("ArrowRight", "ArrowRight", 39),
+    ("w", "KeyW", 87),
+];
+
+/// What a game shows at one point of a replay.
+#[derive(Debug, PartialEq, Eq)]
+struct ReplayPoint {
+    steps: u64,
+    scenario_text: String,
+    invariant_text: String,
+    metric_text: String,
+    frame_hash: String,
+}
+
+fn replay_point(driver: &mut dyn CdpDriver) -> Result<ReplayPoint, String> {
+    let snap = read_snapshot(driver)?;
+    let probe = capture_probe(driver)?;
+    Ok(ReplayPoint {
+        steps: snap.steps,
+        scenario_text: snap.scenario_text,
+        invariant_text: snap.invariant_text,
+        metric_text: snap.metric_text,
+        frame_hash: probe.frame_hash,
+    })
+}
+
+/// Wait in real time, without stepping the virtual clock, until the game has mounted.
+fn wait_for_mount(driver: &mut dyn CdpDriver) -> Result<bool, String> {
+    for _ in 0..REPLAY_MOUNT_POLLS {
+        flush_compositor(driver, 1)?;
+        if read_snapshot(driver)?.wasm_mounted {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Load the game afresh, seed it, play a fixed script for a fixed number of frames, and
+/// record what it shows along the way. Empty if the game never mounts.
+fn replay_trace(
+    driver: &mut dyn CdpDriver,
+    url: &str,
+    seed: u64,
+) -> Result<Vec<ReplayPoint>, String> {
+    driver.navigate(url)?;
+    let _ = driver.eval_json(SCROLL_CANVAS_JS)?;
+    if !wait_for_mount(driver)? {
+        return Ok(Vec::new());
+    }
+    let _ = driver.eval_json(SCROLL_CANVAS_JS)?;
+    flush_compositor(driver, REPLAY_SETTLE_FRAMES)?;
+    let _ = driver.eval_json(&reseed_js(seed))?;
+
+    step_virtual(driver, 60)?;
+    let mut trace = vec![replay_point(driver)?];
+    let snap = read_snapshot(driver)?;
+    driver.click(snap.scenario_btn.x, snap.scenario_btn.y)?;
+    step_virtual(driver, 12)?;
+    trace.push(replay_point(driver)?);
+    driver.click(snap.canvas_center.x, snap.canvas_center.y)?;
+    for &(key, code, vk) in REPLAY_KEYS {
+        send_key_hold(driver, key, code, vk, 6)?;
+        trace.push(replay_point(driver)?);
+    }
+    step_virtual(driver, 60)?;
+    trace.push(replay_point(driver)?);
+    Ok(trace)
+}
+
+/// True iff two recordings match point for point and show a game that moves.
+fn traces_match(slug: &str, first: &[ReplayPoint], second: &[ReplayPoint]) -> bool {
+    if let Some((i, (a, b))) = first
+        .iter()
+        .zip(second)
+        .enumerate()
+        .find(|(_, (a, b))| a != b)
+    {
+        eprintln!("{slug}: replay differs at point {i}: {a:?} vs {b:?}");
+    }
+    first == second && first.windows(2).any(|w| w[0].frame_hash != w[1].frame_hash)
+}
+
+/// Play the game twice from a fresh load with the same seed, inputs and frame count, and
+/// report whether both plays showed the same thing.
+fn measure_replay(
+    driver: &mut dyn CdpDriver,
+    url: &str,
+    game: &GameTarget,
+) -> Result<bool, String> {
+    let first = replay_trace(driver, url, game.seed)?;
+    let second = replay_trace(driver, url, game.seed)?;
+    Ok(traces_match(&game.slug, &first, &second))
+}
+
 /// Drive a complete deterministic virtual-clock gameplay test on one `/games/<slug>/` route.
 pub fn verify_game_with_driver(
     driver: &mut dyn CdpDriver,
@@ -439,6 +545,7 @@ pub fn verify_game_with_driver(
     let (reset_clean, reset_snap) = exercise_reset(driver, &post_resize_snap)?;
     let (pause_froze_steps, resume_advanced_steps, final_snap) =
         exercise_pause_resume(driver, &reset_snap)?;
+    let deterministic_replay = measure_replay(driver, &server.url(&game.route), game)?;
 
     let console_errs = driver.take_console_errors();
     let net_errs = driver.take_network_errors();
@@ -475,7 +582,7 @@ pub fn verify_game_with_driver(
         resume_advanced_steps,
         reset_clean,
         resize_responsive,
-        deterministic_replay: true,
+        deterministic_replay,
         invariant_ok,
         frame_hash_before: frame_a.frame_hash,
         frame_hash_after: frame_b.frame_hash,
@@ -504,6 +611,7 @@ mod tests {
         net_errs: Vec<String>,
         blank_on_mobile: bool,
         viewport_w: u32,
+        drifts: bool,
     }
 
     impl MockDriver {
@@ -531,6 +639,14 @@ mod tests {
 
     impl CdpDriver for MockDriver {
         fn navigate(&mut self, _url: &str) -> Result<(), String> {
+            self.steps = 0;
+            self.paused = false;
+            self.human = false;
+            self.eval_calls = 0;
+            // A game that carries something over from one load to the next can't replay.
+            if !self.drifts {
+                self.frame_seq.set(0);
+            }
             Ok(())
         }
         fn eval_json(&mut self, expr: &str) -> Result<serde_json::Value, String> {
@@ -675,6 +791,7 @@ mod tests {
             net_errs: Vec::new(),
             blank_on_mobile: false,
             viewport_w: 1280,
+            drifts: false,
         };
         let res = verify_game_with_driver(&mut mock, &srv, &target).expect("run");
         assert!(res.all_passed(), "{res:?}");
@@ -699,10 +816,35 @@ mod tests {
             net_errs: Vec::new(),
             blank_on_mobile: true,
             viewport_w: 1280,
+            drifts: false,
         };
         let r_bad = verify_game_with_driver(&mut bad_resize, &srv, &target).expect("bad resize");
         assert!(!r_bad.resize_responsive);
         assert!(!r_bad.all_passed());
+
+        let mut drifting = MockDriver {
+            steps: 0,
+            paused: false,
+            human: false,
+            frame_seq: Cell::new(0),
+            boot_ready_after: 1,
+            eval_calls: 0,
+            invariant_override: None,
+            console_errs: Vec::new(),
+            net_errs: Vec::new(),
+            blank_on_mobile: false,
+            viewport_w: 1280,
+            drifts: true,
+        };
+        let drift = verify_game_with_driver(&mut drifting, &srv, &target).expect("drifting");
+        assert!(!drift.deterministic_replay);
+        assert!(!drift.all_passed());
+        // Replay is the only thing wrong with it, so nothing else fails the run.
+        let replayed = GameRunTelemetry {
+            deterministic_replay: true,
+            ..drift
+        };
+        assert!(replayed.all_passed(), "{replayed:?}");
 
         assert!(is_human_mode_label("Mode: Human (Switch)"));
         assert!(is_human_mode_label("Human / AI (Human)"));
@@ -720,6 +862,7 @@ mod tests {
             net_errs: Vec::new(),
             blank_on_mobile: false,
             viewport_w: 1280,
+            drifts: false,
         };
         assert!(wait_for_boot(&mut stuck_err, &srv, "/games/pong/").is_err());
 
@@ -735,11 +878,26 @@ mod tests {
             net_errs: Vec::new(),
             blank_on_mobile: false,
             viewport_w: 1280,
+            drifts: false,
         };
         assert!(verify_game_with_driver(&mut stuck_timeout, &srv, &target).is_err());
         assert!(wait_for_steps_advance(&mut stuck_timeout, 100)
             .unwrap()
             .is_none());
+        // A game that never mounts, or never moves, shows no replay.
+        assert!(!measure_replay(&mut stuck_timeout, "/games/pong/", &target).unwrap());
+        let still = || ReplayPoint {
+            steps: 0,
+            scenario_text: String::new(),
+            invariant_text: String::new(),
+            metric_text: String::new(),
+            frame_hash: "aa".into(),
+        };
+        assert!(!traces_match(
+            "pong",
+            &[still(), still()],
+            &[still(), still()]
+        ));
 
         drop(srv);
         let _ = std::fs::remove_dir_all(&dir);
