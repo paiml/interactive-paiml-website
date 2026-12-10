@@ -61,23 +61,28 @@ jobs:
           fi
           # Keep one open marketing draft PR: close every older open marketing/queue-* PR,
           # linking the current one. Branches are kept (no --delete-branch).
-          CURRENT_JSON="$(gh pr list --head "${BRANCH}" --state open --json number,url -q '.[0] | "\(.number) \(.url)"')"
+          # Only PRs this job opened: same-repo, authored by the workflow's
+          # GITHUB_TOKEN identity, on the exact bot branch shape.
+          BOT_FILTER='select(.isCrossRepository == false and .author.login == "app/github-actions" and (.headRefName | test("^marketing/queue-[0-9]{4}-[0-9]{2}-[0-9]{2}$")))'
+          CURRENT_JSON="$(gh pr list --head "${BRANCH}" --state open --json number,url,isCrossRepository,author,headRefName \
+            -q "[.[] | ${BOT_FILTER}] | if length == 0 then \"\" else (.[0] | \"\(.number) \(.url)\") end")"
           CURRENT="${CURRENT_JSON%% *}"
           CURRENT_URL="${CURRENT_JSON#* }"
           if [ -z "${CURRENT}" ]; then
-            printf 'No open PR found for %s after create\n' "${BRANCH}" >&2
+            printf 'No bot-owned open PR found for %s after create\n' "${BRANCH}" >&2
             exit 1
           fi
-          gh pr list --state open --limit 500 --json number,headRefName \
-            -q '.[] | select(.headRefName | startswith("marketing/queue-")) | .number' |
-            while read -r OLD; do
-              if [ "${OLD}" = "${CURRENT}" ]; then
-                continue
-              fi
-              gh pr close "${OLD}" --comment "Superseded by ${CURRENT_URL} (daily draft for ${DATE}). The branch is kept."
-            done
-          OPEN_COUNT="$(gh pr list --state open --limit 500 --json headRefName \
-            -q '[.[] | select(.headRefName | startswith("marketing/queue-"))] | length')"
+          for OLD in $(gh pr list --state open --limit 500 --json number,isCrossRepository,author,headRefName \
+            -q "[.[] | ${BOT_FILTER}] | .[].number"); do
+            if [ "${OLD}" = "${CURRENT}" ]; then
+              continue
+            fi
+            if ! gh pr close "${OLD}" --comment "Superseded by ${CURRENT_URL} (daily draft for ${DATE}). The branch is kept."; then
+              printf 'close failed for PR #%s; the exactly-one check decides\n' "${OLD}" >&2
+            fi
+          done
+          OPEN_COUNT="$(gh pr list --state open --limit 500 --json number,isCrossRepository,author,headRefName \
+            -q "[.[] | ${BOT_FILTER}] | length")"
           if [ "${OPEN_COUNT}" != "1" ]; then
             printf 'Expected exactly one open marketing/queue- PR, found %s\n' "${OPEN_COUNT}" >&2
             exit 1
