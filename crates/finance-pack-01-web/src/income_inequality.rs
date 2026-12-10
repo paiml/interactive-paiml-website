@@ -294,6 +294,15 @@ impl IncomeInequalitySim {
     }
 
     pub fn apply_params(&mut self, next: InequalityParams) {
+        // Keep the series button true when a spec or share link switches series.
+        match (
+            next.series == 1,
+            self.scenario == InequalityScenario::WidDina2023,
+        ) {
+            (true, false) => self.scenario = InequalityScenario::WidDina2023,
+            (false, true) => self.scenario = InequalityScenario::Census2023,
+            _ => {}
+        }
         self.params = next;
         self.cursor_year = next.year.clamp(CENSUS_START_YEAR, CENSUS_END_YEAR);
     }
@@ -528,6 +537,12 @@ mod tests {
             .metric_text()
             .contains("Approximate 2023, not the published series"));
         sim.cycle_scenario();
+        assert_eq!(sim.scenario, InequalityScenario::Census2023);
+
+        // A spec that switches series also switches the button label
+        sim.apply_params(InequalityParams::from_wid_year(2023));
+        assert!(sim.scenario.label().contains("approximate top shares"));
+        sim.apply_params(InequalityParams::from_census_year(2023));
         assert_eq!(sim.scenario, InequalityScenario::Census2023);
 
         // Step animation wraps year cleanly
