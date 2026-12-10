@@ -207,7 +207,7 @@ zlb_floor=1"""
 contract = "|i_taylor - expected| <= 1e-9 in f64; policy stance gap = FEDFUNDS - i_taylor (> 0 tighter, < 0 looser); r_star in [-2, 8], pi_star in [0, 10], w_pi/w_y in [0, 3], zlb_floor in {0, 1}."
 falsification = "Push r_star, pi_star, w_pi, w_y, or zlb_floor outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid monetary policy domain."
 vintage_date = "2025-03-01 (recorded series only)"
-license_spdx = "US-Gov-PD + NOASSERTION"
+license_spdx = "NOASSERTION"
 dataset_sha256 = "406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5"
 disclaimer = "Educational simulation only - not investment advice"
 
@@ -219,7 +219,7 @@ license = "US-Gov-PD"
 [[finance.citations]]
 label = "Output gap: approximate figures held on this site, not the published series and not an official source. The dataset hash covers the file that holds them. The rule's rate is an illustration, not an empirical estimate."
 url = ""
-license = "Approximate, no published source"
+license = "NOASSERTION"
 
 [[finance.citations]]
 label = "Method: Taylor, J. B. (1993), Discretion versus Policy Rules in Practice, Carnegie-Rochester Conference Series on Public Policy 39, 195-214; Taylor (1999) Balanced-Approach Rule"
@@ -331,7 +331,7 @@ bundle = "finance-pack-06"
 seed = 1960
 featured = true
 title = "US Phillips Curve & NAIRU Expectations (1960-2024)"
-summary = "Pure-Rust f64 expectations-augmented Phillips Curve and regime-split OLS explorer grounded in FRED UNRATE, CPIAUCSL YoY inflation, and CBO NROU (US-Gov-PD, 1960-2024). Inspect how the unemployment-inflation trade-off shifted across five historical regimes from the 1960s classic trade-off and 1970s stagflation through the Great Moderation, flat post-GFC curve, and post-pandemic steepening."
+summary = "Pure-Rust f64 expectations-augmented Phillips Curve and regime-split OLS explorer. Unemployment (FRED UNRATE) and CPI inflation (CPIAUCSL) are recorded, 1960-2024. The natural unemployment rate (NAIRU) figures have no established source, so results that use them are illustrations. Inspect how the unemployment-inflation trade-off shifted across five historical regimes from the 1960s classic trade-off and 1970s stagflation through the Great Moderation, flat post-GFC curve, and post-pandemic steepening."
 equation_label = "Expectations-augmented Phillips Curve & regime-split OLS orthogonality"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mover><mi>&#x03C0;</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><msub><mi>&#x03C0;</mi><mi>e</mi></msub><mo>&#x2212;</mo><mi>&#x03B2;</mi><mo>(</mo><msub><mi>u</mi><mi>t</mi></msub><mo>&#x2212;</mo><msubsup><mi>u</mi><mi>t</mi><mo>*</mo></msubsup><mo>)</mo><mo>,</mo><mspace width=\"1em\"/><mo>|</mo><mo>&#x2211;</mo><msub><mi>r</mi><mi>i</mi></msub><mo>|</mo><mo>&#x2264;</mo><msup><mn>10</mn><mrow><mo>&#x2212;</mo><mn>9</mn></mrow></msup><mo>,</mo><mspace width=\"0.6em\"/><mo>|</mo><mo>&#x2211;</mo><msub><mi>r</mi><mi>i</mi></msub><msub><mi>x</mi><mi>i</mi></msub><mo>|</mo><mo>&#x2264;</mo><msup><mn>10</mn><mrow><mo>&#x2212;</mo><mn>9</mn></mrow></msup></math>"
 default_spec = """start_year=1960
@@ -342,20 +342,25 @@ nairu_shift_pct=0.0000
 split_year=1983"""
 contract = "pi_hat(t) = pi_e - beta*(u_t - u*) with u* = nrou(t) + nairu_shift; exact OLS residual orthogonality |sum(r_i)| <= 1e-9 and |sum(r_i * x_i)| <= 1e-9 across selected and split regimes in f64; pi_e_pct in [0, 10], beta_slope in [0, 2], nairu_shift_pct in [-2, 2], split_year in [1970, 2015]."
 falsification = "Push window bounds, pi_e_pct, beta_slope, nairu_shift_pct, or split_year outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid econometric domain."
-vintage_date = "2025-03-01"
-license_spdx = "US-Gov-PD"
+vintage_date = "2025-03-01 (recorded series only)"
+license_spdx = "NOASSERTION"
 dataset_sha256 = "63c1ea28a49d5f07c288e894f5b00f0de1e722f817edb239816990a1622923b4"
 disclaimer = "Educational simulation only - not investment advice"
 
 [[finance.citations]]
-label = "Federal Reserve Bank of St. Louis FRED: BLS Civilian Unemployment Rate (UNRATE), CPI-U YoY Inflation (CPIAUCSL), and CBO Noncyclical Rate of Unemployment (NROU), 1960-2024"
+label = "Federal Reserve Bank of St. Louis FRED: BLS Civilian Unemployment Rate (UNRATE) and CPI-U YoY Inflation (CPIAUCSL), 1960-2024"
 url = ""
 license = "US-Gov-PD"
 
 [[finance.citations]]
-label = "Phillips, A. W. (1958), Economica; Friedman, M. (1968), American Economic Review; Phelps, E. S. (1967), Economica (Expectations-Augmented Phillips Curve & NAIRU)"
+label = "Natural unemployment rate (NAIRU): figures held on this site with no established source. The dataset hash covers the file that holds them."
 url = ""
-license = "US-Gov-PD"
+license = "NOASSERTION"
+
+[[finance.citations]]
+label = "Method: Phillips, A. W. (1958), Economica; Friedman, M. (1968), American Economic Review; Phelps, E. S. (1967), Economica (Expectations-Augmented Phillips Curve & NAIRU)"
+url = ""
+license = "Citation only"
 
 [[finance]]
 slug = "federal-debt-to-gdp-dynamics"
@@ -365,7 +370,7 @@ bundle = "finance-pack-06"
 seed = 1966
 featured = true
 title = "Debt-to-GDP Dynamics (r - g), Approximate Primary Balance"
-summary = "A government's debt grows when the interest rate (r) is above growth (g), or when it spends more than it raises before interest. Set both, and find the primary balance (pb*) that holds debt steady. The debt ratio, interest rate and growth figures for 1966 to 2024 have not been checked against the source. The primary balance figures are approximate, not the published series. The five scenarios and the projections are illustrations, not official forecasts."
+summary ="A government's debt grows when the interest rate (r) is above growth (g), or when it spends more than it raises before interest. Set both, and find the primary balance (pb*) that holds debt steady. The debt ratio, interest rate and growth figures for 1966 to 2024 have not been checked against the source. The primary balance figures are approximate, not the published series. The five scenarios and the projections are illustrations, not official forecasts."
 equation_label = "Sovereign debt-to-GDP law of motion & stabilizing primary balance"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>b</mi><mi>t</mi></msub><mo>=</mo><mfrac><mrow><mn>1</mn><mo>+</mo><mi>r</mi></mrow><mrow><mn>1</mn><mo>+</mo><mi>g</mi></mrow></mfrac><msub><mi>b</mi><mrow><mi>t</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>&#x2212;</mo><msub><mi>pb</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msup><mi>pb</mi><mo>*</mo></msup><mo>=</mo><mfrac><mrow><mi>r</mi><mo>&#x2212;</mo><mi>g</mi></mrow><mrow><mn>1</mn><mo>+</mo><mi>g</mi></mrow></mfrac><msub><mi>b</mi><mn>0</mn></msub></math>"
 default_spec = """r_pct=3.4000
@@ -376,19 +381,19 @@ b0_pct=122.0000"""
 contract = "Exact debt-to-GDP recurrence b_t = ((1+r)/(1+g))*b_{t-1} - pb with |(b_t - b_{t-1}) - (((r-g)/(1+g))*b_{t-1} - pb)| <= 1e-9 for t = 1..=horizon_yr and stabilization fixed-point |Delta(b_1)| <= 1e-9 when pb = pb* = ((r-g)/(1+g))*b0 in f64; r_pct in [0, 12], g_pct in [-2, 10], pb_pct in [-10, 6], horizon_yr in [5, 30], b0_pct in [10, 250], 1+g > 0.1."
 falsification = "Push r_pct, g_pct, pb_pct, horizon_yr, or b0_pct outside valid bounds or violate 1+g > 0.1 -> FALSIFIED -> Repair projects parameters back onto the valid fiscal domain."
 vintage_date = "2025-03-01 (debt series only)"
-license_spdx = "US-Gov-PD + NOASSERTION"
+license_spdx = "NOASSERTION"
 dataset_sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
 disclaimer = "Educational simulation only - not investment advice"
 
 [[finance.citations]]
-label = "FRED GFDEGDQ188S and Office of Management and Budget (OMB) Historical Table 7.1: US federal debt as a percent of GDP, with an effective interest rate and nominal GDP growth, 1966-2024"
+label = "FRED GFDEGDQ188S: US federal debt as a percent of GDP, 1966-2024. The values held on this site have not been checked against the source."
 url = ""
 license = "US-Gov-PD"
 
 [[finance.citations]]
-label = "Primary balance: approximate primary balances held on this site, not the published series and not an official source. The dataset hash covers the file that holds them."
+label = "Primary balance: approximate figures held on this site, not the published series and not an official source. The effective interest rate and nominal GDP growth in the same file have no established source. The dataset hash covers that file."
 url = ""
-license = "Approximate, no published source"
+license = "NOASSERTION"
 
 [[finance.citations]]
 label = "Method: Blanchard, O. (2019), Public Debt and Low Interest Rates, American Economic Review; Domar, E. D. (1944), The Burden of the Debt and the National Income, American Economic Review"
@@ -747,6 +752,112 @@ license = "CC0-1.0"
 
 [[finance.citations]]
 label = "Method: Cagan, P. (1956), The Monetary Dynamics of Hyperinflation, in Friedman, M. (ed.), Studies in the Quantity Theory of Money, University of Chicago Press"
+url = ""
+license = "Citation only"
+
+[[finance]]
+slug = "federal-budget-deficits"
+finance_id = "F21"
+preset = "federal_budget_deficits"
+bundle = "finance-pack-11"
+seed = 1966
+featured = true
+title = "Federal Revenue, Outlays & Primary Deficit: an Illustrative Budget"
+summary = "A government can balance its books on programs and still run a deficit, because it also pays interest on its debt. Set revenue, program spending, the interest rate and the debt, and see what is left. Your budget is illustrative, not a published one. The past primary balances in the top chart are approximate figures, not the published series."
+equation_label = "Total balance as primary balance minus interest"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>B</mi><mo>=</mo><mi>R</mi><mo>&#x2212;</mo><mi>O</mi><mo>=</mo><mo>(</mo><mi>R</mi><mo>&#x2212;</mo><mi>G</mi><mo>)</mo><mo>&#x2212;</mo><mi>r</mi><mi>D</mi><mo>,</mo><mspace width=\"1em\"/><mfrac><mi>G</mi><mi>O</mi></mfrac><mo>+</mo><mfrac><mrow><mi>r</mi><mi>D</mi></mrow><mi>O</mi></mfrac><mo>=</mo><mn>1</mn></math>"
+default_spec = """revenue_pct=18.0000
+program_pct=20.0000
+rate_pct=3.0000
+debt_pct=100.0000"""
+contract = "Revenue minus outlays equals the primary balance minus interest, and the interest and program shares of outlays sum to 1, within 1e-9 in f64."
+falsification = "Push revenue_pct, program_pct, rate_pct or debt_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid budget domain."
+vintage_date = "2025-03-01"
+license_spdx = "NOASSERTION"
+dataset_sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Illustrative inputs (CC0-1.0) for revenue, programs, interest rate and debt"
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Primary balance: approximate figures held on this site, not the published series and not an official source; no license is established. The dataset hash covers the whole file, which also holds columns this page does not use."
+url = ""
+license = "NOASSERTION"
+
+[[finance.citations]]
+label = "Method: Blanchard, O. (2019), Public Debt and Low Interest Rates, American Economic Review 109(4)"
+url = ""
+license = "Citation only"
+
+[[finance]]
+slug = "okuns-law-output-gap"
+finance_id = "F27"
+preset = "okuns_law_output_gap"
+bundle = "finance-pack-11"
+seed = 1962
+featured = true
+title = "Okun's Law: Approximate Output Gap vs Unemployment Change"
+summary = "When the economy falls further below its potential, unemployment tends to rise. Pick a span of years, fit the line yourself, and ask what a slump or a boom would do. Unemployment is recorded. The output gap figures are approximate, not the published series, so the slope shows how the fit works. It is not a measured result."
+equation_label = "Okun's law in changes, an illustrative least-squares fit"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>&#x0394;</mi><msub><mi>u</mi><mi>t</mi></msub><mo>=</mo><mi>a</mi><mo>&#x2212;</mo><mi>b</mi><mi>&#x0394;</mi><msub><mi>gap</mi><mi>t</mi></msub><mo>+</mo><msub><mi>e</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msup><mi>R</mi><mn>2</mn></msup><mo>=</mo><mn>1</mn><mo>&#x2212;</mo><mfrac><mi>SSE</mi><mi>SST</mi></mfrac></math>"
+default_spec = """from_year=1961
+to_year=2019
+gap_change_pct=-2.0000
+u_start_pct=4.0000"""
+contract = "Least-squares residuals sum to zero and are orthogonal to the output-gap change, and R2 equals 1 - SSE/SST, within 1e-9 in f64."
+falsification = "Choose a window shorter than 10 years, or push any input outside its bounds -> FALSIFIED -> Repair widens the window and projects inputs back onto the valid domain."
+vintage_date = "2025-03-01"
+license_spdx = "NOASSERTION"
+dataset_sha256 = "63c1ea28a49d5f07c288e894f5b00f0de1e722f817edb239816990a1622923b4"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "FRED UNRATE, civilian unemployment rate, annual average, 1960-2024. The dataset hash covers the whole file, which also holds consumer price inflation and NAIRU columns this page does not use."
+url = ""
+license = "US-Gov-PD"
+
+[[finance.citations]]
+label = "Output gap: approximate figures held on this site, not the published series and not an official source; no license is established (file sha256 406e0f2aeec530522e397b5f9bfcab29cc2833c9a344eb51c905046bd8fac4c5). The fitted slope is an illustration, not an empirical estimate."
+url = ""
+license = "NOASSERTION"
+
+[[finance.citations]]
+label = "Method: Okun, A. M. (1962), Potential GNP: Its Measurement and Significance, American Statistical Association Proceedings"
+url = ""
+license = "Citation only"
+
+[[finance]]
+slug = "social-security-trust-fund"
+finance_id = "F29"
+preset = "social_security_trust_fund"
+bundle = "finance-pack-11"
+seed = 1935
+featured = true
+title = "Pension Trust Fund & Dependency Ratio: an Illustrative Model"
+summary = "Social Security style pensions are mostly paid by today's workers. When there are fewer workers for each retiree, the payroll rate must rise, benefits must fall, or a reserve must cover the gap until it runs out. Set the benefit, the payroll rate, and the workers per retiree now and in year 40, then watch the reserve over 60 years. Every number here is illustrative. None is an official projection."
+equation_label = "Pay-as-you-go payroll rate and reserve recurrence"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msubsup><mi>&#x03C4;</mi><mi>t</mi><mo>*</mo></msubsup><mo>=</mo><mi>&#x03C1;</mi><mo>&#x22C5;</mo><msub><mi>d</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msub><mi>A</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mn>1.01</mn><msub><mi>A</mi><mi>t</mi></msub><mo>+</mo><mi>&#x03C4;</mi><mo>&#x2212;</mo><msubsup><mi>&#x03C4;</mi><mi>t</mi><mo>*</mo></msubsup><mo>)</mo></math>"
+default_spec = """replacement_pct=40.0000
+workers_now=3.0000
+workers_later=2.0000
+payroll_pct=14.0000"""
+contract = "A payroll rate equal to the replacement rate times the dependency ratio leaves zero cash flow, and the reserve before its zero floor matches its closed form within 1e-9 relative, in f64."
+falsification = "Push replacement_pct, workers_now, workers_later or payroll_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid pension domain."
+vintage_date = "2026-12-10"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "88b43c57072b4c0b5fa2020b285a9ba42f5e7c12229d557568cac8a89d16ac56"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Illustrative synthetic pension inputs (CC0-1.0); no official figures. Fixed assumptions: a 60-year horizon, an opening reserve of half a year's payroll, and a reserve that earns 1% a year more than payroll grows. The dataset hash covers the default spec."
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Method: Samuelson, P. A. (1958), An Exact Consumption-Loan Model of Interest with or without the Social Contrivance of Money, Journal of Political Economy 66(6)"
 url = ""
 license = "Citation only"
 
