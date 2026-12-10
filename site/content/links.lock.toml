@@ -205,3 +205,33 @@ href = "https://en.wikipedia.org/wiki/BLOSUM"
 status = 200
 final_url = "https://en.wikipedia.org/wiki/BLOSUM"
 checked_at = "2026-12-07"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Principal_component_analysis"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Principal_component_analysis"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Silhouette_(clustering)"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Silhouette_(clustering)"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/K-means%2B%2B"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/K-means%2B%2B"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Stochastic_gradient_descent"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Stochastic_gradient_descent"
+checked_at = "2026-12-10"
+
+[[url]]
+href = "https://en.wikipedia.org/wiki/Conformal_prediction"
+status = 200
+final_url = "https://en.wikipedia.org/wiki/Conformal_prediction"
+checked_at = "2026-12-10"

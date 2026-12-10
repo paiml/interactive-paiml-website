@@ -414,31 +414,31 @@ notebooks_queue:
   - id: N11
     slug: pca-scree-loadings-biplot
     domain: Machine Learning
-    pack: nb-pack-06
+    pack: nb-pack-11
     route: /notebooks/pca-scree-loadings-biplot/
-    title: "PCA Scree Plot, Eigenvector Loadings & Orthogonal Biplot"
-    status: queued
+    title: "Principal Component Analysis: Scree Plot, Loadings & Biplot"
+    status: shipped
   - id: N12
     slug: kmeans-elbow-silhouette-drift
     domain: Machine Learning
-    pack: nb-pack-06
+    pack: nb-pack-12
     route: /notebooks/kmeans-elbow-silhouette-drift/
-    title: "K-Means++ Initialization, Elbow Inertia & Silhouette Diagnostics"
-    status: queued
+    title: "K-Means Clustering: Elbow & Silhouette"
+    status: shipped
   - id: N13
     slug: gradient-descent-momentum-adam
     domain: Machine Learning
-    pack: nb-pack-07
+    pack: nb-pack-13
     route: /notebooks/gradient-descent-momentum-adam/
-    title: "SGD, Nesterov Momentum & Adam on Ill-Conditioned Rosenbrock Bowls"
-    status: queued
+    title: "Gradient Descent, Nesterov Momentum & Adam"
+    status: shipped
   - id: N14
     slug: conformal-prediction-intervals
     domain: Machine Learning
-    pack: nb-pack-07
+    pack: nb-pack-14
     route: /notebooks/conformal-prediction-intervals/
-    title: "Split Conformal Prediction & Finite-Sample Coverage Guarantee"
-    status: queued
+    title: "Split Conformal Prediction Intervals"
+    status: shipped
   - id: N15
     slug: decision-tree-gini-entropy-pruning
     domain: Machine Learning

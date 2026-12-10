@@ -8,13 +8,28 @@ description = "Zero-dependency reactive notebook DAG, ChaCha8 per-cell PRNG, can
 [workspace]
 
 [features]
-default = ["pack01", "pack02", "pack03", "pack04", "pack05", "pack06"]
+default = [
+    "pack01",
+    "pack02",
+    "pack03",
+    "pack04",
+    "pack05",
+    "pack06",
+    "pack11",
+    "pack12",
+    "pack13",
+    "pack14",
+]
 pack01 = []
 pack02 = []
 pack03 = []
 pack04 = []
 pack05 = []
 pack06 = []
+pack11 = []
+pack12 = []
+pack13 = []
+pack14 = []
 web = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
 
 [dependencies]

@@ -208,6 +208,11 @@ jobs:
               nb-pack-05-web nb-pack-06-web mp4-export-web
             locked: --locked
             coverage: --show-missing-lines --fail-under-lines 100
+          - shard: notebooks-2
+            crates: >-
+              nb-pack-11-web nb-pack-12-web nb-pack-13-web nb-pack-14-web
+            locked: --locked
+            coverage: --show-missing-lines --fail-under-lines 100
           - shard: dds
             crates: >-
               dds-sim-core dds-c1-web dds-c2-web dds-c3-web dds-c4-web dds-c5-web dds-c6-web
