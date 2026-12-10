@@ -4,6 +4,7 @@ use flate2::{write::GzEncoder, Compression};
 use regex::Regex;
 use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
+use site_prerender::redirects::{self, Redirect};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
@@ -26,6 +27,25 @@ impl Finding {
             message: message.into(),
         }
     }
+}
+
+/// Redirect table: every row is sound and resolves to a built page, and each `from` holds
+/// exactly the redirect page its row produces (a real page or a stale build fails here).
+pub fn check_redirects(rows: &[Redirect], origin: &str, built_dir: &Path) -> Vec<Finding> {
+    let is_built = |p: &str| built_dir.join(redirects::page_key(p)).is_file();
+    let mut out: Vec<Finding> = redirects::check_table(rows, is_built)
+        .into_iter()
+        .map(|m| Finding::new("redirects", "content/redirects.toml", m))
+        .collect();
+    for r in rows {
+        let path = built_dir.join(redirects::page_key(&r.from));
+        let want = redirects::render_page(origin, &r.to);
+        if fs::read_to_string(&path).ok().as_deref() != Some(want.as_str()) {
+            let msg = "not its row's redirect page (collision or stale build)";
+            out.push(Finding::new("redirects", path.display().to_string(), msg));
+        }
+    }
+    out
 }
 
 /// Expected script policy for an HTML page.
@@ -2518,6 +2538,28 @@ mod tests {
         assert!(f_short_surf
             .iter()
             .any(|x| x.message.contains("id/transport/protocol")));
+    }
+
+    #[test]
+    fn redirect_pages_must_match_their_rows() {
+        let dir = std::env::temp_dir().join(format!("ipaiml-redirect-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("games/frogger")).unwrap();
+        fs::write(dir.join("games/frogger/index.html"), "real").unwrap();
+        let o = "https://interactive.paiml.com/";
+        let r = |from: &str, to: &str| Redirect { from: from.into(), to: to.into() };
+        assert!(check_redirects(&[], o, &dir).is_empty());
+        let missing = check_redirects(&[r("/old/", "/nowhere/")], o, &dir);
+        assert!(missing[0].message.contains("not a built page"));
+        fs::create_dir_all(dir.join("old")).unwrap();
+        fs::write(dir.join("old/index.html"), "stale").unwrap();
+        let stale = check_redirects(&[r("/old/", "/games/frogger/")], o, &dir);
+        assert!(stale[0].message.contains("stale build"));
+        fs::write(dir.join("old/index.html"), redirects::render_page(o, "/games/frogger/")).unwrap();
+        assert!(check_redirects(&[r("/old/", "/games/frogger/")], o, &dir).is_empty());
+        let chain = check_redirects(&[r("/a/", "/old/"), r("/old/", "/games/frogger/")], o, &dir);
+        assert!(chain.iter().any(|f| f.message.contains("chain or loop")));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
