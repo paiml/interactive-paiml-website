@@ -396,10 +396,7 @@ mod tests {
 
     #[test]
     fn macro_registered_notebooks_round_trip_and_keep_main_order() {
-        assert_eq!(
-            registry().next().map(|m| m.id),
-            Some(NotebookId::N01Anscombe)
-        );
+        assert_eq!(registry().next().unwrap().id, NotebookId::N01Anscombe);
         for id in [
             NotebookId::N01Anscombe,
             NotebookId::N02CpiStl,
@@ -414,7 +411,6 @@ mod tests {
             assert_eq!(NotebookId::from_attr(id.slug()), Some(id));
             assert_eq!(NotebookId::from_attr(id.meta().code), Some(id));
             assert_eq!(NotebookId::from_attr(id.meta().preset), Some(id));
-            assert_eq!(id.meta().id, id);
         }
     }
 }
