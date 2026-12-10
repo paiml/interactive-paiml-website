@@ -553,3 +553,133 @@ notebooks_queue:
     route: /notebooks/gsea-running-enrichment-score/
     title: "Gene Set Enrichment Analysis (GSEA) Running-Sum & Permutation NES"
     status: queued
+
+# Simulations queue (RM-16): one new simulation per day, two per sim-pack-NN. Topics are not yet live
+# in site/content/sim-index/published-ids.toml. All inputs are invented, so each row is CC0-1.0.
+simulations_queue:
+  - id: S01
+    slug: sandpile-self-organized-criticality
+    pack: sim-pack-05
+    route: /simulations/sandpile-self-organized-criticality/
+    title: "Abelian Sandpile: Self-Organized Criticality & Grain Conservation"
+    dataset: "Synthetic pedagogical exact model (invented grain inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Grains conserved: sum(z) + dissipated == initial grain total exactly after every toppling."
+    status: queued
+  - id: S02
+    slug: ising-metropolis-2d
+    pack: sim-pack-05
+    route: /simulations/ising-metropolis-2d/
+    title: "2D Ising Model: Metropolis Sweeps & Energy Bookkeeping"
+    dataset: "Synthetic pedagogical exact model (invented coupling inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Incrementally tracked energy equals full recomputation E = -J sum(s_i s_j) at every sweep."
+    status: queued
+  - id: S03
+    slug: elementary-cellular-automata
+    pack: sim-pack-06
+    route: /simulations/elementary-cellular-automata/
+    title: "Elementary Cellular Automaton Rule Table & Neighborhood Lookup"
+    dataset: "Synthetic pedagogical exact model (invented rule inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Next state equals bit (rule >> (4l + 2c + r)) & 1 for every neighborhood triple (l, c, r)."
+    status: queued
+  - id: S04
+    slug: henon-strange-attractor
+    pack: sim-pack-06
+    route: /simulations/henon-strange-attractor/
+    title: "Henon Map: Strange Attractor & Constant Jacobian Determinant"
+    dataset: "Synthetic pedagogical exact model (invented map parameters, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Jacobian determinant equals -b at every iterate, so the area contracts by |b| per step."
+    status: queued
+  - id: S05
+    slug: langtons-ant
+    pack: sim-pack-07
+    route: /simulations/langtons-ant/
+    title: "Langton's Ant: Single-Step Motion & Emergent Highway"
+    dataset: "Synthetic pedagogical exact model (invented turn rules, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Each step moves the ant exactly one cell: |dx| + |dy| == 1."
+    status: queued
+  - id: S06
+    slug: random-walk-msd-diffusion
+    pack: sim-pack-07
+    route: /simulations/random-walk-msd-diffusion/
+    title: "Random Walk Ensemble: Mean Squared Displacement & Diffusion"
+    dataset: "Synthetic pedagogical exact model (invented unit-step walkers, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Unit-step ensemble mean squared displacement equals n at every step n, hence non-decreasing in n."
+    status: queued
+  - id: S07
+    slug: logistic-map-bifurcation
+    pack: sim-pack-08
+    route: /simulations/logistic-map-bifurcation/
+    title: "Logistic Map: Bifurcation Diagram & Stable Fixed Point"
+    dataset: "Synthetic pedagogical exact model (invented growth-rate inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "For r in (1, 3] the fixed point x* = 1 - 1/r satisfies r x* (1 - x*) == x* exactly."
+    status: queued
+  - id: S08
+    slug: gamblers-ruin-random-walk
+    pack: sim-pack-08
+    route: /simulations/gamblers-ruin-random-walk/
+    title: "Gambler's Ruin: Fair-Game Absorption Probability"
+    dataset: "Synthetic pedagogical exact model (invented fortune inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "For p = 1/2, ruin probability from fortune i with target N equals 1 - i/N exactly."
+    status: queued
+  - id: S09
+    slug: bubble-sort-pass-trace
+    pack: sim-pack-09
+    route: /simulations/bubble-sort-pass-trace/
+    title: "Bubble Sort Pass Trace: The Sorted Suffix Invariant"
+    dataset: "Synthetic pedagogical exact model (invented input arrays, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "After k passes the last k entries are the k largest values in ascending order (monotonic suffix)."
+    status: queued
+  - id: S10
+    slug: elevator-dispatch-queue
+    pack: sim-pack-09
+    route: /simulations/elevator-dispatch-queue/
+    title: "Elevator Dispatch: Riders Served Plus Waiting Equals Arrivals"
+    dataset: "Synthetic pedagogical exact model (invented arrival inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Riders served + riders waiting == riders arrived at every tick."
+    status: queued
+  - id: S11
+    slug: newsvendor-critical-fractile
+    pack: sim-pack-10
+    route: /simulations/newsvendor-critical-fractile/
+    title: "Newsvendor Order Quantity & the Critical Fractile"
+    dataset: "Synthetic pedagogical exact model (invented cost and demand inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Optimal order q* satisfies F(q*) = c_u / (c_u + c_o) for the demand CDF F."
+    status: queued
+  - id: S12
+    slug: nagel-schreckenberg-traffic
+    pack: sim-pack-10
+    route: /simulations/nagel-schreckenberg-traffic/
+    title: "Cellular Traffic Flow: Speed Limits & Jam Formation"
+    dataset: "Synthetic pedagogical exact model (invented road and driver inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Every car speed satisfies 0 <= v <= v_max after each update."
+    status: queued
+  - id: S13
+    slug: schelling-segregation
+    pack: sim-pack-11
+    route: /simulations/schelling-segregation/
+    title: "Schelling Neighborhood Segregation: Agent Conservation"
+    dataset: "Synthetic pedagogical exact model (invented preference inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "Occupied cells + vacant cells == N * N after every relocation."
+    status: queued
+  - id: S14
+    slug: forest-fire-percolation
+    pack: sim-pack-11
+    route: /simulations/forest-fire-percolation/
+    title: "Forest Fire Percolation: Burned Cell Monotonicity"
+    dataset: "Synthetic pedagogical exact model (invented ignition inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "The cumulative burned-cell count is non-decreasing in time."
+    status: queued
