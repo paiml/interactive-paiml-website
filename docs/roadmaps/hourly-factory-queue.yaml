@@ -564,7 +564,7 @@ simulations_queue:
     title: "Abelian Sandpile: Self-Organized Criticality & Grain Conservation"
     dataset: "Synthetic pedagogical exact model (invented grain inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "A site with z >= 4 topples, sending one grain to each of its 4 neighbours, and grains sent past the grid edge count as dissipated; sum(z) + dissipated == initial grain total exactly after every toppling."
+    contract: "A site with z >= 4 topples, sending one grain to each of its 4 neighbours; the grid is open, not a torus, so grains sent past the edge are removed and counted as dissipated, and sum(z) + dissipated == initial grain total exactly after every toppling; on a 3x3 open grid with 4 grains at corner (0,0), one toppling leaves sum(z) = 2 and dissipated = 2, whereas a torus run keeps sum(z) = 4 and dissipated = 0."
     status: queued
   - id: S03
     slug: elementary-cellular-automata
@@ -591,7 +591,7 @@ simulations_queue:
     title: "Langton's Ant: Turn Rules & First Steps"
     dataset: "Synthetic pedagogical exact model (invented turn rules, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "From a blank grid, facing north at the origin, the ant's positions after steps 1 to 4 are (1,0), (1,-1), (0,-1) and (0,0), so a swapped turn direction fails."
+    contract: "Coordinates x east, y north; the heading starts north at the origin on a blank grid; on a white cell the ant turns right 90 degrees, flips it to black and steps forward; on black it turns left, flips it to white and steps; after step n is the position after n moves, so after steps 1 to 4 the positions are (1,0), (1,-1), (0,-1), (0,0), and a swapped turn direction fails."
     status: queued
   - id: S06
     slug: random-walk-msd-diffusion
@@ -627,7 +627,7 @@ simulations_queue:
     title: "Newsvendor Order Quantity & the Critical Fractile"
     dataset: "Synthetic pedagogical exact model (invented cost and demand inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "With c_u the underage cost per unit of unmet demand and c_o the overage cost per unsold unit, the optimal order q* is the smallest integer q with F(q) >= c_u / (c_u + c_o) for the demand CDF F, which minimises expected cost over integer q."
+    contract: "Demand is discrete with 0 < c_u and 0 < c_o, where c_u is the underage cost per unit of unmet demand and c_o the overage cost per unsold unit, so the ratio c_u / (c_u + c_o) lies in (0,1); q* is the smallest integer q >= 0 with F(q) >= c_u / (c_u + c_o), which minimises expected cost over integer q."
     status: queued
   - id: S12
     slug: nagel-schreckenberg-traffic
@@ -636,7 +636,7 @@ simulations_queue:
     title: "Cellular Traffic Flow: Speed Limits & Jam Formation"
     dataset: "Synthetic pedagogical exact model (invented road and driver inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "With v_max = 5 on a ring, every car's speed after each update is at most the empty-cell gap to the car ahead, so no two cars share a cell and a planted implementation that ignores the gap fails."
+    contract: "On a ring with v_max = 5, each update is parallel: v_i' = min(v_i + 1, v_max, gap_i), where gap_i is the number of empty cells ahead of car i measured before any car moves, and then all cars move by v_i'; so no two cars share a cell, and a planted implementation that ignores the gap fails."
     status: queued
   - id: S13
     slug: schelling-segregation
@@ -645,7 +645,7 @@ simulations_queue:
     title: "Schelling Neighborhood Segregation: Agent Conservation"
     dataset: "Synthetic pedagogical exact model (invented preference inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "An agent relocates only when its share of same-type occupied neighbours is below its threshold, and each relocation moves it to a vacant cell, so type counts are unchanged and no cell holds two agents."
+    contract: "On an 8-neighbour (Moore) grid, an agent with zero occupied neighbours counts as satisfied, an agent is satisfied iff its same-type share of occupied neighbours is >= its threshold, and only unsatisfied agents move, each to a vacant cell, so type counts are unchanged and no cell holds two agents."
     status: queued
   - id: S14
     slug: forest-fire-percolation
@@ -654,5 +654,5 @@ simulations_queue:
     title: "Forest Fire Percolation: Burned Cell Monotonicity"
     dataset: "Synthetic pedagogical exact model (invented ignition inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Every cell newly burned at step t+1 is 4-adjacent to a cell burned at step t, so a planted implementation that spreads fire to non-adjacent cells fails."
+    contract: "Ignition happens only by spread from a burning 4-neighbour at the previous step, plus the initial burning set at step 0 (no lightning or spontaneous ignition), so each newly burned cell at step t >= 1 is 4-adjacent to a cell burning at step t-1, and a planted lightning strike fails."
     status: queued
