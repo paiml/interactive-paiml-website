@@ -1,7 +1,7 @@
 # Unified Hourly Factory Queue — Cited Financial Simulations (/finance/) + OSS Terminal Loops (/terminals/).
 # Dispatched hourly (0 * * * *) by an ephemeral worker producing 1 Financial Sim + 1 OSS Terminal Loop per cycle.
 # Hardened v2 guarantees:
-#   - Open-licensed empirical datasets ONLY (US-Gov-PD, CC-BY-4.0, Academic-Public-Dataset, or synthetic pedagogical).
+#   - Data is recorded and open-licensed (US-Gov-PD, CC-BY-4.0), or labelled approximate or synthetic on its page.
 #   - Zero proprietary series (no ICE BofA, Kenneth French CRSP, S&P Case-Shiller, Freddie Mac PMMS, Erb-Harvey).
 #   - Max 2-3 sims per finance-pack-NN-web (<= 58,368 B WASM gz, <= 65,000 B combined .js+.wasm gz).
 #   - All financial math in f64; 100.00% llvm-cov; pv shape-validate; pmat comply COMPLIANT.
@@ -14,6 +14,8 @@ seed_wave_shipped:
     slug: income-inequality-gini
     pack: finance-pack-01
     route: /finance/income-inequality-gini/
+    dataset: "US Census H-2, H-4 (US-Gov-PD) and approximate top-income shares (not the published series)"
+    license_spdx: "US-Gov-PD + NOASSERTION"
     status: shipped
   - id: F02
     slug: inflation-cpi-u

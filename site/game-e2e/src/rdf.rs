@@ -235,7 +235,6 @@ fn emit_canvas_playback_triples(
         ("canvasNonBlank", run.canvas_non_blank),
         ("differentialInputOk", run.differential_input_ok),
         ("resizeResponsive", run.resize_responsive),
-        ("deterministicReplay", run.deterministic_replay),
         ("invariantOk", run.invariant_ok),
     ] {
         add_bool(triples, node, &pb_pred(pred), val);
@@ -252,6 +251,21 @@ fn emit_canvas_playback_triples(
         &pb_pred("frameHashAfter"),
         &run.frame_hash_after,
     );
+}
+
+/// Whether the run must replay identically, and whether it did if that was measured.
+fn emit_replay_triples(triples: &mut BTreeSet<String>, node: &str, run: &PlaybackRunTelemetry) {
+    if run.requires_replay() {
+        add_iri(
+            triples,
+            node,
+            RDF_TYPE,
+            &format!("{ONT_BASE}ReplayRequiredRun"),
+        );
+    }
+    if let Some(exact) = run.deterministic_replay {
+        add_bool(triples, node, &pb_pred("deterministicReplay"), exact);
+    }
 }
 
 fn emit_playback_run_triples(
@@ -275,6 +289,7 @@ fn emit_playback_run_triples(
         &pb_pred("httpErrorCount"),
         run.http_error_count,
     );
+    emit_replay_triples(triples, &node, run);
     match run.kind {
         PlaybackRunKind::Canvas => {
             emit_canvas_playback_triples(triples, &node, run, wasm_checks);
@@ -291,12 +306,6 @@ fn emit_playback_run_triples(
                 &node,
                 &pb_pred("differentialInputOk"),
                 run.differential_input_ok,
-            );
-            add_bool(
-                triples,
-                &node,
-                &pb_pred("deterministicReplay"),
-                run.deterministic_replay,
             );
         }
         PlaybackRunKind::CdpAutomation => {

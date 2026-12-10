@@ -133,7 +133,7 @@ pub fn run_cdp_7a_fixture(
         canvas_non_blank: false,
         differential_input_ok: passed,
         resize_responsive: true,
-        deterministic_replay: true,
+        deterministic_replay: None,
         invariant_ok: passed,
         assertion_passed: passed,
         frame_hash_before: String::new(),
