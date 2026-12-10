@@ -2,7 +2,7 @@
 //! and `PlaybackSuiteReport` SHACL validation (100% coverage without inflating `src/` CB-200).
 
 use game_e2e::cdp::CdpDriver;
-use game_e2e::rdf::PlaybackSuiteReport;
+use game_e2e::rdf::{write_and_validate_playback, PlaybackSuiteReport};
 use game_e2e::server::StaticServer;
 use game_e2e::surfaces::cdp_fixture::{run_cdp_7a_fixture, write_cdp_7a_fixtures};
 use game_e2e::surfaces::{
@@ -294,6 +294,7 @@ impl CdpDriver for AllSurfaceMockDriver {
         self.bashrs_fixed = false;
         self.tab_focused = false;
         self.apr_falsified = false;
+        self.frame.set(1);
         self.nb = MockNotebook {
             fault: self.nb.fault,
             ..MockNotebook::default()
@@ -552,6 +553,9 @@ fn exercises_all_nine_surfaces_cdp_7a_and_playback_shacl() {
     for t in &targets {
         let r = verify_surface_target(&mut drv, &srv, t).expect("verify surface");
         assert!(r.all_passed(), "{r:?}");
+        // Only games and notebooks report a replay.
+        let reports = ["games", "notebooks"].contains(&r.surface.as_str());
+        assert_eq!(r.deterministic_replay, reports.then_some(true), "{r:?}");
         runs.push(r);
     }
 
@@ -575,18 +579,18 @@ fn exercises_all_nine_surfaces_cdp_7a_and_playback_shacl() {
         let got = [
             r.invariant_ok,
             r.differential_input_ok,
-            r.deterministic_replay,
+            r.deterministic_replay == Some(true),
         ];
         assert_eq!(got, want, "{fault:?}");
         assert_eq!(r.all_passed(), want == [true; 3], "{fault:?}");
         assert_eq!(r.assertion_passed, want == [true; 3], "{fault:?}");
     }
-    // The one notebook whose plot ignores its scenario may keep it.
+    // No notebook may keep its plot, the volcano one included.
     drv.nb.fault = NbFault::ScenarioKeepsPlot;
     let mut volcano = targets[7].clone();
     volcano.slug = "rnaseq-volcano-differential-expr".into();
     let r_volcano = verify_surface_target(&mut drv, &srv, &volcano).expect("volcano");
-    assert!(r_volcano.all_passed(), "{r_volcano:?}");
+    assert!(!r_volcano.all_passed(), "{r_volcano:?}");
     drv.nb.fault = NbFault::None;
 
     // Exercise no-apr-editor branch, blank mobile resize (canvas + DOM), missing button, boot error, and timeout.
@@ -651,6 +655,34 @@ fn exercises_all_nine_surfaces_cdp_7a_and_playback_shacl() {
         finalize_playback_suite(&report, Path::new("pv"), &shapes, &out_nt).expect("shacl");
     assert!(summary.contains("PLAYED"));
     assert!(summary.contains("conforms"));
+
+    // The report states a replay for the game and the notebook only.
+    let nt = fs::read_to_string(&out_nt).unwrap();
+    let replays: Vec<&str> = nt
+        .lines()
+        .filter(|l| l.contains("deterministicReplay"))
+        .collect();
+    assert_eq!(replays.len(), 2, "{replays:?}");
+    for surface in ["games", "notebooks"] {
+        let node = format!("playback-run/{surface}-");
+        assert!(replays.iter().any(|l| l.contains(&node)), "{replays:?}");
+    }
+
+    // Games and notebooks must report an exact replay. Elsewhere it may be absent, not false.
+    // `all_passed` and the shapes each refuse on their own.
+    for (i, replay) in (0..9).flat_map(|i| [(i, None), (i, Some(false))]) {
+        let mut seen = runs.clone();
+        seen[i].deterministic_replay = replay;
+        let allowed = replay.is_none() && ![0, 7].contains(&i);
+        assert_eq!(seen[i].all_passed(), allowed, "{:?}", seen[i]);
+        let rep = PlaybackSuiteReport {
+            deployed_slug_count: seen.len(),
+            runs: seen,
+            wasm_checks: wasms.clone(),
+        };
+        let shaped = write_and_validate_playback(&rep, Path::new("pv"), &shapes, &out_nt);
+        assert_eq!(shaped.is_ok(), allowed, "run {i} {replay:?}: {shaped:?}");
+    }
 
     let mut bad_runs = runs.clone();
     bad_runs[0].console_error_count = 1;
@@ -760,7 +792,7 @@ fn exercises_all_nine_surfaces_cdp_7a_and_playback_shacl() {
         canvas_non_blank: false,
         differential_input_ok: true,
         resize_responsive: true,
-        deterministic_replay: true,
+        deterministic_replay: None,
         invariant_ok: true,
         assertion_passed: true,
         frame_hash_before: String::new(),

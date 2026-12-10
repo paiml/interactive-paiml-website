@@ -13,8 +13,6 @@ use crate::server::StaticServer;
 const CANVAS: &str = "canvas[data-notebook-preset]";
 const RUN_ALL: &str = "[data-nb-run-all]";
 const SCENARIO: &str = "[data-nb-scenario]";
-/// Its scenario button moves the fold-change threshold, which this plot does not draw.
-const PLOT_IGNORES_SCENARIO: &str = "rnaseq-volcano-differential-expr";
 /// How many cells have run; only recomputing the notebook changes it.
 const RUNS_JS: &str = "document.querySelector('[data-nb-kpi-exec]')?.textContent ?? ''";
 const MAX_POLLS: u32 = 60;
@@ -108,10 +106,8 @@ fn exercise_notebook(driver: &mut dyn CdpDriver) -> Result<Play, String> {
 
 impl Play {
     /// Switching the scenario and breaking the notebook each change the plot.
-    fn differs_from(&self, first: &CanvasProbe, slug: &str) -> bool {
-        let switched =
-            slug == PLOT_IGNORES_SCENARIO || self.switched.frame_hash != first.frame_hash;
-        switched && self.broken.frame_hash != first.frame_hash
+    fn differs_from(&self, first: &CanvasProbe) -> bool {
+        self.switched.frame_hash != first.frame_hash && self.broken.frame_hash != first.frame_hash
     }
 
     /// Run all, switching the scenario back and repairing each redraw the first frame
@@ -141,7 +137,7 @@ pub fn verify_notebook(
     let http_errs = drain_http_errors(driver, server);
     let non_blank =
         first.is_non_blank() && play.switched.is_non_blank() && play.broken.is_non_blank();
-    let diff_ok = play.differs_from(&first, &target.slug);
+    let diff_ok = play.differs_from(&first);
     let replay_ok = play.replays(&first);
 
     Ok(PlaybackRunTelemetry {
@@ -154,7 +150,7 @@ pub fn verify_notebook(
         canvas_non_blank: non_blank,
         differential_input_ok: diff_ok,
         resize_responsive: resize_ok,
-        deterministic_replay: replay_ok,
+        deterministic_replay: Some(replay_ok),
         invariant_ok: play.reacted,
         assertion_passed: [non_blank, diff_ok, resize_ok, replay_ok, play.reacted] == [true; 5],
         frame_hash_before: first.frame_hash,
