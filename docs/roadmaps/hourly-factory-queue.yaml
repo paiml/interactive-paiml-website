@@ -444,31 +444,31 @@ notebooks_queue:
   - id: N15
     slug: decision-tree-gini-entropy-pruning
     domain: Machine Learning
-    pack: nb-pack-08
+    pack: nb-pack-15
     route: /notebooks/decision-tree-gini-entropy-pruning/
     title: "CART Gini vs Entropy Splits & Cost-Complexity Pruning"
-    status: queued
+    status: shipped
   - id: N16
     slug: logistic-log-loss-calibration
     domain: Machine Learning
-    pack: nb-pack-08
+    pack: nb-pack-16
     route: /notebooks/logistic-log-loss-calibration/
     title: "IRLS Logistic Regression, Log-Loss & Platt Scaling"
-    status: queued
+    status: shipped
   - id: N17
     slug: michaelis-menten-enzyme-kinetics
     domain: Bioinformatics
-    pack: nb-pack-09
+    pack: nb-pack-17
     route: /notebooks/michaelis-menten-enzyme-kinetics/
     title: "Michaelis-Menten Enzyme Kinetics & Lineweaver-Burk Residuals"
-    status: queued
+    status: shipped
   - id: N18
     slug: hardy-weinberg-wright-fisher-drift
     domain: Bioinformatics
-    pack: nb-pack-09
+    pack: nb-pack-18
     route: /notebooks/hardy-weinberg-wright-fisher-drift/
     title: "Hardy-Weinberg Equilibrium & Wright-Fisher Genetic Drift"
-    status: queued
+    status: shipped
   - id: N19
     slug: codon-usage-rscu-bias
     domain: Bioinformatics

@@ -231,3 +231,168 @@ license = "CC-BY-SA-4.0"
 label = "S. Henikoff & J. G. Henikoff (1992), Amino acid substitution matrices from protein blocks (BLOSUM62), PNAS 89: 10915-10919; UniProt P68871 (CC-BY-4.0)"
 url = "https://en.wikipedia.org/wiki/BLOSUM"
 license = "CC-BY-4.0"
+
+[[notebook]]
+slug = "decision-tree-gini-entropy-pruning"
+notebook_id = "N15"
+domain = "Machine Learning"
+preset = "decision_tree_gini_entropy_pruning"
+bundle = "nb-pack-15"
+seed = 1984
+featured = true
+title = "CART Gini vs Entropy Splits & Cost-Complexity Pruning"
+summary = "Grow a decision tree on 80 made-up points, then cut it back. See the tree carve up the square, and see which size makes the fewest mistakes on 400 fresh points."
+equation_label = "Gini, entropy, and the cost pruning keeps low"
+equation_mathml = '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi>G</mi><mo>=</mo><mn>1</mn><mo>&#x2212;</mo><msub><mo>&#x2211;</mo><mi>k</mi></msub><msubsup><mi>p</mi><mi>k</mi><mn>2</mn></msubsup><mo>,</mo><mspace width="1em"/><mi>H</mi><mo>=</mo><mo>&#x2212;</mo><msub><mo>&#x2211;</mo><mi>k</mi></msub><msub><mi>p</mi><mi>k</mi></msub><msub><mi>log</mi><mn>2</mn></msub><msub><mi>p</mi><mi>k</mi></msub><mo>,</mo><mspace width="1em"/><msub><mi>R</mi><mi>&#x03B1;</mi></msub><mo>=</mo><mi>R</mi><mo>+</mo><mi>&#x03B1;</mi><mspace width="0.167em"/><mi>L</mi></math>'
+default_spec = """criterion=0
+max_depth=6
+alpha=0.020
+flip=0.15"""
+contract = "On 400 fresh points the pruned tree makes no more mistakes than the full tree."
+falsification = "Press Falsify to set alpha to 0.300. That prunes the tree to a single leaf, and one leaf makes more mistakes than the full tree. Repair puts alpha back."
+reference_vector = "Quinlan (1986), Induction of Decision Trees, Machine Learning 1: 81-106: 14 Saturday mornings, information gains 0.246, 0.029, 0.151 and 0.048 bits"
+vintage_date = "2026-12-10"
+license_spdx = "MIT"
+dataset_id = "synth-cart-l-shape"
+dataset_sha256 = "3d5126e33a64fdf6243be0b61ba4da8816b1793ea981bc7d95fcf5d897855f14"
+sibling_route = "/models/cart-decision-tree/"
+sibling_label = "CART Decision Tree (.apr Model Studio)"
+prose_cells = [
+  "The data here is made up by a seeded generator, so every visit shows the same points. Class 1 fills an L-shaped part of the square. Then some labels are flipped at random to act as noise. The tree does not know which labels are wrong.",
+  "Left: the points, and the boxes the tree cuts. Right: the error for every size of tree, from one leaf up to the full tree. Blue is the error on the points the tree learned from. Coral is the error on fresh points. The green dot is the tree on show. A big tree learns the noise, so blue keeps falling while coral rises.",
+  "Raise the pruning price to cut the tree back. Lower it to let the tree grow. Change the split rule, the depth limit or the share of flipped labels, or press Cycle View to swap Gini for entropy. Press the Mode button, then drag across the plot to train on only some of the points."
+]
+
+[[notebook.citations]]
+label = "J. R. Quinlan (1986), Induction of Decision Trees, Machine Learning 1: 81-106; background: Decision tree learning"
+url = "https://en.wikipedia.org/wiki/Decision_tree_learning"
+license = "CC-BY-SA-4.0"
+
+[[notebook.citations]]
+label = "L. Breiman, J. H. Friedman, R. A. Olshen & C. J. Stone (1984), Classification and Regression Trees, Ch. 3 (weakest-link pruning)"
+url = ""
+license = "All rights reserved (cited, not copied)"
+
+[[notebook]]
+slug = "logistic-log-loss-calibration"
+notebook_id = "N16"
+domain = "Machine Learning"
+preset = "logistic_log_loss_calibration"
+bundle = "nb-pack-16"
+seed = 1999
+featured = true
+title = "IRLS Logistic Regression, Log-Loss & Platt Scaling"
+summary = "Fit a yes/no curve to made-up data, make it far too sure of itself, then repair it with Platt scaling. Log-loss on 400 fresh points shows whether the repair worked."
+equation_label = "The logistic curve, log-loss, and Platt's repair"
+equation_mathml = '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi>&#x03C3;</mi><mo>(</mo><mi>z</mi><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>z</mi></mrow></msup></mrow></mfrac><mo>,</mo><mspace width="1em"/><mi>L</mi><mo>=</mo><mo>&#x2212;</mo><mi>y</mi><mi>ln</mi><mi>p</mi><mo>&#x2212;</mo><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>y</mi><mo>)</mo><mi>ln</mi><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>p</mi><mo>)</mo><mo>,</mo><mspace width="1em"/><mi>p</mi><mo>=</mo><mi>&#x03C3;</mi><mo>(</mo><mi>A</mi><mi>s</mi><mo>+</mo><mi>B</mi><mo>)</mo></math>'
+default_spec = """sharpen=3.00
+cal_shift=0.00
+slope=1.50
+view=0"""
+contract = "On 400 fresh points, log-loss is lower after Platt scaling than before it."
+falsification = "Press Falsify. The scores are no longer too sure, and the points used for the repair come from a group with more yes answers than the test points. Platt scaling learns the wrong lesson and log-loss goes up. Repair puts both back."
+reference_vector = "Hosmer & Lemeshow, Applied Logistic Regression: heart disease by age 55 and over (21 of 27 against 22 of 73), odds ratio 8.11"
+vintage_date = "2026-12-10"
+license_spdx = "MIT"
+dataset_id = "synth-logistic-line"
+dataset_sha256 = "29131432ed3dd0ee6ddca1905651aad8d21a0984ec3ac87cbe8df4430d107e76"
+sibling_route = "/models/logistic-regression/"
+sibling_label = "Logistic Regression (.apr Model Studio)"
+prose_cells = [
+  "The data here is made up by a seeded generator: 80 points to fit the curve, 120 to repair it and 400 to score it. The fit uses iteratively reweighted least squares, the method behind most statistics packages. Then the scores are multiplied by the sharpen slider, which copies a common fault: a model that is too sure of itself.",
+  "Left: the 80 points and three curves. Orange is the fit, coral is the sharpened one, green is after Platt scaling. Right: what the model said against what happened. A well-behaved model follows the dashed diagonal. The table gives the log-loss of each curve, where lower is better.",
+  "Move sharpen to make the model more or less sure. Move the shift slider to repair the model with points from a different group. Press Cycle View to see log-loss fall with each fitting step: orange for the curve, green for the repair. Press the Mode button, then drag across the plot to fit only some of the points."
+]
+
+[[notebook.citations]]
+label = "J. C. Platt (1999), Probabilistic Outputs for Support Vector Machines, Advances in Large Margin Classifiers: 61-74; background: Platt scaling"
+url = "https://en.wikipedia.org/wiki/Platt_scaling"
+license = "CC-BY-SA-4.0"
+
+[[notebook.citations]]
+label = "D. W. Hosmer & S. Lemeshow, Applied Logistic Regression; background: Logistic regression"
+url = "https://en.wikipedia.org/wiki/Logistic_regression"
+license = "CC-BY-SA-4.0"
+
+[[notebook]]
+slug = "michaelis-menten-enzyme-kinetics"
+notebook_id = "N17"
+domain = "Bioinformatics"
+preset = "michaelis_menten_enzyme_kinetics"
+bundle = "nb-pack-17"
+seed = 1974
+featured = true
+title = "Michaelis-Menten Enzyme Kinetics & Lineweaver-Burk Residuals"
+summary = "Two ways to find an enzyme's top speed from the same 12 measurements. Fit the curve directly, or bend it into a straight line first. They give different answers, and you can see why."
+equation_label = "The Michaelis-Menten curve, and the straight line made from it"
+equation_mathml = '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi>v</mi><mo>=</mo><mfrac><mrow><msub><mi>V</mi><mi>max</mi></msub><mi>s</mi></mrow><mrow><msub><mi>K</mi><mi>m</mi></msub><mo>+</mo><mi>s</mi></mrow></mfrac><mo>,</mo><mspace width="1em"/><mfrac><mn>1</mn><mi>v</mi></mfrac><mo>=</mo><mfrac><mn>1</mn><msub><mi>V</mi><mi>max</mi></msub></mfrac><mo>+</mo><mfrac><msub><mi>K</mi><mi>m</mi></msub><msub><mi>V</mi><mi>max</mi></msub></mfrac><mfrac><mn>1</mn><mi>s</mi></mfrac></math>'
+default_spec = """state=0
+low_scale=1.00
+min_conc=0.00
+view=0"""
+contract = "The straight-line method puts Vmax at least 5% away from the direct fit."
+falsification = "Press Falsify to leave out the two readings at the lowest concentration. The straight line leaned on them most. Without them the two methods agree to within 5%. Repair brings them back."
+reference_vector = "Bates & Watts (1988), Nonlinear Regression Analysis and Its Applications: treated Puromycin, direct fit Vmax = 212.7 and Km = 0.0641; straight line 195.8 and 0.0484"
+vintage_date = "1974-01-01"
+license_spdx = "GPL-2.0-or-later"
+dataset_id = "r-datasets-puromycin"
+dataset_sha256 = "a1818923b4a5efd904e35e589e2207e39e0902f0b7a49a6f357b8deafdf1b7d8"
+sibling_route = "/simulations/enzyme-inhibition-kinetics/"
+sibling_label = "Enzyme Inhibition Kinetics Simulation"
+prose_cells = [
+  "These are real measurements: the reaction speed of an enzyme at six concentrations, from M. A. Treloar's 1974 thesis. They ship with R as the Puromycin table. Vmax is the top speed the enzyme can reach. Km is the concentration that gives half that speed.",
+  "Left: the readings, with the direct fit in green and the straight-line method in dashed coral. Right: the straight-line view, which plots one over speed against one over concentration. The weakest readings land far out on the right, where they pull hardest on the line. A small error there becomes a big error in Vmax.",
+  "Switch between the treated and untreated enzyme. Change the weakest reading, or leave out low concentrations. Press Cycle View to see how far each reading sits from each fit. Press the Mode button, then drag across the plot to fit only some of the readings."
+]
+
+[[notebook.citations]]
+label = "M. A. Treloar (1974), M.Sc. thesis, University of Toronto; the Puromycin table in R's datasets package (Bates & Watts 1988, table A1.3)"
+url = "https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/Puromycin.html"
+license = "GPL-2.0-or-later"
+
+[[notebook.citations]]
+label = "H. Lineweaver & D. Burk (1934), The Determination of Enzyme Dissociation Constants, JACS 56: 658-666; background: Lineweaver-Burk plot"
+url = "https://en.wikipedia.org/wiki/Lineweaver%E2%80%93Burk_plot"
+license = "CC-BY-SA-4.0"
+
+[[notebook]]
+slug = "hardy-weinberg-wright-fisher-drift"
+notebook_id = "N18"
+domain = "Bioinformatics"
+preset = "hardy_weinberg_wright_fisher_drift"
+bundle = "nb-pack-18"
+seed = 1908
+featured = true
+title = "Hardy-Weinberg Equilibrium & Wright-Fisher Genetic Drift"
+summary = "Do real moth counts fit the Hardy-Weinberg rule? And what does chance alone do to a gene in a small population? Test the counts, then watch 24 simulated populations drift apart."
+equation_label = "Hardy-Weinberg shares, and the variety drift leaves after t generations"
+equation_mathml = '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><msup><mi>p</mi><mn>2</mn></msup><mo>+</mo><mn>2</mn><mi>p</mi><mi>q</mi><mo>+</mo><msup><mi>q</mi><mn>2</mn></msup><mo>=</mo><mn>1</mn><mo>,</mo><mspace width="1em"/><msub><mi>H</mi><mi>t</mi></msub><mo>=</mo><msub><mi>H</mi><mn>0</mn></msub><msup><mrow><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mfrac><mn>1</mn><mrow><mn>2</mn><mi>N</mi></mrow></mfrac><mo>)</mo></mrow><mi>t</mi></msup></math>'
+default_spec = """middle=138
+pop_size=50
+generations=40
+advantage=0.00
+view=0"""
+contract = "The moth counts stay under the chi-square limit of 3.84, and the simulated populations lose variety as fast as drift alone predicts."
+falsification = "Press Falsify to give one gene version a 20% edge. Selection now pushes every population the same way, and the variety left no longer matches what drift alone predicts. Repair removes the edge."
+reference_vector = "E. B. Ford (1971), Ecological Genetics: scarlet tiger moths 1469, 138 and 5; expected 1467.4, 141.2 and 3.4; chi-square 0.83"
+vintage_date = "1971-01-01"
+license_spdx = "CC-BY-SA-4.0"
+dataset_id = "ford-scarlet-tiger-moth"
+dataset_sha256 = "d38d631b1c5128c870416ee8e1915cc11c665d605501d3d25168ebf36b754921"
+sibling_route = "/simulations/lotka-volterra/"
+sibling_label = "Lotka-Volterra Simulation"
+prose_cells = [
+  "The moth counts are real: 1,469 white-spotted, 138 in between and 5 with little spotting, from E. B. Ford. If moths mate at random, the Hardy-Weinberg rule says how many of each to expect. The populations on the right are simulated by a seeded generator. They are not moths.",
+  "Left: how far the counts sit from the rule as the middle count changes. The green dot is the count in use. Below the dashed line, the gap is small enough to be chance. Right: 24 simulated populations that all start with half of each gene version. Chance alone pulls them apart. Orange is their average.",
+  "Change the middle count and watch the dot. Make the populations smaller and they drift faster. Press Cycle View to see the variety that is left, in coral, against what drift alone predicts, in green. Press the Mode button, then drag across the plot to keep only some of the populations."
+]
+
+[[notebook.citations]]
+label = "E. B. Ford (1971), Ecological Genetics, as worked through in Hardy-Weinberg principle"
+url = "https://en.wikipedia.org/wiki/Hardy%E2%80%93Weinberg_principle"
+license = "CC-BY-SA-4.0"
+
+[[notebook.citations]]
+label = "S. Wright (1931), Evolution in Mendelian Populations, Genetics 16: 97-159; background: Genetic drift"
+url = "https://en.wikipedia.org/wiki/Genetic_drift"
+license = "CC-BY-SA-4.0"
