@@ -58,7 +58,8 @@ const PAGES: [Page; 4] = [
             ("alpha", "OK:"),
             ("calib", "OK:"),
             ("noise", "OK:"),
-            ("shift", "OK:"),
+            // A lift of 0.10 already lets too many new points miss.
+            ("shift", "FALSIFIED:"),
         ],
     },
 ];
