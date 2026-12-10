@@ -3,7 +3,7 @@
 .ONESHELL:
 .SHELLFLAGS := -eu -c
 
-.PHONY: build gate site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c1-gate dds-c1-e2e dds-c2-gate dds-c2-e2e dds-c3-gate dds-c3-e2e dds-c4-gate dds-c4-e2e dds-c5-gate dds-c5-e2e dds-c6-gate dds-c6-e2e test sovereign-gate clean
+.PHONY: build gate cloud-bundle-check site-contracts e2e-probar e2e-games bashrs-lint comply coverage marketing-queue dds-c1-gate dds-c1-e2e dds-c2-gate dds-c2-e2e dds-c3-gate dds-c3-e2e dds-c4-gate dds-c4-e2e dds-c5-gate dds-c5-e2e dds-c6-gate dds-c6-e2e test sovereign-gate clean
 
 MANIFEST := site/Cargo.toml
 # The prerenderer takes the build stamp (real commit and committer time) as input and
@@ -55,6 +55,11 @@ MLOPS_CORE_MANIFEST := crates/mlops-core/Cargo.toml
 WEBOS_WEB_MANIFEST := crates/webos-web/Cargo.toml
 K8S_WEB_MANIFEST := crates/k8s-web/Cargo.toml
 MLOPS_WEB_MANIFEST := crates/mlops-web/Cargo.toml
+# The vendored cloud bundle is reproducible with exactly these tools.
+CLOUD_MANIFEST := crates/cloud-web/Cargo.toml
+CLOUD_RUSTC := 1.100.1
+CLOUD_WASM_BINDGEN := 0.2.118
+CLOUD_BUNDLE_MANIFEST ?= site/vendor/cloud/MANIFEST.toml
 DDS_C6_MANIFEST := crates/dds-c6-web/Cargo.toml
 QUEUE_DATE ?= $(shell date -u +%Y-%m-%d)
 SITE_NT ?= /tmp/interactive-paiml-site.nt
@@ -151,6 +156,29 @@ e2e-games: build
 	cargo run --locked --manifest-path $(MANIFEST) -p game-e2e -- --self-test
 	mkdir -p site/target
 	cargo run --locked --manifest-path $(MANIFEST) -p game-e2e -- --site site --public site/public --shapes contracts/games/game-played.shapes.yaml --out-nt site/target/game-played.nt
+
+# Opt-in: rebuild cloud_boot.js, cloud_web.js and cloud_web_bg.wasm from source into
+# <target>/cloud-pkg and fail unless each matches its SHA-256 in CLOUD_BUNDLE_MANIFEST.
+# Panic messages carry dependency paths, so the cargo home is remapped to a fixed name.
+cloud-bundle-check:
+	bash -c 'set -euo pipefail; \
+	  unset CARGO_ENCODED_RUSTFLAGS; \
+	  export RUSTFLAGS="--remap-path-prefix=$${CARGO_HOME:-$$HOME/.cargo}=/cargo"; \
+	  have=$$(rustc --version | cut -d" " -f2); \
+	  if [ "$$have" != "$(CLOUD_RUSTC)" ]; then echo "need rustc $(CLOUD_RUSTC), have $$have" >&2; exit 1; fi; \
+	  have=$$(wasm-bindgen --version | cut -d" " -f2); \
+	  if [ "$$have" != "$(CLOUD_WASM_BINDGEN)" ]; then echo "need wasm-bindgen $(CLOUD_WASM_BINDGEN), have $$have" >&2; exit 1; fi; \
+	  target_dir="$${CARGO_TARGET_DIR:-crates/cloud-web/target}"; \
+	  pkg_dir="$${target_dir}/cloud-pkg"; \
+	  mkdir -p "$$pkg_dir"; \
+	  cargo build --locked --manifest-path $(CLOUD_MANIFEST) --target wasm32-unknown-unknown --release; \
+	  wasm-bindgen --target web --no-typescript --out-dir "$$pkg_dir" "$${target_dir}/wasm32-unknown-unknown/release/cloud_web.wasm"; \
+	  cargo run --quiet --locked --manifest-path $(CLOUD_MANIFEST) --example cloud_boot > "$${pkg_dir}/cloud_boot.js"; \
+	  for f in cloud_boot.js cloud_web.js cloud_web_bg.wasm; do \
+	    grep -E "^\"$${f}\" = \"[0-9a-f]{64}\"\$$" "$(CLOUD_BUNDLE_MANIFEST)" | cut -d\" -f4 | xargs -I{} printf "%s  %s\n" {} "$$f"; \
+	  done > "$${pkg_dir}/SHA256SUMS"; \
+	  test "$$(wc -l < "$${pkg_dir}/SHA256SUMS")" -eq 3; \
+	  cd "$$pkg_dir" && sha256sum --strict --check SHA256SUMS'
 
 # LAB (#83, owner: course-builder): opt-in byte-ceiling & wasm-bindgen 0.2.118 check.
 # #83 owns adding the nightly schedule; graduates after 3 green nightly runs + operator approval.

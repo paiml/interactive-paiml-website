@@ -2,18 +2,21 @@
 name = "cloud-web"
 version = "0.1.0"
 edition = "2021"
-description = "3D AWS Load Balancer & Little's Law WebGL2 simulation compiled to WebAssembly"
+description = "3D AWS Load Balancer & Little's Law WebGL2 Cinema Stage compiled to WebAssembly"
 license = "MIT"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[dependencies]
-wasm-bindgen = "=0.2.118"
+[[example]]
+name = "cloud_boot"
+path = "examples/cloud_boot.rs"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
+    "CanvasRenderingContext2d",
     "CssStyleDeclaration",
     "Document",
     "DomRect",
@@ -22,6 +25,8 @@ web-sys = { version = "0.3", features = [
     "EventTarget",
     "HtmlCanvasElement",
     "HtmlElement",
+    "Location",
+    "MediaQueryList",
     "NodeList",
     "PointerEvent",
     "WebGl2RenderingContext",
