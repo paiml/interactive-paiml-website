@@ -305,19 +305,19 @@ title = "pmat SATD & dead-code zero-tolerance audit"
 tool = "pmat"
 command = "pmat analyze satd --path site/prerender --strict --include-tests --fail-on-violation --format summary && pmat analyze reachability --path site/prerender --fail-on-orphan && pmat analyze defects --path site/prerender"
 exit_code = 0
-sha256 = "a1f2758ba21fb5e5b2550fc86b7d4d026f516585e590da2cf8bbcfc25af6f55a"
+sha256 = "f000cd24b209723d17ec5189acf4731e66b5ab20f2c24c8f1f31051df7a30bd2"
 output = '''
 SATD Analysis Summary
-Found 0 SATD violations in 0 files (analysed 16 of 16 file(s) walked)
+Found 0 SATD violations in 0 files (analysed 17 of 17 file(s) walked)
 Total violations:  0
-Scope:  analysed 16 of 16 file(s) walked
+Scope:  analysed 17 of 17 file(s) walked
 Severity Distribution
   Critical: 0
   High: 0
   Medium: 0
   Low: 0
 
-all 16 tracked .rs file(s) are reachable from 14 target root(s)
+all 17 tracked .rs file(s) are reachable from 15 target root(s)
 
 Known Defects Report
   Total Files Scanned: 14
@@ -332,7 +332,7 @@ Exit code: 0 (no critical defects)
 
 [[terminal]]
 slug = "pv-extract-rdf-diff"
-title = "pv extract --check: does the committed RDF graph match its contracts?"
+title = "pv extract --check: rebuild the RDF triples from the contracts and compare them with the committed file"
 tool = "pv"
 command = "pv extract --check contracts/site && sha256sum contracts/site/contracts.nt"
 exit_code = 0
@@ -372,16 +372,18 @@ output = '''
 
 [[terminal]]
 slug = "wasm-opt-size-budget"
-title = "wasm-opt -Oz on a shipped notebook bundle vs the 58,368-byte ceiling"
+title = "wasm-opt -Oz on a notebook bundle, gzipped, checked against a 58,368-byte budget"
 tool = "wasm-opt"
-command = "wasm-opt -Oz -all site/public/nb-pack-03/*.wasm -o target/oz.wasm && gzip -9 -c target/oz.wasm > target/oz.wasm.gz && wc -c site/public/nb-pack-03/*.wasm target/oz.* && test $(wc -c < target/oz.wasm.gz) -le 58368"
+command = "wasm-opt -Oz -all site/public/nb-pack-03/*.wasm -o target/oz.wasm && gzip -9 -c target/oz.wasm > target/oz.wasm.gz && wc -c site/public/nb-pack-03/*.wasm target/oz.* && echo budget for oz.wasm.gz: 58368 && wc -c < target/oz.wasm.gz | awk '{exit $1 > 58368}' && echo oz.wasm.gz is within budget"
 exit_code = 0
-sha256 = "593435f6da50b9a478881abd9e7399b0ce5fe24b5c1f3b814770cf768e4d0854"
+sha256 = "f2cd57b57cc4b97f287a002928d3e99d254ab33de4d4029e48979226ed97e640"
 output = '''
-116914 site/public/nb-pack-03/nb_pack_03_web_bg.74151318cdc62178.wasm
-114493 target/oz.wasm
- 52206 target/oz.wasm.gz
-283613 total
+117147 site/public/nb-pack-03/nb_pack_03_web_bg.697d372b5888e4a6.wasm
+116589 target/oz.wasm
+ 53241 target/oz.wasm.gz
+286977 total
+budget for oz.wasm.gz: 58368
+oz.wasm.gz is within budget
 '''
 
 [[terminal]]
@@ -401,11 +403,11 @@ title = "site-gates: turn the built site into a graph and check its shapes"
 tool = "site-gates"
 command = "cargo run -q --locked --manifest-path site/Cargo.toml -p site-gates -- --emit-nt target/site.nt site site/public && wc -l target/site.nt && pv shape-validate --shapes site/gates/shapes.yaml target/site.nt"
 exit_code = 0
-sha256 = "09d30fc05ccb23731402dcd3baa4b88d96cc3956900995267071f7e43560dea6"
+sha256 = "f51dae7bcef868115fad653a1a2ec58a4974bde6eb396783726a32927c0d27be"
 output = '''
 site-gates: conforms
-5664 target/site.nt
-pv shape-validate: conforms: 18 shape(s), 801 focus node(s), 0 violation(s), 0 warning(s)
+5656 target/site.nt
+pv shape-validate: conforms: 18 shape(s), 799 focus node(s), 0 violation(s), 0 warning(s)
 '''
 
 [[terminal]]
@@ -470,7 +472,7 @@ data/fred_federal_debt_gdp_annual.csv: OK
 
 [[terminal]]
 slug = "sovereign-gate-dry-run"
-title = "Dry run: the commands make sovereign-gate would run, counted"
+title = "Dry run of make sovereign-gate: the 12 most common commands, counted"
 tool = "make"
 command = "make -n sovereign-gate | cut -d' ' -f1-2 | sort | uniq -c | sort -rn | head -n 12"
 exit_code = 0

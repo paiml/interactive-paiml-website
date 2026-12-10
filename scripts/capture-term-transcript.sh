@@ -195,15 +195,15 @@ capture_factory_rows() {
     local out="$1"
     local dir="$2"
     prepare_factory_inputs "${dir}"
-    capture_run "${out}" "${REPO_ROOT}" "pv-extract-rdf-diff" "pv extract --check: does the committed RDF graph match its contracts?" "pv" "pv extract --check contracts/site && sha256sum contracts/site/contracts.nt"
+    capture_run "${out}" "${REPO_ROOT}" "pv-extract-rdf-diff" "pv extract --check: rebuild the RDF triples from the contracts and compare them with the committed file" "pv" "pv extract --check contracts/site && sha256sum contracts/site/contracts.nt"
     capture_run "${out}" "${dir}" "apr-quantize-verify-sha" "apr quantize: a small synthetic F32 model to F16, with both SHA-256s" "apr" "apr quantize --json -s fp16 -o tiny-fp16.apr tiny.apr && sha256sum tiny.apr tiny-fp16.apr"
-    capture_run "${out}" "${REPO_ROOT}" "wasm-opt-size-budget" "wasm-opt -Oz on a shipped notebook bundle vs the 58,368-byte ceiling" "wasm-opt" "wasm-opt -Oz -all site/public/nb-pack-03/*.wasm -o target/oz.wasm && gzip -9 -c target/oz.wasm > target/oz.wasm.gz && wc -c site/public/nb-pack-03/*.wasm target/oz.* && test \$(wc -c < target/oz.wasm.gz) -le 58368"
+    capture_run "${out}" "${REPO_ROOT}" "wasm-opt-size-budget" "wasm-opt -Oz on a notebook bundle, gzipped, checked against a 58,368-byte budget" "wasm-opt" "wasm-opt -Oz -all site/public/nb-pack-03/*.wasm -o target/oz.wasm && gzip -9 -c target/oz.wasm > target/oz.wasm.gz && wc -c site/public/nb-pack-03/*.wasm target/oz.* && echo budget for oz.wasm.gz: 58368 && wc -c < target/oz.wasm.gz | awk '{exit \$1 > 58368}' && echo oz.wasm.gz is within budget"
     capture_run "${out}" "${REPO_ROOT}" "site-prerender-determinism" "Build this site twice and compare every file byte for byte" "site-prerender" "make -s build && cp -r site/public target/first && make -s build && diff -rq target/first site/public && find site/public -type f | wc -l"
     capture_run "${out}" "${REPO_ROOT}" "site-gates-offline-shacl" "site-gates: turn the built site into a graph and check its shapes" "site-gates" "cargo run -q --locked --manifest-path site/Cargo.toml -p site-gates -- --emit-nt target/site.nt site site/public && wc -l target/site.nt && pv shape-validate --shapes site/gates/shapes.yaml target/site.nt"
     capture_run "${out}" "${REPO_ROOT}" "bashrs-deploy-selftest" "Lint the deploy script with bashrs and shellcheck, then self-test it" "bashrs" "bashrs lint --level warning --fail-on warning deploy/deploy.sh 2>/dev/null && shellcheck -S error deploy/deploy.sh && bash deploy/deploy.sh --self-test"
     capture_run "${out}" "${REPO_ROOT}" "pmat-tdg-score-report" "pmat tdg: the quality grade of one Rust file, part by part" "pmat" "pmat tdg site/prerender/src/termtape.rs --format markdown --include-components"
     capture_run "${out}" "${REPO_ROOT}/site/content/finance" "finance-dataset-sha256" "Check the finance data files against their recorded SHA-256 hashes" "sha256sum" "awk -F'\"' '/^file/{f=\$2} /^sha256/{print \$2 \"  \" f}' finance-datasets.lock.toml | sha256sum -c"
-    capture_run "${out}" "${REPO_ROOT}" "sovereign-gate-dry-run" "Dry run: the commands make sovereign-gate would run, counted" "make" "make -n sovereign-gate | cut -d' ' -f1-2 | sort | uniq -c | sort -rn | head -n 12"
+    capture_run "${out}" "${REPO_ROOT}" "sovereign-gate-dry-run" "Dry run of make sovereign-gate: the 12 most common commands, counted" "make" "make -n sovereign-gate | cut -d' ' -f1-2 | sort | uniq -c | sort -rn | head -n 12"
 }
 
 capture_all() {
