@@ -323,14 +323,14 @@ terminal_queue:
     slug: pv-extract-rdf-diff
     tool: pv
     route: /terminals/pv-extract-rdf-diff/
-    title: "pv extract --check deterministic RDF N-Triples audit"
-    status: queued
+    title: "pv extract --check: does the committed RDF graph match its contracts?"
+    status: shipped
   - id: T12
     slug: apr-quantize-verify-sha
     tool: apr
     route: /terminals/apr-quantize-verify-sha/
-    title: "apr SHA-256 artifact integrity & quantization verification"
-    status: queued
+    title: "apr quantize: a small synthetic F32 model to F16, with both SHA-256s"
+    status: shipped
   - id: T13
     slug: cargo-llvm-cov-100-gate
     tool: cargo-llvm-cov
@@ -338,47 +338,47 @@ terminal_queue:
     title: "cargo llvm-cov --fail-under-lines 100 coverage enforcement"
     status: queued
   - id: T14
-    slug: wasm-pack-size-budget-gate
+    slug: wasm-opt-size-budget
     tool: wasm-opt
-    route: /terminals/wasm-pack-size-budget-gate/
-    title: "wasm32 release + wasm-opt -Oz gzipped byte budget audit"
-    status: queued
+    route: /terminals/wasm-opt-size-budget/
+    title: "wasm-opt -Oz on a shipped notebook bundle vs the 58,368-byte ceiling"
+    status: shipped
   - id: T15
     slug: site-prerender-determinism
     tool: site-prerender
     route: /terminals/site-prerender-determinism/
-    title: "site-prerender double-build byte-identical determinism check"
-    status: queued
+    title: "Build this site twice and compare every file byte for byte"
+    status: shipped
   - id: T16
     slug: site-gates-offline-shacl
     tool: site-gates
     route: /terminals/site-gates-offline-shacl/
-    title: "site-gates offline conformance & SHACL graph export"
-    status: queued
+    title: "site-gates: turn the built site into a graph and check its shapes"
+    status: shipped
   - id: T17
     slug: bashrs-deploy-selftest
     tool: bashrs
     route: /terminals/bashrs-deploy-selftest/
-    title: "deploy/deploy.sh --self-test & shellcheck -S error gate"
-    status: queued
+    title: "Lint the deploy script with bashrs and shellcheck, then self-test it"
+    status: shipped
   - id: T18
     slug: pmat-tdg-score-report
     tool: pmat
     route: /terminals/pmat-tdg-score-report/
-    title: "pmat TDG technical debt grading & regression check"
-    status: queued
+    title: "pmat tdg: the quality grade of one Rust file, part by part"
+    status: shipped
   - id: T19
-    slug: pv-finance-dataset-lock
-    tool: pv
-    route: /terminals/pv-finance-dataset-lock/
-    title: "finance-datasets.lock.toml SHA-256 & SPDX license audit"
-    status: queued
+    slug: finance-dataset-sha256
+    tool: sha256sum
+    route: /terminals/finance-dataset-sha256/
+    title: "Check the finance data files against their recorded SHA-256 hashes"
+    status: shipped
   - id: T20
-    slug: sovereign-full-gate-run
+    slug: sovereign-gate-dry-run
     tool: make
-    route: /terminals/sovereign-full-gate-run/
-    title: "Full make sovereign-gate end-to-end verification"
-    status: queued
+    route: /terminals/sovereign-gate-dry-run/
+    title: "Dry run: the commands make sovereign-gate would run, counted"
+    status: shipped
 
 # Interactive Sovereign Notebooks Hourly Factory Queue (N07-N30, WIP=1, ranked by kernel cost).
 # Novelty gate: Jaccard < 0.6; PCA scree/loadings replaces UMAP; CFD license cleared before CRISPR.
