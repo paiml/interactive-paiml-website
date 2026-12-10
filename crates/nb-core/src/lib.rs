@@ -53,20 +53,15 @@ register_notebooks! {
     "pack11", n11_pca, N11Pca, "N11", "pca_scree_loadings_biplot", "pca-scree-loadings-biplot", "Principal Component Analysis: Scree Plot, Loadings & Biplot", 1901, n11_pca::ROWS, "scale=0\nunit=3.00\nnoise=0.50\ntilt=0", n11_pca::eval;
     "pack12", n12_kmeans, N12Kmeans, "N12", "kmeans_elbow_silhouette_drift", "kmeans-elbow-silhouette-drift", "K-Means Clustering: Elbow & Silhouette", 1957, n12_kmeans::ROWS, "k=3\ninit=0\nspread=0.80\nshift=0.00", n12_kmeans::eval;
     "pack13", n13_optimizers, N13Optimizers, "N13", "gradient_descent_momentum_adam", "gradient-descent-momentum-adam", "Gradient Descent, Nesterov Momentum & Adam", 1960, n13_optimizers::STEPS, "surface=0\nkappa=50\nstep=1.00\nmomentum=0.90\nadam=0.10", n13_optimizers::eval;
+    "pack14", n14_conformal, N14Conformal, "N14", "conformal_prediction_intervals", "conformal-prediction-intervals", "Split Conformal Prediction Intervals", 2005, n14_conformal::ROWS, "alpha=0.10\ncalib=60\nnoise=0.30\nmethod=0\nshift=0.00", n14_conformal::eval;
+    "pack15", n15_cart_pruning, N15CartPruning, "N15", "decision_tree_gini_entropy_pruning", "decision-tree-gini-entropy-pruning", "CART Gini vs Entropy Splits & Cost-Complexity Pruning", n15_cart_pruning::SEED, n15_cart_pruning::TRAIN_ROWS, "criterion=0\nmax_depth=6\nalpha=0.020\nflip=0.15", n15_cart_pruning::eval;
+    "pack16", n16_logistic_platt, N16LogisticPlatt, "N16", "logistic_log_loss_calibration", "logistic-log-loss-calibration", "IRLS Logistic Regression, Log-Loss & Platt Scaling", n16_logistic_platt::SEED, n16_logistic_platt::TRAIN_ROWS, "sharpen=3.00\ncal_shift=0.00\nslope=1.50\nview=0", n16_logistic_platt::eval;
+    "pack17", n17_michaelis_menten, N17MichaelisMenten, "N17", "michaelis_menten_enzyme_kinetics", "michaelis-menten-enzyme-kinetics", "Michaelis-Menten Enzyme Kinetics & Lineweaver-Burk Residuals", 1974, n17_michaelis_menten::TREATED.len(), "state=0\nlow_scale=1.00\nmin_conc=0.00\nview=0", n17_michaelis_menten::eval;
+    "pack18", n18_drift, N18Drift, "N18", "hardy_weinberg_wright_fisher_drift", "hardy-weinberg-wright-fisher-drift", "Hardy-Weinberg Equilibrium & Wright-Fisher Genetic Drift", n18_drift::SEED, n18_drift::POPULATIONS, "middle=138\npop_size=50\ngenerations=40\nadvantage=0.00\nview=0", n18_drift::eval;
 }
 
 #[cfg(feature = "n11-n14")]
 pub mod n11_n14;
-#[cfg(feature = "pack14")]
-pub mod n14_conformal;
-#[cfg(feature = "pack15")]
-pub mod n15_cart_pruning;
-#[cfg(feature = "pack16")]
-pub mod n16_logistic_platt;
-#[cfg(feature = "pack17")]
-pub mod n17_michaelis_menten;
-#[cfg(feature = "pack18")]
-pub mod n18_drift;
 #[cfg(feature = "kit")]
 pub mod nb_kit;
 
@@ -119,71 +114,8 @@ struct NotebookMeta {
     eval: EvalFn,
 }
 
-const REGISTRY: &[NotebookMeta] = &[
-    #[cfg(feature = "pack14")]
-    NotebookMeta {
-        id: NotebookId::N14Conformal,
-        code: "N14",
-        preset: "conformal_prediction_intervals",
-        slug: "conformal-prediction-intervals",
-        title: "Split Conformal Prediction Intervals",
-        seed: 2005,
-        rows: n14_conformal::ROWS,
-        default_spec: "alpha=0.10\ncalib=60\nnoise=0.30\nmethod=0\nshift=0.00",
-        eval: n14_conformal::eval,
-    },
-    #[cfg(feature = "pack15")]
-    NotebookMeta {
-        id: NotebookId::N15CartPruning,
-        code: "N15",
-        preset: "decision_tree_gini_entropy_pruning",
-        slug: "decision-tree-gini-entropy-pruning",
-        title: "CART Gini vs Entropy Splits & Cost-Complexity Pruning",
-        seed: n15_cart_pruning::SEED,
-        rows: n15_cart_pruning::TRAIN_ROWS,
-        default_spec: "criterion=0\nmax_depth=6\nalpha=0.020\nflip=0.15",
-        eval: n15_cart_pruning::eval,
-    },
-    #[cfg(feature = "pack16")]
-    NotebookMeta {
-        id: NotebookId::N16LogisticPlatt,
-        code: "N16",
-        preset: "logistic_log_loss_calibration",
-        slug: "logistic-log-loss-calibration",
-        title: "IRLS Logistic Regression, Log-Loss & Platt Scaling",
-        seed: n16_logistic_platt::SEED,
-        rows: n16_logistic_platt::TRAIN_ROWS,
-        default_spec: "sharpen=3.00\ncal_shift=0.00\nslope=1.50\nview=0",
-        eval: n16_logistic_platt::eval,
-    },
-    #[cfg(feature = "pack17")]
-    NotebookMeta {
-        id: NotebookId::N17MichaelisMenten,
-        code: "N17",
-        preset: "michaelis_menten_enzyme_kinetics",
-        slug: "michaelis-menten-enzyme-kinetics",
-        title: "Michaelis-Menten Enzyme Kinetics & Lineweaver-Burk Residuals",
-        seed: 1974,
-        rows: n17_michaelis_menten::TREATED.len(),
-        default_spec: "state=0\nlow_scale=1.00\nmin_conc=0.00\nview=0",
-        eval: n17_michaelis_menten::eval,
-    },
-    #[cfg(feature = "pack18")]
-    NotebookMeta {
-        id: NotebookId::N18Drift,
-        code: "N18",
-        preset: "hardy_weinberg_wright_fisher_drift",
-        slug: "hardy-weinberg-wright-fisher-drift",
-        title: "Hardy-Weinberg Equilibrium & Wright-Fisher Genetic Drift",
-        seed: n18_drift::SEED,
-        rows: n18_drift::POPULATIONS,
-        default_spec: "middle=138\npop_size=50\ngenerations=40\nadvantage=0.00\nview=0",
-        eval: n18_drift::eval,
-    },
-];
-
 fn registry() -> impl Iterator<Item = &'static NotebookMeta> {
-    MACRO_REGISTRY.iter().chain(REGISTRY.iter())
+    MACRO_REGISTRY.iter()
 }
 
 impl NotebookId {
@@ -407,6 +339,11 @@ mod tests {
             NotebookId::N11Pca,
             NotebookId::N12Kmeans,
             NotebookId::N13Optimizers,
+            NotebookId::N14Conformal,
+            NotebookId::N15CartPruning,
+            NotebookId::N16LogisticPlatt,
+            NotebookId::N17MichaelisMenten,
+            NotebookId::N18Drift,
         ] {
             assert_eq!(NotebookId::from_attr(id.slug()), Some(id));
             assert_eq!(NotebookId::from_attr(id.meta().code), Some(id));
