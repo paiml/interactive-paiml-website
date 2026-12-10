@@ -486,6 +486,18 @@ pub struct FinanceEntry {
     pub citations: Vec<FinanceCitation>,
 }
 
+impl FinanceEntry {
+    /// The data's vintage as shown to readers. A page with made-up inputs (CC0) has no data to
+    /// date, so its authoring date isn't shown as one.
+    pub fn vintage_label(&self) -> &str {
+        if self.license_spdx == "CC0-1.0" {
+            "None (illustrative values)"
+        } else {
+            &self.vintage_date
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TerminalsFile {

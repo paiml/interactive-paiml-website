@@ -1,8 +1,8 @@
 //! F12: Sovereign Debt-to-GDP Dynamics (r - g) & Primary Balance (`federal-debt-to-gdp-dynamics`).
 //! Pure-Rust `f64` exact debt-to-GDP recurrence `b_t = ((1 + r)/(1 + g)) * b_{t-1} - pb`
 //! with step identity `Delta(b_t) = ((r - g)/(1 + g)) * b_{t-1} - pb` and stabilization
-//! fixed-point threshold `pb* = ((r - g)/(1 + g)) * b0`, grounded in FRED `GFDEGDQ188S`
-//! and OMB Historical Table 7.1 (1966-2024, US-Gov-PD).
+//! fixed-point threshold `pb* = ((r - g)/(1 + g)) * b0`, beside the FRED `GFDEGDQ188S` debt
+//! ratio (1966-2024). The primary balance column is approximate, not the published series.
 
 use crate::common::{
     check_tol, fmt_fixed2, fmt_fixed4, fmt_sci1, in_closed, parse_kv_pairs, quantize_4,
@@ -176,7 +176,7 @@ pub const ALL_DEBT_REGIMES: [DebtRegime; 5] = [
 
 const DEBT_REGIME_SPECS: [(&str, DebtParams); 5] = [
     (
-        "2024 CBO Baseline (r=3.4%, g=4.1%, pb=-3.1%)",
+        "2024 Example (r=3.4%, g=4.1%, pb=-3.1%)",
         DebtParams {
             r_pct: 3.4000,
             g_pct: 4.1000,
@@ -186,7 +186,7 @@ const DEBT_REGIME_SPECS: [(&str, DebtParams); 5] = [
         },
     ),
     (
-        "1998-2000 Surplus Consolidation (pb=+2.2%)",
+        "1998-2000 Surplus Example (pb=+2.2%)",
         DebtParams {
             r_pct: 6.0000,
             g_pct: 6.0000,

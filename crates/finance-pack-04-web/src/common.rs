@@ -23,7 +23,7 @@ impl SimPreset {
 
     pub fn hud_title(self) -> &'static str {
         match self {
-            Self::TaylorRuleFedFunds => "TAYLOR RULE vs EFFECTIVE FED FUNDS RATE (F07)",
+            Self::TaylorRuleFedFunds => "TAYLOR RULE vs FED FUNDS, APPROXIMATE GAP (F07)",
             Self::HousingPriceIndexFhfa => "US REAL HOME PRICES & PRICE-TO-INCOME (F08)",
         }
     }

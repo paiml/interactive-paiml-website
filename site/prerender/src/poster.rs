@@ -1270,15 +1270,15 @@ fn finance_risk_graphic(slug: &str, t: &Tokens) -> Option<String> {
     ))
 }
 
-/// Generate a deterministic SVG poster for a cited financial simulation (`<= 4,000 B`).
+/// Generate a deterministic SVG poster for a financial simulation (`<= 4,000 B`).
 pub fn finance_poster(f: &FinanceEntry, t: &Tokens) -> String {
     let body = finance_core_graphic(&f.slug, t)
         .or_else(|| finance_macro_graphic(&f.slug, t))
         .or_else(|| finance_portfolio_graphic(&f.slug, t))
         .or_else(|| finance_risk_graphic(&f.slug, t))
         .unwrap_or_else(|| finance_rates_graphic(&f.slug, t));
-    let badge = format!("{} // CITED FINANCE ({})", f.finance_id, f.license_spdx);
-    let footer = format!("vintage: {} | pack: {}", f.vintage_date, f.bundle);
+    let badge = format!("{} // FINANCE ({})", f.finance_id, f.license_spdx);
+    let footer = format!("vintage: {} | pack: {}", f.vintage_label(), f.bundle);
     wrap_poster(t, &badge, &f.title, &footer, &body)
 }
 
