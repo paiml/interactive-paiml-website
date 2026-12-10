@@ -31,6 +31,30 @@ prose_cells = [
   "Use Brush mode to cross-filter rows through the acyclic SelectionMask source node without creating reactive DAG cycles, or click Falsify to perturb the Anscombe III outlier from 12.74 to 25.00 and observe the live assertion flip from OK to FALSIFIED. Export canonical zero-timestamp .apr-nb.json, NBFormat v4.5 .ipynb, .svg, or .png artifacts directly from the browser."
 ]
 
+[[notebook.param_control]]
+kind = "select"
+key = "view"
+label = "Active View"
+options = [["0", "Anscombe Quartet (4x11)"], ["1", "UC Berkeley Simpson's Paradox"]]
+
+[[notebook.param_control]]
+kind = "range"
+key = "outlier_y3"
+label = "Anscombe III Outlier y3"
+min = "5.00"
+max = "25.00"
+step = "0.02"
+val = "12.74"
+
+[[notebook.param_control]]
+kind = "range"
+key = "dept_a_weight"
+label = "Dept A Applicant Weight"
+min = "0.25"
+max = "3.00"
+step = "0.05"
+val = "1.00"
+
 [[notebook.citations]]
 label = "F. J. Anscombe (1973), Graphs in Statistical Analysis, The American Statistician 27(1): 17-21"
 url = "https://en.wikipedia.org/wiki/Anscombe%27s_quartet"
@@ -73,6 +97,51 @@ prose_cells = [
   "Adjust start_year, end_year, period, or trend_win in the parameter cell to recompute the reactive DAG, or click Falsify to set cpi_scale=0.00 and trigger the log-domain falsification guard. All plots share a single gg-core PlotIr display list across Canvas2D, SVG export, and NBFormat v4.5 .ipynb output."
 ]
 
+[[notebook.param_control]]
+kind = "range"
+key = "start_year"
+label = "Start Year"
+min = "1913"
+max = "1990"
+step = "1"
+val = "1950"
+
+[[notebook.param_control]]
+kind = "range"
+key = "end_year"
+label = "End Year"
+min = "1995"
+max = "2024"
+step = "1"
+val = "2024"
+
+[[notebook.param_control]]
+kind = "range"
+key = "period"
+label = "Cycle Period (years)"
+min = "4"
+max = "20"
+step = "1"
+val = "10"
+
+[[notebook.param_control]]
+kind = "range"
+key = "trend_win"
+label = "LOESS Trend Window"
+min = "5"
+max = "31"
+step = "2"
+val = "15"
+
+[[notebook.param_control]]
+kind = "range"
+key = "cpi_scale"
+label = "CPI Scale Multiplier"
+min = "0.20"
+max = "3.00"
+step = "0.05"
+val = "1.00"
+
 [[notebook.citations]]
 label = "R. B. Cleveland, W. S. Cleveland, J. E. McRae & I. Terpenning (1990), STL: A Seasonal-Trend Decomposition Procedure Based on Loess, Journal of Official Statistics 6(1): 3-73"
 url = "https://www.scb.se/contentassets/ca21efb41fee47d293bbee5bf7be7fb3/stl-a-seasonal-trend-decomposition-procedure-based-on-loess.pdf"
@@ -114,6 +183,39 @@ prose_cells = [
   "Click Falsify to inject a negative penalty lambda=-0.5000 and verify the live assertion flips from OK to FALSIFIED. Cross-link to the sibling .apr Ridge Regression studio to compare live tensor weights."
 ]
 
+[[notebook.param_control]]
+kind = "select"
+key = "model"
+label = "Regularization Penalty"
+options = [["0", "Ridge (L2 Gauss-Jordan)"], ["1", "Lasso (L1 Coordinate Descent)"]]
+
+[[notebook.param_control]]
+kind = "range"
+key = "degree"
+label = "Chebyshev Degree"
+min = "1"
+max = "12"
+step = "1"
+val = "5"
+
+[[notebook.param_control]]
+kind = "range"
+key = "lambda"
+label = "Regularization Lambda"
+min = "0.0000"
+max = "1.0000"
+step = "0.0100"
+val = "0.0500"
+
+[[notebook.param_control]]
+kind = "range"
+key = "noise_std"
+label = "Observation Noise Std"
+min = "0.05"
+max = "1.00"
+step = "0.05"
+val = "0.25"
+
 [[notebook.citations]]
 label = "Bias-variance decomposition & Ridge/Lasso regularization (Hastie, Tibshirani & Friedman, ESL)"
 url = "https://en.wikipedia.org/wiki/Bias%E2%80%93variance_tradeoff"
@@ -150,6 +252,42 @@ prose_cells = [
   "Population Stability Index (PSI) partitions production scores against reference-cohort quantiles with Laplace smoothing (alpha = 0.5) to guarantee finite, non-negative drift diagnostics even when extreme bins are sparse."
 ]
 
+[[notebook.param_control]]
+kind = "range"
+key = "drift_shift"
+label = "Covariate Drift Shift"
+min = "0.00"
+max = "2.00"
+step = "0.05"
+val = "0.45"
+
+[[notebook.param_control]]
+kind = "range"
+key = "temp_scale"
+label = "Temperature Scaling"
+min = "0.30"
+max = "3.00"
+step = "0.05"
+val = "1.35"
+
+[[notebook.param_control]]
+kind = "range"
+key = "bins"
+label = "Calibration Bins"
+min = "4"
+max = "20"
+step = "1"
+val = "10"
+
+[[notebook.param_control]]
+kind = "range"
+key = "pos_rate"
+label = "Positive Class Rate"
+min = "0.10"
+max = "0.90"
+step = "0.05"
+val = "0.35"
+
 [[notebook.citations]]
 label = "T. Fawcett (2006), An introduction to ROC analysis, Pattern Recognition Letters 27(8): 861-874"
 url = "https://en.wikipedia.org/wiki/Receiver_operating_characteristic"
@@ -184,6 +322,33 @@ prose_cells = [
   "This notebook executes exact Benjamini-Hochberg adjustment over curated Bioconductor airway (GSE52778, dexamethasone-treated human airway smooth muscle) precomputed DESeq2 v1.44.0 GLM statistics. Canonical glucocorticoid targets such as TSC22D3, FKBP5, PER1, and DUSP1 appear in the upper-right upregulated quadrant while pro-inflammatory cytokines IL6 and CXCL8 are strongly downregulated.",
   "Switch to Brush mode to select a region of the composed gg-core volcano plot and cross-filter the summary gene table cleanly through the acyclic SelectionMask source node."
 ]
+
+[[notebook.param_control]]
+kind = "range"
+key = "lfc_thresh"
+label = "Log2 Fold-Change Threshold"
+min = "0.25"
+max = "3.00"
+step = "0.05"
+val = "1.00"
+
+[[notebook.param_control]]
+kind = "range"
+key = "fdr_alpha"
+label = "BH-FDR Alpha"
+min = "0.0050"
+max = "0.2500"
+step = "0.0050"
+val = "0.0500"
+
+[[notebook.param_control]]
+kind = "range"
+key = "min_base_mean"
+label = "Min BaseMean Filter"
+min = "0.00"
+max = "100.00"
+step = "2.00"
+val = "10.00"
 
 [[notebook.citations]]
 label = "Y. Benjamini & Y. Hochberg (1995), Controlling the False Discovery Rate, JRSS-B 57(1): 289-300; Himes et al. (2014) airway GSE52778"
