@@ -104,9 +104,32 @@ jobs:
       - name: PMAT Compliance Gate
         run: pmat comply check
 
+  # One matrix job, so `gate.needs` keeps listing `site-e2e`: a failed, cancelled or
+  # skipped leg fails the job, and `gate` fails with it. The playbook leg owns the
+  # probador playbook, fmt, clippy and the lib tests, and checks that every
+  # site/e2e/tests/*.rs file is in exactly one shard. Each other leg runs its files.
   site-e2e:
+    name: site-e2e (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: playbook
+            files: ""
+          - shard: e2e
+            files: e2e
+          - shard: dds-c1-c2
+            files: dds_c1_e2e dds_c2_e2e
+          - shard: dds-c3-c4
+            files: dds_c3_e2e dds_c4_e2e
+          - shard: dds-c5-c6
+            files: dds_c5_e2e dds_c6_e2e
+          - shard: notebooks
+            files: notebooks_e2e notebooks_n11_n14_e2e notebooks_n15_n18_e2e
+          - shard: cloud-flagship-misc
+            files: cloud_e2e flagship_wave1b_e2e layout_audit mp4_export
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/gate-setup
@@ -116,13 +139,44 @@ jobs:
           export SITE_COMMIT="$(git rev-parse HEAD)"
           export SITE_COMMIT_TIME="$(git show -s --format=%cI HEAD)"
           cargo run --locked -p site-prerender -- . public
-      - name: E2E Playbook & Headless Chrome Probar Gate
+      - name: Every site/e2e/tests file is in exactly one shard
+        if: matrix.shard == 'playbook'
         run: |
-          probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out
-          cd site/e2e
+          set -euo pipefail
+          export LC_ALL=C
+          listed="$(yq -o=json '.jobs["site-e2e"].strategy.matrix.include' .github/workflows/gate.yml | jq -r '.[].files' | tr ' ' '\n' | sed '/^$/d' | sort)"
+          actual="$(cd site/e2e/tests && for f in *.rs; do echo "${f%.rs}"; done | sort)"
+          dupes="$(uniq -d <<< "${listed}")"
+          missing="$(comm -23 <(echo "${actual}") <(echo "${listed}"))"
+          unknown="$(comm -13 <(echo "${actual}") <(echo "${listed}"))"
+          test -z "${dupes}" || { echo "in two shards: ${dupes}" >&2; exit 1; }
+          test -z "${missing}" || { echo "in no shard: ${missing}" >&2; exit 1; }
+          test -z "${unknown}" || { echo "shard names no test file: ${unknown}" >&2; exit 1; }
+          echo "test files, each in exactly one shard: $(wc -l <<< "${actual}")"
+      - name: E2E Playbook & Headless Chrome Probar Gate
+        if: matrix.shard == 'playbook'
+        run: probador playbook playbooks/site-e2e.yaml --fail-fast --mutate -o /tmp/probar-out
+      - name: Format, Clippy & Lib Tests
+        if: matrix.shard == 'playbook'
+        working-directory: site/e2e
+        run: |
           cargo fmt -- --check
           cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+          cargo test --locked --lib --doc
+      - name: Integration Test Files (this shard)
+        if: matrix.files != ''
+        working-directory: site/e2e
+        run: |
+          set -euo pipefail
+          ran=0
+          for t in ${{ matrix.files }}; do
+            echo "::group::${t}"
+            cargo test --locked --test "${t}"
+            echo "::endgroup::"
+            ran=$((ran + 1))
+          done
+          echo "test files run (this shard): ${ran}"
+          test "${ran}" -gt 0
 
   # Crates whose commands differ from the crates matrix below, kept verbatim.
   crates-custom:
