@@ -33,6 +33,8 @@ FP05_MANIFEST := crates/finance-pack-05-web/Cargo.toml
 FP06_MANIFEST := crates/finance-pack-06-web/Cargo.toml
 FP07_MANIFEST := crates/finance-pack-07-web/Cargo.toml
 FP08_MANIFEST := crates/finance-pack-08-web/Cargo.toml
+FP09_MANIFEST := crates/finance-pack-09-web/Cargo.toml
+FP10_MANIFEST := crates/finance-pack-10-web/Cargo.toml
 GG_MANIFEST := crates/gg-core/Cargo.toml
 NB_CORE_MANIFEST := crates/nb-core/Cargo.toml
 NB01_MANIFEST := crates/nb-pack-01-web/Cargo.toml
@@ -119,6 +121,8 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(FP06_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(FP07_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(FP08_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(FP09_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(FP10_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --manifest-path $(GG_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB_CORE_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB01_MANIFEST) --show-missing-lines --fail-under-lines 100
@@ -575,6 +579,14 @@ test: build gate
 	cargo clippy --locked --manifest-path $(FP08_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(FP08_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(FP08_MANIFEST)
+	cargo fmt --manifest-path $(FP09_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(FP09_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(FP09_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(FP09_MANIFEST)
+	cargo fmt --manifest-path $(FP10_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(FP10_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(FP10_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(FP10_MANIFEST)
 	cargo fmt --manifest-path $(GG_MANIFEST) -- --check
 	cargo clippy --manifest-path $(GG_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --manifest-path $(GG_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
