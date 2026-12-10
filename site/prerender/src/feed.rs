@@ -604,13 +604,11 @@ pub fn render_api_surfaces(c: &Content) -> String {
 }
 
 fn days_in_month(year: u32, month: u32) -> u32 {
+    const DAYS: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        _ => 28,
-    }
+    let extra = u32::from(month == 2 && leap);
+    DAYS.get(month.wrapping_sub(1) as usize)
+        .map_or(28, |days| days + extra)
 }
 
 fn parse_iso_date(date: &str) -> Option<(u32, u32, u32)> {
@@ -855,6 +853,17 @@ mod tests {
         )
         .is_err());
         assert_eq!(truncate_summary(&"x".repeat(400), 40).chars().count(), 40);
+    }
+
+    #[test]
+    fn days_in_month_follows_the_gregorian_calendar() {
+        let year_2026: Vec<u32> = (1..=12).map(|m| days_in_month(2026, m)).collect();
+        assert_eq!(year_2026, [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]);
+        assert_eq!(days_in_month(2024, 2), 29);
+        assert_eq!(days_in_month(2000, 2), 29);
+        assert_eq!(days_in_month(2100, 2), 28);
+        assert_eq!(days_in_month(2024, 0), 28);
+        assert_eq!(days_in_month(2024, 13), 28);
     }
 
     #[test]

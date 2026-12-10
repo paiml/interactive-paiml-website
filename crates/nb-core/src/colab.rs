@@ -999,6 +999,20 @@ const BUTTONS: &[(NotebookId, [&str; 3])] = &[
             "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
         ],
     ),
+    #[cfg(feature = "pack11")]
+    (NotebookId::N11Pca, ["scale=0", "scale=1", "tilt=30"]),
+    #[cfg(feature = "pack12")]
+    (NotebookId::N12Kmeans, ["k=3", "k=5", "shift=2.00"]),
+    #[cfg(feature = "pack13")]
+    (
+        NotebookId::N13Optimizers,
+        ["surface=0", "surface=1", "step=2.20"],
+    ),
+    #[cfg(feature = "pack14")]
+    (
+        NotebookId::N14Conformal,
+        ["method=0", "method=1", "shift=1.00"],
+    ),
 ];
 
 /// The Scenario and Falsify buttons of `id`; notebooks built on `nb_kit` keep theirs there.

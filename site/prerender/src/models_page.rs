@@ -1035,6 +1035,23 @@ mod tests {
     use crate::html::render_doc;
     use std::path::Path;
 
+    /// The worked example and every challenge point lie inside the sliders' ranges.
+    fn assert_worked_and_challenge_points_inside_sliders(m: &ModelEntry) {
+        let b = slider_bounds(m);
+        let num = |s: &str| -> f32 { s.parse().unwrap() };
+        let (x1_min, x1_max) = (num(b.x1_min), num(b.x1_max));
+        let (x2_min, x2_max) = (num(b.x2_min), num(b.x2_max));
+        let inside = |x1: &str, x2: &str, what: &str| {
+            let (v1, v2) = (num(x1), num(x2));
+            assert!(v1 > x1_min && v1 < x1_max, "{} {what} x1", m.slug);
+            assert!(v2 > x2_min && v2 < x2_max, "{} {what} x2", m.slug);
+        };
+        inside(b.worked_x1, b.worked_x2, "worked");
+        for &(cx1, cx2, _, _) in &b.challenges {
+            inside(cx1, cx2, "challenge");
+        }
+    }
+
     #[test]
     fn models_workbench_and_detail_studio_render_all_hooks() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
@@ -1076,23 +1093,9 @@ mod tests {
             assert!(html.contains("class=\"css-radio\""));
             assert!(!html.contains("class=\"sr-only\""));
             assert!(html.contains("max=\"10.00\""));
-            let b = slider_bounds(m);
-            assert!(html.contains(b.worked_label));
+            assert!(html.contains(slider_bounds(m).worked_label));
             assert!(!html.contains("{q}"));
-            let x1_min: f32 = b.x1_min.parse().unwrap();
-            let x1_max: f32 = b.x1_max.parse().unwrap();
-            let x2_min: f32 = b.x2_min.parse().unwrap();
-            let x2_max: f32 = b.x2_max.parse().unwrap();
-            let wx1: f32 = b.worked_x1.parse().unwrap();
-            let wx2: f32 = b.worked_x2.parse().unwrap();
-            assert!(wx1 > x1_min && wx1 < x1_max, "{} worked x1", m.slug);
-            assert!(wx2 > x2_min && wx2 < x2_max, "{} worked x2", m.slug);
-            for &(cx1, cx2, _, _) in &b.challenges {
-                let vx1: f32 = cx1.parse().unwrap();
-                let vx2: f32 = cx2.parse().unwrap();
-                assert!(vx1 > x1_min && vx1 < x1_max, "{} challenge x1", m.slug);
-                assert!(vx2 > x2_min && vx2 < x2_max, "{} challenge x2", m.slug);
-            }
+            assert_worked_and_challenge_points_inside_sliders(m);
         }
         let empty_sz = render_doc(&model_detail_page(
             &c,

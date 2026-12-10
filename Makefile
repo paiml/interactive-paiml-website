@@ -45,6 +45,10 @@ NB03_MANIFEST := crates/nb-pack-03-web/Cargo.toml
 NB04_MANIFEST := crates/nb-pack-04-web/Cargo.toml
 NB05_MANIFEST := crates/nb-pack-05-web/Cargo.toml
 NB06_MANIFEST := crates/nb-pack-06-web/Cargo.toml
+NB11_MANIFEST := crates/nb-pack-11-web/Cargo.toml
+NB12_MANIFEST := crates/nb-pack-12-web/Cargo.toml
+NB13_MANIFEST := crates/nb-pack-13-web/Cargo.toml
+NB14_MANIFEST := crates/nb-pack-14-web/Cargo.toml
 NB15_MANIFEST := crates/nb-pack-15-web/Cargo.toml
 NB16_MANIFEST := crates/nb-pack-16-web/Cargo.toml
 NB17_MANIFEST := crates/nb-pack-17-web/Cargo.toml
@@ -139,6 +143,10 @@ coverage:
 	cargo llvm-cov --locked --manifest-path $(NB04_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB05_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB06_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB11_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB12_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB13_MANIFEST) --show-missing-lines --fail-under-lines 100
+	cargo llvm-cov --locked --manifest-path $(NB14_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB15_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB16_MANIFEST) --show-missing-lines --fail-under-lines 100
 	cargo llvm-cov --locked --manifest-path $(NB17_MANIFEST) --show-missing-lines --fail-under-lines 100
@@ -639,6 +647,22 @@ test: build gate
 	cargo clippy --locked --manifest-path $(NB06_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(NB06_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo test --locked --manifest-path $(NB06_MANIFEST)
+	cargo fmt --manifest-path $(NB11_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB11_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB11_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB11_MANIFEST)
+	cargo fmt --manifest-path $(NB12_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB12_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB12_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB12_MANIFEST)
+	cargo fmt --manifest-path $(NB13_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB13_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB13_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB13_MANIFEST)
+	cargo fmt --manifest-path $(NB14_MANIFEST) -- --check
+	cargo clippy --locked --manifest-path $(NB14_MANIFEST) --all-targets -- -D warnings
+	cargo clippy --locked --manifest-path $(NB14_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
+	cargo test --locked --manifest-path $(NB14_MANIFEST)
 	cargo fmt --manifest-path $(NB15_MANIFEST) -- --check
 	cargo clippy --locked --manifest-path $(NB15_MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked --manifest-path $(NB15_MANIFEST) --target wasm32-unknown-unknown --all-targets -- -D warnings
