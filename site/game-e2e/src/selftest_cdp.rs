@@ -168,7 +168,9 @@ fn check_killed(
             "cdp self-test mutant '{slug}' booted and failed {:?}, not at boot",
             t.failed_checks()
         )),
-        (Kill::Checks(_), Err(e)) => Err(format!("cdp self-test mutant '{slug}' was not tested: {e}")),
+        (Kill::Checks(_), Err(e)) => {
+            Err(format!("cdp self-test mutant '{slug}' was not tested: {e}"))
+        }
         (Kill::Checks(must_fail), Ok(t)) => {
             let failed = t.failed_checks();
             if failed.is_empty() {
@@ -464,7 +466,8 @@ mod tests {
         let other = "/fixtures/console-error/: boot failed with console_errs=[], http_errs=[\"x\"]";
         let err = check_killed("console-error", &kill, Err(other.into())).unwrap_err();
         assert!(err.contains("was not tested"), "{err}");
-        let timeout = "/fixtures/console-error/: timed out (console_errs=[\"injected-cdp-defect\"])";
+        let timeout =
+            "/fixtures/console-error/: timed out (console_errs=[\"injected-cdp-defect\"])";
         let err = check_killed("console-error", &kill, Err(timeout.into())).unwrap_err();
         assert!(err.contains("was not tested"), "{err}");
     }
