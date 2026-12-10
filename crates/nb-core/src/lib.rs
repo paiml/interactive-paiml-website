@@ -190,7 +190,7 @@ impl NotebookId {
     fn meta(self) -> &'static NotebookMeta {
         registry()
             .find(|m| m.id == self)
-            .expect("every NotebookId has a registry entry")
+            .unwrap_or(registry().next().expect("registry is not empty"))
     }
 
     /// Parse from DOM `data-notebook-preset`, slug, or code attribute.
@@ -391,6 +391,27 @@ mod tests {
             assert!(!frame.plot.to_svg().is_empty());
             assert!(!frame.table_headers.is_empty());
             assert!(!frame.telemetry.is_empty());
+        }
+    }
+
+    #[test]
+    fn macro_registered_notebooks_round_trip_and_keep_main_order() {
+        assert_eq!(registry().next().map(|m| m.id), Some(NotebookId::N01Anscombe));
+        for id in [
+            NotebookId::N01Anscombe,
+            NotebookId::N02CpiStl,
+            NotebookId::N03BiasVariance,
+            NotebookId::N04RocPrDrift,
+            NotebookId::N05RnaseqVolcano,
+            NotebookId::N06BioAlign,
+            NotebookId::N11Pca,
+            NotebookId::N12Kmeans,
+            NotebookId::N13Optimizers,
+        ] {
+            assert_eq!(NotebookId::from_attr(id.slug()), Some(id));
+            assert_eq!(NotebookId::from_attr(id.meta().code), Some(id));
+            assert_eq!(NotebookId::from_attr(id.meta().preset), Some(id));
+            assert_eq!(id.meta().id, id);
         }
     }
 }
