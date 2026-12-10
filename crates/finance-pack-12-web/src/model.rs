@@ -201,6 +201,10 @@ mod tests {
                 assert!(inv.len() <= 89 && met.len() <= 97, "{inv} / {met}");
                 assert_eq!(m.from_spec(&m.to_spec(p)).as_ref(), Ok(p));
                 assert_eq!(&m.repair(p), p, "a valid preset is its own repair");
+                for (d, v) in m.params.iter().zip(p) {
+                    let ticks = (v - d.lo) / d.step;
+                    assert!((ticks - ticks.round()).abs() < 1e-9, "{label}: {}", d.key);
+                }
             }
             assert!(m.check(&m.falsify).is_err());
             assert!(m.check(&m.repair(&m.falsify)).is_ok());

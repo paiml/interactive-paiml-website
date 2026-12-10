@@ -49,7 +49,7 @@ pub const MODEL: ModelDef = ModelDef {
         ("Inflation surprise (illustrative)", [4.0, 1.5, 6.0, 10.0]),
         ("Negative real yield (illustrative)", [1.5, -1.0, 2.0, 10.0]),
         ("Falling prices (illustrative)", [2.0, 1.5, -0.5, 10.0]),
-        ("Dead heat at breakeven", [4.04, 2.0, 2.0, 10.0]),
+        ("Dead heat at breakeven", [4.55, 2.5, 2.0, 10.0]),
     ],
     falsify: [4.25, -100.0, 3.0, 10.0],
     solve,
@@ -231,5 +231,7 @@ mod tests {
             assert_eq!(winner(n, r, be - 0.01), "Treasury wins");
             assert!(winner_holds(n, r, be + 0.01) && winner_holds(n, r, be - 0.01));
         }
+        let (inv, _) = solve(&MODEL.regimes[4].1).expect("holds");
+        assert!(inv.contains("dead heat"), "{inv}");
     }
 }

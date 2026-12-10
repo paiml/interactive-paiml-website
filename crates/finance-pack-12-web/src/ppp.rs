@@ -145,15 +145,17 @@ fn identity_holds(s: &Series, gaps: &[f64]) -> bool {
     (moved - (last(gaps) - gaps[0]) - prices).abs() <= 1e-9
 }
 
-/// With no shocks the estimate must return the half-life that built the series.
-fn estimate_holds(p: &Params, est: Option<f64>) -> bool {
+/// With no shocks and a gap to fit, the estimate must return the half-life that built the series.
+/// Says whether that check ran; `None` when it ran and failed.
+fn estimate_check(p: &Params, est: Option<f64>) -> Option<&'static str> {
     if p[3] > 0.0 {
-        return true;
+        return Some("not checked: shocks on");
     }
-    match est {
-        Some(years) => (years - p[1]).abs() <= 1e-6 * p[1],
-        None => p[0] == 0.0,
+    if p[0] == 0.0 {
+        return Some("not checked: no gap");
     }
+    est.filter(|years| (years - p[1]).abs() <= 1e-6 * p[1])
+        .map(|_| "checked")
 }
 
 fn years_text(est: Option<f64>) -> String {
@@ -173,7 +175,7 @@ fn solve(p: &Params) -> Verdict {
     )?;
     let rho = estimate_rho(&gaps);
     let est = rho.and_then(half_life);
-    check_tol(estimate_holds(p, est), "half-life estimate is off")?;
+    let check = estimate_check(p, est).ok_or("half-life estimate is off")?;
     let inv = format!(
         "OK: q = e x P*/P | gap from PPP {}% at start, {}% after {} years",
         fmt_fixed2(pct(gaps[0])),
@@ -181,7 +183,7 @@ fn solve(p: &Params) -> Verdict {
         YEARS as i64
     );
     let met = format!(
-        "Half-life set={} estimated={} | rho={}/qtr | final rate={}",
+        "Half-life set={} fitted={} ({check}) | rho={} | final rate={}",
         years_text(Some(p[1])),
         years_text(est),
         rho.map_or("none".into(), fmt_fixed4),
@@ -301,15 +303,19 @@ mod tests {
         assert!(shocks.iter().sum::<f64>().abs() < 1e-9);
         assert!(shocks.iter().any(|x| x.abs() > 0.5));
         let p = MODEL.regimes[1].1;
-        assert!(estimate_holds(&p, Some(3.0)) && !estimate_holds(&p, Some(3.1)));
-        assert!(!estimate_holds(&p, None));
-        assert!(estimate_holds(&[0.0, 3.0, 1.0, 0.0], None));
+        assert_eq!(estimate_check(&p, Some(3.0)), Some("checked"));
+        assert_eq!(estimate_check(&p, Some(3.1)), None);
+        assert_eq!(estimate_check(&p, None), None);
+        let (_, met) = solve(&[0.0001, 10.0, 1.0, 0.0]).expect("a tiny gap still fits");
+        assert!(met.contains("(checked)"), "{met}");
+        let (_, met) = solve(&MODEL.regimes[0].1).expect("shocks");
+        assert!(met.contains("(not checked: shocks on)"), "{met}");
         let mut s = simulate(&p);
         let gaps = log_gaps(&s);
         assert!(identity_holds(&s, &gaps));
         s.rate[0] *= 1.01;
         assert!(!identity_holds(&s, &gaps));
         let (_, met) = solve(&[0.0, 3.0, 1.0, 0.0]).expect("no gap still holds");
-        assert!(met.contains("estimated=none"), "{met}");
+        assert!(met.contains("fitted=none (not checked: no gap)"), "{met}");
     }
 }

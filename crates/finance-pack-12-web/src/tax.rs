@@ -123,11 +123,6 @@ pub fn musgrave_thin(gini_before: f64, gini_after: f64) -> f64 {
     (1.0 - gini_after) / (1.0 - gini_before)
 }
 
-/// Change in the poorer group's share of income in a world of just two groups.
-pub fn pair_gain(before: [f64; 2], after: [f64; 2]) -> f64 {
-    after[0] / (after[0] + after[1]) - before[0] / (before[0] + before[1])
-}
-
 /// How the net rate moves with income.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
@@ -165,16 +160,6 @@ fn curves_hold(kind: Shape, before: &[f64; 6], after: &[f64; 6]) -> bool {
     }
 }
 
-/// Wherever the net rate falls from one group to the next, a world of those two groups alone
-/// becomes less equal; that counterexample is the "only if" half of the theorem.
-fn pairs_hold(o: &Outcome) -> bool {
-    (0..4).all(|i| {
-        let step = o.net_rate[i + 1] - o.net_rate[i];
-        let gain = pair_gain([o.before[i], o.before[i + 1]], [o.after[i], o.after[i + 1]]);
-        step.abs() <= 1e-9 || (step > 0.0) == (gain > 0.0)
-    })
-}
-
 fn verdict_text(kind: Shape) -> &'static str {
     match kind {
         Shape::Flat => "OK: every group pays the same net rate, so the Lorenz curve stays put",
@@ -198,7 +183,6 @@ fn solve(p: &Params) -> Verdict {
     let (before, after) = (lorenz(&o.before), lorenz(&o.after));
     let kind = shape(&o.net_rate);
     check_tol(curves_hold(kind, &before, &after), "Lorenz curve is wrong")?;
-    check_tol(pairs_hold(&o), "two-group test is wrong")?;
     let (g0, g1) = (gini(&before), gini(&after));
     let met = format!(
         "Gini {} -> {} | Musgrave-Thin={} | tax={} of income",
@@ -348,14 +332,21 @@ mod tests {
                 assert!(mixes.iter().all(|m| lifted(&o, m)), "{:?}", o.net_rate);
                 continue;
             }
-            let witness = (0..4).any(|i| {
+            // Wherever the rate falls, those two groups alone become less equal.
+            for i in (0..4).filter(|i| o.net_rate[i + 1] < o.net_rate[*i] - 1e-9) {
                 let mut pair = [0.0; 5];
                 pair[i] = 1.0;
                 pair[i + 1] = 1.0;
-                !lifted(&o, &pair)
-            });
-            assert!(witness, "no counterexample for {:?}", o.net_rate);
+                assert!(!lifted(&o, &pair), "pair {i} of {:?}", o.net_rate);
+            }
         }
+    }
+
+    #[test]
+    fn a_rate_that_falls_somewhere_can_still_leave_five_equal_groups_more_equal() {
+        let o = apply(&[5.0, 0.0, 95.0, 64.0]);
+        assert_eq!(shape(&o.net_rate), Shape::Mixed);
+        assert!(gini(&lorenz(&o.after)) < gini(&lorenz(&o.before)));
     }
 
     #[test]
@@ -374,17 +365,14 @@ mod tests {
                 Shape::Mixed
             ]
         );
-        let mut o = apply(&MODEL.regimes[0].1);
+        let o = apply(&MODEL.regimes[0].1);
         let (b, a) = (lorenz(&o.before), lorenz(&o.after));
         assert!(curves_hold(Shape::Progressive, &b, &a));
         for kind in [Shape::Flat, Shape::Regressive] {
             assert!(!curves_hold(kind, &b, &a), "{kind:?}");
         }
-        assert!(pairs_hold(&o));
         assert!(poorest_first(&o.after));
         assert!(!poorest_first(&[1.0, 2.0, 4.0, 3.0, 5.0]));
-        o.net_rate.reverse();
-        assert!(!pairs_hold(&o));
         assert!(gini(&a) < gini(&b));
     }
 }
