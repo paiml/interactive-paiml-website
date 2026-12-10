@@ -33,6 +33,39 @@ prose_cells = [
   "Press Falsify to turn the two directions away from the best ones. The scores then overlap in what they measure, and the check says so."
 ]
 
+[[notebook.param_control]]
+kind = "select"
+key = "scale"
+label = "Columns"
+options = [["0", "As Measured"], ["1", "Scaled to the Same Spread"]]
+
+[[notebook.param_control]]
+kind = "range"
+key = "unit"
+label = "Size of V4's Unit"
+min = "1.00"
+max = "10.00"
+step = "0.50"
+val = "3.00"
+
+[[notebook.param_control]]
+kind = "range"
+key = "noise"
+label = "Noise"
+min = "0.10"
+max = "2.00"
+step = "0.10"
+val = "0.50"
+
+[[notebook.param_control]]
+kind = "range"
+key = "tilt"
+label = "Turn PC1 & PC2 (Degrees)"
+min = "0"
+max = "45"
+step = "1"
+val = "0"
+
 [[notebook.citations]]
 label = "K. Pearson (1901), On Lines and Planes of Closest Fit to Systems of Points in Space, Philosophical Magazine 2(11): 559-572"
 url = "https://en.wikipedia.org/wiki/Principal_component_analysis"
@@ -74,6 +107,39 @@ prose_cells = [
   "Where the centres start matters. The k-means++ start spreads them out and keeps the best of five tries. The simple start takes the leftmost points, and can get stuck in a worse answer. Try it with five groups.",
   "The points are synthetic, from a seeded generator. Raise the spread to blur the groups together and watch both curves flatten."
 ]
+
+[[notebook.param_control]]
+kind = "range"
+key = "k"
+label = "Number of Clusters (k)"
+min = "1"
+max = "8"
+step = "1"
+val = "3"
+
+[[notebook.param_control]]
+kind = "select"
+key = "init"
+label = "Starting Centres"
+options = [["0", "k-means++ (Best of 5)"], ["1", "Leftmost Points"]]
+
+[[notebook.param_control]]
+kind = "range"
+key = "spread"
+label = "Spread of the Points"
+min = "0.30"
+max = "2.00"
+step = "0.10"
+val = "0.80"
+
+[[notebook.param_control]]
+kind = "range"
+key = "shift"
+label = "Push One Centre Right"
+min = "0.00"
+max = "3.00"
+step = "0.10"
+val = "0.00"
 
 [[notebook.citations]]
 label = "P. J. Rousseeuw (1987), Silhouettes: A Graphical Aid to the Interpretation and Validation of Cluster Analysis, Journal of Computational and Applied Mathematics 20: 53-65"
@@ -118,6 +184,48 @@ prose_cells = [
   "Press Cycle View for the curved valley. There is no randomness and no data here, only two formulas and two starting points, so every run is the same."
 ]
 
+[[notebook.param_control]]
+kind = "select"
+key = "surface"
+label = "Surface"
+options = [["0", "Stretched Bowl"], ["1", "Rosenbrock's Valley"]]
+
+[[notebook.param_control]]
+kind = "range"
+key = "kappa"
+label = "Bowl Steepness"
+min = "2"
+max = "100"
+step = "1"
+val = "50"
+
+[[notebook.param_control]]
+kind = "range"
+key = "step"
+label = "Step Size (Units of 1/L)"
+min = "0.10"
+max = "2.50"
+step = "0.05"
+val = "1.00"
+
+[[notebook.param_control]]
+kind = "range"
+key = "momentum"
+label = "Nesterov Momentum"
+min = "0.00"
+max = "0.95"
+step = "0.05"
+val = "0.90"
+
+[[notebook.param_control]]
+kind = "range"
+key = "adam"
+label = "Adam Step Size"
+min = "0.01"
+max = "0.50"
+step = "0.01"
+val = "0.10"
+
 [[notebook.citations]]
 label = "H. H. Rosenbrock (1960), An Automatic Method for Finding the Greatest or Least Value of a Function, The Computer Journal 3(3): 175-184"
 url = "https://en.wikipedia.org/wiki/Stochastic_gradient_descent"
@@ -160,6 +268,48 @@ prose_cells = [
   "The promise is about the average point. Noise grows toward both edges, so a band of one width covers the middle too well and the edges too little: compare the Middle and Edges rows in the table. Press Cycle View to let the width follow the noise.",
   "The points are synthetic, from a seeded generator. The verdict checks 10,000 new points, not only the 200 you see."
 ]
+
+[[notebook.param_control]]
+kind = "range"
+key = "alpha"
+label = "Allowed Miss Rate (alpha)"
+min = "0.05"
+max = "0.50"
+step = "0.05"
+val = "0.10"
+
+[[notebook.param_control]]
+kind = "range"
+key = "calib"
+label = "Calibration Points"
+min = "20"
+max = "200"
+step = "10"
+val = "60"
+
+[[notebook.param_control]]
+kind = "range"
+key = "noise"
+label = "Noise"
+min = "0.10"
+max = "1.00"
+step = "0.10"
+val = "0.30"
+
+[[notebook.param_control]]
+kind = "select"
+key = "method"
+label = "Band Width"
+options = [["0", "Same Everywhere"], ["1", "Follows the Noise"]]
+
+[[notebook.param_control]]
+kind = "range"
+key = "shift"
+label = "Lift the New Points"
+min = "0.00"
+max = "2.00"
+step = "0.10"
+val = "0.00"
 
 [[notebook.citations]]
 label = "V. Vovk, A. Gammerman & G. Shafer (2005), Algorithmic Learning in a Random World, Springer"
