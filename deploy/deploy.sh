@@ -630,6 +630,14 @@ is_full_commit() {
     [[ "$1" =~ ^[0-9a-f]{40}$ ]]
 }
 
+# Fails unless the file is one JSON object with exactly one top-level "commit" key. The object view hides a
+# duplicate key (jq keeps the last value), so the stream counts every top-level "commit" key. A nested one is not counted.
+one_commit_key() {
+    local body="$1"
+    jq -n --stream -e '[inputs | select(length == 2 and (.[0] | length) == 1 and (.[0] | first) == "commit")] | length == 1' "${body}" > /dev/null || return 1
+    jq -e -s 'if length == 1 then .[0] | objects | true else false end' "${body}" > /dev/null || return 1
+}
+
 # RM-08: the live site must serve the commit this build was made from.
 # Both commits must be full 40-hex strings. Each try has a connect and total time limit; up to 3 tries
 # cover the edge cache going stale after invalidation (cache-bust query and no-cache header).
@@ -659,6 +667,10 @@ verify_live_build() {
     # saw it, so a newline-suffixed commit is refused here. \A and \z anchor the whole string; $ would
     # match before a newline.
     # -s reads every document: exactly one object is accepted, so a second document cannot hide behind the last output.
+    if ! one_commit_key "${local_json}"; then
+        err "read-back refused: ${local_json} is not one object with exactly one commit key"
+        return 1
+    fi
     if ! want="$(jq -er -s 'if length == 1 then .[0] | objects | .commit | strings | select(length == 40 and test("\\A[0-9a-f]{40}\\z")) else empty end' "${local_json}" 2>/dev/null)"; then
         err "read-back refused: no full 40-hex commit string in local ${local_json}"
         return 1
@@ -671,7 +683,8 @@ verify_live_build() {
     TMP_WORK="${live_file}"
     while [ "${attempt}" -le 3 ]; do
         # The body goes to a file; jq compares the commit with the local one. A non-JSON body, a missing commit or any other commit fails the try.
-        if curl -fsS --connect-timeout 5 --max-time 20 -H 'Cache-Control: no-cache' "${url%/}/api/v1/build.json?c=${want}" > "${live_file}" &&
+        if curl -fsS --connect-timeout 5 --max-time 20 --max-filesize 65536 -H 'Cache-Control: no-cache' "${url%/}/api/v1/build.json?c=${want}" > "${live_file}" &&
+            one_commit_key "${live_file}" &&
             jq -e -s --arg want "${want}" 'if length == 1 then .[0] | objects | .commit == $want else false end' "${live_file}" > /dev/null; then
             rm -f -- "${live_file}"
             TMP_WORK=''
@@ -927,18 +940,50 @@ LIVE_ARRAY
     cat > "${live_string}" <<'LIVE_STRING'
 "0123456789abcdef0123456789abcdef01234567"
 LIVE_STRING
-    for f_live_bad in "${live_multi_wrong}" "${live_multi_right}" "${live_array}" "${live_string}"; do
+    local live_dup_first="${work}/live-dup-wrong-first.json"
+    local live_dup_last="${work}/live-dup-wrong-last.json"
+    local live_nested="${work}/live-nested-only.json"
+    local live_nested_outer="${work}/live-nested-outer-wrong.json"
+    cat > "${live_dup_first}" <<'LIVE_DUP_FIRST'
+{"commit":"ffffffffffffffffffffffffffffffffffffffff","commit":"0123456789abcdef0123456789abcdef01234567"}
+LIVE_DUP_FIRST
+    cat > "${live_dup_last}" <<'LIVE_DUP_LAST'
+{"commit":"0123456789abcdef0123456789abcdef01234567","commit":"ffffffffffffffffffffffffffffffffffffffff"}
+LIVE_DUP_LAST
+    cat > "${live_nested}" <<'LIVE_NESTED'
+{"meta":{"commit":"0123456789abcdef0123456789abcdef01234567"}}
+LIVE_NESTED
+    cat > "${live_nested_outer}" <<'LIVE_NESTED_OUTER'
+{"meta":{"commit":"0123456789abcdef0123456789abcdef01234567"},"commit":"ffffffffffffffffffffffffffffffffffffffff"}
+LIVE_NESTED_OUTER
+    for f_live_bad in "${live_multi_wrong}" "${live_multi_right}" "${live_array}" "${live_string}" \
+        "${live_dup_first}" "${live_dup_last}" "${live_nested}" "${live_nested_outer}"; do
         if ! STUB_LIVE_BUILD_OVERRIDE="${f_live_bad}" must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
-            die "self-test failed: live read-back accepted a non-single-object body: ${f_live_bad}"
+            die "self-test failed: live read-back accepted a body that is not one object with one commit key: ${f_live_bad}"
         fi
     done
+    # Local side: the same duplicate and nested cases, and two documents, are refused before any curl try.
     local f_local_multi="${work}/local-multi.json"
+    local f_local_dup_first="${work}/local-dup-wrong-first.json"
+    local f_local_dup_last="${work}/local-dup-wrong-last.json"
+    local f_local_nested="${work}/local-nested-only.json"
     cat > "${f_local_multi}" <<'LOCAL_MULTI'
 {"commit":"0123456789abcdef0123456789abcdef01234567"} {"commit":"ffffffffffffffffffffffffffffffffffffffff"}
 LOCAL_MULTI
-    if ! must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${f_local_multi}" "https://self-test.invalid"; then
-        die "self-test failed: read-back accepted a local build.json with two documents"
-    fi
+    cat > "${f_local_dup_first}" <<'LOCAL_DUP_FIRST'
+{"commit":"ffffffffffffffffffffffffffffffffffffffff","commit":"0123456789abcdef0123456789abcdef01234567"}
+LOCAL_DUP_FIRST
+    cat > "${f_local_dup_last}" <<'LOCAL_DUP_LAST'
+{"commit":"0123456789abcdef0123456789abcdef01234567","commit":"ffffffffffffffffffffffffffffffffffffffff"}
+LOCAL_DUP_LAST
+    cat > "${f_local_nested}" <<'LOCAL_NESTED'
+{"meta":{"commit":"0123456789abcdef0123456789abcdef01234567"}}
+LOCAL_NESTED
+    for f_local_bad in "${f_local_multi}" "${f_local_dup_first}" "${f_local_dup_last}" "${f_local_nested}"; do
+        if ! must_fail with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${f_local_bad}" "https://self-test.invalid"; then
+            die "self-test failed: read-back accepted a local build.json that is not one object with one commit key: ${f_local_bad}"
+        fi
+    done
     # READBACK_DELAY must be whole seconds from 0 to 120; a bad, empty or over-long value is refused before any curl try.
     local bad_delay=''
     for bad_delay in '5s' '' '121' '1000'; do
