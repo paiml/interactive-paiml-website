@@ -573,7 +573,7 @@ simulations_queue:
     title: "2D Ising Model: Metropolis Sweeps & Energy Bookkeeping"
     dataset: "Synthetic pedagogical exact model (invented coupling inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "With integer couplings J and spins +-1, the incrementally tracked integer energy equals full recomputation E = -J sum(s_i s_j) exactly at every sweep."
+    contract: "With integer couplings J and spins +-1, the incrementally tracked integer energy equals full recomputation E = -J * sum over nearest-neighbour bonds <i,j> (each bond counted once) exactly at every sweep."
     status: queued
   - id: S03
     slug: elementary-cellular-automata
@@ -591,7 +591,7 @@ simulations_queue:
     title: "Henon Map: Strange Attractor & Constant Jacobian Determinant"
     dataset: "Synthetic pedagogical exact model (invented map parameters, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Jacobian determinant equals -b at every iterate, so the area contracts by |b| per step."
+    contract: "Henon map x' = 1 - a x^2 + y, y' = b x has Jacobian determinant -b at every point, so for |b| < 1 the area scales by |b| < 1 per iterate."
     status: queued
   - id: S05
     slug: langtons-ant
@@ -609,7 +609,7 @@ simulations_queue:
     title: "Random Walk Ensemble: Mean Squared Displacement & Diffusion"
     dataset: "Synthetic pedagogical exact model (invented unit-step walkers, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Exact enumeration over all 2^n unit-step sign sequences gives mean of (sum of steps)^2 equal to n exactly, in integer arithmetic."
+    contract: "Over all 2^n unit-step sign sequences, the sum of (sum of steps)^2 equals n * 2^n exactly in integer arithmetic, checked for n from 1 to 20."
     status: queued
   - id: S07
     slug: logistic-map-bifurcation
@@ -618,7 +618,7 @@ simulations_queue:
     title: "Logistic Map: Bifurcation Diagram & Stable Fixed Point"
     dataset: "Synthetic pedagogical exact model (invented growth-rate inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "For r in (1, 3] the fixed point x* = 1 - 1/r satisfies |r x* (1 - x*) - x*| <= 1e-12 in f64."
+    contract: "For r in (1, 3) the fixed point x* = 1 - 1/r satisfies |r x* (1 - x*) - x*| <= 1e-12 in f64 and |2 - r| < 1, the bound on |f'(x*)|."
     status: queued
   - id: S08
     slug: gamblers-ruin-random-walk
@@ -627,7 +627,7 @@ simulations_queue:
     title: "Gambler's Ruin: Fair-Game Absorption Probability"
     dataset: "Synthetic pedagogical exact model (invented fortune inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "For p = 1/2, ruin probability from fortune i with target N equals 1 - i/N exactly."
+    contract: "For p = 1/2 and integers 0 <= i <= N, the computed ruin probability equals 1 - i/N within 1e-12 in f64."
     status: queued
   - id: S09
     slug: bubble-sort-pass-trace
@@ -645,7 +645,7 @@ simulations_queue:
     title: "Elevator Dispatch: Riders Served Plus Waiting Equals Arrivals"
     dataset: "Synthetic pedagogical exact model (invented arrival inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Riders served + riders waiting == riders arrived at every tick."
+    contract: "Riders served + riders waiting == riders arrived at every tick, and no rider boards before its arrival tick."
     status: queued
   - id: S11
     slug: newsvendor-critical-fractile
@@ -654,7 +654,7 @@ simulations_queue:
     title: "Newsvendor Order Quantity & the Critical Fractile"
     dataset: "Synthetic pedagogical exact model (invented cost and demand inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Optimal order q* satisfies F(q*) = c_u / (c_u + c_o) for the demand CDF F."
+    contract: "Optimal order q* is the smallest integer q with F(q) >= c_u / (c_u + c_o) for the demand CDF F, which minimises expected cost over integer q."
     status: queued
   - id: S12
     slug: nagel-schreckenberg-traffic
@@ -663,7 +663,7 @@ simulations_queue:
     title: "Cellular Traffic Flow: Speed Limits & Jam Formation"
     dataset: "Synthetic pedagogical exact model (invented road and driver inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Every car speed satisfies 0 <= v <= v_max after each update."
+    contract: "With v_max = 5 on a ring, after every update no two cars share a cell and every speed satisfies 0 <= v <= 5, so a planted overlap or overspeed fails."
     status: queued
   - id: S13
     slug: schelling-segregation
@@ -672,7 +672,7 @@ simulations_queue:
     title: "Schelling Neighborhood Segregation: Agent Conservation"
     dataset: "Synthetic pedagogical exact model (invented preference inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Each relocation leaves the occupied-cell count unchanged, so it equals its initial value after every move."
+    contract: "Each relocation moves one agent to a vacant cell, so each type count is unchanged and no cell ever holds two agents."
     status: queued
   - id: S14
     slug: forest-fire-percolation
@@ -681,5 +681,5 @@ simulations_queue:
     title: "Forest Fire Percolation: Burned Cell Monotonicity"
     dataset: "Synthetic pedagogical exact model (invented ignition inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "The cumulative burned-cell count is non-decreasing in time."
+    contract: "Every burned cell stays burned (burned_t is a subset of burned_t+1) and is 4-connected through burned cells to an ignition cell."
     status: queued
