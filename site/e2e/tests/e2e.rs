@@ -3007,7 +3007,7 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     session.close().await;
 }
 
-/// One F15-F17 simulation: its sliders and an out-of-contract spec with its expected outcome.
+/// One F15-F17, F20, F25 or F26 simulation: its sliders and an out-of-contract spec with its expected outcome.
 struct RiskSim {
     route: &'static str,
     id: &'static str,
@@ -3017,7 +3017,7 @@ struct RiskSim {
     fixed_text: &'static str,
 }
 
-const RISK_SIMS: [RiskSim; 3] = [
+const RISK_SIMS: [RiskSim; 6] = [
     RiskSim {
         route: "/finance/sequence-of-returns-risk/",
         id: "f15",
@@ -3041,6 +3041,30 @@ const RISK_SIMS: [RiskSim; 3] = [
         bad_spec: "aaa_bp=250\nbaa_bp=100\nrecovery_pct=40.0000\nyears=10",
         bad_text: "Baa spread is below Aaa spread",
         fixed_text: "baa_bp=250",
+    },
+    RiskSim {
+        route: "/finance/tax-advantaged-compound-drag/",
+        id: "f20",
+        keys: ["return_pct", "years", "tax_now_pct", "tax_later_pct"],
+        bad_spec: "return_pct=7.0000\nyears=30\ntax_now_pct=24.0000\ntax_later_pct=80.0000",
+        bad_text: "tax_later_pct must be",
+        fixed_text: "tax_later_pct=50.0000",
+    },
+    RiskSim {
+        route: "/finance/bank-run-diamond-dybvig/",
+        id: "f25",
+        keys: ["early_pct", "payout", "reserve_pct", "sale_pct"],
+        bad_spec: "early_pct=25.0000\npayout=1.1000\nreserve_pct=120.0000\nsale_pct=60.0000",
+        bad_text: "reserve_pct must be",
+        fixed_text: "reserve_pct=100.0000",
+    },
+    RiskSim {
+        route: "/finance/hyperinflation-cagan-money-demand/",
+        id: "f26",
+        keys: ["alpha", "inflation_pct", "money_pct", "deficit_pct"],
+        bad_spec: "alpha=0.0000\ninflation_pct=10.0000\nmoney_pct=100.0000\ndeficit_pct=5.0000",
+        bad_text: "alpha must be",
+        fixed_text: "alpha=1.0000",
     },
 ];
 
