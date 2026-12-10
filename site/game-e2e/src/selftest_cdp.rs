@@ -123,48 +123,67 @@ fn change_before_replay(root: &Path, slug: &str) -> Result<(), String> {
     ctx_err("change fixture", fs::write(path, html))
 }
 
-/// Each defective fixture and the checks it must fail, and no others. An empty list marks a
-/// page whose injected fault is itself an error, so an error kills it too.
-const MUTANTS: &[(&str, &[&str])] = &[
-    ("console-error", &[]),
-    ("http-404", &[]),
+/// How a defective fixture must be caught.
+enum Kill {
+    /// Boot aborts on an error that names the fault the fixture plants.
+    BootError(&'static str),
+    /// The run completes and fails exactly these checks, and no others.
+    Checks(&'static [&'static str]),
+}
+
+/// Each defective fixture and how it must be caught. A driver error or an unrelated failure
+/// is never a kill.
+const MUTANTS: &[(&str, Kill)] = &[
+    ("console-error", Kill::BootError("injected-cdp-defect")),
+    ("http-404", Kill::BootError("missing-cdp-asset")),
     (
         "frozen-canvas",
-        &["canvas_animated", "deterministic_replay"],
+        Kill::Checks(&["canvas_animated", "deterministic_replay"]),
     ),
     (
         "swallowed-keydown",
-        &[
+        Kill::Checks(&[
             "input_responded",
             "key_action_responded",
             "differential_input_ok",
-        ],
+        ]),
     ),
-    ("nondeterministic", &["deterministic_replay"]),
+    ("nondeterministic", Kill::Checks(&["deterministic_replay"])),
 ];
 
 /// Accept `outcome` only if it shows the fixture `slug` was caught for its own defect.
 fn check_killed(
     slug: &str,
-    must_fail: &[&str],
+    kill: &Kill,
     outcome: Result<GameRunTelemetry, String>,
 ) -> Result<(), String> {
-    let failed = match outcome {
-        Err(_) if must_fail.is_empty() => return Ok(()),
-        Err(e) => return Err(format!("cdp self-test mutant '{slug}' was not tested: {e}")),
-        Ok(t) => t.failed_checks(),
-    };
-    if failed.is_empty() {
-        return Err(format!(
-            "cdp self-test mutant '{slug}' unexpectedly passed live detection"
-        ));
+    match (kill, outcome) {
+        (Kill::BootError(marker), Err(e)) if e.contains("boot failed") && e.contains(marker) => {
+            Ok(())
+        }
+        (Kill::BootError(_), Err(e)) => {
+            Err(format!("cdp self-test mutant '{slug}' was not tested: {e}"))
+        }
+        (Kill::BootError(_), Ok(t)) => Err(format!(
+            "cdp self-test mutant '{slug}' booted and failed {:?}, not at boot",
+            t.failed_checks()
+        )),
+        (Kill::Checks(_), Err(e)) => Err(format!("cdp self-test mutant '{slug}' was not tested: {e}")),
+        (Kill::Checks(must_fail), Ok(t)) => {
+            let failed = t.failed_checks();
+            if failed.is_empty() {
+                return Err(format!(
+                    "cdp self-test mutant '{slug}' unexpectedly passed live detection"
+                ));
+            }
+            if failed.as_slice() == *must_fail {
+                return Ok(());
+            }
+            Err(format!(
+                "cdp self-test mutant '{slug}' failed {failed:?}, but must fail exactly {must_fail:?}"
+            ))
+        }
     }
-    if must_fail.is_empty() || failed == must_fail {
-        return Ok(());
-    }
-    Err(format!(
-        "cdp self-test mutant '{slug}' failed {failed:?}, but must fail exactly {must_fail:?}"
-    ))
 }
 
 /// Run the 6 real-HTML CDP self-test fixtures, written under `root` and served by `server`,
@@ -181,11 +200,11 @@ pub fn run_self_test_cdp_with_driver(
     }
     let mut log = vec!["cdp-positive-control: PASS".to_string()];
 
-    for &(slug, must_fail) in MUTANTS {
+    for &(slug, ref kill) in MUTANTS {
         let outcome = verify_game_changing(driver, server, &fixture_target(slug), &mut || {
             change_before_replay(root, slug)
         });
-        check_killed(slug, must_fail, outcome)?;
+        check_killed(slug, kill, outcome)?;
         log.push(format!("cdp-mutant-killed: {slug}"));
     }
     Ok(log)
@@ -355,7 +374,7 @@ mod tests {
         }
         fn take_console_errors(&mut self) -> Vec<String> {
             if self.route.contains("console-error") && !self.pass_mutants {
-                vec!["console.error: injected".into()]
+                vec!["console.error: injected-cdp-defect".into()]
             } else {
                 Vec::new()
             }
@@ -432,13 +451,33 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_error_is_not_a_kill_for_any_mutant() {
+        for &(slug, ref kill) in MUTANTS {
+            let err = check_killed(slug, kill, Err("chrome crashed".into())).unwrap_err();
+            assert!(err.contains("was not tested: chrome crashed"), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_boot_error_without_the_planted_fault_is_not_a_kill() {
+        let kill = Kill::BootError("injected-cdp-defect");
+        let other = "/fixtures/console-error/: boot failed with console_errs=[], http_errs=[\"x\"]";
+        let err = check_killed("console-error", &kill, Err(other.into())).unwrap_err();
+        assert!(err.contains("was not tested"), "{err}");
+        let timeout = "/fixtures/console-error/: timed out (console_errs=[\"injected-cdp-defect\"])";
+        let err = check_killed("console-error", &kill, Err(timeout.into())).unwrap_err();
+        assert!(err.contains("was not tested"), "{err}");
+    }
+
+    #[test]
     fn a_mutant_that_fails_another_check_is_not_killed() {
         let dir = std::env::temp_dir().join(format!("ipaiml-cdp-other-{}", std::process::id()));
         write_cdp_fixtures(&dir).unwrap();
         let srv = StaticServer::start(dir.clone()).unwrap();
         let mut driver = FixtureMockDriver::new(&dir);
         let run = verify_game_with_driver(&mut driver, &srv, &fixture_target("frozen-canvas"));
-        let err = check_killed("nondeterministic", &["deterministic_replay"], run).unwrap_err();
+        let kill = Kill::Checks(&["deterministic_replay"]);
+        let err = check_killed("nondeterministic", &kill, run).unwrap_err();
         assert!(err.contains("canvas_animated"), "{err}");
         drop(srv);
         let _ = fs::remove_dir_all(&dir);
