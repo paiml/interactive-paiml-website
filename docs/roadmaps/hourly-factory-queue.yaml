@@ -564,16 +564,7 @@ simulations_queue:
     title: "Abelian Sandpile: Self-Organized Criticality & Grain Conservation"
     dataset: "Synthetic pedagogical exact model (invented grain inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Grains conserved: sum(z) + dissipated == initial grain total exactly after every toppling."
-    status: queued
-  - id: S02
-    slug: ising-metropolis-2d
-    pack: sim-pack-05
-    route: /simulations/ising-metropolis-2d/
-    title: "2D Ising Model: Metropolis Sweeps & Energy Bookkeeping"
-    dataset: "Synthetic pedagogical exact model (invented coupling inputs, no external data)"
-    license_spdx: "CC0-1.0"
-    contract: "With integer couplings J and spins +-1, the incrementally tracked integer energy equals full recomputation E = -J * sum over nearest-neighbour bonds <i,j> of s_i * s_j (each bond counted once) exactly at every sweep, where a flip of s_i changes E by 2 J s_i times the sum of its neighbour spins."
+    contract: "A site with z >= 4 topples, sending one grain to each of its 4 neighbours, and grains sent past the grid edge count as dissipated; sum(z) + dissipated == initial grain total exactly after every toppling."
     status: queued
   - id: S03
     slug: elementary-cellular-automata
@@ -597,10 +588,10 @@ simulations_queue:
     slug: langtons-ant
     pack: sim-pack-07
     route: /simulations/langtons-ant/
-    title: "Langton's Ant: Single-Step Motion & Emergent Highway"
+    title: "Langton's Ant: Turn Rules & First Steps"
     dataset: "Synthetic pedagogical exact model (invented turn rules, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Each step moves the ant exactly one cell: |dx| + |dy| == 1."
+    contract: "From a blank grid, facing north at the origin, the ant's positions after steps 1 to 4 are (1,0), (1,-1), (0,-1) and (0,0), so a swapped turn direction fails."
     status: queued
   - id: S06
     slug: random-walk-msd-diffusion
@@ -620,15 +611,6 @@ simulations_queue:
     license_spdx: "CC0-1.0"
     contract: "For r in (1, 3) the fixed point x* = 1 - 1/r satisfies |r x* (1 - x*) - x*| <= 1e-12 in f64."
     status: queued
-  - id: S08
-    slug: gamblers-ruin-random-walk
-    pack: sim-pack-08
-    route: /simulations/gamblers-ruin-random-walk/
-    title: "Gambler's Ruin: Fair-Game Absorption Probability"
-    dataset: "Synthetic pedagogical exact model (invented fortune inputs, no external data)"
-    license_spdx: "CC0-1.0"
-    contract: "For p = 1/2 and integers 0 <= i <= N, the computed ruin probability equals 1 - i/N within 1e-12 in f64."
-    status: queued
   - id: S09
     slug: bubble-sort-pass-trace
     pack: sim-pack-09
@@ -638,15 +620,6 @@ simulations_queue:
     license_spdx: "CC0-1.0"
     contract: "After k passes the last k entries are the k largest values in ascending order (monotonic suffix)."
     status: queued
-  - id: S10
-    slug: elevator-dispatch-queue
-    pack: sim-pack-09
-    route: /simulations/elevator-dispatch-queue/
-    title: "Elevator Dispatch: Riders Served Plus Waiting Equals Arrivals"
-    dataset: "Synthetic pedagogical exact model (invented arrival inputs, no external data)"
-    license_spdx: "CC0-1.0"
-    contract: "Riders served + riders waiting == riders arrived at every tick, and no rider boards before its arrival tick."
-    status: queued
   - id: S11
     slug: newsvendor-critical-fractile
     pack: sim-pack-10
@@ -654,7 +627,7 @@ simulations_queue:
     title: "Newsvendor Order Quantity & the Critical Fractile"
     dataset: "Synthetic pedagogical exact model (invented cost and demand inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Optimal order q* is the smallest integer q with F(q) >= c_u / (c_u + c_o) for the demand CDF F, which minimises expected cost over integer q."
+    contract: "With c_u the underage cost per unit of unmet demand and c_o the overage cost per unsold unit, the optimal order q* is the smallest integer q with F(q) >= c_u / (c_u + c_o) for the demand CDF F, which minimises expected cost over integer q."
     status: queued
   - id: S12
     slug: nagel-schreckenberg-traffic
@@ -663,7 +636,7 @@ simulations_queue:
     title: "Cellular Traffic Flow: Speed Limits & Jam Formation"
     dataset: "Synthetic pedagogical exact model (invented road and driver inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "With v_max = 5 on a ring, after every update no two cars share a cell."
+    contract: "With v_max = 5 on a ring, every car's speed after each update is at most the empty-cell gap to the car ahead, so no two cars share a cell and a planted implementation that ignores the gap fails."
     status: queued
   - id: S13
     slug: schelling-segregation
@@ -672,7 +645,7 @@ simulations_queue:
     title: "Schelling Neighborhood Segregation: Agent Conservation"
     dataset: "Synthetic pedagogical exact model (invented preference inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "Each relocation moves one agent to a vacant cell, so each type count is unchanged and no cell ever holds two agents."
+    contract: "An agent relocates only when its share of same-type occupied neighbours is below its threshold, and each relocation moves it to a vacant cell, so type counts are unchanged and no cell holds two agents."
     status: queued
   - id: S14
     slug: forest-fire-percolation
@@ -681,5 +654,5 @@ simulations_queue:
     title: "Forest Fire Percolation: Burned Cell Monotonicity"
     dataset: "Synthetic pedagogical exact model (invented ignition inputs, no external data)"
     license_spdx: "CC0-1.0"
-    contract: "With burned meaning ever-burned, the burned set at step t is a subset of the burned set at step t+1."
+    contract: "Every cell newly burned at step t+1 is 4-adjacent to a cell burned at step t, so a planted implementation that spreads fire to non-adjacent cells fails."
     status: queued
