@@ -549,13 +549,13 @@ mod tests {
                     if req["method"].as_str() == Some("Page.navigate") {
                         if st.route.contains("console-error") {
                             let _ = ws.send(tungstenite::Message::Text(
-                                serde_json::json!({"method":"Runtime.consoleAPICalled","params":{"type":"error","args":[{"value":"boom"}]}})
+                                serde_json::json!({"method":"Runtime.consoleAPICalled","params":{"type":"error","args":[{"value":"injected-cdp-defect"}]}})
                                     .to_string()
                                     .into(),
                             ));
                         } else if st.route.contains("http-404") {
                             let _ = ws.send(tungstenite::Message::Text(
-                                serde_json::json!({"method":"Network.responseReceived","params":{"response":{"status":404,"url":"/miss"}}})
+                                serde_json::json!({"method":"Network.responseReceived","params":{"response":{"status":404,"url":"/missing-cdp-asset.wasm"}}})
                                     .to_string()
                                     .into(),
                             ));
