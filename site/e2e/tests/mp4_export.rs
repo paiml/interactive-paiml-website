@@ -18,10 +18,10 @@ const CANCEL: &str = "[data-mp4-cancel]";
 /// Backend suffix after the tier tag in `Encoding <tier> <suffix> <progress>`.
 const WEBCODECS_MODE: &str = "MP4 (Worker):";
 const FALLBACK_MODE: &str = "Video:";
-/// The export cascade, best first: 4K60, then 1440p60 (the default), 1080p60, 1080p30.
-const CASCADE_TIERS: [&str; 4] = ["4k60", "1440p60", "1080p60", "1080p30"];
-/// `MediaRecorder` has no tier negotiation: the page locks it to 1080p30.
-const FALLBACK_TIER: &str = "1080p30";
+/// The export cascade, best first: 4K60, 1440p60, 1080p60, then 720p30 (the default).
+const CASCADE_TIERS: [&str; 4] = ["4k60", "1440p60", "1080p60", "720p30"];
+/// `MediaRecorder` has no tier negotiation: the page locks it to 720p30.
+const FALLBACK_TIER: &str = "720p30";
 /// Chrome switches that leave no H.264 `VideoEncoder`, hardware or software.
 const NO_H264_ENCODER: &[&str] = &[
     "--disable-features=OpenH264SoftwareEncoder",
@@ -242,7 +242,7 @@ async fn webcodecs_recording_runs_to_a_saved_mp4() {
 async fn fallback_recording_runs_to_a_saved_file() {
     let session = HeadlessSession::launch_with_args(NO_H264_ENCODER).await;
     let (tier, _name) = record_to_file(session, FALLBACK_MODE, "fallback").await;
-    assert_eq!(tier, FALLBACK_TIER, "MediaRecorder is locked to 1080p30");
+    assert_eq!(tier, FALLBACK_TIER, "MediaRecorder is locked to 720p30");
 }
 
 /// Cancelling a running `MediaRecorder` queues one more `dataavailable`, which
@@ -357,13 +357,19 @@ async fn quality_change_relabels_the_idle_button() {
         })
     };
 
-    step_select(&page, QUALITY, "ArrowDown").await; // 1440p60 -> 4k60
+    // The page preselects 720p30; option order is 720p30, 1440p60, 4k60, 1080p60.
+    label("Download MP4 (720p30)").await;
+    step_select(&page, QUALITY, "ArrowDown").await; // 720p30 -> 1440p60
+    label("Download MP4 (1440p60)").await;
+    step_select(&page, QUALITY, "ArrowDown").await; // -> 4k60
     label("Download MP4 (4k60)").await;
     step_select(&page, QUALITY, "ArrowDown").await; // -> 1080p60
     label("Download MP4 (1080p60)").await;
     step_select(&page, QUALITY, "ArrowUp").await;
     step_select(&page, QUALITY, "ArrowUp").await; // back to 1440p60
     label("Download MP4 (1440p60)").await;
+    step_select(&page, QUALITY, "ArrowUp").await; // back to 720p30
+    label("Download MP4 (720p30)").await;
     assert_no_network_or_console_errors(&log, &srv, ROUTE);
     session.close().await;
 }

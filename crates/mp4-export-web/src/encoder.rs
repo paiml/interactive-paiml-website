@@ -137,7 +137,7 @@ type ProbeCb = Box<dyn FnOnce(Option<(ExportTier, Object)>)>;
 type FinishCb = Box<dyn FnOnce(Result<(JsBlob, &'static str), &'static str>)>;
 
 /// Probe WebCodecs H.264 starting from `requested` and walking down the fallback ladder
-/// (`4k60 -> 1440p60 -> 1080p60 -> 1080p30`), returning `(negotiated_tier, config)`.
+/// (`4k60 -> 1440p60 -> 1080p60 -> 720p30`), returning `(negotiated_tier, config)`.
 pub fn probe_webcodecs_tier<F: FnOnce(Option<(ExportTier, Object)>) + 'static>(
     requested: ExportTier,
     on_done: F,
