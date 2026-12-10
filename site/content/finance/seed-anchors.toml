@@ -556,6 +556,102 @@ url = ""
 license = "Citation only"
 
 [[finance]]
+slug = "tax-advantaged-compound-drag"
+finance_id = "F20"
+preset = "tax_advantaged_compound_drag"
+bundle = "finance-pack-10"
+seed = 2001
+featured = true
+title = "Taxable vs Tax-Deferred vs Roth Compounding Equivalence"
+summary = "Put the same pay into three accounts: Traditional, taxed when you take the money out; Roth, taxed before it goes in; and taxable, where gains are taxed every year. If your tax rate is the same now and later, Traditional and Roth finish exactly equal. If it changes, the account taxed at the lower rate wins. All inputs are illustrative, not market data."
+equation_label = "After-tax Roth wealth, and Traditional against it"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>W</mi><mi>roth</mi></msub><mo>=</mo><mo stretchy=\"false\">(</mo><mn>1</mn><mo>&#x2212;</mo><msub><mi>&#x03C4;</mi><mn>0</mn></msub><mo stretchy=\"false\">)</mo><msup><mrow><mo stretchy=\"false\">(</mo><mn>1</mn><mo>+</mo><mi>r</mi><mo stretchy=\"false\">)</mo></mrow><mi>T</mi></msup><mo>,</mo><mspace width=\"0.7em\"/><mfrac><msub><mi>W</mi><mi>trad</mi></msub><msub><mi>W</mi><mi>roth</mi></msub></mfrac><mo>=</mo><mfrac><mrow><mn>1</mn><mo>&#x2212;</mo><msub><mi>&#x03C4;</mi><mi>T</mi></msub></mrow><mrow><mn>1</mn><mo>&#x2212;</mo><msub><mi>&#x03C4;</mi><mn>0</mn></msub></mrow></mfrac></math>"
+default_spec = """return_pct=7.0000
+years=30
+tax_now_pct=24.0000
+tax_later_pct=24.0000"""
+contract = "When tau_0 == tau_T, Traditional equals Roth within 1e-12 relative; otherwise the account taxed at the lower rate ends higher, and yearly taxation never beats Roth, in f64."
+falsification = "Push return_pct, years, tax_now_pct or tax_later_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid tax domain."
+vintage_date = "2026-12-10"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "6afa23be130f65ba60264f8657ed6ba577707fe5ac20d7b2ef3ed334260df700"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Illustrative synthetic after-tax wealth model (CC0-1.0): one flat tax rate now and one later; no market data. The dataset hash covers the default spec."
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Method: Burman, L. E., Gale, W. G. & Weiner, D. (2001), The Taxation of Retirement Saving: Choosing Between Front-Loaded and Back-Loaded Options, National Tax Journal 54(3)"
+url = ""
+license = "Citation only"
+
+[[finance]]
+slug = "bank-run-diamond-dybvig"
+finance_id = "F25"
+preset = "bank_run_diamond_dybvig"
+bundle = "finance-pack-10"
+seed = 1983
+featured = true
+title = "Diamond-Dybvig Bank Run Equilibria & Reserve Coverage"
+summary = "A bank promises cash on demand but ties much of it up in long investments. If only those who need cash leave, everyone who waits does better. If enough people leave, assets are sold cheaply, waiting stops paying and everyone runs. Set the payout, reserves and fire-sale price to find the tipping point. All inputs are illustrative, not market data."
+equation_label = "Waiting payoff and run threshold"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>c</mi><mn>2</mn></msub><mo stretchy=\"false\">(</mo><mi>f</mi><mo stretchy=\"false\">)</mo><mo>=</mo><mfrac><mrow><mi>R</mi><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x03C1;</mi><mo>&#x2212;</mo><mfrac><mrow><mi>f</mi><msub><mi>c</mi><mn>1</mn></msub><mo>&#x2212;</mo><mi>&#x03C1;</mi></mrow><mi>&#x2113;</mi></mfrac><mo>)</mo></mrow><mrow><mn>1</mn><mo>&#x2212;</mo><mi>f</mi></mrow></mfrac><mo>,</mo><mspace width=\"1em\"/><msub><mi>c</mi><mn>2</mn></msub><mo stretchy=\"false\">(</mo><msub><mi>f</mi><mi>crit</mi></msub><mo stretchy=\"false\">)</mo><mo>=</mo><msub><mi>c</mi><mn>1</mn></msub></math>"
+default_spec = """early_pct=25.0000
+payout=1.1000
+reserve_pct=20.0000
+sale_pct=60.0000"""
+contract = "Waiting pays c2 >= c1 exactly up to the run threshold f_crit and less past it, on a 201-point sweep; the closed-form f_crit matches a bisection on the payoffs within 1e-9, in f64."
+falsification = "Push early_pct, payout, reserve_pct or sale_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid banking domain."
+vintage_date = "2026-12-10"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "9f5a213b7d2fd824399a0fb0a74c4447a28567e5d0ed3f550952f567b64c0b2f"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Illustrative synthetic bank (CC0-1.0): $1 per depositor, a long asset that pays $1.50 if held; no market data. The dataset hash covers the default spec."
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Method: Diamond, D. W. & Dybvig, P. H. (1983), Bank Runs, Deposit Insurance, and Liquidity, Journal of Political Economy 91(3); cash reserves and the fire-sale price are added here"
+url = ""
+license = "Citation only"
+
+[[finance]]
+slug = "hyperinflation-cagan-money-demand"
+finance_id = "F26"
+preset = "hyperinflation_cagan_money_demand"
+bundle = "finance-pack-10"
+seed = 1956
+featured = true
+title = "Cagan Money Demand & Seigniorage Laffer Curve"
+summary = "A government can pay its bills by printing money, but inflation makes people hold less of it. So revenue rises, peaks and then falls: past the peak, printing faster raises less. A small deficit can be funded at a low or a high inflation rate, and a large one at no rate at all. All inputs are illustrative, not market data."
+equation_label = "Real money demand and revenue from printing money"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>m</mi><mo>=</mo><mi>k</mi><msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>&#x03B1;</mi><mi>&#x03C0;</mi></mrow></msup><mo>,</mo><mspace width=\"1em\"/><mi>S</mi><mo>(</mo><mi>&#x03C0;</mi><mo>)</mo><mo>=</mo><mi>&#x03C0;</mi><mi>m</mi><mo>,</mo><mspace width=\"1em\"/><msup><mi>&#x03C0;</mi><mo>*</mo></msup><mo>=</mo><mfrac><mn>1</mn><mi>&#x03B1;</mi></mfrac></math>"
+default_spec = """alpha=5.0000
+inflation_pct=10.0000
+money_pct=100.0000
+deficit_pct=5.0000"""
+contract = "S(pi) = pi * k * exp(-alpha * pi) has one maximum, at pi* = 1/alpha within 1e-6 relative of a search on S; a fundable deficit has one rate on each side of pi*, each within 1e-9, in f64."
+falsification = "Push alpha, inflation_pct, money_pct or deficit_pct outside valid bounds -> FALSIFIED -> Repair projects parameters back onto the valid money-demand domain."
+vintage_date = "2026-12-10"
+license_spdx = "CC0-1.0"
+dataset_sha256 = "262c056ac1073e56c90a32dff7cf85f061403bb05108bff0c0f55fbbd5d7f10e"
+disclaimer = "Educational simulation only - not investment advice"
+
+[[finance.citations]]
+label = "Illustrative synthetic money-demand model (CC0-1.0): steady, fully expected inflation at a continuous monthly rate; no market data. The dataset hash covers the default spec."
+url = ""
+license = "CC0-1.0"
+
+[[finance.citations]]
+label = "Method: Cagan, P. (1956), The Monetary Dynamics of Hyperinflation, in Friedman, M. (ed.), Studies in the Quantity Theory of Money, University of Chicago Press"
+url = ""
+license = "Citation only"
+
+[[finance]]
 slug = "federal-budget-deficits-cbo"
 finance_id = "F21"
 preset = "federal_budget_deficits_cbo"

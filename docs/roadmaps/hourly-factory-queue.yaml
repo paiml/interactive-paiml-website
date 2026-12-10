@@ -175,7 +175,7 @@ finance_queue:
     dataset: "Synthetic pedagogical exact after-tax wealth model"
     license_spdx: "CC0-1.0"
     contract: "When tau_0 == tau_T, Traditional (1-tau_T)*(1+r)^T == Roth (1-tau_0)*(1+r)^T identically."
-    status: queued
+    status: shipped
   - id: F21
     slug: federal-budget-deficits-cbo
     pack: finance-pack-11
@@ -214,22 +214,22 @@ finance_queue:
     status: queued
   - id: F25
     slug: bank-run-diamond-dybvig
-    pack: finance-pack-13
+    pack: finance-pack-10
     route: /finance/bank-run-diamond-dybvig/
     title: "Diamond-Dybvig Bank Run Equilibria & Reserve Coverage"
     dataset: "Synthetic pedagogical exact game-theoretic liquidity model"
     license_spdx: "CC0-1.0"
     contract: "Early-liquidation payoff c1 vs patient payoff c2; reserve solvency threshold f_crit in f64."
-    status: queued
+    status: shipped
   - id: F26
     slug: hyperinflation-cagan-money-demand
-    pack: finance-pack-13
+    pack: finance-pack-10
     route: /finance/hyperinflation-cagan-money-demand/
     title: "Cagan Money Demand & Seigniorage Laffer Curve"
     dataset: "Synthetic pedagogical exact monetary-equilibrium model"
     license_spdx: "CC0-1.0"
     contract: "Seigniorage S(pi) = pi * exp(-alpha * pi) uniquely maximized at pi* = 1/alpha in f64."
-    status: queued
+    status: shipped
   - id: F27
     slug: okuns-law-output-gap
     pack: finance-pack-11
