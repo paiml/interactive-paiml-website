@@ -1579,12 +1579,11 @@ mod tests {
         assert!(crate::content::validate_param_controls(&entry_with(RANGE_OK)).is_ok());
     }
 
-    /// A range row with defaults min 0, max 1, step 1, val 0, overridden by `over`.
-    fn range_row(over: &[(&str, &str)]) -> String {
+    fn range_row(over: &[&str]) -> String {
         let mut f = [("min", "0"), ("max", "1"), ("step", "1"), ("val", "0")];
-        for slot in f.iter_mut() {
-            if let Some(o) = over.iter().find(|o| o.0 == slot.0) {
-                slot.1 = o.1;
+        for (k, v) in over.iter().filter_map(|o| o.split_once('=')) {
+            for slot in f.iter_mut().filter(|s| s.0 == k) {
+                slot.1 = v;
             }
         }
         let body: String = f.iter().map(|(k, v)| format!("{k} = \"{v}\"\n")).collect();
@@ -1594,33 +1593,37 @@ mod tests {
     #[test]
     fn malformed_range_fields_are_rejected() {
         let bad = [
-            ("min", "NaN"),
-            ("max", "inf"),
-            ("step", "-inf"),
-            ("val", "NaN"),
-            ("min", "abc"),
-            ("min", "+1"),
-            ("min", ".5"),
-            ("max", "5."),
-            ("val", " 1"),
-            ("max", "1e400"),
-            ("val", "0x10"),
-            ("val", "1_0"),
-            ("min", "infinity"),
-            ("min", ""),
-            ("step", "0"),
-            ("step", "-1"),
+            "min=NaN",
+            "max=inf",
+            "step=-inf",
+            "val=NaN",
+            "min=abc",
+            "min=+1",
+            "max=5.",
+            "val= 1",
+            "max=1e400",
+            "val=0x10",
+            "val=1_0",
+            "min=infinity",
+            "min=",
+            "step=0",
+            "step=-1",
+            "val=1e",
         ];
-        for (field, value) in bad {
-            let err = rejected(&range_row(&[(field, value)]));
-            assert!(err.contains("control 'gain'"), "{field}={value:?}: {err}");
+        for o in bad {
+            let err = rejected(&range_row(&[o]));
+            assert!(err.contains("control 'gain'"), "{o}: {err}");
         }
     }
 
     #[test]
     fn html_float_forms_are_accepted() {
-        let row = range_row(&[("min", "-1.5"), ("max", "1e2"), ("val", "1")]);
-        assert!(crate::content::validate_param_controls(&entry_with(&row)).is_ok());
+        for row in [
+            range_row(&["min=-1.5", "max=1e+2", "step=1E-2", "val=1"]),
+            range_row(&["min=-.5", "max=.5", "step=1e2", "val=-0"]),
+        ] {
+            assert!(crate::content::validate_param_controls(&entry_with(&row)).is_ok());
+        }
     }
 
     #[test]

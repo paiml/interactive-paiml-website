@@ -571,16 +571,14 @@ pub struct NotebookEntry {
 /// HTML valid floating-point number: optional "-", digits, optional "." digits, optional exponent.
 fn is_html_float(s: &str) -> bool {
     let t = s.strip_prefix('-').unwrap_or(s);
-    let (num, exp) = match t.split_once(['e', 'E']) {
-        Some((n, e)) => (n, Some(e)),
-        None => (t, None),
-    };
-    let (int, frac) = match num.split_once('.') {
-        Some((i, f)) => (i, Some(f)),
-        None => (num, None),
-    };
+    let (num, exp) = t
+        .split_once(['e', 'E'])
+        .map_or((t, None), |(n, e)| (n, Some(e)));
+    let (int, frac) = num
+        .split_once('.')
+        .map_or((num, None), |(i, f)| (i, Some(f)));
     let digits = |x: &str| !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit());
-    digits(int)
+    (digits(int) || (int.is_empty() && frac.is_some()))
         && frac.is_none_or(digits)
         && exp.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)))
 }
@@ -595,10 +593,9 @@ fn check_range(
     val: &str,
 ) -> Result<(), String> {
     let bound = |s: &str| {
-        is_html_float(s)
-            .then(|| s.parse::<f64>().ok())
-            .flatten()
-            .filter(|x| x.is_finite())
+        s.parse::<f64>()
+            .ok()
+            .filter(|x| x.is_finite() && is_html_float(s))
             .ok_or_else(|| format!("{slug}: control '{key}' bound '{s}' is not a finite number"))
     };
     let (lo, hi, v) = (bound(min)?, bound(max)?, bound(val)?);
