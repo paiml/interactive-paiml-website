@@ -159,9 +159,11 @@ e2e-games: build
 
 # Opt-in: rebuild cloud_boot.js, cloud_web.js and cloud_web_bg.wasm from source into
 # <target>/cloud-pkg and fail unless each matches its SHA-256 in CLOUD_BUNDLE_MANIFEST.
+# Panic messages carry dependency paths, so the cargo home is remapped to a fixed name.
 cloud-bundle-check:
 	bash -c 'set -euo pipefail; \
-	  unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS; \
+	  unset CARGO_ENCODED_RUSTFLAGS; \
+	  export RUSTFLAGS="--remap-path-prefix=$${CARGO_HOME:-$$HOME/.cargo}=/cargo"; \
 	  have=$$(rustc --version | cut -d" " -f2); \
 	  if [ "$$have" != "$(CLOUD_RUSTC)" ]; then echo "need rustc $(CLOUD_RUSTC), have $$have" >&2; exit 1; fi; \
 	  have=$$(wasm-bindgen --version | cut -d" " -f2); \
