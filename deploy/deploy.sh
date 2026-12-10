@@ -984,6 +984,18 @@ LOCAL_NESTED
             die "self-test failed: read-back accepted a local build.json that is not one object with one commit key: ${f_local_bad}"
         fi
     done
+    # A nested "commit" beside the one top-level commit is not a duplicate: this body passes on both sides.
+    # A counter of nested keys would refuse it, so this case is what fails that mutant.
+    local f_nested_ok="${work}/nested-ok.json"
+    cat > "${f_nested_ok}" <<'NESTED_OK'
+{"meta":{"commit":"0123456789abcdef0123456789abcdef01234567"},"commit":"0123456789abcdef0123456789abcdef01234567"}
+NESTED_OK
+    if ! STUB_LIVE_BUILD_OVERRIDE="${f_nested_ok}" with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${public}/api/v1/build.json" "https://self-test.invalid"; then
+        die "self-test failed: live read-back rejected a nested commit beside the top-level commit"
+    fi
+    if ! with_stubbed_tools "${stubs}" none "${calls}" verify_live_build "${f_nested_ok}" "https://self-test.invalid"; then
+        die "self-test failed: local read-back rejected a nested commit beside the top-level commit"
+    fi
     # READBACK_DELAY must be whole seconds from 0 to 120; a bad, empty or over-long value is refused before any curl try.
     local bad_delay=''
     for bad_delay in '5s' '' '121' '1000'; do
