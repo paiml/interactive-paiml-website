@@ -106,9 +106,10 @@ pub fn whole(v: f64) -> String {
     s
 }
 
-/// A share of one, as a percentage with one decimal.
+/// A share of one, as a percentage rounded to one decimal.
 pub fn percent(share: f64) -> String {
-    let mut s = crate::fmt::fmt_fixed3(share * 10.0 * 10.0);
+    let tenths = (share * 1000.0).round() / 10.0;
+    let mut s = crate::fmt::fmt_fixed3(tenths);
     s.truncate(s.len() - 2);
     s.push('%');
     s
@@ -377,6 +378,9 @@ mod tests {
     fn text_helpers_write_plain_numbers() {
         assert_eq!(whole(-12.0), "-12");
         assert_eq!(percent(0.904), "90.4%");
+        assert_eq!(percent(0.9016), "90.2%");
+        assert_eq!(percent(0.9014), "90.1%");
+        assert_eq!(percent(0.0), "0.0%");
         assert_eq!(percent(1.0), "100.0%");
     }
 }

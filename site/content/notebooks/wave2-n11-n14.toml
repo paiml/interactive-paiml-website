@@ -70,7 +70,7 @@ sibling_route = "/models/kmeans-lloyd/"
 sibling_label = "K-Means Lloyd (.apr Model Studio)"
 prose_cells = [
   "K-means repeats two steps until nothing changes: give every point to its nearest centre, then move every centre to the mean of its points. The first plot shows where it stopped.",
-  "Nothing in those steps says how many groups to use. Inertia, the red line, always falls as you add groups, so look for the bend, or elbow, where it stops falling fast. The silhouette, the green line, asks how much closer each point is to its own group than to the next one. With the starting settings both point to three, because the points were drawn around three places.",
+  "Nothing in those steps says how many groups to use. Inertia, the red line, mostly falls as you add groups. It would always fall if k-means found the best answer every time, but it can miss, so it may rise a little. Look for the bend, or elbow, where it stops falling fast. The silhouette, the green line, asks how much closer each point is to its own group than to the next one. With the starting settings both point to three, because the points were drawn around three places.",
   "Where the centres start matters. The k-means++ start spreads them out and keeps the best of five tries. The simple start takes the leftmost points, and can get stuck in a worse answer. Try it with five groups.",
   "The points are synthetic, from a seeded generator. Raise the spread to blur the groups together and watch both curves flatten."
 ]
@@ -104,7 +104,7 @@ momentum=0.90
 adam=0.10"""
 contract = "All three methods end below the loss they started from."
 falsification = "Make the step 2.20 times 1/L (step=2.20), past the limit of 2/L, and descent climbs instead, so the verdict is FALSIFIED. Repair shortens the step."
-reference_vector = "Worked by hand on f = x*x/2: descent 1, 0.9, 0.81; Nesterov 1, 0.9, 0.729; Adam's first step equals its rate (Kingma & Ba 2015). Rosenbrock's loss at (-1.2, 1) is 24.2"
+reference_vector = "Worked by hand on f = x*x/2: descent 1, 0.9, 0.81; Nesterov 1, 0.9, 0.729; Adam's first step equals its rate (Kingma & Ba 2015). Rosenbrock's own valley, with steepness 100, has loss 24.2 at (-1.2, 1); the page starts at steepness 50"
 vintage_date = "2026-12-10"
 license_spdx = "MIT"
 dataset_id = "optimizer-starting-points"
@@ -113,8 +113,8 @@ sibling_route = "/models/logistic-regression/"
 sibling_label = "Logistic Regression (.apr Model Studio)"
 prose_cells = [
   "Training a model often means walking downhill on a surface. Plain gradient descent steps straight down the slope. Nesterov momentum keeps some of its speed and looks ahead before it steps. Adam gives each direction its own step size.",
-  "The first plot is a map of the surface seen from above. The second shows how high each method still is after each step, as a power of ten, so each grid line down is 10,000 times lower.",
-  "The step size is counted in units of 1/L, where L is the steepest bend in the surface. On the bowl, plain descent is safe up to 2 and flies off past it. Nesterov has less room: with momentum 0.90 its limit is about 1.36. Move the slider and find both limits.",
+  "The first plot is a map of the surface seen from above. The second shows how high each method still is after each step, as a power of ten, so one unit down that axis means ten times lower.",
+  "The step size is counted in units of 1/L, where L measures how sharply the surface curves. On the bowl it is the same everywhere: the steepness you set. On the valley it is the sharper of two places, the start and the lowest point. On the bowl, plain descent is safe up to 2 and flies off past it. Nesterov has less room: with momentum 0.90 its limit is about 1.36. Move the slider and find both limits.",
   "Press Cycle View for the curved valley. There is no randomness and no data here, only two formulas and two starting points, so every run is the same."
 ]
 

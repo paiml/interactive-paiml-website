@@ -22,44 +22,59 @@ const TELEMETRY: &str = "[data-nb-telemetry]";
 const SELECTION: &str = "[data-nb-kpi-sel]";
 const WAIT: Duration = Duration::from_secs(10);
 
-/// One notebook page: its slug, and each control with the verdict that one key press on
-/// it must give.
+/// One notebook page: its slug, and each slider with the verdict that pressing `go` on it
+/// must give, and the keys that do it and undo it.
 struct Page {
     slug: &'static str,
     menu: &'static str,
-    sliders: &'static [(&'static str, &'static str)],
+    sliders: &'static [Slider],
 }
+
+type Slider = (&'static str, &'static str, (&'static str, &'static str));
+
+/// One step up, and back.
+const STEP: (&str, &str) = ("ArrowRight", "ArrowLeft");
+/// All the way up, and back to a default that is the lowest value.
+const FAR: (&str, &str) = ("End", "Home");
 
 const PAGES: [Page; 4] = [
     Page {
         slug: "pca-scree-loadings-biplot",
         menu: "scale",
-        sliders: &[("unit", "OK:"), ("noise", "OK:"), ("tilt", "FALSIFIED:")],
+        sliders: &[
+            ("unit", "OK:", STEP),
+            ("noise", "OK:", STEP),
+            ("tilt", "FALSIFIED:", STEP),
+        ],
     },
     Page {
         slug: "kmeans-elbow-silhouette-drift",
         menu: "init",
-        sliders: &[("k", "OK:"), ("spread", "OK:"), ("shift", "FALSIFIED:")],
+        sliders: &[
+            ("k", "OK:", STEP),
+            ("spread", "OK:", STEP),
+            ("shift", "FALSIFIED:", STEP),
+        ],
     },
     Page {
         slug: "gradient-descent-momentum-adam",
         menu: "surface",
         sliders: &[
-            ("kappa", "OK:"),
-            ("step", "OK:"),
-            ("momentum", "OK:"),
-            ("adam", "OK:"),
+            ("kappa", "OK:", STEP),
+            ("step", "OK:", STEP),
+            ("momentum", "OK:", STEP),
+            ("adam", "OK:", STEP),
         ],
     },
     Page {
         slug: "conformal-prediction-intervals",
         menu: "method",
         sliders: &[
-            ("alpha", "OK:"),
-            ("calib", "OK:"),
-            ("noise", "OK:"),
-            // A lift of 0.10 already lets too many new points miss.
-            ("shift", "FALSIFIED:"),
+            ("alpha", "OK:", STEP),
+            ("calib", "OK:", STEP),
+            ("noise", "OK:", STEP),
+            // A lift of 0.10 misses the promise by only 0.1 points, so lift it by 2.00.
+            ("shift", "FALSIFIED:", FAR),
         ],
     },
 ];
@@ -130,7 +145,7 @@ impl<'a> Notebook<'a> {
         el.press_key(pressed).await.expect("press key");
     }
 
-    /// One press of `key` changes the plot and gives `verdict`; the opposite press undoes it.
+    /// Pressing `go` on `key` changes the plot and gives `verdict`; `back` undoes it.
     async fn check_control(&self, key: &str, (go, back): (&str, &str), verdict: &str) {
         println!("{} {key}", self.route);
         self.press(key, go).await;
@@ -192,9 +207,9 @@ impl<'a> Notebook<'a> {
 
     /// Both ends of every slider give a verdict and keep the page within the screen; Reset
     /// Params brings the first plot back.
-    async fn check_extremes(&self, sliders: &[(&str, &str)], width: i64) {
+    async fn check_extremes(&self, sliders: &[Slider], width: i64) {
         for end in ["Home", "End"] {
-            for (key, _) in sliders {
+            for (key, _, _) in sliders {
                 self.press(key, end).await;
             }
             wait_element_text(self.page, self.route, ASSERTION, WAIT, |t| {
@@ -233,9 +248,8 @@ async fn every_control_of_n11_to_n14_works_on_desktop_and_phone() {
             let nb = Notebook::ready(&page, &route).await;
             nb.check_control(menu, ("ArrowDown", "ArrowUp"), "OK:")
                 .await;
-            for (key, verdict) in sliders {
-                nb.check_control(key, ("ArrowRight", "ArrowLeft"), verdict)
-                    .await;
+            for &(key, verdict, keys) in sliders {
+                nb.check_control(key, keys, verdict).await;
             }
             nb.check_plot_buttons().await;
             nb.check_brush().await;

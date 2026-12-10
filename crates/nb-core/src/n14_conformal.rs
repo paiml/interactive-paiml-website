@@ -367,6 +367,23 @@ mod tests {
         }
     }
 
+    /// At n = 60 and alpha 0.10 the promise is k/(n+1) = 55/61 = 90.16%, give or take four
+    /// standard errors (1.93 points): 88.24% to 92.09%. The defaults cover 91.14%. A lift of
+    /// 0.10 covers 88.13%, just outside; a lift of 2.00 covers almost nothing.
+    #[test]
+    fn the_measured_coverage_against_the_promise() {
+        let at =
+            |shift: f64| Conformal::new(&[0.1, 60.0, 0.3, 0.0, shift], &SelectionMask::empty(1));
+        let calm = at(0.0);
+        let expected = 55.0 / 61.0;
+        assert!((calm.slack() - 0.019_255).abs() < 1e-6, "{}", calm.slack());
+        assert_eq!(calm.covered, 0.9114);
+        assert_eq!(at(0.1).covered, 0.8813);
+        assert!(expected - calm.slack() > 0.8813);
+        assert!(at(2.0).covered < 0.05, "{}", at(2.0).covered);
+        assert!(!frame("shift=2.00").assertion_ok);
+    }
+
     /// One width for every x over-covers the middle and under-covers the edges; a width
     /// that follows the noise evens them out.
     #[test]

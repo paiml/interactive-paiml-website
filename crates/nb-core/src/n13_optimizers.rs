@@ -2,8 +2,8 @@
 //! Adam, from the same start on a stretched bowl or on Rosenbrock's curved valley.
 //!
 //! The contract is that every run ends lower than it started. Step sizes are given in
-//! units of 1/L, where L is the steepest curvature, because that is what decides it: on
-//! the bowl, plain descent diverges past 2/L and Nesterov past (2 + 2m) / (1 + 2m) / L.
+//! units of 1/L, where L is the curvature (on the valley, the larger of the curvatures
+//! at the start and at the minimum), because that is what decides it: on the bowl, plain descent diverges past 2/L and Nesterov past (2 + 2m) / (1 + 2m) / L.
 
 use crate::dag::SelectionMask;
 use crate::fmt::{cos_compact, fmt_fixed2, fmt_fixed4, sin_compact};
