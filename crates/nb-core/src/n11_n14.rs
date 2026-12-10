@@ -1,54 +1,13 @@
 //! Shared plumbing for notebooks N11-N14: parameter tables, the reactive cell run,
-//! seeded normal draws, and each notebook's scenario and falsify presets.
+//! and seeded normal draws. Their Scenario and Falsify buttons are rows in `colab`.
 
 use crate::crypto::{derive_cell_seed, ChaCha8Rng};
 use crate::dag::{DagGraph, DagStages, NodeKind, SelectionMask};
 use crate::fmt::{cos_compact, fmt_fixed2, parse_f64_decimal, parse_kv_pairs};
-use crate::{NotebookFrame, NotebookId};
+use crate::NotebookFrame;
 use gg_core::{
     clamp_f64, Color, FacetWrap, Layer, PanelSpec, PlotIr, PlotSpec, ACCENT, TEXT_MUTED,
 };
-
-/// What the Scenario and Falsify buttons do on one notebook.
-pub struct Preset {
-    id: NotebookId,
-    /// The two parameter lines the Scenario button swaps.
-    pub toggle: (&'static str, &'static str),
-    /// Parameters that break the notebook's contract.
-    pub falsify: &'static str,
-}
-
-const PRESETS: &[Preset] = &[
-    #[cfg(feature = "pack11")]
-    Preset {
-        id: NotebookId::N11Pca,
-        toggle: ("scale=0", "scale=1"),
-        falsify: "tilt=30",
-    },
-    #[cfg(feature = "pack12")]
-    Preset {
-        id: NotebookId::N12Kmeans,
-        toggle: ("k=3", "k=5"),
-        falsify: "shift=2.00",
-    },
-    #[cfg(feature = "pack13")]
-    Preset {
-        id: NotebookId::N13Optimizers,
-        toggle: ("surface=0", "surface=1"),
-        falsify: "step=2.20",
-    },
-    #[cfg(feature = "pack14")]
-    Preset {
-        id: NotebookId::N14Conformal,
-        toggle: ("method=0", "method=1"),
-        falsify: "shift=1.00",
-    },
-];
-
-/// The presets of one of N11-N14.
-pub fn preset(id: NotebookId) -> &'static Preset {
-    PRESETS.iter().find(|p| p.id == id).unwrap_or(&PRESETS[0])
-}
 
 /// One numeric parameter: its name, default, allowed range, and whether it is whole.
 pub struct Param {
@@ -298,6 +257,7 @@ pub fn run_cells(
 mod tests {
     use super::*;
     use crate::colab::NotebookController;
+    use crate::NotebookId;
 
     const FOUR: [NotebookId; 4] = [
         NotebookId::N11Pca,
@@ -350,14 +310,11 @@ mod tests {
     }
 
     #[test]
-    fn ids_resolve_from_code_slug_and_preset() {
+    fn ids_resolve_from_code_and_slug() {
         for (code, id) in ["N11", "N12", "N13", "N14"].into_iter().zip(FOUR) {
             assert_eq!(NotebookId::from_attr(code), Some(id));
             assert_eq!(NotebookId::from_attr(id.slug()), Some(id));
-            assert!(preset(id).id == id);
         }
-        // Another notebook's id has no preset here; the first stands in.
-        assert!(preset(NotebookId::N01Anscombe).id == NotebookId::N11Pca);
     }
 
     struct Fixed;

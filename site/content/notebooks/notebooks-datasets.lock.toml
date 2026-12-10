@@ -385,3 +385,133 @@ dtype = "f64"
 unit = "dimensionless"
 range = "any"
 na_policy = "forbid"
+
+[[datasets]]
+id = "synth-cart-l-shape"
+notebook_ids = ["N15"]
+file = "synthetic://n15_cart_pruning?seed=1984&train=80&test=400&flip=0.15"
+title = "Disclosed Synthetic Points in an L-Shaped Region (seed = 1984)"
+source_url = "https://en.wikipedia.org/wiki/Decision_tree_learning"
+accession_version = "synth-v1-seed1984"
+license_spdx = "MIT"
+attribution = "Made by nb-core's seeded ChaCha8 generator. The hash is of the 80 training rows at the default settings."
+vintage_date = "2026-12-10"
+rows = 80
+source_sha256 = "3d5126e33a64fdf6243be0b61ba4da8816b1793ea981bc7d95fcf5d897855f14"
+normalized_sha256 = "3d5126e33a64fdf6243be0b61ba4da8816b1793ea981bc7d95fcf5d897855f14"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "x1"
+dtype = "f64"
+unit = "dimensionless"
+range = "0.0..1.0"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "x2"
+dtype = "f64"
+unit = "dimensionless"
+range = "0.0..1.0"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "label"
+dtype = "u32"
+unit = "class"
+range = "0..1"
+na_policy = "forbid"
+
+[[datasets]]
+id = "synth-logistic-line"
+notebook_ids = ["N16"]
+file = "synthetic://n16_logistic_platt?seed=1999&train=80&calibrate=120&test=400&slope=1.50"
+title = "Disclosed Synthetic Yes/No Outcomes Along a Logistic Curve (seed = 1999)"
+source_url = "https://en.wikipedia.org/wiki/Platt_scaling"
+accession_version = "synth-v1-seed1999"
+license_spdx = "MIT"
+attribution = "Made by nb-core's seeded ChaCha8 generator. The hash is of the 80 training rows at the default settings."
+vintage_date = "2026-12-10"
+rows = 80
+source_sha256 = "29131432ed3dd0ee6ddca1905651aad8d21a0984ec3ac87cbe8df4430d107e76"
+normalized_sha256 = "29131432ed3dd0ee6ddca1905651aad8d21a0984ec3ac87cbe8df4430d107e76"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "x"
+dtype = "f64"
+unit = "dimensionless"
+range = "-3.0..3.0"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "y"
+dtype = "u32"
+unit = "class"
+range = "0..1"
+na_policy = "forbid"
+
+[[datasets]]
+id = "r-datasets-puromycin"
+notebook_ids = ["N17"]
+file = "data/puromycin_treloar_1974.csv"
+title = "Puromycin: Enzyme Reaction Rate Against Substrate Concentration (Treloar 1974)"
+source_url = "https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/Puromycin.html"
+accession_version = "R datasets::Puromycin"
+license_spdx = "GPL-2.0-or-later"
+attribution = "M. A. Treloar (1974), M.Sc. thesis, University of Toronto; table A1.3 of Bates & Watts (1988), Nonlinear Regression Analysis and Its Applications; as shipped in R's datasets package."
+vintage_date = "1974-01-01"
+rows = 23
+source_sha256 = "a1818923b4a5efd904e35e589e2207e39e0902f0b7a49a6f357b8deafdf1b7d8"
+normalized_sha256 = "a1818923b4a5efd904e35e589e2207e39e0902f0b7a49a6f357b8deafdf1b7d8"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "conc_ppm"
+dtype = "f64"
+unit = "ppm"
+range = "0.02..1.10"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "rate"
+dtype = "f64"
+unit = "counts_per_min_per_min"
+range = "47..207"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "state"
+dtype = "string"
+unit = "categorical"
+range = "treated..untreated"
+na_policy = "forbid"
+
+[[datasets]]
+id = "ford-scarlet-tiger-moth"
+notebook_ids = ["N18"]
+file = "data/scarlet_tiger_moth_ford_1971.csv"
+title = "Scarlet Tiger Moth Phenotype Counts (Ford 1971, n = 1,612)"
+source_url = "https://en.wikipedia.org/wiki/Hardy%E2%80%93Weinberg_principle"
+accession_version = "Ford 1971, Ecological Genetics"
+license_spdx = "CC-BY-SA-4.0"
+attribution = "E. B. Ford (1971), Ecological Genetics, as tabulated in Wikipedia, Hardy-Weinberg principle (CC-BY-SA-4.0)."
+vintage_date = "1971-01-01"
+rows = 3
+source_sha256 = "d38d631b1c5128c870416ee8e1915cc11c665d605501d3d25168ebf36b754921"
+normalized_sha256 = "d38d631b1c5128c870416ee8e1915cc11c665d605501d3d25168ebf36b754921"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "phenotype"
+dtype = "string"
+unit = "categorical"
+range = "white_spotted..little_spotting"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "moths"
+dtype = "u32"
+unit = "count"
+range = "5..1469"
+na_policy = "forbid"

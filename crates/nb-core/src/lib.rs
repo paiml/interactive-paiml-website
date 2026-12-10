@@ -37,6 +37,16 @@ pub mod n12_kmeans;
 pub mod n13_optimizers;
 #[cfg(feature = "pack14")]
 pub mod n14_conformal;
+#[cfg(feature = "pack15")]
+pub mod n15_cart_pruning;
+#[cfg(feature = "pack16")]
+pub mod n16_logistic_platt;
+#[cfg(feature = "pack17")]
+pub mod n17_michaelis_menten;
+#[cfg(feature = "pack18")]
+pub mod n18_drift;
+#[cfg(feature = "kit")]
+pub mod nb_kit;
 
 use gg_core::PlotIr;
 
@@ -63,6 +73,14 @@ pub enum NotebookId {
     N13Optimizers,
     #[cfg(feature = "pack14")]
     N14Conformal,
+    #[cfg(feature = "pack15")]
+    N15CartPruning,
+    #[cfg(feature = "pack16")]
+    N16LogisticPlatt,
+    #[cfg(feature = "pack17")]
+    N17MichaelisMenten,
+    #[cfg(feature = "pack18")]
+    N18Drift,
 }
 
 type EvalFn = fn(&str, &dag::SelectionMask, f64, f64) -> Result<NotebookFrame, String>;
@@ -199,6 +217,54 @@ const REGISTRY: &[NotebookMeta] = &[
         rows: n14_conformal::ROWS,
         default_spec: "alpha=0.10\ncalib=60\nnoise=0.30\nmethod=0\nshift=0.00",
         eval: n14_conformal::eval,
+    },
+    #[cfg(feature = "pack15")]
+    NotebookMeta {
+        id: NotebookId::N15CartPruning,
+        code: "N15",
+        preset: "decision_tree_gini_entropy_pruning",
+        slug: "decision-tree-gini-entropy-pruning",
+        title: "CART Gini vs Entropy Splits & Cost-Complexity Pruning",
+        seed: n15_cart_pruning::SEED,
+        rows: n15_cart_pruning::TRAIN_ROWS,
+        default_spec: "criterion=0\nmax_depth=6\nalpha=0.020\nflip=0.15",
+        eval: n15_cart_pruning::eval,
+    },
+    #[cfg(feature = "pack16")]
+    NotebookMeta {
+        id: NotebookId::N16LogisticPlatt,
+        code: "N16",
+        preset: "logistic_log_loss_calibration",
+        slug: "logistic-log-loss-calibration",
+        title: "IRLS Logistic Regression, Log-Loss & Platt Scaling",
+        seed: n16_logistic_platt::SEED,
+        rows: n16_logistic_platt::TRAIN_ROWS,
+        default_spec: "sharpen=3.00\ncal_shift=0.00\nslope=1.50\nview=0",
+        eval: n16_logistic_platt::eval,
+    },
+    #[cfg(feature = "pack17")]
+    NotebookMeta {
+        id: NotebookId::N17MichaelisMenten,
+        code: "N17",
+        preset: "michaelis_menten_enzyme_kinetics",
+        slug: "michaelis-menten-enzyme-kinetics",
+        title: "Michaelis-Menten Enzyme Kinetics & Lineweaver-Burk Residuals",
+        seed: 1974,
+        rows: n17_michaelis_menten::TREATED.len(),
+        default_spec: "state=0\nlow_scale=1.00\nmin_conc=0.00\nview=0",
+        eval: n17_michaelis_menten::eval,
+    },
+    #[cfg(feature = "pack18")]
+    NotebookMeta {
+        id: NotebookId::N18Drift,
+        code: "N18",
+        preset: "hardy_weinberg_wright_fisher_drift",
+        slug: "hardy-weinberg-wright-fisher-drift",
+        title: "Hardy-Weinberg Equilibrium & Wright-Fisher Genetic Drift",
+        seed: n18_drift::SEED,
+        rows: n18_drift::POPULATIONS,
+        default_spec: "middle=138\npop_size=50\ngenerations=40\nadvantage=0.00\nview=0",
+        eval: n18_drift::eval,
     },
 ];
 
@@ -395,6 +461,10 @@ mod tests {
             NotebookId::N04RocPrDrift,
             NotebookId::N05RnaseqVolcano,
             NotebookId::N06BioAlign,
+            NotebookId::N15CartPruning,
+            NotebookId::N16LogisticPlatt,
+            NotebookId::N17MichaelisMenten,
+            NotebookId::N18Drift,
         ] {
             assert!(!id.slug().is_empty());
             assert!(!id.title().is_empty());

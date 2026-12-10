@@ -19,6 +19,10 @@ default = [
     "pack12",
     "pack13",
     "pack14",
+    "pack15",
+    "pack16",
+    "pack17",
+    "pack18",
 ]
 pack01 = []
 pack02 = []
@@ -32,6 +36,12 @@ pack11 = ["n11-n14"]
 pack12 = ["n11-n14"]
 pack13 = ["n11-n14"]
 pack14 = ["n11-n14"]
+pack15 = ["kit"]
+pack16 = ["kit"]
+pack17 = ["kit"]
+pack18 = ["kit"]
+# Shared helpers for N15 to N18 (`nb_kit`).
+kit = []
 web = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
 
 [dependencies]

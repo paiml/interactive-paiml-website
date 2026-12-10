@@ -414,6 +414,147 @@ const PARAM_TABLE: &[(&str, &[ParamControl])] = &[
             },
         ],
     ),
+    (
+        "decision_tree_gini_entropy_pruning",
+        &[
+            ParamControl::Select {
+                key: "criterion",
+                label: "Split rule",
+                options: &[("0", "Gini"), ("1", "Entropy")],
+            },
+            ParamControl::Range {
+                key: "max_depth",
+                label: "Deepest the tree may grow",
+                min: "1",
+                max: "6",
+                step: "1",
+                val: "6",
+            },
+            ParamControl::Range {
+                key: "alpha",
+                label: "Pruning price per leaf",
+                min: "0.000",
+                max: "0.300",
+                step: "0.005",
+                val: "0.020",
+            },
+            ParamControl::Range {
+                key: "flip",
+                label: "Share of labels flipped",
+                min: "0.00",
+                max: "0.40",
+                step: "0.05",
+                val: "0.15",
+            },
+        ],
+    ),
+    (
+        "logistic_log_loss_calibration",
+        &[
+            ParamControl::Select {
+                key: "view",
+                label: "Right-hand plot",
+                options: &[("0", "Said against happened"), ("1", "Log-loss by step")],
+            },
+            ParamControl::Range {
+                key: "sharpen",
+                label: "Sharpen the scores by",
+                min: "0.50",
+                max: "5.00",
+                step: "0.25",
+                val: "3.00",
+            },
+            ParamControl::Range {
+                key: "cal_shift",
+                label: "Shift in the repair group",
+                min: "-2.00",
+                max: "2.00",
+                step: "0.25",
+                val: "0.00",
+            },
+            ParamControl::Range {
+                key: "slope",
+                label: "True slope of the curve",
+                min: "0.50",
+                max: "3.00",
+                step: "0.25",
+                val: "1.50",
+            },
+        ],
+    ),
+    (
+        "michaelis_menten_enzyme_kinetics",
+        &[
+            ParamControl::Select {
+                key: "state",
+                label: "Enzyme",
+                options: &[("0", "Treated with puromycin"), ("1", "Untreated")],
+            },
+            ParamControl::Range {
+                key: "low_scale",
+                label: "Multiply the weakest reading by",
+                min: "0.60",
+                max: "2.00",
+                step: "0.10",
+                val: "1.00",
+            },
+            ParamControl::Range {
+                key: "min_conc",
+                label: "Leave out concentrations below",
+                min: "0.00",
+                max: "0.20",
+                step: "0.02",
+                val: "0.00",
+            },
+            ParamControl::Select {
+                key: "view",
+                label: "Right-hand plot",
+                options: &[("0", "Straight-line view"), ("1", "Reading minus fit")],
+            },
+        ],
+    ),
+    (
+        "hardy_weinberg_wright_fisher_drift",
+        &[
+            ParamControl::Range {
+                key: "middle",
+                label: "Moths in the middle group",
+                min: "40",
+                max: "260",
+                step: "1",
+                val: "138",
+            },
+            ParamControl::Range {
+                key: "pop_size",
+                label: "Animals in each population",
+                min: "5",
+                max: "200",
+                step: "5",
+                val: "50",
+            },
+            ParamControl::Range {
+                key: "generations",
+                label: "Generations",
+                min: "5",
+                max: "80",
+                step: "5",
+                val: "40",
+            },
+            ParamControl::Range {
+                key: "advantage",
+                label: "Edge for one gene version",
+                min: "0.00",
+                max: "0.30",
+                step: "0.02",
+                val: "0.00",
+            },
+            ParamControl::Select {
+                key: "view",
+                label: "Right-hand plot",
+                options: &[("0", "Every population"), ("1", "Variety left")],
+            },
+        ],
+    ),
 ];
 
 const N06_PARAMS: &[ParamControl] = &[

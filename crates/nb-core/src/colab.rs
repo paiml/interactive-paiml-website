@@ -431,57 +431,15 @@ impl NotebookController {
 
     /// Cycle preset view/scenario for the active notebook.
     pub fn cycle_scenario(&mut self) {
-        let next = match self.id {
-            #[cfg(feature = "pack01")]
-            NotebookId::N01Anscombe => toggle_pair(&self.spec, "view=0", "view=1"),
-            #[cfg(feature = "pack05")]
-            NotebookId::N02CpiStl => toggle_pair(&self.spec, "period=10", "period=7"),
-            #[cfg(feature = "pack02")]
-            NotebookId::N03BiasVariance => toggle_pair(&self.spec, "model=0", "model=1"),
-            #[cfg(feature = "pack04")]
-            NotebookId::N04RocPrDrift => {
-                toggle_pair(&self.spec, "drift_shift=0.45", "drift_shift=1.20")
-            }
-            #[cfg(feature = "pack03")]
-            NotebookId::N05RnaseqVolcano => {
-                toggle_pair(&self.spec, "lfc_thresh=1.00", "lfc_thresh=2.00")
-            }
-            #[cfg(feature = "pack06")]
-            NotebookId::N06BioAlign => toggle_pair(&self.spec, "view=0", "view=1"),
-            #[cfg(feature = "n11-n14")]
-            id => {
-                let (a, b) = crate::n11_n14::preset(id).toggle;
-                toggle_pair(&self.spec, a, b)
-            }
-        };
+        let [from, to, _] = buttons(self.id);
+        let next = toggle_pair(&self.spec, from, to);
         let _ = self.apply_spec(&next);
         let _ = self.run_all(self.last_run_ms);
     }
 
     /// Trigger documented falsification perturbation (`OK:` -> `FALSIFIED:`).
     pub fn falsify(&mut self) {
-        let bad = match self.id {
-            #[cfg(feature = "pack01")]
-            NotebookId::N01Anscombe => "view=0\noutlier_y3=25.00\ndept_a_weight=1.00",
-            #[cfg(feature = "pack05")]
-            NotebookId::N02CpiStl => {
-                "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=0.00"
-            }
-            #[cfg(feature = "pack02")]
-            NotebookId::N03BiasVariance => "degree=5\nlambda=-0.5000\nnoise_std=0.25\nmodel=0",
-            #[cfg(feature = "pack04")]
-            NotebookId::N04RocPrDrift => {
-                "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.00"
-            }
-            #[cfg(feature = "pack03")]
-            NotebookId::N05RnaseqVolcano => {
-                "lfc_thresh=1.00\nfdr_alpha=0.0000\nmin_base_mean=10.00"
-            }
-            #[cfg(feature = "pack06")]
-            NotebookId::N06BioAlign => "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
-            #[cfg(feature = "n11-n14")]
-            id => crate::n11_n14::preset(id).falsify,
-        };
+        let bad = buttons(self.id)[2];
         let _ = self.apply_spec(bad);
         let _ = self.run_all(self.last_run_ms);
     }
@@ -985,6 +943,83 @@ pub fn push_u32(out: &mut String, mut n: u32) {
     }
 }
 
+/// Scenario pair (from, to) and falsifying spec of each notebook.
+const BUTTONS: &[(NotebookId, [&str; 3])] = &[
+    #[cfg(feature = "pack01")]
+    (
+        NotebookId::N01Anscombe,
+        [
+            "view=0",
+            "view=1",
+            "view=0\noutlier_y3=25.00\ndept_a_weight=1.00",
+        ],
+    ),
+    #[cfg(feature = "pack05")]
+    (
+        NotebookId::N02CpiStl,
+        [
+            "period=10",
+            "period=7",
+            "start_year=1950\nend_year=2024\nperiod=10\ntrend_win=15\ncpi_scale=0.00",
+        ],
+    ),
+    #[cfg(feature = "pack02")]
+    (
+        NotebookId::N03BiasVariance,
+        [
+            "model=0",
+            "model=1",
+            "degree=5\nlambda=-0.5000\nnoise_std=0.25\nmodel=0",
+        ],
+    ),
+    #[cfg(feature = "pack04")]
+    (
+        NotebookId::N04RocPrDrift,
+        [
+            "drift_shift=0.45",
+            "drift_shift=1.20",
+            "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.00",
+        ],
+    ),
+    #[cfg(feature = "pack03")]
+    (
+        NotebookId::N05RnaseqVolcano,
+        [
+            "lfc_thresh=1.00",
+            "lfc_thresh=2.00",
+            "lfc_thresh=1.00\nfdr_alpha=0.0000\nmin_base_mean=10.00",
+        ],
+    ),
+    #[cfg(feature = "pack06")]
+    (
+        NotebookId::N06BioAlign,
+        [
+            "view=0",
+            "view=1",
+            "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
+        ],
+    ),
+    #[cfg(feature = "pack11")]
+    (NotebookId::N11Pca, ["scale=0", "scale=1", "tilt=30"]),
+    #[cfg(feature = "pack12")]
+    (NotebookId::N12Kmeans, ["k=3", "k=5", "shift=2.00"]),
+    #[cfg(feature = "pack13")]
+    (
+        NotebookId::N13Optimizers,
+        ["surface=0", "surface=1", "step=2.20"],
+    ),
+    #[cfg(feature = "pack14")]
+    (NotebookId::N14Conformal, ["method=0", "method=1", "shift=1.00"]),
+];
+
+/// The Scenario and Falsify buttons of `id`; notebooks built on `nb_kit` keep theirs there.
+fn buttons(id: NotebookId) -> [&'static str; 3] {
+    let own = BUTTONS.iter().find(|b| b.0 == id).map(|b| b.1);
+    #[cfg(feature = "kit")]
+    let own = own.or(Some(crate::nb_kit::buttons(id)));
+    own.unwrap_or([""; 3])
+}
+
 fn toggle_pair(spec: &str, a: &str, b: &str) -> String {
     let mut out = String::with_capacity(spec.len() + 8);
     for (i, line) in spec.lines().enumerate() {
@@ -1157,13 +1192,17 @@ mod tests {
         assert!(c.export_svg().starts_with("<svg"));
     }
 
-    const SIX: [NotebookId; 6] = [
+    const ALL: [NotebookId; 10] = [
         NotebookId::N01Anscombe,
         NotebookId::N02CpiStl,
         NotebookId::N03BiasVariance,
         NotebookId::N04RocPrDrift,
         NotebookId::N05RnaseqVolcano,
         NotebookId::N06BioAlign,
+        NotebookId::N15CartPruning,
+        NotebookId::N16LogisticPlatt,
+        NotebookId::N17MichaelisMenten,
+        NotebookId::N18Drift,
     ];
 
     fn controller(id: NotebookId, w: f64, h: f64) -> NotebookController {
@@ -1172,7 +1211,7 @@ mod tests {
 
     #[test]
     fn every_scenario_button_redraws_the_plot_and_comes_back() {
-        for id in SIX {
+        for id in ALL {
             let mut c = controller(id, 640.0, 380.0);
             let first = c.frame.plot.clone();
             c.cycle_scenario();
@@ -1187,7 +1226,7 @@ mod tests {
         assert_eq!(layout_for_width(343.0), (343.0, 460.0));
         assert_eq!(layout_for_width(540.0), (540.0, 380.0));
         assert_eq!(layout_for_width(0.0), (640.0, 380.0));
-        for id in SIX {
+        for id in ALL {
             let mut c = controller(id, 900.0, 380.0);
             c.commit_brush(100.0, 20.0, 300.0, 140.0);
             c.set_hover(100.0, 80.0);
@@ -1222,7 +1261,7 @@ mod tests {
 
     #[test]
     fn colab_controller_covers_all_six_notebooks_scenarios_falsify_and_repair() {
-        for id in SIX {
+        for id in ALL {
             let mut c = controller(id, 640.0, 380.0);
             c.cycle_scenario();
             c.cycle_scenario();
