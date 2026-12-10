@@ -948,7 +948,11 @@ const BUTTONS: &[(NotebookId, [&str; 3])] = &[
     #[cfg(feature = "pack01")]
     (
         NotebookId::N01Anscombe,
-        ["view=0", "view=1", "view=0\noutlier_y3=25.00\ndept_a_weight=1.00"],
+        [
+            "view=0",
+            "view=1",
+            "view=0\noutlier_y3=25.00\ndept_a_weight=1.00",
+        ],
     ),
     #[cfg(feature = "pack05")]
     (
