@@ -39,14 +39,16 @@ pub fn page_key(path: &str) -> String {
 }
 
 /// A plain site path: one leading and one trailing '/', no empty or dot segments, and only
-/// printable ASCII without backslash or colon. So `//host/` and `https:` never pass.
+/// printable ASCII without `\ : ? # %`. The site emits no percent-encoded names, so `%` is out.
 fn valid_path(p: &str) -> bool {
     p.starts_with('/')
         && p.ends_with('/')
         && !p.contains("//")
         && !p.split('/').any(|s| s == "." || s == "..")
-        && p.bytes()
-            .all(|b| b.is_ascii_graphic() && b != b'\\' && b != b':')
+        && p.bytes().all(|b| b.is_ascii_graphic())
+        && !p
+            .bytes()
+            .any(|b| matches!(b, b'\\' | b':' | b'?' | b'#' | b'%'))
 }
 
 /// Every rule the table must meet, as messages (empty when sound). `is_built` says whether
@@ -139,8 +141,8 @@ mod tests {
 
     #[test]
     fn rejects_non_plain_paths_as_from_or_to() {
-        const BAD: &str = "//games/ //old/ /games/../games/ /a/./b/ /a\\b/ https://x/ javascript:x /a//b/ old /a\tb/ /a\u{7}/";
-        for p in BAD.split(' ') {
+        const BAD: &str = "//games/ //old/ /games/../games/ /a/./b/ /a\\b/ https://x/ javascript:x /a//b/ old /a\tb/ /a\u{7}/ a/ /old /a:b/ /a?b/ /a#b/ /a%20b/ /café/";
+        for p in BAD.split(' ').chain(["/old page/"]) {
             assert_eq!(
                 check_table(&[row(p, "/games/")], |_| true).len(),
                 1,
@@ -182,14 +184,9 @@ mod tests {
         let page = String::from_utf8(files["old/index.html"].clone()).unwrap();
         assert!(page.contains("href=\"https://x.test/games/\"") && page.contains("url=/games/"));
         assert!(!page.contains("<script"));
-        assert!(place(&mut real(), &[row("/old/", "/nowhere/")], o)
-            .unwrap_err()
-            .contains("not a built page"));
-        assert!(place(&mut real(), &[row("/old/", "//about/")], o)
-            .unwrap_err()
-            .contains("not a plain site path"));
-        assert!(place(&mut real(), &[row("/games/", "/about/")], o)
-            .unwrap_err()
-            .contains("collides"));
+        let err = |rows: &[Redirect]| place(&mut real(), rows, o).unwrap_err();
+        assert!(err(&[row("/old/", "/nowhere/")]).contains("not a built page"));
+        assert!(err(&[row("/old/", "//about/")]).contains("not a plain site path"));
+        assert!(err(&[row("/games/", "/about/")]).contains("collides"));
     }
 }
