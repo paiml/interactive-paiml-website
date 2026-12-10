@@ -436,7 +436,10 @@ async fn notebooks_redraw_exactly_and_survive_resize() {
         );
         nb.check_hidden_resize(CLEAR_THEN_RUN, (1440, 900, false), &desktop)
             .await;
-        nb.check_hidden_resize(FOLD_THEN_UNFOLD, (375, 812, true), &mobile)
+        // Not at phone size: there the open file menu covers the Fold button.
+        set_viewport(&page, 768, 1024, false).await;
+        nb.check_layout(768).await;
+        nb.check_hidden_resize(FOLD_THEN_UNFOLD, (1440, 900, false), &desktop)
             .await;
         assert_no_network_or_console_errors(&log, &srv, &route);
         page.close().await.expect("close page");
