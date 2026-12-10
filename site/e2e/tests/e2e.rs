@@ -3007,21 +3007,21 @@ async fn verifies_qa120_focus_labels_falsify_and_maps_zoom() {
     session.close().await;
 }
 
-/// One F15-F17 simulation: its sliders and an out-of-contract spec with its expected outcome.
+/// One finance-pack-08 or -09 simulation: its sliders and an out-of-contract spec with its expected outcome.
 struct RiskSim {
     route: &'static str,
     id: &'static str,
-    keys: [&'static str; 4],
+    keys: &'static [&'static str],
     bad_spec: &'static str,
     bad_text: &'static str,
     fixed_text: &'static str,
 }
 
-const RISK_SIMS: [RiskSim; 3] = [
+const RISK_SIMS: [RiskSim; 6] = [
     RiskSim {
         route: "/finance/sequence-of-returns-risk/",
         id: "f15",
-        keys: ["withdraw_pct", "mean_pct", "spread_pct", "years"],
+        keys: &["withdraw_pct", "mean_pct", "spread_pct", "years"],
         bad_spec: "withdraw_pct=4.0000\nmean_pct=5.0000\nspread_pct=35.0000\nyears=30",
         bad_text: "spread_pct must be",
         fixed_text: "spread_pct=20.0000",
@@ -3029,7 +3029,7 @@ const RISK_SIMS: [RiskSim; 3] = [
     RiskSim {
         route: "/finance/kelly-criterion-log-growth/",
         id: "f16",
-        keys: ["win_prob_pct", "gain_pct", "loss_pct", "kelly_mult"],
+        keys: &["win_prob_pct", "gain_pct", "loss_pct", "kelly_mult"],
         bad_spec: "win_prob_pct=55.0000\ngain_pct=100.0000\nloss_pct=100.0000\nkelly_mult=5.0000",
         bad_text: "kelly_mult must be",
         fixed_text: "kelly_mult=3.0000",
@@ -3037,10 +3037,40 @@ const RISK_SIMS: [RiskSim; 3] = [
     RiskSim {
         route: "/finance/corporate-credit-spreads-baa/",
         id: "f17",
-        keys: ["aaa_bp", "baa_bp", "recovery_pct", "years"],
+        keys: &["aaa_bp", "baa_bp", "recovery_pct", "years"],
         bad_spec: "aaa_bp=250\nbaa_bp=100\nrecovery_pct=40.0000\nyears=10",
         bad_text: "Baa spread is below Aaa spread",
         fixed_text: "baa_bp=250",
+    },
+    RiskSim {
+        route: "/finance/dollar-cost-averaging-vs-lump-sum/",
+        id: "f18",
+        keys: &["buys", "return_pct", "vol_pct", "cash_pct", "path"],
+        bad_spec: "buys=48\nreturn_pct=7.0000\nvol_pct=16.0000\ncash_pct=3.0000\npath=1",
+        bad_text: "buys must be whole",
+        fixed_text: "buys=36",
+    },
+    RiskSim {
+        route: "/finance/equity-risk-premium-decomposition/",
+        id: "f22",
+        keys: &[
+            "dividend_pct",
+            "growth_pct",
+            "end_pe",
+            "inflation_pct",
+            "bond_pct",
+        ],
+        bad_spec: "dividend_pct=2.0000\ngrowth_pct=2.0000\nend_pe=60.0000\ninflation_pct=2.5000\nbond_pct=4.0000",
+        bad_text: "end_pe must be",
+        fixed_text: "end_pe=40.0000",
+    },
+    RiskSim {
+        route: "/finance/portfolio-rebalancing-bonus/",
+        id: "f24",
+        keys: &["stock_pct", "edge_pct", "vol_pct", "corr", "cost_bp"],
+        bad_spec: "stock_pct=130\nedge_pct=3.0000\nvol_pct=16.0000\ncorr=0.0000\ncost_bp=10",
+        bad_text: "stock_pct must be whole",
+        fixed_text: "stock_pct=100",
     },
 ];
 
@@ -3094,7 +3124,7 @@ async fn wait_invariant(page: &CdpPage, route: &str, prefix: &str) -> String {
 async fn verify_risk_sliders(page: &CdpPage, sim: &RiskSim) {
     let spec = "textarea[data-apr-spec]";
     let original = value_of(page, sim.route, spec).await;
-    for key in sim.keys {
+    for &key in sim.keys {
         let sel = format!("#{}-{key}", sim.id);
         let arrow = if key == "loss_pct" {
             "ArrowLeft"
