@@ -452,26 +452,36 @@ deploy_site() {
         --region "${REGION}" \
         --exclude "_backups/*"
 
-    # 2. Non-destructive upload WITHOUT --delete (never uploads .active-bundles)
-    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
-        --region "${REGION}" \
-        --exclude "*" \
-        --include "*.html" \
-        --exclude ".active-bundles" \
-        --content-type "text/html; charset=utf-8" \
-        --cache-control "public, max-age=300, must-revalidate"
+    # 2. Non-destructive upload WITHOUT --delete (never uploads .active-bundles).
+    # Order is load-bearing (RM-06): immutable hash-named bundles and posters first, then the
+    # stylesheet, JSON and sitemap, and *.html last, so no live page points at a missing bundle.
 
-    s3_cp "${dir}/sitemap.xml" "s3://${BUCKET}/sitemap.xml" "application/xml" "public, max-age=300, must-revalidate"
-    s3_cp "${dir}/marketing-feed.json" "s3://${BUCKET}/marketing-feed.json" "application/json" "public, max-age=300, must-revalidate"
+    # Upload the pre-compressed active .wasm bundles staged above (A-05).
+    run_cmd aws s3 sync "${wasm_stage}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
+        "${wasm_includes[@]}" \
+        --content-type "application/wasm" \
+        --content-encoding "${wasm_encoding}" \
+        --cache-control "public, max-age=31536000, immutable"
+    rm -rf -- "${wasm_stage:?}"
+    TMP_WASM_STAGE=''
+    # Read one uploaded object back: a compressed body stored without its encoding breaks every page.
+    probe_wasm_object_headers "${wasm_probe_key}" "${wasm_encoding}"
+
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
+        "${js_includes[@]}" \
+        --content-type "text/javascript" \
+        --cache-control "public, max-age=31536000, immutable"
+
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
         --exclude "*" \
-        --include "api/v1/*.json" \
+        --include "apr/*.apr" \
+        --include "games-apr/*.apr" \
         --exclude ".active-bundles" \
-        --content-type "application/json" \
-        --cache-control "public, max-age=300, must-revalidate"
-    s3_cp "${dir}/robots.txt" "s3://${BUCKET}/robots.txt" "text/plain; charset=utf-8" "public, max-age=300, must-revalidate"
-    s3_cp "${dir}/site.css" "s3://${BUCKET}/site.css" "text/css" "public, max-age=86400"
+        --content-type "application/octet-stream" \
+        --cache-control "public, max-age=86400"
 
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
@@ -493,32 +503,18 @@ deploy_site() {
         --content-type "image/png" \
         --cache-control "public, max-age=86400"
 
-    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
-        --region "${REGION}" \
-        "${js_includes[@]}" \
-        --content-type "text/javascript" \
-        --cache-control "public, max-age=31536000, immutable"
+    s3_cp "${dir}/site.css" "s3://${BUCKET}/site.css" "text/css" "public, max-age=86400"
 
-    # Upload the pre-compressed active .wasm bundles staged above (A-05).
-    run_cmd aws s3 sync "${wasm_stage}/" "s3://${BUCKET}/" \
-        --region "${REGION}" \
-        "${wasm_includes[@]}" \
-        --content-type "application/wasm" \
-        --content-encoding "${wasm_encoding}" \
-        --cache-control "public, max-age=31536000, immutable"
-    rm -rf -- "${wasm_stage:?}"
-    TMP_WASM_STAGE=''
-    # Read one uploaded object back: a compressed body stored without its encoding breaks every page.
-    probe_wasm_object_headers "${wasm_probe_key}" "${wasm_encoding}"
-
+    s3_cp "${dir}/sitemap.xml" "s3://${BUCKET}/sitemap.xml" "application/xml" "public, max-age=300, must-revalidate"
+    s3_cp "${dir}/marketing-feed.json" "s3://${BUCKET}/marketing-feed.json" "application/json" "public, max-age=300, must-revalidate"
     run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
         --region "${REGION}" \
         --exclude "*" \
-        --include "apr/*.apr" \
-        --include "games-apr/*.apr" \
+        --include "api/v1/*.json" \
         --exclude ".active-bundles" \
-        --content-type "application/octet-stream" \
-        --cache-control "public, max-age=86400"
+        --content-type "application/json" \
+        --cache-control "public, max-age=300, must-revalidate"
+    s3_cp "${dir}/robots.txt" "s3://${BUCKET}/robots.txt" "text/plain; charset=utf-8" "public, max-age=300, must-revalidate"
 
     # 3. Upload 2-line service-worker unregister kill-switch directly to S3 (not in site/public/)
     local sw_file
@@ -532,6 +528,15 @@ deploy_site() {
     s3_cp "${sw_file}" "s3://${BUCKET}/service-worker.js" "text/javascript" "no-cache, no-store, must-revalidate"
     rm -f -- "${sw_file}"
     TMP_WORK=''
+
+    # *.html goes last of all uploads (RM-06).
+    run_cmd aws s3 sync "${dir}/" "s3://${BUCKET}/" \
+        --region "${REGION}" \
+        --exclude "*" \
+        --include "*.html" \
+        --exclude ".active-bundles" \
+        --content-type "text/html; charset=utf-8" \
+        --cache-control "public, max-age=300, must-revalidate"
 
     # 4. Invalidate CloudFront distribution
     run_cmd aws cloudfront create-invalidation \
@@ -859,6 +864,20 @@ self_test() {
     fi
     if ! grep -qE 'probe_wasm_object_headers s3://[^ /]+/[a-z0-9_-]+/[a-z0-9_]+_web_bg\.[0-9a-f]+\.wasm expects application/wasm (br|gzip)' "${dry_log}"; then
         die "self-test failed: uploaded .wasm read-back missing from dry-run"
+    fi
+    # RM-06: *.html is uploaded last, so its sync line must follow the .js and .wasm sync lines.
+    local html_ln='' js_ln='' wasm_ln=''
+    local pat_html='--include *.html'
+    local pat_js_glob='_*.js'
+    local pat_wasm_glob='_*.wasm'
+    html_ln="$(grep -n -F -- "${pat_html}" "${dry_log}" | head -n 1 | cut -d: -f1)"
+    js_ln="$(grep -n -F -- "${pat_js_glob}" "${dry_log}" | head -n 1 | cut -d: -f1)"
+    wasm_ln="$(grep -n -F -- "${pat_wasm_glob}" "${dry_log}" | head -n 1 | cut -d: -f1)"
+    if [ -z "${html_ln}" ] || [ -z "${js_ln}" ] || [ -z "${wasm_ln}" ]; then
+        die "self-test failed: html, js or wasm sync line missing from dry-run"
+    fi
+    if [ "${html_ln}" -le "${js_ln}" ] || [ "${html_ln}" -le "${wasm_ln}" ]; then
+        die "self-test failed: html sync runs before the js or wasm sync"
     fi
     local hdr_tab=''
     hdr_tab="$(printf '\t')"

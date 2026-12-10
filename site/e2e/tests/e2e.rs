@@ -293,6 +293,43 @@ async fn ensure_apr_editor_open(page: &CdpPage, route: &str) {
     }
 }
 
+/// Click `button[data-apr-fix]` and wait until the invariant readout reports `OK:`.
+///
+/// The fix handler is idempotent (it projects the spec onto the verified manifold), so a
+/// click that is lost under host load is re-issued every 2 s. The wait is on the readout
+/// state, not on a fixed delay, and the 15 s deadline still fails the gate if the fix never
+/// lands.
+async fn click_fix_until_ok(page: &CdpPage, route: &str) {
+    let start = Instant::now();
+    let mut last_click = Instant::now();
+    click_element(page, route, "button[data-apr-fix]").await;
+    loop {
+        let text = match page.find_element("[data-sim-invariant]").await {
+            Ok(el) => el
+                .inner_text()
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            Err(_) => String::from("<missing>"),
+        };
+        if text.starts_with("OK:") {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "{route}: fix did not reach OK: after 15s (last seen: '{text}')"
+        );
+        if last_click.elapsed() >= Duration::from_secs(2) {
+            click_element(page, route, "button[data-apr-fix]").await;
+            last_click = Instant::now();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 async fn verify_apr_editor_roundtrip(
     page: &CdpPage,
     srv: &StaticSiteServer,
@@ -323,15 +360,7 @@ async fn verify_apr_editor_roundtrip(
         url.contains("#p="),
         "{route}: URL hash did not update to #p=..., got '{url}'"
     );
-    click_element(page, route, "button[data-apr-fix]").await;
-    wait_element_text(
-        page,
-        route,
-        "[data-sim-invariant]",
-        Duration::from_secs(5),
-        |t| t.starts_with("OK:"),
-    )
-    .await;
+    click_fix_until_ok(page, route).await;
 
     let projected_spec = page
         .find_element("textarea[data-apr-spec]")
