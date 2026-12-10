@@ -518,9 +518,31 @@ pub struct NotebookCitation {
     pub license: String,
 }
 
+/// One parameter control a notebook row carries (`[[notebook.param_control]]`).
+/// Rows without any keep the `PARAM_TABLE` fallback in `notebooks_page.rs`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum NotebookParamControl {
+    Range {
+        key: String,
+        label: String,
+        min: String,
+        max: String,
+        step: String,
+        val: String,
+    },
+    Select {
+        key: String,
+        label: String,
+        options: Vec<(String, String)>,
+    },
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NotebookEntry {
+    #[serde(default)]
+    pub param_control: Vec<NotebookParamControl>,
     pub slug: String,
     pub notebook_id: String,
     pub domain: String,
