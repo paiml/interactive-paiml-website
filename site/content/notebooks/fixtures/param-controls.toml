@@ -1,0 +1,43 @@
+# Test fixture for notebook rows that carry their own parameter controls (RM-11a).
+# Lives in a subdirectory so load_notebooks_dir (top-level *.toml only) never ships it.
+# Its preset has no PARAM_TABLE entry, so the page takes the row's controls.
+
+[[notebook]]
+slug = "fixture-param-controls"
+notebook_id = "NFIX"
+domain = "Fixture"
+preset = "fixture_param_controls"
+bundle = "nb-pack-fixture"
+seed = 1
+featured = false
+title = "Fixture: notebook row with parameter controls"
+summary = "Test-only row that proves a notebook row can carry its own parameter controls."
+equation_label = "y = a x"
+equation_mathml = "<math><mi>y</mi></math>"
+default_spec = "a = 1.0"
+contract = "Fixture only; never shipped."
+falsification = "Not applicable."
+reference_vector = "none"
+vintage_date = "2026-12-10"
+license_spdx = "CC0-1.0"
+dataset_id = "fixture"
+dataset_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+sibling_route = "/notebooks/"
+sibling_label = "All notebooks"
+prose_cells = []
+citations = []
+
+[[notebook.param_control]]
+kind = "range"
+key = "gain"
+label = "Gain"
+min = "0.10"
+max = "2.00"
+step = "0.10"
+val = "1.00"
+
+[[notebook.param_control]]
+kind = "select"
+key = "mode"
+label = "Mode"
+options = [["0", "Linear"], ["1", "Quadratic"]]

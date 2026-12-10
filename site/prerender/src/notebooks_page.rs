@@ -1,7 +1,7 @@
 //! Prerendered `/notebooks/` index (0 scripts) and `/notebooks/<slug>/` Colab-style
 //! Sovereign Rust/WASM notebook pages with `NOTEBOOKS_CSP` (`img-src 'self' data: blob:`).
 
-use crate::content::{Content, NotebookEntry};
+use crate::content::{Content, NotebookEntry, NotebookParamControl};
 use crate::html::{el, El};
 use crate::page::{mp4_export_bar, share_menu, shell_with_csp, shell_with_csp_and_export};
 
@@ -871,13 +871,107 @@ fn syntax_highlighted_spec(n: &NotebookEntry) -> El {
     pre
 }
 
+/// A control as the form draws it, borrowed from `PARAM_TABLE` or from the notebook row.
+enum ParamView<'a> {
+    Range {
+        key: &'a str,
+        label: &'a str,
+        min: &'a str,
+        max: &'a str,
+        step: &'a str,
+        val: &'a str,
+    },
+    Select {
+        key: &'a str,
+        label: &'a str,
+        options: Vec<(&'a str, &'a str)>,
+    },
+}
+
+impl<'a> From<&'a ParamControl> for ParamView<'a> {
+    fn from(c: &'a ParamControl) -> Self {
+        match *c {
+            ParamControl::Range {
+                key,
+                label,
+                min,
+                max,
+                step,
+                val,
+            } => ParamView::Range {
+                key,
+                label,
+                min,
+                max,
+                step,
+                val,
+            },
+            ParamControl::Select {
+                key,
+                label,
+                options,
+            } => ParamView::Select {
+                key,
+                label,
+                options: options.to_vec(),
+            },
+        }
+    }
+}
+
+impl<'a> From<&'a NotebookParamControl> for ParamView<'a> {
+    fn from(c: &'a NotebookParamControl) -> Self {
+        match c {
+            NotebookParamControl::Range {
+                key,
+                label,
+                min,
+                max,
+                step,
+                val,
+            } => ParamView::Range {
+                key: key.as_str(),
+                label: label.as_str(),
+                min: min.as_str(),
+                max: max.as_str(),
+                step: step.as_str(),
+                val: val.as_str(),
+            },
+            NotebookParamControl::Select {
+                key,
+                label,
+                options,
+            } => ParamView::Select {
+                key: key.as_str(),
+                label: label.as_str(),
+                options: options
+                    .iter()
+                    .map(|(v, lbl)| (v.as_str(), lbl.as_str()))
+                    .collect(),
+            },
+        }
+    }
+}
+
+/// The notebook row's own controls when it has any; otherwise the `PARAM_TABLE` fallback.
+fn param_views(n: &NotebookEntry) -> Vec<ParamView<'_>> {
+    if n.param_control.is_empty() {
+        notebook_param_controls(&n.preset)
+            .iter()
+            .map(ParamView::from)
+            .collect()
+    } else {
+        n.param_control.iter().map(ParamView::from).collect()
+    }
+}
+
 fn param_form_fields(n: &NotebookEntry) -> El {
     let mut grid = el("div")
         .class("nb-param-form")
         .attr("data-nb-param-form", "");
-    for ctrl in notebook_param_controls(&n.preset) {
-        match *ctrl {
-            ParamControl::Range {
+    for ctrl in param_views(n) {
+        match ctrl {
+            ParamView::Range {
                 key,
                 label,
                 min,
@@ -912,7 +1006,7 @@ fn param_form_fields(n: &NotebookEntry) -> El {
                         ),
                 );
             }
-            ParamControl::Select {
+            ParamView::Select {
                 key,
                 label,
                 options,
@@ -1404,4 +1498,49 @@ pub fn featured_notebooks_section(c: &Content) -> El {
                     .text(format!("Explore all {} notebooks", c.notebooks.len())),
             ),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        notebook: Vec<NotebookEntry>,
+    }
+
+    fn render_form(n: &NotebookEntry) -> String {
+        let mut html = String::new();
+        param_form_fields(n).render_into(&mut html);
+        html
+    }
+
+    #[test]
+    fn row_param_controls_replace_the_param_table_fallback() {
+        let fixture: Fixture = toml::from_str(include_str!(
+            "../../content/notebooks/fixtures/param-controls.toml"
+        ))
+        .expect("fixture parses");
+        let n = &fixture.notebook[0];
+        assert!(!PARAM_TABLE.iter().any(|(k, _)| *k == n.preset));
+        let html = render_form(n);
+        assert_eq!(html.matches("data-nb-param=\"").count(), 2);
+        assert!(html.contains("data-nb-param=\"gain\""));
+        assert!(html.contains("<option value=\"1\">Quadratic</option>"));
+    }
+
+    #[test]
+    fn rows_without_controls_keep_the_param_table_path() {
+        let fixture: Fixture = toml::from_str(include_str!(
+            "../../content/notebooks/fixtures/param-controls.toml"
+        ))
+        .expect("fixture parses");
+        let mut n = fixture.notebook[0].clone();
+        n.param_control.clear();
+        n.preset = "decision_tree_gini_entropy_pruning".to_string();
+        let html = render_form(&n);
+        assert!(html.contains("data-nb-param=\"criterion\""));
+        assert!(html.contains("data-nb-param=\"max_depth\""));
+        assert!(!html.contains("data-nb-param=\"gain\""));
+    }
 }
