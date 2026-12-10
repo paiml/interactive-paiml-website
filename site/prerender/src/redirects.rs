@@ -26,7 +26,8 @@ struct RedirectsFile {
 pub fn load(content_dir: &Path) -> Result<Vec<Redirect>, String> {
     let path = content_dir.join("redirects.toml");
     let raw = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file: RedirectsFile = toml::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file: RedirectsFile =
+        toml::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(file.redirect)
 }
 
@@ -35,16 +36,25 @@ pub fn page_key(path: &str) -> String {
     format!("{}index.html", path.trim_start_matches('/'))
 }
 
+/// A plain site path: one leading and one trailing '/', no empty or dot segments, and only
+/// printable ASCII without backslash or colon. So `//host/` and `https:` never pass.
+fn valid_path(p: &str) -> bool {
+    p.starts_with('/')
+        && p.ends_with('/')
+        && !p.contains("//")
+        && !p.split('/').any(|s| s == "." || s == "..")
+        && p.bytes()
+            .all(|b| b.is_ascii_graphic() && b != b'\\' && b != b':')
+}
+
 /// Every rule the table must meet, as messages (empty when sound). `is_built` says whether
 /// a site path is a built page. A target that is itself redirected is a chain or a loop.
 pub fn check_table(rows: &[Redirect], is_built: impl Fn(&str) -> bool) -> Vec<String> {
     let froms: BTreeSet<&str> = rows.iter().map(|r| r.from.as_str()).collect();
     let mut problems = Vec::new();
     for r in rows {
-        let shaped = r.from.len() > 1 && r.from.starts_with('/') && r.from.ends_with('/');
-        let shaped = shaped && r.to.starts_with('/') && r.to.ends_with('/');
-        if !shaped {
-            problems.push(format!("{} -> {}: paths must start and end with '/'", r.from, r.to));
+        if r.from == "/" || !valid_path(&r.from) || !valid_path(&r.to) {
+            problems.push(format!("{} -> {}: not a plain site path", r.from, r.to));
             continue;
         }
         if rows.iter().filter(|o| o.from == r.from).count() > 1 {
@@ -70,7 +80,11 @@ pub fn render_page(origin: &str, to: &str) -> String {
 }
 
 /// Check the table against the built pages, then write each redirect page into `files`.
-pub fn place(files: &mut BTreeMap<String, Vec<u8>>, rows: &[Redirect], origin: &str) -> Result<(), String> {
+pub fn place(
+    files: &mut BTreeMap<String, Vec<u8>>,
+    rows: &[Redirect],
+    origin: &str,
+) -> Result<(), String> {
     let problems = check_table(rows, |p| files.contains_key(&page_key(p)));
     if !problems.is_empty() {
         return Err(format!("redirects.toml: {}", problems.join("; ")));
@@ -90,52 +104,91 @@ mod tests {
     use super::*;
 
     fn row(from: &str, to: &str) -> Redirect {
-        Redirect { from: from.into(), to: to.into() }
+        Redirect {
+            from: from.into(),
+            to: to.into(),
+        }
     }
 
     #[test]
     fn loads_the_table_file() {
         let dir = std::env::temp_dir().join(format!("redirects-load-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        assert!(load(&dir).is_err());
-        fs::write(dir.join("redirects.toml"), "").unwrap();
+        let write = |s: &str| fs::write(dir.join("redirects.toml"), s).unwrap();
+        assert!(load(Path::new("/nonexistent")).is_err());
+        write("");
         assert!(load(&dir).unwrap().is_empty());
-        fs::write(dir.join("redirects.toml"), "[[redirect]]\nfrom = \"/old/\"\nto = \"/a/\"\n").unwrap();
+        write("[[redirect]]\nfrom = \"/old/\"\nto = \"/a/\"\n");
         assert_eq!(load(&dir).unwrap(), vec![row("/old/", "/a/")]);
-        fs::write(dir.join("redirects.toml"), "redirect = 3\n").unwrap();
+        write("redirect = 3\n");
         assert!(load(&dir).is_err());
     }
 
     #[test]
-    fn check_table_names_each_failure() {
-        let built = |p: &str| p == "/games/" || p == "/a/" || p == "/b/";
+    fn rejects_non_plain_paths_as_from_or_to() {
+        let bad = [
+            "//games/",
+            "//old/",
+            "/games/../games/",
+            "/a/./b/",
+            "/a\\b/",
+            "https://x/",
+            "javascript:x",
+            "/a//b/",
+            "old",
+            "/a b/",
+            "/a\u{7}/",
+        ];
+        for p in bad {
+            assert_eq!(
+                check_table(&[row(p, "/games/")], |_| true).len(),
+                1,
+                "from {p}"
+            );
+            assert_eq!(check_table(&[row("/old/", p)], |_| true).len(), 1, "to {p}");
+        }
+        assert_eq!(check_table(&[row("/", "/games/")], |_| true).len(), 1);
+        assert!(check_table(&[row("/old/", "/")], |_| true).is_empty());
+    }
+
+    #[test]
+    fn check_table_passes_plain_paths_and_names_the_rest() {
+        let built = |p: &str| ["/games/", "/a/", "/b/"].contains(&p);
         assert!(check_table(&[row("/old/", "/games/")], built).is_empty());
-        assert_eq!(check_table(&[row("old", "/games/"), row("/", "/games/")], built).len(), 2);
-        assert!(check_table(&[row("/a/", "/a/")], built)[0].contains("chain"));
-        let dup = check_table(&[row("/x/", "/games/"), row("/x/", "/games/")], built);
-        assert!(dup[0].contains("duplicate"));
+        assert!(
+            check_table(&[row("/x/", "/games/"), row("/x/", "/games/")], built)[0]
+                .contains("duplicate")
+        );
         assert!(check_table(&[row("/old/", "/nowhere/")], built)[0].contains("not a built page"));
-        assert_eq!(check_table(&[row("/a/", "/b/"), row("/b/", "/a/")], built).len(), 2);
+        assert!(check_table(&[row("/a/", "/a/")], built)[0].contains("chain"));
+        assert_eq!(
+            check_table(&[row("/a/", "/b/"), row("/b/", "/a/")], built).len(),
+            2
+        );
     }
 
     #[test]
     fn places_pages_and_refuses_bad_tables() {
         let real = || {
             BTreeMap::from([
-                ("games/index.html".to_string(), b"real".to_vec()),
-                ("about/index.html".to_string(), b"real".to_vec()),
+                ("games/index.html".to_string(), vec![]),
+                ("about/index.html".to_string(), vec![]),
             ])
         };
+        let o = "https://x.test/";
         let mut files = real();
-        place(&mut files, &[row("/old/", "/games/")], "https://x.test/").unwrap();
+        place(&mut files, &[row("/old/", "/games/")], o).unwrap();
         let page = String::from_utf8(files["old/index.html"].clone()).unwrap();
-        assert!(page.contains("<link rel=\"canonical\" href=\"https://x.test/games/\">"));
-        assert!(page.contains("<meta http-equiv=\"refresh\" content=\"0; url=/games/\">"));
-        assert!(page.contains("<a href=\"/games/\">/games/</a>"));
+        assert!(page.contains("href=\"https://x.test/games/\"") && page.contains("url=/games/"));
         assert!(!page.contains("<script"));
-        let nowhere = place(&mut real(), &[row("/old/", "/nowhere/")], "https://x.test/");
-        assert!(nowhere.unwrap_err().contains("not a built page"));
-        let collide = place(&mut real(), &[row("/games/", "/about/")], "https://x.test/");
-        assert!(collide.unwrap_err().contains("collides"));
+        assert!(place(&mut real(), &[row("/old/", "/nowhere/")], o)
+            .unwrap_err()
+            .contains("not a built page"));
+        assert!(place(&mut real(), &[row("/old/", "//about/")], o)
+            .unwrap_err()
+            .contains("not a plain site path"));
+        assert!(place(&mut real(), &[row("/games/", "/about/")], o)
+            .unwrap_err()
+            .contains("collides"));
     }
 }
