@@ -183,7 +183,7 @@ const REGISTRY: &[NotebookMeta] = &[
 ];
 
 fn registry() -> impl Iterator<Item = &'static NotebookMeta> {
-    REGISTRY.iter().chain(MACRO_REGISTRY.iter())
+    MACRO_REGISTRY.iter().chain(REGISTRY.iter())
 }
 
 impl NotebookId {
@@ -396,7 +396,10 @@ mod tests {
 
     #[test]
     fn macro_registered_notebooks_round_trip_and_keep_main_order() {
-        assert_eq!(registry().next().map(|m| m.id), Some(NotebookId::N01Anscombe));
+        assert_eq!(
+            registry().next().map(|m| m.id),
+            Some(NotebookId::N01Anscombe)
+        );
         for id in [
             NotebookId::N01Anscombe,
             NotebookId::N02CpiStl,
