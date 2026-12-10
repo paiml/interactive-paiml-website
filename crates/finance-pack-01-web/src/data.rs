@@ -54,7 +54,7 @@ pub fn census_row(year: i32) -> CensusRow {
     }
 }
 
-/// WID.world US pre-tax national income DINA row (`1967..=2023`, `CC-BY-4.0`).
+/// Approximate US income-share row (`1967..=2023`), not the published series.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WidRow {
     pub year: i32,
@@ -64,7 +64,7 @@ pub struct WidRow {
     pub dina_gini: f64,
 }
 
-/// Look up WID.world US DINA row for `year` (clamped to `1967..=2023`).
+/// Look up the approximate income-share row for `year` (clamped to `1967..=2023`).
 pub fn wid_row(year: i32) -> WidRow {
     let y = year.clamp(WID_START_YEAR, WID_END_YEAR);
     let idx = (y - WID_START_YEAR) as usize;

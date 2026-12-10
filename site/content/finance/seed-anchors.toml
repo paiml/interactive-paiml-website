@@ -9,8 +9,8 @@ preset = "income_inequality_gini"
 bundle = "finance-pack-01"
 seed = 2023
 featured = true
-title = "US Income Inequality & Gini Index (1967-2023)"
-summary = "Interactive Lorenz curve, Gini coefficient, and Pareto tail explorer built on US Census Bureau Historical Income Tables H-2 and H-4 (1967-2023, US-Gov-PD) with a separate series selector for World Inequality Database DINA top-1% pre-tax national income (CC-BY-4.0). Mutating quintile shares or setting alpha <= 1 falsifies the simplex/density-slope contract and projects back via PAVA."
+title = "US Income Inequality & Gini, Approximate Top 1% Share"
+summary = "Interactive Lorenz curve, Gini coefficient, and Pareto tail explorer, 1967-2023. Choose between two sets of figures: US Census Bureau household income shares (Tables H-2 and H-4), which have not been checked against the source, and top-income shares that are approximate figures, not the published series. Mutating quintile shares or setting alpha <= 1 falsifies the simplex/density-slope contract and projects back via PAVA."
 equation_label = "Lorenz-Gini integral identity & Pareto tail index"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>G</mi><mo>=</mo><mn>1</mn><mo>&#x2212;</mo><mn>2</mn><msubsup><mo>&#x222B;</mo><mn>0</mn><mn>1</mn></msubsup><mi>L</mi><mo>(</mo><mi>p</mi><mo>)</mo><mspace width=\"0.167em\"/><mi>d</mi><mi>p</mi><mo>,</mo><mspace width=\"1em\"/><msub><mi>G</mi><mtext>Pareto</mtext></msub><mo>=</mo><mfrac><mn>1</mn><mrow><mn>2</mn><mi>&#x03B1;</mi><mo>&#x2212;</mo><mn>1</mn></mrow></mfrac><mspace width=\"0.5em\"/><mo>(</mo><mi>&#x03B1;</mi><mo>&gt;</mo><mn>1</mn><mo>)</mo></math>"
 default_spec = """series=0
@@ -23,8 +23,8 @@ q5=0.5210
 pareto_alpha=2.150"""
 contract = "|G - (1 - 2*int_0^1 L(p) dp)| <= 1e-9 in f64; sum(s_i) = 1.0; monotone density slopes s_i/w_i (L'' >= 0); Pareto tail alpha > 1.0."
 falsification = "Set pareto_alpha <= 1.0 or break quintile share monotonicity/sum -> FALSIFIED -> Repair projects onto the monotone simplex via PAVA and clamps alpha >= 1.05."
-vintage_date = "2024-09-10"
-license_spdx = "US-Gov-PD + CC-BY-4.0"
+vintage_date = "2024-09-10 (Census series only)"
+license_spdx = "US-Gov-PD + NOASSERTION"
 dataset_sha256 = "0c3510cafa905feebc4254046b8da003dc602733ad15dfcdc1dc96375ba3ec9c"
 disclaimer = "Educational simulation only - not investment advice"
 
@@ -34,9 +34,9 @@ url = "https://www.census.gov/data/tables/time-series/demo/income-poverty/histor
 license = "US-Gov-PD"
 
 [[finance.citations]]
-label = "World Inequality Database (WID.world) US DINA Pre-Tax National Income Top 1%, 1967-2023; Piketty, Saez & Zucman (2018)"
-url = "https://wid.world/country/usa/"
-license = "CC-BY-4.0"
+label = "Top-income shares: approximate shares held on this site, not the published series and not an official source. The dataset hash covers the Census file only."
+url = ""
+license = "Approximate, no published source"
 
 [[finance]]
 slug = "inflation-cpi-u"
@@ -234,7 +234,7 @@ bundle = "finance-pack-04"
 seed = 2024
 featured = true
 title = "US Real Home Prices & Price-to-Income (FHFA HPI)"
-summary = "Pure-Rust f64 real home price deflation and fixed-rate mortgage affordability simulator grounded in annual FHFA All-Transactions House Price Index (USSTHPI, 1980=100), BLS CPI-U, US Census Median Household Income (H-6), and 30-year fixed mortgage rate benchmarks from 1975 to 2024 (US-Gov-PD). Compare five historical housing regimes from the 1981 Volcker mortgage rate peak and 2006 pre-GFC bubble through the 2012 trough, 2021 pandemic boom, and 2024 lock-in affordability squeeze."
+summary = "Pure-Rust f64 real home price deflation and fixed-rate mortgage affordability simulator grounded in annual FHFA All-Transactions House Price Index (USSTHPI, 1980=100), BLS CPI-U, US Census Median Household Income (H-6), and 30-year fixed mortgage rate benchmarks from 1975 to 2024 (US-Gov-PD). Compare five historical housing regimes from the 1981 Volcker mortgage rate peak and 2006 pre-GFC bubble through the 2012 trough, 2021 pandemic boom, and 2024 lock-in affordability squeeze. The values have not been checked against the source."
 equation_label = "CPI-deflated real HPI & fixed-rate mortgage payment identity"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mtext>HPI</mtext><mtext>real</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><msub><mtext>HPI</mtext><mtext>nom</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mfrac><mrow><mtext>CPI</mtext><mo>(</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow><mrow><mtext>CPI</mtext><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mfrac><mo>,</mo><mspace width=\"1em\"/><mtext>PMT</mtext><mo>=</mo><mi>L</mi><mfrac><mrow><mi>i</mi><msup><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mi>i</mi><mo>)</mo></mrow><mi>n</mi></msup></mrow><mrow><msup><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mi>i</mi><mo>)</mo></mrow><mi>n</mi></msup><mo>&#x2212;</mo><mn>1</mn></mrow></mfrac></math>"
 default_spec = """year=2024
@@ -299,7 +299,7 @@ bundle = "finance-pack-05"
 seed = 1973
 featured = true
 title = "US Real Wages vs Nonfarm Business Productivity (1947-2024)"
-summary = "Pure-Rust f64 real compensation and labor productivity index simulator grounded in annual BLS Nonfarm Business Output Per Hour (OPHNFB), Hourly Compensation (COMPNFB), BLS CPI-U, and BEA PCE Price Index (PCEPI) benchmarks from 1947 to 2024 (US-Gov-PD). Rebase to any historical year and decompose the total productivity-wage gap into the CPI-U vs PCE deflator wedge and the remaining labor-share and non-wage benefit wedge across five postwar regimes."
+summary = "Pure-Rust f64 real compensation and labor productivity index simulator grounded in annual BLS Nonfarm Business Output Per Hour (OPHNFB), Hourly Compensation (COMPNFB), BLS CPI-U, and BEA PCE Price Index (PCEPI) benchmarks from 1947 to 2024 (US-Gov-PD). Rebase to any historical year and decompose the total productivity-wage gap into the CPI-U vs PCE deflator wedge and the remaining labor-share and non-wage benefit wedge across five postwar regimes. The values have not been checked against the source."
 equation_label = "Base-year index normalization & CPI-U vs PCE deflator wedge identity"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>I</mi><mtext>prod</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><mn>100</mn><mfrac><mrow><mtext>OPH</mtext><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mrow><mtext>OPH</mtext><mo>(</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow></mfrac><mo>,</mo><mspace width=\"1em\"/><mfrac><mrow><msub><mi>I</mi><mtext>PCE</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mrow><msub><mi>I</mi><mtext>CPI</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mfrac><mo>=</mo><mfrac><mrow><mtext>CPI</mtext><mo>(</mo><mi>t</mi><mo>)</mo><mo>/</mo><mtext>CPI</mtext><mo>(</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow><mrow><mtext>PCE</mtext><mo>(</mo><mi>t</mi><mo>)</mo><mo>/</mo><mtext>PCE</mtext><mo>(</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow></mfrac></math>"
 default_spec = """base_year=1973
@@ -365,7 +365,7 @@ bundle = "finance-pack-06"
 seed = 1966
 featured = true
 title = "Debt-to-GDP Dynamics (r - g), Approximate Primary Balance"
-summary = "A government's debt grows when the interest rate (r) is above growth (g), or when it spends more than it raises before interest. Set both, and find the primary balance (pb*) that holds debt steady. The debt ratio from 1966 to 2024 is recorded. The primary balance figures are approximate, not the published series. The five scenarios and the projections are illustrations, not official forecasts."
+summary = "A government's debt grows when the interest rate (r) is above growth (g), or when it spends more than it raises before interest. Set both, and find the primary balance (pb*) that holds debt steady. The debt ratio, interest rate and growth figures for 1966 to 2024 have not been checked against the source. The primary balance figures are approximate, not the published series. The five scenarios and the projections are illustrations, not official forecasts."
 equation_label = "Sovereign debt-to-GDP law of motion & stabilizing primary balance"
 equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><msub><mi>b</mi><mi>t</mi></msub><mo>=</mo><mfrac><mrow><mn>1</mn><mo>+</mo><mi>r</mi></mrow><mrow><mn>1</mn><mo>+</mo><mi>g</mi></mrow></mfrac><msub><mi>b</mi><mrow><mi>t</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>&#x2212;</mo><msub><mi>pb</mi><mi>t</mi></msub><mo>,</mo><mspace width=\"1em\"/><msup><mi>pb</mi><mo>*</mo></msup><mo>=</mo><mfrac><mrow><mi>r</mi><mo>&#x2212;</mo><mi>g</mi></mrow><mrow><mn>1</mn><mo>+</mo><mi>g</mi></mrow></mfrac><msub><mi>b</mi><mn>0</mn></msub></math>"
 default_spec = """r_pct=3.4000
@@ -375,7 +375,7 @@ horizon_yr=10
 b0_pct=122.0000"""
 contract = "Exact debt-to-GDP recurrence b_t = ((1+r)/(1+g))*b_{t-1} - pb with |(b_t - b_{t-1}) - (((r-g)/(1+g))*b_{t-1} - pb)| <= 1e-9 for t = 1..=horizon_yr and stabilization fixed-point |Delta(b_1)| <= 1e-9 when pb = pb* = ((r-g)/(1+g))*b0 in f64; r_pct in [0, 12], g_pct in [-2, 10], pb_pct in [-10, 6], horizon_yr in [5, 30], b0_pct in [10, 250], 1+g > 0.1."
 falsification = "Push r_pct, g_pct, pb_pct, horizon_yr, or b0_pct outside valid bounds or violate 1+g > 0.1 -> FALSIFIED -> Repair projects parameters back onto the valid fiscal domain."
-vintage_date = "2025-03-01 (recorded series only)"
+vintage_date = "2025-03-01 (debt series only)"
 license_spdx = "US-Gov-PD + NOASSERTION"
 dataset_sha256 = "db06f0d4069814e5970f182c555952bd6f66b88fd8b583dc5686ad34c1242488"
 disclaimer = "Educational simulation only - not investment advice"

@@ -486,7 +486,7 @@ fn draw_debt_trajectory_panel(ctx: &CanvasRenderingContext2d, pal: &Palette, sim
     );
     ctx.set_fill_style_str(&pal.text_muted.css_rgb());
     let _ = ctx.fill_text(
-        "Blue: FRED Historical 1966-2024 | Coral/Amber: Projected b_t | Green: Stabilizing pb* Flat",
+        "Blue: 1966-2024, not checked | Coral/Amber: Projected b_t | Green: Stabilizing pb* Flat",
         px + 10.0,
         py + ph - 7.0,
     );
