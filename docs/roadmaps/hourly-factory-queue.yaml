@@ -54,9 +54,9 @@ finance_queue:
     slug: taylor-rule-fed-funds
     pack: finance-pack-04
     route: /finance/taylor-rule-fed-funds/
-    title: "Taylor Rule vs Effective Federal Funds Rate (1960-2024)"
-    dataset: "FRED FEDFUNDS, PCEPILFE, GDPC1, GDPPOT (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
+    title: "Taylor Rule vs Fed Funds Rate, Approximate Output Gap"
+    dataset: "FRED FEDFUNDS, PCEPILFE (US-Gov-PD) and approximate output gap figures (not the published series)"
+    license_spdx: "NOASSERTION"
     contract: "i_taylor = r* + pi + 0.5*(pi - pi*) + 0.5*output_gap with ZLB floor toggle in f64."
     status: shipped
   - id: F08
@@ -91,17 +91,17 @@ finance_queue:
     pack: finance-pack-06
     route: /finance/phillips-curve-unemployment/
     title: "US Phillips Curve & NAIRU Expectations (1960-2024)"
-    dataset: "FRED UNRATE, CPIAUCSL, NROU (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
+    dataset: "FRED UNRATE, CPIAUCSL (US-Gov-PD) and NAIRU figures with no established source"
+    license_spdx: "NOASSERTION"
     contract: "pi_t = pi_e - beta*(u_t - u*); regime-split OLS residual orthogonality in f64."
     status: shipped
   - id: F12
     slug: federal-debt-to-gdp-dynamics
     pack: finance-pack-06
     route: /finance/federal-debt-to-gdp-dynamics/
-    title: "Sovereign Debt-to-GDP Dynamics (r - g) & Primary Balance"
-    dataset: "FRED GFDEGDQ188S + US Treasury Fiscal Data (US-Gov-PD)"
-    license_spdx: "US-Gov-PD"
+    title: "Debt-to-GDP Dynamics (r - g), Approximate Primary Balance"
+    dataset: "FRED GFDEGDQ188S (US-Gov-PD) and approximate primary balances (not the published series)"
+    license_spdx: "NOASSERTION"
     contract: "Delta(b_t) = ((r - g)/(1 + g))*b_{t-1} - pb_t; debt stabilization threshold pb* = ((r-g)/(1+g))*b."
     status: shipped
   - id: F13

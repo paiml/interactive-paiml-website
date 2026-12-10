@@ -279,6 +279,5 @@ mod tests {
             Err("from_year must be whole 1961..2014".to_string())
         );
         assert_eq!(m.repair(&half)[0], 1971.0);
-        assert_eq!(Ink::Accent, Ink::Accent);
     }
 }
