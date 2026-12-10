@@ -229,15 +229,28 @@ impl LoadBalancerSim {
         if !dt.is_finite() || dt <= 0.0 {
             return;
         }
-        let clamped_dt = dt.clamp(0.0005, 0.05);
+        self.advance(dt.clamp(0.0005, 0.05));
+    }
+
+    /// Advances the simulation by exactly `dt` seconds with no clamping and no
+    /// wall clock. Non-finite or non-positive values are ignored. Two runs from
+    /// the same seed with the same fixed `dt` and step count are bit-identical.
+    pub fn step_fixed(&mut self, dt: f64) {
+        if !dt.is_finite() || dt <= 0.0 {
+            return;
+        }
+        self.advance(dt);
+    }
+
+    fn advance(&mut self, dt: f64) {
         self.steps += 1;
-        self.sim_time += clamped_dt;
+        self.sim_time += dt;
 
         // Integrate L(t) over dt for empirical Little's Law mean in-flight L.
-        self.area_in_flight += (self.packets.len() as f64) * clamped_dt;
+        self.area_in_flight += (self.packets.len() as f64) * dt;
 
-        self.process_arrivals(clamped_dt);
-        self.advance_packets(clamped_dt);
+        self.process_arrivals(dt);
+        self.advance_packets(dt);
     }
 
     fn process_arrivals(&mut self, dt: f64) {
@@ -610,5 +623,63 @@ mod tests {
             sim.step(0.05);
         }
         assert!(sim.packets.len() <= MAX_IN_FLIGHT);
+    }
+
+    fn fixed_run_fingerprint(seed: u64) -> [u64; 5] {
+        let mut sim = LoadBalancerSim::new(seed);
+        for _ in 0..3_000 {
+            sim.step_fixed(0.02);
+        }
+        [
+            sim.sim_time.to_bits(),
+            sim.area_in_flight.to_bits(),
+            sim.total_completed,
+            sim.total_sojourn_completed.to_bits(),
+            sim.p99_ms().to_bits(),
+        ]
+    }
+
+    #[test]
+    fn fixed_dt_same_seed_is_bit_identical() {
+        assert_eq!(
+            fixed_run_fingerprint(0xC10D_2026),
+            fixed_run_fingerprint(0xC10D_2026)
+        );
+    }
+
+    #[test]
+    fn fixed_dt_different_seeds_differ() {
+        assert_ne!(fixed_run_fingerprint(1), fixed_run_fingerprint(2));
+    }
+
+    #[test]
+    fn step_fixed_ignores_non_finite_and_non_positive_dt() {
+        let mut sim = LoadBalancerSim::new(3);
+        sim.step_fixed(0.02);
+        let before = (
+            sim.steps,
+            sim.sim_time.to_bits(),
+            sim.area_in_flight.to_bits(),
+        );
+        sim.step_fixed(f64::NAN);
+        sim.step_fixed(f64::INFINITY);
+        sim.step_fixed(0.0);
+        sim.step_fixed(-1.0);
+        assert_eq!(
+            before,
+            (
+                sim.steps,
+                sim.sim_time.to_bits(),
+                sim.area_in_flight.to_bits()
+            )
+        );
+    }
+
+    #[test]
+    fn step_fixed_does_not_clamp_large_dt() {
+        let mut sim = LoadBalancerSim::new(4);
+        sim.step_fixed(0.5);
+        assert_eq!(sim.sim_time, 0.5);
+        assert_eq!(sim.steps, 1);
     }
 }

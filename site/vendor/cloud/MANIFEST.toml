@@ -3,4 +3,4 @@ aprender_rev = "d3c487c5a03b93f2986414fc779e668c91d1e045"
 [sha256]
 "cloud_boot.js" = "dca0d69aa8a6a98a8f5d06568a5ec03f643abc27dd5a68cf82310f1518e67a1b"
 "cloud_web.js" = "85c9577bc86683353b64ccd5f8f5b81997cf51580bc4e1723c0543ed844d6675"
-"cloud_web_bg.wasm" = "0cf5bada37599eb9caf362a5a1c01adffc0db32faf090d2baec5a43980062531"
+"cloud_web_bg.wasm" = "cd5086fc66e67479b5edd9319578f2e4d5e989ceb9fa0e096a04708ebfb41584"
