@@ -568,47 +568,6 @@ pub struct NotebookEntry {
     pub citations: Vec<NotebookCitation>,
 }
 
-/// Range bounds must parse as numbers, satisfy min <= max, and contain val.
-fn check_range(slug: &str, key: &str, min: &str, max: &str, val: &str) -> Result<(), String> {
-    let bound = |s: &str| {
-        s.parse::<f64>()
-            .map_err(|_| format!("{slug}: '{s}' is not a number"))
-    };
-    let (lo, hi, v) = (bound(min)?, bound(max)?, bound(val)?);
-    if lo > hi {
-        return Err(format!("{slug}: control '{key}' has min {min} > max {max}"));
-    }
-    if v < lo || v > hi {
-        return Err(format!(
-            "{slug}: control '{key}' has val {val} outside [{min}, {max}]"
-        ));
-    }
-    Ok(())
-}
-
-/// Reject parameter controls that would emit duplicate or empty input ids, or a bad range.
-pub fn validate_param_controls(n: &NotebookEntry) -> Result<(), String> {
-    let mut keys = BTreeSet::new();
-    for c in &n.param_control {
-        let key = match c {
-            NotebookParamControl::Range {
-                key, min, max, val, ..
-            } => {
-                check_range(&n.slug, key, min, max, val)?;
-                key
-            }
-            NotebookParamControl::Select { key, .. } => key,
-        };
-        if key.is_empty() {
-            return Err(format!("{}: parameter control has an empty key", n.slug));
-        }
-        if !keys.insert(key.as_str()) {
-            return Err(format!("{}: duplicate parameter key '{key}'", n.slug));
-        }
-    }
-    Ok(())
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NotebooksFile {
@@ -1194,9 +1153,6 @@ fn load_notebooks_dir(dir: &Path) -> Result<Vec<NotebookEntry>, String> {
     for p in paths {
         let file: NotebooksFile = read_toml(&p)?;
         out.extend(file.notebook);
-    }
-    for n in &out {
-        validate_param_controls(n)?;
     }
     validate_notebooks(&out)?;
     Ok(out)
