@@ -246,7 +246,7 @@ finance_queue:
     title: "Progressive Tax & Transfer Redistribution (Musgrave-Thin Index)"
     dataset: "Illustrative synthetic income shares and tax rates (no survey data)"
     license_spdx: "CC0-1.0"
-    contract: "Post-tax Lorenz dominates pre-tax Lorenz for every income mix iff the net tax rate never falls with income."
+    contract: "Post-tax Lorenz dominates pre-tax Lorenz for every choice of group sizes iff the net tax rate never falls with income."
     status: shipped
   - id: F29
     slug: social-security-trust-fund

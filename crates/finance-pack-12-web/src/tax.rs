@@ -1,7 +1,7 @@
 //! F28: Progressive Tax & Transfer Redistribution (`gini-tax-transfer-redistribution`).
-//! Five equal groups pay a tax and share a transfer. The after-tax Lorenz curve lies above the
-//! before-tax one for every income mix exactly when the net tax rate never falls as income rises
-//! (Jakobsson-Fellman). Incomes and rates are illustrative, not survey data.
+//! Five equal groups pay a tax and share a transfer. The after-tax Lorenz curve is on or above
+//! the before-tax one for every choice of group sizes exactly when the net tax rate never falls
+//! as income rises (Jakobsson-Fellman). Incomes and rates are illustrative, not survey data.
 
 use crate::common::{check_tol, fmt_fixed2, fmt_fixed4};
 use crate::model::{upright, Bar, Ink, Line, ModelDef, Panel, ParamDef, Params, Verdict};
@@ -165,7 +165,9 @@ fn verdict_text(kind: Shape) -> &'static str {
         Shape::Flat => "OK: every group pays the same net rate, so the Lorenz curve stays put",
         Shape::Progressive => "OK: net tax rate rises with income, so the Lorenz curve moves up",
         Shape::Regressive => "OK: net tax rate falls with income, so the Lorenz curve moves down",
-        Shape::Mixed => "OK: net tax rate rises and falls, so the gain depends on the income mix",
+        Shape::Mixed => {
+            "OK: net tax rate rises and falls with income, so equality can go either way"
+        }
     }
 }
 

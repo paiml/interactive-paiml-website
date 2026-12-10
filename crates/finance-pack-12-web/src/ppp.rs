@@ -21,7 +21,7 @@ pub const MODEL: ModelDef = ModelDef {
         },
         ParamDef {
             key: "half_life_yr",
-            label: "Half-Life of the Gap (yr)",
+            label: "Half-Life of the Log Gap (yr)",
             lo: 0.5,
             hi: 10.0,
             step: 0.25,
@@ -145,13 +145,21 @@ fn identity_holds(s: &Series, gaps: &[f64]) -> bool {
     (moved - (last(gaps) - gaps[0]) - prices).abs() <= 1e-9
 }
 
+/// Smallest starting gap (%) worth fitting, and the smallest a four-decimal spec can hold.
+const MIN_GAP_PCT: f64 = 1e-4;
+
+/// There is something to fit: shocks, or a starting gap above rounding noise.
+fn can_fit(p: &Params) -> bool {
+    p[3] > 0.0 || p[0].abs() >= MIN_GAP_PCT
+}
+
 /// With no shocks and a gap to fit, the estimate must return the half-life that built the series.
 /// Says whether that check ran; `None` when it ran and failed.
 fn estimate_check(p: &Params, est: Option<f64>) -> Option<&'static str> {
     if p[3] > 0.0 {
         return Some("not checked: shocks on");
     }
-    if p[0] == 0.0 {
+    if !can_fit(p) {
         return Some("not checked: no gap");
     }
     est.filter(|years| (years - p[1]).abs() <= 1e-6 * p[1])
@@ -173,7 +181,7 @@ fn solve(p: &Params) -> Verdict {
         identity_holds(&s, &gaps),
         "rate does not match q and prices",
     )?;
-    let rho = estimate_rho(&gaps);
+    let rho = estimate_rho(&gaps).filter(|_| can_fit(p));
     let est = rho.and_then(half_life);
     let check = estimate_check(p, est).ok_or("half-life estimate is off")?;
     let inv = format!(
@@ -224,7 +232,7 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
         quarter_line(Ink::Blue, 4.4, (0..=QUARTERS).map(|q| smooth(q as f64))),
         quarter_line(Ink::Coral, 2.0, real.iter().map(|g| pct(*g))),
     ];
-    let half = (p[0] != 0.0).then(|| (Ink::Blue, p[1], smooth(4.0 * p[1])));
+    let half = (Ink::Blue, p[1], smooth(4.0 * p[1]));
     let year = cursor * YEARS;
     let (rates_y, fades_y) = (padded_range(&rates, 0.2), padded_range(&fades, 2.0));
     rates.insert(0, upright(Ink::Text, 0.8, year, rates_y));
@@ -244,14 +252,14 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
         },
         Panel {
             title: format!(
-                "GAP FROM PPP (%) | starts at {}% | half-life {} yr",
+                "GAP FROM PPP (%) | starts at {}% | half-life of the log gap {} yr",
                 fmt_fixed2(p[0]),
                 fmt_fixed2(p[1])
             ),
-            legend: "Coral: gap with shocks | Blue: gap without them, square at one half-life",
+            legend: "Coral: gap with your shocks | Blue: gap without them, square at one half-life",
             x: (0.0, YEARS),
             y: fades_y,
-            marks: half.into_iter().collect(),
+            marks: vec![half],
             lines: fades,
             bars: Vec::new(),
         },
@@ -306,8 +314,6 @@ mod tests {
         assert_eq!(estimate_check(&p, Some(3.0)), Some("checked"));
         assert_eq!(estimate_check(&p, Some(3.1)), None);
         assert_eq!(estimate_check(&p, None), None);
-        let (_, met) = solve(&[0.0001, 10.0, 1.0, 0.0]).expect("a tiny gap still fits");
-        assert!(met.contains("(checked)"), "{met}");
         let (_, met) = solve(&MODEL.regimes[0].1).expect("shocks");
         assert!(met.contains("(not checked: shocks on)"), "{met}");
         let mut s = simulate(&p);
@@ -315,7 +321,29 @@ mod tests {
         assert!(identity_holds(&s, &gaps));
         s.rate[0] *= 1.01;
         assert!(!identity_holds(&s, &gaps));
-        let (_, met) = solve(&[0.0, 3.0, 1.0, 0.0]).expect("no gap still holds");
-        assert!(met.contains("fitted=none (not checked: no gap)"), "{met}");
+    }
+
+    #[test]
+    fn a_tiny_gap_counts_as_no_gap_and_the_smallest_real_one_is_checked() {
+        for half_life in [0.5, 3.0, 10.0] {
+            for infl in [-5.0, 0.0, 5.0] {
+                for gap in [0.0, 1e-15, 1e-9, 5e-8, 1e-7, 1e-5, 0.000_099] {
+                    for gap in [gap, -gap] {
+                        let (_, met) = solve(&[gap, half_life, infl, 0.0]).expect("in range");
+                        assert!(met.contains("fitted=none (not checked: no gap)"), "{met}");
+                    }
+                }
+                for gap in [MIN_GAP_PCT, -MIN_GAP_PCT] {
+                    let (_, met) = solve(&[gap, half_life, infl, 0.0]).expect("in range");
+                    assert!(met.contains("(checked)"), "{met}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_25_percent_gap_is_11_8_percent_after_one_half_life() {
+        let gaps = log_gaps(&simulate(&[25.0, 4.0, 1.0, 0.0]));
+        assert!((pct(gaps[16]) - 11.8034).abs() < 1e-4);
     }
 }

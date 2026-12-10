@@ -183,12 +183,12 @@ fn panels(p: &Params, cursor: f64) -> [Panel; 2] {
     [
         Panel {
             title: format!(
-                "$100 after {} years: TIPS ${} | Treasury ${}",
+                "$100 after {} yr: TIPS ${} | Treasury ${}",
                 t as i64,
                 fmt_fixed2(tips(t)),
                 fmt_fixed2(treasury(t))
             ),
-            legend: "Green: TIPS, growing with your inflation | Blue: Treasury (illustrative)",
+            legend: "Green: TIPS, following your inflation | Blue: Treasury (illustrative)",
             x: (0.0, t),
             y: (low - pad, top + pad),
             marks: Vec::new(),
