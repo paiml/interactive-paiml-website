@@ -1165,7 +1165,7 @@ fn finance_portfolio_graphic(slug: &str, t: &Tokens) -> Option<String> {
     }
 }
 
-/// Poster strokes `(colour, path)` for the risk simulations of `finance-pack-08`.
+/// Poster strokes `(colour, path)` for the simulations of `finance-pack-08`, `-09`, `-10` and `-12`.
 fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'static str); 4]> {
     let strokes = match slug {
         "sequence-of-returns-risk" => [
@@ -1185,6 +1185,45 @@ fn finance_risk_strokes<'t>(slug: &str, t: &'t Tokens) -> Option<[(&'t str, &'st
             (&t.blue, "M 104 248 L 500 88"),
             (&t.coral, "M 104 248 Q 300 169 536 124"),
             (&t.green, "M 104 248 Q 320 206 536 182"),
+        ],
+        "dollar-cost-averaging-vs-lump-sum" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.accent, "M 104 216 L 190 178 L 270 200 L 370 136 L 440 154 L 536 100"),
+            (&t.blue, "M 104 216 L 190 208 L 270 206 L 370 160 L 440 170 L 536 124"),
+            (&t.green, "M 120 248 V 238 M 150 248 V 238 M 180 248 V 238 M 210 248 V 238"),
+        ],
+        "equity-risk-premium-decomposition" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.green, "M 120 248 V 214 H 180 V 180 H 240 V 144 H 300 V 108 H 360"),
+            (&t.blue, "M 380 108 V 176 H 440"),
+            (&t.accent, "M 360 108 H 380 M 460 248 V 176 H 520 V 248"),
+        ],
+        "portfolio-rebalancing-bonus" => [
+            (&t.text_muted, "M 104 248 H 536"),
+            (&t.coral, "M 104 190 L 180 172 L 250 180 L 340 142 L 430 130 L 536 102"),
+            (&t.green, "M 104 190 L 180 172 V 190 L 250 200 V 190 L 340 160 V 190 L 430 180 V 190 L 536 166"),
+            (&t.accent, "M 104 190 H 128"),
+        ],
+        "tax-advantaged-compound-drag" => [
+            (&t.text_muted, "M 104 252 H 536"),
+            (&t.coral, "M 104 240 Q 370 222 536 158"),
+            (&t.green, "M 104 240 Q 380 204 536 104"),
+            (&t.accent, "M 522 104 H 550"),
+        ],
+        "bank-run-diamond-dybvig" => [
+            (&t.text_muted, "M 104 252 H 536"),
+            (&t.green, "M 104 108 Q 260 112 330 160 T 420 252"),
+            (&t.coral, "M 104 160 H 372 Q 440 186 536 200"),
+            (&t.blue, "M 330 148 V 172"),
+        ],
+        "hyperinflation-cagan-money-demand" => [
+            (&t.text_muted, "M 104 252 H 536"),
+            (&t.coral, "M 104 172 H 536"),
+            (
+                &t.accent,
+                "M 104 252 C 150 56 214 60 284 148 S 430 240 536 246",
+            ),
+            (&t.green, "M 202 88 V 112"),
         ],
         "purchasing-power-parity-fx" => [
             (&t.text_muted, "M 104 224 H 536"),
