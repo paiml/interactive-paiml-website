@@ -1,4 +1,5 @@
-//! Browser checks for every built `/notebooks/<slug>/` page (apr-notebooks-001).
+//! Browser checks for the `/notebooks/<slug>/` page of every notebook that
+//! seed-notebooks.toml declares (apr-notebooks-001).
 //!
 //! The exported `.apr-nb.json` receipt carries the digest of every display list the
 //! notebook drew, so the checks read what was plotted without reading pixels:
@@ -44,17 +45,38 @@ fn public_dir() -> PathBuf {
     p
 }
 
-/// Every built notebook page, so a new one is checked without being listed here.
-fn slugs() -> Vec<String> {
-    let dir = public_dir().join("notebooks");
-    let mut found: Vec<String> = std::fs::read_dir(&dir)
-        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
-        .map(|entry| entry.expect("read notebooks directory"))
-        .filter(|entry| entry.path().join("index.html").is_file())
-        .map(|entry| entry.file_name().into_string().expect("slug is UTF-8"))
+/// The slugs of the notebooks `seed` (the text of seed-notebooks.toml) declares.
+fn seed_slugs(seed: &str) -> Vec<String> {
+    let slugs: Vec<String> = seed
+        .lines()
+        .filter_map(|line| line.strip_prefix("slug = \"")?.strip_suffix('"'))
+        .map(String::from)
         .collect();
-    found.sort();
-    found
+    let declared = seed.lines().filter(|l| l.trim() == "[[notebook]]").count();
+    assert!(declared > 0, "the seed declares no notebook");
+    assert_eq!(slugs.len(), declared, "a notebook's slug was not read");
+    slugs
+}
+
+/// The declared notebooks with no built page under `public`.
+fn missing_pages(public: &Path, slugs: &[String]) -> Vec<String> {
+    let built = |slug: &&String| public.join("notebooks").join(slug).join("index.html");
+    let missing = slugs.iter().filter(|slug| !built(slug).is_file());
+    missing.cloned().collect()
+}
+
+/// Every notebook the site declares; each must have a page.
+fn slugs() -> Vec<String> {
+    let seed =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/notebooks/seed-notebooks.toml");
+    let text = std::fs::read_to_string(&seed).unwrap_or_else(|e| panic!("{}: {e}", seed.display()));
+    let slugs = seed_slugs(&text);
+    let missing = missing_pages(&public_dir(), &slugs);
+    assert!(
+        missing.is_empty(),
+        "notebooks with no built page: {missing:?}"
+    );
+    slugs
 }
 
 /// Wait for Chrome to finish writing `path`, then return its bytes and delete it.
@@ -368,6 +390,22 @@ fn each_broken_button_is_reported() {
 }
 
 #[test]
+fn a_declared_notebook_without_a_page_is_reported() {
+    let seed = "[[notebook]]\nslug = \"kept\"\n[[notebook]]\nslug = \"dropped\"\n";
+    let slugs = seed_slugs(seed);
+    assert_eq!(slugs, ["kept", "dropped"]);
+    let public = std::env::temp_dir().join(format!("ipaiml-nb-pages-{}", std::process::id()));
+    // `dropped` still has its directory, but no page in it.
+    for slug in &slugs {
+        std::fs::create_dir_all(public.join("notebooks").join(slug)).expect("create page dir");
+    }
+    std::fs::write(public.join("notebooks/kept/index.html"), "").expect("write page");
+    let missing = missing_pages(&public, &slugs);
+    std::fs::remove_dir_all(&public).expect("remove pages");
+    assert_eq!(missing, ["dropped"]);
+}
+
+#[test]
 fn only_the_narrow_layout_passes_as_narrow() {
     assert!(is_narrow_layout(343.0, 343.0 / NARROW_PLOT_HEIGHT));
     // The wide layout, 380 px tall, at the same width or scaled down from 900 px.
@@ -384,9 +422,7 @@ async fn notebooks_redraw_exactly_and_survive_resize() {
     std::fs::create_dir_all(&downloads).expect("create download dir");
     session.allow_downloads(&downloads).await;
 
-    let slugs = slugs();
-    assert!(!slugs.is_empty(), "no notebook page was built");
-    for slug in slugs {
+    for slug in slugs() {
         let route = format!("/notebooks/{slug}/");
         let (page, log) = session.open_page().await;
         let nb = Notebook {
