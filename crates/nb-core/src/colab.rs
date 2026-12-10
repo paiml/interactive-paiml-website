@@ -448,6 +448,16 @@ impl NotebookController {
             }
             #[cfg(feature = "pack06")]
             NotebookId::N06BioAlign => toggle_pair(&self.spec, "view=0", "view=1"),
+            #[cfg(any(
+                feature = "pack15",
+                feature = "pack16",
+                feature = "pack17",
+                feature = "pack18"
+            ))]
+            other => {
+                let [from, to, _] = crate::nb_kit::buttons(other);
+                toggle_pair(&self.spec, from, to)
+            }
         };
         let _ = self.apply_spec(&next);
         let _ = self.run_all(self.last_run_ms);
@@ -474,6 +484,13 @@ impl NotebookController {
             }
             #[cfg(feature = "pack06")]
             NotebookId::N06BioAlign => "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
+            #[cfg(any(
+                feature = "pack15",
+                feature = "pack16",
+                feature = "pack17",
+                feature = "pack18"
+            ))]
+            other => crate::nb_kit::buttons(other)[2],
         };
         let _ = self.apply_spec(bad);
         let _ = self.run_all(self.last_run_ms);
@@ -1150,13 +1167,17 @@ mod tests {
         assert!(c.export_svg().starts_with("<svg"));
     }
 
-    const SIX: [NotebookId; 6] = [
+    const ALL: [NotebookId; 10] = [
         NotebookId::N01Anscombe,
         NotebookId::N02CpiStl,
         NotebookId::N03BiasVariance,
         NotebookId::N04RocPrDrift,
         NotebookId::N05RnaseqVolcano,
         NotebookId::N06BioAlign,
+        NotebookId::N15CartPruning,
+        NotebookId::N16LogisticPlatt,
+        NotebookId::N17MichaelisMenten,
+        NotebookId::N18Drift,
     ];
 
     fn controller(id: NotebookId, w: f64, h: f64) -> NotebookController {
@@ -1165,7 +1186,7 @@ mod tests {
 
     #[test]
     fn every_scenario_button_redraws_the_plot_and_comes_back() {
-        for id in SIX {
+        for id in ALL {
             let mut c = controller(id, 640.0, 380.0);
             let first = c.frame.plot.clone();
             c.cycle_scenario();
@@ -1180,7 +1201,7 @@ mod tests {
         assert_eq!(layout_for_width(343.0), (343.0, 460.0));
         assert_eq!(layout_for_width(540.0), (540.0, 380.0));
         assert_eq!(layout_for_width(0.0), (640.0, 380.0));
-        for id in SIX {
+        for id in ALL {
             let mut c = controller(id, 900.0, 380.0);
             c.commit_brush(100.0, 20.0, 300.0, 140.0);
             c.set_hover(100.0, 80.0);
@@ -1215,7 +1236,7 @@ mod tests {
 
     #[test]
     fn colab_controller_covers_all_six_notebooks_scenarios_falsify_and_repair() {
-        for id in SIX {
+        for id in ALL {
             let mut c = controller(id, 640.0, 380.0);
             c.cycle_scenario();
             c.cycle_scenario();
