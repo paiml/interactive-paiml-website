@@ -44,9 +44,24 @@ fn check_size(cell: Cell, n: usize) -> Result<(), DidError> {
     }
 }
 
+/// Neumaier compensated sum: keeps the low-order bits that naive summation loses.
+fn neumaier_sum(xs: &[f64]) -> f64 {
+    let (mut sum, mut comp) = (0.0_f64, 0.0_f64);
+    for &x in xs {
+        let t = sum + x;
+        comp += if sum.abs() >= x.abs() {
+            (sum - t) + x
+        } else {
+            (x - t) + sum
+        };
+        sum = t;
+    }
+    sum + comp
+}
+
 /// Mean of `xs`, or `None` when the sum overflows.
 fn mean(xs: &[f64]) -> Option<f64> {
-    let sum: f64 = xs.iter().sum();
+    let sum = neumaier_sum(xs);
     sum.is_finite().then(|| sum / xs.len() as f64)
 }
 
@@ -104,6 +119,12 @@ mod tests {
         // Means: treated 3 -> 9 (change 6), control 2 -> 4 (change 2). Effect 6 - 2 = 4.
         let p = panel([&[2.0, 4.0], &[8.0, 10.0]], [&[1.0, 3.0], &[3.0, 5.0]]);
         assert_eq!(did(&p), Ok(4.0));
+    }
+
+    #[test]
+    fn mean_survives_catastrophic_cancellation() {
+        // Naive summation gives 0 here; the true mean is 1/3.
+        assert_eq!(mean(&[1e16, 1.0, -1e16]), Some(1.0 / 3.0));
     }
 
     #[test]
