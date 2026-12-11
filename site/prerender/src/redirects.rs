@@ -1,5 +1,5 @@
-//! Redirect table: `content/redirects.toml` rows (site path `from` now lives at `to`) and the
-//! checks every row must pass. Writing the redirect pages is a separate change.
+//! Redirect table: `content/redirects.toml` rows (site path `from` now lives at `to`), the checks
+//! every row must pass, and the static redirect page `emit` writes for each row.
 //!
 //! Contract (enforced by `verify`, pinned by the matrix in the tests):
 //! 1. The served-URL set is derived once from the built `files` keys. An `index.html` page is
@@ -102,6 +102,59 @@ pub fn verify(content_dir: &Path, built: &BTreeMap<String, Vec<u8>>) -> Result<(
         Ok(())
     } else {
         Err(format!("redirects.toml: {}", problems.join("; ")))
+    }
+}
+
+/// Verify the table, then emit one redirect page per row into `files` and gate the result.
+/// Runs before any page is written, so the table checks see only the real built site.
+pub fn emit(content_dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+    verify(content_dir, files)?;
+    let rows = load(content_dir)?;
+    files.extend(pages(&rows));
+    check_pages(&rows, files)
+}
+
+/// The static page for one redirect: a meta refresh, a canonical link and a plain link to `to`.
+/// It has no script.
+fn render_page(to: &str) -> String {
+    format!(
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta http-equiv=\"refresh\" content=\"0; url={to}\">\n\
+         <link rel=\"canonical\" href=\"{to}\">\n<title>Redirecting</title>\n</head>\n<body>\n\
+         <p>This page has moved to <a href=\"{to}\">{to}</a>.</p>\n</body>\n</html>\n"
+    )
+}
+
+/// The output path of a row's page: `/old/` is written as `old/index.html`.
+fn page_key(from: &str) -> String {
+    format!("{}index.html", from.trim_start_matches('/'))
+}
+
+/// One redirect page per row, keyed by its output path.
+fn pages(rows: &[Redirect]) -> BTreeMap<String, Vec<u8>> {
+    rows.iter()
+        .map(|r| (page_key(&r.from), render_page(&r.to).into_bytes()))
+        .collect()
+}
+
+/// The gate on the emitted pages: every row's page is a built page that redirects to its `to`.
+fn check_pages(rows: &[Redirect], built: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+    let problems: Vec<String> = rows
+        .iter()
+        .filter(|r| {
+            built.get(&page_key(&r.from)).map(Vec::as_slice) != Some(render_page(&r.to).as_bytes())
+        })
+        .map(|r| {
+            format!(
+                "{} -> {}: redirect page missing or not pointing at target",
+                r.from, r.to
+            )
+        })
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("redirects: {}", problems.join("; ")))
     }
 }
 
@@ -478,5 +531,54 @@ mod tests {
         let err = verify(&dir, &built).err().unwrap();
         assert!(err.contains("not a plain site path"), "{err}");
         assert!(verify(&dir.join("absent"), &built).is_err());
+    }
+
+    #[test]
+    fn emit_writes_one_page_per_row_that_points_at_its_target() {
+        let dir = scratch("emit");
+        fs::write(
+            dir.join("redirects.toml"),
+            "[[redirect]]\nfrom = \"/old/\"\nto = \"/games/\"\n",
+        )
+        .unwrap();
+        let mut files = built_map(&["games/index.html"]);
+        emit(&dir, &mut files).unwrap();
+        let page = String::from_utf8(files["old/index.html"].clone()).unwrap();
+        assert!(page.contains("url=/games/\""), "{page}");
+        assert!(page.contains("href=\"/games/\""), "{page}");
+        assert!(!page.contains("<script"), "{page}");
+        assert!(check_pages(&load(&dir).unwrap(), &files).is_ok());
+    }
+
+    #[test]
+    fn emit_with_no_rows_writes_nothing() {
+        let dir = scratch("emit-empty");
+        fs::write(dir.join("redirects.toml"), "").unwrap();
+        let mut files = built_map(&["games/index.html"]);
+        emit(&dir, &mut files).unwrap();
+        assert_eq!(files.len(), 1);
+    }
+
+    #[test]
+    fn emit_refuses_a_bad_table_before_writing_any_page() {
+        let dir = scratch("emit-bad");
+        fs::write(
+            dir.join("redirects.toml"),
+            "[[redirect]]\nfrom = \"/old/\"\nto = \"/nowhere/\"\n",
+        )
+        .unwrap();
+        let mut files = built_map(&["games/index.html"]);
+        assert!(emit(&dir, &mut files).is_err());
+        assert!(!files.contains_key("old/index.html"));
+    }
+
+    #[test]
+    fn check_pages_refuses_a_missing_or_wrong_page() {
+        let rows = [row("/old/", "/games/")];
+        let err = check_pages(&rows, &BTreeMap::new()).unwrap_err();
+        assert!(err.contains("/old/ -> /games/"), "{err}");
+        let wrong = pages(&[row("/old/", "/sitemap.xml")]);
+        assert!(check_pages(&rows, &wrong).is_err());
+        assert!(check_pages(&rows, &pages(&rows)).is_ok());
     }
 }
