@@ -145,6 +145,11 @@ mod tests {
         assert_eq!(nan, Err(E::NonFinite { index: 1 }));
         let tiny = pseudo_regret(&[0.5, 1e-60], &[1, 1]);
         assert_eq!(tiny, Err(E::OutOfRange { index: 1 }));
+        // Zero-pull arms are validated too: a bad mean on an unplayed arm is still refused.
+        let unplayed_nan = pseudo_regret(&[0.5, f64::NAN], &[1, 0]);
+        assert_eq!(unplayed_nan, Err(E::NonFinite { index: 1 }));
+        let unplayed_tiny = pseudo_regret(&[0.5, 1e-60], &[1, 0]);
+        assert_eq!(unplayed_tiny, Err(E::OutOfRange { index: 1 }));
         // Infinity is NonFinite (row 5), not OutOfRange.
         let inf = [0.5, f64::INFINITY];
         assert_eq!(pseudo_regret(&inf, &[1, 1]), Err(E::NonFinite { index: 1 }));
