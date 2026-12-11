@@ -28,6 +28,14 @@ equations:
       - "sitemap.xml contains all 181 canonical routes plus 404.html totals 182 built HTML files"
       - "marketing-feed.json emits all 174 catalog items deterministically"
 
+  replay_route:
+    formula: "replayBytesBeforePlay(r) == 0 && replayDrawnOnRefusal(r) == 0"
+    domain: "r in /replay/<slug>/ page"
+    invariants:
+      - "/replay/<slug>/ is a live Rust+WASM page; its loader is a Rust-generated, SHA-256-verified boot loader listed in .active-bundles (format /<pack>/<prefix>_boot.<16hex>.js)"
+      - "Before Play, a /replay/<slug>/ page fetches 0 reader or bake bytes (F-13)"
+      - "When the reader refuses a file, nothing is drawn on the stage (F-14)"
+
 proof_obligations:
   - id: PO-SITE-ROUTES-001
     type: completeness
@@ -47,3 +55,11 @@ falsification_tests:
     rule: "sitemap_exact_count"
     prediction: "Dropping any of the 181 routes breaks sitemap completeness"
     if_fails: "Route missing from sitemap.xml or built HTML directory"
+  - id: FALSIFY-SITE-ROUTES-003
+    rule: "replay_no_bytes_before_play"
+    prediction: "A /replay/<slug>/ page that fetches any reader or bake byte before Play fails the route contract (F-13)"
+    if_fails: "Replay page downloads its reader or bake before the reader asks for it"
+  - id: FALSIFY-SITE-ROUTES-004
+    rule: "replay_refusal_draws_nothing"
+    prediction: "A /replay/<slug>/ page whose reader refuses a file still draws a frame for it, failing the route contract (F-14)"
+    if_fails: "Replay stage draws a result for a file the reader refused"
