@@ -33,8 +33,12 @@
 //! A nonzero difference is a multiple of `2^-219` (every float of magnitude at least `2^-167`
 //! is), so `2^-219 <= |d| <= 2e50`. Weights lie in `[1/1260, 1]`, so each nonzero product lies in
 //! `[1e-70, 2e50]`. A sum has at most `2^9 = 512` terms, so partial sums stay below `1e54`.
-//! Products are multiples of `2^-282`, so every nonzero intermediate (partial sum, Neumaier
-//! error term) is at least `2^-282`, about 1e-85. All lie in the normal range `[2.2e-308, 1.8e308]`.
+//! The exact product `w(k) d` is not dyadic in general (`w(0) = 1/3` for `n = 3`), so it is not a
+//! multiple of `2^-282`. The computed product is: `1/1260 > 2^-11` and `|d| >= 2^-219` give a
+//! computed product at least `2^-230`, a float whose ulp is at least `2^-282`. By induction, every
+//! computed partial sum and Neumaier error term is `0` or a multiple of `2^-282` of magnitude at
+//! least `2^-282` (about 1e-85): a multiple of `2^-282` below `2^-230` is exact, and one above
+//! rounds to a multiple of its own ulp. All nonzero intermediates lie in the normal range.
 
 /// Largest supported player count; the table then has `2^10 = 1024` entries.
 pub const MAX_PLAYERS: usize = 10;
