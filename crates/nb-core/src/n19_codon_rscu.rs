@@ -50,9 +50,9 @@ fn synonyms(aa: char) -> Vec<usize> {
 const MAX_COUNT: f64 = 1e150;
 const HEADER: &str = "codon,count";
 
-/// One `codon,count` row as (TCAG index, count); stops, unknown codons and out-of-range counts
-/// are errors.
-fn parse_row(row: &str) -> Result<(usize, f64), String> {
+/// The codon of one `codon,count` row as (TCAG index, raw count text); stops and unknown codons
+/// are errors. The count is checked later, after the duplicate-codon check.
+fn parse_row(row: &str) -> Result<(usize, &str), String> {
     let (codon, n) = row.split_once(',').ok_or("row is not codon,count")?;
     let i = (0..64)
         .find(|&i| codon_name(i) == codon)
@@ -60,6 +60,11 @@ fn parse_row(row: &str) -> Result<(usize, f64), String> {
     if is_stop(i) {
         return Err("stop codon in table".into());
     }
+    Ok((i, n))
+}
+
+/// A count must be a finite decimal in `[2, MAX_COUNT]`.
+fn parse_count(n: &str) -> Result<f64, String> {
     let x = parse_f64_decimal(n).ok_or("count is not a number")?;
     if x < 2.0 {
         return Err("count below 2".into());
@@ -67,7 +72,7 @@ fn parse_row(row: &str) -> Result<(usize, f64), String> {
     if x > MAX_COUNT {
         return Err("count above 1e150".into());
     }
-    Ok((i, x))
+    Ok(x)
 }
 
 /// Read `codon,count` rows over a zero table. The first line must be the `codon,count` header.
@@ -81,12 +86,12 @@ fn parse_table(text: &str) -> Result<[f64; 64], String> {
     let mut counts = [0.0; 64];
     let mut seen = [false; 64];
     for row in lines {
-        let (i, x) = parse_row(row)?;
+        let (i, n) = parse_row(row)?;
         if seen[i] {
             return Err(format!("duplicate row for codon {}", codon_name(i)));
         }
         seen[i] = true;
-        counts[i] = x;
+        counts[i] = parse_count(n)?;
     }
     if (0..64).any(|i| !is_stop(i) && counts[i] < 2.0) {
         return Err("a sense codon is missing".into());
@@ -495,6 +500,9 @@ mod tests {
     fn duplicate_codon_row_is_refused() {
         let err = parse_table(&format!("{}\nTTT,7\n", DATA.trim_end())).unwrap_err();
         assert!(err.contains("duplicate row for codon TTT"), "{err}");
+        // A duplicate with a count under 2 must still report the duplicate, not the count.
+        let err = parse_table(&format!("{}\nTTT,1\n", DATA.trim_end())).unwrap_err();
+        assert_eq!(err, "duplicate row for codon TTT");
         // The shipped table itself has no duplicate rows.
         assert!(parse_table(DATA).is_ok());
     }
