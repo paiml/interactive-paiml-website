@@ -492,6 +492,10 @@ impl NotebookController {
     }
 
     fn build_brush_mask(&self, lo: f64, hi: f64, total: usize) -> SelectionMask {
+        #[cfg(feature = "pack08")]
+        if self.id == NotebookId::N08Survival {
+            return crate::n08_survival::brush_mask(total, lo, hi);
+        }
         #[cfg(feature = "pack05")]
         if self.id == NotebookId::N02CpiStl {
             let mut mask = SelectionMask::empty(total);

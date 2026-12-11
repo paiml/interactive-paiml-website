@@ -38,23 +38,55 @@ struct Patient {
     relapsed: bool,
 }
 
-/// The kept patients, as they stood at week `horizon`. Rows alternate 6-MP and placebo.
+/// The time axis the plot draws, in weeks: brush fractions are fractions of `0..AXIS_WEEKS`.
+pub const AXIS_WEEKS: f64 = 36.0;
+
+/// Row `i` as recorded, whatever the brush or horizon. Rows alternate 6-MP and placebo, so the
+/// row order is not time order.
+fn record(i: usize) -> Patient {
+    if i % 2 == 0 {
+        let (weeks, relapsed) = SIX_MP[i / 2];
+        Patient {
+            arm: 0,
+            weeks,
+            relapsed,
+        }
+    } else {
+        Patient {
+            arm: 1,
+            weeks: PLACEBO[i / 2],
+            relapsed: true,
+        }
+    }
+}
+
+/// The kept patients, as they stood at week `horizon`.
 fn patients(sel: &SelectionMask, horizon: u32) -> Vec<Patient> {
     (0..ROWS)
         .filter(|&i| keeps(sel, i))
         .map(|i| {
-            let (weeks, relapsed) = if i % 2 == 0 {
-                SIX_MP[i / 2]
-            } else {
-                (PLACEBO[i / 2], true)
-            };
+            let p = record(i);
             Patient {
-                arm: i % 2,
-                weeks: weeks.min(horizon),
-                relapsed: relapsed && weeks <= horizon,
+                weeks: p.weeks.min(horizon),
+                relapsed: p.relapsed && p.weeks <= horizon,
+                ..p
             }
         })
         .collect()
+}
+
+/// Brush selection for N08: the rows whose patient's time in weeks lies in the brushed
+/// fraction `lo..=hi` of the time axis. Selection is by time, never by row index.
+pub fn brush_mask(total: usize, lo: f64, hi: f64) -> SelectionMask {
+    let (from, to) = (lo * AXIS_WEEKS, hi * AXIS_WEEKS);
+    let mut mask = SelectionMask::empty(total);
+    for i in 0..total.min(ROWS) {
+        let weeks = f64::from(record(i).weeks);
+        if weeks >= from && weeks <= to {
+            mask.select(i);
+        }
+    }
+    mask
 }
 
 /// One week with a relapse: patients at risk and relapsing in each arm, the share of each arm
@@ -310,6 +342,26 @@ mod tests {
         assert!(text.contains("not enough"));
         assert!(text.ends_with("week: 6-MP not reached, placebo not reached"));
         let _ = draw(&[], &weeks, 1.96, (640.0, 380.0));
+    }
+
+    /// Brushing the right 30% of the time axis (weeks 25.2 to 36) selects by time: only the
+    /// 6-MP patients at 32, 32, 34 and 35 weeks. The placebo relapses at 11, 12, 12, 15 and 17
+    /// weeks (rows 27 to 37, odd, so placebo) lie outside it and must stay unselected.
+    #[test]
+    fn brush_on_the_time_axis_selects_by_weeks_not_rows() {
+        let mask = brush_mask(ROWS, 0.7, 1.0);
+        for i in 0..ROWS {
+            let weeks = f64::from(record(i).weeks);
+            let inside = weeks >= 0.7 * AXIS_WEEKS && weeks <= AXIS_WEEKS;
+            assert_eq!(keeps(&mask, i), inside, "row {i}");
+        }
+        let who = patients(&mask, 35);
+        let times: Vec<u32> = who.iter().map(|p| p.weeks).collect();
+        assert_eq!(times, vec![32, 32, 34, 35]);
+        assert!(who.iter().all(|p| p.arm == 0));
+        for row in [27, 29, 31, 33, 35, 37] {
+            assert!(!keeps(&mask, row), "placebo row {row}");
+        }
     }
 
     #[test]

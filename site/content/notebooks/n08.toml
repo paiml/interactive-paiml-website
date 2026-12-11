@@ -28,7 +28,7 @@ sibling_label = "Drug dosing simulation"
 prose_cells = [
   "Each curve starts at 1, with everyone in remission, and steps down when someone relapses. A small tick marks a patient who was still well when last seen. They count until that week and then drop out of the sum. Leaving them out, or calling them cured, would both give a wrong curve.",
   "The right chart shows how far apart the groups are, in standard errors, as the weeks go by. Above the dashed cutoff, luck is a poor explanation. Pull the weeks slider back to see how early the answer was clear.",
-  "Cycle View switches between two tests. The log-rank test counts every relapse the same. Gehan's test counts early relapses more. Select patients in Brush mode to test only those; in the list they run from the shortest time to the longest."
+  "Cycle View switches between two tests. The log-rank test counts every relapse the same. Gehan's test counts early relapses more. Brush a stretch of the weeks axis to test only the patients whose time falls inside it."
 ]
 
 [[notebook.param_control]]
