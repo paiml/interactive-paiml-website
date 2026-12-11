@@ -1,14 +1,14 @@
 //! N22 (`propensity-score-ipw-balance`), slice 1: input domain and inverse-probability
 //! weights. Bad input returns an [`IpwError`]; nothing panics.
 //!
-//! Input domain: every weight and every nonzero value has magnitude in `[1e-100, 1e100]`
-//! (a value may also be exactly 0). Why: a product `w * x` then lies in `[1e-200, 1e200]`,
-//! far above the smallest normal f64 (about 2.2e-308), so it cannot underflow; a sum of
-//! `n <= 1e6` such terms is at most `1e206`, far below `f64::MAX` (about 1.8e308), so it
-//! cannot overflow. Later slices enforce this domain on their inputs.
+//! Input domain: a treated propensity must be at least `1e-100` (checked on `p` itself), so
+//! its weight `1/p` is at most `1e100 * (1 + 2^-52)`, i.e. `1e100` up to one rounding.
+//! Control weights `1/(1-p)` lie in `[1, 2^53]` for every accepted `p`, because the f64
+//! `1.0 - p` is at least `2^-53` for every `p < 1`. Why the bound: with weights and values in
+//! `[1e-100, 1e100]`, a product `w * x` stays far above the smallest normal f64 (about
+//! 2.2e-308), so it cannot underflow. Later slices enforce the value domain.
 
 const LO: f64 = 1e-100;
-const HI: f64 = 1e100;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum IpwError {
@@ -18,12 +18,12 @@ pub enum IpwError {
         found: usize,
     },
     PropensityOutOfRange(f64),
-    /// A weight outside `[1e-100, 1e100]`.
+    /// A treated propensity below `1e-100` (its weight would exceed `1e100`).
     OutOfRange(f64),
 }
 
 /// Inverse-probability weights: `1 / p` for treated units, `1 / (1 - p)` for controls.
-/// A weight outside `[1e-100, 1e100]` is refused with `OutOfRange`.
+/// A treated `p` below `1e-100` is refused with `OutOfRange`; see the module domain.
 pub fn ipw_weights(propensity: &[f64], treated: &[bool]) -> Result<Vec<f64>, IpwError> {
     check_len(treated.len(), propensity.len())?;
     propensity
@@ -33,12 +33,10 @@ pub fn ipw_weights(propensity: &[f64], treated: &[bool]) -> Result<Vec<f64>, Ipw
             if p.is_nan() || p <= 0.0 || p >= 1.0 {
                 return Err(IpwError::PropensityOutOfRange(p));
             }
-            let w = if t { 1.0 / p } else { 1.0 / (1.0 - p) };
-            if (LO..=HI).contains(&w) {
-                Ok(w)
-            } else {
-                Err(IpwError::OutOfRange(w))
+            if t && p < LO {
+                return Err(IpwError::OutOfRange(p));
             }
+            Ok(if t { 1.0 / p } else { 1.0 / (1.0 - p) })
         })
         .collect()
 }
@@ -84,15 +82,23 @@ mod tests {
                 Err(IpwError::PropensityOutOfRange(_))
             ));
         }
-        // 1 / 5e-324 overflows to infinity, which is outside the domain.
-        assert!(matches!(
-            ipw_weights(&[5e-324], &[true]),
-            Err(IpwError::OutOfRange(_))
-        ));
-        // 1 / 1e-101 = 1e101 is just outside the domain.
-        assert!(matches!(
-            ipw_weights(&[1e-101], &[true]),
-            Err(IpwError::OutOfRange(_))
-        ));
+        // Treated p below 1e-100 (9.999999999999999e-101 is the f64 just below 1e-100).
+        for p in [5e-324, 1e-101, 9.999999999999999e-101] {
+            assert!(matches!(
+                ipw_weights(&[p], &[true]),
+                Err(IpwError::OutOfRange(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn domain_edges_on_both_sides() {
+        // Treated: p = 1e-100 is accepted; 1/p is 1e100 up to one rounding.
+        let t = ipw_weights(&[1e-100], &[true]).unwrap();
+        assert!(close(t[0], 1e100));
+        // Control: the closest accepted p to 1 is 1 - 2^-53. Then 1 - p = 2^-53 exactly
+        // (Sterbenz), so the weight is 2^53 = 9007199254740992. No control p is refused.
+        let c = ipw_weights(&[1.0 - f64::EPSILON / 2.0], &[false]).unwrap();
+        assert!(close(c[0], 9_007_199_254_740_992.0));
     }
 }
