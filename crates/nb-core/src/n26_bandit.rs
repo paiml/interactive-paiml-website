@@ -126,21 +126,25 @@ mod tests {
     fn refusals_follow_the_table() {
         assert_eq!(pseudo_regret(&[0.5], &[1]), Err(E::ArmCount { got: 1 }));
         assert_eq!(pseudo_regret(&[0.5], &[1, 1]), Err(E::ArmCount { got: 1 }));
-        let mismatch = E::LengthMismatch {
+        let short = E::LengthMismatch {
             expected: 2,
             got: 0,
         };
-        assert_eq!(pseudo_regret(&[1.0, 0.5], &[]), Err(mismatch));
+        assert_eq!(pseudo_regret(&[1.0, 0.5], &[]), Err(short));
+        let long = E::LengthMismatch {
+            expected: 2,
+            got: 3,
+        };
+        assert_eq!(pseudo_regret(&[1.0, 0.5], &[0, 1, 1]), Err(long));
+        assert_eq!(pseudo_regret(&[1.0, 0.5], &[u64::MAX, 1, 1]), Err(long));
+        let neg = pseudo_regret(&[-0.5, 0.5], &[1, 1]);
+        assert_eq!(neg, Err(E::OutOfRange { index: 0 }));
         assert_eq!(pseudo_regret(&[0.5, 0.5], &[0, 0]), Err(E::Empty));
         assert_eq!(pseudo_regret(&[1.0, 0.5], &[u64::MAX, 1]), Err(E::Rounds));
-        assert_eq!(
-            pseudo_regret(&[1e-60, f64::NAN], &[1, 1]),
-            Err(E::NonFinite { index: 1 })
-        );
-        assert_eq!(
-            pseudo_regret(&[0.5, 1e-60], &[1, 1]),
-            Err(E::OutOfRange { index: 1 })
-        );
+        let nan = pseudo_regret(&[1e-60, f64::NAN], &[1, 1]);
+        assert_eq!(nan, Err(E::NonFinite { index: 1 }));
+        let tiny = pseudo_regret(&[0.5, 1e-60], &[1, 1]);
+        assert_eq!(tiny, Err(E::OutOfRange { index: 1 }));
         // Infinity is NonFinite (row 5), not OutOfRange.
         let inf = [0.5, f64::INFINITY];
         assert_eq!(pseudo_regret(&inf, &[1, 1]), Err(E::NonFinite { index: 1 }));
@@ -149,25 +153,18 @@ mod tests {
             pseudo_regret(&[0.5; 17], &[1; 17]),
             Err(E::ArmCount { got: 17 })
         );
-        // First offending index is reported: NaN at 0 before infinity at 1.
         let nan_inf = [f64::NAN, f64::INFINITY];
         assert_eq!(
             pseudo_regret(&nan_inf, &[1, 1]),
             Err(E::NonFinite { index: 0 })
         );
-        assert_eq!(
-            pseudo_regret(&[1e-60, 1e-61], &[1, 1]),
-            Err(E::OutOfRange { index: 0 })
-        );
+        let tiny_pair = pseudo_regret(&[1e-60, 1e-61], &[1, 1]);
+        assert_eq!(tiny_pair, Err(E::OutOfRange { index: 0 }));
         // Floor 1e-50 and ceiling 1 are inclusive: 1e-51 is below the floor, 1 + eps above the top.
-        assert_eq!(
-            pseudo_regret(&[1e-51, 1.0], &[1, 1]),
-            Err(E::OutOfRange { index: 0 })
-        );
-        assert_eq!(
-            pseudo_regret(&[0.5, 1.0 + f64::EPSILON], &[1, 1]),
-            Err(E::OutOfRange { index: 1 })
-        );
+        let below = pseudo_regret(&[1e-51, 1.0], &[1, 1]);
+        assert_eq!(below, Err(E::OutOfRange { index: 0 }));
+        let above = pseudo_regret(&[0.5, 1.0 + f64::EPSILON], &[1, 1]);
+        assert_eq!(above, Err(E::OutOfRange { index: 1 }));
     }
 
     #[test]
@@ -187,10 +184,8 @@ mod tests {
         assert_eq!(pseudo_regret(&[0.5, 1.0], &[1, 0]), Ok(0.5));
         assert_eq!(pseudo_regret(&[0.5; 16], &[1; 16]), Ok(0.0));
         // The 100000 bound is on the total across arms: 50000 + 50001 is over it.
-        assert_eq!(
-            pseudo_regret(&[1.0, 0.5], &[50_000, 50_001]),
-            Err(E::Rounds)
-        );
+        let split = pseudo_regret(&[1.0, 0.5], &[50_000, 50_001]);
+        assert_eq!(split, Err(E::Rounds));
         // Row 6 comes after rows 3 and 4.
         let low = [1e-60, 0.5];
         assert_eq!(pseudo_regret(&low, &[u64::MAX, 1]), Err(E::Rounds));
