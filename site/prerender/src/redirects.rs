@@ -50,14 +50,19 @@ fn valid_path(p: &str) -> bool {
 /// Every rule the table must meet, as messages (empty when sound). `is_built` says whether
 /// a site path is a built page. A target that is itself redirected is a chain or a loop.
 pub fn check_table(rows: &[Redirect], is_built: impl Fn(&str) -> bool) -> Vec<String> {
-    let froms: BTreeSet<&str> = rows.iter().map(|r| r.from.as_str()).collect();
+    let mut froms = BTreeSet::new();
+    let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
+    for r in rows {
+        froms.insert(r.from.as_str());
+        *uses.entry(r.from.as_str()).or_insert(0) += 1;
+    }
     let mut problems = Vec::new();
     for r in rows {
         if r.from == "/" || !valid_path(&r.from) || !valid_path(&r.to) {
             problems.push(format!("{} -> {}: not a plain site path", r.from, r.to));
             continue;
         }
-        if rows.iter().filter(|o| o.from == r.from).count() > 1 {
+        if uses[r.from.as_str()] > 1 {
             problems.push(format!("{}: duplicate from", r.from));
         }
         if !is_built(&r.to) {
