@@ -42,7 +42,7 @@ pub fn pinball_loss(y: &[f64], yhat: &[f64], tau: f64) -> Result<f64, PinballErr
 /// terms sum to at most 512 * 4e166 = 2.048e169 < f64::MAX.
 /// Optimality (u = 2^-52, derived): loss(a, b) <= min over pairs + 32 n u (sum|y| + S_max), S_max the
 /// largest over pairs of sum|fitted| + n|a|; the n|a| term covers intercept cancellation (a errs by <= 6u(2|y0|+|a|)).
-/// Ties: first pair (j, k) in lexicographic order with minimal computed loss; all x equal: DegenerateX.
+/// Ties: first pair (j, k) in lexicographic order with minimal computed loss. Refusals: see the table above; quantile_fit returns all seven: TauOutOfRange, Empty, LengthMismatch, NonFinite, TooLarge, OutOfRange, DegenerateX (all x equal).
 #[rustfmt::skip]
 pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), PinballError> {
     check_shapes(x.len(), y.len())?; check_tau(tau)?; check_finite(x, y)?;
