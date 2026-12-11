@@ -307,39 +307,107 @@ pub fn assert_locked(id: &str, csv: &[u8]) {
 }
 
 /// Same rule as `site-prerender` `load_dataset_locks`: only `*.lock.toml` files are dataset locks,
-/// and a file name that is not UTF-8 is a panic naming the path, never a silent skip.
-/// Within one `[[datasets]]` section the id must match exactly and the hash must equal
-/// `source_sha256` or `normalized_sha256` (no substring matches).
+/// and a file name that is not UTF-8 is a panic naming the path, never a silent skip. Every name is
+/// checked before any file is read. Within one table the id must match exactly and the hash must
+/// equal `source_sha256` or `normalized_sha256` (no substring matches). Keys and strings are read
+/// the way the TOML loader reads them (see `toml_key_value`).
 #[cfg(test)]
 fn lock_lists(dir: &std::path::Path, id: &str, hash: &str) -> bool {
-    let id_line = format!("id = \"{id}\"");
-    let hash_lines = [
-        format!("source_sha256 = \"{hash}\""),
-        format!("normalized_sha256 = \"{hash}\""),
-    ];
-    std::fs::read_dir(dir)
+    let mut locks = Vec::new();
+    for e in std::fs::read_dir(dir)
         .expect("dataset locks dir")
         .filter_map(Result::ok)
-        .filter(|e| {
-            let file_name = e.file_name();
-            let Some(name) = file_name.to_str() else {
-                panic!(
-                    "{}: dataset lock file name is not valid UTF-8",
-                    e.path().to_string_lossy()
-                );
-            };
-            name.ends_with(".lock.toml")
+    {
+        let Some(name) = e.file_name().to_str().map(str::to_owned) else {
+            panic!(
+                "{}: dataset lock file name is not valid UTF-8",
+                e.path().to_string_lossy()
+            );
+        };
+        if name.ends_with(".lock.toml") {
+            locks.push(e.path());
+        }
+    }
+    locks.iter().any(|path| {
+        let lock =
+            std::fs::read_to_string(path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        let mut tables: Vec<Vec<&str>> = Vec::new();
+        for line in lock.lines() {
+            if line.trim_start().starts_with('[') {
+                tables.push(Vec::new());
+            } else if let Some(t) = tables.last_mut() {
+                t.push(line);
+            }
+        }
+        tables.iter().any(|t| {
+            t.iter()
+                .any(|l| toml_key_value(l, "id").as_deref() == Some(id))
+                && ["source_sha256", "normalized_sha256"].iter().any(|k| {
+                    t.iter()
+                        .any(|l| toml_key_value(l, k).as_deref() == Some(hash))
+                })
         })
-        .any(|e| {
-            let path = e.path();
-            let lock = std::fs::read_to_string(&path)
-                .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-            lock.split("[[datasets]]").any(|s| {
-                let lines: Vec<&str> = s.lines().map(str::trim).collect();
-                lines.contains(&id_line.as_str())
-                    && hash_lines.iter().any(|h| lines.contains(&h.as_str()))
-            })
-        })
+    })
+}
+
+/// One TOML string at the start of `s`: a basic `"..."` (with `\n \t \r \" \\` escapes) or a
+/// literal `'...'`. Returns the value and the text after the closing quote; `None` if unterminated
+/// or if it uses an escape the loader would not accept.
+#[cfg(test)]
+fn toml_string(s: &str) -> Option<(String, &str)> {
+    match s.chars().next()? {
+        '\'' => {
+            let end = s[1..].find('\'')? + 1;
+            Some((s[1..end].to_string(), &s[end + 1..]))
+        }
+        '"' => toml_basic(&s[1..]),
+        _ => None,
+    }
+}
+
+/// The body of a basic string, after its opening quote.
+#[cfg(test)]
+fn toml_basic(body: &str) -> Option<(String, &str)> {
+    let mut out = String::new();
+    let mut chars = body.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => return Some((out, &body[i + 1..])),
+            '\\' => {
+                let (_, e) = chars.next()?;
+                out.push(match e {
+                    'n' => '\n',
+                    't' => '\t',
+                    'r' => '\r',
+                    '"' | '\\' => e,
+                    _ => return None,
+                });
+            }
+            _ => out.push(c),
+        }
+    }
+    None
+}
+
+/// The string value of `key` on one line: `key = "v"`, `key='v'` or `"key" = 'v'`, any spacing,
+/// a trailing comment allowed. Numbers, arrays and other keys give `None`.
+#[cfg(test)]
+fn toml_key_value(line: &str, key: &str) -> Option<String> {
+    let line = line.trim_start();
+    let (name, rest) = match line.chars().next()? {
+        '"' | '\'' => toml_string(line)?,
+        _ => {
+            let end = line
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                .unwrap_or(line.len());
+            (line[..end].to_string(), &line[end..])
+        }
+    };
+    if name != key {
+        return None;
+    }
+    let value = rest.trim_start().strip_prefix('=')?.trim_start();
+    toml_string(value).map(|(v, _)| v)
 }
 
 #[cfg(test)]
@@ -421,7 +489,63 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let bad = std::ffi::OsString::from_vec(b"bad-\xff.lock.toml".to_vec());
         std::fs::write(dir.join(bad), "[[datasets]]\nid = \"x\"\n").unwrap();
-        // Never reached past the bad name: the panic fires while the directory is scanned.
+        // A matching sibling must not hide the bad name, whatever order the directory lists in.
+        std::fs::write(
+            dir.join("a.lock.toml"),
+            "[[datasets]]\nid = \"x\"\nsource_sha256 = \"abc\"\n",
+        )
+        .unwrap();
         let _ = lock_lists(&dir, "x", "abc");
+    }
+
+    #[test]
+    fn lock_accepts_the_toml_forms_the_loader_accepts() {
+        let dir = std::env::temp_dir().join(format!("nb-kit-forms-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lock = "# header comment\n[[ datasets ]]\n'id'='single' # trailing\n\
+                    source_sha256 = 'abc'\n[[datasets]]\n\"id\" = \"quoted\"\n\
+                    normalized_sha256=\"def\"\n[[datasets]]\nid = \"esc\\\"aped\"\n\
+                    source_sha256 = \"ghi\"\n";
+        std::fs::write(dir.join("forms.lock.toml"), lock).unwrap();
+        assert!(lock_lists(&dir, "single", "abc"));
+        assert!(lock_lists(&dir, "quoted", "def"));
+        assert!(lock_lists(&dir, "esc\"aped", "ghi"));
+        assert!(
+            !lock_lists(&dir, "single", "def"),
+            "hash from another table"
+        );
+        assert!(
+            !lock_lists(&dir, "quoted", "abc"),
+            "hash from another table"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn toml_reader_reads_strings_and_refuses_the_rest() {
+        assert_eq!(
+            toml_string("\"a\\tb\\nc\\r\\\\\""),
+            Some(("a\tb\nc\r\\".to_string(), ""))
+        );
+        assert_eq!(
+            toml_string("'lit\\' rest"),
+            Some(("lit\\".to_string(), " rest"))
+        );
+        assert_eq!(toml_string("\"bad\\q\""), None, "unknown escape");
+        assert_eq!(toml_string("\"open"), None, "unterminated basic");
+        assert_eq!(toml_string("\"ends\\"), None, "escape at the end");
+        assert_eq!(toml_string("'open"), None, "unterminated literal");
+        assert_eq!(toml_string("bare"), None, "not a string");
+        assert_eq!(toml_key_value("id = \"x\"", "id").as_deref(), Some("x"));
+        assert_eq!(toml_key_value("\"id\" = 'x'", "id").as_deref(), Some("x"));
+        assert_eq!(toml_key_value("idx = \"x\"", "id"), None, "other key");
+        assert_eq!(toml_key_value("id \"x\"", "id"), None, "no equals sign");
+        assert_eq!(toml_key_value("id = 5", "id"), None, "not a string");
+        assert_eq!(toml_key_value("[[datasets]]", "id"), None, "table header");
+        assert_eq!(
+            toml_key_value("\"open = 'x'", "id"),
+            None,
+            "unterminated key"
+        );
     }
 }
