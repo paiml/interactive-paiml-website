@@ -1,5 +1,24 @@
 //! Redirect table: `content/redirects.toml` rows (site path `from` now lives at `to`) and the
 //! checks every row must pass. Writing the redirect pages is a separate change.
+//!
+//! Contract (enforced by `verify`, pinned by the matrix in the tests):
+//! 1. The served-URL set is derived once from the built `files` keys. An `index.html` page is
+//!    served at its directory URL with a trailing slash (`games/index.html` -> `/games/`). Every
+//!    other built file is served at its exact path with no trailing slash (`sitemap.xml` ->
+//!    `/sitemap.xml`).
+//! 2. A `from` is refused when its trailing-slash-stripped, ASCII-case-folded form equals a
+//!    served URL (stripped and folded) or a built file key (with a leading '/', stripped and
+//!    folded). So `/sitemap.xml/`, `/404.html/`, `/games/index.html/`, `/games/` (with
+//!    `games/index.html` built) and `/apr/sha256sums/` (against `apr/SHA256SUMS`) are refused.
+//!    A `from` that would write over a built file is refused; any other path is accepted.
+//! 3. A `to` must equal a served URL exactly, case-sensitive. `/games/` and `/sitemap.xml` are
+//!    served; `/sitemap.xml/`, `/games/index.html` and `/games` are not. Rule 4 still applies,
+//!    so an uppercase served file such as `/apr/SHA256SUMS` is refused as a `to` by the charset.
+//! 4. Both `from` and `to` are plain site paths: one leading '/', no empty segment, no segment
+//!    that starts with '.', and only lowercase ASCII letters, digits, '-', '_', '.' and '/'.
+//!    The dot rule is deliberate: no hidden name (`/.env/`, `/.active-bundles`, `/.well-known/`)
+//!    is ever a redirect endpoint, so `/.well-known/` is refused on both sides.
+//! 5. A `to` that is itself a `from` is a chain or a loop.
 
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,12 +48,41 @@ pub fn load(content_dir: &Path) -> Result<Vec<Redirect>, String> {
     Ok(file.redirect)
 }
 
-/// A plain site path: one leading '/', no empty or dot segments, and only lowercase ASCII
-/// letters, digits, `/`, `-`, `_` and `.`. Whether it ends in '/' is left to the caller.
+/// The served URLs and the `from` shadow keys, both derived once from the built file keys.
+struct Served {
+    /// Canonical served forms, case-sensitive: `/`, `/games/`, `/sitemap.xml`.
+    urls: BTreeSet<String>,
+    /// Folded (trailing '/' stripped, ASCII lowercase) served URLs and built file paths.
+    shadows: BTreeSet<String>,
+}
+
+/// Trailing '/' stripped and ASCII-lowercased: the form `from` is compared in.
+fn fold(p: &str) -> String {
+    p.trim_end_matches('/').to_ascii_lowercase()
+}
+
+impl Served {
+    fn new(built: &BTreeMap<String, Vec<u8>>) -> Self {
+        let mut urls = BTreeSet::new();
+        let mut shadows = BTreeSet::new();
+        for key in built.keys() {
+            let url = match key.strip_suffix("index.html") {
+                Some(dir) if dir.is_empty() || dir.ends_with('/') => format!("/{dir}"),
+                _ => format!("/{key}"),
+            };
+            shadows.insert(fold(&url));
+            shadows.insert(fold(&format!("/{key}")));
+            urls.insert(url);
+        }
+        Served { urls, shadows }
+    }
+}
+
+/// A plain site path (rule 4), with or without a trailing '/'.
 fn plain_path(p: &str) -> bool {
     p.starts_with('/')
         && !p.contains("//")
-        && !p.split('/').any(|s| s == "." || s == "..")
+        && !p.split('/').skip(1).any(|s| s.starts_with('.'))
         && p.bytes().all(|b| {
             b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'/' | b'-' | b'_' | b'.')
         })
@@ -45,34 +93,11 @@ fn valid_from(p: &str) -> bool {
     plain_path(p) && p.ends_with('/')
 }
 
-/// Whether a `from` path is a built page: `/games/` is `games/index.html`, and a non-index path
-/// such as `/sitemap.xml/` (trailing slash stripped) is the built file `sitemap.xml` itself.
-/// This is the lenient test: a `from` that would shadow any built file is refused.
-fn is_built_page(built: &BTreeMap<String, Vec<u8>>, p: &str) -> bool {
-    let rel = p.trim_start_matches('/');
-    built.contains_key(&format!("{rel}index.html")) || built.contains_key(rel.trim_end_matches('/'))
-}
-
-/// Whether the origin serves a built page at exactly `p`, which is the only form a `to` may use:
-/// an `index.html` page at its directory URL with a trailing slash (`/games/` is
-/// `games/index.html`), or a built non-index file at its path without a trailing slash
-/// (`/sitemap.xml` is `sitemap.xml`). `/sitemap.xml/` and `/games/index.html` are not served.
-fn is_served_path(built: &BTreeMap<String, Vec<u8>>, p: &str) -> bool {
-    let rel = p.trim_start_matches('/');
-    if p.ends_with('/') {
-        built.contains_key(&format!("{rel}index.html"))
-    } else {
-        rel.rsplit('/').next() != Some("index.html") && built.contains_key(rel)
-    }
-}
-
-/// Load `content/redirects.toml` and refuse the build unless every row passes `check_table`.
+/// Load `content/redirects.toml` and refuse the build unless every row passes the table rules.
 /// `built` maps the output paths the build writes (`games/index.html`) to their bytes.
 pub fn verify(content_dir: &Path, built: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
     let rows = load(content_dir)?;
-    let problems = check_table(&rows, &|p: &str| is_built_page(built, p), &|p: &str| {
-        is_served_path(built, p)
-    });
+    let problems = check_table(&rows, &Served::new(built));
     if problems.is_empty() {
         Ok(())
     } else {
@@ -80,18 +105,10 @@ pub fn verify(content_dir: &Path, built: &BTreeMap<String, Vec<u8>>) -> Result<(
     }
 }
 
-/// Every rule the table must meet, as messages (empty when sound). `is_built` says whether a
-/// `from` path would shadow a built page; `is_served` says whether the origin serves a built page
-/// at exactly a `to` path. A target that is itself redirected is a chain or a loop.
-pub fn check_table(
-    rows: &[Redirect],
-    is_built: &dyn Fn(&str) -> bool,
-    is_served: &dyn Fn(&str) -> bool,
-) -> Vec<String> {
-    let mut froms = BTreeSet::new();
+/// Every rule the table must meet (see the module contract), as messages; empty when sound.
+fn check_table(rows: &[Redirect], served: &Served) -> Vec<String> {
     let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
     for r in rows {
-        froms.insert(r.from.as_str());
         *uses.entry(r.from.as_str()).or_insert(0) += 1;
     }
     let mut problems = Vec::new();
@@ -103,19 +120,16 @@ pub fn check_table(
         if uses[r.from.as_str()] > 1 {
             problems.push(format!("{}: duplicate from", r.from));
         }
-        if r.from.split('/').any(|s| s.starts_with('.')) {
-            problems.push(format!("{}: from has a dot segment", r.from));
-        }
-        if is_built(&r.from) {
+        if served.shadows.contains(&fold(&r.from)) {
             problems.push(format!("{}: from is a built page", r.from));
         }
-        if !is_served(&r.to) {
+        if !served.urls.contains(&r.to) {
             problems.push(format!(
-                "{} -> {}: target is not a built page at that exact path",
+                "{} -> {}: target is not a served URL at that exact path",
                 r.from, r.to
             ));
         }
-        if froms.contains(r.to.as_str()) {
+        if uses.contains_key(r.to.as_str()) {
             problems.push(format!("{} -> {}: chain or loop", r.from, r.to));
         }
     }
@@ -125,6 +139,19 @@ pub fn check_table(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Built output for the matrix: a root index, a nested index, and non-index files with a
+    /// mixed-case name, a leading dot and a nested path.
+    const BUILT: &[&str] = &[
+        "index.html",
+        "games/index.html",
+        "sitemap.xml",
+        "404.html",
+        "robots.txt",
+        "apr/SHA256SUMS",
+        ".active-bundles",
+        "api/v1/catalog.json",
+    ];
 
     fn row(from: &str, to: &str) -> Redirect {
         Redirect {
@@ -139,13 +166,13 @@ mod tests {
         dir
     }
 
-    /// A table checked with one predicate answering both the `from` and the `to` question.
-    fn check(rows: &[Redirect], built: &dyn Fn(&str) -> bool) -> Vec<String> {
-        check_table(rows, built, built)
-    }
-
     fn built_map(paths: &[&str]) -> BTreeMap<String, Vec<u8>> {
         paths.iter().map(|k| (k.to_string(), Vec::new())).collect()
+    }
+
+    /// The problems for one row against the BUILT site.
+    fn one(from: &str, to: &str) -> Vec<String> {
+        check_table(&[row(from, to)], &Served::new(&built_map(BUILT)))
     }
 
     #[test]
@@ -185,10 +212,127 @@ mod tests {
     }
 
     #[test]
-    fn accepts_plain_paths_to_built_pages() {
-        let built = |p: &str| ["/games/", "/"].contains(&p);
-        assert!(check(&[row("/old/", "/games/")], &built).is_empty());
-        assert!(check(&[row("/old/", "/")], &built).is_empty());
+    fn served_urls_are_derived_from_the_built_file_keys() {
+        let served = Served::new(&built_map(&[
+            "index.html",
+            "games/index.html",
+            "foo-index.html",
+            "sitemap.xml",
+            "apr/SHA256SUMS",
+        ]));
+        for url in [
+            "/",
+            "/games/",
+            "/foo-index.html",
+            "/sitemap.xml",
+            "/apr/SHA256SUMS",
+        ] {
+            assert!(served.urls.contains(url), "{url}");
+        }
+        for url in [
+            "/games",
+            "/games/index.html",
+            "/sitemap.xml/",
+            "/apr/sha256sums",
+        ] {
+            assert!(!served.urls.contains(url), "{url}");
+        }
+        assert!(served.shadows.contains("/games/index.html"));
+        assert!(served.shadows.contains("/apr/sha256sums"));
+    }
+
+    /// Rule 4 and the from-shape rules, on the from side: every case is (from, accepted).
+    #[test]
+    fn from_matrix() {
+        let cases: &[(&str, bool)] = &[
+            ("/old/", true),
+            ("/sitemap/", true),
+            ("/sitemap.xml.bak/", true),
+            ("/api/", true),
+            ("/games/", false),
+            ("/games/index.html/", false),
+            ("/sitemap.xml/", false),
+            ("/404.html/", false),
+            ("/robots.txt/", false),
+            ("/api/v1/catalog.json/", false),
+            ("/apr/sha256sums/", false),
+            ("/APR/SHA256SUMS/", false),
+            ("/.active-bundles/", false),
+            ("/.well-known/", false),
+            ("/.env/", false),
+            ("//games/", false),
+            ("//old/", false),
+            ("/old//", false),
+            ("/games/../old/", false),
+            ("/old/./x/", false),
+            ("/old", false),
+            ("/old?q/", false),
+            ("/old#f/", false),
+            ("/old%2fx/", false),
+            ("/old page/", false),
+            ("https://x/", false),
+            ("//host/", false),
+            ("/", false),
+            ("old/", false),
+            ("", false),
+        ];
+        for (from, ok) in cases {
+            let msgs = one(from, "/sitemap.xml");
+            assert_eq!(msgs.is_empty(), *ok, "from {from}: {msgs:?}");
+        }
+    }
+
+    /// Rules 3 and 4, on the to side: every case is (to, accepted), with a valid from.
+    #[test]
+    fn to_matrix() {
+        let cases: &[(&str, bool)] = &[
+            ("/games/", true),
+            ("/sitemap.xml", true),
+            ("/404.html", true),
+            ("/robots.txt", true),
+            ("/apr/SHA256SUMS", false),
+            ("/", true),
+            ("/sitemap.xml/", false),
+            ("/404.html/", false),
+            ("/games/index.html", false),
+            ("/games/index.html/", false),
+            ("/games", false),
+            ("/apr/sha256sums", false),
+            ("/APR/SHA256SUMS", false),
+            ("/Games/", false),
+            ("/nowhere/", false),
+            ("/nowhere", false),
+            ("/.active-bundles", false),
+            ("/.active-bundles/", false),
+            ("/.well-known/", false),
+            ("/games//", false),
+            ("//games/", false),
+            ("/games/../games/", false),
+            ("/games/?q=1", false),
+            ("/games/#x", false),
+            ("/games/%41", false),
+            ("https://x/games/", false),
+            ("//host/", false),
+            ("", false),
+        ];
+        for (to, ok) in cases {
+            let msgs = one("/old/", to);
+            assert_eq!(msgs.is_empty(), *ok, "to {to}: {msgs:?}");
+        }
+    }
+
+    /// Valid rows the matrix does not cover: a directory URL that is not built, and the from
+    /// `/games/` when `games/index.html` is not built.
+    #[test]
+    fn valid_rows_pass_and_the_shadow_rule_follows_the_built_set() {
+        let unbuilt = Served::new(&built_map(&["sitemap.xml"]));
+        assert!(check_table(&[row("/games/", "/sitemap.xml")], &unbuilt).is_empty());
+        assert!(check_table(&[row("/old/", "/sitemap.xml")], &unbuilt).is_empty());
+        let msgs = one("/games/", "/sitemap.xml");
+        assert!(
+            msgs.iter().any(|m| m.contains("from is a built page")),
+            "{msgs:?}"
+        );
     }
 
     #[test]
@@ -215,11 +359,11 @@ mod tests {
             "/a b/",
             "",
         ];
-        assert_eq!(check(&[row("/", "/games/")], &|_| true).len(), 1);
-        assert_eq!(check(&[row("/old", "/games/")], &|_| true).len(), 1);
+        assert_eq!(one("/", "/games/").len(), 1);
+        assert_eq!(one("/old", "/games/").len(), 1);
         for p in BAD {
-            assert_eq!(check(&[row(p, "/games/")], &|_| true).len(), 1, "from {p}");
-            assert_eq!(check(&[row("/old/", p)], &|_| true).len(), 1, "to {p}");
+            assert_eq!(one(p, "/games/").len(), 1, "from {p}");
+            assert_eq!(one("/old/", p).len(), 1, "to {p}");
         }
     }
 
@@ -228,83 +372,52 @@ mod tests {
         for p in [
             "/a<b/", "/a>b/", "/a\"b/", "/a'b/", "/a=b/", "/a*b/", "/a|b/", "/Games/",
         ] {
-            assert_eq!(check(&[row(p, "/games/")], &|_| true).len(), 1, "from {p}");
+            assert_eq!(one(p, "/games/").len(), 1, "from {p}");
         }
-        assert!(check(&[row("/a-b_c.d/", "/games/")], &|p| p == "/games/").is_empty());
+        assert!(one("/a-b_c.d/", "/sitemap.xml").is_empty());
     }
 
     #[test]
-    fn refuses_a_from_that_is_a_built_page() {
-        let built = |p: &str| ["/games/", "/a/"].contains(&p);
-        let msgs = check(&[row("/games/", "/a/")], &built);
-        assert_eq!(msgs.len(), 1);
-        assert!(msgs[0].contains("from is a built page"));
-    }
-
-    #[test]
-    fn refuses_a_from_that_is_a_built_non_index_file_or_html_page() {
-        let built = built_map(&[
-            "sitemap.xml",
-            "robots.txt",
-            "404.html",
-            "api/v1/catalog.json",
-            "games/index.html",
-        ]);
+    fn a_from_that_would_write_over_a_built_file_is_refused_with_its_reason() {
         for from in [
-            "/sitemap.xml/",
-            "/robots.txt/",
-            "/404.html/",
-            "/api/v1/catalog.json/",
+            "/games/",
             "/games/index.html/",
+            "/sitemap.xml/",
+            "/404.html/",
+            "/robots.txt/",
+            "/api/v1/catalog.json/",
+            "/apr/sha256sums/",
         ] {
-            let msgs = check(&[row(from, "/games/")], &|p| is_built_page(&built, p));
+            let msgs = one(from, "/sitemap.xml");
             assert!(
                 msgs.iter().any(|m| m.contains("from is a built page")),
                 "from {from}: {msgs:?}"
             );
         }
-        assert!(!is_built_page(&built, "/sitemap/"));
-        assert!(!is_built_page(&built, "/sitemap.xml.bak/"));
-        assert!(is_built_page(&built, "/games/"));
-        assert!(is_built_page(&built, "/404.html/"));
     }
 
     #[test]
-    fn refuses_a_from_with_a_dot_segment() {
-        let msgs = check(&[row("/.env/", "/games/")], &|p| p == "/games/");
+    fn a_from_with_a_dot_segment_is_refused_as_not_plain() {
+        let msgs = one("/.env/", "/sitemap.xml");
         assert_eq!(msgs.len(), 1);
-        assert!(msgs[0].contains("dot segment"), "{msgs:?}");
+        assert!(msgs[0].contains("not a plain site path"), "{msgs:?}");
     }
 
     #[test]
-    fn to_is_the_directory_url_of_a_built_index_page_or_the_exact_path_of_a_built_file() {
-        let built = built_map(&["games/index.html", "sitemap.xml", "404.html"]);
-        let served = |p: &str| is_served_path(&built, p);
-        assert!(check_table(&[row("/old/", "/games/")], &served, &served).is_empty());
-        assert!(check_table(&[row("/old/", "/sitemap.xml")], &served, &served).is_empty());
-        assert!(check_table(&[row("/old/", "/404.html")], &served, &served).is_empty());
-    }
-
-    #[test]
-    fn refuses_a_to_the_origin_does_not_serve_at_that_exact_path() {
-        let built = built_map(&["games/index.html", "sitemap.xml", "404.html"]);
-        let served = |p: &str| is_served_path(&built, p);
-        for to in [
-            "/sitemap.xml/",
-            "/404.html/",
-            "/games",
-            "/games/index.html",
-            "/games/index.html/",
-            "/nowhere/",
-            "/nowhere",
-        ] {
-            let msgs = check_table(&[row("/old/", to)], &served, &served);
-            assert!(
-                msgs.iter()
-                    .any(|m| m.contains("not a built page at that exact path")),
-                "to {to}: {msgs:?}"
-            );
-        }
+    fn duplicate_from_unserved_target_and_chains_are_reported() {
+        let served = Served::new(&built_map(BUILT));
+        let dup = [row("/x/", "/sitemap.xml"), row("/x/", "/sitemap.xml")];
+        let msgs = check_table(&dup, &served);
+        assert_eq!(msgs.len(), 2);
+        assert!(msgs.iter().all(|m| m.contains("duplicate")));
+        assert!(one("/old/", "/nowhere/")[0].contains("not a served URL"));
+        let self_loop = one("/x/", "/x/");
+        assert!(self_loop.iter().any(|m| m.contains("chain")));
+        let chain = [row("/x/", "/y/"), row("/y/", "/sitemap.xml")];
+        let msgs = check_table(&chain, &served);
+        assert!(msgs.iter().any(|m| m.contains("chain")), "{msgs:?}");
+        let loop_ = [row("/x/", "/y/"), row("/y/", "/x/")];
+        assert_eq!(check_table(&loop_, &served).len(), 4);
     }
 
     #[test]
@@ -338,24 +451,13 @@ mod tests {
         let err = verify(&dir, &built).err().unwrap();
         assert!(err.contains("from is a built page"), "{err}");
         assert!(err.contains("/nowhere/"), "{err}");
+        fs::write(
+            dir.join("redirects.toml"),
+            "[[redirect]]\nfrom = \"/old/\"\nto = \"/.active-bundles\"\n",
+        )
+        .unwrap();
+        let err = verify(&dir, &built).err().unwrap();
+        assert!(err.contains("not a plain site path"), "{err}");
         assert!(verify(&dir.join("absent"), &built).is_err());
-    }
-
-    #[test]
-    fn reports_duplicate_from_unbuilt_target_and_chains() {
-        let built = |p: &str| ["/games/", "/a/", "/b/"].contains(&p);
-        let dup = [row("/x/", "/games/"), row("/x/", "/games/")];
-        let msgs = check(&dup, &built);
-        assert_eq!(msgs.len(), 2);
-        assert!(msgs.iter().all(|m| m.contains("duplicate")));
-        assert!(check(&[row("/old/", "/nowhere/")], &built)[0].contains("not a built page"));
-        let self_loop = check(&[row("/x/", "/x/")], &built);
-        assert!(self_loop.iter().any(|m| m.contains("chain")));
-        let chain = [row("/x/", "/y/"), row("/y/", "/games/")];
-        let msgs = check(&chain, &built);
-        assert_eq!(msgs.len(), 2);
-        assert!(msgs.iter().any(|m| m.contains("chain")));
-        let loop_ = [row("/x/", "/y/"), row("/y/", "/x/")];
-        assert_eq!(check(&loop_, &built).len(), 4);
     }
 }
