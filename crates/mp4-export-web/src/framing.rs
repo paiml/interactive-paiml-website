@@ -3,6 +3,8 @@
 //! Implements NASA-ERS-EXPORT-001 geometry (1080p/1440p/4K), 5-bit burn-in toggles,
 //! HUD strip text clipping, ASCII sanitization, and export filename formatting.
 
+use crate::cadence::push_u64;
+
 /// Default 1440p export width in pixels.
 pub const EXPORT_WIDTH: u32 = 2560;
 
@@ -194,6 +196,32 @@ pub fn fit_stage_rect_in(
     let x = ((dst_wf - w) * 0.5).floor();
     let y = y0 + ((dst_hf - h) * 0.5).floor();
     DrawRect { x, y, w, h }
+}
+
+/// True enlargement of the source on the export frame: destination height over source height.
+/// A source with no height has no scale to report, so it reads as 1:1 (`1.0`).
+#[must_use]
+pub fn export_scale(dst: DrawRect, src_h: u32) -> f64 {
+    if src_h == 0 {
+        return 1.0;
+    }
+    dst.h / f64::from(src_h)
+}
+
+/// Scale label with two decimals and an `x` suffix, e.g. `2.62x`, built without `format!`.
+#[must_use]
+pub fn upscale_label(scale: f64) -> String {
+    let hundredths = (scale * 100.0).round() as u64;
+    let (whole, frac) = (hundredths / 100, hundredths % 100);
+    let mut out = String::with_capacity(6);
+    push_u64(&mut out, whole);
+    out.push('.');
+    if frac < 10 {
+        out.push('0');
+    }
+    push_u64(&mut out, frac);
+    out.push('x');
+    out
 }
 
 /// Sanitize a prerendered `data-mp4-*` burn-in string to clean single-line printable ASCII
@@ -554,6 +582,27 @@ mod tests {
             h: f64::from(bare.stage_h),
         };
         assert!(overlaps(&pill, &stage));
+    }
+
+    #[test]
+    fn export_scale_labels_the_true_upscale() {
+        let tall = |h: f64| DrawRect {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h,
+        };
+        // 1000 / 381 = 2.6247 -> "2.62x" (1080p stage over the 678x381 on-page canvas).
+        assert_eq!(upscale_label(export_scale(tall(1000.0), 381)), "2.62x");
+        // 2000 / 381 = 5.2493 -> "5.25x" (4K stage).
+        assert_eq!(upscale_label(export_scale(tall(2000.0), 381)), "5.25x");
+        // 381 / 381 = 1 -> "1.00x" (no enlargement, zero-padded fraction).
+        assert_eq!(upscale_label(export_scale(tall(381.0), 381)), "1.00x");
+        // 381 / 1 = 381 -> "381.00x" (whole part keeps its digits).
+        assert_eq!(upscale_label(export_scale(tall(381.0), 1)), "381.00x");
+        // No source height: the 1:1 fallback, never a division by zero.
+        assert_eq!(export_scale(tall(1000.0), 0), 1.0);
+        assert_eq!(upscale_label(export_scale(tall(1000.0), 0)), "1.00x");
     }
 
     #[test]
