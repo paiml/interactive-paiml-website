@@ -15,6 +15,7 @@ default = [
     "pack04",
     "pack05",
     "pack06",
+    "pack07",
     "pack09",
     "pack11",
     "pack12",
@@ -31,6 +32,7 @@ pack03 = []
 pack04 = []
 pack05 = []
 pack06 = []
+pack07 = []
 # N09 bootstrap and permutation intervals (its own kernel, no shared module).
 pack09 = []
 # Turned on by each of pack11-pack14; the code they share.
