@@ -538,6 +538,22 @@ mod tests {
         }
     }
 
+    /// MAX_COUNT is inclusive: exactly 1e150 (1 then 150 zeros) is accepted, 1e151 is refused.
+    #[test]
+    fn count_at_max_count_is_accepted_and_one_past_is_refused() {
+        let at_max = format!("1{}", "0".repeat(150));
+        assert_eq!(parse_count(&at_max), Ok(1e150));
+        let counts = parse_table(&with_ttt(&at_max)).unwrap();
+        assert_eq!(counts[idx_of_ttt()], 1e150);
+        let past_max = format!("1{}", "0".repeat(151));
+        assert_eq!(parse_count(&past_max), Err("count above 1e150".to_string()));
+        assert!(parse_table(&with_ttt(&past_max)).is_err());
+    }
+
+    fn idx_of_ttt() -> usize {
+        (0..64).find(|&i| codon_name(i) == "TTT").unwrap()
+    }
+
     #[test]
     fn headerless_file_is_refused() {
         // The first codon row must not be swallowed as a header.
