@@ -935,16 +935,23 @@ fn report_progress(j: &ExportJob, backend_tag: &str) {
     );
 }
 
+/// Codec-size guard (PORT-WGL2 R-13): the drawn offscreen buffer must equal the locked tier size.
+fn check_codec_size(j: &ExportJob) -> Result<(), &'static str> {
+    let (tier_w, tier_h) = j.actual_tier.dims();
+    if codec_size_ok(j.offscreen.width(), j.offscreen.height(), tier_w, tier_h) {
+        Ok(())
+    } else {
+        Err("export frame size is not the codec size")
+    }
+}
+
 fn step_and_encode_frame(j: &mut ExportJob) -> Result<i32, &'static str> {
     let fps = j.actual_tier.fps();
     if let Some(ref bridge) = j.sim_bridge {
         bridge.step_and_render(1.0 / f64::from(fps));
     }
     compose_frame(j);
-    let (tier_w, tier_h) = j.actual_tier.dims();
-    if !codec_size_ok(j.offscreen.width(), j.offscreen.height(), tier_w, tier_h) {
-        return Err("export frame size is not the codec size");
-    }
+    check_codec_size(j)?;
     let backend_tag = match j.backend.as_mut() {
         Some(ActiveBackend::Worker(ws)) => {
             ws.send_canvas_frame(&j.offscreen, j.frame_idx, fps);
