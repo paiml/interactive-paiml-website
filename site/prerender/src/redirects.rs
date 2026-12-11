@@ -3,8 +3,7 @@
 use crate::html::escape_attr;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
 /// One row of `content/redirects.toml`: the site path `from` now lives at `to`.
 #[derive(Deserialize)]
@@ -136,13 +135,19 @@ mod tests {
     }
 
     #[test]
-    fn deserializes_rows_from_sequences() {
-        use serde::de::{value::Error as E, value::SeqDeserializer as S, IntoDeserializer as I};
+    fn deserializes_rows_from_bytes_indexes_and_sequences() {
+        use serde::de::value::{Error as E, MapDeserializer as M, SeqDeserializer as S};
+        use serde::de::IntoDeserializer as I;
         let p = |a: &'static str| S::<_, E>::new([a, "/a/"].map(I::into_deserializer).into_iter());
-        let list = S::<_, E>::new(vec![p("/old/")].into_iter());
-        let file = S::<_, E>::new(vec![list].into_iter());
-        let f = RedirectsFile::deserialize(file).unwrap();
-        assert_eq!(f.redirect[0].from, "/old/");
+        let seq = S::<_, E>::new(vec![S::<_, E>::new(vec![p("/old/")].into_iter())].into_iter());
+        let f = RedirectsFile::deserialize(seq).unwrap().redirect;
+        let b = vec![(&b"from"[..], "/old/"), (&b"to"[..], "/a/")];
+        let r = Redirect::deserialize(M::<_, E>::new(b.into_iter())).unwrap();
+        assert!(f[0].from == "/old/" && r.to == "/a/");
+        let i = || M::<_, E>::new(vec![(7u64, "/x/")].into_iter());
+        let z = || M::<_, E>::new(vec![(&b"zz"[..], "/x/")].into_iter());
+        assert!(Redirect::deserialize(i()).is_err() && RedirectsFile::deserialize(i()).is_err());
+        assert!(Redirect::deserialize(z()).is_err() && RedirectsFile::deserialize(z()).is_err());
     }
 
     #[test]
