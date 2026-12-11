@@ -86,6 +86,8 @@ mod tests {
     use Field as F;
     use SirError as E;
 
+    type Case = (f64, f64, f64, usize, [f64; 3], Result<(), E>);
+
     fn oor(f: Field) -> Result<(), E> {
         Err(E::OutOfRange(f))
     }
@@ -102,7 +104,7 @@ mod tests {
         const NAN_I: [f64; 3] = [0.5, f64::NAN, 0.0];
         const NAN_R: [f64; 3] = [0.5, 0.5, f64::NAN];
         const NAN_SI: [f64; 3] = [f64::NAN, f64::NAN, 0.0];
-        let cases: [(f64, f64, f64, usize, [f64; 3], Result<(), E>); 26] = [
+        let cases: [Case; 26] = [
             (f64::NAN, 0.0, 0.5, 0, I0, nf(Real::Beta)),
             (2.0, f64::NAN, 0.5, 10, I0, nf(Real::Gamma)),
             (2.0, 1.0, f64::INFINITY, 10, I0, nf(Real::Step)),
