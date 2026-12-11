@@ -1,5 +1,4 @@
-//! Shared pieces of the statistics notebooks (`N07-N10`), part a: the table-driven `key=val`
-//! parameter reader, the brush filter, p-value wording, and the standard normal distribution.
+//! Statistics notebooks (`N07-N10`), part a: `key=val` params, brush filter, p-value text, normal.
 
 use crate::dag::SelectionMask;
 use crate::fmt::{fmt_fixed2, fmt_fixed4, parse_f64_decimal, parse_kv_pairs};
@@ -60,18 +59,22 @@ impl Field {
 
 /// `v` rounded to a whole number and written without decimals.
 pub fn int(v: f64) -> String {
-    let mut s = fmt_fixed2(v.round());
-    s.truncate(s.len() - 3);
-    s
+    let s = fmt_fixed2(v.round());
+    s[..s.len() - 3].into()
 }
 
-/// Read a `key=val` spec: a missing key keeps its default, an unknown key is an error.
+/// Read a `key=val` spec: a missing key keeps its default; an unknown or repeated key is an error.
 pub fn parse<const N: usize>(spec: &str, fields: &[Field; N]) -> Result<[f64; N], String> {
     let mut out = core::array::from_fn(|i| fields[i].default);
+    let mut seen = [false; N];
     for (key, val) in parse_kv_pairs(spec)? {
         let Some(i) = fields.iter().position(|f| f.key == key) else {
             return Err(["unknown parameter ", &key].concat());
         };
+        if seen[i] {
+            return Err(["duplicate parameter ", &key].concat());
+        }
+        seen[i] = true;
         out[i] = fields[i].read(&val)?;
     }
     Ok(out)
@@ -108,10 +111,8 @@ pub fn p_text(p: f64) -> String {
 /// Standard normal distribution function (Abramowitz & Stegun 26.2.17, error below 7.5e-8).
 pub fn normal_cdf(z: f64) -> f64 {
     let t = 1.0 / (1.0 + 0.231_641_9 * z.abs());
-    let poly = t
-        * (0.319_381_530
-            + t * (-0.356_563_782
-                + t * (1.781_477_937 + t * (-1.821_255_978 + t * 1.330_274_429))));
+    let inner = t * (1.781_477_937 + t * (-1.821_255_978 + t * 1.330_274_429));
+    let poly = t * (0.319_381_530 + t * (-0.356_563_782 + inner));
     let tail = 0.398_942_280_401 * (-0.5 * z * z).exp() * poly;
     if z < 0.0 {
         tail
@@ -121,7 +122,12 @@ pub fn normal_cdf(z: f64) -> f64 {
 }
 
 /// The `z` with `normal_cdf(z) = p`, found by halving `[-8, 8]`.
+///
+/// Domain `(0, 1)`, NaN outside it; accuracy follows `normal_cdf`; `p` below 6e-16 clamps to -8.
 pub fn normal_quantile(p: f64) -> f64 {
+    if !(p > 0.0 && p < 1.0) {
+        return f64::NAN;
+    }
     let (mut lo, mut hi) = (-8.0, 8.0);
     for _ in 0..50 {
         let mid = 0.5 * (lo + hi);
@@ -155,6 +161,7 @@ mod tests {
             ("n=0", "n must be from 1 to 9"),
             ("a=1.01", "a must be from 0.00 to 1.00"),
             ("a", "expected key=val"),
+            ("n=2;n=9", "duplicate parameter n"),
         ] {
             assert_eq!(parse(bad, &F), Err(why.to_string()));
         }
@@ -162,31 +169,32 @@ mod tests {
 
     #[test]
     fn small_helpers_do_what_they_say() {
-        let (n, a) = (
-            Field::whole("n", 1.0, 9.0, 4.0),
-            Field::fixed2("a", 0.0, 1.0, 0.25),
-        );
-        assert_eq!((n.show(4.0), a.show(0.25)), ("4".into(), "0.25".into()));
+        assert_eq!(Field::whole("n", 1.0, 9.0, 4.0).show(4.0), "4");
+        assert_eq!(Field::fixed2("a", 0.0, 1.0, 0.25).show(0.25), "0.25");
         assert_eq!(int(12.4), "12");
         assert_eq!(p_text(0.1), "p = 0.1000");
         assert_eq!(p_text(0.00001), "p is below 0.0001");
-        let none = SelectionMask::empty(3);
-        assert!(keeps(&none, 0));
+        assert!(keeps(&SelectionMask::empty(3), 0));
         let mut brushed = SelectionMask::empty(3);
         brushed.select(1);
-        assert!(!keeps(&brushed, 0));
-        assert!(keeps(&brushed, 1));
+        assert!(!keeps(&brushed, 0) && keeps(&brushed, 1));
     }
 
-    /// Printed tables: Phi(1) = .8413, Phi(1.96) = .9750, and z(.80) = .8416.
     #[test]
-    fn normal_matches_printed_tables() {
+    fn normal_tables_domain_and_tails() {
         for (z, p) in [(0.0, 0.5), (1.0, 0.841_345), (1.96, 0.975_002)] {
             assert!((normal_cdf(z) - p).abs() < 1e-5);
             assert!((normal_cdf(-z) - (1.0 - p)).abs() < 1e-5);
         }
         for (p, z) in [(0.975, 1.959_964), (0.8, 0.841_621), (0.05, -1.644_854)] {
             assert!((normal_quantile(p) - z).abs() < 1e-5);
+        }
+        for p in [0.0, 1.0, f64::NAN, -0.1, 1.5] {
+            assert!(normal_quantile(p).is_nan(), "p = {p}");
+        }
+        assert!((normal_quantile(1e-20) + 8.0).abs() < 1e-9);
+        for p in [0.001, 0.999] {
+            assert!((normal_cdf(normal_quantile(p)) - p).abs() < 1e-7, "p = {p}");
         }
     }
 }
