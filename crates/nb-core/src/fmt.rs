@@ -82,15 +82,17 @@ pub fn parse_i32_decimal(raw: &str) -> Option<i32> {
     i32::try_from(if neg { -acc } else { acc }).ok()
 }
 
+/// Integer digits as the correctly rounded `f64`: an empty part is 0, and the digits are
+/// validated before `str::parse` so that only `0-9` reach it. Repeated `acc * 10 + d` rounds
+/// at every step (`1` then 150 zeros lands on `1.0000000000000005e150`).
 fn parse_digits_int(s: &str) -> Option<f64> {
-    let mut acc = 0.0;
-    for b in s.bytes() {
-        if !b.is_ascii_digit() {
-            return None;
-        }
-        acc = acc * 10.0 + f64::from(b - b'0');
+    if s.is_empty() {
+        return Some(0.0);
     }
-    Some(acc)
+    if !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse::<f64>().ok()
 }
 
 fn parse_digits_frac(s: &str) -> Option<f64> {
@@ -114,7 +116,8 @@ pub fn parse_f64_decimal(raw: &str) -> Option<f64> {
         return None;
     }
     let val = parse_digits_int(int_s)? + parse_digits_frac(frac_s)?;
-    Some(if neg { -val } else { val })
+    // A long integer part overflows to inf; refuse it rather than hand back a non-finite value.
+    val.is_finite().then_some(if neg { -val } else { val })
 }
 
 /// Parse newline- or semicolon-delimited `key=val` parameter specs.
@@ -264,6 +267,15 @@ mod tests {
         assert_eq!(parse_f64_decimal("."), None);
         assert_eq!(parse_f64_decimal("a.2"), None);
         assert_eq!(parse_f64_decimal("1.2.3"), None);
+        // 1 followed by 309 zeros overflows f64 to inf: refused, never returned.
+        assert_eq!(parse_f64_decimal(&format!("1{}", "0".repeat(309))), None);
+        assert_eq!(parse_f64_decimal(&format!("-1{}", "0".repeat(309))), None);
+    }
+
+    #[test]
+    fn parse_digits_int_empty_part_is_zero() {
+        assert_eq!(parse_digits_int(""), Some(0.0));
+        assert_eq!(parse_digits_int("x"), None);
     }
 
     #[test]
