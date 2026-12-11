@@ -2,6 +2,7 @@
 
 pub mod asteroids;
 pub mod breakout;
+pub mod bridge;
 pub mod common;
 pub mod lunar_lander;
 pub mod pong;
