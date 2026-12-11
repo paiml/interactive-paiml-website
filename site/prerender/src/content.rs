@@ -1906,6 +1906,18 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[test]
+    fn dataset_lock_loader_skips_files_that_are_not_lock_files() {
+        let dir = std::env::temp_dir().join(format!("dataset-locks-skip-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.lock.toml"), "[[datasets]]\nid = \"kept\"\n").unwrap();
+        fs::write(dir.join("notes.txt"), "not toml at all [[[").unwrap();
+        let owner = load_dataset_locks(&dir).unwrap();
+        assert_eq!(owner.get("kept").map(String::as_str), Some("a.lock.toml"));
+        assert_eq!(owner.len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn dataset_lock_non_utf8_name_is_an_error_not_skipped() {
