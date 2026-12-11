@@ -10,20 +10,24 @@
 
 const LO: f64 = 1e-100;
 
+/// Errors. Each propensity hits at most one variant, checked in this order:
+/// 1. NaN or infinite, or not strictly inside (0, 1) (so 0 and 1 too): `PropensityOutOfRange`.
+/// 2. A valid probability with treated `p < 1e-100` (weight `1/p` above `1e100`): `OutOfRange`.
+///    Control propensities never reach this: for every f64 `p` in (0, 1), `1 - p >= 2^-53`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum IpwError {
+    /// No units were given.
     Empty,
-    LengthMismatch {
-        expected: usize,
-        found: usize,
-    },
+    /// The propensity and treated slices differ in length.
+    LengthMismatch { expected: usize, found: usize },
+    /// The propensity is NaN, infinite, or not strictly inside (0, 1).
     PropensityOutOfRange(f64),
-    /// A treated propensity below `1e-100` (its weight would exceed `1e100`).
+    /// A valid treated propensity below `1e-100`; the weight would leave the domain.
     OutOfRange(f64),
 }
 
 /// Inverse-probability weights: `1 / p` for treated units, `1 / (1 - p)` for controls.
-/// A treated `p` below `1e-100` is refused with `OutOfRange`; see the module domain.
+/// Errors are documented on [`IpwError`].
 pub fn ipw_weights(propensity: &[f64], treated: &[bool]) -> Result<Vec<f64>, IpwError> {
     check_len(treated.len(), propensity.len())?;
     propensity
@@ -76,13 +80,19 @@ mod tests {
                 found: 2
             })
         );
+        // Not strictly inside (0, 1): PropensityOutOfRange, on either side.
         for p in [0.0, 1.0, -0.1, 1.5, f64::NAN, f64::INFINITY] {
             assert!(matches!(
                 ipw_weights(&[p], &[true]),
                 Err(IpwError::PropensityOutOfRange(_))
             ));
+            assert!(matches!(
+                ipw_weights(&[p], &[false]),
+                Err(IpwError::PropensityOutOfRange(_))
+            ));
         }
-        // Treated p below 1e-100 (9.999999999999999e-101 is the f64 just below 1e-100).
+        // Valid but treated p below 1e-100: OutOfRange (9.999999999999999e-101 is the f64
+        // just below 1e-100).
         for p in [5e-324, 1e-101, 9.999999999999999e-101] {
             assert!(matches!(
                 ipw_weights(&[p], &[true]),
@@ -100,5 +110,8 @@ mod tests {
         // (Sterbenz), so the weight is 2^53 = 9007199254740992. No control p is refused.
         let c = ipw_weights(&[1.0 - f64::EPSILON / 2.0], &[false]).unwrap();
         assert!(close(c[0], 9_007_199_254_740_992.0));
+        // Control p = 1e-101 is valid; 1 / (1 - 1e-101) rounds to 1.
+        let small = ipw_weights(&[1e-101], &[false]).unwrap();
+        assert!(close(small[0], 1.0));
     }
 }
