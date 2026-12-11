@@ -148,6 +148,13 @@ mod tests {
         let z = || M::<_, E>::new(vec![(&b"zz"[..], "/x/")].into_iter());
         assert!(Redirect::deserialize(i()).is_err() && RedirectsFile::deserialize(i()).is_err());
         assert!(Redirect::deserialize(z()).is_err() && RedirectsFile::deserialize(z()).is_err());
+        let short = S::<_, E>::new(["/old/"].map(I::into_deserializer).into_iter());
+        assert!(Redirect::deserialize(short).is_err());
+        let dup = M::<_, E>::new(vec![("from", "/a/"), ("from", "/b/")].into_iter());
+        assert!(Redirect::deserialize(dup).is_err());
+        let e = || S::<_, E>::new(std::iter::empty::<&str>());
+        let dup = M::<_, E>::new(vec![("redirect", e()), ("redirect", e())].into_iter());
+        assert!(RedirectsFile::deserialize(dup).is_err());
     }
 
     #[test]
