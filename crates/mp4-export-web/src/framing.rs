@@ -3,6 +3,8 @@
 //! Implements NASA-ERS-EXPORT-001 geometry (1080p/1440p/4K), 5-bit burn-in toggles,
 //! HUD strip text clipping, ASCII sanitization, and export filename formatting.
 
+use crate::cadence::push_u64;
+
 /// Default 1440p export width in pixels.
 pub const EXPORT_WIDTH: u32 = 2560;
 
@@ -194,6 +196,49 @@ pub fn fit_stage_rect_in(
     let x = ((dst_wf - w) * 0.5).floor();
     let y = y0 + ((dst_hf - h) * 0.5).floor();
     DrawRect { x, y, w, h }
+}
+
+/// True enlargement of the source on the export frame: destination height over source height.
+/// A source with no height has no scale to report, so it reads as 1:1 (`1.0`).
+#[must_use]
+pub fn export_scale(dst: DrawRect, src_h: u32) -> f64 {
+    if src_h == 0 {
+        return 1.0;
+    }
+    dst.h / f64::from(src_h)
+}
+
+/// Scale label with two decimals and an `x` suffix, e.g. `2.62x`, built without `format!`.
+#[must_use]
+pub fn upscale_label(scale: f64) -> String {
+    let hundredths = (scale * 100.0).round() as u64;
+    let (whole, frac) = (hundredths / 100, hundredths % 100);
+    let mut out = String::with_capacity(6);
+    push_u64(&mut out, whole);
+    out.push('.');
+    if frac < 10 {
+        out.push('0');
+    }
+    push_u64(&mut out, frac);
+    out.push('x');
+    out
+}
+
+/// Progress-line suffix for the true export scale, e.g. ` | src 678x381 2.46x`. `bands` is `None`
+/// before the first frame is laid out, and the suffix is then empty.
+#[must_use]
+pub fn src_scale_tag(src_w: u32, src_h: u32, dst_w: u32, bands: Option<BandGeometry>) -> String {
+    let Some(b) = bands else {
+        return String::new();
+    };
+    let dst = fit_stage_rect_in(src_w, src_h, dst_w, b.stage_h, b.stage_y);
+    let mut out = String::from(" | src ");
+    push_u64(&mut out, u64::from(src_w));
+    out.push('x');
+    push_u64(&mut out, u64::from(src_h));
+    out.push(' ');
+    out.push_str(&upscale_label(export_scale(dst, src_h)));
+    out
 }
 
 /// Sanitize a prerendered `data-mp4-*` burn-in string to clean single-line printable ASCII
@@ -554,6 +599,69 @@ mod tests {
             h: f64::from(bare.stage_h),
         };
         assert!(overlaps(&pill, &stage));
+    }
+
+    #[test]
+    fn export_scale_labels_the_true_upscale() {
+        let tall = |h: f64| DrawRect {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h,
+        };
+        // 1000 / 381 = 2.6247 -> "2.62x" (1080p stage over the 678x381 on-page canvas).
+        assert_eq!(upscale_label(export_scale(tall(1000.0), 381)), "2.62x");
+        // 2000 / 381 = 5.2493 -> "5.25x" (4K stage).
+        assert_eq!(upscale_label(export_scale(tall(2000.0), 381)), "5.25x");
+        // 381 / 381 = 1 -> "1.00x" (no enlargement, zero-padded fraction).
+        assert_eq!(upscale_label(export_scale(tall(381.0), 381)), "1.00x");
+        // 381 / 1 = 381 -> "381.00x" (whole part keeps its digits).
+        assert_eq!(upscale_label(export_scale(tall(381.0), 1)), "381.00x");
+        // No source height: the 1:1 fallback, never a division by zero.
+        assert_eq!(export_scale(tall(1000.0), 0), 1.0);
+        assert_eq!(upscale_label(export_scale(tall(1000.0), 0)), "1.00x");
+    }
+
+    #[test]
+    fn upscale_label_pads_the_fraction_below_ten() {
+        // f64 1.05 = 1.0500000000000000444; x100 = 105.00000000000000444, which rounds to the
+        // nearest f64 105.0 (ulp near 105 is 1.4e-14). round -> 105 -> whole 1, frac 5 -> "1.05x".
+        assert_eq!(upscale_label(1.05), "1.05x");
+        // f64 1.09 = 1.0900000000000000355; x100 -> 109.0 -> frac 9 (still padded) -> "1.09x".
+        assert_eq!(upscale_label(1.09), "1.09x");
+        // 1.10 -> 110 -> frac 10 is not padded -> "1.10x".
+        assert_eq!(upscale_label(1.10), "1.10x");
+        // f64 2.10 = 2.1000000000000000888; x100 -> 210.0 -> "2.10x".
+        assert_eq!(upscale_label(2.10), "2.10x");
+        // 1.0 -> 100 -> frac 0 -> "1.00x".
+        assert_eq!(upscale_label(1.0), "1.00x");
+    }
+
+    #[test]
+    fn src_scale_tag_names_source_and_true_scale() {
+        // No bands yet: empty suffix.
+        assert_eq!(src_scale_tag(678, 381, 1920, None), "");
+        // 1080p bands: stage 936 tall at y 64. Fit height = 936 (the width-limited scale is
+        // 1920/678 = 2.83, the height-limited one 936/381 = 2.4567). 936 / 381 = 2.4567 -> "2.46x".
+        let hd = band_geometry(1080, true, true);
+        assert_eq!(
+            src_scale_tag(678, 381, 1920, Some(hd)),
+            " | src 678x381 2.46x"
+        );
+        // 4K bands: stage 1872 tall at y 128. 1872 / 381 = 4.9134 -> 491.34 -> "4.91x".
+        let uhd = band_geometry(2160, true, true);
+        assert_eq!(
+            src_scale_tag(678, 381, 3840, Some(uhd)),
+            " | src 678x381 4.91x"
+        );
+        // Width-limited source: 1000x100 into the 1920 x 936 stage at y 64. The width scale
+        // 1920 / 1000 = 1.92 is smaller than the height scale 936 / 100 = 9.36, so the fit is
+        // 1920 x 192 (w = 1000 x 1.92, h = 100 x 1.92). Label = 192 / 100 = 1.92 -> "1.92x".
+        // A swapped src_w/src_h in the fit call would give 9.36x instead.
+        assert_eq!(
+            src_scale_tag(1000, 100, 1920, Some(hd)),
+            " | src 1000x100 1.92x"
+        );
     }
 
     #[test]

@@ -26,9 +26,10 @@ use crate::encoder::{
 };
 use crate::framing::{
     burn_mask_for_preset, clip_hud_text, export_filename_for, fit_stage_rect_in, format_hud_line,
-    frame_bands, sanitize_burn_text, shows_telemetry, telemetry_status, visible_top_items,
-    BandGeometry, FramingMode, ACCENT_HEX, BG_GROUND_HEX, BORDER_SUBTLE_HEX, BURN_CODE,
-    BURN_CONTROLS, BURN_DYNAMIC, BURN_URL, HUD_BG_HEX, TEXT_PRIMARY_HEX, TEXT_SECONDARY_HEX,
+    frame_bands, sanitize_burn_text, shows_telemetry, src_scale_tag, telemetry_status,
+    visible_top_items, BandGeometry, FramingMode, ACCENT_HEX, BG_GROUND_HEX, BORDER_SUBTLE_HEX,
+    BURN_CODE, BURN_CONTROLS, BURN_DYNAMIC, BURN_URL, HUD_BG_HEX, TEXT_PRIMARY_HEX,
+    TEXT_SECONDARY_HEX,
 };
 use crate::watermark::{
     hud_max_text_width_scaled, resolve_watermark_label, watermark_layout_scaled, WatermarkLayout,
@@ -913,7 +914,13 @@ fn report_progress(j: &ExportJob, backend_tag: &str) {
     );
     let elapsed = (now_ms(&j.window) - j.start_ms).max(0.0) as u64;
     let bytes = job_payload_bytes(j);
-    let mode_tag = join2(j.actual_tier.tag(), backend_tag);
+    let scale = src_scale_tag(
+        j.src.width(),
+        j.src.height(),
+        j.actual_tier.dims().0,
+        j.cached.as_ref().map(|c| c.bands),
+    );
+    let mode_tag = join2(&join2(j.actual_tier.tag(), backend_tag), &scale);
     set_output(
         &j.bar,
         &format_progress_telemetry_for(
