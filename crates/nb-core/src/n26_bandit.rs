@@ -246,9 +246,18 @@ mod tests {
             // Rounds 0: L = 0, exploration is 0 for all arms. Arm 0: 1/1 = 1 beats arm 1's 3/4.
             // With wins / (n + 1), arm 0 is 0.5 and arm 1 is 3/5 = 0.6, so arm 1 wins.
             (&[1, 4], &[1, 3], 0, 0),
-            // Rounds 2: L = ln 3 = 1.0986. Arm 0: sqrt(L) = 1.0481. Arm 1: sqrt(2L) = 1.4827.
+            // Rounds 2: L = ln 3 = 1.0986. Arm 0: sqrt(L) = 1.0481. Arm 1: sqrt(2L) = 1.4823.
             // Arm 1 wins on exploration alone; with no exploration term the tie goes to arm 0.
             (&[2, 1], &[0, 0], 2, 1),
+            // Coefficient c (real c = 2) multiplies L inside the sqrt. Rounds 1: L = ln 2.
+            // Row A, arm 0 = (n 1, w 0), arm 1 = (n 5, w 3). Gap = arm0 - arm1 = sqrt(cL) -
+            // (0.6 + sqrt(cL/5)). c = 2: 1.1774 - (0.6 + 0.5266) = +0.0509, arm 0 (real, 0).
+            // c = 1.5: 1.0197 - (0.6 + 0.4560) = -0.0363, arm 1 (mutant c = 1.5 gives 1).
+            (&[1, 5], &[0, 3], 1, 0),
+            // Row B, arm 0 = (n 6, w 5), arm 1 = (n 1, w 0). Gap = (5/6 + sqrt(cL/6)) - sqrt(cL).
+            // c = 2: (0.8333 + 0.4807) - 1.1774 = +0.1366, arm 0 (real, 0).
+            // c = 3: (0.8333 + 0.5887) - 1.4420 = -0.0200, arm 1 (mutant c = 3 gives 1).
+            (&[6, 1], &[5, 0], 1, 0),
         ];
         for (pulls, wins, rounds, want) in cases {
             assert_eq!(ucb_choose(pulls, wins, *rounds), *want);
