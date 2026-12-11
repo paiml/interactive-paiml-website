@@ -14,7 +14,7 @@ summary = "Which synonymous codons does a gene prefer, and how strongly? Move th
 equation_label = "Effective number of codons (Wright 1990)"
 equation_mathml = '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><msub><mi>N</mi><mi>c</mi></msub><mo>=</mo><mn>2</mn><mo>+</mo><mfrac><mn>9</mn><msub><mi>F</mi><mn>2</mn></msub></mfrac><mo>+</mo><mfrac><mn>1</mn><msub><mi>F</mi><mn>3</mn></msub></mfrac><mo>+</mo><mfrac><mn>5</mn><msub><mi>F</mi><mn>4</mn></msub></mfrac><mo>+</mo><mfrac><mn>3</mn><msub><mi>F</mi><mn>6</mn></msub></mfrac></math>'
 default_spec = """gc3=0.00"""
-contract = "RSCU sums to the family size for every amino acid, and Nc stays in Wright's 20 to 61 range."
+contract = "RSCU sums to the family size for every amino acid, and Nc stays between 20 and 61.5."
 falsification = "No Falsify button for this page: at every tilt from -1.00 to 1.00 the RSCU sums and the Nc range still hold, so no in-range input can flip the check."
 reference_vector = "F. Wright (1990), The effective number of codons used in a gene, Gene 87: 23-29; for a uniform table Nc follows from F = (c - 1) / (k c - 1) per k-fold family."
 vintage_date = "2026-12-11"

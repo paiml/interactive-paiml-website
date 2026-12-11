@@ -391,6 +391,37 @@ mod tests {
         }
     }
 
+    /// Every RSCU bar recomputed here from the locked counts: tilted count over the family's
+    /// mean tilted count, for all 2-, 4- and 6-fold families at gc3 = -1, 0 and +1.
+    #[test]
+    fn rscu_bars_recompute_from_tilted_counts() {
+        let counts = parse_table(DATA).unwrap();
+        let idx_of = |name: &str| (0..64).find(|&i| codon_name(i) == name).unwrap();
+        let sense: Vec<usize> = (0..64).filter(|&i| !is_stop(i)).collect();
+        for gc3 in [-1.0, 0.0, 1.0] {
+            let m = analyse(&counts, gc3);
+            for fam in TWO.iter().chain(FOUR).chain(SIX) {
+                let tilted: Vec<f64> = fam
+                    .iter()
+                    .map(|c| {
+                        let tilt = if c.ends_with(['G', 'C']) {
+                            1.0 + 0.5 * gc3
+                        } else {
+                            1.0 - 0.5 * gc3
+                        };
+                        counts[idx_of(c)] * tilt
+                    })
+                    .collect();
+                let mean = tilted.iter().sum::<f64>() / tilted.len() as f64;
+                for (c, t) in fam.iter().zip(&tilted) {
+                    let at = sense.iter().position(|&i| i == idx_of(c)).unwrap();
+                    let want = t / mean;
+                    assert!((m.rscu[at] - want).abs() < 1e-9, "{c} at gc3 {gc3}: {} vs {want}", m.rscu[at]);
+                }
+            }
+        }
+    }
+
     #[test]
     fn default_table_passes_and_reports_two_rows() {
         let f = eval("", &full(), 640.0, 380.0).unwrap();
