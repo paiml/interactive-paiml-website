@@ -519,7 +519,6 @@ pub struct NotebookCitation {
 }
 
 /// One parameter control a notebook row carries (`[[notebook.param_control]]`).
-/// Rows without any keep the `PARAM_TABLE` fallback in `notebooks_page.rs`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum NotebookParamControl {
