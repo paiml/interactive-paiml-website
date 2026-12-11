@@ -1,0 +1,34 @@
+# Machine-verified empirical dataset lockfile for Pack 19 (N19 codon usage).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-codon-counts-n19"
+notebook_ids = ["N19"]
+file = "data/synthetic_codon_counts_n19.csv"
+title = "Synthetic codon counts for the 61 sense codons, with a GC3 tilt on every third base"
+source_url = "synthetic://nb-core/n19_codon_rscu/v1"
+accession_version = "nb-core-n19-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Invented for this notebook; not measured from any organism. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 61
+source_sha256 = "9c6ab3e4c45fca9291b994d7b93e161f8e2a89bc1fbf0547f3678fbe833469ae"
+normalized_sha256 = "9c6ab3e4c45fca9291b994d7b93e161f8e2a89bc1fbf0547f3678fbe833469ae"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "codon"
+dtype = "string"
+unit = "categorical"
+range = "TTT..GGG (no stops)"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "count"
+dtype = "f64"
+unit = "codons"
+range = "30..166"
+na_policy = "forbid"

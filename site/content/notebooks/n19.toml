@@ -1,0 +1,44 @@
+# Sovereign Stack Interactive Notebooks — Pack 19 (N19).
+# Zero Python/Jupyter server, zero hand-written JS, 100% Rust/WASM reactive DAG + gg-core PlotIr.
+
+[[notebook]]
+slug = "codon-usage-rscu-bias"
+notebook_id = "N19"
+domain = "Bioinformatics"
+preset = "codon_usage_rscu_bias"
+bundle = "nb-pack-19"
+seed = 1990
+featured = false
+title = "Relative Synonymous Codon Usage (RSCU) & Effective Number of Codons"
+summary = "Which synonymous codons does a gene prefer, and how strongly? Move the GC3 tilt and watch the RSCU bars and the effective number of codons, Nc, move against Wright's curve. The counts are synthetic and labelled CC0-1.0."
+equation_label = "Effective number of codons (Wright 1990)"
+equation_mathml = '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><msub><mi>N</mi><mi>c</mi></msub><mo>=</mo><mn>2</mn><mo>+</mo><mfrac><mn>9</mn><msub><mi>F</mi><mn>2</mn></msub></mfrac><mo>+</mo><mfrac><mn>1</mn><msub><mi>F</mi><mn>3</mn></msub></mfrac><mo>+</mo><mfrac><mn>5</mn><msub><mi>F</mi><mn>4</mn></msub></mfrac><mo>+</mo><mfrac><mn>3</mn><msub><mi>F</mi><mn>6</mn></msub></mfrac></math>'
+default_spec = """gc3=0.00"""
+contract = "RSCU sums to the family size for every amino acid, and Nc stays in Wright's 20 to 61 range."
+falsification = "No Falsify button for this page: at every tilt from -1.00 to 1.00 the RSCU sums and the Nc range still hold, so no in-range input can flip the check."
+reference_vector = "F. Wright (1990), The effective number of codons used in a gene, Gene 87: 23-29; for a uniform table Nc follows from F = (c - 1) / (k c - 1) per k-fold family."
+vintage_date = "2026-12-11"
+license_spdx = "CC0-1.0"
+dataset_id = "synth-codon-counts-n19"
+dataset_sha256 = "9c6ab3e4c45fca9291b994d7b93e161f8e2a89bc1fbf0547f3678fbe833469ae"
+sibling_route = "/simulations/lotka-volterra/"
+sibling_label = "Lotka-Volterra Simulation"
+prose_cells = [
+  "The codon counts on this page are invented for the notebook, not measured from any organism. They are released as CC0-1.0, and their SHA-256 sits in the Pack 19 lock file. Every number below is recomputed from them by a test.",
+  "Left: relative synonymous codon usage (RSCU). Each sense codon is compared with the average of its synonyms. A bar above 1 means the codon is used more than an even split would give. The dashed line marks 1.",
+  "Right: the effective number of codons, Nc, against GC3, the share of third positions that end in G or C. Wright's curve is what mutation and drift alone predict. Nc near 61 means every synonym is used about equally; near 20 means one codon per amino acid dominates. Move the GC3 tilt and watch the dot slide along the curve.",
+]
+
+[[notebook.param_control]]
+kind = "range"
+key = "gc3"
+label = "Third-position GC tilt"
+min = "-1.00"
+max = "1.00"
+step = "0.05"
+val = "0.00"
+
+[[notebook.citations]]
+label = "F. Wright (1990), The 'effective number of codons' used in a gene, Gene 87: 23-29; background: Codon usage bias"
+url = "https://en.wikipedia.org/wiki/Codon_usage_bias"
+license = "CC-BY-SA-4.0"

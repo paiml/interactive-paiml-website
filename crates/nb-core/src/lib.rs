@@ -60,6 +60,7 @@ register_notebooks! {
     "pack16", n16_logistic_platt, N16LogisticPlatt, "N16", "logistic_log_loss_calibration", "logistic-log-loss-calibration", "IRLS Logistic Regression, Log-Loss & Platt Scaling", n16_logistic_platt::SEED, n16_logistic_platt::TRAIN_ROWS, "sharpen=3.00\ncal_shift=0.00\nslope=1.50\nview=0", n16_logistic_platt::eval;
     "pack17", n17_michaelis_menten, N17MichaelisMenten, "N17", "michaelis_menten_enzyme_kinetics", "michaelis-menten-enzyme-kinetics", "Michaelis-Menten Enzyme Kinetics & Lineweaver-Burk Residuals", 1974, n17_michaelis_menten::TREATED.len(), "state=0\nlow_scale=1.00\nmin_conc=0.00\nview=0", n17_michaelis_menten::eval;
     "pack18", n18_drift, N18Drift, "N18", "hardy_weinberg_wright_fisher_drift", "hardy-weinberg-wright-fisher-drift", "Hardy-Weinberg Equilibrium & Wright-Fisher Genetic Drift", n18_drift::SEED, n18_drift::POPULATIONS, "middle=138\npop_size=50\ngenerations=40\nadvantage=0.00\nview=0", n18_drift::eval;
+    "pack19", n19_codon_rscu, N19CodonRscu, "N19", "codon_usage_rscu_bias", "codon-usage-rscu-bias", "Relative Synonymous Codon Usage (RSCU) & Effective Number of Codons", n19_codon_rscu::SEED, n19_codon_rscu::ROWS, "gc3=0.00", n19_codon_rscu::eval;
 }
 
 #[cfg(feature = "n11-n14")]
@@ -100,6 +101,8 @@ pub enum NotebookId {
     N17MichaelisMenten,
     #[cfg(feature = "pack18")]
     N18Drift,
+    #[cfg(feature = "pack19")]
+    N19CodonRscu,
 }
 
 type EvalFn = fn(&str, &dag::SelectionMask, f64, f64) -> Result<NotebookFrame, String>;
@@ -315,6 +318,7 @@ mod tests {
             NotebookId::N16LogisticPlatt,
             NotebookId::N17MichaelisMenten,
             NotebookId::N18Drift,
+            NotebookId::N19CodonRscu,
         ] {
             assert!(!id.slug().is_empty());
             assert!(!id.title().is_empty());
@@ -346,6 +350,7 @@ mod tests {
             NotebookId::N16LogisticPlatt,
             NotebookId::N17MichaelisMenten,
             NotebookId::N18Drift,
+            NotebookId::N19CodonRscu,
         ] {
             assert_eq!(NotebookId::from_attr(id.slug()), Some(id));
             assert_eq!(NotebookId::from_attr(id.meta().code), Some(id));
