@@ -114,7 +114,8 @@ pub fn parse_f64_decimal(raw: &str) -> Option<f64> {
         return None;
     }
     let val = parse_digits_int(int_s)? + parse_digits_frac(frac_s)?;
-    Some(if neg { -val } else { val })
+    // A long integer part overflows to inf; refuse it rather than hand back a non-finite value.
+    val.is_finite().then_some(if neg { -val } else { val })
 }
 
 /// Parse newline- or semicolon-delimited `key=val` parameter specs.
@@ -264,6 +265,9 @@ mod tests {
         assert_eq!(parse_f64_decimal("."), None);
         assert_eq!(parse_f64_decimal("a.2"), None);
         assert_eq!(parse_f64_decimal("1.2.3"), None);
+        // 1 followed by 309 zeros overflows f64 to inf: refused, never returned.
+        assert_eq!(parse_f64_decimal(&format!("1{}", "0".repeat(309))), None);
+        assert_eq!(parse_f64_decimal(&format!("-1{}", "0".repeat(309))), None);
     }
 
     #[test]

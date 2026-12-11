@@ -44,9 +44,11 @@ fn synonyms(aa: char) -> Vec<usize> {
         .collect()
 }
 
-/// Read `codon,count` rows over a zero table; stops, unknown codons and counts under 2 are errors.
+/// Read `codon,count` rows over a zero table; stops, unknown codons, duplicate codon rows and
+/// counts under 2 are errors.
 fn parse_table(text: &str) -> Result<[f64; 64], String> {
     let mut counts = [0.0; 64];
+    let mut seen = [false; 64];
     for row in text.lines().skip(1) {
         let (codon, n) = row.split_once(',').ok_or("row is not codon,count")?;
         let i = (0..64)
@@ -55,6 +57,10 @@ fn parse_table(text: &str) -> Result<[f64; 64], String> {
         if is_stop(i) {
             return Err("stop codon in table".into());
         }
+        if seen[i] {
+            return Err(format!("duplicate row for codon {codon}"));
+        }
+        seen[i] = true;
         let x = parse_f64_decimal(n).ok_or("count is not a number")?;
         if x < 2.0 {
             return Err("count below 2".into());
@@ -462,6 +468,14 @@ mod tests {
         assert!(parse_table("codon,count\nTTT,1\n").is_err());
         assert!(parse_table("codon,count\nTTT,zz\n").is_err());
         assert!(parse_table("codon,count\nTTT,40\n").is_err());
+    }
+
+    #[test]
+    fn duplicate_codon_row_is_refused() {
+        let err = parse_table(&format!("{}\nTTT,7\n", DATA.trim_end())).unwrap_err();
+        assert!(err.contains("duplicate row for codon TTT"), "{err}");
+        // The shipped table itself has no duplicate rows.
+        assert!(parse_table(DATA).is_ok());
     }
 
     #[test]
