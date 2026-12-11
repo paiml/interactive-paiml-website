@@ -8,6 +8,7 @@ pub mod models_page;
 pub mod notebooks_page;
 pub mod page;
 pub mod poster;
+pub mod redirects;
 pub mod sim_index;
 pub mod stamp;
 pub mod style;
