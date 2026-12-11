@@ -1214,6 +1214,52 @@ fn validate_notebooks(entries: &[NotebookEntry]) -> Result<(), String> {
     Ok(())
 }
 
+/// One dataset lock per notebook pack: `notebooks/locks/<pack>.lock.toml`.
+#[derive(Deserialize)]
+struct DatasetLockFile {
+    #[serde(default)]
+    datasets: Vec<DatasetLockId>,
+}
+
+#[derive(Deserialize)]
+struct DatasetLockId {
+    id: String,
+}
+
+/// Dataset id -> the lock file that lists it, read from every `*.lock.toml` in `dir` in name order.
+/// An id listed twice is refused, and the error names both files.
+pub fn load_dataset_locks(dir: &Path) -> Result<BTreeMap<String, String>, String> {
+    let mut paths: Vec<_> = fmt_err(dir, fs::read_dir(dir))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".lock.toml"))
+        })
+        .collect();
+    paths.sort();
+    let mut owner: BTreeMap<String, String> = BTreeMap::new();
+    for p in paths {
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let file: DatasetLockFile = read_toml(&p)?;
+        for d in file.datasets {
+            if let Some(first) = owner.get(&d.id) {
+                return Err(format!(
+                    "duplicate dataset id '{}' in {first} and {name}",
+                    d.id
+                ));
+            }
+            owner.insert(d.id, name.clone());
+        }
+    }
+    Ok(owner)
+}
+
 pub fn load_notebooks_dir(dir: &Path) -> Result<Vec<NotebookEntry>, String> {
     let mut paths: Vec<_> = fmt_err(dir, fs::read_dir(dir))?
         .filter_map(Result::ok)
@@ -1496,6 +1542,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     validate_games(&games)?;
     let finance = load_finance_dir(&content_dir.join("finance"))?;
     let notebooks = load_notebooks_dir(&content_dir.join("notebooks"))?;
+    load_dataset_locks(&content_dir.join("notebooks/locks"))?;
     let game_studio: GameStudioEntry = read_toml(&content_dir.join("games/studio.toml"))?;
     validate_game_studio(&game_studio)?;
     let terminals = load_terminals(content_dir)?;
@@ -1799,6 +1846,27 @@ mod tests {
         let mut empty_panel = c.cheatsheets.clone();
         empty_panel[0].panels[0].heading = " ".into();
         assert!(validate_cheatsheets(&empty_panel).is_err());
+    }
+
+    #[test]
+    fn dataset_locks_load_from_every_pack_and_refuse_duplicates() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/notebooks/locks");
+        let ids = load_dataset_locks(&root).expect("loads");
+        assert_eq!(ids.len(), 15);
+        assert_eq!(ids["synth-pca-table"], "wave2-n11-n14.lock.toml");
+        assert_eq!(ids["ford-scarlet-tiger-moth"], "seed-notebooks.lock.toml");
+        assert!(load_dataset_locks(&root.join("missing")).is_err());
+
+        let dir = std::env::temp_dir().join(format!("rm14-dup-locks-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.lock.toml"), "[[datasets]]\nid = \"same\"\n").unwrap();
+        fs::write(dir.join("b.lock.toml"), "[[datasets]]\nid = \"same\"\n").unwrap();
+        let err = load_dataset_locks(&dir).unwrap_err();
+        assert!(
+            err.contains("a.lock.toml") && err.contains("b.lock.toml"),
+            "{err}"
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

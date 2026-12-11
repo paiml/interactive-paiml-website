@@ -295,11 +295,19 @@ pub fn buttons(id: NotebookId) -> [&'static str; 3] {
 /// The dataset lock must list `id` with the hash of exactly these bytes.
 #[cfg(test)]
 pub fn assert_locked(id: &str, csv: &[u8]) {
-    let lock = include_str!("../../../site/content/notebooks/notebooks-datasets.lock.toml");
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../site/content/notebooks/locks"
+    );
     let hash = crate::crypto::sha256_hex(csv);
-    let found = lock
-        .split("[[datasets]]")
-        .any(|s| s.contains(id) && s.contains(&hash));
+    let found = std::fs::read_dir(dir)
+        .expect("dataset locks dir")
+        .filter_map(Result::ok)
+        .any(|e| {
+            let lock = std::fs::read_to_string(e.path()).expect("dataset lock file");
+            lock.split("[[datasets]]")
+                .any(|s| s.contains(id) && s.contains(&hash))
+        });
     assert!(found, "{id} needs sha256 {hash}");
 }
 
