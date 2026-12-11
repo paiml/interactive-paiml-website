@@ -161,7 +161,6 @@ mod tests {
         let t2 = [true, true, false, false];
         let (z, w) = ([0.0, 1.0, 5.0, 5.0], [1.0, 0.0, 1.0, 1.0]);
         assert_eq!(smd(&z, &t2, &w), Err(IpwError::ZeroSpread));
-        // Huge weights underflow both group variances to 0, so pooled == 0.
         let (z, w) = ([0.0, 1.0, 0.0, 1.0], [1e308, 5e-324, 1e308, 5e-324]);
         assert_eq!(smd(&z, &t2, &w), Err(IpwError::ZeroSpread));
     }
