@@ -492,6 +492,10 @@ impl NotebookController {
     }
 
     fn build_brush_mask(&self, lo: f64, hi: f64, total: usize) -> SelectionMask {
+        #[cfg(feature = "pack08")]
+        if self.id == NotebookId::N08Survival {
+            return crate::n08_survival::brush_mask(total, lo, hi);
+        }
         #[cfg(feature = "pack05")]
         if self.id == NotebookId::N02CpiStl {
             let mut mask = SelectionMask::empty(total);
@@ -999,6 +1003,11 @@ const BUTTONS: &[(NotebookId, [&str; 3])] = &[
             "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
         ],
     ),
+    #[cfg(feature = "pack08")]
+    (
+        NotebookId::N08Survival,
+        ["weight=0", "weight=1", "horizon=1\nalpha=0.05\nweight=0"],
+    ),
     #[cfg(feature = "pack07")]
     (
         NotebookId::N07BayesianAb,
@@ -1027,6 +1036,8 @@ const BUTTONS: &[(NotebookId, [&str; 3])] = &[
         NotebookId::N14Conformal,
         ["method=0", "method=1", "shift=1.00"],
     ),
+    #[cfg(feature = "pack10")]
+    (NotebookId::N10Power, ["tails=2", "tails=1", "n=30"]),
 ];
 
 /// The Scenario and Falsify buttons of `id`; notebooks built on `nb_kit` keep theirs there.

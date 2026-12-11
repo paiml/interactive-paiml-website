@@ -1,0 +1,66 @@
+# Notebook N08: Kaplan-Meier survival curves and the log-rank test.
+# The 42 patients are the published 1963 6-MP leukaemia trial (Freireich et al.), not synthetic.
+
+[[notebook]]
+slug = "kaplan-meier-logrank-survival"
+notebook_id = "N08"
+domain = "Data Science"
+preset = "kaplan_meier_logrank_survival"
+bundle = "nb-pack-08"
+seed = 1963
+featured = true
+title = "Kaplan-Meier Survival Curves & Log-Rank Test"
+summary = "A real 1963 leukaemia trial: 21 children on the drug 6-MP, 21 on placebo. See how long each group stayed in remission, and whether the gap could be luck."
+equation_label = "Share still in remission at week t: one factor for each week with relapses"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>S</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><munder><mo>&#x220F;</mo><mrow><msub><mi>t</mi><mi>i</mi></msub><mo>&#x2264;</mo><mi>t</mi></mrow></munder><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mfrac><msub><mi>d</mi><mi>i</mi></msub><msub><mi>n</mi><mi>i</mi></msub></mfrac><mo>)</mo></math>"
+default_spec = """horizon=35
+alpha=0.05
+weight=0"""
+contract = "OK means the two curves differ at the chosen cutoff: the p-value of the log-rank test, or of its Gehan version, is below alpha."
+falsification = "Falsify stops the trial after week 1. Only two patients have relapsed by then, so the test cannot tell the groups apart. Repair follows everyone for 35 weeks."
+reference_vector = "Kleinbaum & Klein, Survival Analysis, chapter 2, same patients: log-rank chi-square 16.79, Gehan-Wilcoxon 13.46; 6-MP share in remission 0.857 at week 6 and 0.448 at week 23."
+vintage_date = "1963-06-01"
+license_spdx = "Academic-Public-Dataset"
+dataset_id = "freireich-1963-6mp"
+dataset_sha256 = "3d6ae9006613ce08960a3554037153904500691d4a4399044f725560eebe8b1a"
+sibling_route = "/simulations/pkpd-drug-dosing/"
+sibling_label = "Drug dosing simulation"
+prose_cells = [
+  "Each curve starts at 1, with everyone in remission, and steps down when someone relapses. A small tick marks a patient who was still well when last seen. They count until that week and then drop out of the sum. Leaving them out, or calling them cured, would both give a wrong curve.",
+  "The right chart shows how far apart the groups are, in standard errors, as the weeks go by. Above the dashed cutoff, luck is a poor explanation. Pull the weeks slider back to see how early the answer was clear.",
+  "Cycle View switches between two tests. The log-rank test counts every relapse the same. Gehan's test counts early relapses more. Brush a stretch of the weeks axis to test only the patients whose time falls inside it."
+]
+
+[[notebook.param_control]]
+kind = "range"
+key = "horizon"
+label = "Weeks Followed"
+min = "1"
+max = "35"
+step = "1"
+val = "35"
+
+[[notebook.param_control]]
+kind = "range"
+key = "alpha"
+label = "Cutoff (Alpha)"
+min = "0.01"
+max = "0.10"
+step = "0.01"
+val = "0.05"
+
+[[notebook.param_control]]
+kind = "select"
+key = "weight"
+label = "Test"
+options = [["0", "Log-Rank: Every Relapse Counts the Same"], ["1", "Gehan: Early Relapses Count More"]]
+
+[[notebook.citations]]
+label = "Freireich et al. (1963), The effect of 6-mercaptopurine on the duration of steroid-induced remissions in acute leukemia, Blood 21(6): 699-716"
+url = ""
+license = "NOASSERTION"
+
+[[notebook.citations]]
+label = "Gehan (1965), A generalized Wilcoxon test for comparing arbitrarily singly-censored samples, Biometrika 52: 203-223"
+url = ""
+license = "NOASSERTION"
