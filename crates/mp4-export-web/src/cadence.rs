@@ -482,10 +482,11 @@ pub fn worker_retry_tier(
     (frame_idx <= 1).then(|| actual.fallback().unwrap_or(actual))
 }
 
-/// Whether the export UI may offer `tier` for a source whose on-page stage is `src_h` pixels tall
-/// (EXPORT-QUALITY T4h, #344). A tier at or below 1080p is always offered. A taller tier is
-/// offered only when its true upscale factor `tier_h / src_h` is at most 2.0, written as
-/// `tier_h <= 2 * src_h` in integers so the 2.0x boundary is exact.
+/// Whether the export UI may offer a tier for a source of height `src_h`.
+///
+/// The source is the on-page stage (EXPORT-QUALITY T4h, #344). A tier at or below 1080p is always
+/// offered. A taller tier is offered only when its true upscale factor `tier_h / src_h` is at most
+/// 2.0, written as `tier_h <= 2 * src_h` in integers so the 2.0x boundary is exact.
 #[must_use]
 pub fn tier_offered(src_h: u32, tier: ExportTier) -> bool {
     let tier_h = u64::from(tier.dims().1);
