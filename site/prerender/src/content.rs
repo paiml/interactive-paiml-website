@@ -1863,7 +1863,7 @@ mod tests {
     fn dataset_locks_load_from_every_pack_and_refuse_duplicates() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/notebooks/locks");
         let ids = load_dataset_locks(&root).expect("loads");
-        assert_eq!(ids.len(), 28);
+        assert_eq!(ids.len(), 29);
         assert_eq!(ids["power-table"], "nb-pack-10.lock.toml");
         assert_eq!(ids["synth-codon-counts-n19"], "nb-pack-19.lock.toml");
         assert_eq!(ids["synth-protein-pairs-n20"], "nb-pack-20.lock.toml");
@@ -1874,6 +1874,7 @@ mod tests {
         assert_eq!(ids["synth-shapley-n25"], "nb-pack-25.lock.toml");
         assert_eq!(ids["synth-bandit-n26"], "nb-pack-26.lock.toml");
         assert_eq!(ids["synth-upgma-n27"], "nb-pack-27.lock.toml");
+        assert_eq!(ids["synth-pwm-n28"], "nb-pack-28.lock.toml");
         assert_eq!(ids["wait-times-synthetic"], "nb-pack-09.lock.toml");
         assert_eq!(ids["ab-test-synthetic"], "nb-pack-07.lock.toml");
         assert_eq!(ids["synth-pca-table"], "wave2-n11-n14.lock.toml");
