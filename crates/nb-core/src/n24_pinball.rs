@@ -26,7 +26,7 @@ pub enum PinballError {
     TooLarge(usize),
 }
 
-/// Mean pinball loss of `yhat` against `y` at `tau`; no MAX_POINTS bound.
+/// Mean pinball loss of `yhat` against `y` at `tau`; no MAX_POINTS bound. Refuses with rows 1-4 and 6 of the table: LengthMismatch, Empty, TauOutOfRange, NonFinite, OutOfRange.
 #[rustfmt::skip]
 pub fn pinball_loss(y: &[f64], yhat: &[f64], tau: f64) -> Result<f64, PinballError> {
     check_shapes(y.len(), yhat.len())?; check_tau(tau)?; check_finite(y, yhat)?; check_domain(y)?; check_domain(yhat)?;
@@ -73,7 +73,7 @@ fn pair_loss(x: &[f64], y: &[f64], j: usize, k: usize, tau: f64) -> f64 {
 #[rustfmt::skip]
 fn pinball_term(u: f64, tau: f64) -> f64 { if u >= 0.0 { tau * u } else { (tau - 1.0) * u } }
 
-/// Rejects tau outside [1e-6, 1 - 1e-6]; NaN is refused too.
+/// Rejects tau outside [1e-6, 1 - 1e-6] or NaN with `TauOutOfRange`.
 #[rustfmt::skip]
 fn check_tau(tau: f64) -> Result<(), PinballError> {
     if (1e-6..=1.0 - 1e-6).contains(&tau) { Ok(()) } else { Err(PinballError::TauOutOfRange(tau)) }
@@ -101,7 +101,6 @@ fn check_domain(values: &[f64]) -> Result<(), PinballError> {
     if values.iter().all(inside) { Ok(()) } else { Err(PinballError::OutOfRange) }
 }
 
-/// `(intercept, slope)` through two points with distinct x.
 fn line_through(x0: f64, y0: f64, x1: f64, y1: f64) -> (f64, f64) {
     let slope = (y1 - y0) / (x1 - x0);
     (y0 - slope * x0, slope)
@@ -129,6 +128,9 @@ mod tests {
             assert!(matches!(pinball_loss(&[1.0], &[1.0], tau), Err(TauOutOfRange(_))));
         }
         assert_eq!(pinball_loss(&[], &[], 0.5).err(), Some(Empty));
+        assert_eq!(pinball_loss(&[1.0], &[], 0.5).err(), Some(LengthMismatch { left: 1, right: 0 }));
+        assert_eq!(pinball_loss(&[], &[], 1e-7).err(), Some(Empty));
+        assert_eq!(pinball_loss(&[f64::NAN], &[0.0], 1e-7).err(), Some(TauOutOfRange(1e-7)));
         assert_eq!(pinball_loss(&[1.0, 2.0], &[1.0], 0.5).err(), Some(LengthMismatch { left: 2, right: 1 }));
         assert_eq!(pinball_loss(&[f64::NAN], &[1.0], 0.5).err(), Some(NonFinite));
         assert_eq!(pinball_loss(&[1e60], &[f64::NAN], 0.5).err(), Some(NonFinite));
@@ -192,8 +194,6 @@ mod tests {
             (&[0.0, 1e-300, 2e-300], &[0.0, 1e10, 1e10], OutOfRange),
             (&x[..], &x[..], TooLarge(MAX_POINTS + 1)),
         ];
-        for (xs, ys, err) in cases {
-            assert_eq!(fit(xs, ys).err(), Some(err));
-        }
+        for (xs, ys, err) in cases { assert_eq!(fit(xs, ys).err(), Some(err)); }
     }
 }
