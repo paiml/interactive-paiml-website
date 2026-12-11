@@ -187,4 +187,12 @@ mod tests {
             assert_eq!(enrichment_score(s, m, *p), *want, "case {i}");
         }
     }
+
+    #[test]
+    fn compensated_sum_keeps_low_bits() {
+        // S = 1 + 2^-52 exactly; R_0 = 1 / S rounds to 1 - EPSILON (naive S gives 1.0).
+        let u = f64::EPSILON / 2.0;
+        let r = enrichment_score(&[1.0, 1.0, u, u], &[true, false, true, true], 1.0);
+        assert_eq!(r, Ok((1.0 - f64::EPSILON, 0)));
+    }
 }
