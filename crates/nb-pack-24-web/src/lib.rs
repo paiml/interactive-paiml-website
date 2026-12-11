@@ -63,6 +63,7 @@ mod tests {
         let want = "import init from \"./nb_pack_24_web.js\";\ninit();\n";
         assert_eq!(boot_js(DEFAULT_LOADER_FILENAME).unwrap(), want);
         assert!(boot_js("nb_pack_24_web.mjs").is_ok());
+        assert!(boot_js("a-b.js").is_ok());
         assert!(boot_js("../bad.js").is_err());
         assert!(boot_js("bad.wasm").is_err());
         assert!(boot_js("bad name.js").is_err());
@@ -89,16 +90,16 @@ mod tests {
 
     #[test]
     fn quantile_line_is_hand_computed() {
-        // (0,2), (1,5), (2,8), (3,11) on y = 2 + 3x: every pair has loss 0, first pair (0,1) wins.
-        // slope (5 - 2) / (1 - 0) = 3, intercept 2 - 3 * 0 = 2.
+        // (0,2), (1,5), (2,8), (3,11) on y = 2 + 3x: every pair has loss 0, first pair (0,1) wins; slope 3, intercept 2.
         assert_eq!(quantile_line(&[0.0, 1.0, 2.0, 3.0], &[2.0, 5.0, 8.0, 11.0], 0.5), Ok((2.0, 3.0)));
-        // Outlier (4, 100). Pairs among x = 0..3 give y = x, residuals 0,0,0,0,96: loss 0.5 * 96 / 5 = 9.6.
-        // Pairs with x = 4 give 14.4 (0,4), 12.8 (1,4), 19.2 (2,4), more for (3,4). First minimum: (0,1).
+        // Outlier (4, 100): pairs among x = 0..3 have loss 9.6 (residual 96 at x = 4); pairs with x = 4 have more. First minimum: (0,1).
         assert_eq!(quantile_line(&[0.0, 1.0, 2.0, 3.0, 4.0], &[0.0, 1.0, 2.0, 3.0, 100.0], 0.5), Ok((0.0, 1.0)));
         // 5e49 = 1e50 / 2 and 2.5e49 = 5e49 / 2 exactly: slope 2.5e49 / 5e49 = 0.5, intercept 0.
         assert_eq!(quantile_line(&[5e49, 1e50], &[2.5e49, 5e49], 0.5), Ok((0.0, 0.5)));
         // Same at 1e-50: slope 1e-50 / 2e-50 = 0.5, intercept 1e-50 - 0.5 * 2e-50 = 0.
         assert_eq!(quantile_line(&[2e-50, 4e-50], &[1e-50, 2e-50], 0.5), Ok((0.0, 0.5)));
+        // x = [0,0,1], y = [0,5,1]: pair (0,2) residuals 0,5,0; pair (1,2) residuals -5,0,0. tau 0.9: (0,2) 0.9*5/3 = 1.5, (1,2) (0.9-1)(-5)/3 = 1/6 wins, line (5,-4). tau 0.1: (0,2) 0.1*5/3 = 1/6 wins, line (0,1).
+        for (tau, want) in [(0.9, (5.0, -4.0)), (0.1, (0.0, 1.0))] { assert_eq!(quantile_line(&[0.0, 0.0, 1.0], &[0.0, 5.0, 1.0], tau), Ok(want)); }
     }
 
     #[test]
@@ -119,7 +120,6 @@ mod tests {
         let cols: Vec<Vec<f64>> = DATA_CSV.lines().skip(1).map(|l| l.split(',').skip(1).map(|v| v.parse::<f64>().unwrap()).collect()).collect();
         let (xs, ys): (Vec<f64>, Vec<f64>) = cols.iter().map(|r| (r[0], r[1])).unzip();
         assert_eq!((xs.len(), xs.iter().sum::<f64>()), (36, 175.5));
-        // Upward trend: the fit is accepted and its slope is positive.
         assert!(quantile_line(&xs, &ys, 0.5).unwrap().1 > 0.0);
     }
 }
