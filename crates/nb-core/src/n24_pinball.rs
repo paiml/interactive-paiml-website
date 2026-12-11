@@ -1,5 +1,14 @@
 //! N24 (`quantile-pinball-loss-regression`): pinball loss and linear quantile regression.
-//! Inputs outside the declared domain of [`quantile_fit`] are refused with `OutOfRange`.
+//! Refusals, checked in this order by [`quantile_fit`]:
+//!
+//! | Input | Variant |
+//! |-------|---------|
+//! | tau outside [1e-6, 1 - 1e-6], or NaN | `TauOutOfRange` |
+//! | empty, or x/y lengths differ | `Empty` / `LengthMismatch` |
+//! | n > 512 (`quantile_fit` only) | `TooLarge` |
+//! | NaN or infinity | `NonFinite` |
+//! | value not 0 and not 1e-50 <= abs(v) <= 1e50 | `OutOfRange` |
+//! | all x equal (`quantile_fit` only) | `DegenerateX` |
 
 /// Largest accepted number of points for [`quantile_fit`].
 pub const MAX_POINTS: usize = 512;
@@ -12,14 +21,13 @@ pub enum PinballError {
     Empty,
     LengthMismatch { left: usize, right: usize },
     NonFinite,
-    /// Outside the declared domain (see [`quantile_fit`]): tau, or a value not 0 and not 1e-50 <= |v| <= 1e50.
     OutOfRange,
-    /// No two distinct x: the minimiser is not unique, so no line is chosen.
     DegenerateX,
     TooLarge(usize),
 }
 
-/// Mean pinball loss of `yhat` against `y` at level `tau`; same domain as [`quantile_fit`].
+/// Mean pinball loss of `yhat` against `y` at `tau`. No MAX_POINTS bound; the other refusals
+/// are as in the module table.
 #[rustfmt::skip]
 pub fn pinball_loss(y: &[f64], yhat: &[f64], tau: f64) -> Result<f64, PinballError> {
     check_tau(tau)?; check_shapes(y.len(), yhat.len())?; check_domain(y)?; check_domain(yhat)?;
@@ -29,14 +37,13 @@ pub fn pinball_loss(y: &[f64], yhat: &[f64], tau: f64) -> Result<f64, PinballErr
 
 /// Fits `y ~ a + b * x` by minimising the mean pinball loss. Returns `(a, b)`.
 ///
-/// Domain (else `OutOfRange`): tau in [1e-6, 1 - 1e-6]; each x and y is 0 or has
-/// 1e-50 <= |v| <= 1e50; n <= MAX_POINTS. Derivation: distinct values differ by at least
-/// 2^-219 (the ulp at 1e-50), so nonzero |dx|, |dy| lie in [1e-66, 2e50]; slope and
-/// t = (x_i - x_j) / dx lie in [5e-117, 2e116]; dy*t, slope*x0 and every 512-term sum stay
-/// below 2e169, so nothing overflows and only sub-2^-1074 absolute rounding occurs near zero.
-/// Optimality (u = 2^-52, derived): loss(a, b) <= min over candidate pairs + 32 n u (sum|y| +
-/// S_max), S_max the largest over pairs of sum|fitted| + n|a|; the n|a| term covers intercept
-/// cancellation, since a = y0 - fl(s x0) errs by at most 6u(2|y0| + |a|).
+/// Domain: tau in [1e-6, 1 - 1e-6], n <= MAX_POINTS, each x and y 0 or 1e-50 <= |v| <= 1e50.
+/// Derivation: distinct values differ by >= 2^-219 (ulp at 1e-50), so nonzero |dx|, |dy| lie
+/// in [1e-66, 2e50]; slope and t = dx_i / dx lie in [5e-117, 2e116]; |dy*t| <= 4e166,
+/// |slope*x0| <= 2e166; n <= 512 terms sum to at most 512 * 4e166 = 2.048e169 < f64::MAX.
+/// Optimality (u = 2^-52, derived): loss(a, b) <= min over pairs + 32 n u (sum|y| + S_max),
+/// S_max the largest over pairs of sum|fitted| + n|a|; the n|a| term covers intercept
+/// cancellation (a = y0 - fl(s x0) errs by <= 6u(2|y0| + |a|)).
 /// Ties: the first pair (j, k) in lexicographic order with the minimal computed loss wins.
 /// All x equal (including one point): `DegenerateX`, the minimiser is not unique.
 pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), PinballError> {
@@ -133,6 +140,7 @@ mod tests {
         assert_eq!(pinball_loss(&[f64::NAN], &[1.0], 0.5).err(), Some(NonFinite));
         assert_eq!(pinball_loss(&[MAX], &[-MAX], 0.5).err(), Some(OutOfRange));
         assert_eq!(pinball_loss(&[MAX, MAX], &[0.0, 0.0], 0.9).err(), Some(OutOfRange));
+        assert_eq!(pinball_loss(&[1.0], &[1e60], 0.5).err(), Some(OutOfRange));
     }
 
     #[test]
@@ -147,11 +155,12 @@ mod tests {
         assert_eq!(fit(&[5e49, 1e50], &[2.5e49, 5e49]), Ok((0.0, 0.5)));
         assert_eq!(fit(&[2e-50, 4e-50], &[1e-50, 2e-50]), Ok((0.0, 0.5)));
         // Intercept cancellation: exact minimiser a = 0, b = 5/79 (79 * 239694875057440 = 5 * x0).
-        // Doc bound 32 n u (sum|y| + S_max), n = 2, S_max ~ sum|y| (one pair, fitted ~ y).
+        // sum|y| = 239694875057440 + 239694875057450 = 479389750114890. Doc bound with n = 2 and
+        // S_max ~ sum|fitted| ~ sum|y| (one pair): 32 * 2 * u * (sum|y| + S_max) = 128 u sum|y|.
         let (x, y) = ([3787179025907552.0, 3787179025907710.0], [239694875057440.0, 239694875057450.0]);
         let (a, b) = fit(&x, &y).unwrap();
         let yhat: Vec<f64> = x.iter().map(|&v| a + b * v).collect();
-        let bound = 32.0 * 2.0 * f64::EPSILON * (2.0 * 958779500229780.0);
+        let bound = 32.0 * 2.0 * f64::EPSILON * (479389750114890.0 + 479389750114890.0);
         assert!(close(b, 5.0 / 79.0) && pinball_loss(&y, &yhat, 0.5).unwrap() <= bound);
     }
 
