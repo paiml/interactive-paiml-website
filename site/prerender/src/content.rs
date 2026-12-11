@@ -1219,6 +1219,10 @@ fn validate_notebooks(entries: &[NotebookEntry]) -> Result<(), String> {
 struct DatasetLockFile {
     #[serde(default)]
     datasets: Vec<DatasetLockId>,
+    /// Every top-level key besides `datasets`, `schema_version` and `vintage_date`
+    /// is refused, so a typo'd table cannot be dropped silently.
+    #[serde(flatten)]
+    other: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Deserialize)]
@@ -1247,6 +1251,13 @@ pub fn load_dataset_locks(dir: &Path) -> Result<BTreeMap<String, String>, String
     let mut owner: BTreeMap<String, String> = BTreeMap::new();
     for (name, p) in paths {
         let file: DatasetLockFile = read_toml(&p)?;
+        if let Some(key) = file
+            .other
+            .keys()
+            .find(|k| !matches!(k.as_str(), "schema_version" | "vintage_date"))
+        {
+            return Err(format!("{name}: unknown top-level key '{key}'"));
+        }
         for d in file.datasets {
             if let Some(first) = owner.get(&d.id) {
                 return Err(if *first == name {
@@ -1881,6 +1892,17 @@ mod tests {
         .unwrap();
         let err = load_dataset_locks(&dir).unwrap_err();
         assert_eq!(err, "dataset id 'twice' is repeated within c.lock.toml");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dataset_lock_unknown_top_level_key_is_refused() {
+        let dir = std::env::temp_dir().join(format!("dataset-locks-typo-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.lock.toml"), "[[datasets]]\nid = \"same\"\n").unwrap();
+        fs::write(dir.join("b.lock.toml"), "[[dataset]]\nid = \"same\"\n").unwrap();
+        let err = load_dataset_locks(&dir).unwrap_err();
+        assert_eq!(err, "b.lock.toml: unknown top-level key 'dataset'");
         fs::remove_dir_all(&dir).unwrap();
     }
 
