@@ -164,6 +164,9 @@ mod tests {
     use super::IpwError::*;
     use super::*;
 
+    /// (values, treated, weights, expected error or None for Ok).
+    type Case<'a> = (&'a [f64], &'a [bool], &'a [f64], Option<IpwError>);
+
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() <= 1e-12 * b.abs() // relative: an absolute tolerance cannot tell 1e-100 from 0
     }
@@ -238,7 +241,7 @@ mod tests {
         let short = [true];
         // Each case: (values, treated, weights, expected error or None for Ok).
         #[rustfmt::skip]
-        let cases: &[(&[f64], &[bool], &[f64], Option<IpwError>)] = &[
+        let cases: &[Case<'_>] = &[
             (&[], &[], &[], Some(Empty)),                                              // 0 row 2
             (&[], &[true], &[], Some(LengthMismatch { expected: 0, found: 1 })),       // 1 row 1
             (&[1.0], &[true], &[], Some(LengthMismatch { expected: 1, found: 0 })),    // 2 row 1
