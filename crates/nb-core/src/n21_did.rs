@@ -91,8 +91,7 @@ pub fn did(p: &Panel) -> Result<f64, DidError> {
         .ok_or(DidError::Overflow)
 }
 
-/// Parallel-trends placebo: pass pre-period data only (`*_before` is the first pre-period,
-/// `*_after` the second). `passed` is true when the estimate is within `tolerance` of zero.
+/// Parallel-trends placebo on pre-period data (`*_before` first, `*_after` second).
 pub fn placebo(p: &Panel, tolerance: f64) -> Result<Placebo, DidError> {
     if !(tolerance.is_finite() && tolerance >= 0.0) {
         return Err(DidError::BadTolerance);
