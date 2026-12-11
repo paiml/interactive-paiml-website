@@ -131,6 +131,7 @@ pub fn enrichment_score(scores: &[f64], set: &[bool], p: f64) -> Result<(f64, us
 mod tests {
     use super::*;
     use GseaError as E;
+    type Case<'a> = (&'a [f64], &'a [bool], f64, Result<(f64, usize), E>);
 
     #[test]
     fn hand_computed_running_sum() {
@@ -148,7 +149,7 @@ mod tests {
         let mut hit = [false; 20_000];
         hit[0] = true;
         #[rustfmt::skip]
-        let cases: &[(&[f64], &[bool], f64, Result<(f64, usize), E>)] = &[
+        let cases: &[Case<'_>] = &[
             (&[1.0, 2.0], &[true], 1.0, Err(E::LengthMismatch(2, 1))),
             (&[], &[true], 1.0, Err(E::LengthMismatch(0, 1))),
             (&[], &[], 1.0, Err(E::Empty)),
