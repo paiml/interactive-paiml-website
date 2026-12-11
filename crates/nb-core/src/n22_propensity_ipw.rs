@@ -1,8 +1,6 @@
-//! N22 (`propensity-score-ipw-balance`): inverse-probability weights, weighted means and
-//! the standardized mean difference (SMD) for a Love plot. Bad input returns an
-//! [`IpwError`]; nothing panics.
+//! N22 (`propensity-score-ipw-balance`): IPW weights, weighted means and the standardized
+//! mean difference (SMD) for a Love plot. Bad input returns an [`IpwError`]; nothing panics.
 
-/// Refusal reasons returned instead of panicking.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum IpwError {
     Empty,
@@ -34,6 +32,9 @@ pub fn smd(values: &[f64], treated: &[bool], weights: &[f64]) -> Result<f64, Ipw
     validate(values, treated, weights)?;
     let (mut tx, mut tw, mut cx, mut cw) = (vec![], vec![], vec![], vec![]);
     for ((&x, &t), &w) in values.iter().zip(treated).zip(weights) {
+        if w <= 0.0 {
+            continue;
+        }
         let (xs, ws) = if t {
             (&mut tx, &mut tw)
         } else {
@@ -82,13 +83,21 @@ fn validate(values: &[f64], treated: &[bool], weights: &[f64]) -> Result<(), Ipw
     Ok(())
 }
 
-fn weighted_mean(xs: &[f64], ws: &[f64]) -> Result<f64, IpwError> {
-    let (mut sw, mut swx) = (0.0, 0.0);
-    for (&x, &w) in xs.iter().zip(ws) {
-        sw += w;
-        swx += w * x;
+/// Neumaier compensated sum, so long sums keep their low-order bits.
+fn csum(terms: impl Iterator<Item = f64>) -> f64 {
+    let (mut s, mut c) = (0.0, 0.0);
+    for x in terms {
+        let t = s + x;
+        let (a, b) = if s.abs() >= x.abs() { (s, x) } else { (x, s) };
+        c += (a - t) + b;
+        s = t;
     }
-    let (sw, swx) = (finite(sw)?, finite(swx)?);
+    s + c
+}
+
+fn weighted_mean(xs: &[f64], ws: &[f64]) -> Result<f64, IpwError> {
+    let sw = finite(csum(ws.iter().copied()))?;
+    let swx = finite(csum(xs.iter().zip(ws).map(|(&x, &w)| w * x)))?;
     if sw <= 0.0 {
         return Err(IpwError::EmptyGroup);
     }
@@ -105,12 +114,10 @@ fn max_dev(xs: &[f64], mean: f64) -> f64 {
 
 /// Weighted population variance `sum w * z^2 / sum w` of deviations `z = (x - m) / scale`.
 fn weighted_var(xs: &[f64], ws: &[f64], mean: f64, scale: f64) -> Result<f64, IpwError> {
-    let sw: f64 = ws.iter().sum();
-    let ss = xs.iter().zip(ws).fold(0.0, |acc, (&x, &w)| {
-        let z = (x - mean) / scale;
-        acc + w * z * z
-    });
-    finite(ss / sw)
+    let sw = csum(ws.iter().copied());
+    let z = |x: f64| (x - mean) / scale;
+    let terms = xs.iter().zip(ws).map(|(&x, &w)| w * z(x).powi(2));
+    finite(csum(terms) / sw)
 }
 
 #[cfg(test)]
@@ -132,7 +139,6 @@ mod tests {
                 Err(IpwError::PropensityOutOfRange(_))
             ));
         }
-        // 1 / 5e-324 overflows to infinity.
         assert_eq!(ipw_weights(&[5e-324], &[true]), Err(IpwError::NonFinite));
     }
 
@@ -142,10 +148,8 @@ mod tests {
         let v = [3.0, 4.0, 5.0, 1.0, 2.0, 3.0];
         let t = [true, true, true, false, false, false];
         assert!(close(smd(&v, &t, &[1.0; 6]).unwrap(), 6f64.sqrt()));
-        // 1e-300 scale: squared deviations underflow, scaling by the max deviation keeps them.
         let tiny: Vec<f64> = v.iter().map(|x| x * 1e-300).collect();
         assert!(close(smd(&tiny, &t, &[1.0; 6]).unwrap(), 6f64.sqrt()));
-        // Treated weights (1, 3): mean 3.75, variance 0.1875; control mean 1.5, variance 0.25.
         let (v, t) = ([3.0, 4.0, 1.0, 2.0], [true, true, false, false]);
         assert!(close(smd(&v, &t, &[1.0; 4]).unwrap(), 4.0));
         let w = smd(&v, &t, &[1.0, 3.0, 1.0, 1.0]).unwrap();
@@ -155,14 +159,10 @@ mod tests {
     #[test]
     fn smd_refuses_constant_and_flat_spread() {
         let t = [true, true, true, false, false];
-        // Rounding noise in the treated mean must not pass as spread.
         assert_eq!(smd(&[0.1; 5], &t, &[1.0; 5]), Err(IpwError::ZeroSpread));
-        // Treated spread is zero: its only deviating point has weight 0.
         let t2 = [true, true, false, false];
-        assert_eq!(
-            smd(&[0.0, 1.0, 5.0, 5.0], &t2, &[1.0, 0.0, 1.0, 1.0]),
-            Err(IpwError::ZeroSpread)
-        );
+        let (z, w) = ([0.0, 1.0, 5.0, 5.0], [1.0, 0.0, 1.0, 1.0]);
+        assert_eq!(smd(&z, &t2, &w), Err(IpwError::ZeroSpread));
     }
 
     #[test]
@@ -190,9 +190,10 @@ mod tests {
         for (v, w) in [([1.0, 1.0], [max, max]), ([max, max], [1.0, 1.0])] {
             assert_eq!(weighted_mean(&v, &w), Err(IpwError::NonFinite));
         }
-        // Scaled deviations keep this finite: SMD is 1 - 1/max.
+        // SMD = sqrt(2): treated spread 1, control spread ~0, mean gap max/2 over scale max/2.
         let t = [true, true, false, false];
         let s = smd(&[max, 0.0, 0.0, 1.0], &t, &[1.0; 4]).unwrap();
-        assert!(close(s, 1.0));
+        assert!(close(s, 2f64.sqrt()));
+        assert!(close(csum([1e16, 1.0, -1e16].into_iter()), 1.0));
     }
 }
