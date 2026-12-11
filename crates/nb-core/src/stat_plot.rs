@@ -165,6 +165,29 @@ mod tests {
         assert_eq!((single.xs, single.ys), (vec![1.0, 2.0], vec![4.0, 4.0]));
         let nan = steps(&[(0.0, f64::NAN), (1.0, 2.0)], f64::NAN, BLUE);
         assert_eq!((nan.xs, nan.ys), (vec![1.0], vec![2.0]));
+        let inf_x = steps(&[(0.0, 1.0), (f64::INFINITY, 2.0)], 3.0, BLUE);
+        assert_eq!((inf_x.xs, inf_x.ys), (vec![0.0, 3.0], vec![1.0, 1.0]));
+    }
+
+    #[test]
+    fn plot_flips_to_two_columns_at_564() {
+        let p = panel("t", (0.0, 1.0), (0.0, 1.0), vec![]);
+        // gg-core lays out inside `width - 24` and collapses below 540, so the rendered flip is at 564.
+        let below = origins(&plot(
+            "b",
+            ("x", "y"),
+            (563.0, 380.0),
+            vec![p.clone(), p.clone()],
+        ));
+        let at = origins(&plot("a", ("x", "y"), (564.0, 380.0), vec![p.clone(), p]));
+        assert!(
+            below[0].0 == below[1].0 && below[0].1 != below[1].1,
+            "563: stacked"
+        );
+        assert!(
+            at[0].1 == at[1].1 && at[0].0 != at[1].0,
+            "564: side by side"
+        );
     }
 
     #[test]
