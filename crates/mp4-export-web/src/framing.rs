@@ -224,6 +224,23 @@ pub fn upscale_label(scale: f64) -> String {
     out
 }
 
+/// Progress-line suffix for the true export scale, e.g. ` | src 678x381 2.46x`. `bands` is `None`
+/// before the first frame is laid out, and the suffix is then empty.
+#[must_use]
+pub fn src_scale_tag(src_w: u32, src_h: u32, dst_w: u32, bands: Option<BandGeometry>) -> String {
+    let Some(b) = bands else {
+        return String::new();
+    };
+    let dst = fit_stage_rect_in(src_w, src_h, dst_w, b.stage_h, b.stage_y);
+    let mut out = String::from(" | src ");
+    push_u64(&mut out, u64::from(src_w));
+    out.push('x');
+    push_u64(&mut out, u64::from(src_h));
+    out.push(' ');
+    out.push_str(&upscale_label(export_scale(dst, src_h)));
+    out
+}
+
 /// Sanitize a prerendered `data-mp4-*` burn-in string to clean single-line printable ASCII
 /// (`0x20..=0x7E`, stripping control chars and Unicode bidi overrides, capped at `max_len`).
 #[must_use]
@@ -603,6 +620,25 @@ mod tests {
         // No source height: the 1:1 fallback, never a division by zero.
         assert_eq!(export_scale(tall(1000.0), 0), 1.0);
         assert_eq!(upscale_label(export_scale(tall(1000.0), 0)), "1.00x");
+    }
+
+    #[test]
+    fn src_scale_tag_names_source_and_true_scale() {
+        // No bands yet: empty suffix.
+        assert_eq!(src_scale_tag(678, 381, 1920, None), "");
+        // 1080p bands: stage 936 tall at y 64. Fit height = 936 (the width-limited scale is
+        // 1920/678 = 2.83, the height-limited one 936/381 = 2.4567). 936 / 381 = 2.4567 -> "2.46x".
+        let hd = band_geometry(1080, true, true);
+        assert_eq!(
+            src_scale_tag(678, 381, 1920, Some(hd)),
+            " | src 678x381 2.46x"
+        );
+        // 4K bands: stage 1872 tall at y 128. 1872 / 381 = 4.9134 -> 491.34 -> "4.91x".
+        let uhd = band_geometry(2160, true, true);
+        assert_eq!(
+            src_scale_tag(678, 381, 3840, Some(uhd)),
+            " | src 678x381 4.91x"
+        );
     }
 
     #[test]
