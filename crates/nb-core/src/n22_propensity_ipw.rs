@@ -2,7 +2,8 @@
 //! means. Bad input returns an [`IpwError`]; nothing panics.
 //!
 //! Domain. `ipw_weights`: propensities in (0, 1); a treated propensity is at least `1e-100`,
-//! so a treated weight is at most `1e100 (1 + 2^-52)`. `weighted_group_means`: values are `0`
+//! so a treated weight is at most `1e100 (1 + 2^-52)`; control weights `1/(1-p)` lie in
+//! `[1, 2^53]`. `weighted_group_means`: values are `0`
 //! or have magnitude in `[1e-100, 1e100]`; weights are in `[1e-100, 2e100]` (every
 //! `ipw_weights` output qualifies); at most 100000 units.
 //!
@@ -227,60 +228,45 @@ mod tests {
     }
 
     #[test]
-    fn domain_edges_both_sides() {
+    fn domain_and_refusal_table() {
         let f = weighted_group_means;
-        let t = [true, true, false, false];
-        let run = |v: [f64; 4], w: [f64; 4]| f(&v, &t, &w);
-        let one = [1.0; 4];
-        // Inside: values 1e100, 1e-100, 0, -1e100; weight 2e100.
-        assert!(run([1e100, 1e-100, 0.0, -1e100], one).is_ok());
-        assert!(run(one, [2e100, 1e-100, 1.0, 1.0]).is_ok());
-        // Outside: f64::MAX (the case from #261); just above 1e100; just below 1e-100.
+        let (t4, t2, both) = ([true, true, false, false], [true, false], [true, true]);
+        let (one, nan) = ([1.0; 4], f64::NAN);
         let (big, small, wbig) = (1.0000000001e100, 9.999999999999999e-101, 2.0000000001e100);
-        assert_eq!(
-            run([f64::MAX, 1.0, 1.0, 1.0], one),
-            Err(ValueOutOfRange(f64::MAX))
-        );
-        assert_eq!(run([big, 1.0, 1.0, 1.0], one), Err(ValueOutOfRange(big)));
-        assert_eq!(
-            run([small, 1.0, 1.0, 1.0], one),
-            Err(ValueOutOfRange(small))
-        );
-        assert_eq!(run(one, [wbig, 1.0, 1.0, 1.0]), Err(ValueOutOfRange(wbig)));
-        assert_eq!(
-            run(one, [small, 1.0, 1.0, 1.0]),
-            Err(ValueOutOfRange(small))
-        );
-        assert_eq!(run(one, [-1.0, 1.0, 1.0, 1.0]), Err(ValueOutOfRange(-1.0)));
-        // 100000 units are allowed (all ones, alternating groups, mean 1); 100001 are refused.
+        let m = MAX_N + 1;
+        let (ones, trues, nans, bigs) = (vec![1.0; m], vec![true; m], vec![nan; m], vec![1e300; m]);
+        let short = [true];
+        // Each case: (values, treated, weights, expected error or None for Ok).
+        #[rustfmt::skip]
+        let cases: &[(&[f64], &[bool], &[f64], Option<IpwError>)] = &[
+            (&[], &[], &[], Some(Empty)),                                              // 0 row 2
+            (&[], &[true], &[], Some(LengthMismatch { expected: 0, found: 1 })),       // 1 row 1
+            (&[1.0], &[true], &[], Some(LengthMismatch { expected: 1, found: 0 })),    // 2 row 1
+            (&[1.0, 2.0], &[false, false], &[1.0, 1.0], Some(EmptyGroup)),             // 3 row 8 treated
+            (&[1.0, 2.0], &[true, true], &[1.0, 1.0], Some(EmptyGroup)),               // 4 row 8 control
+            (&[1e300, nan], &t2, &[1.0, 1.0], Some(NonFinite)),                        // 5 row 6 before 7
+            (&[1.0, 1.0], &t2, &[1e-101, nan], Some(NonFinite)),                       // 6 weights
+            (&[1e300, 1.0], &t2, &[1e-101, 1.0], Some(ValueOutOfRange(1e300))),        // 7 values first
+            (&[1e300, 1.0], &both, &[1.0, 1.0], Some(ValueOutOfRange(1e300))),         // 8 row 7 before 8
+            (&one, &t4, &[0.0, 1.0, 1.0, 1.0], Some(ValueOutOfRange(0.0))),            // 9 zero weight
+            (&[1e100, 1e-100, 0.0, -1e100], &t4, &one, None),                          // 10 edges in
+            (&one, &t4, &[2e100, 1e-100, 1.0, 1.0], None),                             // 11 edges in
+            (&[f64::MAX, 1.0, 1.0, 1.0], &t4, &one, Some(ValueOutOfRange(f64::MAX))),  // 12 #261
+            (&[big, 1.0, 1.0, 1.0], &t4, &one, Some(ValueOutOfRange(big))),            // 13 above 1e100
+            (&[small, 1.0, 1.0, 1.0], &t4, &one, Some(ValueOutOfRange(small))),        // 14 below 1e-100
+            (&one, &t4, &[wbig, 1.0, 1.0, 1.0], Some(ValueOutOfRange(wbig))),          // 15 above 2e100
+            (&one, &t4, &[small, 1.0, 1.0, 1.0], Some(ValueOutOfRange(small))),        // 16 weight low
+            (&one, &t4, &[-1.0, 1.0, 1.0, 1.0], Some(ValueOutOfRange(-1.0))),          // 17 negative
+            (&bigs, &trues, &ones, Some(TooManyUnits(m))),                             // 18 row 3
+            (&nans, &trues, &ones, Some(TooManyUnits(m))),                             // 19 row 3 before 6
+            (&ones, &short, &ones, Some(LengthMismatch { expected: m, found: 1 })),    // 20 row 1 before 3
+        ];
+        for (i, &(v, tr, w, e)) in cases.iter().enumerate() {
+            assert_eq!(f(v, tr, w).err(), e, "table case {i}");
+        }
+        // 100000 units are allowed: all ones, alternating groups, mean 1.
         let n = MAX_N;
         let tt: Vec<bool> = (0..n).map(|i| i % 2 == 0).collect();
         assert_eq!(f(&vec![1.0; n], &tt, &vec![1.0; n]), Ok((1.0, 1.0)));
-        let (v, tm, wm) = (vec![1e300; n + 1], vec![true; n + 1], vec![1.0; n + 1]);
-        assert_eq!(f(&v, &tm, &wm), Err(TooManyUnits(n + 1)));
-    }
-
-    #[test]
-    fn means_precedence_follows_the_table() {
-        let f = weighted_group_means;
-        let (t, nan) = ([true, false], f64::NAN);
-        let lm = |expected, found| Err(LengthMismatch { expected, found });
-        assert_eq!(f(&[], &[], &[]), Err(Empty));
-        assert_eq!(f(&[], &[true], &[]), lm(0, 1));
-        assert_eq!(f(&[1.0], &[true], &[]), lm(1, 0));
-        // NonFinite before range, for values and for weights.
-        assert_eq!(f(&[1e300, nan], &t, &[1.0; 2]), Err(NonFinite));
-        assert_eq!(f(&[1.0, 1.0], &t, &[1e-101, nan]), Err(NonFinite));
-        assert_eq!(
-            f(&[1e300, 1.0], &t, &[1e-101, 1.0]),
-            Err(ValueOutOfRange(1e300))
-        );
-        // Range before EmptyGroup: the control group is empty, but the value is refused first.
-        let both = [true, true];
-        assert_eq!(
-            f(&[1e300, 1.0], &both, &[1.0; 2]),
-            Err(ValueOutOfRange(1e300))
-        );
-        assert_eq!(f(&[1.0, 2.0], &both, &[1.0; 2]), Err(EmptyGroup));
     }
 }
