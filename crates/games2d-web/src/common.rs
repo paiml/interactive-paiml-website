@@ -542,6 +542,11 @@ pub fn bounded_canvas_dims(css_w: f64, css_h: f64, dpr: f64) -> (u32, u32, f64) 
     (pw, ph, eff)
 }
 
+/// Explicit-size backing dimensions for a target with no layout rect (offscreen or export).
+pub fn explicit_canvas_dims(width: f64, height: f64, dpr: f64) -> (u32, u32, f64) {
+    bounded_canvas_dims(width, height, dpr)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -703,5 +708,32 @@ mod tests {
         isolated.set_drag_dirs(DragDirs::default());
         assert!(isolated.is_held(Key::Left));
         assert!(!isolated.is_held(Key::Up) && !isolated.is_held(Key::Right));
+    }
+
+    #[test]
+    fn explicit_canvas_dims_match_hand_derived_sizes() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        let (w, h, s) = explicit_canvas_dims(1920.0, 1080.0, 1.0);
+        assert_eq!((w, h), (1920, 1080));
+        assert!(close(s, 1.0));
+        // dpr 2 wants 3840x2160; the 2560x1440 cap gives scale 4/3.
+        let (w, h, s) = explicit_canvas_dims(1920.0, 1080.0, 2.0);
+        assert_eq!((w, h), (2560, 1440));
+        assert!(close(s, 4.0 / 3.0));
+        // 3840x2160 at dpr 1 is capped to 2560x1440 (scale 2/3).
+        let (w, h, s) = explicit_canvas_dims(3840.0, 2160.0, 1.0);
+        assert_eq!((w, h), (2560, 1440));
+        assert!(close(s, 2.0 / 3.0));
+        // Portrait: height 1920 is capped to 1440, scale 0.75.
+        let (w, h, s) = explicit_canvas_dims(1080.0, 1920.0, 1.0);
+        assert_eq!((w, h), (1080, 1440));
+        assert!(close(s, 0.75));
+        // Below the 64 px floor: 40x40 is raised to 64x64 (scale 1.6).
+        let (w, h, s) = explicit_canvas_dims(40.0, 40.0, 1.0);
+        assert_eq!((w, h), (64, 64));
+        assert!(close(s, 1.6));
+        let (w, h, s) = explicit_canvas_dims(640.0, 360.0, 1.5);
+        assert_eq!((w, h), (960, 540));
+        assert!(close(s, 1.5));
     }
 }
