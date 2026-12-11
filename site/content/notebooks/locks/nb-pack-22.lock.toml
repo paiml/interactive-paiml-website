@@ -15,8 +15,8 @@ license_spdx = "CC0-1.0"
 attribution = "Synthetic (label: synthetic): invented for this notebook from round-number covariate and outcome patterns; not measured from any people, firm or program. Released under CC0-1.0."
 vintage_date = "2026-12-11"
 rows = 40
-source_sha256 = "3616bb8023059359ad2d0dae21669d737e55b43fd1a63fe454d23f26487bb4e7"
-normalized_sha256 = "3616bb8023059359ad2d0dae21669d737e55b43fd1a63fe454d23f26487bb4e7"
+source_sha256 = "53fc3c8f9b3d826b0099f6e3639a3f610d91f37f1f9b7859e5bb2a2a58d163bc"
+normalized_sha256 = "53fc3c8f9b3d826b0099f6e3639a3f610d91f37f1f9b7859e5bb2a2a58d163bc"
 normalizer_rev = "1"
 
 [[datasets.columns]]
