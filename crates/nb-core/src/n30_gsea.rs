@@ -1,6 +1,5 @@
 //! N30a (`gsea-running-enrichment-score`, slice 1 of #173): the deterministic running enrichment
-//! score of gene set enrichment analysis; p-values are a later slice. Invalid input returns a
-//! [`GseaError`]; the kernel never panics.
+//! score; p-values are a later slice. Invalid input returns a [`GseaError`]; the kernel never panics.
 //!
 //! `R_i` adds `w_i / S` at a member and `-1 / M` at a non-member, with `w_i = |s_i|^p`, `S` the
 //! member weight sum and `M` the non-member count. ES is the `R_i` of largest magnitude; ties go
@@ -170,16 +169,17 @@ mod tests {
 
     #[test]
     fn precedence_is_total() {
-        // Each row also breaks every later check, so it reports the first failing one.
+        // Each row triggers its variant. Where a row also breaks a later check, the earlier wins.
         let t = [true, false];
         let tiny = [3e-162, 1e-162, 0.0];
-        let cases: [(&[f64], &[bool], E); 14] = [
+        let cases: [(&[f64], &[bool], E); 15] = [
             (&[1.0, 2.0], &[true], E::LengthMismatch(2, 1)),
             (&[], &[true], E::LengthMismatch(0, 1)),
             (&[], &[], E::Empty),
             (&[f64::NAN], &[true], E::NonFinite { index: 0 }),
             (&[1.0, f64::NAN], &[true, false], E::NonFinite { index: 1 }),
-            (&[1.0], &[true], E::Size { n: 1 }),
+            (&[1e7, f64::NAN], &[true, false], E::NonFinite { index: 1 }),
+            (&[1e7], &[true], E::Size { n: 1 }),
             (&[1.0; 20_001], &[true; 20_001], E::Size { n: 20_001 }),
             (&[1.5e6, 1.0], &[true, false], E::OutOfRange { index: 0 }),
             (&[1.0, 2e6], &[true, false], E::OutOfRange { index: 1 }),
