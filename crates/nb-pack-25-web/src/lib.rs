@@ -56,15 +56,15 @@ mod tests {
     type Case<'a> = (usize, &'a [f64], &'static str);
 
     #[test]
-    fn boot_js_matches_the_n25_loader() {
+    fn boot_js_exact_text_for_each_valid_name() {
         let want = "import init from \"./nb_pack_25_web.js\";\ninit();\n";
         assert_eq!(boot_js(DEFAULT_LOADER_FILENAME).unwrap(), want);
-    }
-
-    #[test]
-    fn boot_js_accepts_hyphens_and_mjs() {
-        assert!(boot_js("a-b.js").is_ok());
-        assert!(boot_js("x_25.mjs").is_ok());
+        let want = "import init from \"./a-b.js\";\ninit();\n";
+        assert_eq!(boot_js("a-b.js").unwrap(), want);
+        let want = "import init from \"./x_25.mjs\";\ninit();\n";
+        assert_eq!(boot_js("x_25.mjs").unwrap(), want);
+        let want = "import init from \"./NB_Pack.js\";\ninit();\n";
+        assert_eq!(boot_js("NB_Pack.js").unwrap(), want);
     }
 
     #[test]
@@ -94,9 +94,8 @@ mod tests {
 
     #[test]
     fn data_table_matches_hand_shapley() {
-        // N25 CSV value column (masks 0..7). Weights for n = 3: 1/3, 1/6, 1/3.
         let v: Vec<f64> = DATA_CSV
-            .lines()
+            .lines() // N25 CSV value column, masks 0..7; weights for n = 3: 1/3, 1/6, 1/3
             .skip(1)
             .map(|l| l.split(',').nth(1).unwrap().parse().unwrap())
             .collect();
