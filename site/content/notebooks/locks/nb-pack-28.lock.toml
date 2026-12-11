@@ -1,0 +1,48 @@
+# Machine-verified empirical dataset lockfile for Pack 28 (N28 position weight matrix information content).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-pwm-n28"
+notebook_ids = ["N28"]
+file = "data/synthetic_pwm_n28.csv"
+title = "Synthetic eight-position count matrix for position weight matrix information content"
+source_url = "synthetic://nb-core/n28_pwm/v1"
+accession_version = "nb-core-n28-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic (label: synthetic): invented for this notebook as a small eight-position count matrix over the bases A C G T, each position with ten sites, from round-number counts; not measured from any people, firm or program. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 8
+source_sha256 = "1ea6ec36247cfef0dd3f5babe1edec9b0ddda4d6b75806fa50c36c6014889f1f"
+normalized_sha256 = "1ea6ec36247cfef0dd3f5babe1edec9b0ddda4d6b75806fa50c36c6014889f1f"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "A"
+dtype = "i64"
+unit = "site count"
+range = "0..9"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "C"
+dtype = "i64"
+unit = "site count"
+range = "0..9"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "G"
+dtype = "i64"
+unit = "site count"
+range = "0..9"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "T"
+dtype = "i64"
+unit = "site count"
+range = "0..9"
+na_policy = "forbid"
