@@ -349,4 +349,38 @@ mod tests {
             assert_eq!(got, want, "{label}");
         }
     }
+
+    /// One sum row: a label, the terms and the exact hand-derived Neumaier sum.
+    type Sum<'a> = (&'a str, &'a [f64], f64);
+
+    #[test]
+    fn neumaier_differs_from_naive_on_cancellation() {
+        #[rustfmt::skip]
+        let rows: [Sum<'_>; 1] = [
+            // 1e16 is exact and its ulp is 2, so naive 1e16 + 1 rounds back to 1e16 (tie to even)
+            // four times, then + (-1e16) gives naive 0. Neumaier keeps the four 1s in its
+            // compensation: 0 + 4 = 4 exactly.
+            ("large, four small, negated large", &[1e16, 1.0, 1.0, 1.0, 1.0, -1e16], 4.0),
+        ];
+        for (label, xs, want) in rows {
+            assert_eq!(neumaier(xs), want, "{label}");
+            // Naive left-to-right sum is 0, exactly 4 away from the compensated value.
+            let naive = xs.iter().fold(0.0_f64, |s, &x| s + x);
+            assert_eq!(naive, 0.0, "{label}: naive");
+            assert_ne!(naive, want, "{label}: naive must differ");
+        }
+    }
+
+    #[test]
+    fn log_odds_error_bound_on_irrational_log() {
+        // p = 0.3 is not a power of two, so log_odds(0.3) = log2(1.2), irrational.
+        // 1.2^4 = 2.0736 > 2 gives log2(1.2) > 1/4; 1.2^3 = 1.728 < 2 gives log2(1.2) < 1/3.
+        let v = log_odds(0.3).unwrap();
+        assert!(v > 0.25 && v < 1.0 / 3.0, "log2(1.2) in (1/4, 1/3)");
+        // 0.6 stored is exactly 2 * 0.3 stored, so log_odds(0.6) = log2(2.4) = 1 + log2(1.2)
+        // exactly. Each log2 is within 2^-52 relative (at most 2.8e-16 and 6e-17 here) and the
+        // subtraction rounds by at most 2^-53 (1.1e-16), so the gap is within 2^-50 of 1.
+        let gap = log_odds(0.6).unwrap() - v;
+        assert!((gap - 1.0).abs() <= 2f64.powi(-50), "gap within 2^-50 of 1");
+    }
 }
