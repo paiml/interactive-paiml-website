@@ -1,13 +1,8 @@
-//! Emits the 2-line `nb_pack_21_boot.js` loader from Rust (zero hand-written JS).
-
-use std::env;
-use std::error::Error;
-use std::fs;
-use std::io::{self, Write};
+use std::{env, fs, io, io::Write};
 
 const BOOT_JS: &str = "import init from \"./nb_pack_21_web.js\";\ninit();\n";
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> io::Result<()> {
     if let Some(out_path) = env::args().nth(1) {
         fs::write(out_path, BOOT_JS)?;
     } else {

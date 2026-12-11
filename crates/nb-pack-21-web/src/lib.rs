@@ -1,11 +1,11 @@
-//! `nb-pack-21-web` — Sovereign Rust/WASM Notebook Pack 21 (`N21` difference-in-differences).
-
 use nb_core::n21_did::{did, placebo, Panel, Placebo};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::{closure::Closure, prelude::*, JsCast};
 
-/// Generate the 2-line ES module boot script (`nb_pack_21_boot.js`).
+/// Default `wasm-bindgen --target web` loader filename.
+pub const DEFAULT_LOADER_FILENAME: &str = "nb_pack_21_web.js";
+
 pub fn boot_js(loader_filename: &str) -> Result<String, String> {
     let stem = loader_filename
         .strip_suffix(".js")
@@ -34,12 +34,10 @@ fn panel<'a>(tb: &'a [f64], ta: &'a [f64], cb: &'a [f64], ca: &'a [f64]) -> Pane
     }
 }
 
-/// Difference-in-differences estimate; `*_before` is the earlier period. Kernel errors are text.
 pub fn did_estimate(tb: &[f64], ta: &[f64], cb: &[f64], ca: &[f64]) -> Result<f64, String> {
     did(&panel(tb, ta, cb, ca)).map_err(|e| format!("{e:?}"))
 }
 
-/// Parallel-trends placebo on pre-period data: the estimate and whether `|estimate| <= tolerance`.
 pub fn placebo_verdict(
     tb: &[f64],
     ta: &[f64],
@@ -75,7 +73,7 @@ mod tests {
     #[test]
     fn boot_js_matches_the_n21_loader() {
         let want = "import init from \"./nb_pack_21_web.js\";\ninit();\n";
-        assert_eq!(boot_js("nb_pack_21_web.js").unwrap(), want);
+        assert_eq!(boot_js(DEFAULT_LOADER_FILENAME).unwrap(), want);
         assert!(boot_js("nb_pack_21_web.mjs").is_ok());
         assert!(boot_js("../bad.js").is_err());
         assert!(boot_js("bad.wasm").is_err());
@@ -122,6 +120,7 @@ mod tests {
             did_estimate(OK, &nan, OK, OK).unwrap_err(),
             "NonFinite(TreatedAfter)"
         );
+        // The cell sum overflows; the kernel refuses that by policy, not by the mean.
         assert_eq!(did_estimate(&big, OK, OK, OK).unwrap_err(), "Overflow");
     }
 }

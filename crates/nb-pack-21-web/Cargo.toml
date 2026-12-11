@@ -21,6 +21,13 @@ web-sys = { version = "0.3.95", features = ["Document", "Window"] }
 name = "nb_pack_21_boot"
 path = "examples/nb_pack_21_boot.rs"
 
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
 [lints.rust]
 unsafe_code = "deny"
 
