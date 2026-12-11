@@ -44,7 +44,7 @@ fn valid_path(p: &str) -> bool {
 
 /// Every rule the table must meet, as messages (empty when sound). `is_built` says whether
 /// a site path is a built page. A target that is itself redirected is a chain or a loop.
-pub fn check_table(rows: &[Redirect], is_built: impl Fn(&str) -> bool) -> Vec<String> {
+pub fn check_table(rows: &[Redirect], is_built: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut froms = BTreeSet::new();
     let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
     for r in rows {
@@ -126,8 +126,8 @@ mod tests {
     #[test]
     fn accepts_plain_paths_to_built_pages() {
         let built = |p: &str| ["/games/", "/"].contains(&p);
-        assert!(check_table(&[row("/old/", "/games/")], built).is_empty());
-        assert!(check_table(&[row("/old/", "/")], built).is_empty());
+        assert!(check_table(&[row("/old/", "/games/")], &built).is_empty());
+        assert!(check_table(&[row("/old/", "/")], &built).is_empty());
     }
 
     #[test]
@@ -155,14 +155,18 @@ mod tests {
             "/a b/",
             "",
         ];
-        assert_eq!(check_table(&[row("/", "/games/")], |_| true).len(), 1);
+        assert_eq!(check_table(&[row("/", "/games/")], &|_| true).len(), 1);
         for p in BAD {
             assert_eq!(
-                check_table(&[row(p, "/games/")], |_| true).len(),
+                check_table(&[row(p, "/games/")], &|_| true).len(),
                 1,
                 "from {p}"
             );
-            assert_eq!(check_table(&[row("/old/", p)], |_| true).len(), 1, "to {p}");
+            assert_eq!(
+                check_table(&[row("/old/", p)], &|_| true).len(),
+                1,
+                "to {p}"
+            );
         }
     }
 
@@ -170,14 +174,14 @@ mod tests {
     fn reports_duplicate_from_unbuilt_target_and_chains() {
         let built = |p: &str| ["/games/", "/a/", "/b/"].contains(&p);
         let dup = [row("/x/", "/games/"), row("/x/", "/games/")];
-        let msgs = check_table(&dup, built);
+        let msgs = check_table(&dup, &built);
         assert_eq!(msgs.len(), 2);
         assert!(msgs.iter().all(|m| m.contains("duplicate")));
-        assert!(check_table(&[row("/old/", "/nowhere/")], built)[0].contains("not a built page"));
-        assert!(check_table(&[row("/a/", "/a/")], built)[0].contains("chain"));
+        assert!(check_table(&[row("/old/", "/nowhere/")], &built)[0].contains("not a built page"));
+        assert!(check_table(&[row("/a/", "/a/")], &built)[0].contains("chain"));
         let chain = [row("/a/", "/b/"), row("/b/", "/games/")];
-        assert_eq!(check_table(&chain, built).len(), 1);
+        assert_eq!(check_table(&chain, &built).len(), 1);
         let loop_ = [row("/a/", "/b/"), row("/b/", "/a/")];
-        assert_eq!(check_table(&loop_, built).len(), 2);
+        assert_eq!(check_table(&loop_, &built).len(), 2);
     }
 }
