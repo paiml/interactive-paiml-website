@@ -1,0 +1,34 @@
+# Machine-verified empirical dataset lockfile for Pack 23 (N23 ARIMA, ACF/PACF and stationarity).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-series-n23"
+notebook_ids = ["N23"]
+file = "data/synthetic_series_n23.csv"
+title = "Synthetic 48-point series with a linear trend and a period-4 seasonal pattern, for ACF, PACF and differencing"
+source_url = "synthetic://nb-core/n23_acf_pacf/v1"
+accession_version = "nb-core-n23-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic (label: synthetic): invented for this notebook as 20 + 0.5 t plus a period-4 pattern (+2, -1, -2, +1); not measured from any people, firm or program. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 48
+source_sha256 = "2fd86bf517bedd7d4f4f937e9f5464fbd5e5f0e66430a7e3dcdb65553d6d9f95"
+normalized_sha256 = "2fd86bf517bedd7d4f4f937e9f5464fbd5e5f0e66430a7e3dcdb65553d6d9f95"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "t"
+dtype = "i64"
+unit = "time index"
+range = "0..47"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "value"
+dtype = "f64"
+unit = "arbitrary units (synthetic)"
+range = "19.0..44.5"
+na_policy = "forbid"
