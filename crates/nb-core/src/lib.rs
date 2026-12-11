@@ -15,6 +15,7 @@ pub mod n22_propensity_ipw;
 pub mod n23_acf_pacf;
 pub mod n24_pinball;
 pub mod n25_shapley;
+pub mod n26_bandit;
 pub mod n27_upgma;
 pub mod n28_pwm;
 pub mod stat_lab;
