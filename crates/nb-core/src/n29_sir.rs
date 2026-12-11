@@ -1,22 +1,20 @@
 //! N29a (`sir-epidemic-rk4`): SIR epidemic, fixed-step classical RK4, and `R0 = beta / gamma`.
 //! States `[s, i, r]` are population fractions. Invalid input returns a [`SirError`].
-//!
 //! Dynamics: `ds/dt = -beta s i`, `di/dt = beta s i - gamma i`, `dr/dt = gamma i`.
-//! Declared domain: `beta`, `gamma` in `[0.001, 100]`; `step` in `[0.001, 1]`; `steps` in
-//! `1..=100000`; initial `s`, `i`, `r` in `[0, 1]` with `|s + i + r - 1| <= 1e-12`.
-//!
-//! Error precedence, one table for every input (the first failing row is reported):
+//! Declared domain: `beta`, `gamma` in `[0.001, 100]`; `step` in `[0.001, 1]`; `steps` in `1..=100000`; initial `s, i, r` in `[0, 1]`, `|s + i + r - 1| <= 1e-12`.
+//! Error precedence (the first failing row is reported):
 //!
 //! | Row | Check, in field order                                  | Error                  |
 //! |-----|--------------------------------------------------------|------------------------|
 //! | 1   | not finite: beta, gamma, step, s, i, r                 | `NonFinite(Real)`      |
 //! | 2   | outside range: beta, gamma, step, steps, s, i, r       | `OutOfRange(Field)`    |
 //! | 3   | initial fractions differ from 1 by more than 1e-12     | `StateSum`             |
-//! | 4   | a stage or accepted state leaves `[-1, 2]^3` at step n (in domain, e.g. beta 100) | `Diverged { step: n }` |
+//! | 4   | a stage leaves `[-1, 2]^3` at step n (in domain, e.g. beta 100) | `Diverged { step: n }` |
 //!
-//! Conservation: each derivative triple sums to zero, so rounding moves the sum by at most
-//! `(34 beta + 17 gamma + 3) eps` per step, hence `|sum_n - sum_0| <= (34 beta + 17 gamma + 3) n eps` (`K = 4 beta + 2 gamma`, `u = eps / 2`).
-//! Magnitudes: stages and accepted states lie in `[-1, 2]^3` (checked; NaN fails), so sums stay below `6 K <= 3600`; subnormal rounding adds at most `2^-1075`.
+//! Bound, for every `n` (`K = 4 beta + 2 gamma`, `M = 5 + K/4`, so `M = 155` at the declared max): base `|y_0|_inf <= 1 <= M`.
+//! Step: checked stages have `|k_2|, |k_3|, |k_4| <= K`, and `y_{n+1} = (y2 + 2 y3 + y4)/3 - y_n/3 + h k_4/6`, so `|y_{n+1}|_inf <= 8/3 + K/6 + M/3 = M - 2/3` (`h <= 1`).
+//! The `2/3` slack absorbs rounding. So `|y_n|_inf <= M`, `|k_1| <= K_M = beta M^2 + gamma M`, and no value is NaN or inf.
+//! Conservation: each derivative triple sums to zero; rounding adds at most `17 u K_M + 6 u` per step (`u = eps / 2`), so `|sum_n - sum_0| <= (8.5 K_M + 3) n eps`.
 
 /// A real input, reported by [`SirError::NonFinite`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +48,7 @@ pub enum SirError {
     OutOfRange(Field),
     /// Row 3: every input is in range, but the initial fractions do not sum to 1.
     StateSum,
-    /// Row 4: valid inputs, but a stage or accepted state left `[-1, 2]^3` at 1-based `step`.
+    /// Row 4: valid inputs, but a stage left `[-1, 2]^3` at 1-based `step`.
     Diverged { step: usize },
 }
 
@@ -116,7 +114,7 @@ pub fn integrate(
         let k3 = deriv(beta, gamma, bounded(at(step / 2.0, k2), n)?);
         let k4 = deriv(beta, gamma, bounded(at(step, k3), n)?);
         let sum = |c: usize| k1[c] + 2.0 * k2[c] + 2.0 * k3[c] + k4[c];
-        y = bounded(core::array::from_fn(|c| y[c] + step / 6.0 * sum(c)), n)?;
+        y = core::array::from_fn(|c| y[c] + step / 6.0 * sum(c));
         out.push(y);
     }
     Ok(out)
@@ -162,8 +160,9 @@ mod tests {
         let t = integrate(beta, gamma, 0.1, n, [0.9, 0.1, 0.0]).unwrap();
         let sum = |y: &[f64; 3]| y[0] + y[1] + y[2];
         let drift = (sum(&t[n]) - sum(&t[0])).abs();
-        // Formula bound, plus 10 eps for rounding in the two f64 sums above.
-        let bound = ((34.0 * beta + 17.0 * gamma + 3.0) * n as f64 + 10.0) * f64::EPSILON;
+        // K_M = 2 * 155^2 + 155 = 48205, so the bound is (8.5 * 48205 + 3) * 200 + 10 = 81949110 eps.
+        let k_m = beta * 155.0 * 155.0 + gamma * 155.0;
+        let bound = ((8.5 * k_m + 3.0) * n as f64 + 10.0) * f64::EPSILON;
         assert!(drift <= bound, "drift {drift} > bound {bound}");
     }
 
