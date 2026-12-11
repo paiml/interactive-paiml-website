@@ -61,8 +61,11 @@ mod tests {
     fn boot_js_matches_the_n27_loader() {
         let want = "import init from \"./nb_pack_27_web.js\";\ninit();\n";
         assert_eq!(boot_js(DEFAULT_LOADER_FILENAME).unwrap(), want);
-        assert!(boot_js("nb_pack_27_web.mjs").is_ok());
-        assert!(boot_js("a-b.js").is_ok());
+        let mjs = "import init from \"./nb_pack_27_web.mjs\";\ninit();\n";
+        assert_eq!(boot_js("nb_pack_27_web.mjs").unwrap(), mjs);
+        let hyphen = "import init from \"./a-b.js\";\ninit();\n";
+        assert_eq!(boot_js("a-b.js").unwrap(), hyphen);
+        assert!(boot_js("NB27.js").is_ok());
         assert!(boot_js("../bad.js").is_err());
         assert!(boot_js("sub/x.js").is_err());
         assert!(boot_js("a..b.js").is_err());
@@ -93,11 +96,10 @@ mod tests {
             .skip(1)
             .map(|l| l.split(',').map(|v| v.parse::<f64>().unwrap()).collect())
             .collect();
-        let n = rows.len();
         let flat = rows.concat();
-        assert_eq!((n, flat.len()), (4, 16));
+        assert_eq!((rows.len(), flat.len()), (4, 16));
         assert_eq!(
-            upgma_merges(n, &flat),
+            upgma_merges(rows.len(), &flat),
             Ok(vec![(0, 1, 1.0, 2), (2, 3, 2.0, 2), (4, 5, 4.0, 4)])
         );
     }
