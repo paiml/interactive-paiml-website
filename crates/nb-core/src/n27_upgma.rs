@@ -214,8 +214,8 @@ mod tests {
     #[test]
     fn upgma_table() {
         type Case<'a> = (usize, &'a [f64], Result<Vec<Merge>, UpgmaError>);
-        // Survivors that are equivalent, not killed by a row:
-        // Equivalent: no dist[c][k] read (closest_pair reads only x < y; c is the largest id).
+        // Mutant notes (PR 302 survivors):
+        // Killed by the n = 4 size-weighted row: it reads dist[4][3] at step 2.
         // Equivalent: the k == a and k == b guard only writes dead rows and columns of a and b.
         // Equivalent: a full ordered-pair scan (x != y) finds the same lexicographic minimum.
         // Each row: (n, matrix, expected). Derivations are given per row.
