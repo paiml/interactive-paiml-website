@@ -199,7 +199,7 @@ mod tests {
     }
 }
 
-/// Button and control checks shared by the statistics notebooks, run on the page's controller.
+/// Button and control checks shared by the statistics notebooks, run on the controller the page uses.
 #[cfg(test)]
 pub(crate) mod bench {
     use super::*;
