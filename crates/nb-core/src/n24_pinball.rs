@@ -1,12 +1,9 @@
 //! N24 (`quantile-pinball-loss-regression`): pinball loss and linear quantile regression.
 //!
-//! Pinball loss of residual `u = y - yhat` at `tau` in (0, 1): `tau * u` if `u >= 0`,
-//! else `(tau - 1) * u`. At `tau = 0.5` it is half the absolute error.
-//!
-//! Fit (contract): the line `a + b * x` minimises the mean pinball loss. The objective is
-//! convex and piecewise linear, so an optimum is a line through two data points. Pairs
-//! with distinct `x` are tried in index order; the first strict minimum wins. Cost O(n^3),
-//! capped at [`MAX_POINTS`].
+//! Pinball loss of `u = y - yhat` at `tau` in (0, 1): `tau * u` if `u >= 0`, else
+//! `(tau - 1) * u`; at `tau = 0.5` it is half the absolute error. Fit (contract): the line
+//! through two data points (distinct `x`) with the lowest mean loss; the first strict
+//! minimum in index order wins; pairs whose line overflows are skipped. Cost O(n^3).
 
 /// Largest accepted number of points for [`quantile_fit`].
 pub const MAX_POINTS: usize = 512;
@@ -47,24 +44,40 @@ pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), Pinbal
     check_finite(x)?;
     check_finite(y)?;
     let mut best: Option<(f64, f64, f64)> = None;
+    let mut overflowed = false;
     for (i, (&xi, &yi)) in x.iter().zip(y).enumerate() {
         for (&xj, &yj) in x.iter().zip(y).skip(i + 1) {
             if xi == xj {
                 continue;
             }
-            let (a, b) = line_through(xi, yi, xj, yj)?;
-            let fitted = x
-                .iter()
-                .map(|&v| finite(a + finite(b * v)?))
-                .collect::<Result<Vec<f64>, _>>()?;
-            let loss = pinball_loss(y, &fitted, tau)?;
-            if best.map_or(true, |(current, _, _)| loss < current) {
-                best = Some((loss, a, b));
+            // A pair whose line is not representable is not a candidate.
+            match candidate(x, y, [xi, yi, xj, yj], tau) {
+                Ok((loss, a, b)) => {
+                    if best.map_or(true, |(current, _, _)| loss < current) {
+                        best = Some((loss, a, b));
+                    }
+                }
+                Err(_) => overflowed = true,
             }
         }
     }
-    best.map(|(_, a, b)| (a, b))
-        .ok_or(PinballError::DegenerateX)
+    match best {
+        Some((_, a, b)) => Ok((a, b)),
+        None if overflowed => Err(PinballError::Overflow),
+        None => Err(PinballError::DegenerateX),
+    }
+}
+
+type Candidate = Result<(f64, f64, f64), PinballError>;
+
+/// `(loss, a, b)` of the line through `p = [x0, y0, x1, y1]`; `Overflow` if unrepresentable.
+fn candidate(x: &[f64], y: &[f64], p: [f64; 4], tau: f64) -> Candidate {
+    let (a, b) = line_through(p[0], p[1], p[2], p[3])?;
+    let fitted = x
+        .iter()
+        .map(|&v| finite(a + finite(b * v)?))
+        .collect::<Result<Vec<f64>, _>>()?;
+    Ok((pinball_loss(y, &fitted, tau)?, a, b))
 }
 
 /// Rejects `tau` unless strictly inside (0, 1); NaN fails both comparisons.
@@ -147,10 +160,9 @@ mod tests {
         let fit = |x: &[f64], y: &[f64], tau| quantile_fit(x, y, tau).unwrap();
         assert_eq!(fit(&[0.0, 1.0, 2.0, 3.0], &[2.0, 5.0, 8.0, 11.0], 0.5), (2.0, 3.0));
         assert_eq!(fit(&[0.0, 1.0], &[0.0, 10.0], 0.9), (0.0, 10.0));
-        // Duplicate x is skipped; the median line through (0,0) and (1,1) wins.
+        // Duplicate x is skipped; the outlier at x = 4 is ignored.
         let (a, b) = fit(&[0.0, 0.0, 1.0], &[0.0, 5.0, 1.0], 0.5);
         assert!(close(a, 0.0) && close(b, 1.0));
-        // Four points lie on y = x; the outlier at x = 4 is ignored.
         let (a, b) = fit(&[0.0, 1.0, 2.0, 3.0, 4.0], &[0.0, 1.0, 2.0, 3.0, 100.0], 0.5);
         assert!(close(a, 0.0) && close(b, 1.0));
     }
@@ -172,10 +184,16 @@ mod tests {
 
     #[test]
     fn fit_overflow_is_refused() {
-        // dx, dy, slope * x0 and y0 - slope * x0 each overflow in turn.
         assert_eq!(quantile_fit(&[-MAX, MAX], &[0.0, 0.0], 0.5).err(), Some(Overflow));
         assert_eq!(quantile_fit(&[0.0, 1.0], &[-MAX, MAX], 0.5).err(), Some(Overflow));
         assert_eq!(quantile_fit(&[MAX, MAX / 2.0], &[0.0, MAX], 0.5).err(), Some(Overflow));
         assert_eq!(quantile_fit(&[1.0, 2.0], &[-MAX / 2.0, MAX / 2.0], 0.5).err(), Some(Overflow));
+        assert_eq!(quantile_fit(&[0.0, 1e-300, 2e-300], &[0.0, MAX, -MAX], 0.5).err(), Some(Overflow));
+    }
+
+    #[test]
+    fn overflowing_pair_is_skipped_not_fatal() {
+        let (a, b) = quantile_fit(&[0.0, 1e-300, 1.0], &[0.0, 1e10, 1.0], 0.5).unwrap();
+        assert!(close(a, 0.0) && close(b, 1.0));
     }
 }
