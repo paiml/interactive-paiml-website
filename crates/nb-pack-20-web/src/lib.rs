@@ -1,6 +1,8 @@
 //! `nb-pack-20-web` — Sovereign Rust/WASM Notebook Pack 20 (`N20` Needleman-Wunsch global alignment).
 
-use nb_core::n20_needleman_wunsch::{needleman_wunsch, Alignment};
+use nb_core::n20_needleman_wunsch::{
+    needleman_wunsch, Alignment, SubstitutionMatrix, BLOSUM62, PAM250,
+};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::closure::Closure;
@@ -32,21 +34,25 @@ pub fn boot_js(loader_filename: &str) -> Result<String, String> {
     ))
 }
 
-/// Optimal global alignment score of two residue strings under PAM250 and a linear gap.
-/// Kernel errors (unknown residue, gap out of range) are returned as their `Debug` text.
-pub fn align_score(a: &str, b: &str, gap: i32) -> Result<i32, String> {
-    align(a, b, gap).map(|r| r.score)
+/// Substitution matrix by name: `"pam250"` or `"blosum62"`; anything else is an error.
+pub fn matrix_by_name(name: &str) -> Result<&'static SubstitutionMatrix, String> {
+    match name {
+        "pam250" => Ok(&PAM250),
+        "blosum62" => Ok(&BLOSUM62),
+        other => Err(format!("unknown substitution matrix {other:?}")),
+    }
 }
 
-/// Full optimal global alignment under PAM250 and a linear gap.
-pub fn align(a: &str, b: &str, gap: i32) -> Result<Alignment, String> {
-    needleman_wunsch(
-        a.as_bytes(),
-        b.as_bytes(),
-        &nb_core::n20_needleman_wunsch::PAM250,
-        gap,
-    )
-    .map_err(|e| format!("{e:?}"))
+/// Optimal global alignment score of two residue strings under the named matrix and a linear gap.
+/// Matrix and kernel errors (unknown matrix, unknown residue, gap out of range) are returned as text.
+pub fn align_score(a: &str, b: &str, matrix: &str, gap: i32) -> Result<i32, String> {
+    align(a, b, matrix, gap).map(|r| r.score)
+}
+
+/// Full optimal global alignment under the named matrix and a linear gap.
+pub fn align(a: &str, b: &str, matrix: &str, gap: i32) -> Result<Alignment, String> {
+    needleman_wunsch(a.as_bytes(), b.as_bytes(), matrix_by_name(matrix)?, gap)
+        .map_err(|e| format!("{e:?}"))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -82,16 +88,32 @@ mod tests {
         assert!(boot_js("bad.wasm").is_err());
         assert!(boot_js("").is_err());
         assert!(boot_js(".js").is_err());
-        assert_eq!(align_score("AWC", "AC", -4), Ok(10));
-        assert_eq!(align_score("AW", "AW", -5), Ok(19));
-        assert_eq!(align_score("", "", -4), Ok(0));
-        assert!(align_score("AX", "A", -4).is_err());
-        assert!(align_score("AAA", "A", i32::MIN).is_err());
+        assert_eq!(align_score("AW", "AW", "pam250", -5), Ok(19));
+        assert_eq!(align_score("", "", "pam250", -4), Ok(0));
+        assert!(align_score("AX", "A", "pam250", -4).is_err());
+        assert!(align_score("AAA", "A", "pam250", i32::MIN).is_err());
+    }
+
+    #[test]
+    fn score_depends_on_the_chosen_matrix() {
+        // AWC vs AC, gap -4: the diagonal path A-A + gap(W) + C-C is best under both matrices.
+        // PAM250: A-A 2, C-C 12, gap -4            -> 2 - 4 + 12 = 10.
+        // BLOSUM62: A-A 4, C-C 9, gap -4           -> 4 - 4 + 9 = 9.
+        assert_eq!(align_score("AWC", "AC", "pam250", -4), Ok(10));
+        assert_eq!(align_score("AWC", "AC", "blosum62", -4), Ok(9));
+    }
+
+    #[test]
+    fn unknown_matrix_is_a_clean_error() {
+        assert!(align_score("AW", "AW", "gonzo", -5)
+            .unwrap_err()
+            .contains("gonzo"));
+        assert!(align("AW", "AW", "", -5).is_err());
     }
 
     #[test]
     fn align_returns_the_gapped_rows() {
-        let r = align("AWC", "AC", -4).unwrap();
+        let r = align("AWC", "AC", "pam250", -4).unwrap();
         assert_eq!(r.aligned_a, b"AWC".to_vec());
         assert_eq!(r.aligned_b, b"A-C".to_vec());
         assert_eq!(r.score, 10);
