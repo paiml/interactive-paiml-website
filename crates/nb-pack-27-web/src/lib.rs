@@ -65,7 +65,7 @@ mod tests {
         assert_eq!(boot_js("nb_pack_27_web.mjs").unwrap(), mjs);
         let hyphen = "import init from \"./a-b.js\";\ninit();\n";
         assert_eq!(boot_js("a-b.js").unwrap(), hyphen);
-        assert!(boot_js("NB27.js").is_ok());
+        assert_eq!(boot_js("NB27.js").unwrap(), "import init from \"./NB27.js\";\ninit();\n");
         assert!(boot_js("../bad.js").is_err());
         assert!(boot_js("sub/x.js").is_err());
         assert!(boot_js("a..b.js").is_err());
