@@ -654,6 +654,14 @@ mod tests {
             src_scale_tag(678, 381, 3840, Some(uhd)),
             " | src 678x381 4.91x"
         );
+        // Width-limited source: 1000x100 into the 1920 x 936 stage at y 64. The width scale
+        // 1920 / 1000 = 1.92 is smaller than the height scale 936 / 100 = 9.36, so the fit is
+        // 1920 x 192 (w = 1000 x 1.92, h = 100 x 1.92). Label = 192 / 100 = 1.92 -> "1.92x".
+        // A swapped src_w/src_h in the fit call would give 9.36x instead.
+        assert_eq!(
+            src_scale_tag(1000, 100, 1920, Some(hd)),
+            " | src 1000x100 1.92x"
+        );
     }
 
     #[test]
