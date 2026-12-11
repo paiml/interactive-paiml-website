@@ -118,6 +118,8 @@ mod tests {
     #[test]
     fn refusals_follow_the_table() {
         assert_eq!(pseudo_regret(&[0.5], &[1]), Err(E::ArmCount { got: 1 }));
+        // Row 1 before row 2: one arm with two pull counts is an arm-count error.
+        assert_eq!(pseudo_regret(&[0.5], &[1, 1]), Err(E::ArmCount { got: 1 }));
         let mismatch = E::LengthMismatch {
             expected: 2,
             got: 0,
@@ -133,6 +135,14 @@ mod tests {
             pseudo_regret(&[0.5, 1e-60], &[1, 1]),
             Err(E::OutOfRange { index: 1 })
         );
+        // Infinity is NonFinite (row 5), not OutOfRange.
+        let inf = [0.5, f64::INFINITY];
+        assert_eq!(pseudo_regret(&inf, &[1, 1]), Err(E::NonFinite { index: 1 }));
+        // Arm bound 2..=16: seventeen arms are out.
+        assert_eq!(
+            pseudo_regret(&[0.5; 17], &[1; 17]),
+            Err(E::ArmCount { got: 17 })
+        );
     }
 
     #[test]
@@ -147,5 +157,11 @@ mod tests {
         let nan_first = [f64::NAN, 0.5];
         assert_eq!(pseudo_regret(&nan_first, &[u64::MAX, 1]), Err(E::Rounds));
         assert_eq!(pseudo_regret(&nan_first, &[0, 0]), Err(E::Empty));
+        // Domain edges in: the floor 1e-50 and mean 1 are allowed. The gap 1 - 1e-50 rounds to
+        // 1.0, so 100000 pulls give 100000. Mean 0.5 pulled once against unplayed mean 1: gap 0.5.
+        assert_eq!(pseudo_regret(&[1e-50, 1.0], &[100_000, 0]), Ok(100_000.0));
+        assert_eq!(pseudo_regret(&[0.5, 1.0], &[1, 0]), Ok(0.5));
+        // Sixteen equal arms, one pull each: every gap is 0.
+        assert_eq!(pseudo_regret(&[0.5; 16], &[1; 16]), Ok(0.0));
     }
 }
