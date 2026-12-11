@@ -46,12 +46,17 @@ pub fn smd(values: &[f64], treated: &[bool], weights: &[f64]) -> Result<f64, Ipw
         ws.push(w);
     }
     let (mt, mc) = (weighted_mean(&tx, &tw)?, weighted_mean(&cx, &cw)?);
-    let var = weighted_var(&tx, &tw, mt)? + weighted_var(&cx, &cw, mc)?;
+    if is_constant(&tx) && is_constant(&cx) {
+        return Err(IpwError::ZeroSpread);
+    }
+    // Deviations are measured in units of `scale`, so tiny-scale data keeps its spread.
+    let scale = finite(max_dev(&tx, mt).max(max_dev(&cx, mc)))?;
+    let var = weighted_var(&tx, &tw, mt, scale)? + weighted_var(&cx, &cw, mc, scale)?;
     let pooled = finite((var / 2.0).sqrt())?;
     if pooled <= 0.0 {
         return Err(IpwError::ZeroSpread);
     }
-    finite((mt - mc) / pooled)
+    finite(((mt - mc) / scale) / pooled)
 }
 
 fn finite(x: f64) -> Result<f64, IpwError> {
@@ -97,13 +102,23 @@ fn weighted_mean(xs: &[f64], ws: &[f64]) -> Result<f64, IpwError> {
     finite(swx / sw)
 }
 
-/// Weighted population variance `sum w * (x - m)^2 / sum w` about the given mean.
-fn weighted_var(xs: &[f64], ws: &[f64], mean: f64) -> Result<f64, IpwError> {
+/// True when every value equals the first one exactly; an empty group is not constant.
+fn is_constant(xs: &[f64]) -> bool {
+    xs.first().is_some_and(|&f| xs.iter().all(|&x| x == f))
+}
+
+/// Largest absolute deviation of any value from `mean`.
+fn max_dev(xs: &[f64], mean: f64) -> f64 {
+    xs.iter().map(|&x| (x - mean).abs()).fold(0.0, f64::max)
+}
+
+/// Weighted population variance `sum w * z^2 / sum w` of deviations `z = (x - m) / scale`.
+fn weighted_var(xs: &[f64], ws: &[f64], mean: f64, scale: f64) -> Result<f64, IpwError> {
     let sw: f64 = ws.iter().sum();
-    let ss = xs
-        .iter()
-        .zip(ws)
-        .fold(0.0, |acc, (&x, &w)| acc + w * (x - mean) * (x - mean));
+    let ss = xs.iter().zip(ws).fold(0.0, |acc, (&x, &w)| {
+        let z = (x - mean) / scale;
+        acc + w * z * z
+    });
     finite(ss / sw)
 }
 
@@ -144,6 +159,27 @@ mod tests {
     }
 
     #[test]
+    fn smd_keeps_tiny_scale_spread() {
+        // Squared deviations of 1e-300 underflow; scaling by the max deviation keeps them.
+        let v = [3e-300, 4e-300, 5e-300, 1e-300, 2e-300, 3e-300];
+        let t = [true, true, true, false, false, false];
+        assert!(close(smd(&v, &t, &[1.0; 6]).unwrap(), 6f64.sqrt()));
+    }
+
+    #[test]
+    fn smd_refuses_constant_and_flat_spread() {
+        let t = [true, true, true, false, false];
+        // Rounding noise in the treated mean must not pass as spread.
+        assert_eq!(smd(&[0.1; 5], &t, &[1.0; 5]), Err(IpwError::ZeroSpread));
+        // Treated effective spread is zero (its only deviating point has weight 0).
+        let v = [0.0, 1.0, 5.0, 5.0];
+        assert_eq!(
+            smd(&v, &[true, true, false, false], &[1.0, 0.0, 1.0, 1.0]),
+            Err(IpwError::ZeroSpread)
+        );
+    }
+
+    #[test]
     fn smd_refuses_bad_inputs() {
         let t = [true, false];
         assert_eq!(smd(&[], &[], &[]), Err(IpwError::Empty));
@@ -151,28 +187,17 @@ mod tests {
             smd(&[1.0], &t, &[1.0]),
             Err(IpwError::LengthMismatch { .. })
         ));
-        for v in [f64::NAN, f64::INFINITY] {
-            assert_eq!(smd(&[v, 2.0], &t, &[1.0; 2]), Err(IpwError::NonFinite));
+        let cases = [
+            ([f64::NAN, 2.0], [1.0, 1.0], IpwError::NonFinite),
+            ([f64::INFINITY, 2.0], [1.0, 1.0], IpwError::NonFinite),
+            ([1.0, 2.0], [f64::NAN, 1.0], IpwError::NonFinite),
+            ([1.0, 2.0], [-1.0, 1.0], IpwError::NegativeWeight(-1.0)),
+            ([1.0, 2.0], [1.0, 0.0], IpwError::EmptyGroup),
+            ([1.0, 1.0], [1.0, 1.0], IpwError::ZeroSpread),
+        ];
+        for (v, w, e) in cases {
+            assert_eq!(smd(&v, &t, &w), Err(e));
         }
-        assert_eq!(
-            smd(&[1.0, 2.0], &t, &[f64::NAN, 1.0]),
-            Err(IpwError::NonFinite)
-        );
-        assert!(matches!(
-            smd(&[1.0, 2.0], &t, &[-1.0, 1.0]),
-            Err(IpwError::NegativeWeight(_))
-        ));
-    }
-
-    #[test]
-    fn smd_refuses_empty_or_flat_groups() {
-        let t = [true, false];
-        assert_eq!(
-            smd(&[1.0, 2.0], &[true, true], &[1.0; 2]),
-            Err(IpwError::EmptyGroup)
-        );
-        assert_eq!(smd(&[1.0, 2.0], &t, &[1.0, 0.0]), Err(IpwError::EmptyGroup));
-        assert_eq!(smd(&[1.0, 1.0], &t, &[1.0; 2]), Err(IpwError::ZeroSpread));
     }
 
     #[test]
@@ -187,9 +212,10 @@ mod tests {
             Err(IpwError::NonFinite)
         );
         let t = [true, true, false, false];
-        assert_eq!(
-            smd(&[max, 0.0, 0.0, 1.0], &t, &[1.0; 4]),
-            Err(IpwError::NonFinite)
-        );
+        // Deviations are scaled by the max deviation, so this stays finite: SMD is 1 - 1/max.
+        assert!(close(
+            smd(&[max, 0.0, 0.0, 1.0], &t, &[1.0; 4]).unwrap(),
+            1.0
+        ));
     }
 }
