@@ -273,6 +273,12 @@ mod tests {
     }
 
     #[test]
+    fn parse_digits_int_empty_part_is_zero() {
+        assert_eq!(parse_digits_int(""), Some(0.0));
+        assert_eq!(parse_digits_int("x"), None);
+    }
+
+    #[test]
     fn kv_json_and_base64url_roundtrip() {
         let pairs = parse_kv_pairs("# comment\na=1; b=2.5\n").expect("kv");
         assert_eq!(pairs.len(), 2);
