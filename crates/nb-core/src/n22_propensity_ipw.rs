@@ -75,12 +75,9 @@ fn check_len(found: usize, expected: usize) -> Result<(), IpwError> {
 fn validate(values: &[f64], treated: &[bool], weights: &[f64]) -> Result<(), IpwError> {
     check_len(treated.len(), values.len())?;
     check_len(weights.len(), values.len())?;
-    for &x in values {
-        finite(x)?;
-    }
+    values.iter().try_for_each(|&x| finite(x).map(drop))?;
     for &w in weights {
-        finite(w)?;
-        if w < 0.0 {
+        if finite(w)? < 0.0 {
             return Err(IpwError::NegativeWeight(w));
         }
     }
@@ -133,8 +130,10 @@ mod tests {
         assert!(close(w[0], 2.0) && close(w[1], 4.0 / 3.0) && close(w[2], 1.25));
         assert_eq!(ipw_weights(&[], &[]), Err(IpwError::Empty));
         for p in [0.0, 1.0, -0.1, 1.5, f64::NAN, f64::INFINITY] {
-            let e = ipw_weights(&[p], &[true]).err();
-            assert!(matches!(e, Some(IpwError::PropensityOutOfRange(_))));
+            assert!(matches!(
+                ipw_weights(&[p], &[true]),
+                Err(IpwError::PropensityOutOfRange(_))
+            ));
         }
         // 1 / 5e-324 overflows to infinity.
         assert_eq!(ipw_weights(&[5e-324], &[true]), Err(IpwError::NonFinite));
@@ -195,11 +194,10 @@ mod tests {
             assert_eq!(weighted_mean(&v, &w), Err(IpwError::NonFinite));
         }
         // Scaled deviations keep this finite: SMD is 1 - 1/max.
-        let s = smd(
-            &[max, 0.0, 0.0, 1.0],
-            &[true, true, false, false],
-            &[1.0; 4],
-        );
-        assert!(close(s.unwrap(), 1.0));
+        let t = [true, true, false, false];
+        assert!(close(
+            smd(&[max, 0.0, 0.0, 1.0], &t, &[1.0; 4]).unwrap(),
+            1.0
+        ));
     }
 }
