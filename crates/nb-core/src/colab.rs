@@ -1017,6 +1017,11 @@ const BUTTONS: &[(NotebookId, [&str; 3])] = &[
             "rate_a=0.10\nrate_b=0.10\nvisitors=40\nprior=0",
         ],
     ),
+    #[cfg(feature = "pack09")]
+    (
+        NotebookId::N09Resampling,
+        ["stat=0", "stat=1", "shift=0.00"],
+    ),
     #[cfg(feature = "pack11")]
     (NotebookId::N11Pca, ["scale=0", "scale=1", "tilt=30"]),
     #[cfg(feature = "pack12")]

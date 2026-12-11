@@ -55,6 +55,7 @@ register_notebooks! {
     "pack10", n10_power, N10Power, "N10", "power_analysis_mde_curves", "power-analysis-mde-curves", "Statistical Power, Sample Size & Minimum Detectable Effect", 1988, n10_power::ROWS, "effect=0.50\nn=80\nalpha=0.05\ntarget=0.80\ntails=2", n10_power::eval;
     "pack08", n08_survival, N08Survival, "N08", "kaplan_meier_logrank_survival", "kaplan-meier-logrank-survival", "Kaplan-Meier Survival Curves & Log-Rank Test", 1963, n08_survival::ROWS, "horizon=35\nalpha=0.05\nweight=0", n08_survival::eval;
     "pack07", n07_bayesian_ab, N07BayesianAb, "N07", "bayesian_ab_beta_binomial", "bayesian-ab-beta-binomial", "Bayesian A/B Testing & Beta-Binomial Credible Intervals", 2007, n07_bayesian_ab::DAYS, "rate_a=0.10\nrate_b=0.15\nvisitors=40\nprior=0", n07_bayesian_ab::eval;
+    "pack09", n09_resampling, N09Resampling, "N09", "bootstrap_permutation_ci", "bootstrap-permutation-ci", "Nonparametric Bootstrap & Exact Permutation Confidence Intervals", n09_resampling::SEED, n09_resampling::ROWS, "shift=3.00\nreps=1000\nlevel=0.95\nstat=0", n09_resampling::eval;
     "pack11", n11_pca, N11Pca, "N11", "pca_scree_loadings_biplot", "pca-scree-loadings-biplot", "Principal Component Analysis: Scree Plot, Loadings & Biplot", 1901, n11_pca::ROWS, "scale=0\nunit=3.00\nnoise=0.50\ntilt=0", n11_pca::eval;
     "pack12", n12_kmeans, N12Kmeans, "N12", "kmeans_elbow_silhouette_drift", "kmeans-elbow-silhouette-drift", "K-Means Clustering: Elbow & Silhouette", 1957, n12_kmeans::ROWS, "k=3\ninit=0\nspread=0.80\nshift=0.00", n12_kmeans::eval;
     "pack13", n13_optimizers, N13Optimizers, "N13", "gradient_descent_momentum_adam", "gradient-descent-momentum-adam", "Gradient Descent, Nesterov Momentum & Adam", 1960, n13_optimizers::STEPS, "surface=0\nkappa=50\nstep=1.00\nmomentum=0.90\nadam=0.10", n13_optimizers::eval;
@@ -93,6 +94,8 @@ pub enum NotebookId {
     N08Survival,
     #[cfg(feature = "pack07")]
     N07BayesianAb,
+    #[cfg(feature = "pack09")]
+    N09Resampling,
     #[cfg(feature = "pack11")]
     N11Pca,
     #[cfg(feature = "pack12")]
