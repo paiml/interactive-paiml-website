@@ -5,8 +5,8 @@
 //! `R_i` adds `w_i / S` at a member and `-1 / M` at a non-member, with `w_i = |s_i|^p`, `S` the
 //! member weight sum and `M` the non-member count. ES is the `R_i` of largest magnitude; ties go
 //! to the FIRST such position (declared).
-//! Declared domain: 2 to 20000 genes; scores finite, `|score| <= 1e6`, sorted non-increasing;
-//! at least one member and one non-member; `p` finite in `[0, 2]`; `0^0 = 1` (IEEE `powf`).
+//! Declared domain: 2 to 20000 genes; each score is 0 or `1e-50 <= |score| <= 1e6`, sorted
+//! non-increasing; at least one member and one non-member; `p` in `[0, 4]`; `0^0 = 1` (IEEE `powf`).
 //!
 //! Error precedence (ONE total order over all inputs; the first row that holds is reported):
 //! | # | Variant | Holds when |
@@ -15,8 +15,8 @@
 //! | 2 | `Empty` | both slices are empty |
 //! | 3 | `NonFinite` | first score that is NaN or infinite |
 //! | 4 | `Size` | `n = 1` or `n > 20000` |
-//! | 5 | `Magnitude` | first score with `\|score\| > 1e6` |
-//! | 6 | `Exponent` | `p` is NaN or outside `[0, 2]` |
+//! | 5 | `OutOfRange` | first nonzero score with `\|score\|` outside `[1e-50, 1e6]` |
+//! | 6 | `Exponent` | `p` is NaN or outside `[0, 4]` |
 //! | 7 | `NotSorted` | first score greater than its predecessor |
 //! | 8 | `NoMembers` | no gene is a member |
 //! | 9 | `NoNonMembers` | every gene is a member |
@@ -25,8 +25,8 @@
 //! Numerics: Neumaier summation for `S` and each running sum. With `u = 2^-53` and `e` the
 //! relative error of `powf` (libm, uncontrolled): `|R_i - exact| <= 2e + 9u + O(n u^2)`, from
 //! `S` relative error `e + 2u`, member steps `2e + 4u` relative, miss steps `u / M` absolute,
-//! and Neumaier error `4u`. No overflow in the domain (`|s|^p <= 1e12`, `S <= 2e16`, `|R_i| <= 2`).
-//! Underflow can push a weight below `2.2e-308` to 0 or a subnormal, outside the bound.
+//! and Neumaier error `4u`. Every weight is normal in the domain: `|s|^p` in `[1e-200, 1e24]`,
+//! `S <= 2e28`, `|R_i| <= 2`.
 
 /// Failure of an enrichment score call. See the module doc for the check order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +35,7 @@ pub enum GseaError {
     Empty,
     NonFinite { index: usize },
     Size { n: usize },
-    Magnitude { index: usize },
+    OutOfRange { index: usize },
     Exponent,
     NotSorted { index: usize },
     NoMembers,
@@ -81,10 +81,11 @@ fn check_shape(scores: &[f64], members: &[bool]) -> Result<(), GseaError> {
 }
 
 fn check_values(scores: &[f64], members: &[bool], p: f64) -> Result<(), GseaError> {
-    if let Some(index) = scores.iter().position(|x| x.abs() > 1e6) {
-        return Err(GseaError::Magnitude { index });
+    let bad = |x: &f64| x.abs() > 0.0 && !(1e-50..=1e6).contains(&x.abs());
+    if let Some(index) = scores.iter().position(bad) {
+        return Err(GseaError::OutOfRange { index });
     }
-    if !(0.0..=2.0).contains(&p) {
+    if !(0.0..=4.0).contains(&p) {
         return Err(GseaError::Exponent);
     }
     if let Some(j) = scores.windows(2).position(|w| w[1] > w[0]) {
@@ -162,9 +163,6 @@ mod tests {
     fn zero_weight_is_refused_and_p_zero_is_not() {
         let t = [true, false];
         assert_eq!(enrichment_score(&[0.0, 0.0], &t, 1.0), Err(E::ZeroWeight));
-        // 1e-200 squared underflows to 0 at p = 2.
-        let r = enrichment_score(&[1e-200, 0.0], &t, 2.0);
-        assert_eq!(r, Err(E::ZeroWeight));
         // p = 0: weights 1, running 1, 0. ES 1 at 0.
         let r = enrichment_score(&[0.0, 0.0], &t, 0.0).unwrap();
         assert_eq!(r, (1.0, 0));
@@ -174,7 +172,8 @@ mod tests {
     fn precedence_is_total() {
         // Each row also breaks every later check, so it reports the first failing one.
         let t = [true, false];
-        let cases: [(&[f64], &[bool], E); 13] = [
+        let tiny = [3e-162, 1e-162, 0.0];
+        let cases: [(&[f64], &[bool], E); 14] = [
             (&[1.0, 2.0], &[true], E::LengthMismatch(2, 1)),
             (&[], &[true], E::LengthMismatch(0, 1)),
             (&[], &[], E::Empty),
@@ -182,8 +181,9 @@ mod tests {
             (&[1.0, f64::NAN], &[true, false], E::NonFinite { index: 1 }),
             (&[1.0], &[true], E::Size { n: 1 }),
             (&[1.0; 20_001], &[true; 20_001], E::Size { n: 20_001 }),
-            (&[1.5e6, 1.0], &[true, false], E::Magnitude { index: 0 }),
-            (&[1.0, 2e6], &[true, false], E::Magnitude { index: 1 }),
+            (&[1.5e6, 1.0], &[true, false], E::OutOfRange { index: 0 }),
+            (&[1.0, 2e6], &[true, false], E::OutOfRange { index: 1 }),
+            (&tiny, &[true, true, false], E::OutOfRange { index: 0 }),
             (&[1.0, 2.0], &[true, false], E::NotSorted { index: 1 }),
             (&[1.0, 2.0], &[false, false], E::NotSorted { index: 1 }),
             (&[2.0, 1.0], &[false, false], E::NoMembers),
@@ -192,7 +192,7 @@ mod tests {
         for (s, m, want) in cases {
             assert_eq!(enrichment_score(s, m, 1.0), Err(want));
         }
-        for p in [-0.1, 2.5, f64::NAN] {
+        for p in [-0.1, 4.5, f64::NAN] {
             assert_eq!(enrichment_score(&[1.0, 2.0], &t, p), Err(E::Exponent));
         }
     }
