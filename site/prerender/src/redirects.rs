@@ -197,7 +197,7 @@ mod tests {
                 "from {p}"
             );
         }
-        assert!(check_table(&[row("/a-b_c.d/", "/games/")], &|_| true).is_empty());
+        assert!(check_table(&[row("/a-b_c.d/", "/games/")], &|p| p == "/games/").is_empty());
     }
 
     #[test]
@@ -238,10 +238,13 @@ mod tests {
         assert_eq!(msgs.len(), 2);
         assert!(msgs.iter().all(|m| m.contains("duplicate")));
         assert!(check_table(&[row("/old/", "/nowhere/")], &built)[0].contains("not a built page"));
-        assert!(check_table(&[row("/a/", "/a/")], &built)[0].contains("chain"));
-        let chain = [row("/a/", "/b/"), row("/b/", "/games/")];
-        assert_eq!(check_table(&chain, &built).len(), 1);
-        let loop_ = [row("/a/", "/b/"), row("/b/", "/a/")];
-        assert_eq!(check_table(&loop_, &built).len(), 2);
+        let self_loop = check_table(&[row("/x/", "/x/")], &built);
+        assert!(self_loop.iter().any(|m| m.contains("chain")));
+        let chain = [row("/x/", "/y/"), row("/y/", "/games/")];
+        let msgs = check_table(&chain, &built);
+        assert_eq!(msgs.len(), 2);
+        assert!(msgs.iter().any(|m| m.contains("chain")));
+        let loop_ = [row("/x/", "/y/"), row("/y/", "/x/")];
+        assert_eq!(check_table(&loop_, &built).len(), 4);
     }
 }
