@@ -30,16 +30,29 @@ pub fn load(content_dir: &Path) -> Result<Vec<Redirect>, String> {
 }
 
 /// A plain site path: one leading and one trailing '/', no empty or dot segments, and only
-/// printable ASCII without `\ : ? # %`. The site emits no percent-encoded names, so `%` is out.
+/// lowercase ASCII letters, digits, `/`, `-`, `_` and `.`.
 fn valid_path(p: &str) -> bool {
     p.starts_with('/')
         && p.ends_with('/')
         && !p.contains("//")
         && !p.split('/').any(|s| s == "." || s == "..")
-        && p.bytes().all(|b| b.is_ascii_graphic())
-        && !p
-            .bytes()
-            .any(|b| matches!(b, b'\\' | b':' | b'?' | b'#' | b'%'))
+        && p.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'/' | b'-' | b'_' | b'.')
+        })
+}
+
+/// Load `content/redirects.toml` and refuse the build unless every row passes `check_table`.
+/// `built` maps the output paths the build writes (`games/index.html`) to their bytes.
+pub fn verify(content_dir: &Path, built: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+    let rows = load(content_dir)?;
+    let is_built =
+        |p: &str| built.contains_key(&format!("{}index.html", p.trim_start_matches('/')));
+    let problems = check_table(&rows, &is_built);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("redirects.toml: {}", problems.join("; ")))
+    }
 }
 
 /// Every rule the table must meet, as messages (empty when sound). `is_built` says whether
@@ -59,6 +72,9 @@ pub fn check_table(rows: &[Redirect], is_built: &dyn Fn(&str) -> bool) -> Vec<St
         }
         if uses[r.from.as_str()] > 1 {
             problems.push(format!("{}: duplicate from", r.from));
+        }
+        if is_built(&r.from) {
+            problems.push(format!("{}: from is a built page", r.from));
         }
         if !is_built(&r.to) {
             problems.push(format!("{}: target {} is not a built page", r.from, r.to));
@@ -168,6 +184,50 @@ mod tests {
                 "to {p}"
             );
         }
+    }
+
+    #[test]
+    fn refuses_path_characters_outside_lowercase_digits_and_slash_dash_underscore_dot() {
+        for p in [
+            "/a<b/", "/a>b/", "/a\"b/", "/a'b/", "/a=b/", "/a*b/", "/a|b/", "/Games/",
+        ] {
+            assert_eq!(
+                check_table(&[row(p, "/games/")], &|_| true).len(),
+                1,
+                "from {p}"
+            );
+        }
+        assert!(check_table(&[row("/a-b_c.d/", "/games/")], &|_| true).is_empty());
+    }
+
+    #[test]
+    fn refuses_a_from_that_is_a_built_page() {
+        let built = |p: &str| ["/games/", "/a/"].contains(&p);
+        let msgs = check_table(&[row("/games/", "/a/")], &built);
+        assert_eq!(msgs.len(), 1);
+        assert!(msgs[0].contains("from is a built page"));
+    }
+
+    #[test]
+    fn verify_fails_the_build_on_a_bad_entry_and_passes_a_sound_table() {
+        let dir = scratch("verify");
+        let built: BTreeMap<String, Vec<u8>> =
+            [("games/index.html".to_string(), Vec::new())].into();
+        fs::write(
+            dir.join("redirects.toml"),
+            "[[redirect]]\nfrom = \"/old/\"\nto = \"/games/\"\n",
+        )
+        .unwrap();
+        assert!(verify(&dir, &built).is_ok());
+        fs::write(
+            dir.join("redirects.toml"),
+            "[[redirect]]\nfrom = \"/games/\"\nto = \"/nowhere/\"\n",
+        )
+        .unwrap();
+        let err = verify(&dir, &built).err().unwrap();
+        assert!(err.contains("from is a built page"), "{err}");
+        assert!(err.contains("/nowhere/"), "{err}");
+        assert!(verify(&dir.join("absent"), &built).is_err());
     }
 
     #[test]
