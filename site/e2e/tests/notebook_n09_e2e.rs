@@ -7,17 +7,22 @@
 
 use site_e2e::{
     assert_canvas_non_blank, assert_no_network_or_console_errors, click_element,
-    open_and_check_clean, scroll_into_view, wait_element_attr, wait_element_text, HeadlessSession,
-    StaticSiteServer,
+    open_and_check_clean, replace_textarea_text, scroll_into_view, wait_element_attr,
+    wait_element_text, HeadlessSession, StaticSiteServer,
 };
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const ROUTE: &str = "/notebooks/bootstrap-permutation-ci/";
 const CANVAS: &str = "canvas[data-notebook-preset]";
 const ASSERTION: &str = "[data-nb-assertion]";
 const TELEMETRY: &str = "[data-nb-telemetry]";
 const WAIT: Duration = Duration::from_secs(10);
+/// The N09 spec with the extra wait removed (shift = 0.00); the default is shift = 3.00.
+const NO_SHIFT_SPEC: &str = "shift=0.00
+reps=1000
+level=0.95
+stat=0";
 
 /// With the extra wait in place, both methods find the gap: 4.09 minutes, range 2.70 to 5.61,
 /// and a shuffle p-value of 0.0010 (1 of 1000 shuffles is as far out).
@@ -71,22 +76,11 @@ async fn shifting_the_gap_to_zero_changes_the_claim_and_its_numbers() {
     let first = digest(&first).expect("digest").to_string();
     assert_canvas_non_blank(&page, CANVAS, ROUTE).await;
 
-    // Home is the lowest value of the shift slider: no extra wait for group B. The page
-    // re-renders after each input, so a node handle held across that re-render goes stale
-    // (CDP -32000). Re-query the control on every attempt until Home is accepted.
-    let started = Instant::now();
-    loop {
-        if let Ok(el) = page.find_element("[data-nb-param=\"shift\"]").await {
-            if el.focus().await.is_ok() && el.press_key("Home").await.is_ok() {
-                break;
-            }
-        }
-        assert!(
-            started.elapsed() < WAIT,
-            "{ROUTE}: shift control never accepted Home"
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    // A shift of 0.00 is no extra wait for group B. N09 declares no parameter control, so the
+    // spec is set through the same route as N07: the code view, then the spec box and Apply.
+    click_element(&page, ROUTE, "[data-nb-param-view=\"code\"]").await;
+    replace_textarea_text(&page, ROUTE, "[data-nb-spec]", NO_SHIFT_SPEC).await;
+    click_element(&page, ROUTE, "[data-nb-apply]").await;
     let shown = wait_element_text(&page, ROUTE, ASSERTION, WAIT, |t| {
         t.starts_with("FALSIFIED:")
     })
