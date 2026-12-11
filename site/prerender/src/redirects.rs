@@ -107,33 +107,52 @@ pub fn verify(content_dir: &Path, built: &BTreeMap<String, Vec<u8>>) -> Result<(
 
 /// Every rule the table must meet (see the module contract), as messages; empty when sound.
 fn check_table(rows: &[Redirect], served: &Served) -> Vec<String> {
-    let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
+    let uses = from_uses(rows);
+    rows.iter()
+        .flat_map(|r| row_problems(r, &uses, served))
+        .collect()
+}
+
+/// How many rows name each `from`.
+fn from_uses(rows: &[Redirect]) -> BTreeMap<&str, usize> {
+    let mut uses = BTreeMap::new();
     for r in rows {
         *uses.entry(r.from.as_str()).or_insert(0) += 1;
     }
+    uses
+}
+
+/// The problems one row has against the table and the served site, in rule order.
+fn row_problems(r: &Redirect, uses: &BTreeMap<&str, usize>, served: &Served) -> Vec<String> {
+    if let Some(shape) = shape_problem(r) {
+        return vec![shape];
+    }
     let mut problems = Vec::new();
-    for r in rows {
-        if r.from == "/" || !valid_from(&r.from) || !plain_path(&r.to) {
-            problems.push(format!("{} -> {}: not a plain site path", r.from, r.to));
-            continue;
-        }
-        if uses[r.from.as_str()] > 1 {
-            problems.push(format!("{}: duplicate from", r.from));
-        }
-        if served.shadows.contains(&fold(&r.from)) {
-            problems.push(format!("{}: from is a built page", r.from));
-        }
-        if !served.urls.contains(&r.to) {
-            problems.push(format!(
-                "{} -> {}: target is not a served URL at that exact path",
-                r.from, r.to
-            ));
-        }
-        if uses.contains_key(r.to.as_str()) {
-            problems.push(format!("{} -> {}: chain or loop", r.from, r.to));
-        }
+    if uses[r.from.as_str()] > 1 {
+        problems.push(format!("{}: duplicate from", r.from));
+    }
+    if served.shadows.contains(&fold(&r.from)) {
+        problems.push(format!("{}: from is a built page", r.from));
+    }
+    if !served.urls.contains(&r.to) {
+        problems.push(format!(
+            "{} -> {}: target is not a served URL at that exact path",
+            r.from, r.to
+        ));
+    }
+    if uses.contains_key(r.to.as_str()) {
+        problems.push(format!("{} -> {}: chain or loop", r.from, r.to));
     }
     problems
+}
+
+/// The row is not a plain site path on both sides (rules 2 to 4), so no other rule applies.
+fn shape_problem(r: &Redirect) -> Option<String> {
+    if r.from == "/" || !valid_from(&r.from) || !plain_path(&r.to) {
+        Some(format!("{} -> {}: not a plain site path", r.from, r.to))
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
