@@ -476,10 +476,7 @@ impl<'a> From<&'a NotebookParamControl> for ParamView<'a> {
 /// The notebook row's own controls when it has any; otherwise the built-in N06 controls.
 fn param_views(n: &NotebookEntry) -> Vec<ParamView<'_>> {
     if n.param_control.is_empty() {
-        N06_PARAMS
-            .iter()
-            .map(ParamView::from)
-            .collect()
+        N06_PARAMS.iter().map(ParamView::from).collect()
     } else {
         n.param_control.iter().map(ParamView::from).collect()
     }
