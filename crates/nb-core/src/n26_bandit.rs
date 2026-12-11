@@ -164,7 +164,8 @@ mod tests {
     use super::*;
     use BanditError as E;
 
-    type Case<'a> = (&'a [f64], u64, Result<(Vec<u64>, f64), BanditError>);
+    type Case<'a> = (&'a [f64], u64, u64, Result<(Vec<u64>, f64), BanditError>);
+    type UcbCase<'a> = (&'a [u64], &'a [u64], u64, usize);
 
     #[test]
     fn splitmix_and_ucb_by_hand() {
@@ -191,16 +192,66 @@ mod tests {
         // arm 0 wins, arm 1 loses, so pulls [1, 1] and regret 1 * (1 - 0) = 1. Round 3 (t = 2):
         // arm 0 has index 1 + b, arm 1 has 0 + b, so arm 0 is pulled: pulls [2, 1], regret 1.
         let cases: &[Case<'_>] = &[
-            (&[1.0, 0.0], 2, Ok((vec![1, 1], 1.0))),
-            (&[1.0, 0.0], 3, Ok((vec![2, 1], 1.0))),
-            (&[1.0, 0.0], 0, Err(E::Rounds)),
-            (&[1.0, 0.0], 100_001, Err(E::Rounds)),
-            (&[0.5], 1, Err(E::ArmCount { got: 1 })),
-            (&[1.0, f64::NAN], 1, Err(E::NonFinite { index: 1 })),
-            (&[1.0, 2.0], 1, Err(E::OutOfRange { index: 1 })),
+            (&[1.0, 0.0], 1, 7, Ok((vec![1, 0], 0.0))),
+            (&[1.0, 0.0], 2, 7, Ok((vec![1, 1], 1.0))),
+            (&[1.0, 0.0], 3, 7, Ok((vec![2, 1], 1.0))),
+            (&[1.0, 0.0], 0, 7, Err(E::Rounds)),
+            (&[1.0, 0.0], 100_001, 7, Err(E::Rounds)),
+            (&[0.5], 1, 7, Err(E::ArmCount { got: 1 })),
+            (&[1.0, f64::NAN], 1, 7, Err(E::NonFinite { index: 1 })),
+            (&[1.0, 2.0], 1, 7, Err(E::OutOfRange { index: 1 })),
+            // Stochastic, seed 0. Draws (SplitMix64 outputs, computed with 64-bit integer
+            // arithmetic in bash): X1 = (out1 >> 11) = 7956156453446585, u1 = X1 / 2^53 = 0.883;
+            // X2 = 3886858653415212, u2 = 0.432. Round 1 plays arm 0 (mean 0.75): u1 >= 0.75, so
+            // reward 0. Round 2 plays arm 1 (mean 0.5): u2 < 0.5, reward 1. Round 3 (t = 2): both
+            // arms have one pull, arm 1 has the win, so arm 1 is played: pulls [1, 2], regret
+            // 2 * (0.75 - 0.5) = 0.5.
+            (&[0.75, 0.5], 3, 0, Ok((vec![1, 2], 0.5))),
+            // Seed 7: X1 = 3511274219185729 (u1 = 0.390 < 0.75, reward 1); X2 = 151215513962380
+            // (u2 = 0.017 < 0.5, reward 1). Tie on wins: arm 0 is played, pulls [2, 1], regret
+            // 1 * (0.75 - 0.5) = 0.25.
+            (&[0.75, 0.5], 3, 7, Ok((vec![2, 1], 0.25))),
+            // Seed u64::MAX: the first state wraps, so wrapping_add is exercised. X1 =
+            // 8051922005355685 (u1 = 0.894 >= 0.75, reward 0); X2 = 8219944852094672 (u2 = 0.913
+            // < 0.9375, reward 1). Arm 1 is played in round 3: pulls [1, 2], regret
+            // 1 * (0.9375 - 0.75) = 0.1875.
+            (&[0.75, 0.9375], 3, u64::MAX, Ok((vec![1, 2], 0.1875))),
         ];
-        for (means, rounds, want) in cases {
-            assert_eq!(run(means, *rounds, 7), *want);
+        for (means, rounds, seed, want) in cases {
+            assert_eq!(run(means, *rounds, *seed), *want);
+        }
+    }
+
+    #[test]
+    fn run_full_horizon_counts_every_round() {
+        // Equal means: regret is 0 whatever the arms, and each round pulls exactly one arm.
+        let (pulls, regret) = run(&[1.0, 1.0], MAX_ROUNDS, 7).unwrap();
+        assert_eq!(pulls.iter().sum::<u64>(), MAX_ROUNDS);
+        assert_eq!(regret, 0.0);
+    }
+
+    #[test]
+    fn ucb_index_terms_decide_alone() {
+        // L = ln(rounds + 1). Index = wins/n + sqrt(2 L / n).
+        let cases: &[UcbCase<'_>] = &[
+            // Rounds 1: L = ln 2 = 0.6931. Arm 0: 0 + sqrt(1.3863) = 1.1774. Arm 1: 0.5 +
+            // sqrt(0.3466) = 1.0887, so arm 0 wins. Coefficient 1 (sqrt(L / n)) gives arm 0
+            // 0.8326 and arm 1 0.5 + 0.4163 = 0.9163: arm 1 wins. ln t (= 0 at rounds 1) drops
+            // both exploration terms to 0 and gives arm 1 (0.5 > 0), so it is killed here too.
+            (&[1, 4], &[0, 2], 1, 0),
+            // Rounds 1, L = ln 2: arm 1 is 0.75 + sqrt(1.3863 / 4) = 1.3387 and beats arm 0's
+            // 1.1774, so arm 1 wins. With sqrt(2L) / n instead, arm 1 is 0.75 + 0.2944 = 1.0444
+            // and arm 0 wins.
+            (&[1, 4], &[0, 3], 1, 1),
+            // Rounds 0: L = 0, exploration is 0 for all arms. Arm 0: 1/1 = 1 beats arm 1's 3/4.
+            // With wins / (n + 1), arm 0 is 0.5 and arm 1 is 3/5 = 0.6, so arm 1 wins.
+            (&[1, 4], &[1, 3], 0, 0),
+            // Rounds 2: L = ln 3 = 1.0986. Arm 0: sqrt(L) = 1.0481. Arm 1: sqrt(2L) = 1.4827.
+            // Arm 1 wins on exploration alone; with no exploration term the tie goes to arm 0.
+            (&[2, 1], &[0, 0], 2, 1),
+        ];
+        for (pulls, wins, rounds, want) in cases {
+            assert_eq!(ucb_choose(pulls, wins, *rounds), *want);
         }
     }
 
