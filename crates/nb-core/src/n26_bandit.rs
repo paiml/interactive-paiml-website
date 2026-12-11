@@ -1,0 +1,131 @@
+//! N26a kernel part A (`multi-armed-bandit`, #169 slice 1): the error type and cumulative
+//! pseudo-regret. Invalid input returns a [`BanditError`]; the kernel never panics.
+//!
+//! # Declared input domain
+//! `2 <= arms <= 16`; each mean is `0` or in `[1e-50, 1]`; pull counts sum to at most `100000`.
+//!
+//! # Error precedence (the first failing row decides the variant)
+//! | # | Check | Variant |
+//! |---|-------|---------|
+//! | 1 | `means.len()` outside `2..=16` | `ArmCount { got }` |
+//! | 2 | `pulls.len() != means.len()` | `LengthMismatch { expected, got }` |
+//! | 3 | every pull count is 0 | `Empty` |
+//! | 4 | pull total over `100000` or overflowing `u64` | `Rounds` |
+//! | 5 | some mean is NaN or infinite | `NonFinite { index }`, first |
+//! | 6 | some nonzero mean outside `[1e-50, 1]` | `OutOfRange { index }`, first |
+//!
+//! # Error bound
+//! With `u = 2^-53`, each gap and product `n_i * gap_i` has relative error `<= u`; Neumaier adds
+//! `2u + 2 m^2 u^2` for `m <= 16` terms. So `|R_hat - R| <= (4u + 512u^2) R`.
+//!
+//! # Normal range
+//! A nonzero mean is `>= 1e-50 > 2^-167`, so a nonzero gap is `>= 2^-219`, and each product
+//! `n_i * gap_i` (`n_i <= 1e5`) is `0` or `>= 2^-219`. Neumaier compensation terms are multiples
+//! of `2^-271`, so every nonzero intermediate lies in `[2^-271, 1e5]`, inside the normal range.
+
+const ARMS: std::ops::RangeInclusive<usize> = 2..=16;
+pub const MAX_ROUNDS: u64 = 100_000;
+const MIN_MEAN: f64 = 1e-50;
+
+/// Failure of a bandit kernel call; see the module doc table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BanditError {
+    ArmCount { got: usize },
+    LengthMismatch { expected: usize, got: usize },
+    Empty,
+    Rounds,
+    NonFinite { index: usize },
+    OutOfRange { index: usize },
+}
+
+/// Neumaier compensated sum: keeps the low-order bits that naive summation loses.
+fn neumaier_sum(xs: &[f64]) -> f64 {
+    let (mut sum, mut comp) = (0.0_f64, 0.0_f64);
+    for &x in xs {
+        let t = sum + x;
+        comp += if sum.abs() >= x.abs() {
+            (sum - t) + x
+        } else {
+            (x - t) + sum
+        };
+        sum = t;
+    }
+    sum + comp
+}
+
+fn check_means(means: &[f64]) -> Result<(), BanditError> {
+    if let Some(index) = means.iter().position(|m| !m.is_finite()) {
+        return Err(BanditError::NonFinite { index });
+    }
+    let bad = |m: &f64| *m != 0.0 && !(MIN_MEAN..=1.0).contains(m);
+    match means.iter().position(bad) {
+        Some(index) => Err(BanditError::OutOfRange { index }),
+        None => Ok(()),
+    }
+}
+
+/// `sum_i pulls_i * (best - mean_i)`, compensated.
+fn regret_of(means: &[f64], pulls: &[u64]) -> f64 {
+    let best = means.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let terms: Vec<f64> = means
+        .iter()
+        .zip(pulls)
+        .map(|(&m, &n)| n as f64 * (best - m))
+        .collect();
+    neumaier_sum(&terms)
+}
+
+/// Cumulative pseudo-regret for the pull counts `pulls` against arm means `means`.
+pub fn pseudo_regret(means: &[f64], pulls: &[u64]) -> Result<f64, BanditError> {
+    if !ARMS.contains(&means.len()) {
+        return Err(BanditError::ArmCount { got: means.len() });
+    }
+    if pulls.len() != means.len() {
+        let (expected, got) = (means.len(), pulls.len());
+        return Err(BanditError::LengthMismatch { expected, got });
+    }
+    if pulls.iter().all(|&n| n == 0) {
+        return Err(BanditError::Empty);
+    }
+    let total = pulls.iter().try_fold(0_u64, |acc, &n| acc.checked_add(n));
+    if total.is_none_or(|t| t > MAX_ROUNDS) {
+        return Err(BanditError::Rounds);
+    }
+    check_means(means)?;
+    Ok(regret_of(means, pulls))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use BanditError as E;
+
+    #[test]
+    fn regret_hand_values() {
+        assert_eq!(pseudo_regret(&[1.0, 0.25], &[5, 0]), Ok(0.0));
+        assert_eq!(pseudo_regret(&[0.5, 0.5], &[1, 1]), Ok(0.0));
+        assert_eq!(pseudo_regret(&[1.0, 0.25], &[0, 8]), Ok(6.0));
+        // Gaps 0, 0.5, 0.75 with pulls 2, 4, 1: 4 * 0.5 + 0.75 = 2.75.
+        assert_eq!(pseudo_regret(&[1.0, 0.5, 0.25], &[2, 4, 1]), Ok(2.75));
+    }
+
+    #[test]
+    fn refusals_follow_the_table() {
+        assert_eq!(pseudo_regret(&[0.5], &[1]), Err(E::ArmCount { got: 1 }));
+        let mismatch = E::LengthMismatch {
+            expected: 2,
+            got: 0,
+        };
+        assert_eq!(pseudo_regret(&[1.0, 0.5], &[]), Err(mismatch));
+        assert_eq!(pseudo_regret(&[0.5, 0.5], &[0, 0]), Err(E::Empty));
+        assert_eq!(pseudo_regret(&[1.0, 0.5], &[u64::MAX, 1]), Err(E::Rounds));
+        assert_eq!(
+            pseudo_regret(&[1e-60, f64::NAN], &[1, 1]),
+            Err(E::NonFinite { index: 1 })
+        );
+        assert_eq!(
+            pseudo_regret(&[0.5, 1e-60], &[1, 1]),
+            Err(E::OutOfRange { index: 1 })
+        );
+    }
+}
