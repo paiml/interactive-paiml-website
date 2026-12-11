@@ -212,81 +212,64 @@ mod tests {
     }
 
     #[test]
-    fn three_taxa_hand_computed() {
-        // Step 1: (0,1) at 2 -> height 1, cluster 3 size 2, d(3,2) = (6 + 6) / 2 = 6.
-        // Step 2: (2,3) at 6 -> height 3.
-        let d = [0.0, 2.0, 6.0, 2.0, 0.0, 6.0, 6.0, 6.0, 0.0];
-        assert_eq!(
-            upgma(3, &d),
-            Ok(vec![merge(0, 1, 1.0, 2), merge(2, 3, 3.0, 3)])
-        );
-    }
-
-    #[test]
-    fn two_taxa_single_merge() {
-        assert_eq!(
-            upgma(2, &[0.0, 3.0, 3.0, 0.0]),
-            Ok(vec![merge(0, 1, 1.5, 2)])
-        );
-    }
-
-    #[test]
-    fn exact_tie_follows_lexicographic_tie_break() {
-        // All distances 1. (0,1) first; then d(4,2) = d(4,3) = 1, so (2,3) before (4,5).
-        let d = [
-            0.0, 1.0, 1.0, 1.0, //
-            1.0, 0.0, 1.0, 1.0, //
-            1.0, 1.0, 0.0, 1.0, //
-            1.0, 1.0, 1.0, 0.0,
+    fn upgma_table() {
+        type Case<'a> = (usize, &'a [f64], Result<Vec<Merge>, UpgmaError>);
+        // Each row: (n, matrix, expected). Derivations are given per row.
+        let cases: [Case<'_>; 6] = [
+            // Step 1: (0,1) at 2 -> height 1, cluster 3 size 2, d(3,2) = (6 + 6) / 2 = 6.
+            // Step 2: (2,3) at 6 -> height 3.
+            (
+                3,
+                &[0.0, 2.0, 6.0, 2.0, 0.0, 6.0, 6.0, 6.0, 0.0],
+                Ok(vec![merge(0, 1, 1.0, 2), merge(2, 3, 3.0, 3)]),
+            ),
+            // One merge at distance 3 -> height 1.5.
+            (2, &[0.0, 3.0, 3.0, 0.0], Ok(vec![merge(0, 1, 1.5, 2)])),
+            // All distances 1. (0,1) first; then d(4,2) = d(4,3) = 1, so (2,3) before (4,5).
+            (
+                4,
+                &[
+                    0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0,
+                ],
+                Ok(vec![
+                    merge(0, 1, 0.5, 2),
+                    merge(2, 3, 0.5, 2),
+                    merge(4, 5, 0.5, 4),
+                ]),
+            ),
+            // Step 1: (0,1) at 1 -> cluster 4 size 2; d(4,2) = (4 + 7) / 2 = 5.5, d(4,3) = 9.
+            // Step 2: (2,4) at 5.5 -> cluster 5 size 3; d(5,3) = (1 * 12 + 2 * 9) / 3 = 10
+            // (an unweighted mean would give 10.5). Step 3: (3,5) at 10 -> height 5.
+            (
+                4,
+                &[
+                    0.0, 1.0, 4.0, 9.0, 1.0, 0.0, 7.0, 9.0, 4.0, 7.0, 0.0, 12.0, 9.0, 9.0, 12.0,
+                    0.0,
+                ],
+                Ok(vec![
+                    merge(0, 1, 0.5, 2),
+                    merge(2, 4, 2.75, 3),
+                    merge(3, 5, 5.0, 4),
+                ]),
+            ),
+            // Clusters {0,1} at height 1 and {2,3} at height 2; the groups join at height 4.
+            (
+                4,
+                &[
+                    0.0, 2.0, 8.0, 8.0, 2.0, 0.0, 8.0, 8.0, 8.0, 8.0, 0.0, 4.0, 8.0, 8.0, 4.0, 0.0,
+                ],
+                Ok(vec![
+                    merge(0, 1, 1.0, 2),
+                    merge(2, 3, 2.0, 2),
+                    merge(4, 5, 4.0, 4),
+                ]),
+            ),
+            // n = 1 is refused by validation (TaxaOutOfRange) before any merge.
+            (1, &[0.0], Err(E::TaxaOutOfRange { n: 1 })),
         ];
-        let want = vec![
-            merge(0, 1, 0.5, 2),
-            merge(2, 3, 0.5, 2),
-            merge(4, 5, 0.5, 4),
-        ];
-        assert_eq!(upgma(4, &d), Ok(want));
-    }
-
-    #[test]
-    fn size_weighted_linkage() {
-        // Step 1: (0,1) at 1 -> cluster 4 size 2; d(4,2) = (4 + 7) / 2 = 5.5, d(4,3) = 9.
-        // Step 2: (2,4) at 5.5 -> cluster 5 size 3; d(5,3) = (1 * 12 + 2 * 9) / 3 = 10
-        // (an unweighted mean would give 10.5).
-        // Step 3: (3,5) at 10 -> height 5.
-        let d = [
-            0.0, 1.0, 4.0, 9.0, //
-            1.0, 0.0, 7.0, 9.0, //
-            4.0, 7.0, 0.0, 12.0, //
-            9.0, 9.0, 12.0, 0.0,
-        ];
-        let want = vec![
-            merge(0, 1, 0.5, 2),
-            merge(2, 4, 2.75, 3),
-            merge(3, 5, 5.0, 4),
-        ];
-        assert_eq!(upgma(4, &d), Ok(want));
-    }
-
-    #[test]
-    fn ultrametric_recovers_heights() {
-        // Clusters {0,1} at height 1 and {2,3} at height 2; the groups join at height 4.
-        let d = [
-            0.0, 2.0, 8.0, 8.0, //
-            2.0, 0.0, 8.0, 8.0, //
-            8.0, 8.0, 0.0, 4.0, //
-            8.0, 8.0, 4.0, 0.0,
-        ];
-        let want = vec![
-            merge(0, 1, 1.0, 2),
-            merge(2, 3, 2.0, 2),
-            merge(4, 5, 4.0, 4),
-        ];
-        assert_eq!(upgma(4, &d), Ok(want));
-    }
-
-    #[test]
-    fn upgma_refuses_invalid_input() {
-        assert_eq!(upgma(1, &[0.0]), Err(E::TaxaOutOfRange { n: 1 }));
+        for (n, d, want) in cases {
+            assert_eq!(upgma(n, d), want, "n={n}");
+        }
     }
 
     #[test]
