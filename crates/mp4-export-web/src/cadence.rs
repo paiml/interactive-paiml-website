@@ -493,6 +493,29 @@ pub fn tier_offered(src_h: u32, tier: ExportTier) -> bool {
     tier_h <= 1080 || tier_h <= 2 * u64::from(src_h)
 }
 
+/// Export tiers from the highest to the lowest, the order `offered_tier` walks.
+const TIERS_HIGH_TO_LOW: [ExportTier; 4] = [
+    ExportTier::Uhd4k60,
+    ExportTier::Qhd1440p60,
+    ExportTier::Hd1080p60,
+    ExportTier::Hd720p30,
+];
+
+/// The tier to export for a source of height `src_h` (T4w, #352).
+///
+/// `requested` when `tier_offered` allows it, else the highest offered tier, so a selection the
+/// source cannot fill never reaches the encoder.
+#[must_use]
+pub fn offered_tier(src_h: u32, requested: ExportTier) -> ExportTier {
+    if tier_offered(src_h, requested) {
+        return requested;
+    }
+    TIERS_HIGH_TO_LOW
+        .into_iter()
+        .find(|&t| tier_offered(src_h, t))
+        .unwrap_or(ExportTier::Hd720p30)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -814,5 +837,38 @@ mod tests {
         assert!(!tier_offered(0, ExportTier::Uhd4k60));
         // The doubled height is computed in u64, so the largest u32 cannot overflow.
         assert!(tier_offered(u32::MAX, ExportTier::Uhd4k60));
+    }
+
+    #[test]
+    fn offered_tier_keeps_a_selection_the_source_fills() {
+        assert_eq!(offered_tier(1440, ExportTier::Uhd4k60), ExportTier::Uhd4k60);
+        assert_eq!(
+            offered_tier(720, ExportTier::Qhd1440p60),
+            ExportTier::Qhd1440p60
+        );
+        assert_eq!(
+            offered_tier(360, ExportTier::Hd720p30),
+            ExportTier::Hd720p30
+        );
+    }
+
+    #[test]
+    fn offered_tier_falls_back_to_the_highest_offered_tier() {
+        // 4K at 720 is hidden (2160 > 1440); 1440p is the highest tier the 2.0x rule allows.
+        assert_eq!(
+            offered_tier(720, ExportTier::Uhd4k60),
+            ExportTier::Qhd1440p60
+        );
+        // At 540 both taller tiers are hidden, so 1080p is the highest offered.
+        assert_eq!(
+            offered_tier(540, ExportTier::Uhd4k60),
+            ExportTier::Hd1080p60
+        );
+        assert_eq!(
+            offered_tier(540, ExportTier::Qhd1440p60),
+            ExportTier::Hd1080p60
+        );
+        // A zero-height source offers only the tiers at or below 1080p.
+        assert_eq!(offered_tier(0, ExportTier::Uhd4k60), ExportTier::Hd1080p60);
     }
 }
