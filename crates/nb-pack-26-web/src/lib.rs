@@ -54,19 +54,19 @@ pub fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     const DATA_CSV: &str =
         include_str!("../../../site/content/notebooks/data/synthetic_bandit_n26.csv");
-
     type Case<'a> = (&'a [f64], &'a [u64], &'a str);
-
     #[test]
     fn boot_js_matches_the_n26_loader() {
         let want = "import init from \"./nb_pack_26_web.js\";\ninit();\n";
         assert_eq!(boot_js(DEFAULT_LOADER_FILENAME).unwrap(), want);
         let hyphen = "import init from \"./a-b.js\";\ninit();\n";
         assert_eq!(boot_js("a-b.js").unwrap(), hyphen);
-        assert!(boot_js("nb_pack_26_web.mjs").is_ok());
+        let mjs = "import init from \"./nb_pack_26_web.mjs\";\ninit();\n";
+        assert_eq!(boot_js("nb_pack_26_web.mjs").unwrap(), mjs);
+        let upper = "import init from \"./NB_Pack.js\";\ninit();\n";
+        assert_eq!(boot_js("NB_Pack.js").unwrap(), upper);
         for bad in ["../bad.js", "bad.wasm", "bad name.js", ".js"] {
             assert!(boot_js(bad).is_err(), "{bad}");
         }
