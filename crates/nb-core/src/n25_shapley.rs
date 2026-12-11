@@ -60,7 +60,7 @@ pub enum ShapleyError {
 }
 
 fn factorial(k: usize) -> f64 {
-    (1..=k).fold(1.0, |acc, j| acc * j as f64)
+    (1..=k).map(|j| j as f64).product()
 }
 
 /// `w(k) = k! (n - k - 1)! / n!`, for `k <= n - 1`. Each factorial is exact for n <= 10.
