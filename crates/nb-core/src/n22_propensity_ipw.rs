@@ -1,7 +1,6 @@
-//! N22 (`propensity-score-ipw-balance`): inverse-probability weights, weighted group
-//! means and the standardized mean difference (SMD) for a Love plot, before and after
-//! weighting. Propensities must lie strictly inside (0, 1); every value must be finite.
-//! Bad input returns an [`IpwError`]; nothing panics.
+//! N22 (`propensity-score-ipw-balance`): inverse-probability weights, weighted means and
+//! the standardized mean difference (SMD) for a Love plot. Bad input returns an
+//! [`IpwError`]; nothing panics.
 
 /// Refusal reasons returned instead of panicking.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,8 +29,7 @@ pub fn ipw_weights(propensity: &[f64], treated: &[bool]) -> Result<Vec<f64>, Ipw
         .collect()
 }
 
-/// Standardized mean difference of `values` between treated and control units under
-/// `weights` (all ones for the unweighted "before" row).
+/// SMD of `values` between treated and control under `weights` (all ones = "before" row).
 pub fn smd(values: &[f64], treated: &[bool], weights: &[f64]) -> Result<f64, IpwError> {
     validate(values, treated, weights)?;
     let (mut tx, mut tw, mut cx, mut cw) = (vec![], vec![], vec![], vec![]);
@@ -97,7 +95,6 @@ fn weighted_mean(xs: &[f64], ws: &[f64]) -> Result<f64, IpwError> {
     finite(swx / sw)
 }
 
-/// True when every value equals the first one exactly; an empty group is not constant.
 fn is_constant(xs: &[f64]) -> bool {
     xs.first().is_some_and(|&f| xs.iter().all(|&x| x == f))
 }
@@ -195,9 +192,7 @@ mod tests {
         }
         // Scaled deviations keep this finite: SMD is 1 - 1/max.
         let t = [true, true, false, false];
-        assert!(close(
-            smd(&[max, 0.0, 0.0, 1.0], &t, &[1.0; 4]).unwrap(),
-            1.0
-        ));
+        let s = smd(&[max, 0.0, 0.0, 1.0], &t, &[1.0; 4]).unwrap();
+        assert!(close(s, 1.0));
     }
 }
