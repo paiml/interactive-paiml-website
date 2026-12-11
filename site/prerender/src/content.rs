@@ -1858,7 +1858,7 @@ mod tests {
         assert_eq!(ids["ford-scarlet-tiger-moth"], "seed-notebooks.lock.toml");
         assert!(load_dataset_locks(&root.join("missing")).is_err());
 
-        let dir = std::env::temp_dir().join(format!("rm14-dup-locks-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("dataset-locks-dup-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.lock.toml"), "[[datasets]]\nid = \"same\"\n").unwrap();
         fs::write(dir.join("b.lock.toml"), "[[datasets]]\nid = \"same\"\n").unwrap();
@@ -1872,7 +1872,7 @@ mod tests {
 
     #[test]
     fn dataset_lock_repeated_within_one_file_is_named_once() {
-        let dir = std::env::temp_dir().join(format!("rm14-twice-locks-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("dataset-locks-twice-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("c.lock.toml"),
@@ -1889,7 +1889,8 @@ mod tests {
     fn dataset_lock_non_utf8_name_is_an_error_not_skipped() {
         use std::ffi::OsString;
         use std::os::unix::ffi::OsStringExt;
-        let dir = std::env::temp_dir().join(format!("rm14-bad-name-locks-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("dataset-locks-bad-name-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let bad = dir.join(OsString::from_vec(b"bad-\xff.lock.toml".to_vec()));
         fs::write(&bad, "[[datasets]]\nid = \"x\"\n").unwrap();

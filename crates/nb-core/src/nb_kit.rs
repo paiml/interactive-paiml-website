@@ -306,16 +306,22 @@ pub fn assert_locked(id: &str, csv: &[u8]) {
     );
 }
 
-/// Same rule as `site-prerender` `load_dataset_locks`: only `*.lock.toml` files are dataset locks.
+/// Same rule as `site-prerender` `load_dataset_locks`: only `*.lock.toml` files are dataset locks,
+/// and a file name that is not UTF-8 is a panic naming the path, never a silent skip.
 #[cfg(test)]
 fn lock_lists(dir: &std::path::Path, id: &str, hash: &str) -> bool {
     std::fs::read_dir(dir)
         .expect("dataset locks dir")
         .filter_map(Result::ok)
         .filter(|e| {
-            e.file_name()
-                .to_str()
-                .is_some_and(|n| n.ends_with(".lock.toml"))
+            let file_name = e.file_name();
+            let Some(name) = file_name.to_str() else {
+                panic!(
+                    "{}: dataset lock file name is not valid UTF-8",
+                    e.path().to_string_lossy()
+                );
+            };
+            name.ends_with(".lock.toml")
         })
         .any(|e| {
             let lock = std::fs::read_to_string(e.path()).expect("dataset lock file");
@@ -364,5 +370,18 @@ mod tests {
         std::fs::write(dir.join("real.lock.toml"), entry).unwrap();
         assert!(lock_lists(&dir, "ghost", "abc"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[should_panic(expected = "not valid UTF-8")]
+    fn non_utf8_lock_name_panics_naming_the_path() {
+        use std::os::unix::ffi::OsStringExt;
+        let dir = std::env::temp_dir().join(format!("nb-kit-bad-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = std::ffi::OsString::from_vec(b"bad-\xff.lock.toml".to_vec());
+        std::fs::write(dir.join(bad), "[[datasets]]\nid = \"x\"\n").unwrap();
+        // Never reached past the bad name: the panic fires while the directory is scanned.
+        let _ = lock_lists(&dir, "x", "abc");
     }
 }
