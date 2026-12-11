@@ -300,15 +300,28 @@ pub fn assert_locked(id: &str, csv: &[u8]) {
         "/../../site/content/notebooks/locks"
     );
     let hash = crate::crypto::sha256_hex(csv);
-    let found = std::fs::read_dir(dir)
+    assert!(
+        lock_lists(std::path::Path::new(dir), id, &hash),
+        "{id} needs sha256 {hash}"
+    );
+}
+
+/// Same rule as `site-prerender` `load_dataset_locks`: only `*.lock.toml` files are dataset locks.
+#[cfg(test)]
+fn lock_lists(dir: &std::path::Path, id: &str, hash: &str) -> bool {
+    std::fs::read_dir(dir)
         .expect("dataset locks dir")
         .filter_map(Result::ok)
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.ends_with(".lock.toml"))
+        })
         .any(|e| {
             let lock = std::fs::read_to_string(e.path()).expect("dataset lock file");
             lock.split("[[datasets]]")
-                .any(|s| s.contains(id) && s.contains(&hash))
-        });
-    assert!(found, "{id} needs sha256 {hash}");
+                .any(|s| s.contains(id) && s.contains(hash))
+        })
 }
 
 #[cfg(test)]
@@ -339,5 +352,17 @@ mod tests {
         sel.select(2);
         assert_eq!(chosen(&sel, 5, 2).len(), 5);
         assert_eq!(chosen(&sel, 5, 1), vec![2]);
+    }
+
+    #[test]
+    fn only_lock_toml_files_count_as_dataset_locks() {
+        let dir = std::env::temp_dir().join(format!("nb-kit-locks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = "[[datasets]]\nid = \"ghost\"\nsha256 = \"abc\"\n";
+        std::fs::write(dir.join("notes.toml"), entry).unwrap();
+        assert!(!lock_lists(&dir, "ghost", "abc"));
+        std::fs::write(dir.join("real.lock.toml"), entry).unwrap();
+        assert!(lock_lists(&dir, "ghost", "abc"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

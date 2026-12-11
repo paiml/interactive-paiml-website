@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const MODEL_FAMILIES: &[(&str, &str)] = &[
     ("linear", "Linear & Generalized Models"),
@@ -1227,32 +1227,33 @@ struct DatasetLockId {
 }
 
 /// Dataset id -> the lock file that lists it, read from every `*.lock.toml` in `dir` in name order.
-/// An id listed twice is refused, and the error names both files.
+/// An id listed twice is refused, and the error names both files (or the one file).
+/// A file name that is not UTF-8 is refused by path, not skipped.
 pub fn load_dataset_locks(dir: &Path) -> Result<BTreeMap<String, String>, String> {
-    let mut paths: Vec<_> = fmt_err(dir, fs::read_dir(dir))?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.ends_with(".lock.toml"))
-        })
-        .collect();
+    let mut paths: Vec<(String, PathBuf)> = Vec::new();
+    for entry in fmt_err(dir, fs::read_dir(dir))?.filter_map(Result::ok) {
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str() else {
+            return Err(format!(
+                "{}: dataset lock file name is not valid UTF-8",
+                entry.path().to_string_lossy()
+            ));
+        };
+        if name.ends_with(".lock.toml") {
+            paths.push((name.to_string(), entry.path()));
+        }
+    }
     paths.sort();
     let mut owner: BTreeMap<String, String> = BTreeMap::new();
-    for p in paths {
-        let name = p
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default()
-            .to_string();
+    for (name, p) in paths {
         let file: DatasetLockFile = read_toml(&p)?;
         for d in file.datasets {
             if let Some(first) = owner.get(&d.id) {
-                return Err(format!(
-                    "duplicate dataset id '{}' in {first} and {name}",
-                    d.id
-                ));
+                return Err(if *first == name {
+                    format!("dataset id '{}' is repeated within {name}", d.id)
+                } else {
+                    format!("duplicate dataset id '{}' in {first} and {name}", d.id)
+                });
             }
             owner.insert(d.id, name.clone());
         }
@@ -1864,6 +1865,37 @@ mod tests {
         let err = load_dataset_locks(&dir).unwrap_err();
         assert!(
             err.contains("a.lock.toml") && err.contains("b.lock.toml"),
+            "{err}"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dataset_lock_repeated_within_one_file_is_named_once() {
+        let dir = std::env::temp_dir().join(format!("rm14-twice-locks-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("c.lock.toml"),
+            "[[datasets]]\nid = \"twice\"\n[[datasets]]\nid = \"twice\"\n",
+        )
+        .unwrap();
+        let err = load_dataset_locks(&dir).unwrap_err();
+        assert_eq!(err, "dataset id 'twice' is repeated within c.lock.toml");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dataset_lock_non_utf8_name_is_an_error_not_skipped() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let dir = std::env::temp_dir().join(format!("rm14-bad-name-locks-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let bad = dir.join(OsString::from_vec(b"bad-\xff.lock.toml".to_vec()));
+        fs::write(&bad, "[[datasets]]\nid = \"x\"\n").unwrap();
+        let err = load_dataset_locks(&dir).unwrap_err();
+        assert!(
+            err.contains("not valid UTF-8") && err.contains("bad-"),
             "{err}"
         );
         fs::remove_dir_all(&dir).unwrap();
