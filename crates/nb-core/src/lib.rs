@@ -10,6 +10,7 @@ pub mod fmt;
 pub mod keys;
 pub mod markdown;
 pub mod stat_lab;
+pub mod stat_plot;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub mod web_dom;
