@@ -162,7 +162,7 @@ mod tests {
         const NAN_I: [f64; 3] = [0.5, f64::NAN, 0.0];
         const NAN_R: [f64; 3] = [0.5, 0.5, f64::NAN];
         const NAN_SI: [f64; 3] = [f64::NAN, f64::NAN, 0.0];
-        let cases: [Case; 32] = [
+        let cases: [Case; 39] = [
             (f64::NAN, 0.0, 0.5, 0, I0, nf(Real::Beta)),
             (2.0, f64::NAN, 0.5, 10, I0, nf(Real::Gamma)),
             (2.0, 1.0, f64::INFINITY, 10, I0, nf(Real::Step)),
@@ -202,6 +202,20 @@ mod tests {
             // Only stage 2 leaves [-1, 2]: its s is -1.14 and its r is 2.1. Stages 3 and 4 are inside,
             // so a check that skips stage 2 would accept this step.
             (31.0, 5.0, 1.0, 1, [0.1, 0.8, 0.1], div(1)),
+            // B1: stages (0, 0, 1), (0, 1, 0), (0, -1, 2): i = -1 and r = 2 are inside.
+            (1.0, 2.0, 1.0, 1, [0.0, 1.0, 0.0], Ok(())),
+            // B1: stage 4 is (-0.198, -0.881, 0.9 + 5.5 * 0.2143 = 2.0788): only r is out.
+            (17.5, 5.5, 1.0, 1, [0.05, 0.05, 0.9], div(1)),
+            // B1: stage 4 is (0.0487, -1.0258, 1.9771): only i is out, by 0.026.
+            (0.5, 3.0, 1.0, 1, [0.0625, 0.25, 0.6875], div(1)),
+            // B4: stage 2 is (0.45, 0.243, 0.307); stage 3 is (-1.834, -0.004, 2.838): only stage 3 is out.
+            (50.0, 22.7, 1.0, 1, [0.9, 0.02, 0.08], div(1)),
+            // B5: step 1 stages lie in the box; step 2 stage 4 is (0, -2.4223, 3.4223).
+            (1.0, 3.5, 1.0, 2, [0.0, 0.125, 0.875], div(2)),
+            // B6: r = 1.0 is accepted; i = 0, so every stage equals the input.
+            (2.0, 1.0, 0.5, 1, [0.0, 0.0, 1.0], Ok(())),
+            // StateSum: 5e-13 is within the 1e-12 tolerance.
+            (2.0, 1.0, 0.5, 1, [0.5, 0.5, 5e-13], Ok(())),
         ];
         for (i, (b, g, h, n, init, want)) in cases.into_iter().enumerate() {
             assert_eq!(integrate(b, g, h, n, init).map(|_| ()), want, "case {i}");
@@ -215,9 +229,10 @@ mod tests {
 
     #[test]
     fn trajectory_checks() {
-        // One step with s = 0: beta s i is zero, gamma h = 1 gives 3/8, so i = 3/16 and r = 13/16.
+        // One step with s = 0: i1 = i R(-gamma h), R(z) = 1 + z + z^2/2 + z^3/6 + z^4/24.
+        // R(-1) = 3/8, so i1 = 1/2 * 3/8 = 3/16 and r1 = 13/16.
         // No infection: the trajectory never moves. Drift: the floating-point sum stays near its exact value.
-        let trials: [Trial; 3] = [
+        let trials: [Trial; 5] = [
             (0.001, 1.0, 1.0, 1, [0.0, 0.5, 0.5], |t| {
                 t[1][0] == 0.0
                     && (t[1][1] - 3.0 / 16.0).abs() < 1e-12
@@ -229,6 +244,15 @@ mod tests {
             (2.0, 1.0, 0.1, 200, [0.9, 0.1, 0.0], |t| {
                 let sum = |y: &[f64; 3]| y[0] + y[1] + y[2];
                 (sum(&t[200]) - sum(&t[0])).abs() < 1e-10
+            }),
+            // B2: h = 0.5, gamma 2, s = 0: gamma h = 1, so i1 = R(-1) = 3/8 and r1 = 5/8.
+            (1.0, 2.0, 0.5, 1, [0.0, 1.0, 0.0], |t| {
+                (t[1][1] - 0.375).abs() < 1e-12 && (t[1][2] - 0.625).abs() < 1e-12
+            }),
+            // B3: s1 = 1/2 - (1/6)(0.5 + 2*0.374875 + 2*0.429500 + 0.130962) = 0.126715;
+            // i1 = 1/2 + (1/6)(0.4995 + 2*0.374125 + 2*0.428813 + 0.130033) = 0.872568.
+            (2.0, 0.001, 1.0, 1, [0.5, 0.5, 0.0], |t| {
+                (t[1][0] - 0.126715).abs() < 1e-4 && (t[1][1] - 0.872568).abs() < 1e-4
             }),
         ];
         for (i, (b, g, h, n, init, check)) in trials.into_iter().enumerate() {
