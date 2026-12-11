@@ -191,7 +191,10 @@ mod tests {
         // Additive v(S) = |S|: every d = 1 and C(9, k) w(k) = 1/10, summed over k = 0..9, gives 1.
         let v: Vec<f64> = (0..1024_usize).map(|s| s.count_ones() as f64).collect();
         let phi = shapley(10, &v).unwrap();
-        assert!(phi.iter().all(|g| (g - 1.0).abs() <= 1e-12), "phi = {phi:?}");
+        assert!(
+            phi.iter().all(|g| (g - 1.0).abs() <= 1e-12),
+            "phi = {phi:?}"
+        );
     }
 
     #[test]
