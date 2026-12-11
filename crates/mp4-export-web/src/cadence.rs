@@ -482,6 +482,16 @@ pub fn worker_retry_tier(
     (frame_idx <= 1).then(|| actual.fallback().unwrap_or(actual))
 }
 
+/// Whether the export UI may offer `tier` for a source whose on-page stage is `src_h` pixels tall
+/// (EXPORT-QUALITY T4h, #344). A tier at or below 1080p is always offered. A taller tier is
+/// offered only when its true upscale factor `tier_h / src_h` is at most 2.0, written as
+/// `tier_h <= 2 * src_h` in integers so the 2.0x boundary is exact.
+#[must_use]
+pub fn tier_offered(src_h: u32, tier: ExportTier) -> bool {
+    let tier_h = u64::from(tier.dims().1);
+    tier_h <= 1080 || tier_h <= 2 * u64::from(src_h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -743,5 +753,65 @@ mod tests {
             assert!(bytes_at_limit <= MAX_MANUAL_BYTES as u64);
             assert!(t.manual_limit_secs() <= MAX_MANUAL_SECS);
         }
+    }
+
+    #[test]
+    fn tier_offered_table_for_each_source_height() {
+        // Columns: [4k60, 1440p60, 1080p60, 720p30]. Hand-derived from `tier_h <= 2 * src_h`:
+        // 4K needs src_h >= 1080 (2160 <= 2 * 1080); 1440p needs src_h >= 720 (1440 <= 2 * 720).
+        type Case<'a> = (&'a str, u32, [bool; 4]);
+        let cases: [Case<'_>; 6] = [
+            // 2 * 381 = 762: 1440 > 762 and 2160 > 762, so only 1080p and 720p.
+            ("381", 381, [false, false, true, true]),
+            // 2 * 540 = 1080: 1440 > 1080 and 2160 > 1080.
+            ("540", 540, [false, false, true, true]),
+            // 2 * 720 = 1440: 1440 <= 1440 (exactly 2.0x, offered); 2160 > 1440.
+            ("720", 720, [false, true, true, true]),
+            // 2 * 1080 = 2160: 2160 <= 2160 (exactly 2.0x, offered); 1440 <= 2160.
+            ("1080", 1080, [true, true, true, true]),
+            // 2 * 1440 = 2880: 2160 and 1440 both fit under 2.0x.
+            ("1440", 1440, [true, true, true, true]),
+            // 2 * 2160 = 4320: every tier fits.
+            ("2160", 2160, [true, true, true, true]),
+        ];
+        let order = [
+            ExportTier::Uhd4k60,
+            ExportTier::Qhd1440p60,
+            ExportTier::Hd1080p60,
+            ExportTier::Hd720p30,
+        ];
+        for (label, src_h, want) in cases {
+            for (tier, expected) in order.iter().zip(want) {
+                assert_eq!(
+                    tier_offered(src_h, *tier),
+                    expected,
+                    "src {label}, tier {}",
+                    tier.tag()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tier_offered_two_x_boundary_is_inclusive() {
+        // 1440p at 720: 1440 <= 1440 is offered. At 719: 2 * 719 = 1438 < 1440, hidden.
+        assert!(tier_offered(720, ExportTier::Qhd1440p60));
+        assert!(!tier_offered(719, ExportTier::Qhd1440p60));
+        // 4K at 1080: 2160 <= 2160 is offered. At 1079: 2 * 1079 = 2158 < 2160, hidden.
+        assert!(tier_offered(1080, ExportTier::Uhd4k60));
+        assert!(!tier_offered(1079, ExportTier::Uhd4k60));
+    }
+
+    #[test]
+    fn tier_offered_at_or_below_1080p_ignores_source_height() {
+        // 1080p at 381: 2 * 381 = 762 < 1080, so only the `tier_h <= 1080` clause offers it.
+        assert!(tier_offered(381, ExportTier::Hd1080p60));
+        // Zero source height: 2 * 0 = 0, so 720p and 1080p stay offered; both taller tiers hide.
+        assert!(tier_offered(0, ExportTier::Hd720p30));
+        assert!(tier_offered(0, ExportTier::Hd1080p60));
+        assert!(!tier_offered(0, ExportTier::Qhd1440p60));
+        assert!(!tier_offered(0, ExportTier::Uhd4k60));
+        // The doubled height is computed in u64, so the largest u32 cannot overflow.
+        assert!(tier_offered(u32::MAX, ExportTier::Uhd4k60));
     }
 }
