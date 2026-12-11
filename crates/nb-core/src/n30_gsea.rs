@@ -25,8 +25,8 @@
 //! Numerics: Neumaier summation for `S` and each running sum. With `u = 2^-53` and `e` the
 //! relative error of `powf` (libm, uncontrolled): `|R_i - exact| <= 2e + 9u + O(n u^2)`, from
 //! `S` relative error `e + 2u`, member steps `2e + 4u` relative, miss steps `u / M` absolute,
-//! and Neumaier error `4u`. Every weight is normal in the domain: `|s|^p` in `[1e-200, 1e24]`,
-//! `S <= 2e28`, `|R_i| <= 2`.
+//! and Neumaier error `4u`. Nonzero weights are normal: `|s|^p` in `[1e-200, 1e24]`; a zero score
+//! gives weight 0. `S <= 2e28`, `|R_i| <= 2`; a nonzero `w/S` is at least `1e-200/2e28 = 5e-229`.
 
 /// Failure of an enrichment score call. See the module doc for the check order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
