@@ -1013,6 +1013,8 @@ const BUTTONS: &[(NotebookId, [&str; 3])] = &[
         NotebookId::N14Conformal,
         ["method=0", "method=1", "shift=1.00"],
     ),
+    #[cfg(feature = "pack10")]
+    (NotebookId::N10Power, ["tails=2", "tails=1", "n=30"]),
 ];
 
 /// The Scenario and Falsify buttons of `id`; notebooks built on `nb_kit` keep theirs there.
