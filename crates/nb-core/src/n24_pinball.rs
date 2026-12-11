@@ -11,9 +11,14 @@ pub const MAX_POINTS: usize = 512;
 pub enum PinballError {
     TauOutOfRange(f64),
     Empty,
-    LengthMismatch { left: usize, right: usize },
+    LengthMismatch {
+        left: usize,
+        right: usize,
+    },
     NonFinite,
     Overflow,
+    /// Fewer than two distinct x: the slope is unidentifiable, the minimiser is not
+    /// unique, so the kernel refuses instead of choosing a line.
     DegenerateX,
     TooLarge(usize),
 }
@@ -33,6 +38,10 @@ pub fn pinball_loss(y: &[f64], yhat: &[f64], tau: f64) -> Result<f64, PinballErr
 }
 
 /// Fits `y ~ a + b * x` by minimising the mean pinball loss. Returns `(a, b)`.
+///
+/// Contract: the minimiser over lines through two points with distinct x (first pair wins
+/// ties). If every x is equal (incl. one point) every slope gives the same loss, so the
+/// minimiser is not unique: `DegenerateX`, not a chosen line. Overflow refuses the whole fit.
 pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), PinballError> {
     check_tau(tau)?;
     check_shapes(x.len(), y.len())?;
