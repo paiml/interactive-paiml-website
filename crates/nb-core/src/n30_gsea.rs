@@ -29,12 +29,13 @@
 //! score gives 0; nonzero weights are in `[1e-200, 1e24]`; `S <= 2e28`, `|R_i| <= 1`; a nonzero
 //! `w/S` is at least `5e-229`. `S = 0` (possible only for `p > 0`) returns `ZeroWeight`.
 //!
-//! Permutation p (`permutation_p`): seed `u64`, `B` in `1..=10000`. Each shuffle starts from the observed
-//! flags, runs Fisher-Yates (`i` from `n-1` down to 1, swap `i` with a draw in `0..=i`); a draw in `0..r`
-//! rejects SplitMix64 outputs `x < 2^64 mod r` and returns `x % r` (uniform only if the raw outputs are).
-//! Count = shuffles with `|ES| >= |ES_observed|` (exact f64 equality, no tolerance); a shuffle with member
-//! weight sum 0 returns `ZeroWeight` (row 10). `p = (1 + count) / (1 + B)`, `p >= 1/10001`; one correctly
-//! rounded division, error at most `2^-53 * p`.
+//! Permutation p (`permutation_p`): seed `u64`, `B` in `1..=10000`. Each shuffle starts from the
+//! observed flags and runs Fisher-Yates (`i` from `n-1` down to 1, swap `i` with a draw in `0..=i`).
+//! A draw in `0..r` takes SplitMix64 outputs `x`, rejects `x < 2^64 mod r`, returns `x % r` (uniform
+//! only if the raw outputs are; SplitMix64 is not proven uniform). Count = shuffles with
+//! `|ES| >= |ES_observed|` (ties: exact equality of computed f64s, no tolerance). A shuffle whose
+//! member weight sum is 0 returns `ZeroWeight` (row 10). `p = (1 + count) / (1 + B)`, `p >= 1/10001`;
+//! one correctly rounded division, error at most `2^-53 * p`.
 
 /// Failure of an enrichment score call. See the module doc for the check order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,7 +151,8 @@ impl SplitMix64 {
     }
 }
 
-/// Uniform draw in `0..range` (`range >= 1`): raw `x` below `2^64 mod range` is rejected, else `x % range`.
+/// Uniform draw in `0..range` (`range >= 1`): a raw `x` below `2^64 mod range` is rejected, else `x % range`.
+/// The accepted raw values are a multiple of `range` in count, so each residue is equally likely.
 fn bounded(next: &mut impl FnMut() -> u64, range: u64) -> u64 {
     let threshold = range.wrapping_neg() % range;
     loop {
@@ -324,8 +326,7 @@ mod tests {
 
     #[test]
     fn shuffle_by_hand() {
-        // n = 4, flags [T,F,F,F], draws [3,0,3,0]: i=3 j=3 no-op; i=2 rejects 0, j=3%3=0 gives [F,F,T,F];
-        // i=1 j=0 swaps two falses.
+        // n = 4, flags [T,F,F,F], draws [3,0,3,0]: i=3 j=3 no-op; i=2 rejects 0, j=3%3=0 gives [F,F,T,F]; i=1 j=0 swaps falses.
         let mut flags = [true, false, false, false];
         shuffle(&mut flags, &mut draws(&[3, 0, 3, 0]));
         assert_eq!(flags, [false, false, true, false]);
