@@ -623,6 +623,21 @@ mod tests {
     }
 
     #[test]
+    fn upscale_label_pads_the_fraction_below_ten() {
+        // f64 1.05 = 1.0500000000000000444; x100 = 105.00000000000000444, which rounds to the
+        // nearest f64 105.0 (ulp near 105 is 1.4e-14). round -> 105 -> whole 1, frac 5 -> "1.05x".
+        assert_eq!(upscale_label(1.05), "1.05x");
+        // f64 1.09 = 1.0900000000000000355; x100 -> 109.0 -> frac 9 (still padded) -> "1.09x".
+        assert_eq!(upscale_label(1.09), "1.09x");
+        // 1.10 -> 110 -> frac 10 is not padded -> "1.10x".
+        assert_eq!(upscale_label(1.10), "1.10x");
+        // f64 2.10 = 2.1000000000000000888; x100 -> 210.0 -> "2.10x".
+        assert_eq!(upscale_label(2.10), "2.10x");
+        // 1.0 -> 100 -> frac 0 -> "1.00x".
+        assert_eq!(upscale_label(1.0), "1.00x");
+    }
+
+    #[test]
     fn src_scale_tag_names_source_and_true_scale() {
         // No bands yet: empty suffix.
         assert_eq!(src_scale_tag(678, 381, 1920, None), "");
