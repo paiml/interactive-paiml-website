@@ -55,7 +55,6 @@ pub fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     type Case<'a> = (f64, f64, f64, usize, [f64; 3], &'a str);
 
     #[test]
@@ -106,6 +105,10 @@ mod tests {
         }
         assert!(dec.windows(2).all(|w| w[1][1] < w[0][1]));
         assert!(dec[20][1] < 1e-6);
+        for n in [1, 10, 200] {
+            let t = trajectory_value(0.001, 2.0, 0.5, n, [0.3, 0.5, 0.2]).unwrap();
+            assert_eq!(t.len(), n + 1);
+        }
     }
 
     #[test]
