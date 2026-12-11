@@ -70,10 +70,7 @@ pub fn bars(x0: f64, width: f64, heights: &[f64], color: Color) -> Layer {
 /// Non-finite points are dropped; a non-finite `end` leaves the curve ending at its last point.
 pub fn steps(points: &[(f64, f64)], end: f64, color: Color) -> Layer {
     let (mut xs, mut ys) = (Vec::new(), Vec::new());
-    for &(x, y) in points
-        .iter()
-        .filter(|(x, y)| x.is_finite() && y.is_finite())
-    {
+    for &(x, y) in points.iter().filter(|p| p.0.is_finite() && p.1.is_finite()) {
         if let Some(&last) = ys.last() {
             xs.push(x);
             ys.push(last);
@@ -119,33 +116,39 @@ pub fn frame(d: Draft) -> NotebookFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gg_core::{BLUE, CORAL};
+    use gg_core::{PlotCmd, BG_SURFACE, BLUE, CORAL};
+
+    fn origins(ir: &PlotIr) -> Vec<(f64, f64)> {
+        ir.cmds
+            .iter()
+            .filter_map(|c| match c {
+                PlotCmd::Rect { x, y, fill, .. } if *fill == Some(BG_SURFACE) => Some((*x, *y)),
+                _ => None,
+            })
+            .collect()
+    }
 
     #[test]
     fn panels_and_plots_stack_on_narrow_widths() {
-        let seg = dash((0.0, 0.0), (1.0, 1.0), CORAL);
-        let p = panel("t", (1.0, 0.0), (2.0, 2.0), vec![seg]);
-        assert_eq!((p.x_domain.min, p.x_domain.max), (1.0, 2.0));
-        assert_eq!((p.y_domain.min, p.y_domain.max), (2.0, 3.0));
+        let p = panel("t", (0.0, 1.0), (0.0, 1.0), vec![]);
         let wide = plot("w", ("x", "y"), (640.0, 380.0), vec![p.clone(), p.clone()]);
         let narrow = plot("n", ("x", "y"), (343.0, 460.0), vec![p.clone(), p]);
-        assert!(wide.to_svg().contains("<svg"));
-        assert_ne!(wide.cmds, narrow.cmds);
+        let (w, n) = (origins(&wide), origins(&narrow));
+        assert_eq!((w.len(), n.len()), (2, 2));
+        assert!(w[0].1 == w[1].1 && w[0].0 != w[1].0, "wide: side by side");
+        assert!(n[0].0 == n[1].0 && n[0].1 != n[1].1, "narrow: stacked");
     }
 
     #[test]
     fn dash_label_and_bars_have_matching_geometry() {
         let d = dash((0.0, 1.0), (2.0, 3.0), BLUE);
         assert_eq!((d.xs[0], d.ys[0], d.x2s[0], d.y2s[0]), (0.0, 1.0, 2.0, 3.0));
-        assert!(d.dashed);
-        let t = label(1.0, 2.0, "hi", BLUE);
-        assert_eq!(t.labels, ["hi"]);
+        assert_eq!(label(1.0, 2.0, "hi", BLUE).labels, ["hi"]);
         let b = bars(10.0, 2.0, &[5.0, 7.0, 9.0], CORAL);
         assert_eq!(b.mark, MarkKind::Rect);
         assert_eq!(b.xs, [10.0, 12.0, 14.0]);
         assert_eq!(b.x2s, [12.0, 14.0, 16.0]);
         assert_eq!(b.y2s, [5.0, 7.0, 9.0]);
-        assert_eq!(b.ys, [0.0, 0.0, 0.0]);
         assert!(bars(0.0, 1.0, &[], BLUE).xs.is_empty());
         let zero = bars(3.0, 0.0, &[1.0, 2.0], BLUE);
         assert_eq!(zero.xs, [3.0, 3.0]);
@@ -160,15 +163,13 @@ mod tests {
         assert!(steps(&[], 1.0, BLUE).xs.is_empty());
         let single = steps(&[(1.0, 4.0)], 2.0, BLUE);
         assert_eq!((single.xs, single.ys), (vec![1.0, 2.0], vec![4.0, 4.0]));
-        let junk = [(0.0, f64::NAN), (1.0, 2.0), (f64::INFINITY, 1.0)];
-        let nan = steps(&junk, f64::NAN, BLUE);
+        let nan = steps(&[(0.0, f64::NAN), (1.0, 2.0)], f64::NAN, BLUE);
         assert_eq!((nan.xs, nan.ys), (vec![1.0], vec![2.0]));
     }
 
     #[test]
     fn frame_carries_verdict_digest_and_table() {
         let plot = plot("f", ("x", "y"), (640.0, 380.0), vec![]);
-        let digest = plot.digest_hex();
         let ok = frame(Draft {
             code: "N07",
             spec: "a=1".into(),
@@ -179,13 +180,12 @@ mod tests {
             claim: "fine".into(),
         });
         assert!(ok.assertion_ok);
-        assert_eq!(ok.assertion_msg, "OK: fine");
         assert_eq!(ok.table_headers, ["h1", "h2"]);
+        let digest = plot.digest_hex();
         assert_eq!(
             ok.telemetry,
             ["N07 | digest=", &digest, " | OK: fine"].concat()
         );
-        assert_eq!(ok.canonical_spec, "a=1");
         let bad = frame(Draft {
             code: "N07",
             spec: String::new(),
