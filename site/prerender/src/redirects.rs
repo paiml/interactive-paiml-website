@@ -167,6 +167,16 @@ mod tests {
         }
         assert_eq!(n(&[row("/", "/games/")]), 1);
         assert!(check_table(&[row("/old/", "/")], |_| true).is_empty());
+        let dup = [row("/x/", "/games/"), row("/x/", "/games/")];
+        assert_eq!(check_table(&dup, |_| true).len(), 2);
+        assert_eq!(
+            check_table(&[row("/old/", "/nowhere/")], |_| false).len(),
+            1
+        );
+        assert_eq!(
+            check_table(&[row("/a/", "/b/"), row("/b/", "/a/")], |_| true).len(),
+            2
+        );
     }
 
     #[test]
