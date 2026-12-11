@@ -295,12 +295,51 @@ pub fn buttons(id: NotebookId) -> [&'static str; 3] {
 /// The dataset lock must list `id` with the hash of exactly these bytes.
 #[cfg(test)]
 pub fn assert_locked(id: &str, csv: &[u8]) {
-    let lock = include_str!("../../../site/content/notebooks/notebooks-datasets.lock.toml");
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../site/content/notebooks/locks"
+    );
     let hash = crate::crypto::sha256_hex(csv);
-    let found = lock
-        .split("[[datasets]]")
-        .any(|s| s.contains(id) && s.contains(&hash));
-    assert!(found, "{id} needs sha256 {hash}");
+    assert!(
+        lock_lists(std::path::Path::new(dir), id, &hash),
+        "{id} needs sha256 {hash}"
+    );
+}
+
+/// Same rule as `site-prerender` `load_dataset_locks`: only `*.lock.toml` files are dataset locks,
+/// and a file name that is not UTF-8 is a panic naming the path, never a silent skip.
+/// Within one `[[datasets]]` section the id must match exactly and the hash must equal
+/// `source_sha256` or `normalized_sha256` (no substring matches).
+#[cfg(test)]
+fn lock_lists(dir: &std::path::Path, id: &str, hash: &str) -> bool {
+    let id_line = format!("id = \"{id}\"");
+    let hash_lines = [
+        format!("source_sha256 = \"{hash}\""),
+        format!("normalized_sha256 = \"{hash}\""),
+    ];
+    std::fs::read_dir(dir)
+        .expect("dataset locks dir")
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let file_name = e.file_name();
+            let Some(name) = file_name.to_str() else {
+                panic!(
+                    "{}: dataset lock file name is not valid UTF-8",
+                    e.path().to_string_lossy()
+                );
+            };
+            name.ends_with(".lock.toml")
+        })
+        .any(|e| {
+            let path = e.path();
+            let lock = std::fs::read_to_string(&path)
+                .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            lock.split("[[datasets]]").any(|s| {
+                let lines: Vec<&str> = s.lines().map(str::trim).collect();
+                lines.contains(&id_line.as_str())
+                    && hash_lines.iter().any(|h| lines.contains(&h.as_str()))
+            })
+        })
 }
 
 #[cfg(test)]
@@ -331,5 +370,58 @@ mod tests {
         sel.select(2);
         assert_eq!(chosen(&sel, 5, 2).len(), 5);
         assert_eq!(chosen(&sel, 5, 1), vec![2]);
+    }
+
+    #[test]
+    fn only_lock_toml_files_count_as_dataset_locks() {
+        let dir = std::env::temp_dir().join(format!("nb-kit-locks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = "[[datasets]]\nid = \"ghost\"\nsource_sha256 = \"abc\"\n";
+        std::fs::write(dir.join("notes.toml"), entry).unwrap();
+        assert!(!lock_lists(&dir, "ghost", "abc"));
+        std::fs::write(dir.join("real.lock.toml"), entry).unwrap();
+        assert!(lock_lists(&dir, "ghost", "abc"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn id_must_match_exactly_and_hash_must_sit_in_the_same_section() {
+        let dir = std::env::temp_dir().join(format!("nb-kit-exact-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lock = "[[datasets]]\nid = \"synth-pca-table\"\nnormalized_sha256 = \"def\"\n\
+                    [[datasets]]\nid = \"other\"\nsource_sha256 = \"zzz\"\n";
+        std::fs::write(dir.join("real.lock.toml"), lock).unwrap();
+        assert!(lock_lists(&dir, "synth-pca-table", "def"));
+        assert!(
+            !lock_lists(&dir, "synth", "def"),
+            "a prefix id is not locked"
+        );
+        assert!(!lock_lists(&dir, "synth-pca-table", "abc"), "wrong hash");
+        assert!(
+            !lock_lists(&dir, "other", "def"),
+            "hash from another section"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[should_panic(expected = "x.lock.toml")]
+    fn unreadable_lock_panics_naming_the_path() {
+        let dir = std::env::temp_dir().join(format!("nb-kit-dir-lock-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("x.lock.toml")).unwrap();
+        let _ = lock_lists(&dir, "x", "abc");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[should_panic(expected = "not valid UTF-8")]
+    fn non_utf8_lock_name_panics_naming_the_path() {
+        use std::os::unix::ffi::OsStringExt;
+        let dir = std::env::temp_dir().join(format!("nb-kit-bad-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = std::ffi::OsString::from_vec(b"bad-\xff.lock.toml".to_vec());
+        std::fs::write(dir.join(bad), "[[datasets]]\nid = \"x\"\n").unwrap();
+        // Never reached past the bad name: the panic fires while the directory is scanned.
+        let _ = lock_lists(&dir, "x", "abc");
     }
 }

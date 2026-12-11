@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const MODEL_FAMILIES: &[(&str, &str)] = &[
     ("linear", "Linear & Generalized Models"),
@@ -1213,6 +1213,64 @@ fn validate_notebooks(entries: &[NotebookEntry]) -> Result<(), String> {
     Ok(())
 }
 
+/// One dataset lock per notebook pack: `notebooks/locks/<pack>.lock.toml`.
+#[derive(Deserialize)]
+struct DatasetLockFile {
+    #[serde(default)]
+    datasets: Vec<DatasetLockId>,
+    /// Every top-level key besides `datasets`, `schema_version` and `vintage_date`
+    /// is refused, so a typo'd table cannot be dropped silently.
+    #[serde(flatten)]
+    other: BTreeMap<String, toml::Value>,
+}
+
+#[derive(Deserialize)]
+struct DatasetLockId {
+    id: String,
+}
+
+/// Dataset id -> the lock file that lists it, read from every `*.lock.toml` in `dir` in name order.
+/// An id listed twice is refused, and the error names both files (or the one file).
+/// A file name that is not UTF-8 is refused by path, not skipped.
+pub fn load_dataset_locks(dir: &Path) -> Result<BTreeMap<String, String>, String> {
+    let mut paths: Vec<(String, PathBuf)> = Vec::new();
+    for entry in fmt_err(dir, fs::read_dir(dir))?.filter_map(Result::ok) {
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str() else {
+            return Err(format!(
+                "{}: dataset lock file name is not valid UTF-8",
+                entry.path().to_string_lossy()
+            ));
+        };
+        if name.ends_with(".lock.toml") {
+            paths.push((name.to_string(), entry.path()));
+        }
+    }
+    paths.sort();
+    let mut owner: BTreeMap<String, String> = BTreeMap::new();
+    for (name, p) in paths {
+        let file: DatasetLockFile = read_toml(&p)?;
+        if let Some(key) = file
+            .other
+            .keys()
+            .find(|k| !matches!(k.as_str(), "schema_version" | "vintage_date"))
+        {
+            return Err(format!("{name}: unknown top-level key '{key}'"));
+        }
+        for d in file.datasets {
+            if let Some(first) = owner.get(&d.id) {
+                return Err(if *first == name {
+                    format!("dataset id '{}' is repeated within {name}", d.id)
+                } else {
+                    format!("duplicate dataset id '{}' in {first} and {name}", d.id)
+                });
+            }
+            owner.insert(d.id, name.clone());
+        }
+    }
+    Ok(owner)
+}
+
 pub fn load_notebooks_dir(dir: &Path) -> Result<Vec<NotebookEntry>, String> {
     let mut paths: Vec<_> = fmt_err(dir, fs::read_dir(dir))?
         .filter_map(Result::ok)
@@ -1495,6 +1553,7 @@ pub fn load_catalog(content_dir: &Path) -> Result<Content, String> {
     validate_games(&games)?;
     let finance = load_finance_dir(&content_dir.join("finance"))?;
     let notebooks = load_notebooks_dir(&content_dir.join("notebooks"))?;
+    load_dataset_locks(&content_dir.join("notebooks/locks"))?;
     let game_studio: GameStudioEntry = read_toml(&content_dir.join("games/studio.toml"))?;
     validate_game_studio(&game_studio)?;
     let terminals = load_terminals(content_dir)?;
@@ -1798,6 +1857,82 @@ mod tests {
         let mut empty_panel = c.cheatsheets.clone();
         empty_panel[0].panels[0].heading = " ".into();
         assert!(validate_cheatsheets(&empty_panel).is_err());
+    }
+
+    #[test]
+    fn dataset_locks_load_from_every_pack_and_refuse_duplicates() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/notebooks/locks");
+        let ids = load_dataset_locks(&root).expect("loads");
+        assert_eq!(ids.len(), 15);
+        assert_eq!(ids["synth-pca-table"], "wave2-n11-n14.lock.toml");
+        assert_eq!(ids["ford-scarlet-tiger-moth"], "seed-notebooks.lock.toml");
+        assert!(load_dataset_locks(&root.join("missing")).is_err());
+
+        let dir = std::env::temp_dir().join(format!("dataset-locks-dup-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.lock.toml"), "[[datasets]]\nid = \"same\"\n").unwrap();
+        fs::write(dir.join("b.lock.toml"), "[[datasets]]\nid = \"same\"\n").unwrap();
+        let err = load_dataset_locks(&dir).unwrap_err();
+        assert!(
+            err.contains("a.lock.toml") && err.contains("b.lock.toml"),
+            "{err}"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dataset_lock_repeated_within_one_file_is_named_once() {
+        let dir = std::env::temp_dir().join(format!("dataset-locks-twice-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("c.lock.toml"),
+            "[[datasets]]\nid = \"twice\"\n[[datasets]]\nid = \"twice\"\n",
+        )
+        .unwrap();
+        let err = load_dataset_locks(&dir).unwrap_err();
+        assert_eq!(err, "dataset id 'twice' is repeated within c.lock.toml");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dataset_lock_unknown_top_level_key_is_refused() {
+        let dir = std::env::temp_dir().join(format!("dataset-locks-typo-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.lock.toml"), "[[datasets]]\nid = \"same\"\n").unwrap();
+        fs::write(dir.join("b.lock.toml"), "[[dataset]]\nid = \"same\"\n").unwrap();
+        let err = load_dataset_locks(&dir).unwrap_err();
+        assert_eq!(err, "b.lock.toml: unknown top-level key 'dataset'");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dataset_lock_loader_skips_files_that_are_not_lock_files() {
+        let dir = std::env::temp_dir().join(format!("dataset-locks-skip-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.lock.toml"), "[[datasets]]\nid = \"kept\"\n").unwrap();
+        fs::write(dir.join("notes.txt"), "not toml at all [[[").unwrap();
+        let owner = load_dataset_locks(&dir).unwrap();
+        assert_eq!(owner.get("kept").map(String::as_str), Some("a.lock.toml"));
+        assert_eq!(owner.len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dataset_lock_non_utf8_name_is_an_error_not_skipped() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let dir =
+            std::env::temp_dir().join(format!("dataset-locks-bad-name-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let bad = dir.join(OsString::from_vec(b"bad-\xff.lock.toml".to_vec()));
+        fs::write(&bad, "[[datasets]]\nid = \"x\"\n").unwrap();
+        let err = load_dataset_locks(&dir).unwrap_err();
+        assert!(
+            err.contains("not valid UTF-8") && err.contains("bad-"),
+            "{err}"
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
