@@ -71,6 +71,7 @@ mod tests {
     fn boot_js_refuses_each_bad_name_class() {
         assert!(boot_js("../bad.js").is_err()); // ".." and "/"
         assert!(boot_js("bad name.js").is_err()); // space
+        assert!(boot_js("bad.wasm").is_err()); // no .js or .mjs suffix
         assert!(boot_js("a..b.js").is_err()); // ".." alone
         assert!(boot_js(".hidden.js").is_err()); // leading dot
         assert!(boot_js(".js").is_err()); // empty stem
@@ -93,13 +94,12 @@ mod tests {
 
     #[test]
     fn data_table_matches_hand_shapley() {
-        // Value column of the N25 CSV (masks 0..7 in file order).
+        // N25 CSV value column (masks 0..7). Weights for n = 3: 1/3, 1/6, 1/3.
         let v: Vec<f64> = DATA_CSV
             .lines()
             .skip(1)
             .map(|l| l.split(',').nth(1).unwrap().parse().unwrap())
             .collect();
-        // Weights for n = 3 are 1/3, 1/6, 1/3 by coalition size.
         // phi_0 = 2/3 + 7/12 + 5/12 + 5/4 = 35/12; phi_1 = 1 + 3/4 + 5/8 + 5/3 = 97/24;
         // phi_2 = 1/2 + 1/3 + 3/8 + 5/6 = 49/24. Efficiency: sum = v(7) - v(0) = 9.
         let phi = shapley_values(3, &v).unwrap();
