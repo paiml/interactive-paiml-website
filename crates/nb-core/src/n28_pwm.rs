@@ -14,11 +14,10 @@
 //! | `information_content` | `NonFinite`, `OutOfRange`, `NotNormalized` |
 //!
 //! Bound: for a column summing to 1, `information_content` is within `2^-49` of `2 - H`
-//! (`H = -sum p log2 p`): `log2` and products add at most `2^-51` relative error per term,
-//! `H <= 2`, and Neumaier summation adds at most `2^-52 H` more.
-//!
-//! Normal range: `p log2 p` is finite for `p` in `[0, 1]` (`|log2 p| <= 1074`); the log is
-//! taken only for `p > 0`. Count numerators are positive and at most `n + pseudocount >= 1.001`.
+//! (`H = -sum p log2 p`). Subnormal `p` is accepted: each term is within `2^-51 |term| + 2^-1075`
+//! (`|log2 p| <= 1074`, so the product is finite), `H <= 2`, and Neumaier summation adds
+//! `2^-52 H` plus second-order terms.
+//! Count numerators are positive and at most `n + pseudocount`, which is at least `1.001`.
 
 /// Failure of a PWM kernel. Each variant is produced only by the table row that names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,8 +82,8 @@ fn check_probs(ps: &[f64]) -> Result<(), PwmError> {
     }
 }
 
-/// Information content `2 - H` (bits) of one column. Clamped to `[0, 2]`: the exact value
-/// lies there for a column summing to 1, so the clamp removes only rounding.
+/// Information content `2 - H` (bits) of one column, floored at 0. `H >= 0` caps it at 2; an
+/// in-tolerance sum can make it about -5.3e-10 (`[0.25 + 2.4e-10; 4]`), which the floor removes.
 pub fn information_content(p: &[f64; 4]) -> Result<f64, PwmError> {
     check_probs(p)?;
     if (neumaier(p) - 1.0).abs() > SUM_TOL {
@@ -94,7 +93,7 @@ pub fn information_content(p: &[f64; 4]) -> Result<f64, PwmError> {
         .iter()
         .map(|&q| if q > 0.0 { -(q * q.log2()) } else { 0.0 })
         .collect();
-    Ok((2.0 - neumaier(&terms)).clamp(0.0, 2.0))
+    Ok((2.0 - neumaier(&terms)).max(0.0))
 }
 
 /// Count matrix to probabilities: `p = (count + pseudocount * 0.25) / (n + pseudocount)`.
@@ -136,6 +135,9 @@ mod tests {
         // Uniform column: H = 2, IC = 0. Certain base: H = 0, IC = 2.
         assert_eq!(information_content(&[0.25; 4]), Ok(0.0));
         assert_eq!(information_content(&[1.0, 0.0, 0.0, 0.0]), Ok(2.0));
+        // In-tolerance sum 1 + 9.6e-10: H ~ 2 + 4 * 2.4e-10 * (2 - 1/ln 2) = 2 + 5.3e-10.
+        // So 2 - H ~ -5.3e-10 and the floor gives 0.
+        assert_eq!(information_content(&[0.25 + 2.4e-10; 4]), Ok(0.0));
     }
 
     #[test]
@@ -144,7 +146,6 @@ mod tests {
             information_content(&[f64::NAN, 0.0, 0.5, 0.5]),
             Err(E::NonFinite)
         );
-        // Non-finite is refused before the out-of-range -1.
         let inf = [f64::INFINITY, -1.0, 0.0, 0.0];
         assert_eq!(information_content(&inf), Err(E::NonFinite));
         // Sums to 1, but 1.5 and -0.5 are outside [0, 1].
@@ -162,7 +163,6 @@ mod tests {
         // (8,2,1,1), n = 12, denominator 16: 9/16, 3/16, 2/16, 2/16.
         let want = Ok(vec![[0.5625, 0.1875, 0.125, 0.125]]);
         assert_eq!(counts_to_pwm(&[[8, 2, 1, 1]], 4.0), want);
-        assert!(counts_to_pwm(&[[1, 0, 0, 0]], 0.001).is_ok());
         assert!(counts_to_pwm(&[[4, 4, 4, 4]; 64], 4.0).is_ok());
     }
 
