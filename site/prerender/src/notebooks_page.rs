@@ -68,65 +68,6 @@ pub fn notebooks_index_page(c: &Content) -> El {
     shell_with_csp(c, &url, &title, intro, None, None, main)
 }
 
-enum ParamControl {
-    Range {
-        key: &'static str,
-        label: &'static str,
-        min: &'static str,
-        max: &'static str,
-        step: &'static str,
-        val: &'static str,
-    },
-    Select {
-        key: &'static str,
-        label: &'static str,
-        options: &'static [(&'static str, &'static str)],
-    },
-}
-
-const N06_PARAMS: &[ParamControl] = &[
-    ParamControl::Select {
-        key: "view",
-        label: "Bioinformatics View",
-        options: &[
-            ("0", "Kyte-Doolittle Hydropathy & GC%"),
-            ("1", "BLOSUM62 Gotoh SW Heatmap"),
-        ],
-    },
-    ParamControl::Range {
-        key: "kd_window",
-        label: "Kyte-Doolittle Odd Window",
-        min: "3",
-        max: "25",
-        step: "2",
-        val: "9",
-    },
-    ParamControl::Range {
-        key: "kmer_k",
-        label: "Canonical DNA k-mer Size",
-        min: "2",
-        max: "5",
-        step: "1",
-        val: "3",
-    },
-    ParamControl::Range {
-        key: "gap_open",
-        label: "Gotoh Gap Open Penalty",
-        min: "2",
-        max: "20",
-        step: "1",
-        val: "10",
-    },
-    ParamControl::Range {
-        key: "gap_extend",
-        label: "Gotoh Gap Extend Penalty",
-        min: "1",
-        max: "5",
-        step: "1",
-        val: "1",
-    },
-];
-
 fn btn_act(attr_name: &'static str, act: &'static str, label: &str) -> El {
     el("button")
         .attr("type", "button")
@@ -391,7 +332,7 @@ fn syntax_highlighted_spec(n: &NotebookEntry) -> El {
     pre
 }
 
-/// A control as the form draws it, borrowed from `PARAM_TABLE` or from the notebook row.
+/// A control as the form draws it, borrowed from the notebook row.
 enum ParamView<'a> {
     Range {
         key: &'a str,
@@ -406,37 +347,6 @@ enum ParamView<'a> {
         label: &'a str,
         options: Vec<(&'a str, &'a str)>,
     },
-}
-
-impl<'a> From<&'a ParamControl> for ParamView<'a> {
-    fn from(c: &'a ParamControl) -> Self {
-        match *c {
-            ParamControl::Range {
-                key,
-                label,
-                min,
-                max,
-                step,
-                val,
-            } => ParamView::Range {
-                key,
-                label,
-                min,
-                max,
-                step,
-                val,
-            },
-            ParamControl::Select {
-                key,
-                label,
-                options,
-            } => ParamView::Select {
-                key,
-                label,
-                options: options.to_vec(),
-            },
-        }
-    }
 }
 
 impl<'a> From<&'a NotebookParamControl> for ParamView<'a> {
@@ -473,13 +383,9 @@ impl<'a> From<&'a NotebookParamControl> for ParamView<'a> {
     }
 }
 
-/// The notebook row's own controls when it has any; otherwise the built-in N06 controls.
+/// The notebook row's controls, in row order; a row without any renders an empty form.
 fn param_views(n: &NotebookEntry) -> Vec<ParamView<'_>> {
-    if n.param_control.is_empty() {
-        N06_PARAMS.iter().map(ParamView::from).collect()
-    } else {
-        n.param_control.iter().map(ParamView::from).collect()
-    }
+    n.param_control.iter().map(ParamView::from).collect()
 }
 
 fn param_form_fields(n: &NotebookEntry) -> El {
@@ -1033,7 +939,7 @@ mod tests {
     }
 
     #[test]
-    fn row_param_controls_replace_the_param_table_fallback() {
+    fn row_param_controls_drive_the_form() {
         let fixture: Fixture = toml::from_str(include_str!(
             "../../content/notebooks/fixtures/param-controls.toml"
         ))
@@ -1046,18 +952,16 @@ mod tests {
     }
 
     #[test]
-    fn rows_without_controls_keep_the_param_table_path() {
+    fn rows_without_controls_render_an_empty_form() {
         let fixture: Fixture = toml::from_str(include_str!(
             "../../content/notebooks/fixtures/param-controls.toml"
         ))
         .expect("fixture parses");
         let mut n = fixture.notebook[0].clone();
         n.param_control.clear();
-        n.preset = "protein_kmer_gc_alignment".to_string();
         let html = render_form(&n);
-        assert!(html.contains("data-nb-param=\"kd_window\""));
-        assert!(html.contains("data-nb-param=\"kmer_k\""));
-        assert!(!html.contains("data-nb-param=\"gain\""));
+        assert!(html.contains("data-nb-param-form"));
+        assert!(!html.contains("data-nb-param="));
     }
 
     const RANGE_OK: &str = "[[param_control]]\nkind = \"range\"\nkey = \"gain\"\nlabel = \"x\"\nmin = \"0\"\nmax = \"1\"\nstep = \"1\"\nval = \"0\"\n";
