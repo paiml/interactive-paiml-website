@@ -10,26 +10,32 @@
 
 const LO: f64 = 1e-100;
 
-/// Errors. Each propensity hits at most one variant, checked in this order:
-/// 1. NaN or infinite, or not strictly inside (0, 1) (so 0 and 1 too): `PropensityOutOfRange`.
-/// 2. A valid probability with treated `p < 1e-100` (weight `1/p` above `1e100`): `OutOfRange`.
-///    Control propensities never reach this: for every f64 `p` in (0, 1), `1 - p >= 2^-53`.
+/// Errors. Checks run in this order; the first failing check wins:
+/// 1. Lengths differ: `LengthMismatch`, with `expected` = propensity length and `found` =
+///    treated length.
+/// 2. Both slices empty: `Empty`.
+/// 3. Then each propensity in slice order, stopping at the first failure. A propensity that is
+///    NaN, infinite, or not strictly inside (0, 1) (so 0 and 1 too) gives
+///    `PropensityOutOfRange`. A valid treated propensity below `1e-100` (weight `1/p` above
+///    `1e100`) gives `OutOfRange`. Control propensities never reach `OutOfRange`: for every
+///    f64 `p` in (0, 1), `1 - p >= 2^-53`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum IpwError {
-    /// No units were given.
+    /// Both slices are empty.
     Empty,
-    /// The propensity and treated slices differ in length.
+    /// The propensity and treated slices differ in length (`expected` = propensity length,
+    /// `found` = treated length).
     LengthMismatch { expected: usize, found: usize },
-    /// The propensity is NaN, infinite, or not strictly inside (0, 1).
+    /// Some propensity is NaN, infinite, or not strictly inside (0, 1).
     PropensityOutOfRange(f64),
-    /// A valid treated propensity below `1e-100`; the weight would leave the domain.
+    /// Some valid treated propensity is below `1e-100`; its weight would leave the domain.
     OutOfRange(f64),
 }
 
 /// Inverse-probability weights: `1 / p` for treated units, `1 / (1 - p)` for controls.
 /// Errors are documented on [`IpwError`].
 pub fn ipw_weights(propensity: &[f64], treated: &[bool]) -> Result<Vec<f64>, IpwError> {
-    check_len(treated.len(), propensity.len())?;
+    check_len(propensity, treated)?;
     propensity
         .iter()
         .zip(treated)
@@ -45,11 +51,14 @@ pub fn ipw_weights(propensity: &[f64], treated: &[bool]) -> Result<Vec<f64>, Ipw
         .collect()
 }
 
-fn check_len(found: usize, expected: usize) -> Result<(), IpwError> {
-    if expected == 0 {
+fn check_len(propensity: &[f64], treated: &[bool]) -> Result<(), IpwError> {
+    if propensity.len() != treated.len() {
+        Err(IpwError::LengthMismatch {
+            expected: propensity.len(),
+            found: treated.len(),
+        })
+    } else if propensity.is_empty() {
         Err(IpwError::Empty)
-    } else if found != expected {
-        Err(IpwError::LengthMismatch { expected, found })
     } else {
         Ok(())
     }
@@ -73,6 +82,21 @@ mod tests {
     #[test]
     fn bad_inputs_are_refused() {
         assert_eq!(ipw_weights(&[], &[]), Err(IpwError::Empty));
+        // expected = propensity length, found = treated length.
+        assert_eq!(
+            ipw_weights(&[], &[true]),
+            Err(IpwError::LengthMismatch {
+                expected: 0,
+                found: 1
+            })
+        );
+        assert_eq!(
+            ipw_weights(&[0.5], &[]),
+            Err(IpwError::LengthMismatch {
+                expected: 1,
+                found: 0
+            })
+        );
         assert_eq!(
             ipw_weights(&[0.5], &[true, false]),
             Err(IpwError::LengthMismatch {
