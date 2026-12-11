@@ -656,3 +656,30 @@ simulations_queue:
     license_spdx: "CC0-1.0"
     contract: "Ignition happens only by spread from a burning 4-neighbour at the previous step, plus the initial burning set at step 0 (no lightning or spontaneous ignition), so each newly burned cell at step t >= 1 is 4-adjacent to a cell burning at step t-1, and a planted lightning strike fails."
     status: queued
+  - id: S15
+    slug: ising-metropolis-2d
+    pack: sim-pack-12
+    route: /simulations/ising-metropolis-2d/
+    title: "2D Ising Model: Metropolis Sweeps & Energy Bookkeeping"
+    dataset: "Synthetic pedagogical exact model (invented coupling inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "On an L x L periodic square lattice with L >= 3 (L = 2 would visit one bond twice, so it is excluded), spins s_i in {+1,-1}, energy E = -J * sum over each unordered nearest-neighbour bond once of s_i s_j, and flipping spin i changes E by dE = 2 * J * s_i * (sum of its 4 neighbour spins); hand check at L = 3, J = 1, all spins +1: 9 sites and 18 bonds give E = -18, and flipping one spin gives dE = 2 * 1 * 1 * 4 = 8 and E = -10, whereas a sum that visits each bond twice gives -36 and fails."
+    status: queued
+  - id: S16
+    slug: gamblers-ruin-random-walk
+    pack: sim-pack-12
+    route: /simulations/gamblers-ruin-random-walk/
+    title: "Gambler's Ruin: Fair-Game Absorption Probability"
+    dataset: "Synthetic pedagogical exact model (invented fortune inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "For p = 1/2 and integers 0 <= i <= N with N >= 1, the ruin probability from fortune i with target N equals 1 - i/N exactly, so it lies in [0, 1] and equals 1 at i = 0 and 0 at i = N; hand check at N = 4: i = 1 gives 3/4 and i = 3 gives 1/4, whereas an implementation returning i/N gives 1/4 at i = 1 and fails."
+    status: queued
+  - id: S17
+    slug: elevator-dispatch-queue
+    pack: sim-pack-13
+    route: /simulations/elevator-dispatch-queue/
+    title: "Elevator Dispatch: Riders Served Plus Waiting Equals Arrivals"
+    dataset: "Synthetic pedagogical exact model (invented arrival inputs, no external data)"
+    license_spdx: "CC0-1.0"
+    contract: "A rider is served only when it alights at its destination (boarding does not count as served), and at every step riders arrived = riders waiting + riders in car + riders served (alighted); hand check with one rider arriving at tick 1, boarding at tick 2 and alighting at tick 3: tick 1 gives 1 = 1 + 0 + 0, tick 2 gives 1 = 0 + 1 + 0, tick 3 gives 1 = 0 + 0 + 1, whereas counting boarding as served gives 1 = 0 + 1 + 1 at tick 2 and fails."
+    status: queued
