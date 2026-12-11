@@ -164,6 +164,27 @@ mod tests {
     }
 
     #[test]
+    fn additive_game_n5_pins_every_weight() {
+        // v(S) = sum of a_i over S, a = [1, 2, 4, 8, 16], so bit i of the mask is player i and
+        // every marginal contribution is d = a_i. For player i, the coalitions S without i have
+        // |S| = k with C(4, k) of each k. C(4, k) w(k) = 4! / 5! = 1/5, so the weights sum to
+        // 5 * 1/5 = 1 and phi_i = a_i. Kernel bound: A_i = a_i, so tol = 12u a_i <= 2.2e-14 < 1e-12.
+        let a = [1.0, 2.0, 4.0, 8.0, 16.0];
+        let v: Vec<f64> = (0..32_usize)
+            .map(|s| {
+                (0..5_usize)
+                    .filter(|&i| (s >> i) & 1 == 1)
+                    .map(|i| a[i])
+                    .sum::<f64>()
+            })
+            .collect();
+        let phi = shapley(5, &v).unwrap();
+        for (i, (g, w)) in phi.iter().zip(a).enumerate() {
+            assert!((g - w).abs() <= 1e-12, "phi_{i} = {g}, want {w}");
+        }
+    }
+
+    #[test]
     fn one_player_game_is_exact_at_the_range_edges() {
         // n = 1 has weight 1, so phi_0 = v(1) - v(0) exactly.
         assert_eq!(shapley(1, &[0.0, 1e50]), Ok(vec![1e50]));
