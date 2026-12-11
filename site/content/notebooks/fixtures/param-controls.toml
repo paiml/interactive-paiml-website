@@ -1,6 +1,6 @@
 # Test fixture for notebook rows that carry their own parameter controls (RM-11a).
 # Lives in a subdirectory so load_notebooks_dir (top-level *.toml only) never ships it.
-# Its preset has no PARAM_TABLE entry, so the page takes the row's controls.
+# The page renders exactly the controls this row carries.
 
 [[notebook]]
 slug = "fixture-param-controls"

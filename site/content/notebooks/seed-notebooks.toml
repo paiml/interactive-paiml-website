@@ -387,6 +387,48 @@ prose_cells = [
   "For alignments up to 128 amino acids, the dynamic-programming score matrix is painted via a single Canvas2D ImageData put_image_data transfer using the precomputed gg-core OKLCh perceptual ramp."
 ]
 
+[[notebook.param_control]]
+kind = "select"
+key = "view"
+label = "Bioinformatics View"
+options = [["0", "Kyte-Doolittle Hydropathy & GC%"], ["1", "BLOSUM62 Gotoh SW Heatmap"]]
+
+[[notebook.param_control]]
+kind = "range"
+key = "kd_window"
+label = "Kyte-Doolittle Odd Window"
+min = "3"
+max = "25"
+step = "2"
+val = "9"
+
+[[notebook.param_control]]
+kind = "range"
+key = "kmer_k"
+label = "Canonical DNA k-mer Size"
+min = "2"
+max = "5"
+step = "1"
+val = "3"
+
+[[notebook.param_control]]
+kind = "range"
+key = "gap_open"
+label = "Gotoh Gap Open Penalty"
+min = "2"
+max = "20"
+step = "1"
+val = "10"
+
+[[notebook.param_control]]
+kind = "range"
+key = "gap_extend"
+label = "Gotoh Gap Extend Penalty"
+min = "1"
+max = "5"
+step = "1"
+val = "1"
+
 [[notebook.citations]]
 label = "T. F. Smith & M. S. Waterman (1981), Identification of common molecular subsequences, JMB 147: 195-197; Gotoh (1982)"
 url = "https://en.wikipedia.org/wiki/Smith%E2%80%93Waterman_algorithm"
@@ -502,6 +544,39 @@ prose_cells = [
   "Move sharpen to make the model more or less sure. Move the shift slider to repair the model with points from a different group. Press Cycle View to see log-loss fall with each fitting step: orange for the curve, green for the repair. Press the Mode button, then drag across the plot to fit only some of the points."
 ]
 
+[[notebook.param_control]]
+kind = "select"
+key = "view"
+label = "Right-hand plot"
+options = [["0", "Said against happened"], ["1", "Log-loss by step"]]
+
+[[notebook.param_control]]
+kind = "range"
+key = "sharpen"
+label = "Sharpen the scores by"
+min = "0.50"
+max = "5.00"
+step = "0.25"
+val = "3.00"
+
+[[notebook.param_control]]
+kind = "range"
+key = "cal_shift"
+label = "Shift in the repair group"
+min = "-2.00"
+max = "2.00"
+step = "0.25"
+val = "0.00"
+
+[[notebook.param_control]]
+kind = "range"
+key = "slope"
+label = "True slope of the curve"
+min = "0.50"
+max = "3.00"
+step = "0.25"
+val = "1.50"
+
 [[notebook.citations]]
 label = "J. C. Platt (1999), Probabilistic Outputs for Support Vector Machines, Advances in Large Margin Classifiers: 61-74; background: Platt scaling"
 url = "https://en.wikipedia.org/wiki/Platt_scaling"
@@ -542,6 +617,36 @@ prose_cells = [
   "Left: the readings, with the direct fit in green and the straight-line method in dashed coral. Right: the straight-line view, which plots one over speed against one over concentration. The weakest readings land far out on the right, where they pull hardest on the line. A small error there becomes a big error in Vmax.",
   "Switch between the treated and untreated enzyme. Change the weakest reading, or leave out low concentrations. Press Cycle View to see how far each reading sits from each fit. Press the Mode button, then drag across the plot to fit only some of the readings."
 ]
+
+[[notebook.param_control]]
+kind = "select"
+key = "state"
+label = "Enzyme"
+options = [["0", "Treated with puromycin"], ["1", "Untreated"]]
+
+[[notebook.param_control]]
+kind = "range"
+key = "low_scale"
+label = "Multiply the weakest reading by"
+min = "0.60"
+max = "2.00"
+step = "0.10"
+val = "1.00"
+
+[[notebook.param_control]]
+kind = "range"
+key = "min_conc"
+label = "Leave out concentrations below"
+min = "0.00"
+max = "0.20"
+step = "0.02"
+val = "0.00"
+
+[[notebook.param_control]]
+kind = "select"
+key = "view"
+label = "Right-hand plot"
+options = [["0", "Straight-line view"], ["1", "Reading minus fit"]]
 
 [[notebook.citations]]
 label = "M. A. Treloar (1974), M.Sc. thesis, University of Toronto; the Puromycin table in R's datasets package (Bates & Watts 1988, table A1.3)"
@@ -584,6 +689,48 @@ prose_cells = [
   "Left: how far the counts sit from the rule as the middle count changes. The green dot is the count in use. Below the dashed line, the gap is small enough to be chance. Right: 24 simulated populations that all start with half of each gene version. Chance alone pulls them apart. Orange is their average.",
   "Change the middle count and watch the dot. Make the populations smaller and they drift faster. Press Cycle View to see the variety that is left, in coral, against what drift alone predicts, in green. Press the Mode button, then drag across the plot to keep only some of the populations."
 ]
+
+[[notebook.param_control]]
+kind = "range"
+key = "middle"
+label = "Moths in the middle group"
+min = "40"
+max = "260"
+step = "1"
+val = "138"
+
+[[notebook.param_control]]
+kind = "range"
+key = "pop_size"
+label = "Animals in each population"
+min = "5"
+max = "200"
+step = "5"
+val = "50"
+
+[[notebook.param_control]]
+kind = "range"
+key = "generations"
+label = "Generations"
+min = "5"
+max = "80"
+step = "5"
+val = "40"
+
+[[notebook.param_control]]
+kind = "range"
+key = "advantage"
+label = "Edge for one gene version"
+min = "0.00"
+max = "0.30"
+step = "0.02"
+val = "0.00"
+
+[[notebook.param_control]]
+kind = "select"
+key = "view"
+label = "Right-hand plot"
+options = [["0", "Every population"], ["1", "Variety left"]]
 
 [[notebook.citations]]
 label = "E. B. Ford (1971), Ecological Genetics, as worked through in Hardy-Weinberg principle"
