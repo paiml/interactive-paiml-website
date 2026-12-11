@@ -1,0 +1,62 @@
+# Machine-verified empirical dataset lockfile for Pack 22 (N22 propensity-score IPW balance).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-ipw-n22"
+notebook_ids = ["N22"]
+file = "data/synthetic_ipw_n22.csv"
+title = "Synthetic observational table for inverse-probability weighting with a binary treatment"
+source_url = "synthetic://nb-core/n22_ipw/v1"
+accession_version = "nb-core-n22-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic (label: synthetic): invented for this notebook from round-number covariate and outcome patterns; not measured from any people, firm or program. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 40
+source_sha256 = "3616bb8023059359ad2d0dae21669d737e55b43fd1a63fe454d23f26487bb4e7"
+normalized_sha256 = "3616bb8023059359ad2d0dae21669d737e55b43fd1a63fe454d23f26487bb4e7"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "unit_id"
+dtype = "string"
+unit = "categorical"
+range = "U01..U40"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "treated"
+dtype = "i64"
+unit = "indicator"
+range = "0, 1 (1 = treated, 0 = control)"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "covariate_x1"
+dtype = "f64"
+unit = "standard units"
+range = "-1.5..2.0"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "covariate_x2"
+dtype = "i64"
+unit = "indicator"
+range = "0, 1"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "propensity"
+dtype = "f64"
+unit = "probability"
+range = "0.20..0.78 (strictly inside (0, 1))"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "outcome"
+dtype = "f64"
+unit = "index points (0-100 score)"
+range = "4.5..20.0"
+na_policy = "forbid"
