@@ -127,7 +127,7 @@ jobs:
           - shard: dds-c5-c6
             files: dds_c5_e2e dds_c6_e2e
           - shard: notebooks
-            files: notebooks_e2e notebooks_n11_n14_e2e notebooks_n15_n18_e2e notebook_n07_e2e
+            files: notebooks_e2e notebooks_n11_n14_e2e notebooks_n15_n18_e2e notebook_n07_e2e notebook_n08_e2e
           - shard: cloud-flagship-misc
             files: cloud_e2e flagship_wave1b_e2e layout_audit mp4_export
     steps:
