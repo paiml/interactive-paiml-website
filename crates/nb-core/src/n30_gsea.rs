@@ -100,15 +100,11 @@ fn check_values(scores: &[f64], members: &[bool], p: f64) -> Result<(), GseaErro
 }
 
 /// Returns `(ES, 0-based position)` of the ranked `scores` (descending) for the flagged `members`.
-pub fn enrichment_score(
-    scores: &[f64],
-    members: &[bool],
-    p: f64,
-) -> Result<(f64, usize), GseaError> {
-    check_shape(scores, members)?;
-    check_values(scores, members, p)?;
+pub fn enrichment_score(scores: &[f64], set: &[bool], p: f64) -> Result<(f64, usize), GseaError> {
+    check_shape(scores, set)?;
+    check_values(scores, set, p)?;
     let mut hits = Neumaier::default();
-    for (s, &g) in scores.iter().zip(members) {
+    for (s, &g) in scores.iter().zip(set) {
         if g {
             hits.add(s.abs().powf(p));
         }
@@ -117,10 +113,10 @@ pub fn enrichment_score(
     if total <= 0.0 {
         return Err(GseaError::ZeroWeight);
     }
-    let miss_step = -1.0 / members.iter().filter(|&&g| !g).count() as f64;
+    let miss_step = -1.0 / set.iter().filter(|&&g| !g).count() as f64;
     let mut run = Neumaier::default();
     let (mut es, mut position, mut best_abs) = (0.0_f64, 0_usize, 0.0_f64);
-    for (i, (s, &g)) in scores.iter().zip(members).enumerate() {
+    for (i, (s, &g)) in scores.iter().zip(set).enumerate() {
         let w = s.abs().powf(p);
         run.add(if g { w / total } else { miss_step });
         let r = run.sum + run.comp;
@@ -145,55 +141,49 @@ mod tests {
     }
 
     #[test]
-    fn set_at_bottom_gives_negative_es() {
-        // Hits 2, 1 (sum 3), miss step 1/2: running -1/2, -1, -1/3, 0. ES -1 at 1.
-        let r = enrichment_score(&[4.0, 3.0, 2.0, 1.0], &[false, false, true, true], 1.0).unwrap();
-        assert_eq!(r, (-1.0, 1));
-    }
-
-    #[test]
-    fn ties_go_to_first_position() {
-        // p = 0, running 1/2, 0, 1/2, 0: tie at 0 and 2, first wins.
-        let r = enrichment_score(&[1.0; 4], &[true, false, true, false], 0.0).unwrap();
-        assert_eq!(r, (0.5, 0));
-    }
-
-    #[test]
-    fn zero_weight_is_refused_and_p_zero_is_not() {
-        let t = [true, false];
-        assert_eq!(enrichment_score(&[0.0, 0.0], &t, 1.0), Err(E::ZeroWeight));
-        // p = 0: weights 1, running 1, 0. ES 1 at 0.
-        let r = enrichment_score(&[0.0, 0.0], &t, 0.0).unwrap();
-        assert_eq!(r, (1.0, 0));
-    }
-
-    #[test]
-    fn precedence_is_total() {
+    fn precedence_refusals_and_exact_cases() {
         // Each row triggers its variant. Where a row also breaks a later check, the earlier wins.
         let t = [true, false];
         let tiny = [3e-162, 1e-162, 0.0];
-        let cases: [(&[f64], &[bool], E); 15] = [
-            (&[1.0, 2.0], &[true], E::LengthMismatch(2, 1)),
-            (&[], &[true], E::LengthMismatch(0, 1)),
-            (&[], &[], E::Empty),
-            (&[f64::NAN], &[true], E::NonFinite { index: 0 }),
-            (&[1.0, f64::NAN], &[true, false], E::NonFinite { index: 1 }),
-            (&[1e7, f64::NAN], &[true, false], E::NonFinite { index: 1 }),
-            (&[1e7], &[true], E::Size { n: 1 }),
-            (&[1.0; 20_001], &[true; 20_001], E::Size { n: 20_001 }),
-            (&[1.5e6, 1.0], &[true, false], E::OutOfRange { index: 0 }),
-            (&[1.0, 2e6], &[true, false], E::OutOfRange { index: 1 }),
-            (&tiny, &[true, true, false], E::OutOfRange { index: 0 }),
-            (&[1.0, 2.0], &[true, false], E::NotSorted { index: 1 }),
-            (&[1.0, 2.0], &[false, false], E::NotSorted { index: 1 }),
-            (&[2.0, 1.0], &[false, false], E::NoMembers),
-            (&[2.0, 1.0], &[true, true], E::NoNonMembers),
+        let mut hit = [false; 20_000];
+        hit[0] = true;
+        #[rustfmt::skip]
+        let cases: &[(&[f64], &[bool], f64, Result<(f64, usize), E>)] = &[
+            (&[1.0, 2.0], &[true], 1.0, Err(E::LengthMismatch(2, 1))),
+            (&[], &[true], 1.0, Err(E::LengthMismatch(0, 1))),
+            (&[], &[], 1.0, Err(E::Empty)),
+            (&[f64::NAN], &[true], 1.0, Err(E::NonFinite { index: 0 })),
+            (&[1.0, f64::NAN], &t, 1.0, Err(E::NonFinite { index: 1 })),
+            (&[1e7, f64::NAN], &t, 1.0, Err(E::NonFinite { index: 1 })),
+            (&[f64::INFINITY, 1.0], &t, 1.0, Err(E::NonFinite { index: 0 })),
+            (&[f64::NAN, f64::NAN], &t, 1.0, Err(E::NonFinite { index: 0 })),
+            (&[1e7], &[true], 1.0, Err(E::Size { n: 1 })),
+            (&[1.0; 20_001], &[true; 20_001], 1.0, Err(E::Size { n: 20_001 })),
+            (&[1.5e6, 1.0], &t, 1.0, Err(E::OutOfRange { index: 0 })),
+            (&[1.0, 2e6], &t, 1.0, Err(E::OutOfRange { index: 1 })),
+            (&tiny, &[true, true, false], 1.0, Err(E::OutOfRange { index: 0 })),
+            (&[1e7, 1.0], &t, 5.0, Err(E::OutOfRange { index: 0 })),
+            (&[1.0, 2.0], &t, 1.0, Err(E::NotSorted { index: 1 })),
+            (&[1.0, 2.0, 3.0], &[true, false, true], 1.0, Err(E::NotSorted { index: 1 })),
+            (&[1.0, 2.0], &[false, false], 1.0, Err(E::NotSorted { index: 1 })),
+            (&[2.0, 1.0], &[false, false], 1.0, Err(E::NoMembers)),
+            (&[2.0, 1.0], &[true, true], 1.0, Err(E::NoNonMembers)),
+            (&[0.0, 0.0], &[true, true], 1.0, Err(E::NoNonMembers)),
+            (&[1.0, 2.0], &t, -0.1, Err(E::Exponent)),
+            (&[1.0, 2.0], &t, 4.5, Err(E::Exponent)),
+            (&[1.0, 2.0], &t, f64::NAN, Err(E::Exponent)),
+            (&[0.0, 0.0], &t, 1.0, Err(E::ZeroWeight)),
+            (&[0.0, 0.0], &t, 0.0, Ok((1.0, 0))),
+            (&[4.0, 3.0, 2.0, 1.0], &[false, false, true, true], 1.0, Ok((-1.0, 1))),
+            (&[1.0; 4], &[true, false, true, false], 0.0, Ok((0.5, 0))),
+            (&[4.0, 3.0, 2.0, 1.0], &[true, false, true, false], 4.0, Ok((16.0 / 17.0, 0))),
+            (&[1e6, 1.0], &t, 1.0, Ok((1.0, 0))),
+            (&[1.0, 1e-50], &t, 1.0, Ok((1.0, 0))),
+            (&[-1.0, -2.0], &t, 1.0, Ok((1.0, 0))),
+            (&[1.0; 20_000], &hit, 1.0, Ok((1.0, 0))),
         ];
-        for (s, m, want) in cases {
-            assert_eq!(enrichment_score(s, m, 1.0), Err(want));
-        }
-        for p in [-0.1, 4.5, f64::NAN] {
-            assert_eq!(enrichment_score(&[1.0, 2.0], &t, p), Err(E::Exponent));
+        for (i, (s, m, p, want)) in cases.iter().enumerate() {
+            assert_eq!(enrichment_score(s, m, *p), *want, "case {i}");
         }
     }
 }
