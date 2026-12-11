@@ -44,7 +44,7 @@ pub const AXIS_WEEKS: f64 = 36.0;
 /// Row `i` as recorded, whatever the brush or horizon. Rows alternate 6-MP and placebo, so the
 /// row order is not time order.
 fn record(i: usize) -> Patient {
-    if i % 2 == 0 {
+    if i.is_multiple_of(2) {
         let (weeks, relapsed) = SIX_MP[i / 2];
         Patient {
             arm: 0,
@@ -345,14 +345,14 @@ mod tests {
     }
 
     /// Brushing the right 30% of the time axis (weeks 25.2 to 36) selects by time: only the
-    /// 6-MP patients at 32, 32, 34 and 35 weeks. The placebo relapses at 11, 12, 12, 15 and 17
+    /// 6-MP patients at 32, 32, 34 and 35 weeks. The placebo relapses at 11, 11, 12, 12, 15 and 17
     /// weeks (rows 27 to 37, odd, so placebo) lie outside it and must stay unselected.
     #[test]
     fn brush_on_the_time_axis_selects_by_weeks_not_rows() {
         let mask = brush_mask(ROWS, 0.7, 1.0);
         for i in 0..ROWS {
             let weeks = f64::from(record(i).weeks);
-            let inside = weeks >= 0.7 * AXIS_WEEKS && weeks <= AXIS_WEEKS;
+            let inside = (0.7 * AXIS_WEEKS..=AXIS_WEEKS).contains(&weeks);
             assert_eq!(keeps(&mask, i), inside, "row {i}");
         }
         let who = patients(&mask, 35);
