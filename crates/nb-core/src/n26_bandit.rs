@@ -113,8 +113,7 @@ mod tests {
         assert_eq!(pseudo_regret(&[1.0, 0.25], &[0, 8]), Ok(6.0));
         // Gaps 0, 0.5, 0.75 with pulls 2, 4, 1: 4 * 0.5 + 0.75 = 2.75.
         assert_eq!(pseudo_regret(&[1.0, 0.5, 0.25], &[2, 4, 1]), Ok(2.75));
-        // Compensation is live: 25000 * 2^-53 is 0.38 ulp of 50000, so each term is lost to the
-        // plain sum and kept in comp. Two such terms are 0.76 ulp, which rounds to 2^-37.
+        // Each 25000 * 2^-53 is 0.38 ulp of 50000, kept in comp; the two sum to 0.76 ulp.
         let m = 1.0 - f64::EPSILON / 2.0;
         let xs = [1.0, 0.0, m, m];
         assert_eq!(
@@ -126,7 +125,6 @@ mod tests {
     #[test]
     fn refusals_follow_the_table() {
         assert_eq!(pseudo_regret(&[0.5], &[1]), Err(E::ArmCount { got: 1 }));
-        // Row 1 before row 2: one arm with two pull counts is an arm-count error.
         assert_eq!(pseudo_regret(&[0.5], &[1, 1]), Err(E::ArmCount { got: 1 }));
         let mismatch = E::LengthMismatch {
             expected: 2,
@@ -176,7 +174,6 @@ mod tests {
     fn rounds_boundary_zero_mean_and_pins() {
         // Total 100001 is over MAX_ROUNDS; total 100000 is exactly on it.
         assert_eq!(pseudo_regret(&[1.0, 0.5], &[0, 100_001]), Err(E::Rounds));
-        // Gap 0.5 times 100000 pulls = 50000.
         assert_eq!(pseudo_regret(&[1.0, 0.5], &[0, 100_000]), Ok(50_000.0));
         // A zero mean is exempt from the floor: gaps 0.5 and 0 with 1 pull each = 0.5.
         assert_eq!(pseudo_regret(&[0.0, 0.5], &[1, 1]), Ok(0.5));
@@ -188,14 +185,13 @@ mod tests {
         // 1.0, so 100000 pulls give 100000. Mean 0.5 pulled once against unplayed mean 1: gap 0.5.
         assert_eq!(pseudo_regret(&[1e-50, 1.0], &[100_000, 0]), Ok(100_000.0));
         assert_eq!(pseudo_regret(&[0.5, 1.0], &[1, 0]), Ok(0.5));
-        // Sixteen equal arms, one pull each: every gap is 0.
         assert_eq!(pseudo_regret(&[0.5; 16], &[1; 16]), Ok(0.0));
         // The 100000 bound is on the total across arms: 50000 + 50001 is over it.
         assert_eq!(
             pseudo_regret(&[1.0, 0.5], &[50_000, 50_001]),
             Err(E::Rounds)
         );
-        // Row 6 (domain) comes after rows 4 and 3: a bad floor still reports overflow or empty.
+        // Row 6 comes after rows 3 and 4.
         let low = [1e-60, 0.5];
         assert_eq!(pseudo_regret(&low, &[u64::MAX, 1]), Err(E::Rounds));
         assert_eq!(pseudo_regret(&low, &[0, 0]), Err(E::Empty));
