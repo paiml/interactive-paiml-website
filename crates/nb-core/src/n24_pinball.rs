@@ -1,7 +1,7 @@
 //! N24 (`quantile-pinball-loss-regression`): pinball loss and linear quantile regression.
 //!
 //! Pinball loss and quantile fit: the line through two points with the lowest mean loss.
-//! Pairs are ranked from residuals (no slope materialised); any overflow refuses the fit.
+//! Pairs are ranked from residuals; the slope is checked for overflow, not used to rank.
 
 /// Largest accepted number of points for [`quantile_fit`].
 pub const MAX_POINTS: usize = 512;
@@ -78,6 +78,7 @@ pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), Pinbal
 fn pair_loss(x: &[f64], y: &[f64], j: usize, k: usize, tau: f64) -> Result<f64, PinballError> {
     let dx = finite(x[k] - x[j])?;
     let dy = finite(y[k] - y[j])?;
+    finite(dy / dx)?;
     let mut total = 0.0;
     for (&xi, &yi) in x.iter().zip(y) {
         let t = finite((xi - x[j]) / dx)?;
@@ -166,18 +167,12 @@ mod tests {
     }
 
     #[test]
-    fn overflowing_candidate_refuses_the_whole_fit() {
-        // Pair (0,1) has residual 1e310 at i = 2: refused, never ranked last.
-        assert_eq!(fit(&[0.0, 1e-300, 1.0], &[0.0, 1e10, 1.0]).err(), Some(Overflow));
-    }
-
-    #[test]
     fn fit_refusals_and_overflow() {
         for tau in [0.0, 1.0, f64::NAN] {
             assert!(matches!(quantile_fit(&[0.0, 1.0], &[0.0, 1.0], tau), Err(TauOutOfRange(_))));
         }
         let x: Vec<f64> = (0..=MAX_POINTS).map(|i| i as f64).collect();
-        let cases: [(&[f64], &[f64], PinballError); 13] = [
+        let cases: [(&[f64], &[f64], PinballError); 15] = [
             (&[], &[], Empty),
             (&[0.0], &[0.0, 1.0], LengthMismatch { left: 1, right: 2 }),
             (&[f64::NEG_INFINITY, 0.0], &[0.0, 1.0], NonFinite),
@@ -190,6 +185,8 @@ mod tests {
             (&[1.0, 2.0], &[-MAX / 2.0, MAX / 2.0], Overflow),
             (&[0.0, 1e-300, 2e-300], &[0.0, MAX, -MAX], Overflow),
             (&[0.0, 1e-300, 2e-300], &[0.0, 1e10, 1e10], Overflow),
+            (&[0.0, 1e-300, 1.0], &[0.0, 1e10, 1.0], Overflow),
+            (&[1e-300, 0.0, 1e-300], &[0.0, 0.0, 1e10], Overflow),
             (&x[..], &x[..], TooLarge(MAX_POINTS + 1)),
         ];
         for (xs, ys, err) in cases {
