@@ -17,8 +17,9 @@ use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, Document, Element, HtmlCanvasElement, Path2d, Window};
 
 use crate::cadence::{
-    cap_reached_for, format_progress_telemetry_for, progress_percent_for, push_u64, replace_guard,
-    worker_retry_tier, BackpressureGate, CaptureDuration, ExportTier, MAX_IN_FLIGHT,
+    cap_reached_for, format_progress_telemetry_for, offered_tier, progress_percent_for, push_u64,
+    replace_guard, tier_offered, worker_retry_tier, BackpressureGate, CaptureDuration, ExportTier,
+    MAX_IN_FLIGHT,
 };
 use crate::encoder::{
     get_prop, has_global, new_video_frame, probe_webcodecs_tier, set_f64, set_prop, set_str,
@@ -61,6 +62,7 @@ fn handle_menu_or_cancel(clicked: &Element, bar: &Element) -> bool {
     if clicked.has_attribute("data-mp4-preset") {
         sync_preset(bar);
     } else if clicked.has_attribute("data-mp4-resolution") {
+        hide_unoffered_tiers(bar);
         relabel_idle_button(bar);
     } else {
         return clicked.has_attribute("data-mp4-cancel");
@@ -156,9 +158,47 @@ fn relabel_idle_button(bar: &Element) {
 
 /// Restore the idle button, labelled with the tier currently selected in the Quality menu.
 fn reset_button(bar: &Element, trigger: &Element) {
-    let tier = ExportTier::from_value(&read_select_value(bar, "[data-mp4-resolution]"));
+    let tier = selected_tier(bar);
     set_prop(trigger, "disabled", &JsValue::FALSE);
     trigger.set_text_content(Some(&tier.download_label()));
+}
+
+/// The Quality menu's tier, clamped to what the on-page source can fill (T4w, #352).
+fn selected_tier(bar: &Element) -> ExportTier {
+    let requested = ExportTier::from_value(&read_select_value(bar, "[data-mp4-resolution]"));
+    offered_tier(source_height(bar), requested)
+}
+
+/// Height of the source canvas named by `data-mp4-canvas` (0 when the canvas is absent).
+fn source_height(bar: &Element) -> u32 {
+    let sel = attr_or(bar, "data-mp4-canvas", "canvas");
+    bar.owner_document()
+        .and_then(|doc| doc.query_selector(&sel).ok().flatten())
+        .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
+        .map_or(0, |c| c.height())
+}
+
+/// Disable each Quality option the source cannot fill (`tier_offered`).
+fn hide_unoffered_tiers(bar: &Element) {
+    let src_h = source_height(bar);
+    for tier in [
+        ExportTier::Uhd4k60,
+        ExportTier::Qhd1440p60,
+        ExportTier::Hd1080p60,
+        ExportTier::Hd720p30,
+    ] {
+        if !tier_offered(src_h, tier) {
+            disable_option(bar, tier);
+        }
+    }
+}
+
+/// Mark the Quality `<option>` for `tier` as disabled.
+fn disable_option(bar: &Element, tier: ExportTier) {
+    let sel = join2("[data-mp4-resolution] option[value=\"", tier.tag());
+    if let Some(opt) = qs(bar, &join2(&sel, "\"]")) {
+        let _ = opt.set_attribute("disabled", "");
+    }
 }
 
 struct SimBridgeGuard {
@@ -623,7 +663,7 @@ fn start_export(
 
     let duration = CaptureDuration::from_value(&read_select_value(bar, "[data-mp4-duration]"));
     let framing = FramingMode::from_value(&read_select_value(bar, "[data-mp4-framing]"));
-    let requested_tier = ExportTier::from_value(&read_select_value(bar, "[data-mp4-resolution]"));
+    let requested_tier = selected_tier(bar);
     let burn_mask = read_burn_mask(bar);
 
     announce_start(trigger, bar, duration, requested_tier);
