@@ -1,0 +1,34 @@
+# Machine-verified empirical dataset lockfile for N09 (bootstrap-permutation-ci), pack nb-pack-09.
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-10"
+
+[[datasets]]
+id = "wait-times-synthetic"
+notebook_ids = ["N09"]
+file = "data/wait_times_synthetic.csv"
+title = "Synthetic waiting times for two groups of 30 made-up people, from a seeded generator (seed 2009)"
+source_url = "synthetic://nb-core/n09_resampling/seed-2009"
+accession_version = "nb-core-n09-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Invented by this repository's nb-core crate from seed 2009, with group B's extra wait added; not measured from anything. Labelled CC0-1.0 by owner ruling 2026-12-10."
+vintage_date = "2026-12-10"
+rows = 60
+source_sha256 = "9303fc70868a0c2cd7dc8a022ac600972ee1bce310064b2eada154a1198c7b0e"
+normalized_sha256 = "9303fc70868a0c2cd7dc8a022ac600972ee1bce310064b2eada154a1198c7b0e"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "group"
+dtype = "string"
+unit = "categorical"
+range = "A..B"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "minutes"
+dtype = "f64"
+unit = "minutes"
+range = "0.0..40.0"
+na_policy = "forbid"

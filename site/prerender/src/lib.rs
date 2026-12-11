@@ -416,7 +416,7 @@ pub fn build(site_dir: &Path, out_dir: &Path, stamp: &stamp::BuildStamp) -> Resu
     }
     emit_notebooks(&c, &boots, &wasm_shas, &mut files)?;
 
-    redirects::verify(&site_dir.join("content"), &files)?;
+    redirects::emit(&site_dir.join("content"), &mut files)?;
 
     if out_dir.exists() {
         check_io(out_dir, fs::remove_dir_all(out_dir))?;
