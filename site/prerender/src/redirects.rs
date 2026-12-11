@@ -572,6 +572,27 @@ mod tests {
         assert!(!files.contains_key("old/index.html"));
     }
 
+    /// The shipped table sends the old slug `/simulations/rocket-launch/` (never a catalog
+    /// entry; the sim is `rocket-ascent-3d`) to the live simulation, and its page points there.
+    #[test]
+    fn the_shipped_table_routes_rocket_launch_to_its_simulation() {
+        let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
+        let rows = load(&content).unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.from == "/simulations/rocket-launch/")
+            .expect("rocket-launch row");
+        assert_eq!(row.to, "/simulations/rocket-ascent-3d/");
+        let built = built_map(&["simulations/rocket-ascent-3d/index.html"]);
+        assert!(check_table(&rows, &Served::new(&built)).is_empty());
+        let key = "simulations/rocket-launch/index.html";
+        let page = String::from_utf8(pages(&rows)[key].clone()).unwrap();
+        assert!(
+            page.contains("url=/simulations/rocket-ascent-3d/\""),
+            "{page}"
+        );
+    }
+
     #[test]
     fn check_pages_refuses_a_missing_or_wrong_page() {
         let rows = [row("/old/", "/games/")];
