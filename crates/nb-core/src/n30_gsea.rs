@@ -29,13 +29,12 @@
 //! score gives 0; nonzero weights are in `[1e-200, 1e24]`; `S <= 2e28`, `|R_i| <= 1`; a nonzero
 //! `w/S` is at least `5e-229`. `S = 0` (possible only for `p > 0`) returns `ZeroWeight`.
 //!
-//! Permutation p (`permutation_p`): seed `u64`, `B` in `1..=10000`. Each shuffle starts from the
-//! observed flags and runs Fisher-Yates (`i` from `n-1` down to 1, swap `i` with a draw in `0..=i`).
-//! A draw in `0..r` takes SplitMix64 outputs `x`, rejects `x < 2^64 mod r`, returns `x % r` (uniform
-//! only if the raw outputs are; SplitMix64 is not proven uniform). Count = shuffles with
-//! `|ES| >= |ES_observed|` (ties: exact equality of computed f64s, no tolerance). A shuffle whose
-//! member weight sum is 0 returns `ZeroWeight` (row 10). `p = (1 + count) / (1 + B)`, `p >= 1/10001`;
-//! one correctly rounded division, error at most `2^-53 * p`.
+//! Permutation p (`permutation_p`): seed `u64`, `B` in `1..=10000`. Each shuffle starts from the observed
+//! flags, runs Fisher-Yates (`i` from `n-1` down to 1, swap `i` with a draw in `0..=i`); a draw in `0..r`
+//! rejects SplitMix64 outputs `x < 2^64 mod r` and returns `x % r` (uniform only if the raw outputs are).
+//! Count = shuffles with `|ES| >= |ES_observed|` (exact f64 equality, no tolerance); a shuffle with member
+//! weight sum 0 returns `ZeroWeight` (row 10). `p = (1 + count) / (1 + B)`, `p >= 1/10001`; one correctly
+//! rounded division, error at most `2^-53 * p`.
 
 /// Failure of an enrichment score call. See the module doc for the check order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,8 +150,7 @@ impl SplitMix64 {
     }
 }
 
-/// Uniform draw in `0..range` (`range >= 1`): a raw `x` below `2^64 mod range` is rejected, else `x % range`.
-/// The accepted raw values are a multiple of `range` in count, so each residue is equally likely.
+/// Uniform draw in `0..range` (`range >= 1`): raw `x` below `2^64 mod range` is rejected, else `x % range`.
 fn bounded(next: &mut impl FnMut() -> u64, range: u64) -> u64 {
     let threshold = range.wrapping_neg() % range;
     loop {
@@ -285,7 +283,6 @@ mod tests {
         assert_eq!(r, Ok((1.0 - f64::EPSILON, 0)));
     }
 
-    /// Test source: yields the given raw values in order.
     fn draws(seq: &[u64]) -> impl FnMut() -> u64 + '_ {
         let mut i = 0;
         move || {
@@ -294,7 +291,6 @@ mod tests {
         }
     }
 
-    // Floats within 1e-12; count and errors exact.
     fn close(got: Result<(f64, f64, usize), E>, want: Result<(f64, f64, usize), E>) -> bool {
         let d = |x: f64, y: f64| (x - y).abs() <= 1e-12;
         match (got, want) {
@@ -328,9 +324,8 @@ mod tests {
 
     #[test]
     fn shuffle_by_hand() {
-        // n = 4, flags [T,F,F,F], draws [3,0,3,0].
-        // i=3 draw 3: j=3, no-op. i=2 (threshold 1): 0 rejected, 3 gives j=0, swap -> [F,F,T,F].
-        // i=1 draw 0: j=0, swaps two falses, unchanged.
+        // n = 4, flags [T,F,F,F], draws [3,0,3,0]: i=3 j=3 no-op; i=2 rejects 0, j=3%3=0 gives [F,F,T,F];
+        // i=1 j=0 swaps two falses.
         let mut flags = [true, false, false, false];
         shuffle(&mut flags, &mut draws(&[3, 0, 3, 0]));
         assert_eq!(flags, [false, false, true, false]);
@@ -338,15 +333,13 @@ mod tests {
 
     #[test]
     fn count_by_hand() {
-        // scores [3,2,1], p = 0 (weights 1), observed |ES| = 1 (hit at 0), miss step -1/2.
-        // Set [T,F,F]: draws [2,1] no-ops, |ES| 1, counted; [3,1] gives j=0 then j=1, [F,F,T],
-        // |ES| 1, counted; [0,1,0] (0 rejected) gives j=1 then j=0, [F,T,F], |ES| 1/2, not counted.
+        // scores [3,2,1], p = 0 (weights 1), observed |ES| 1, miss step -1/2. Set [T,F,F]: draws [2,1] no-op,
+        // |ES| 1, counted; [3,1] gives [F,F,T], |ES| 1, counted; [0,1,0] (0 rejected) gives [F,T,F], |ES| 1/2, not.
         let run = |set: &[bool], q: &[u64]| {
             count_at_least(&[3.0, 2.0, 1.0], set, 0.0, 1.0, 3, &mut draws(q))
         };
         let a = run(&[true, false, false], &[2, 1, 3, 1, 0, 1, 0]);
-        // Negative observed: set [F,F,T], ES -1. Draws [1,1] give [F,T,F], ES 1/2, not counted;
-        // [2,1] and [2,0] keep [F,F,T], ES -1, counted. A signed compare would count all 3.
+        // Set [F,F,T], ES -1: [1,1] gives [F,T,F] (not counted); [2,1], [2,0] keep [F,F,T] (counted; signed compare counts 3).
         let b = run(&[false, false, true], &[1, 1, 2, 1, 2, 0]);
         assert_eq!((a, b), (Ok(2), Ok(2)));
     }
@@ -373,10 +366,8 @@ mod tests {
             usize,
             Result<(f64, f64, usize), E>,
         );
-        // [2,1], set [T,F]: both arrangements give |ES| = 1, so count = B and p = 1 for any seed.
-        // [2,0], set [T,F], seed Z = 2^64 - gamma = 0x61C8864680B583EB: state after one call is 0,
-        // so x0 = 0; n = 2 draws j = 0 % 2 = 0, swap gives [F,T], member sum 0^1 = 0: ZeroWeight.
-        // Seed 0: x0 = E220A8397B1DCDAF is odd, j = 1, no-op, [T,F] counted, Ok with p = 1.
+        // [2,1], set [T,F]: both arrangements have |ES| 1, so count = B, p = 1. Seed Z = 2^64 - gamma: x0 = 0,
+        // j = 0 swaps to [F,T], member sum 0: ZeroWeight. Seed 0: x0 odd, j = 1, no-op, Ok.
         #[rustfmt::skip]
         let cases: &[PCase<'_>] = &[
             (&[2.0, 1.0], &[true, false], 1.0, 0, 3, Ok((1.0, 1.0, 3))),
@@ -392,5 +383,13 @@ mod tests {
         for (i, (s, m, p, seed, b, want)) in cases.iter().enumerate() {
             assert!(close(permutation_p(s, m, *p, *seed, *b), *want), "case {i}");
         }
+    }
+
+    #[test]
+    fn permutation_p_large_b_interval() {
+        // Scores [3,2,1], set [F,F,T], p 1: R = -1/2, -1, 0, ES -1. Member at 0 or 2 gives |ES| 1, at 1 gives 1/2; each 1/3, so p ~ 2/3, sd sqrt(2/9)/sqrt(10000) = 0.0047 (0.5 and 0.8 are 35 and 28 sd away).
+        // A signed-ES mutant counts every shuffle (ES >= -1), giving p = 10001/10001 = 1.0, outside (0.5, 0.8).
+        let r = permutation_p(&[3.0, 2.0, 1.0], &[false, false, true], 1.0, 7, 10_000);
+        assert!(matches!(r, Ok((_, p, _)) if p > 0.5 && p < 0.8), "{r:?}");
     }
 }
