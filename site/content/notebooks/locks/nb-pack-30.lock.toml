@@ -1,0 +1,41 @@
+# Machine-verified empirical dataset lockfile for Pack 30 (N30 gene set enrichment running score and permutation p-value).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-gsea-n30"
+notebook_ids = ["N30"]
+file = "data/synthetic_gsea_n30.csv"
+title = "Synthetic sixteen-gene ranked list with set-membership flags for gene set enrichment"
+source_url = "synthetic://nb-core/n30_gsea/v1"
+accession_version = "nb-core-n30-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic (label: synthetic): invented for this notebook as a small sixteen-gene ranked list with a descending score and a 0/1 set-membership flag, from round-number scores; not measured from any people, firm or program. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 16
+source_sha256 = "bb79548f6593f6d42d27b994acc89386e190732d1c9f4714d631c4d36f90c033"
+normalized_sha256 = "bb79548f6593f6d42d27b994acc89386e190732d1c9f4714d631c4d36f90c033"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "gene_id"
+dtype = "string"
+unit = "categorical"
+range = "G01..G16"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "ranking_score"
+dtype = "f64"
+unit = "ranking score (unitless)"
+range = "0.1..2.5"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "in_set"
+dtype = "i64"
+unit = "set membership flag"
+range = "0..1"
+na_policy = "forbid"
