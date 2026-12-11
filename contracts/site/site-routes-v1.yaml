@@ -32,7 +32,7 @@ equations:
     formula: "replayBytesBeforePlay(r) == 0 && replayDrawnOnRefusal(r) == 0"
     domain: "r in /replay/<slug>/ page"
     invariants:
-      - "/replay/<slug>/ is a live Rust+WASM page; its loader is a generated, SHA-256-verified boot loader listed in .active-bundles"
+      - "/replay/<slug>/ is a live Rust+WASM page; its loader is a Rust-generated, SHA-256-verified boot loader listed in .active-bundles (format /<pack>/<prefix>_boot.<16hex>.js)"
       - "Before Play, a /replay/<slug>/ page fetches 0 reader or bake bytes (F-13)"
       - "When the reader refuses a file, nothing is drawn on the stage (F-14)"
 
