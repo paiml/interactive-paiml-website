@@ -1,0 +1,41 @@
+# Machine-verified empirical dataset lockfile for Pack 26 (N26 multi-armed bandit, UCB1 regret).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-bandit-n26"
+notebook_ids = ["N26"]
+file = "data/synthetic_bandit_n26.csv"
+title = "Synthetic four-arm Bernoulli bandit table for cumulative pseudo-regret"
+source_url = "synthetic://nb-core/n26_bandit/v1"
+accession_version = "nb-core-n26-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic (label: synthetic): invented for this notebook as a small four-arm table of Bernoulli means and pull counts, from round-number values; not measured from any people, firm or program. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 4
+source_sha256 = "affcc56574585e58a13d138d3a4aa56e25f2ef91a90efa5d1af96f6abadde45e"
+normalized_sha256 = "affcc56574585e58a13d138d3a4aa56e25f2ef91a90efa5d1af96f6abadde45e"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "arm"
+dtype = "i64"
+unit = "arm index"
+range = "0..3"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "true_mean"
+dtype = "f64"
+unit = "Bernoulli success probability"
+range = "0.20..0.80"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "pulls"
+dtype = "i64"
+unit = "pull count"
+range = "40..540"
+na_policy = "forbid"
