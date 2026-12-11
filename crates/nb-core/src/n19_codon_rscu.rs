@@ -550,6 +550,13 @@ mod tests {
         assert!(parse_table(&with_ttt(&past_max)).is_err());
     }
 
+    /// MAX_COUNT's floor is inclusive too: the text 2 parses to 2.0 and is accepted as 2.0.
+    #[test]
+    fn count_at_lower_limit_is_accepted() {
+        assert_eq!(parse_f64_decimal("2"), Some(2.0));
+        assert_eq!(parse_count("2"), Ok(2.0));
+    }
+
     fn idx_of_ttt() -> usize {
         (0..64).find(|&i| codon_name(i) == "TTT").unwrap()
     }
