@@ -66,6 +66,12 @@ mod tests {
         s.set_size(3840, 2160);
         s.set_size(0, 0);
         assert_eq!(s.size, None);
+        s.set_size(1, 1);
+        assert_eq!(s.size, Some((1, 1)));
+        s.set_size(1, 720);
+        assert_eq!(s.size, Some((1, 720)));
+        s.set_size(640, 1);
+        assert_eq!(s.size, Some((640, 1)));
     }
 
     #[test]
@@ -85,5 +91,10 @@ mod tests {
         s.set_manual(false);
         assert_eq!(s.step(0.5), 0);
         assert_eq!(s.elapsed, 0.75);
+        // Precedent bind_manual_and_size never resets time on toggle: elapsed is kept across off/on.
+        s.set_manual(true);
+        assert_eq!(s.elapsed, 0.75);
+        assert_eq!(s.step(0.25), 1);
+        assert_eq!(s.elapsed, 1.0);
     }
 }
