@@ -1,6 +1,6 @@
-//! N27 kernel (`nb-pack-27`, slice 1 of #170, ticket #283): input validation for a row-major
-//! `n` by `n` distance matrix. [`validate_matrix`] accepts exactly the declared domain below and
-//! returns an [`UpgmaError`] for anything else; it never panics.
+//! N27 kernel (`nb-pack-27`, slice 1 of #170, ticket #283): UPGMA average-linkage clustering of
+//! a row-major `n` by `n` distance matrix. [`validate_matrix`] accepts exactly the declared domain
+//! below; [`upgma`] returns an [`UpgmaError`] for anything else. The kernel never panics.
 //!
 //! # Declared input domain
 //! `2 <= n <= 32`, `matrix.len() == n * n`, every entry is either equal to `0` or lies in
@@ -17,6 +17,30 @@
 //! | 5 | every entry finite, some entry is neither `0` nor in `[1e-100, 1e6]` | `OutOfRange { index }`, first such |
 //! | 6 | every entry in domain, some `matrix[i][j] != matrix[j][i]` with `i < j` | `Asymmetric { i, j }`, first pair in row-major order |
 //! | 7 | all of the above pass, some `matrix[i][i] != 0` | `NonZeroDiagonal { index }`, first such |
+//!
+//! # Output
+//! `n - 1` merges. Leaves have cluster ids `0..n`; merge `t` (0-based) creates id `n + t`. Each
+//! [`Merge`] lists `a < b` (cluster ids), `height = d(a, b) / 2` and the new cluster `size`.
+//!
+//! # Tie-break
+//! Each step merges the active pair with the smallest distance. Ties go to the lexicographically
+//! smallest `(a, b)` with `a < b` by cluster id.
+//!
+//! # Linkage
+//! After merging `a` (size `sa`) and `b` (size `sb`): `d(new, k) = (sa d(a, k) + sb d(b, k)) / (sa + sb)`.
+//!
+//! # Normal range and error bound
+//! Every nonzero entry is at least `1e-100`. A nonzero value built by `t` updates is at least
+//! `1e-100 / 32^t`: an update takes `(sa x + sb y) / (sa + sb)` with `sa + sb <= 32`, and that is at
+//! least `min(x, y) / 32` over the nonzero inputs. With `t <= 31` (at most `n - 1` merges), every
+//! nonzero stored value is at least `1e-100 / 32^31`, about `2.2e-147`, which is normal. Each product
+//! `sa x` (`sa >= 1`) is at least `x`, and each sum is at least its nonzero terms, so every
+//! intermediate is zero or normal. Every product and sum is at most `2 * 32 * 1e6 = 6.4e7`, so none
+//! overflows. Each update then satisfies `|q - M| <= 4u M` for `u = 2^-53` and the exact weighted
+//! mean `M` of its stored inputs, since all terms are nonnegative and each of the four roundings is a
+//! factor in `[1 - u, 1 + u]`. Over at most 31 nested updates a stored distance is within
+//! `(1 + 4u)^31 - 1 <= 125u` of its exact value. Heights are exact halvings of normal values.
+//! The kernel does not check this bound at run time.
 
 /// Largest supported taxon count.
 pub const MAX_TAXA: usize = 32;
@@ -108,10 +132,145 @@ pub fn validate_matrix(n: usize, matrix: &[f64]) -> Result<(), UpgmaError> {
     check_diagonal(n, matrix)
 }
 
+/// One merge of the dendrogram. `a < b` are cluster ids; `height` is half the merge distance.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Merge {
+    pub a: usize,
+    pub b: usize,
+    pub height: f64,
+    pub size: usize,
+}
+
+/// Closest active pair as `(distance, a, b)` with `a < b`. Ties keep the first pair in scan order.
+fn closest_pair(dist: &[Vec<f64>], active: &[usize]) -> (f64, usize, usize) {
+    let mut best = (dist[active[0]][active[1]], active[0], active[1]);
+    for (p, &x) in active.iter().enumerate() {
+        for &y in &active[p + 1..] {
+            if dist[x][y] < best.0 {
+                best = (dist[x][y], x, y);
+            }
+        }
+    }
+    best
+}
+
+/// Size-weighted average-linkage update: fills row and column `c` for every other active `k`.
+fn average_update(
+    dist: &mut [Vec<f64>],
+    size: &[usize],
+    active: &[usize],
+    (a, b, c): (usize, usize, usize),
+) {
+    let (sa, sb) = (size[a] as f64, size[b] as f64);
+    for &k in active {
+        if k != a && k != b {
+            let dk = (sa * dist[a][k] + sb * dist[b][k]) / (sa + sb);
+            dist[c][k] = dk;
+            dist[k][c] = dk;
+        }
+    }
+}
+
+/// UPGMA average-linkage dendrogram of the `n` taxa in the row-major matrix `matrix`.
+pub fn upgma(n: usize, matrix: &[f64]) -> Result<Vec<Merge>, UpgmaError> {
+    validate_matrix(n, matrix)?;
+    // Validation guarantees n >= 2, so chunks_exact(n) is legal and 2 * n - 1 cannot underflow.
+    let total = 2 * n - 1;
+    let mut dist = vec![vec![0.0_f64; total]; total];
+    for (row, src) in dist.iter_mut().zip(matrix.chunks_exact(n)) {
+        row[..n].copy_from_slice(src);
+    }
+    let mut size = vec![1_usize; total];
+    // `active` stays sorted by id, so scan order is lexicographic order of (a, b).
+    let mut active: Vec<usize> = (0..n).collect();
+    let mut merges = Vec::with_capacity(n - 1);
+    for step in 0..n - 1 {
+        let (dab, a, b) = closest_pair(&dist, &active);
+        let c = n + step;
+        average_update(&mut dist, &size, &active, (a, b, c));
+        let sc = size[a] + size[b];
+        size[c] = sc;
+        active.retain(|&x| x != a && x != b);
+        active.push(c);
+        merges.push(Merge {
+            a,
+            b,
+            height: dab / 2.0,
+            size: sc,
+        });
+    }
+    Ok(merges)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use UpgmaError as E;
+
+    fn merge(a: usize, b: usize, height: f64, size: usize) -> Merge {
+        Merge { a, b, height, size }
+    }
+
+    #[test]
+    fn upgma_table() {
+        type Case<'a> = (usize, &'a [f64], Result<Vec<Merge>, UpgmaError>);
+        // Each row: (n, matrix, expected). Derivations are given per row.
+        let cases: [Case<'_>; 6] = [
+            // Step 1: (0,1) at 2 -> height 1, cluster 3 size 2, d(3,2) = (6 + 6) / 2 = 6.
+            // Step 2: (2,3) at 6 -> height 3.
+            (
+                3,
+                &[0.0, 2.0, 6.0, 2.0, 0.0, 6.0, 6.0, 6.0, 0.0],
+                Ok(vec![merge(0, 1, 1.0, 2), merge(2, 3, 3.0, 3)]),
+            ),
+            // One merge at distance 3 -> height 1.5.
+            (2, &[0.0, 3.0, 3.0, 0.0], Ok(vec![merge(0, 1, 1.5, 2)])),
+            // All distances 1. (0,1) first; then d(4,2) = d(4,3) = 1, so (2,3) before (4,5).
+            (
+                4,
+                &[
+                    0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0,
+                ],
+                Ok(vec![
+                    merge(0, 1, 0.5, 2),
+                    merge(2, 3, 0.5, 2),
+                    merge(4, 5, 0.5, 4),
+                ]),
+            ),
+            // Step 1: (0,1) at 1 -> cluster 4 size 2; d(4,2) = (4 + 7) / 2 = 5.5, d(4,3) = 9.
+            // Step 2: (2,4) at 5.5 -> cluster 5 size 3; d(5,3) = (1 * 12 + 2 * 9) / 3 = 10
+            // (an unweighted mean would give 10.5). Step 3: (3,5) at 10 -> height 5.
+            (
+                4,
+                &[
+                    0.0, 1.0, 4.0, 9.0, 1.0, 0.0, 7.0, 9.0, 4.0, 7.0, 0.0, 12.0, 9.0, 9.0, 12.0,
+                    0.0,
+                ],
+                Ok(vec![
+                    merge(0, 1, 0.5, 2),
+                    merge(2, 4, 2.75, 3),
+                    merge(3, 5, 5.0, 4),
+                ]),
+            ),
+            // Clusters {0,1} at height 1 and {2,3} at height 2; the groups join at height 4.
+            (
+                4,
+                &[
+                    0.0, 2.0, 8.0, 8.0, 2.0, 0.0, 8.0, 8.0, 8.0, 8.0, 0.0, 4.0, 8.0, 8.0, 4.0, 0.0,
+                ],
+                Ok(vec![
+                    merge(0, 1, 1.0, 2),
+                    merge(2, 3, 2.0, 2),
+                    merge(4, 5, 4.0, 4),
+                ]),
+            ),
+            // n = 1 is refused by validation (TaxaOutOfRange) before any merge.
+            (1, &[0.0], Err(E::TaxaOutOfRange { n: 1 })),
+        ];
+        for (n, d, want) in cases {
+            assert_eq!(upgma(n, d), want, "n={n}");
+        }
+    }
 
     #[test]
     fn in_domain_matrices_are_accepted() {
