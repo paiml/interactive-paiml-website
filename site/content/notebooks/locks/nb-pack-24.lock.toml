@@ -1,0 +1,41 @@
+# Machine-verified empirical dataset lockfile for Pack 24 (N24 quantile-pinball-loss regression).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-quantile-n24"
+notebook_ids = ["N24"]
+file = "data/synthetic_quantile_n24.csv"
+title = "Synthetic heteroscedastic table for quantile regression with pinball loss"
+source_url = "synthetic://nb-core/n24_pinball/v1"
+accession_version = "nb-core-n24-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic (label: synthetic): invented for this notebook from a round-number linear trend with spread that grows with the predictor; not measured from any people, firm or program. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 36
+source_sha256 = "9d6172f6e6d533199d8f9d3247493bcfcb1dfec15bdd0c2c936085433a0d244c"
+normalized_sha256 = "9d6172f6e6d533199d8f9d3247493bcfcb1dfec15bdd0c2c936085433a0d244c"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "unit_id"
+dtype = "string"
+unit = "categorical"
+range = "U01..U36"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "predictor_x"
+dtype = "f64"
+unit = "standard units"
+range = "0.50..9.25"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "response_y"
+dtype = "f64"
+unit = "index points"
+range = "2.87..15.89"
+na_policy = "forbid"
