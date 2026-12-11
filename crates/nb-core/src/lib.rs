@@ -19,6 +19,7 @@ pub mod n26_bandit;
 pub mod n27_upgma;
 pub mod n28_pwm;
 pub mod n29_sir;
+pub mod n30_gsea;
 pub mod stat_lab;
 pub mod stat_plot;
 
