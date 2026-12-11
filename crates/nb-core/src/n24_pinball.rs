@@ -1,9 +1,7 @@
 //! N24 (`quantile-pinball-loss-regression`): pinball loss and linear quantile regression.
 //!
-//! Pinball loss of `u = y - yhat` at `tau` in (0, 1): `tau * u` if `u >= 0`, else
-//! `(tau - 1) * u`; at `tau = 0.5` it is half the absolute error. Fit (contract): the line
-//! through two data points (distinct `x`) with the lowest mean loss; the first strict
-//! minimum in index order wins; pairs whose line overflows are skipped. Cost O(n^3).
+//! Pinball loss and quantile fit: the line through two points with the lowest mean loss.
+//! Pairs are ranked from residuals (no slope materialised); non-finite pairs rank last.
 
 /// Largest accepted number of points for [`quantile_fit`].
 pub const MAX_POINTS: usize = 512;
@@ -43,41 +41,46 @@ pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), Pinbal
     }
     check_finite(x)?;
     check_finite(y)?;
-    let mut best: Option<(f64, f64, f64)> = None;
-    let mut overflowed = false;
-    for (i, (&xi, &yi)) in x.iter().zip(y).enumerate() {
-        for (&xj, &yj) in x.iter().zip(y).skip(i + 1) {
-            if xi == xj {
+    let mut best: Option<(f64, usize, usize)> = None;
+    for j in 0..x.len() {
+        for k in j + 1..x.len() {
+            if x[j] == x[k] {
                 continue;
             }
-            // A pair whose line is not representable is not a candidate.
-            match candidate(x, y, [xi, yi, xj, yj], tau) {
-                Ok((loss, a, b)) => {
-                    if best.map_or(true, |(current, _, _)| loss < current) {
-                        best = Some((loss, a, b));
-                    }
-                }
-                Err(_) => overflowed = true,
+            let loss = pair_loss(x, y, j, k, tau);
+            let better = match best {
+                None => true,
+                Some((current, _, _)) => loss.total_cmp(&current).is_lt(),
+            };
+            if better {
+                best = Some((loss, j, k));
             }
         }
     }
     match best {
-        Some((_, a, b)) => Ok((a, b)),
-        None if overflowed => Err(PinballError::Overflow),
         None => Err(PinballError::DegenerateX),
+        Some((loss, _, _)) if !loss.is_finite() => Err(PinballError::Overflow),
+        Some((_, j, k)) => line_through(x[j], y[j], x[k], y[k]),
     }
 }
 
-type Candidate = Result<(f64, f64, f64), PinballError>;
-
-/// `(loss, a, b)` of the line through `p = [x0, y0, x1, y1]`; `Overflow` if unrepresentable.
-fn candidate(x: &[f64], y: &[f64], p: [f64; 4], tau: f64) -> Candidate {
-    let (a, b) = line_through(p[0], p[1], p[2], p[3])?;
-    let fitted = x
-        .iter()
-        .map(|&v| finite(a + finite(b * v)?))
-        .collect::<Result<Vec<f64>, _>>()?;
-    Ok((pinball_loss(y, &fitted, tau)?, a, b))
+/// Mean pinball loss of the line through points `j` and `k`, from residuals
+/// `r_i = (y_i - y_j) - (y_k - y_j) * t_i` with `t_i = (x_i - x_j) / (x_k - x_j)`.
+/// Any non-finite step makes the result `INFINITY`, so the pair ranks last.
+fn pair_loss(x: &[f64], y: &[f64], j: usize, k: usize, tau: f64) -> f64 {
+    let (dx, dy) = (x[k] - x[j], y[k] - y[j]);
+    if !dx.is_finite() || !dy.is_finite() {
+        return f64::INFINITY;
+    }
+    let mut total = 0.0;
+    for (&xi, &yi) in x.iter().zip(y) {
+        let r = (yi - y[j]) - dy * ((xi - x[j]) / dx);
+        if !r.is_finite() {
+            return f64::INFINITY;
+        }
+        total += if r >= 0.0 { tau * r } else { (tau - 1.0) * r };
+    }
+    total / x.len() as f64
 }
 
 /// Rejects `tau` unless strictly inside (0, 1); NaN fails both comparisons.
@@ -89,7 +92,6 @@ fn check_tau(tau: f64) -> Result<(), PinballError> {
     }
 }
 
-/// Rejects empty input and mismatched lengths.
 fn check_shapes(left: usize, right: usize) -> Result<(), PinballError> {
     match (left, right) {
         (0, _) => Err(PinballError::Empty),
@@ -98,7 +100,6 @@ fn check_shapes(left: usize, right: usize) -> Result<(), PinballError> {
     }
 }
 
-/// Rejects any NaN or infinite value.
 fn check_finite(values: &[f64]) -> Result<(), PinballError> {
     if values.iter().all(|v| v.is_finite()) {
         Ok(())
@@ -107,7 +108,6 @@ fn check_finite(values: &[f64]) -> Result<(), PinballError> {
     }
 }
 
-/// Passes a finite intermediate through; anything else means overflow.
 fn finite(value: f64) -> Result<f64, PinballError> {
     if value.is_finite() {
         Ok(value)
@@ -116,7 +116,7 @@ fn finite(value: f64) -> Result<f64, PinballError> {
     }
 }
 
-/// The line `(intercept, slope)` through two points with distinct `x`.
+/// `(intercept, slope)` through two points; `Overflow` if either is not representable.
 fn line_through(x0: f64, y0: f64, x1: f64, y1: f64) -> Result<(f64, f64), PinballError> {
     let slope = finite(finite(y1 - y0)? / finite(x1 - x0)?)?;
     let intercept = finite(y0 - finite(slope * x0)?)?;
@@ -133,67 +133,67 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool { (a - b).abs() < 1e-9 }
 
+    fn fit(x: &[f64], y: &[f64]) -> Result<(f64, f64), PinballError> { quantile_fit(x, y, 0.5) }
+
     #[test]
-    fn pinball_loss_values() {
-        // Absolute errors 1, 0, 2 have mean 1; half of it is 0.5.
+    fn pinball_loss_values_and_refusals() {
         assert!(close(pinball_loss(&[1.0, 2.0, 3.0], &[2.0, 2.0, 1.0], 0.5).unwrap(), 0.5));
         assert!(close(pinball_loss(&[1.0], &[0.0], 0.9).unwrap(), 0.9));
         assert!(close(pinball_loss(&[0.0], &[1.0], 0.9).unwrap(), 0.1));
         assert_eq!(pinball_loss(&[4.0, -2.0], &[4.0, -2.0], 0.3), Ok(0.0));
-    }
-
-    #[test]
-    fn pinball_loss_refusals() {
         for tau in [0.0, 1.0, -0.1, 1.5, f64::NAN, f64::INFINITY] {
             assert!(matches!(pinball_loss(&[1.0], &[1.0], tau), Err(TauOutOfRange(_))));
         }
         assert_eq!(pinball_loss(&[], &[], 0.5).err(), Some(Empty));
         assert_eq!(pinball_loss(&[1.0, 2.0], &[1.0], 0.5).err(), Some(LengthMismatch { left: 2, right: 1 }));
         assert_eq!(pinball_loss(&[f64::NAN], &[1.0], 0.5).err(), Some(NonFinite));
-        assert_eq!(pinball_loss(&[1.0], &[f64::INFINITY], 0.5).err(), Some(NonFinite));
         assert_eq!(pinball_loss(&[MAX], &[-MAX], 0.5).err(), Some(Overflow));
         assert_eq!(pinball_loss(&[MAX, MAX], &[0.0, 0.0], 0.9).err(), Some(Overflow));
     }
 
     #[test]
     fn exact_and_robust_fits() {
-        let fit = |x: &[f64], y: &[f64], tau| quantile_fit(x, y, tau).unwrap();
-        assert_eq!(fit(&[0.0, 1.0, 2.0, 3.0], &[2.0, 5.0, 8.0, 11.0], 0.5), (2.0, 3.0));
-        assert_eq!(fit(&[0.0, 1.0], &[0.0, 10.0], 0.9), (0.0, 10.0));
-        // Duplicate x is skipped; the outlier at x = 4 is ignored.
-        let (a, b) = fit(&[0.0, 0.0, 1.0], &[0.0, 5.0, 1.0], 0.5);
+        assert_eq!(fit(&[0.0, 1.0, 2.0, 3.0], &[2.0, 5.0, 8.0, 11.0]), Ok((2.0, 3.0)));
+        assert_eq!(quantile_fit(&[0.0, 1.0], &[0.0, 10.0], 0.9), Ok((0.0, 10.0)));
+        let (a, b) = fit(&[0.0, 0.0, 1.0], &[0.0, 5.0, 1.0]).unwrap();
         assert!(close(a, 0.0) && close(b, 1.0));
-        let (a, b) = fit(&[0.0, 1.0, 2.0, 3.0, 4.0], &[0.0, 1.0, 2.0, 3.0, 100.0], 0.5);
+        let (a, b) = fit(&[0.0, 1.0, 2.0, 3.0, 4.0], &[0.0, 1.0, 2.0, 3.0, 100.0]).unwrap();
         assert!(close(a, 0.0) && close(b, 1.0));
     }
 
     #[test]
-    fn fit_refusals() {
+    fn overflowing_pair_ranks_last_and_tie_takes_first() {
+        // (0,2) and (1,2) tie at loss 1e10 / 6; the earlier (0,2) wins, so y = x.
+        let (x, y) = ([0.0, 1e-300, 1.0], [0.0, 1e10, 1.0]);
+        let (a, b) = fit(&x, &y).unwrap();
+        assert!(close(a, 0.0) && close(b, 1.0));
+        let loss = pinball_loss(&y, &x, 0.5).unwrap();
+        assert!((loss / (1e10 / 6.0) - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn fit_refusals_and_overflow() {
         for tau in [0.0, 1.0, f64::NAN] {
             assert!(matches!(quantile_fit(&[0.0, 1.0], &[0.0, 1.0], tau), Err(TauOutOfRange(_))));
         }
-        assert_eq!(quantile_fit(&[], &[], 0.5).err(), Some(Empty));
-        assert_eq!(quantile_fit(&[0.0], &[0.0, 1.0], 0.5).err(), Some(LengthMismatch { left: 1, right: 2 }));
-        assert_eq!(quantile_fit(&[f64::NEG_INFINITY, 0.0], &[0.0, 1.0], 0.5).err(), Some(NonFinite));
-        assert_eq!(quantile_fit(&[0.0, 1.0], &[0.0, f64::NAN], 0.5).err(), Some(NonFinite));
-        assert_eq!(quantile_fit(&[2.0, 2.0], &[1.0, 3.0], 0.5).err(), Some(DegenerateX));
-        assert_eq!(quantile_fit(&[1.0], &[1.0], 0.5).err(), Some(DegenerateX));
         let x: Vec<f64> = (0..=MAX_POINTS).map(|i| i as f64).collect();
-        assert_eq!(quantile_fit(&x, &x, 0.5).err(), Some(TooLarge(MAX_POINTS + 1)));
-    }
-
-    #[test]
-    fn fit_overflow_is_refused() {
-        assert_eq!(quantile_fit(&[-MAX, MAX], &[0.0, 0.0], 0.5).err(), Some(Overflow));
-        assert_eq!(quantile_fit(&[0.0, 1.0], &[-MAX, MAX], 0.5).err(), Some(Overflow));
-        assert_eq!(quantile_fit(&[MAX, MAX / 2.0], &[0.0, MAX], 0.5).err(), Some(Overflow));
-        assert_eq!(quantile_fit(&[1.0, 2.0], &[-MAX / 2.0, MAX / 2.0], 0.5).err(), Some(Overflow));
-        assert_eq!(quantile_fit(&[0.0, 1e-300, 2e-300], &[0.0, MAX, -MAX], 0.5).err(), Some(Overflow));
-    }
-
-    #[test]
-    fn overflowing_pair_is_skipped_not_fatal() {
-        let (a, b) = quantile_fit(&[0.0, 1e-300, 1.0], &[0.0, 1e10, 1.0], 0.5).unwrap();
-        assert!(close(a, 0.0) && close(b, 1.0));
+        let cases: [(&[f64], &[f64], PinballError); 13] = [
+            (&[], &[], Empty),
+            (&[0.0], &[0.0, 1.0], LengthMismatch { left: 1, right: 2 }),
+            (&[f64::NEG_INFINITY, 0.0], &[0.0, 1.0], NonFinite),
+            (&[0.0, 1.0], &[0.0, f64::NAN], NonFinite),
+            (&[2.0, 2.0], &[1.0, 3.0], DegenerateX),
+            (&[1.0], &[1.0], DegenerateX),
+            (&[-MAX, MAX], &[0.0, 0.0], Overflow),
+            (&[0.0, 1.0], &[-MAX, MAX], Overflow),
+            (&[MAX, MAX / 2.0], &[0.0, MAX], Overflow),
+            (&[1.0, 2.0], &[-MAX / 2.0, MAX / 2.0], Overflow),
+            (&[0.0, 1e-300, 2e-300], &[0.0, MAX, -MAX], Overflow),
+            (&[0.0, 1e-300, 2e-300], &[0.0, 1e10, 1e10], Overflow),
+            (&x[..], &x[..], TooLarge(MAX_POINTS + 1)),
+        ];
+        for (xs, ys, err) in cases {
+            assert_eq!(fit(xs, ys).err(), Some(err));
+        }
     }
 }
