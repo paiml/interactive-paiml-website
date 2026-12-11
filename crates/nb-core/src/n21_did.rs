@@ -23,8 +23,18 @@ pub enum DidError {
     TooFewObservations(Cell),
     /// The cell holds a NaN or an infinite value.
     NonFinite(Cell),
-    /// A cell sum or the final effect overflows `f64`.
+    /// A cell sum or the final effect overflows `f64`. A cell sum that overflows is refused
+    /// even when its mean would be finite (e.g. `[MAX, MAX, -MAX]`).
     Overflow,
+    /// The placebo tolerance is negative, NaN or infinite.
+    BadTolerance,
+}
+
+/// Placebo result: the pre-period estimate and whether `|estimate| <= tolerance`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placebo {
+    pub estimate: f64,
+    pub passed: bool,
 }
 
 /// Observations for the four cells. `*_before` is the earlier period.
@@ -95,9 +105,17 @@ pub fn did(p: &Panel) -> Result<f64, DidError> {
 }
 
 /// Parallel-trends placebo: pass pre-period data only, with `*_before` as the first
-/// pre-period and `*_after` as the second. A near-zero result supports parallel trends.
-pub fn placebo(p: &Panel) -> Result<f64, DidError> {
-    did(p)
+/// pre-period and `*_after` as the second. `passed` is true when the estimate lies
+/// within `tolerance` (a finite, non-negative number) of zero.
+pub fn placebo(p: &Panel, tolerance: f64) -> Result<Placebo, DidError> {
+    if !(tolerance.is_finite() && tolerance >= 0.0) {
+        return Err(DidError::BadTolerance);
+    }
+    let estimate = did(p)?;
+    Ok(Placebo {
+        estimate,
+        passed: estimate.abs() <= tolerance,
+    })
 }
 
 #[cfg(test)]
@@ -128,17 +146,37 @@ mod tests {
     }
 
     #[test]
-    fn placebo_is_zero_under_parallel_trends() {
+    fn placebo_passes_under_parallel_trends() {
         // Pre-period changes: treated 3 -> 4 (+1), control 2 -> 3 (+1). Placebo 0.
         let p = panel([&[2.0, 4.0], &[3.0, 5.0]], [&[1.0, 3.0], &[2.0, 4.0]]);
-        assert_eq!(placebo(&p), Ok(0.0));
+        assert_eq!(
+            placebo(&p, 0.5),
+            Ok(Placebo {
+                estimate: 0.0,
+                passed: true
+            })
+        );
     }
 
     #[test]
-    fn placebo_is_nonzero_when_trends_diverge() {
-        // Treated +1, control 2 -> 5 (+3). Placebo 1 - 3 = -2.
+    fn placebo_fails_when_trends_diverge() {
+        // Treated +1, control 2 -> 5 (+3). Placebo 1 - 3 = -2, outside tolerance 0.5.
         let p = panel([&[2.0, 4.0], &[3.0, 5.0]], [&[1.0, 3.0], &[4.0, 6.0]]);
-        assert_eq!(placebo(&p), Ok(-2.0));
+        assert_eq!(
+            placebo(&p, 0.5),
+            Ok(Placebo {
+                estimate: -2.0,
+                passed: false
+            })
+        );
+    }
+
+    #[test]
+    fn bad_tolerance_is_refused() {
+        let p = panel([&[2.0, 4.0], &[3.0, 5.0]], [&[1.0, 3.0], &[2.0, 4.0]]);
+        for tol in [-0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(placebo(&p, tol), Err(DidError::BadTolerance));
+        }
     }
 
     #[test]
@@ -146,7 +184,10 @@ mod tests {
         let p = panel([&[1.0, 2.0], &[]], [&[1.0, 2.0], &[1.0, 2.0]]);
         assert_eq!(did(&p), Err(DidError::EmptyCell(Cell::TreatedAfter)));
         let p = panel([&[1.0, 2.0], &[1.0, 2.0]], [&[], &[1.0, 2.0]]);
-        assert_eq!(placebo(&p), Err(DidError::EmptyCell(Cell::ControlBefore)));
+        assert_eq!(
+            placebo(&p, 0.5),
+            Err(DidError::EmptyCell(Cell::ControlBefore))
+        );
     }
 
     #[test]
