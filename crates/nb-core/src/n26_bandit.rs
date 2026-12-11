@@ -167,6 +167,9 @@ mod tests {
     type Case<'a> = (&'a [f64], u64, u64, Result<(Vec<u64>, f64), BanditError>);
     type UcbCase<'a> = (&'a [u64], &'a [u64], u64, usize);
 
+    // Seed 0 first draw: (0xE220A8397B1DCDAF >> 11) = X = 0x1C4415072F63B9, so u = X / 2^53.
+    const SEED0_FIRST_DRAW: f64 = 0x1C44_1507_2F63_B9_u64 as f64 / 9_007_199_254_740_992.0;
+
     #[test]
     fn splitmix_and_ucb_by_hand() {
         assert_eq!(SplitMix64(0).next_u64(), 0xE220_A839_7B1D_CDAF);
@@ -216,6 +219,21 @@ mod tests {
             // < 0.9375, reward 1). Arm 1 is played in round 3: pulls [1, 2], regret
             // 1 * (0.9375 - 0.75) = 0.1875.
             (&[0.75, 0.9375], 3, u64::MAX, Ok((vec![1, 2], 0.1875))),
+            // Arm 0 unplayed at round 1 (t = 0) is played first, so pulls [1, 0] and regret
+            // 1 * (0.5 - 1e-50) = 0.5 (1e-50 is far below the ulp of 0.5). A rightmost-unplayed
+            // rule would give [0, 1].
+            (&[1e-50, 0.5], 1, 7, Ok((vec![1, 0], 0.5))),
+            // Reward draw equal to the mean: u = SEED0_FIRST_DRAW, reward is u < u = false, so
+            // arm 0 gets 0 wins (a `<=` comparison gives 1). Round 2 plays arm 1 (mean 1.0,
+            // always a win). Round 3 (t = 2): index 0 + sqrt(2 ln 3) against 1 + sqrt(2 ln 3),
+            // so arm 1: pulls [1, 2]. With `<=`, a tie goes to arm 0: pulls [2, 1].
+            // Regret 1 * (1 - u) + 2 * 0 = 1 - u, exact: 2^53 - X = 0x3BBEAF8D09C47.
+            (
+                &[SEED0_FIRST_DRAW, 1.0],
+                3,
+                0,
+                Ok((vec![1, 2], 1.0 - SEED0_FIRST_DRAW)),
+            ),
         ];
         for (means, rounds, seed, want) in cases {
             assert_eq!(run(means, *rounds, *seed), *want);
@@ -258,6 +276,12 @@ mod tests {
             // c = 2: (0.8333 + 0.4807) - 1.1774 = +0.1366, arm 0 (real, 0).
             // c = 3: (0.8333 + 0.5887) - 1.4420 = -0.0200, arm 1 (mutant c = 3 gives 1).
             (&[6, 1], &[5, 0], 1, 0),
+            // Rounds 3: L = ln 4, T = sqrt(c L), index_i = w_i / n_i + T / sqrt(n_i). Arms:
+            // 0 = (n 16, w 11): 11/16 + T/4; 1 = (n 9, w 5): 5/9 + T/3; 2 = (n 4, w 1): 1/4 + T/2.
+            // Arm 1 beats arm 0 iff T > 19/12; arm 2 beats arm 1 iff T > 11/6.
+            // c = 1.5: T^2 = 2.0794 < 2.5069, so arm 0. c = 2: T^2 = 2.7726 (between 2.5069 and
+            // 3.3611), so arm 1. c = 3: T^2 = 4.1589 > 3.3611, so arm 2.
+            (&[16, 9, 4], &[11, 5, 1], 3, 1),
         ];
         for (pulls, wins, rounds, want) in cases {
             assert_eq!(ucb_choose(pulls, wins, *rounds), *want);
