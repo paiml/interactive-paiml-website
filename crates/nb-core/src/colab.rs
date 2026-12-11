@@ -1004,6 +1004,15 @@ const BUTTONS: &[(NotebookId, [&str; 3])] = &[
         NotebookId::N08Survival,
         ["weight=0", "weight=1", "horizon=1\nalpha=0.05\nweight=0"],
     ),
+    #[cfg(feature = "pack07")]
+    (
+        NotebookId::N07BayesianAb,
+        [
+            "prior=0",
+            "prior=1",
+            "rate_a=0.10\nrate_b=0.10\nvisitors=40\nprior=0",
+        ],
+    ),
     #[cfg(feature = "pack11")]
     (NotebookId::N11Pca, ["scale=0", "scale=1", "tilt=30"]),
     #[cfg(feature = "pack12")]
