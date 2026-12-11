@@ -14,7 +14,7 @@
 //! Error bound. Let `K = 4 beta + 2 gamma` and `M = 5 + K/4` (`M = 155` at the declared max). Claim: every accepted `|y_n|_inf <= M`.
 //! Induction. Base: `|y_0|_inf <= 1 <= M`. Step: the checked stages are `z2 = y + h k1/2`, `z3 = y + h k2/2`, `z4 = y + h k3`, each in `[-1, 2]^3`, so `|z|_inf <= 2`, and `k2`, `k3`, `k4` (evaluated there) have `|k|_inf <= K`.
 //! Expanding the stages gives `y_{n+1} = (z2 + 2 z3 + z4)/3 - y_n/3 + h k4/6`, so `|y_{n+1}|_inf <= 8/3 + M/3 + K/6 = M - 2/3` (using `h <= 1`).
-//! The `2/3` slack absorbs rounding, so `|y_{n+1}|_inf <= M`, and no value is NaN or inf.
+//! The bound `M - 2/3` is proved in exact arithmetic; rounding per step is far below the `2/3` slack, so `|y_{n+1}|_inf <= M` holds in floating point too, and no value is NaN or inf.
 //! Conservation: each derivative triple sums to zero, so `s + i + r` is invariant in exact arithmetic; floating-point drift is tested, not bounded.
 
 /// A real input, reported by [`SirError::NonFinite`].
@@ -199,7 +199,7 @@ mod tests {
             // Only stage 4 leaves [-1, 2]: its r is 2.146. Stages 2 to 4 lie in [-1, 3],
             // so a bound of 3.0 instead of 2.0 would accept this step.
             (14.0, 5.5, 1.0, 1, [0.05, 0.05, 0.9], div(1)),
-            // Only stage 2 leaves [-1, 2]: its s is -1.14. Stages 3 and 4 are inside,
+            // Only stage 2 leaves [-1, 2]: its s is -1.14 and its r is 2.1. Stages 3 and 4 are inside,
             // so a check that skips stage 2 would accept this step.
             (31.0, 5.0, 1.0, 1, [0.1, 0.8, 0.1], div(1)),
         ];
@@ -211,27 +211,29 @@ mod tests {
         assert_eq!(r0(1.0, 0.0), Err(E::OutOfRange(F::Gamma)));
     }
 
-    #[test]
-    fn one_step_is_the_three_eighths_factor() {
-        // s = 0 zeroes beta s i for every beta in domain. gamma h = 1 gives 3/8: i = 3/16, r = 13/16.
-        let t = integrate(0.001, 1.0, 1.0, 1, [0.0, 0.5, 0.5]).unwrap();
-        assert_eq!(t[1][0], 0.0);
-        assert!((t[1][1] - 3.0 / 16.0).abs() < 1e-12);
-        assert!((t[1][2] - 13.0 / 16.0).abs() < 1e-12);
-    }
+    type Trial = (f64, f64, f64, usize, [f64; 3], fn(&[[f64; 3]]) -> bool);
 
     #[test]
-    fn no_infection_never_changes() {
-        let t = integrate(2.0, 1.0, 0.5, 10, [1.0, 0.0, 0.0]).unwrap();
-        assert!(t.iter().all(|y| *y == [1.0, 0.0, 0.0]));
-    }
-
-    #[test]
-    fn sum_drift_is_numerical_only() {
-        // The exact sum is invariant; over 200 steps the floating-point drift stays far below 1e-10.
-        let n = 200;
-        let t = integrate(2.0, 1.0, 0.1, n, [0.9, 0.1, 0.0]).unwrap();
-        let sum = |y: &[f64; 3]| y[0] + y[1] + y[2];
-        assert!((sum(&t[n]) - sum(&t[0])).abs() < 1e-10);
+    fn trajectory_checks() {
+        // One step with s = 0: beta s i is zero, gamma h = 1 gives 3/8, so i = 3/16 and r = 13/16.
+        // No infection: the trajectory never moves. Drift: the floating-point sum stays near its exact value.
+        let trials: [Trial; 3] = [
+            (0.001, 1.0, 1.0, 1, [0.0, 0.5, 0.5], |t| {
+                t[1][0] == 0.0
+                    && (t[1][1] - 3.0 / 16.0).abs() < 1e-12
+                    && (t[1][2] - 13.0 / 16.0).abs() < 1e-12
+            }),
+            (2.0, 1.0, 0.5, 10, [1.0, 0.0, 0.0], |t| {
+                t.iter().all(|y| *y == [1.0, 0.0, 0.0])
+            }),
+            (2.0, 1.0, 0.1, 200, [0.9, 0.1, 0.0], |t| {
+                let sum = |y: &[f64; 3]| y[0] + y[1] + y[2];
+                (sum(&t[200]) - sum(&t[0])).abs() < 1e-10
+            }),
+        ];
+        for (i, (b, g, h, n, init, check)) in trials.into_iter().enumerate() {
+            let t = integrate(b, g, h, n, init).unwrap();
+            assert!(check(&t), "trial {i}");
+        }
     }
 }
