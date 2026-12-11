@@ -44,27 +44,48 @@ fn synonyms(aa: char) -> Vec<usize> {
         .collect()
 }
 
-/// Read `codon,count` rows over a zero table; stops, unknown codons, duplicate codon rows and
-/// counts under 2 are errors.
+/// Largest accepted count. With the GC3 tilt at most 1.5, every square, the 61-codon total and
+/// the family sums stay below 1.8e308 (61 * (1.5e150)^2 is about 1.4e302), so no downstream
+/// value can overflow to inf.
+const MAX_COUNT: f64 = 1e150;
+const HEADER: &str = "codon,count";
+
+/// One `codon,count` row as (TCAG index, count); stops, unknown codons and out-of-range counts
+/// are errors.
+fn parse_row(row: &str) -> Result<(usize, f64), String> {
+    let (codon, n) = row.split_once(',').ok_or("row is not codon,count")?;
+    let i = (0..64)
+        .find(|&i| codon_name(i) == codon)
+        .ok_or("unknown codon")?;
+    if is_stop(i) {
+        return Err("stop codon in table".into());
+    }
+    let x = parse_f64_decimal(n).ok_or("count is not a number")?;
+    if x < 2.0 {
+        return Err("count below 2".into());
+    }
+    if x > MAX_COUNT {
+        return Err("count above 1e150".into());
+    }
+    Ok((i, x))
+}
+
+/// Read `codon,count` rows over a zero table. The first line must be the `codon,count` header.
+/// Stops, unknown codons, duplicate codon rows, counts under 2 and counts over `MAX_COUNT` are
+/// errors.
 fn parse_table(text: &str) -> Result<[f64; 64], String> {
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some(HEADER) {
+        return Err(format!("first line must be the header {HEADER}"));
+    }
     let mut counts = [0.0; 64];
     let mut seen = [false; 64];
-    for row in text.lines().skip(1) {
-        let (codon, n) = row.split_once(',').ok_or("row is not codon,count")?;
-        let i = (0..64)
-            .find(|&i| codon_name(i) == codon)
-            .ok_or("unknown codon")?;
-        if is_stop(i) {
-            return Err("stop codon in table".into());
-        }
+    for row in lines {
+        let (i, x) = parse_row(row)?;
         if seen[i] {
-            return Err(format!("duplicate row for codon {codon}"));
+            return Err(format!("duplicate row for codon {}", codon_name(i)));
         }
         seen[i] = true;
-        let x = parse_f64_decimal(n).ok_or("count is not a number")?;
-        if x < 2.0 {
-            return Err("count below 2".into());
-        }
         counts[i] = x;
     }
     if (0..64).any(|i| !is_stop(i) && counts[i] < 2.0) {
@@ -475,6 +496,49 @@ mod tests {
         let err = parse_table(&format!("{}\nTTT,7\n", DATA.trim_end())).unwrap_err();
         assert!(err.contains("duplicate row for codon TTT"), "{err}");
         // The shipped table itself has no duplicate rows.
+        assert!(parse_table(DATA).is_ok());
+    }
+
+    /// The shipped table with its `TTT` count replaced by `value`.
+    fn with_ttt(value: &str) -> String {
+        DATA.replacen("TTT,30", &format!("TTT,{value}"), 1)
+    }
+
+    #[test]
+    fn counts_that_would_overflow_downstream_are_refused() {
+        // 1e308: the worst family error would be inf and print NaN.
+        let huge = format!("1{}", "0".repeat(308));
+        assert!(parse_table(&with_ttt(&huge)).is_err());
+        // 1e155: c * c overflows, so the Nc term would silently become 0.
+        let square = format!("1{}", "0".repeat(155));
+        assert!(parse_table(&with_ttt(&square)).is_err());
+        // 1.5e308: a GC3 tilt of 1.5 overflows the tilted count.
+        let tilted = format!("15{}", "0".repeat(307));
+        assert!(parse_table(&with_ttt(&tilted)).is_err());
+    }
+
+    #[test]
+    fn largest_accepted_count_stays_finite_at_every_tilt() {
+        let big = format!("1{}", "0".repeat(149));
+        let counts = parse_table(&with_ttt(&big)).unwrap();
+        for gc3 in [-1.0, 0.0, 1.0] {
+            let m = analyse(&counts, gc3);
+            assert!(m.nc.is_finite(), "nc at gc3 {gc3}");
+            assert!(m.worst.is_finite(), "worst at gc3 {gc3}");
+            assert!(m.nc_expected.is_finite() && m.gc3.is_finite());
+            assert!(m.rscu.iter().all(|r| r.is_finite()), "rscu at gc3 {gc3}");
+        }
+    }
+
+    #[test]
+    fn headerless_file_is_refused() {
+        // The first codon row must not be swallowed as a header.
+        let body: Vec<&str> = DATA.lines().skip(2).collect();
+        let headerless = format!("TTT,30\nTTT,99\n{}\n", body.join("\n"));
+        let err = parse_table(&headerless).unwrap_err();
+        assert!(err.contains("header"), "{err}");
+        assert!(parse_table(&DATA.replacen("codon,count", "codon,n", 1)).is_err());
+        assert!(parse_table("").is_err());
         assert!(parse_table(DATA).is_ok());
     }
 
