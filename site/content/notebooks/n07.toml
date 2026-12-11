@@ -1,0 +1,71 @@
+# Notebook N07: Bayesian A/B testing with a Beta-Binomial model.
+# Every visitor is made up by a seeded generator; the page says so.
+
+[[notebook]]
+slug = "bayesian-ab-beta-binomial"
+notebook_id = "N07"
+domain = "Data Science"
+preset = "bayesian_ab_beta_binomial"
+bundle = "nb-pack-07"
+seed = 2007
+featured = true
+title = "Bayesian A/B Testing & Beta-Binomial Credible Intervals"
+summary = "Two versions of a page, 30 days of made-up visitors. See what you would believe about each buy rate, and how sure you are that B beats A. Every number comes from a seeded generator; nothing was measured."
+equation_label = "After k buyers out of n visitors, a Beta(a, b) belief becomes Beta(a + k, b + n - k)"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>rate</mi><mo>&#x223C;</mo><mtext>Beta</mtext><mo>(</mo><mi>a</mi><mo>+</mo><mi>k</mi><mo>,</mo><mi>b</mi><mo>+</mo><mi>n</mi><mo>&#x2212;</mo><mi>k</mi><mo>)</mo></math>"
+default_spec = """rate_a=0.10
+rate_b=0.15
+visitors=40
+prior=0"""
+contract = "OK means the chance that B beats A is at least 0.95. The chance is computed on a 1,000-cell grid from the two Beta curves."
+falsification = "Falsify gives both versions the same true rate, 0.10. With no real difference the chance stays under 0.95, so the claim fails. Repair sets B back to 0.15."
+reference_vector = "Worked by hand: a draw from Beta(2,1) beats Beta(1,1) with chance 2/3 and Beta(1,2) with chance 5/6; the x-quantile of Beta(2,1) is the square root of x."
+vintage_date = "2026-12-10"
+license_spdx = "CC0-1.0"
+dataset_id = "ab-test-synthetic"
+dataset_sha256 = "89c667bde583f7f3c74a60e24beb1a891e0f67a77e9c75f480069f8425a4ca69"
+sibling_route = "/models/thompson-sampling/"
+sibling_label = "Thompson Sampling model"
+prose_cells = [
+  "A shop shows half its visitors page A and half page B. The visitors here are made up: a seeded generator decides who buys. The left chart shows what you would believe about each buy rate after the test. The bar above each curve holds 95% of that belief. The table lists every day.",
+  "The right chart follows the chance that B beats A as the days pass. Early on it swings a lot. Stopping the first time it crosses the 0.95 line will fool you more often than waiting for the end. Drag the visitors slider down to see the swings grow.",
+  "Start from no opinion, or switch to a starting belief that rates are near 10%. Select days on the chart in Brush mode to count only those days."
+]
+
+[[notebook.param_control]]
+kind = "range"
+key = "rate_a"
+label = "True buy rate of A"
+min = "0.02"
+max = "0.25"
+step = "0.01"
+val = "0.10"
+
+[[notebook.param_control]]
+kind = "range"
+key = "rate_b"
+label = "True buy rate of B"
+min = "0.02"
+max = "0.25"
+step = "0.01"
+val = "0.15"
+
+[[notebook.param_control]]
+kind = "range"
+key = "visitors"
+label = "Visitors a day, each version"
+min = "10"
+max = "100"
+step = "5"
+val = "40"
+
+[[notebook.param_control]]
+kind = "select"
+key = "prior"
+label = "Starting belief"
+options = [["0", "No opinion"], ["1", "Rates are near 10%"]]
+
+[[notebook.citations]]
+label = "Beta-binomial distribution, Wikipedia"
+url = "https://en.wikipedia.org/wiki/Beta-binomial_distribution"
+license = "CC-BY-SA-4.0"
