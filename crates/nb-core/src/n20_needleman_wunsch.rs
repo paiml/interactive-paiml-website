@@ -47,10 +47,12 @@ pub struct Alignment {
     pub aligned_b: Vec<u8>,
 }
 
-/// Input error: a residue outside the 20 standard amino acids.
+/// Input error: a residue outside the 20 standard amino acids, or a gap penalty whose
+/// scores could overflow `i32`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlignError {
     UnknownResidue(u8),
+    GapOutOfRange(i32),
 }
 
 fn indices(seq: &[u8]) -> Result<Vec<usize>, AlignError> {
@@ -74,6 +76,11 @@ pub fn needleman_wunsch(
 ) -> Result<Alignment, AlignError> {
     let (ia, ib) = (indices(a)?, indices(b)?);
     let (n, m) = (ia.len(), ib.len());
+    // Every cell and every candidate sum is at most (n + m + 1) * max(17, |gap|) in
+    // magnitude (17 is the largest |entry| in PAM250); refuse gaps that could overflow.
+    if (n + m + 1) as i64 * gap.unsigned_abs().max(17) as i64 > i32::MAX as i64 {
+        return Err(AlignError::GapOutOfRange(gap));
+    }
     let sub = |i: usize, j: usize| matrix[ia[i - 1]][ib[j - 1]];
 
     let mut f = vec![vec![0i32; m + 1]; n + 1];
@@ -179,6 +186,25 @@ mod tests {
         assert_eq!(
             (r.score, r.aligned_a, r.aligned_b),
             (-8, b"AC".to_vec(), b"--".to_vec())
+        );
+    }
+
+    #[test]
+    fn gap_overflowing_input_is_refused() {
+        assert_eq!(
+            needleman_wunsch(b"AAA", b"A", &PAM250, -1_000_000_000),
+            Err(AlignError::GapOutOfRange(-1_000_000_000))
+        );
+    }
+
+    #[test]
+    fn largest_accepted_gap_scores_without_overflow() {
+        // n + m + 1 = 5, so the largest accepted |gap| is i32::MAX / 5.
+        let r = needleman_wunsch(b"AAA", b"A", &PAM250, -429_496_729).unwrap();
+        assert_eq!(r.score, 2 - 2 * 429_496_729);
+        assert_eq!(
+            needleman_wunsch(b"AAA", b"A", &PAM250, -429_496_730),
+            Err(AlignError::GapOutOfRange(-429_496_730))
         );
     }
 
