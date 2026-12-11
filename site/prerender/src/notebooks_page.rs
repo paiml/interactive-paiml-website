@@ -84,8 +84,6 @@ enum ParamControl {
     },
 }
 
-const PARAM_TABLE: &[(&str, &[ParamControl])] = &[];
-
 const N06_PARAMS: &[ParamControl] = &[
     ParamControl::Select {
         key: "view",
@@ -128,13 +126,6 @@ const N06_PARAMS: &[ParamControl] = &[
         val: "1",
     },
 ];
-
-fn notebook_param_controls(preset: &str) -> &'static [ParamControl] {
-    PARAM_TABLE
-        .iter()
-        .find(|(k, _)| *k == preset)
-        .map_or(N06_PARAMS, |(_, v)| *v)
-}
 
 fn btn_act(attr_name: &'static str, act: &'static str, label: &str) -> El {
     el("button")
@@ -482,10 +473,10 @@ impl<'a> From<&'a NotebookParamControl> for ParamView<'a> {
     }
 }
 
-/// The notebook row's own controls when it has any; otherwise the `PARAM_TABLE` fallback.
+/// The notebook row's own controls when it has any; otherwise the built-in N06 controls.
 fn param_views(n: &NotebookEntry) -> Vec<ParamView<'_>> {
     if n.param_control.is_empty() {
-        notebook_param_controls(&n.preset)
+        N06_PARAMS
             .iter()
             .map(ParamView::from)
             .collect()
@@ -1051,7 +1042,6 @@ mod tests {
         ))
         .expect("fixture parses");
         let n = &fixture.notebook[0];
-        assert!(!PARAM_TABLE.iter().any(|(k, _)| *k == n.preset));
         let html = render_form(n);
         assert_eq!(html.matches("data-nb-param=\"").count(), 2);
         assert!(html.contains("data-nb-param=\"gain\""));
