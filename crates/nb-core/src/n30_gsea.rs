@@ -22,11 +22,11 @@
 //! | 9 | `NoNonMembers` | every gene is a member |
 //! | 10 | `ZeroWeight` | member weight sum not `> 0` (computed; only after 1 to 9 pass) |
 //!
-//! Numerics: Neumaier summation for `S` and each running sum. With `u = 2^-53` and `e` the
-//! relative error of `powf` (libm, uncontrolled): `|R_i - exact| <= 2e + 9u + O(n u^2)`, from
-//! `S` relative error `e + 2u`, member steps `2e + 4u` relative, miss steps `u / M` absolute,
-//! and Neumaier error `4u`. Nonzero weights are normal: `|s|^p` in `[1e-200, 1e24]`; a zero score
-//! gives weight 0. `S <= 2e28`, `|R_i| <= 2`; a nonzero `w/S` is at least `1e-200/2e28 = 5e-229`.
+//! Numerics: Neumaier summation for `S` and each running sum; `u = 2^-53`, `e` the relative error
+//! of `powf` (libm, uncontrolled): `|R_i - exact| <= 2e + 9u + O(n u^2)`, from `S` error `e + 2u`,
+//! member steps `2e + 4u`, miss steps `u / M`, Neumaier `4u`. Weights: `0^0 = 1`; for `p > 0` a zero
+//! score gives 0; nonzero weights are in `[1e-200, 1e24]`; `S <= 2e28`, `|R_i| <= 1`; a nonzero
+//! `w/S` is at least `5e-229`. `S = 0` (possible only for `p > 0`) returns `ZeroWeight`.
 
 /// Failure of an enrichment score call. See the module doc for the check order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
