@@ -198,3 +198,64 @@ mod tests {
         }
     }
 }
+
+/// Button and control checks shared by the statistics notebooks, run on the page's controller.
+#[cfg(test)]
+pub(crate) mod bench {
+    use super::*;
+    use crate::colab::NotebookController;
+    use crate::NotebookId;
+
+    fn open(id: NotebookId, w: f64, h: f64) -> NotebookController {
+        NotebookController::new(id, w, h, "d".into(), "w".into(), "g".into())
+    }
+
+    fn check_buttons(id: NotebookId) {
+        let mut c = open(id, 640.0, 380.0);
+        assert!(c.frame.assertion_ok, "{}", c.frame.assertion_msg);
+        let first = c.frame.plot.clone();
+        c.cycle_scenario();
+        assert!(c.frame.assertion_ok, "{}", c.frame.assertion_msg);
+        assert_ne!(c.frame.plot, first);
+        c.cycle_scenario();
+        assert_eq!(c.frame.plot, first);
+
+        c.commit_brush(100.0, 20.0, 300.0, 140.0);
+        assert_ne!(c.frame.plot, first, "{id:?}: brushing changed nothing");
+        c.falsify();
+        assert!(c.frame.assertion_msg.starts_with("FALSIFIED: "));
+        c.repair();
+        assert!(c.frame.assertion_ok);
+        c.falsify();
+        assert!(!c.frame.assertion_ok, "{}", c.frame.assertion_msg);
+        assert_ne!(c.frame.plot, first);
+        c.repair();
+        assert_eq!(c.frame.plot, first);
+        assert!(c.apply_spec("no_equals_sign").is_err());
+
+        let mut wide = open(id, 900.0, 380.0);
+        wide.resize(343.0, 460.0);
+        assert_eq!(wide.frame.plot, open(id, 343.0, 460.0).frame.plot);
+    }
+
+    fn check_controls(id: NotebookId, fields: &[Field]) {
+        for f in fields {
+            let mut c = open(id, 640.0, 380.0);
+            let first = c.frame.plot.clone();
+            let moved = [f.lo, f.hi].iter().any(|v| {
+                c.set_param_value(f.key, &f.show(*v), 1.0).unwrap();
+                c.frame.plot != first
+            });
+            assert!(moved, "{id:?}: {} changes nothing", f.key);
+        }
+    }
+
+    /// Every button and control of notebook `code` does something the reader can see.
+    pub(crate) fn check<const N: usize>(code: &str, fields: &[Field; N]) {
+        let id = NotebookId::from_attr(code).unwrap();
+        let defaults = core::array::from_fn(|i| fields[i].default);
+        assert_eq!(id.default_spec(), spec_of(&defaults, fields));
+        check_buttons(id);
+        check_controls(id, fields);
+    }
+}

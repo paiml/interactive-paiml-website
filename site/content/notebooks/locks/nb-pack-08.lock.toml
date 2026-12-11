@@ -1,0 +1,40 @@
+# Machine-verified empirical dataset lockfile for notebook pack 08 (N08).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "freireich-1963-6mp"
+notebook_ids = ["N08"]
+file = "data/freireich_1963_remission.csv"
+title = "6-MP and placebo remission times, 21 children each, from the 1963 leukaemia trial"
+source_url = ""
+license_spdx = "Academic-Public-Dataset"
+attribution = "E. J. Freireich et al. (1963), The effect of 6-mercaptopurine on the duration of steroid-induced remissions in acute leukemia, Blood 21(6): 699-716; as tabulated in Kleinbaum & Klein, Survival Analysis."
+vintage_date = "1963-06-01"
+rows = 42
+source_sha256 = "3d6ae9006613ce08960a3554037153904500691d4a4399044f725560eebe8b1a"
+normalized_sha256 = "3d6ae9006613ce08960a3554037153904500691d4a4399044f725560eebe8b1a"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "arm"
+dtype = "string"
+unit = "categorical"
+range = "6-MP|placebo"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "weeks"
+dtype = "u32"
+unit = "weeks"
+range = "1..35"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "relapsed"
+dtype = "u8"
+unit = "boolean"
+range = "0..1"
+na_policy = "forbid"
