@@ -116,7 +116,10 @@ mod tests {
         ];
         for toml in bad {
             fs::write(dir.join("redirects.toml"), toml).unwrap();
-            assert!(load(&dir).err().unwrap().contains("redirects.toml"), "{toml}");
+            assert!(
+                load(&dir).err().unwrap().contains("redirects.toml"),
+                "{toml}"
+            );
         }
     }
 
