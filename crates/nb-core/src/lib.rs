@@ -11,6 +11,7 @@ pub mod keys;
 pub mod markdown;
 pub mod n20_needleman_wunsch;
 pub mod n21_did;
+pub mod n23_acf_pacf;
 pub mod stat_lab;
 pub mod stat_plot;
 
