@@ -150,8 +150,9 @@ async fn drive(width: i64, height: i64, mobile: bool) {
     nb.control_redraws("tails", ["ArrowDown", "ArrowUp"], &first)
         .await;
     nb.control_gives("effect", "End", FULL_EFFECT_TAKES).await;
-    nb.control_gives("tails", "ArrowDown", ONE_SIDED_TAKES)
-        .await;
+    // Options run 1 (One Direction) then 2 (Either Direction), and the default is 2, the last
+    // one, so ArrowDown does nothing; ArrowUp reaches 1.
+    nb.control_gives("tails", "ArrowUp", ONE_SIDED_TAKES).await;
     nb.check_claim_and_spec().await;
     assert_no_horizontal_overflow(&page, width as f64, ROUTE).await;
     assert_no_network_or_console_errors(&log, &srv, ROUTE);
