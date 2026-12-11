@@ -252,6 +252,11 @@ mod tests {
             (&[1.5e6, 1.0], &t, 1.0, Err(E::OutOfRange { index: 0 })),
             (&[1.0, 2e6], &t, 1.0, Err(E::OutOfRange { index: 1 })),
             (&tiny, &[true, true, false], 1.0, Err(E::OutOfRange { index: 0 })),
+            // Bounds are inclusive: 1e-50 and 1e6 are Ok (rows below). Just outside: 9e-51 < 1e-50 and
+            // 1000001 > 1e6; a negative score is checked on |x| (-1e7 has |x| = 1e7 > 1e6).
+            (&[1.0, 9e-51], &t, 1.0, Err(E::OutOfRange { index: 1 })),
+            (&[1_000_001.0, 1.0], &t, 1.0, Err(E::OutOfRange { index: 0 })),
+            (&[-1e7, -2e7], &t, 1.0, Err(E::OutOfRange { index: 0 })),
             (&[1e7, 1.0], &t, 5.0, Err(E::OutOfRange { index: 0 })),
             (&[1.0, 2.0], &t, 1.0, Err(E::NotSorted { index: 1 })),
             (&[1.0, 2.0, 3.0], &[true, false, true], 1.0, Err(E::NotSorted { index: 1 })),
@@ -340,7 +345,7 @@ mod tests {
             count_at_least(&[3.0, 2.0, 1.0], set, 0.0, 1.0, 3, &mut draws(q))
         };
         let a = run(&[true, false, false], &[2, 1, 3, 1, 0, 1, 0]);
-        // Set [F,F,T], ES -1: [1,1] gives [F,T,F] (not counted); [2,1], [2,0] keep [F,F,T] (counted; signed compare counts 3).
+        // Set [F,F,T], ES -1: [1,1] gives [F,T,F] (not counted); [2,1], [2,0] keep [F,F,T] (counted by |ES|; a signed `es >= 1.0` compare would count 0).
         let b = run(&[false, false, true], &[1, 1, 2, 1, 2, 0]);
         assert_eq!((a, b), (Ok(2), Ok(2)));
     }
@@ -376,6 +381,10 @@ mod tests {
             (&[2.0, 1.0], &[true, false], 1.0, u64::MAX, 10_000, Ok((1.0, 1.0, 10_000))),
             (&[2.0, 0.0], &[true, false], 1.0, 0, 1, Ok((1.0, 1.0, 1))),
             (&[2.0, 0.0], &[true, false], 1.0, 0x61C8_8646_80B5_83EB, 1, Err(E::ZeroWeight)),
+            // Seed Z+1 (state 1): z2 = C1 = BF58476D1CE4E5B9; low 32 of z3 = 1CE4E5B9 ^ EB08EDA3 = F7EC081A;
+            // low 32 of z4 = F7EC081A * 133111EB mod 2^32 = BD2F29DE; x0 = bit0 ^ bit31 = 0 ^ 1 = 1, odd.
+            // j = 1 % 2 = 1, no swap, member weight 2, ES 1, count 1, p = 2/2 = 1. Seed Z gave x0 = 0 (swap).
+            (&[2.0, 0.0], &[true, false], 1.0, 0x61C8_8646_80B5_83EC, 1, Ok((1.0, 1.0, 1))),
             (&[2.0, 1.0], &[true, false], 1.0, 0, 0, Err(E::Permutations { b: 0 })),
             (&[2.0, 1.0], &[true, false], 1.0, 0, 10_001, Err(E::Permutations { b: 10_001 })),
             (&[1.0, 2.0], &[true, false], 1.0, 0, 0, Err(E::NotSorted { index: 1 })),
