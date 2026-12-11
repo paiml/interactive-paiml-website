@@ -53,7 +53,7 @@ pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), Pinbal
         for k in j + 1..x.len() {
             if x[j] == x[k] { continue; }
             let loss = pair_loss(x, y, j, k, tau);
-            if best.map_or(true, |(current, _, _)| loss.total_cmp(&current).is_lt()) { best = Some((loss, j, k)); }
+            if best.is_none_or(|(current, _, _)| loss.total_cmp(&current).is_lt()) { best = Some((loss, j, k)); }
         }
     }
     match best {
