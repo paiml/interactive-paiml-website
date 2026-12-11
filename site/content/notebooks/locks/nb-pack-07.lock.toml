@@ -1,0 +1,48 @@
+# Machine-verified empirical dataset lockfile for Notebook Pack 07 (N07).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-07"
+
+[[datasets]]
+id = "ab-test-synthetic"
+notebook_ids = ["N07"]
+file = "data/ab_test_synthetic.csv"
+title = "Made-up daily visitors and buyers for two versions"
+source_url = ""
+accession_version = "n07-seed-2007"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic. Written by the seeded generator in crates/nb-core/src/n07_bayesian_ab.rs; no real visitors."
+vintage_date = "2026-12-10"
+rows = 30
+source_sha256 = "89c667bde583f7f3c74a60e24beb1a891e0f67a77e9c75f480069f8425a4ca69"
+normalized_sha256 = "89c667bde583f7f3c74a60e24beb1a891e0f67a77e9c75f480069f8425a4ca69"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "day"
+dtype = "i32"
+unit = "day"
+range = "1..30"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "visitors_each"
+dtype = "i32"
+unit = "visitors"
+range = "40..40"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "buyers_a"
+dtype = "i32"
+unit = "buyers"
+range = "1..11"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "buyers_b"
+dtype = "i32"
+unit = "buyers"
+range = "1..11"
+na_policy = "forbid"
