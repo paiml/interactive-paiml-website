@@ -45,21 +45,21 @@ pub fn pinball_loss(y: &[f64], yhat: &[f64], tau: f64) -> Result<f64, PinballErr
 /// Ties: first pair (j, k) in lexicographic order with minimal computed loss. Refusals: see the table above; quantile_fit returns all seven: TauOutOfRange, Empty, LengthMismatch, NonFinite, TooLarge, OutOfRange, DegenerateX (all x equal).
 #[rustfmt::skip]
 pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), PinballError> {
-    check_shapes(x.len(), y.len())?; check_tau(tau)?; check_finite(x, y)?;
-    if x.len() > MAX_POINTS { return Err(PinballError::TooLarge(x.len())); }
-    check_domain(x)?; check_domain(y)?;
+    check_input(x, y, tau)?; check_domain(x)?; check_domain(y)?; let (j, k) = best_pair(x, y, tau).ok_or(PinballError::DegenerateX)?; Ok(line_through(x[j], y[j], x[k], y[k]))
+}
+
+#[rustfmt::skip]
+fn check_input(x: &[f64], y: &[f64], tau: f64) -> Result<(), PinballError> { check_shapes(x.len(), y.len())?; check_tau(tau)?; check_finite(x, y)?; if x.len() > MAX_POINTS { Err(PinballError::TooLarge(x.len())) } else { Ok(()) } }
+
+#[rustfmt::skip]
+fn best_pair(x: &[f64], y: &[f64], tau: f64) -> Option<(usize, usize)> {
     let mut best: Option<(f64, usize, usize)> = None;
-    for j in 0..x.len() {
-        for k in j + 1..x.len() {
-            if x[j] == x[k] { continue; }
-            let loss = pair_loss(x, y, j, k, tau);
-            if best.is_none_or(|(current, _, _)| loss.total_cmp(&current).is_lt()) { best = Some((loss, j, k)); }
-        }
-    }
-    match best {
-        None => Err(PinballError::DegenerateX),
-        Some((_, j, k)) => Ok(line_through(x[j], y[j], x[k], y[k])),
-    }
+    for j in 0..x.len() { for k in j + 1..x.len() {
+        if x[j] == x[k] { continue; }
+        let loss = pair_loss(x, y, j, k, tau);
+        if best.is_none_or(|(current, _, _)| loss.total_cmp(&current).is_lt()) { best = Some((loss, j, k)); }
+    } }
+    best.map(|(_, j, k)| (j, k))
 }
 
 /// Mean loss of the line through points j, k: r_i = (y_i - y_j) - (y_k - y_j) t_i, t_i = (x_i - x_j)/(x_k - x_j).
