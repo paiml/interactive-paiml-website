@@ -11,7 +11,7 @@ use site_e2e::{
     StaticSiteServer,
 };
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const ROUTE: &str = "/notebooks/bootstrap-permutation-ci/";
 const CANVAS: &str = "canvas[data-notebook-preset]";
@@ -71,13 +71,22 @@ async fn shifting_the_gap_to_zero_changes_the_claim_and_its_numbers() {
     let first = digest(&first).expect("digest").to_string();
     assert_canvas_non_blank(&page, CANVAS, ROUTE).await;
 
-    // Home is the lowest value of the shift slider: no extra wait for group B.
-    let el = page
-        .find_element("[data-nb-param=\"shift\"]")
-        .await
-        .expect("shift control");
-    el.focus().await.expect("focus shift");
-    el.press_key("Home").await.expect("press Home");
+    // Home is the lowest value of the shift slider: no extra wait for group B. The page
+    // re-renders after each input, so a node handle held across that re-render goes stale
+    // (CDP -32000). Re-query the control on every attempt until Home is accepted.
+    let started = Instant::now();
+    loop {
+        if let Ok(el) = page.find_element("[data-nb-param=\"shift\"]").await {
+            if el.focus().await.is_ok() && el.press_key("Home").await.is_ok() {
+                break;
+            }
+        }
+        assert!(
+            started.elapsed() < WAIT,
+            "{ROUTE}: shift control never accepted Home"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     let shown = wait_element_text(&page, ROUTE, ASSERTION, WAIT, |t| {
         t.starts_with("FALSIFIED:")
     })
