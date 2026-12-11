@@ -1,0 +1,34 @@
+# Machine-verified empirical dataset lockfile for Pack 25 (N25 Shapley additive feature attribution).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-shapley-n25"
+notebook_ids = ["N25"]
+file = "data/synthetic_shapley_n25.csv"
+title = "Synthetic three-player cooperative game value table for exact Shapley attribution"
+source_url = "synthetic://nb-core/n25_shapley/v1"
+accession_version = "nb-core-n25-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic (label: synthetic): invented for this notebook as a small value table over the eight coalitions of three players, from round-number values; not measured from any people, firm or program. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 8
+source_sha256 = "2eca45bdb36e0d1e7df0c722628b9c38d76ca3e9c44c32d07480c94c2154b7d8"
+normalized_sha256 = "2eca45bdb36e0d1e7df0c722628b9c38d76ca3e9c44c32d07480c94c2154b7d8"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "coalition_mask"
+dtype = "i64"
+unit = "bit mask (bit i = player i)"
+range = "0..7"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "coalition_value"
+dtype = "f64"
+unit = "index points"
+range = "0.00..9.00"
+na_policy = "forbid"
