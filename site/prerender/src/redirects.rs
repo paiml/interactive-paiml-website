@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::{fs, path::Path};
 
 /// One row of `content/redirects.toml`: the site path `from` now lives at `to`.
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Redirect {
     pub from: String,
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn load_refuses_a_missing_file_and_malformed_tables() {
         let dir = scratch("bad");
-        assert!(load(&dir).unwrap_err().contains("redirects.toml"));
+        assert!(load(&dir).err().unwrap().contains("redirects.toml"));
         let bad = [
             "redirect = 3\n",
             "[[redirect]]\nfrom = \"/o/\"\nto = \"/a/\"\nx = 1\n",
@@ -116,7 +116,7 @@ mod tests {
         ];
         for toml in bad {
             fs::write(dir.join("redirects.toml"), toml).unwrap();
-            assert!(load(&dir).unwrap_err().contains("redirects.toml"), "{toml}");
+            assert!(load(&dir).err().unwrap().contains("redirects.toml"), "{toml}");
         }
     }
 
