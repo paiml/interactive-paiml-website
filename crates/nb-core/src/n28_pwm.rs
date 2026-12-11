@@ -9,7 +9,8 @@
 //! - counts are `u32`; every column sums to the same `n >= 1`; pseudocount finite in `0.001..=100`.
 //! - [`information_content`]: probabilities finite in `[0, 1]`, a zero contributes zero (the
 //!   `0 log 0 = 0` convention, declared on the input); a column sums to 1 within `1e-9`.
-//! - [`log_odds`] and [`scan`]: probabilities finite in `(0, 1]`; log of zero is refused.
+//! - [`log_odds`]: probability finite in `(0, 1]`; [`scan`] scores one window of exactly PWM
+//!   width, with each cell finite in `(0, 1]`; log of zero is refused.
 //! - window letters are exactly `A`, `C`, `G`, `T`; lower case is refused.
 //!
 //! Error precedence, ONE table for all entry points (the first row that holds is reported):
@@ -311,6 +312,13 @@ mod tests {
         assert_eq!(scan(&[col, [0.25; 4]], b"AG"), Ok(1.0));
         assert_eq!(scan(&[col, [0.25; 4]], b"TA"), Ok(-1.0));
         assert_eq!(scan(&[[0.25; 4]; 3], b"ACG"), Ok(0.0));
+        // Asymmetric column (A, C, G, T) = (0.5, 0.125, 0.25, 0.0625), no sum check in scan.
+        // log2(0.5/0.25) = 1, log2(0.125/0.25) = -1, log2(0.25/0.25) = 0, log2(0.0625/0.25) = -2.
+        // The four values are distinct, so swapping any two base indices changes a score.
+        let asym = [0.5, 0.125, 0.25, 0.0625];
+        for (letter, want) in [(b'A', 1.0), (b'C', -1.0), (b'G', 0.0), (b'T', -2.0)] {
+            assert_eq!(scan(&[asym], &[letter]), Ok(want));
+        }
     }
 
     /// One refusal case: a label naming the leg under test, the expected error and the call's outcome.
