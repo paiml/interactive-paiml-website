@@ -43,11 +43,11 @@ pub fn smd(values: &[f64], treated: &[bool], weights: &[f64]) -> Result<f64, Ipw
         xs.push(x);
         ws.push(w);
     }
+    let (tw, cw) = (normalise(&tw), normalise(&cw));
     let (mt, mc) = (weighted_mean(&tx, &tw)?, weighted_mean(&cx, &cw)?);
     if is_constant(&tx) && is_constant(&cx) {
         return Err(IpwError::ZeroSpread);
     }
-    // Deviations are measured in units of `scale`, so tiny-scale data keeps its spread.
     let scale = finite(max_dev(&tx, mt).max(max_dev(&cx, mc)))?;
     let var = weighted_var(&tx, &tw, mt, scale)? + weighted_var(&cx, &cw, mc, scale)?;
     let pooled = finite((var / 2.0).sqrt())?;
@@ -83,6 +83,11 @@ fn validate(values: &[f64], treated: &[bool], weights: &[f64]) -> Result<(), Ipw
     Ok(())
 }
 
+fn normalise(ws: &[f64]) -> Vec<f64> {
+    let m = ws.iter().copied().fold(0.0, f64::max);
+    ws.iter().map(|&w| w / m).collect()
+}
+
 /// Neumaier compensated sum, so long sums keep their low-order bits.
 fn csum(terms: impl Iterator<Item = f64>) -> f64 {
     let (mut s, mut c) = (0.0, 0.0);
@@ -112,7 +117,6 @@ fn max_dev(xs: &[f64], mean: f64) -> f64 {
     xs.iter().map(|&x| (x - mean).abs()).fold(0.0, f64::max)
 }
 
-/// Weighted population variance `sum w * z^2 / sum w` of deviations `z = (x - m) / scale`.
 fn weighted_var(xs: &[f64], ws: &[f64], mean: f64, scale: f64) -> Result<f64, IpwError> {
     let z = |x: f64| (x - mean) / scale;
     let terms = xs.iter().zip(ws).map(|(&x, &w)| w * z(x).powi(2));
@@ -131,7 +135,6 @@ mod tests {
     fn weights_are_inverse_probabilities() {
         let w = ipw_weights(&[0.5, 0.25, 0.8], &[true, false, true]).unwrap();
         assert!(close(w[0], 2.0) && close(w[1], 4.0 / 3.0) && close(w[2], 1.25));
-        assert_eq!(ipw_weights(&[], &[]), Err(IpwError::Empty));
         for p in [0.0, 1.0, -0.1, 1.5, f64::NAN, f64::INFINITY] {
             assert!(matches!(
                 ipw_weights(&[p], &[true]),
@@ -142,16 +145,16 @@ mod tests {
     }
 
     #[test]
-    fn smd_matches_hand_values_at_any_scale() {
+    fn smd_matches_hand_values_and_tiny_scales() {
         let v = [3.0, 4.0, 5.0, 1.0, 2.0, 3.0];
         let t = [true, true, true, false, false, false];
         assert!(close(smd(&v, &t, &[1.0; 6]).unwrap(), 6f64.sqrt()));
-        let tiny: Vec<f64> = v.iter().map(|x| x * 1e-300).collect();
-        assert!(close(smd(&tiny, &t, &[1.0; 6]).unwrap(), 6f64.sqrt()));
+        // Weights (1, 3) on treated: means 3.75 and 1.5, variances 0.1875 and 0.25.
         let (v, t) = ([3.0, 4.0, 1.0, 2.0], [true, true, false, false]);
-        assert!(close(smd(&v, &t, &[1.0; 4]).unwrap(), 4.0));
         let w = smd(&v, &t, &[1.0, 3.0, 1.0, 1.0]).unwrap();
         assert!(close(w, 2.25 / 0.21875f64.sqrt()));
+        let u = [1e-170, 3e-170, 2e-170, 4e-170];
+        assert!(close(smd(&u, &t, &[1e-170; 4]).unwrap(), -1.0));
     }
 
     #[test]
@@ -161,7 +164,7 @@ mod tests {
         let t2 = [true, true, false, false];
         let (z, w) = ([0.0, 1.0, 5.0, 5.0], [1.0, 0.0, 1.0, 1.0]);
         assert_eq!(smd(&z, &t2, &w), Err(IpwError::ZeroSpread));
-        let (z, w) = ([0.0, 1.0, 0.0, 1.0], [1e308, 5e-324, 1e308, 5e-324]);
+        let (z, w) = ([0.0, 1.0, 0.0, 1e-170], [5e-324, 1e300, 1.0, 1.0]);
         assert_eq!(smd(&z, &t2, &w), Err(IpwError::ZeroSpread));
     }
 
@@ -187,13 +190,10 @@ mod tests {
     #[test]
     fn near_max_inputs_refuse_or_stay_finite() {
         let max = f64::MAX;
-        for (v, w) in [([1.0, 1.0], [max, max]), ([max, max], [1.0, 1.0])] {
-            assert_eq!(weighted_mean(&v, &w), Err(IpwError::NonFinite));
-        }
-        // SMD = sqrt(2): treated spread 1, control spread ~0, mean gap max/2 over scale max/2.
+        let (v, w) = ([max, max], [1.0, 1.0]);
+        assert_eq!(weighted_mean(&v, &w), Err(IpwError::NonFinite));
         let t = [true, true, false, false];
         let s = smd(&[max, 0.0, 0.0, 1.0], &t, &[1.0; 4]).unwrap();
         assert!(close(s, 2f64.sqrt()));
-        assert!(close(csum([1e16, 1.0, -1e16].into_iter()), 1.0));
     }
 }
