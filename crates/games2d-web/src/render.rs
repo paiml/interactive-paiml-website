@@ -48,6 +48,18 @@ impl Canvas2dRenderer {
         } else {
             ARENA_H
         };
+        self.render_at(canvas, css_w, css_h, dpr, ctrl);
+    }
+
+    /// Draws one frame at an explicit CSS size instead of the element rect.
+    pub fn render_at(
+        &self,
+        canvas: &HtmlCanvasElement,
+        css_w: f64,
+        css_h: f64,
+        dpr: f64,
+        ctrl: &GamesController,
+    ) {
         let (pw, ph, scale) = bounded_canvas_dims(css_w, css_h, dpr);
         if canvas.width() != pw {
             canvas.set_width(pw);
