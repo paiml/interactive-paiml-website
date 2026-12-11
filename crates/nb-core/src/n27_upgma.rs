@@ -48,37 +48,64 @@ pub enum UpgmaError {
     NonZeroDiagonal { index: usize },
 }
 
-/// Checks `matrix` against the declared domain, in the precedence order of the module doc.
-pub fn validate_matrix(n: usize, matrix: &[f64]) -> Result<(), UpgmaError> {
-    if n.checked_mul(n) != Some(matrix.len()) {
-        return Err(UpgmaError::LengthMismatch {
-            n,
-            got: matrix.len(),
-        });
+/// Length and emptiness checks (precedence 1 and 2).
+fn check_shape(n: usize, len: usize) -> Result<(), UpgmaError> {
+    if n.checked_mul(n) != Some(len) {
+        return Err(UpgmaError::LengthMismatch { n, got: len });
     }
     if n == 0 {
         return Err(UpgmaError::Empty);
     }
-    if !(2..=MAX_TAXA).contains(&n) {
-        return Err(UpgmaError::TaxaOutOfRange { n });
+    Ok(())
+}
+
+/// Taxon-count check (precedence 3).
+fn check_taxa(n: usize) -> Result<(), UpgmaError> {
+    if (2..=MAX_TAXA).contains(&n) {
+        Ok(())
+    } else {
+        Err(UpgmaError::TaxaOutOfRange { n })
     }
+}
+
+/// Entry checks: finiteness (precedence 4), then the domain (precedence 5).
+fn check_entries(matrix: &[f64]) -> Result<(), UpgmaError> {
     if let Some(index) = matrix.iter().position(|v| !v.is_finite()) {
         return Err(UpgmaError::NonFinite { index });
     }
     let in_domain = |v: &f64| *v == 0.0 || (MIN_DISTANCE..=MAX_DISTANCE).contains(v);
-    if let Some(index) = matrix.iter().position(|v| !in_domain(v)) {
-        return Err(UpgmaError::OutOfRange { index });
+    match matrix.iter().position(|v| !in_domain(v)) {
+        Some(index) => Err(UpgmaError::OutOfRange { index }),
+        None => Ok(()),
     }
+}
+
+/// Symmetry check (precedence 6).
+fn check_symmetry(n: usize, matrix: &[f64]) -> Result<(), UpgmaError> {
     let asym = (0..n)
         .flat_map(|i| (i + 1..n).map(move |j| (i, j)))
         .find(|&(i, j)| matrix[i * n + j] != matrix[j * n + i]);
-    if let Some((i, j)) = asym {
-        return Err(UpgmaError::Asymmetric { i, j });
+    match asym {
+        Some((i, j)) => Err(UpgmaError::Asymmetric { i, j }),
+        None => Ok(()),
     }
+}
+
+/// Zero-diagonal check (precedence 7).
+fn check_diagonal(n: usize, matrix: &[f64]) -> Result<(), UpgmaError> {
     match (0..n).find(|&i| matrix[i * n + i] != 0.0) {
         Some(index) => Err(UpgmaError::NonZeroDiagonal { index }),
         None => Ok(()),
     }
+}
+
+/// Checks `matrix` against the declared domain, in the precedence order of the module doc.
+pub fn validate_matrix(n: usize, matrix: &[f64]) -> Result<(), UpgmaError> {
+    check_shape(n, matrix.len())?;
+    check_taxa(n)?;
+    check_entries(matrix)?;
+    check_symmetry(n, matrix)?;
+    check_diagonal(n, matrix)
 }
 
 #[cfg(test)]
