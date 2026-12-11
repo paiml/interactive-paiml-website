@@ -97,8 +97,11 @@ mod tests {
         assert_eq!(t, Ok((0.5, 0)));
         let t = enrichment_value(&[1.0, 1.0], &[false, true], 1.0);
         assert_eq!(t, Ok((-1.0, 0)));
-        let (_, p, count) = permutation_value(&[1.0, 1.0], &[true, false], 1.0, 9, 7).unwrap();
-        assert_eq!((p, count), (1.0, 7));
+        let (s3, m) = ([3.0, 2.0, 1.0], [false, false, true]);
+        let (es, p, count) = permutation_value(&s3, &m, 1.0, 7, 10).unwrap();
+        assert_eq!((es, p, count), (-1.0, 6.0 / 11.0, 5));
+        let c9 = permutation_value(&s3, &m, 1.0, 9, 10).unwrap().2;
+        assert_eq!(c9, 6);
         let (nan, tiny) = ([f64::NAN, 0.5], [1.0, 1e-51]);
         let cases: [Case<'_>; 10] = [
             (&[1.0, 0.5], &[true], 1.0, "LengthMismatch(2, 1)"),
