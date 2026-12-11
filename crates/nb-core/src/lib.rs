@@ -13,6 +13,7 @@ pub mod n20_needleman_wunsch;
 pub mod n21_did;
 pub mod n22_propensity_ipw;
 pub mod n23_acf_pacf;
+pub mod n24_pinball;
 pub mod n25_shapley;
 pub mod n28_pwm;
 pub mod stat_lab;
