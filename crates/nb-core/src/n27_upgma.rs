@@ -214,8 +214,12 @@ mod tests {
     #[test]
     fn upgma_table() {
         type Case<'a> = (usize, &'a [f64], Result<Vec<Merge>, UpgmaError>);
+        // Survivors that are equivalent, not killed by a row:
+        // Equivalent: no dist[c][k] read (closest_pair reads only x < y; c is the largest id).
+        // Equivalent: the k == a and k == b guard only writes dead rows and columns of a and b.
+        // Equivalent: a full ordered-pair scan (x != y) finds the same lexicographic minimum.
         // Each row: (n, matrix, expected). Derivations are given per row.
-        let cases: [Case<'_>; 6] = [
+        let cases: [Case<'_>; 12] = [
             // Step 1: (0,1) at 2 -> height 1, cluster 3 size 2, d(3,2) = (6 + 6) / 2 = 6.
             // Step 2: (2,3) at 6 -> height 3.
             (
@@ -266,6 +270,26 @@ mod tests {
             ),
             // n = 1 is refused by validation (TaxaOutOfRange) before any merge.
             (1, &[0.0], Err(E::TaxaOutOfRange { n: 1 })),
+            // Length 3 is not n * n = 4: LengthMismatch { n: 2, got: 3 }.
+            (2, &[0.0, 1.0, 1.0], Err(E::LengthMismatch { n: 2, got: 3 })),
+            // Length 0 = 0 * 0 passes the shape check, then n == 0: Empty.
+            (0, &[], Err(E::Empty)),
+            // Entry 1 is NaN, the first non-finite entry (row-major): NonFinite { index: 1 }.
+            (
+                2,
+                &[0.0, f64::NAN, 1.0, 0.0],
+                Err(E::NonFinite { index: 1 }),
+            ),
+            // Entry 1 is -1, finite but outside {0} and [1e-100, 1e6]: OutOfRange { index: 1 }.
+            (2, &[0.0, -1.0, -1.0, 0.0], Err(E::OutOfRange { index: 1 })),
+            // Pair (0,1): 1 != 2 = matrix[1][0]: Asymmetric { i: 0, j: 1 }.
+            (2, &[0.0, 1.0, 2.0, 0.0], Err(E::Asymmetric { i: 0, j: 1 })),
+            // Symmetric, but diagonal entry 0 is 1, not 0: NonZeroDiagonal { index: 0 }.
+            (
+                2,
+                &[1.0, 1.0, 1.0, 0.0],
+                Err(E::NonZeroDiagonal { index: 0 }),
+            ),
         ];
         for (n, d, want) in cases {
             assert_eq!(upgma(n, d), want, "n={n}");
