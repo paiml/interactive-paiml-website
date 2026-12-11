@@ -286,6 +286,24 @@ mod tests {
     }
 
     #[test]
+    fn positive_gap_is_added_per_gapped_position() {
+        // F[1][1] = max(-6 mismatch, 0 + 1 + 1 gap) = 2: two gaps at +1 each.
+        let r = needleman_wunsch(b"A", b"W", &PAM250, 1).unwrap();
+        assert_eq!(
+            (r.score, r.aligned_a, r.aligned_b),
+            (2, b"-A".to_vec(), b"W-".to_vec())
+        );
+    }
+
+    #[test]
+    fn i32_min_gap_is_refused_without_overflow() {
+        assert_eq!(
+            needleman_wunsch(b"AAA", b"A", &PAM250, i32::MIN),
+            Err(AlignError::GapOutOfRange(i32::MIN))
+        );
+    }
+
+    #[test]
     fn largest_accepted_gap_scores_without_overflow() {
         // n + m + 1 = 5, so the largest accepted |gap| is i32::MAX / 5.
         let r = needleman_wunsch(b"AAA", b"A", &PAM250, -429_496_729).unwrap();
