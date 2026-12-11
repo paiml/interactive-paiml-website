@@ -168,7 +168,7 @@ mod tests {
     type UcbCase<'a> = (&'a [u64], &'a [u64], u64, usize);
 
     // Seed 0 first draw: (0xE220A8397B1DCDAF >> 11) = X = 0x1C4415072F63B9, so u = X / 2^53.
-    const SEED0_FIRST_DRAW: f64 = 0x1C44_1507_2F63_B9_u64 as f64 / 9_007_199_254_740_992.0;
+    const SEED0_FIRST_DRAW: f64 = 0x001C_4415_072F_63B9_u64 as f64 / 9_007_199_254_740_992.0;
 
     #[test]
     fn splitmix_and_ucb_by_hand() {
