@@ -137,6 +137,22 @@ mod tests {
     }
 
     #[test]
+    fn placebo_passes_at_exact_tolerance() {
+        // Pre-period: treated +1 (3 -> 4), control +0.5 (2 -> 2.5). Placebo 1 - 0.5 = 0.5 = tolerance.
+        let p = panel([&[2.0, 4.0], &[3.0, 5.0]], [&[1.0, 3.0], &[2.0, 3.0]]);
+        let r = placebo(&p, 0.5).unwrap();
+        assert_eq!((r.estimate, r.passed), (0.5, true));
+    }
+
+    #[test]
+    fn placebo_zero_estimate_passes_zero_tolerance() {
+        // Pre-period: treated +1, control +1. Placebo 0 passes tolerance 0.0 (0 <= 0).
+        let p = panel([&[2.0, 4.0], &[3.0, 5.0]], [&[1.0, 3.0], &[2.0, 4.0]]);
+        let r = placebo(&p, 0.0).unwrap();
+        assert_eq!((r.estimate, r.passed), (0.0, true));
+    }
+
+    #[test]
     fn placebo_fails_when_trends_diverge() {
         // Treated +1, control +3. Placebo 1 - 3 = -2, outside tolerance 0.5.
         let p = panel([&[2.0, 4.0], &[3.0, 5.0]], [&[1.0, 3.0], &[4.0, 6.0]]);
