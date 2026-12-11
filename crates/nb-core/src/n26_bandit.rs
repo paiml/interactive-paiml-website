@@ -30,11 +30,17 @@ const MIN_MEAN: f64 = 1e-50;
 /// Failure of a bandit kernel call; see the module doc table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BanditError {
+    /// Table row 1: `means.len()` outside `2..=16`.
     ArmCount { got: usize },
+    /// Table row 2: `pulls.len() != means.len()`.
     LengthMismatch { expected: usize, got: usize },
+    /// Table row 3: every pull count is 0.
     Empty,
+    /// Table row 4: pull total over `100000`, or overflowing `u64`.
     Rounds,
+    /// Table row 5: a mean is NaN or infinite.
     NonFinite { index: usize },
+    /// Table row 6: a nonzero mean outside `[1e-50, 1]`.
     OutOfRange { index: usize },
 }
 
@@ -127,5 +133,19 @@ mod tests {
             pseudo_regret(&[0.5, 1e-60], &[1, 1]),
             Err(E::OutOfRange { index: 1 })
         );
+    }
+
+    #[test]
+    fn rounds_boundary_zero_mean_and_pins() {
+        // Total 100001 is over MAX_ROUNDS; total 100000 is exactly on it.
+        assert_eq!(pseudo_regret(&[1.0, 0.5], &[0, 100_001]), Err(E::Rounds));
+        // Gap 0.5 times 100000 pulls = 50000.
+        assert_eq!(pseudo_regret(&[1.0, 0.5], &[0, 100_000]), Ok(50_000.0));
+        // A zero mean is exempt from the floor: gaps 0.5 and 0 with 1 pull each = 0.5.
+        assert_eq!(pseudo_regret(&[0.0, 0.5], &[1, 1]), Ok(0.5));
+        // Precedence pins: row 4 before row 5, and row 3 before row 5.
+        let nan_first = [f64::NAN, 0.5];
+        assert_eq!(pseudo_regret(&nan_first, &[u64::MAX, 1]), Err(E::Rounds));
+        assert_eq!(pseudo_regret(&nan_first, &[0, 0]), Err(E::Empty));
     }
 }
