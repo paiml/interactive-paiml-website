@@ -114,10 +114,9 @@ fn max_dev(xs: &[f64], mean: f64) -> f64 {
 
 /// Weighted population variance `sum w * z^2 / sum w` of deviations `z = (x - m) / scale`.
 fn weighted_var(xs: &[f64], ws: &[f64], mean: f64, scale: f64) -> Result<f64, IpwError> {
-    let sw = csum(ws.iter().copied());
     let z = |x: f64| (x - mean) / scale;
     let terms = xs.iter().zip(ws).map(|(&x, &w)| w * z(x).powi(2));
-    finite(csum(terms) / sw)
+    finite(csum(terms) / csum(ws.iter().copied()))
 }
 
 #[cfg(test)]
@@ -144,7 +143,6 @@ mod tests {
 
     #[test]
     fn smd_matches_hand_values_at_any_scale() {
-        // Means 4 and 2, population variance 2/3 each: SMD = 2 / sqrt(2/3).
         let v = [3.0, 4.0, 5.0, 1.0, 2.0, 3.0];
         let t = [true, true, true, false, false, false];
         assert!(close(smd(&v, &t, &[1.0; 6]).unwrap(), 6f64.sqrt()));
@@ -162,6 +160,9 @@ mod tests {
         assert_eq!(smd(&[0.1; 5], &t, &[1.0; 5]), Err(IpwError::ZeroSpread));
         let t2 = [true, true, false, false];
         let (z, w) = ([0.0, 1.0, 5.0, 5.0], [1.0, 0.0, 1.0, 1.0]);
+        assert_eq!(smd(&z, &t2, &w), Err(IpwError::ZeroSpread));
+        // Huge weights underflow both group variances to 0, so pooled == 0.
+        let (z, w) = ([0.0, 1.0, 0.0, 1.0], [1e308, 5e-324, 1e308, 5e-324]);
         assert_eq!(smd(&z, &t2, &w), Err(IpwError::ZeroSpread));
     }
 
