@@ -162,7 +162,7 @@ mod tests {
         const NAN_I: [f64; 3] = [0.5, f64::NAN, 0.0];
         const NAN_R: [f64; 3] = [0.5, 0.5, f64::NAN];
         const NAN_SI: [f64; 3] = [f64::NAN, f64::NAN, 0.0];
-        let cases: [Case; 45] = [
+        let cases: [Case; 46] = [
             (f64::NAN, 0.0, 0.5, 0, I0, nf(Real::Beta)),
             (2.0, f64::NAN, 0.5, 10, I0, nf(Real::Gamma)),
             (2.0, 1.0, f64::INFINITY, 10, I0, nf(Real::Step)),
@@ -184,6 +184,8 @@ mod tests {
             (2.0, 1.0, 0.0, 10, ONE, oor(F::Step)),
             (2.0, 1.0, 0.5, 100_000, ONE, Ok(())),
             (2.0, 1.0, 0.5, 10, [0.5, 0.5, 2e-12], Err(E::StateSum)),
+            // StateSum below 1: sum 0.9 is 0.1 short, so only an abs() check rejects it.
+            (2.0, 1.0, 0.5, 10, [0.4, 0.4, 0.1], Err(E::StateSum)),
             (0.0, 0.0, 0.5, 10, I0, oor(F::Beta)),
             (2.0, 0.0, 1.5, 10, I0, oor(F::Gamma)),
             (2.0, 1.0, 1.5, 0, I0, oor(F::Step)),
@@ -275,6 +277,13 @@ mod tests {
         for (i, (b, g, h, n, init, check)) in trials.into_iter().enumerate() {
             let t = integrate(b, g, h, n, init).unwrap();
             assert!(check(&t), "trial {i}");
+        }
+        // Length is steps + 1: the initial state plus one row per step.
+        for n in [1, 10, 200] {
+            assert_eq!(
+                integrate(2.0, 1.0, 0.5, n, [0.5, 0.5, 0.0]).unwrap().len(),
+                n + 1
+            );
         }
     }
 }
