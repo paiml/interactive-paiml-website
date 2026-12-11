@@ -1,5 +1,6 @@
 //! N30a (`gsea-running-enrichment-score`, slice 1 of #173): the deterministic running enrichment
-//! score; p-values are a later slice. Invalid input returns a [`GseaError`]; the kernel never panics.
+//! score. N30b (slice 2) adds the seeded permutation p-value [`permutation_p`]. Invalid input returns
+//! a [`GseaError`]; the kernel never panics.
 //!
 //! `R_i` adds `w_i / S` at a member and `-1 / M` at a non-member, with `w_i = |s_i|^p`, `S` the
 //! member weight sum and `M` the non-member count. ES is the `R_i` of largest magnitude; ties go
@@ -19,13 +20,22 @@
 //! | 7 | `NotSorted` | first score greater than its predecessor |
 //! | 8 | `NoMembers` | no gene is a member |
 //! | 9 | `NoNonMembers` | every gene is a member |
-//! | 10 | `ZeroWeight` | member weight sum not `> 0` (computed; only after 1 to 9 pass) |
+//! | 10 | `ZeroWeight` | member weight sum not `> 0` (computed; after 1 to 9 pass; also per shuffle in `permutation_p`) |
+//! | 11 | `Permutations` | `permutation_p` only: `B` outside `1..=10000` (checked after 1 to 10) |
 //!
 //! Numerics: Neumaier summation for `S` and each running sum; `u = 2^-53`, `e` the relative error
 //! of `powf` (libm, uncontrolled): `|R_i - exact| <= 2e + 9u + O(n u^2)`, from `S` error `e + 2u`,
 //! member steps `2e + 4u`, miss steps `u / M`, Neumaier `4u`. Weights: `0^0 = 1`; for `p > 0` a zero
 //! score gives 0; nonzero weights are in `[1e-200, 1e24]`; `S <= 2e28`, `|R_i| <= 1`; a nonzero
 //! `w/S` is at least `5e-229`. `S = 0` (possible only for `p > 0`) returns `ZeroWeight`.
+//!
+//! Permutation p (`permutation_p`): seed `u64`, `B` in `1..=10000`. Each shuffle starts from the
+//! observed flags and runs Fisher-Yates (`i` from `n-1` down to 1, swap `i` with a draw in `0..=i`).
+//! A draw in `0..r` takes SplitMix64 outputs `x`, rejects `x < 2^64 mod r`, returns `x % r` (uniform
+//! only if the raw outputs are; SplitMix64 is not proven uniform). Count = shuffles with
+//! `|ES| >= |ES_observed|` (ties: exact equality of computed f64s, no tolerance). A shuffle whose
+//! member weight sum is 0 returns `ZeroWeight` (row 10). `p = (1 + count) / (1 + B)`, `p >= 1/10001`;
+//! one correctly rounded division, error at most `2^-53 * p`.
 
 /// Failure of an enrichment score call. See the module doc for the check order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +50,7 @@ pub enum GseaError {
     NoMembers,
     NoNonMembers,
     ZeroWeight,
+    Permutations { b: usize },
 }
 
 /// Neumaier compensated accumulator: keeps the low-order bits that naive summation loses.
@@ -127,6 +138,84 @@ pub fn enrichment_score(scores: &[f64], set: &[bool], p: f64) -> Result<(f64, us
     Ok((es, position))
 }
 
+/// SplitMix64 (Steele, Lea and Flood): the state advances by the golden gamma, then the output is mixed.
+struct SplitMix64(u64);
+
+impl SplitMix64 {
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+}
+
+/// Uniform draw in `0..range` (`range >= 1`): a raw `x` below `2^64 mod range` is rejected, else `x % range`.
+/// The accepted raw values are a multiple of `range` in count, so each residue is equally likely.
+fn bounded(next: &mut impl FnMut() -> u64, range: u64) -> u64 {
+    let threshold = range.wrapping_neg() % range;
+    loop {
+        let x = next();
+        if x >= threshold {
+            return x % range;
+        }
+    }
+}
+
+/// Fisher-Yates over the flags: for `i` from `n-1` down to 1, swap `i` with a draw in `0..=i`.
+fn shuffle(flags: &mut [bool], next: &mut impl FnMut() -> u64) {
+    for i in (1..flags.len()).rev() {
+        let j = bounded(next, i as u64 + 1) as usize;
+        flags.swap(i, j);
+    }
+}
+
+/// Counts the shuffles (raw values from `next`) whose `|ES|` is at least `observed`.
+fn count_at_least(
+    scores: &[f64],
+    set: &[bool],
+    p: f64,
+    observed: f64,
+    b: usize,
+    next: &mut impl FnMut() -> u64,
+) -> Result<usize, GseaError> {
+    let mut flags = set.to_vec();
+    let mut count = 0;
+    for _ in 0..b {
+        flags.copy_from_slice(set);
+        shuffle(&mut flags, next);
+        let (es, _) = enrichment_score(scores, &flags, p)?;
+        if es.abs() >= observed {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+/// `(1 + count) / (1 + B)`: two exact integers and one correctly rounded IEEE division.
+fn p_value(count: usize, b: usize) -> f64 {
+    count.saturating_add(1) as f64 / b.saturating_add(1) as f64
+}
+
+/// Seeded permutation p-value for the observed ES. Returns `(ES, p, count)`; see the module doc.
+/// The part A checks run first (rows 1 to 10), then `B` (row 11).
+pub fn permutation_p(
+    scores: &[f64],
+    set: &[bool],
+    p: f64,
+    seed: u64,
+    b: usize,
+) -> Result<(f64, f64, usize), GseaError> {
+    let (es, _) = enrichment_score(scores, set, p)?;
+    if !(1..=10_000).contains(&b) {
+        return Err(GseaError::Permutations { b });
+    }
+    let mut rng = SplitMix64(seed);
+    let count = count_at_least(scores, set, p, es.abs(), b, &mut || rng.next_u64())?;
+    Ok((es, p_value(count, b), count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,5 +283,114 @@ mod tests {
         let u = f64::EPSILON / 2.0;
         let r = enrichment_score(&[1.0, 1.0, u, u], &[true, false, true, true], 1.0);
         assert_eq!(r, Ok((1.0 - f64::EPSILON, 0)));
+    }
+
+    fn draws(seq: &[u64]) -> impl FnMut() -> u64 + '_ {
+        let mut i = 0;
+        move || {
+            i += 1;
+            seq[i - 1]
+        }
+    }
+
+    fn close(got: Result<(f64, f64, usize), E>, want: Result<(f64, f64, usize), E>) -> bool {
+        let d = |x: f64, y: f64| (x - y).abs() <= 1e-12;
+        match (got, want) {
+            (Ok(g), Ok(w)) => d(g.0, w.0) && d(g.1, w.1) && g.2 == w.2,
+            (g, w) => g == w,
+        }
+    }
+
+    #[test]
+    fn splitmix_seed_zero_first_output() {
+        assert_eq!(SplitMix64(0).next_u64(), 0xE220_A839_7B1D_CDAF);
+    }
+
+    #[test]
+    fn bounded_draws_by_hand() {
+        // 2^64 mod 3 = 1. x0 = E220A8397B1DCDAF: mod 2 = 1, mod 4 = 3 (0xAF = 175), mod 3 = 1 (digit sum 130).
+        // [0,5] range 3: 0 < 1 rejected, 5 % 3 = 2. [1,5]: 1 = threshold is accepted, 1 % 3 = 1.
+        let x0 = 0xE220_A839_7B1D_CDAF;
+        let cases: &[(&[u64], u64, u64)] = &[
+            (&[0, 5], 3, 2),
+            (&[1, 5], 3, 1),
+            (&[x0], 3, 1),
+            (&[x0], 2, 1),
+            (&[x0], 4, 3),
+            (&[0], 1, 0),
+        ];
+        for (seq, range, want) in cases {
+            assert_eq!(bounded(&mut draws(seq), *range), *want, "seq {seq:?}");
+        }
+    }
+
+    #[test]
+    fn shuffle_by_hand() {
+        // n = 4, flags [T,F,F,F], draws [3,0,3,0]: i=3 j=3 no-op; i=2 rejects 0, j=3%3=0 gives [F,F,T,F]; i=1 j=0 swaps falses.
+        let mut flags = [true, false, false, false];
+        shuffle(&mut flags, &mut draws(&[3, 0, 3, 0]));
+        assert_eq!(flags, [false, false, true, false]);
+    }
+
+    #[test]
+    fn count_by_hand() {
+        // scores [3,2,1], p = 0 (weights 1), observed |ES| 1, miss step -1/2. Set [T,F,F]: draws [2,1] no-op,
+        // |ES| 1, counted; [3,1] gives [F,F,T], |ES| 1, counted; [0,1,0] (0 rejected) gives [F,T,F], |ES| 1/2, not.
+        let run = |set: &[bool], q: &[u64]| {
+            count_at_least(&[3.0, 2.0, 1.0], set, 0.0, 1.0, 3, &mut draws(q))
+        };
+        let a = run(&[true, false, false], &[2, 1, 3, 1, 0, 1, 0]);
+        // Set [F,F,T], ES -1: [1,1] gives [F,T,F] (not counted); [2,1], [2,0] keep [F,F,T] (counted; signed compare counts 3).
+        let b = run(&[false, false, true], &[1, 1, 2, 1, 2, 0]);
+        assert_eq!((a, b), (Ok(2), Ok(2)));
+    }
+
+    #[test]
+    fn p_value_table() {
+        // (1 + count) / (1 + B): 3/4, 1/10001, 1.
+        for (c, b, want) in [
+            (2, 3, 0.75),
+            (0, 10_000, 1.0 / 10_001.0),
+            (10_000, 10_000, 1.0),
+        ] {
+            assert!((p_value(c, b) - want).abs() <= want * 1e-15, "{c} {b}");
+        }
+    }
+
+    #[test]
+    fn permutation_p_table() {
+        type PCase<'a> = (
+            &'a [f64],
+            &'a [bool],
+            f64,
+            u64,
+            usize,
+            Result<(f64, f64, usize), E>,
+        );
+        // [2,1], set [T,F]: both arrangements have |ES| 1, so count = B, p = 1. Seed Z = 2^64 - gamma: x0 = 0,
+        // j = 0 swaps to [F,T], member sum 0: ZeroWeight. Seed 0: x0 odd, j = 1, no-op, Ok.
+        #[rustfmt::skip]
+        let cases: &[PCase<'_>] = &[
+            (&[2.0, 1.0], &[true, false], 1.0, 0, 3, Ok((1.0, 1.0, 3))),
+            (&[2.0, 1.0], &[true, false], 1.0, 7, 1, Ok((1.0, 1.0, 1))),
+            (&[2.0, 1.0], &[true, false], 1.0, u64::MAX, 10_000, Ok((1.0, 1.0, 10_000))),
+            (&[2.0, 0.0], &[true, false], 1.0, 0, 1, Ok((1.0, 1.0, 1))),
+            (&[2.0, 0.0], &[true, false], 1.0, 0x61C8_8646_80B5_83EB, 1, Err(E::ZeroWeight)),
+            (&[2.0, 1.0], &[true, false], 1.0, 0, 0, Err(E::Permutations { b: 0 })),
+            (&[2.0, 1.0], &[true, false], 1.0, 0, 10_001, Err(E::Permutations { b: 10_001 })),
+            (&[1.0, 2.0], &[true, false], 1.0, 0, 0, Err(E::NotSorted { index: 1 })),
+            (&[0.0, 0.0], &[true, false], 1.0, 0, 0, Err(E::ZeroWeight)),
+        ];
+        for (i, (s, m, p, seed, b, want)) in cases.iter().enumerate() {
+            assert!(close(permutation_p(s, m, *p, *seed, *b), *want), "case {i}");
+        }
+    }
+
+    #[test]
+    fn permutation_p_large_b_interval() {
+        // Scores [3,2,1], set [F,F,T], p 1: R = -1/2, -1, 0, ES -1. Member at 0 or 2 gives |ES| 1, at 1 gives 1/2; each 1/3, so p ~ 2/3, sd sqrt(2/9)/sqrt(10000) = 0.0047 (0.5 and 0.8 are 35 and 28 sd away).
+        // A signed-ES mutant counts every shuffle (ES >= -1), giving p = 10001/10001 = 1.0, outside (0.5, 0.8).
+        let r = permutation_p(&[3.0, 2.0, 1.0], &[false, false, true], 1.0, 7, 10_000);
+        assert!(matches!(r, Ok((_, p, _)) if p > 0.5 && p < 0.8), "{r:?}");
     }
 }
