@@ -1,0 +1,48 @@
+# Machine-verified empirical dataset lockfile for Pack 27 (N27 UPGMA average-linkage clustering of a distance matrix).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-upgma-n27"
+notebook_ids = ["N27"]
+file = "data/synthetic_upgma_n27.csv"
+title = "Synthetic four-taxon distance matrix for UPGMA average-linkage clustering"
+source_url = "synthetic://nb-core/n27_upgma/v1"
+accession_version = "nb-core-n27-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic (label: synthetic): invented for this notebook as a small four-taxon symmetric distance matrix with a zero diagonal, from round-number values; not measured from any people, firm or program. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 4
+source_sha256 = "aac019a953bb866b4ca2474f33faf8f09d7871c51d62301ce828017e1f650da6"
+normalized_sha256 = "aac019a953bb866b4ca2474f33faf8f09d7871c51d62301ce828017e1f650da6"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "t0"
+dtype = "f64"
+unit = "distance (unitless)"
+range = "0.0..8.5"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "t1"
+dtype = "f64"
+unit = "distance (unitless)"
+range = "0.0..8.0"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "t2"
+dtype = "f64"
+unit = "distance (unitless)"
+range = "0.0..8.0"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "t3"
+dtype = "f64"
+unit = "distance (unitless)"
+range = "0.0..8.5"
+na_policy = "forbid"
