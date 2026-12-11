@@ -15,6 +15,7 @@ default = [
     "pack04",
     "pack05",
     "pack06",
+    "pack07",
     "pack11",
     "pack12",
     "pack13",
@@ -30,6 +31,7 @@ pack03 = []
 pack04 = []
 pack05 = []
 pack06 = []
+pack07 = []
 # Turned on by each of pack11-pack14; the code they share.
 n11-n14 = []
 pack11 = ["n11-n14"]
