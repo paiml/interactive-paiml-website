@@ -12,11 +12,11 @@ title = "Synthetic protein sequence pairs for global alignment, standard one-let
 source_url = "synthetic://nb-core/n20_needleman_wunsch/v1"
 accession_version = "nb-core-n20-synth-v1"
 license_spdx = "CC0-1.0"
-attribution = "Invented for this notebook; not taken from any organism or database. Released under CC0-1.0."
+attribution = "Hand-built for this notebook from simple residue patterns; not copied from any organism. No sequence-database search was run to confirm novelty. Released under CC0-1.0."
 vintage_date = "2026-12-11"
 rows = 4
-source_sha256 = "bd83dd57d47379cd29983447216ca442e0acc5a32bb3c1b2a4f6ef2ab5c1b01c"
-normalized_sha256 = "bd83dd57d47379cd29983447216ca442e0acc5a32bb3c1b2a4f6ef2ab5c1b01c"
+source_sha256 = "30b5a1b9efa65cf615b602857282f3a9bd0531e4e453ed0cf23464cb38e4f4e3"
+normalized_sha256 = "30b5a1b9efa65cf615b602857282f3a9bd0531e4e453ed0cf23464cb38e4f4e3"
 normalizer_rev = "1"
 
 [[datasets.columns]]
@@ -30,12 +30,12 @@ na_policy = "forbid"
 name = "seq_a"
 dtype = "string"
 unit = "residues"
-range = "29..37 residues, standard one-letter amino acids (ACDEFGHIKLMNPQRSTVWY)"
+range = "30..37 residues, standard one-letter amino acids (ACDEFGHIKLMNPQRSTVWY)"
 na_policy = "forbid"
 
 [[datasets.columns]]
 name = "seq_b"
 dtype = "string"
 unit = "residues"
-range = "26..37 residues, standard one-letter amino acids (ACDEFGHIKLMNPQRSTVWY)"
+range = "30..37 residues, standard one-letter amino acids (ACDEFGHIKLMNPQRSTVWY)"
 na_policy = "forbid"
