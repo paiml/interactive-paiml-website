@@ -142,12 +142,13 @@ mod tests {
 
     #[test]
     fn one_step_is_the_three_eighths_factor() {
-        // beta = 0: i' = -gamma i; gamma h = 1 gives factor 1 - 1 + 1/2 - 1/6 + 1/24 = 3/8.
-        // So i = 1/2 * 3/8 = 3/16 and r = 1 - 1/2 - 3/16 = 5/16.
-        let t = integrate(0.0, 1.0, 1.0, 1, [0.5, 0.5, 0.0]).unwrap();
-        assert_eq!(t[1][0], 0.5);
+        // s = 0 makes beta s i = 0 for every beta in domain, so i' = -gamma i and r' = gamma i.
+        // gamma h = 1 gives factor 1 - 1 + 1/2 - 1/6 + 1/24 = 3/8, so i = 1/2 * 3/8 = 3/16
+        // and r = 1 - 0 - 3/16 = 13/16.
+        let t = integrate(0.001, 1.0, 1.0, 1, [0.0, 0.5, 0.5]).unwrap();
+        assert_eq!(t[1][0], 0.0);
         assert!((t[1][1] - 3.0 / 16.0).abs() < 1e-12);
-        assert!((t[1][2] - 5.0 / 16.0).abs() < 1e-12);
+        assert!((t[1][2] - 13.0 / 16.0).abs() < 1e-12);
     }
 
     #[test]
