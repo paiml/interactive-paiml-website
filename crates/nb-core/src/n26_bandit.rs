@@ -113,6 +113,14 @@ mod tests {
         assert_eq!(pseudo_regret(&[1.0, 0.25], &[0, 8]), Ok(6.0));
         // Gaps 0, 0.5, 0.75 with pulls 2, 4, 1: 4 * 0.5 + 0.75 = 2.75.
         assert_eq!(pseudo_regret(&[1.0, 0.5, 0.25], &[2, 4, 1]), Ok(2.75));
+        // Compensation is live: 25000 * 2^-53 is 0.38 ulp of 50000, so each term is lost to the
+        // plain sum and kept in comp. Two such terms are 0.76 ulp, which rounds to 2^-37.
+        let m = 1.0 - f64::EPSILON / 2.0;
+        let xs = [1.0, 0.0, m, m];
+        assert_eq!(
+            pseudo_regret(&xs, &[0, 50_000, 25_000, 25_000]),
+            Ok(50_000.0 + 2f64.powi(-37))
+        );
     }
 
     #[test]
@@ -143,6 +151,25 @@ mod tests {
             pseudo_regret(&[0.5; 17], &[1; 17]),
             Err(E::ArmCount { got: 17 })
         );
+        // First offending index is reported: NaN at 0 before infinity at 1.
+        let nan_inf = [f64::NAN, f64::INFINITY];
+        assert_eq!(
+            pseudo_regret(&nan_inf, &[1, 1]),
+            Err(E::NonFinite { index: 0 })
+        );
+        assert_eq!(
+            pseudo_regret(&[1e-60, 1e-61], &[1, 1]),
+            Err(E::OutOfRange { index: 0 })
+        );
+        // Floor 1e-50 and ceiling 1 are inclusive: 1e-51 is below the floor, 1 + eps above the top.
+        assert_eq!(
+            pseudo_regret(&[1e-51, 1.0], &[1, 1]),
+            Err(E::OutOfRange { index: 0 })
+        );
+        assert_eq!(
+            pseudo_regret(&[0.5, 1.0 + f64::EPSILON], &[1, 1]),
+            Err(E::OutOfRange { index: 1 })
+        );
     }
 
     #[test]
@@ -163,5 +190,14 @@ mod tests {
         assert_eq!(pseudo_regret(&[0.5, 1.0], &[1, 0]), Ok(0.5));
         // Sixteen equal arms, one pull each: every gap is 0.
         assert_eq!(pseudo_regret(&[0.5; 16], &[1; 16]), Ok(0.0));
+        // The 100000 bound is on the total across arms: 50000 + 50001 is over it.
+        assert_eq!(
+            pseudo_regret(&[1.0, 0.5], &[50_000, 50_001]),
+            Err(E::Rounds)
+        );
+        // Row 6 (domain) comes after rows 4 and 3: a bad floor still reports overflow or empty.
+        let low = [1e-60, 0.5];
+        assert_eq!(pseudo_regret(&low, &[u64::MAX, 1]), Err(E::Rounds));
+        assert_eq!(pseudo_regret(&low, &[0, 0]), Err(E::Empty));
     }
 }
