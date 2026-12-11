@@ -159,6 +159,14 @@ mod tests {
     #[test]
     fn first_difference() {
         assert_eq!(difference(&[1.0, 2.0, 4.0, 8.0]), Ok(vec![1.0, 2.0, 4.0]));
+        // Shortest valid input: one difference.
+        assert_eq!(difference(&[1.0, 2.0]), Ok(vec![1.0]));
+    }
+
+    #[test]
+    fn autocorrelation_at_len_minus_one() {
+        // mean 2, deviations [-1, 0, 1], c0 = 2: r_1 = 0/2 = 0, r_2 = -1/2 = -0.5.
+        assert_eq!(autocorrelation(&[1.0, 2.0, 3.0], 2), Ok(vec![0.0, -0.5]));
     }
 
     #[test]
