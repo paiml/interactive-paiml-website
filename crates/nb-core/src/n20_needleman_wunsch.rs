@@ -75,38 +75,105 @@ pub fn needleman_wunsch(
     gap: i32,
 ) -> Result<Alignment, AlignError> {
     let (ia, ib) = (indices(a)?, indices(b)?);
-    let (n, m) = (ia.len(), ib.len());
-    // Every cell and every candidate sum is at most (n + m + 1) * max(17, |gap|) in
-    // magnitude (17 is the largest |entry| in PAM250); refuse gaps that could overflow.
+    check_gap_range(ia.len(), ib.len(), gap)?;
+    let f = fill_scores(&ia, &ib, matrix, gap);
+    let (aligned_a, aligned_b) = traceback(&f, a, b, &ia, &ib, matrix, gap);
+    Ok(Alignment {
+        score: f[ia.len()][ib.len()],
+        aligned_a,
+        aligned_b,
+    })
+}
+
+/// Refuses gap penalties whose scores could overflow `i32` for sequences of these lengths.
+/// Every cell and every candidate sum is at most (n + m + 1) * max(17, |gap|) in
+/// magnitude (17 is the largest |entry| in PAM250).
+fn check_gap_range(n: usize, m: usize, gap: i32) -> Result<(), AlignError> {
     if (n + m + 1) as i64 * gap.unsigned_abs().max(17) as i64 > i32::MAX as i64 {
         return Err(AlignError::GapOutOfRange(gap));
     }
-    let sub = |i: usize, j: usize| matrix[ia[i - 1]][ib[j - 1]];
+    Ok(())
+}
 
-    let mut f = vec![vec![0i32; m + 1]; n + 1];
+/// Substitution score for aligning `a[i - 1]` with `b[j - 1]` (1-based DP indices).
+fn pair_score(matrix: &SubstitutionMatrix, ia: &[usize], ib: &[usize], i: usize, j: usize) -> i32 {
+    matrix[ia[i - 1]][ib[j - 1]]
+}
+
+/// Linear-gap boundary: `F[i][0] = i * gap` and `F[0][j] = j * gap`.
+fn fill_boundary(f: &mut [Vec<i32>], gap: i32) {
     for (i, row) in f.iter_mut().enumerate() {
         row[0] = gap * i as i32;
     }
     for (j, cell) in f[0].iter_mut().enumerate() {
         *cell = gap * j as i32;
     }
-    for i in 1..=n {
-        for j in 1..=m {
-            f[i][j] = (f[i - 1][j - 1] + sub(i, j))
-                .max(f[i - 1][j] + gap)
-                .max(f[i][j - 1] + gap);
+}
+
+/// Best score for cell `(i, j)` from its diagonal, up and left predecessors.
+fn cell_score(
+    f: &[Vec<i32>],
+    matrix: &SubstitutionMatrix,
+    ia: &[usize],
+    ib: &[usize],
+    gap: i32,
+    i: usize,
+    j: usize,
+) -> i32 {
+    (f[i - 1][j - 1] + pair_score(matrix, ia, ib, i, j))
+        .max(f[i - 1][j] + gap)
+        .max(f[i][j - 1] + gap)
+}
+
+/// The `(n + 1) x (m + 1)` Needleman-Wunsch score matrix.
+fn fill_scores(ia: &[usize], ib: &[usize], matrix: &SubstitutionMatrix, gap: i32) -> Vec<Vec<i32>> {
+    let mut f = vec![vec![0i32; ib.len() + 1]; ia.len() + 1];
+    fill_boundary(&mut f, gap);
+    for i in 1..=ia.len() {
+        for j in 1..=ib.len() {
+            f[i][j] = cell_score(&f, matrix, ia, ib, gap, i, j);
         }
     }
+    f
+}
 
-    let (mut i, mut j) = (n, m);
+/// Traceback step 1: the diagonal predecessor reproduces `F[i][j]`.
+fn is_diagonal(
+    f: &[Vec<i32>],
+    matrix: &SubstitutionMatrix,
+    ia: &[usize],
+    ib: &[usize],
+    i: usize,
+    j: usize,
+) -> bool {
+    i > 0 && j > 0 && f[i][j] == f[i - 1][j - 1] + pair_score(matrix, ia, ib, i, j)
+}
+
+/// Traceback step 2: the up predecessor (`a[i]` against a gap) reproduces `F[i][j]`.
+fn is_up(f: &[Vec<i32>], gap: i32, i: usize, j: usize) -> bool {
+    i > 0 && f[i][j] == f[i - 1][j] + gap
+}
+
+/// Walks the matrix back from `F[n][m]` to `F[0][0]`, applying the tie-break order.
+/// Returns the two aligned rows in forward order.
+fn traceback(
+    f: &[Vec<i32>],
+    a: &[u8],
+    b: &[u8],
+    ia: &[usize],
+    ib: &[usize],
+    matrix: &SubstitutionMatrix,
+    gap: i32,
+) -> (Vec<u8>, Vec<u8>) {
+    let (mut i, mut j) = (ia.len(), ib.len());
     let (mut row_a, mut row_b) = (Vec::new(), Vec::new());
     while i > 0 || j > 0 {
-        if i > 0 && j > 0 && f[i][j] == f[i - 1][j - 1] + sub(i, j) {
+        if is_diagonal(f, matrix, ia, ib, i, j) {
             row_a.push(a[i - 1]);
             row_b.push(b[j - 1]);
             i -= 1;
             j -= 1;
-        } else if i > 0 && f[i][j] == f[i - 1][j] + gap {
+        } else if is_up(f, gap, i, j) {
             row_a.push(a[i - 1]);
             row_b.push(b'-');
             i -= 1;
@@ -118,11 +185,7 @@ pub fn needleman_wunsch(
     }
     row_a.reverse();
     row_b.reverse();
-    Ok(Alignment {
-        score: f[n][m],
-        aligned_a: row_a,
-        aligned_b: row_b,
-    })
+    (row_a, row_b)
 }
 
 #[cfg(test)]
