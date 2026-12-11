@@ -52,6 +52,7 @@ register_notebooks! {
     "pack04", n04_roc_pr_drift, N04RocPrDrift, "N04", "roc_pr_calibration_drift", "roc-pr-calibration-drift", "ROC/PR Curves, Equal-Mass Calibration (ECE) & PSI Drift", 2026, 200, "drift_shift=0.45\ntemp_scale=1.35\nbins=10\npos_rate=0.35", eval_n04;
     "pack03", n05_rnaseq_volcano, N05RnaseqVolcano, "N05", "rnaseq_volcano_differential_expr", "rnaseq-volcano-differential-expr", "RNA-seq Differential Expression & BH-FDR Volcano Plot", 2014, n05_rnaseq_volcano::AIRWAY_GENES.len(), "lfc_thresh=1.00\nfdr_alpha=0.0500\nmin_base_mean=10.00", eval_n05;
     "pack06", n06_bio_align, N06BioAlign, "N06", "protein_kmer_gc_alignment", "protein-kmer-gc-alignment", "HBB RefSeq GC%/k-mers, Kyte-Doolittle & BLOSUM62 Gotoh SW", 1992, 147, "view=0\nkd_window=9\nkmer_k=3\ngap_open=10\ngap_extend=1", eval_n06;
+    "pack07", n07_bayesian_ab, N07BayesianAb, "N07", "bayesian_ab_beta_binomial", "bayesian-ab-beta-binomial", "Bayesian A/B Testing & Beta-Binomial Credible Intervals", 2007, n07_bayesian_ab::DAYS, "rate_a=0.10\nrate_b=0.15\nvisitors=40\nprior=0", n07_bayesian_ab::eval;
     "pack11", n11_pca, N11Pca, "N11", "pca_scree_loadings_biplot", "pca-scree-loadings-biplot", "Principal Component Analysis: Scree Plot, Loadings & Biplot", 1901, n11_pca::ROWS, "scale=0\nunit=3.00\nnoise=0.50\ntilt=0", n11_pca::eval;
     "pack12", n12_kmeans, N12Kmeans, "N12", "kmeans_elbow_silhouette_drift", "kmeans-elbow-silhouette-drift", "K-Means Clustering: Elbow & Silhouette", 1957, n12_kmeans::ROWS, "k=3\ninit=0\nspread=0.80\nshift=0.00", n12_kmeans::eval;
     "pack13", n13_optimizers, N13Optimizers, "N13", "gradient_descent_momentum_adam", "gradient-descent-momentum-adam", "Gradient Descent, Nesterov Momentum & Adam", 1960, n13_optimizers::STEPS, "surface=0\nkappa=50\nstep=1.00\nmomentum=0.90\nadam=0.10", n13_optimizers::eval;
@@ -85,6 +86,8 @@ pub enum NotebookId {
     N05RnaseqVolcano,
     #[cfg(feature = "pack06")]
     N06BioAlign,
+    #[cfg(feature = "pack07")]
+    N07BayesianAb,
     #[cfg(feature = "pack11")]
     N11Pca,
     #[cfg(feature = "pack12")]
