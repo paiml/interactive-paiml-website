@@ -17,9 +17,9 @@ use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, Document, Element, HtmlCanvasElement, Path2d, Window};
 
 use crate::cadence::{
-    cap_reached_for, format_progress_telemetry_for, offered_tier, progress_percent_for, push_u64,
-    replace_guard, tier_offered, worker_retry_tier, BackpressureGate, CaptureDuration, ExportTier,
-    MAX_IN_FLIGHT,
+    cap_reached_for, format_progress_telemetry_for, offered_tier, offered_tiers,
+    progress_percent_for, push_u64, replace_guard, worker_retry_tier, BackpressureGate,
+    CaptureDuration, ExportTier, MAX_IN_FLIGHT,
 };
 use crate::encoder::{
     get_prop, has_global, new_video_frame, probe_webcodecs_tier, set_f64, set_prop, set_str,
@@ -46,6 +46,7 @@ pub fn mp4_export_trigger(clicked: &Element, worker_url: Option<String>) {
     let Ok(Some(bar)) = clicked.closest("[data-mp4-export-bar]") else {
         return;
     };
+    sync_offered_tiers(&bar);
     if handle_menu_or_cancel(clicked, &bar) || !claim_idle_bar(&bar) {
         return;
     }
@@ -62,7 +63,6 @@ fn handle_menu_or_cancel(clicked: &Element, bar: &Element) -> bool {
     if clicked.has_attribute("data-mp4-preset") {
         sync_preset(bar);
     } else if clicked.has_attribute("data-mp4-resolution") {
-        hide_unoffered_tiers(bar);
         relabel_idle_button(bar);
     } else {
         return clicked.has_attribute("data-mp4-cancel");
@@ -178,26 +178,23 @@ fn source_height(bar: &Element) -> u32 {
         .map_or(0, |c| c.height())
 }
 
-/// Disable each Quality option the source cannot fill (`tier_offered`).
-fn hide_unoffered_tiers(bar: &Element) {
+/// Enable each Quality option the source can fill and disable the rest (`offered_tiers`).
+fn sync_offered_tiers(bar: &Element) {
     let src_h = source_height(bar);
-    for tier in [
-        ExportTier::Uhd4k60,
-        ExportTier::Qhd1440p60,
-        ExportTier::Hd1080p60,
-        ExportTier::Hd720p30,
-    ] {
-        if !tier_offered(src_h, tier) {
-            disable_option(bar, tier);
-        }
+    for (tier, offered) in offered_tiers(src_h) {
+        set_option_offered(bar, tier, offered);
     }
 }
 
-/// Mark the Quality `<option>` for `tier` as disabled.
-fn disable_option(bar: &Element, tier: ExportTier) {
+/// Enable or disable the Quality `<option>` for `tier` to match `offered`.
+fn set_option_offered(bar: &Element, tier: ExportTier, offered: bool) {
     let sel = join2("[data-mp4-resolution] option[value=\"", tier.tag());
     if let Some(opt) = qs(bar, &join2(&sel, "\"]")) {
-        let _ = opt.set_attribute("disabled", "");
+        let _ = if offered {
+            opt.remove_attribute("disabled")
+        } else {
+            opt.set_attribute("disabled", "")
+        };
     }
 }
 

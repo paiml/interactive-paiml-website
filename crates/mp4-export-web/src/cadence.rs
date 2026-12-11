@@ -516,6 +516,12 @@ pub fn offered_tier(src_h: u32, requested: ExportTier) -> ExportTier {
         .unwrap_or(ExportTier::Hd720p30)
 }
 
+/// The export tiers from the highest to the lowest, each with whether `tier_offered` allows it.
+#[must_use]
+pub fn offered_tiers(src_h: u32) -> [(ExportTier, bool); 4] {
+    TIERS_HIGH_TO_LOW.map(|t| (t, tier_offered(src_h, t)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -870,5 +876,51 @@ mod tests {
         );
         // A zero-height source offers only the tiers at or below 1080p.
         assert_eq!(offered_tier(0, ExportTier::Uhd4k60), ExportTier::Hd1080p60);
+    }
+
+    /// The offered flags in `offered_tiers` order: 4K60, 1440p60, 1080p60, 720p30.
+    fn offered_flags(src_h: u32) -> [bool; 4] {
+        offered_tiers(src_h).map(|(_, offered)| offered)
+    }
+
+    #[test]
+    fn offered_tiers_flip_at_the_two_x_boundaries() {
+        type Case<'a> = (&'a str, u32, [bool; 4]);
+        let cases: [Case<'_>; 4] = [
+            ("1440p at 719", 719, [false, false, true, true]),
+            ("1440p at 720", 720, [false, true, true, true]),
+            ("4K at 1079", 1079, [false, true, true, true]),
+            ("4K at 1080", 1080, [true, true, true, true]),
+        ];
+        for (name, src_h, want) in cases {
+            assert_eq!(offered_flags(src_h), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn offered_tiers_handles_zero_and_the_largest_source() {
+        assert_eq!(offered_flags(0), [false, false, true, true]);
+        assert_eq!(offered_flags(u32::MAX), [true, true, true, true]);
+    }
+
+    #[test]
+    fn offered_tiers_offers_a_hidden_tier_again_when_the_source_grows() {
+        assert_eq!(offered_flags(540), [false, false, true, true]);
+        assert_eq!(offered_flags(1080), [true, true, true, true]);
+        assert_eq!(offered_flags(540), [false, false, true, true]);
+    }
+
+    #[test]
+    fn offered_tiers_lists_every_tier_from_the_highest() {
+        let tiers = offered_tiers(0).map(|(tier, _)| tier);
+        assert_eq!(
+            tiers,
+            [
+                ExportTier::Uhd4k60,
+                ExportTier::Qhd1440p60,
+                ExportTier::Hd1080p60,
+                ExportTier::Hd720p30,
+            ]
+        );
     }
 }
