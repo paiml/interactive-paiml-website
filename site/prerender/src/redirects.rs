@@ -41,13 +41,18 @@ fn valid_path(p: &str) -> bool {
         })
 }
 
+/// Whether a site path is a built page: `/games/` is `games/index.html`, and a non-index path
+/// such as `/sitemap.xml/` (trailing slash stripped) is the built file `sitemap.xml` itself.
+fn is_built_page(built: &BTreeMap<String, Vec<u8>>, p: &str) -> bool {
+    let rel = p.trim_start_matches('/');
+    built.contains_key(&format!("{rel}index.html")) || built.contains_key(rel.trim_end_matches('/'))
+}
+
 /// Load `content/redirects.toml` and refuse the build unless every row passes `check_table`.
 /// `built` maps the output paths the build writes (`games/index.html`) to their bytes.
 pub fn verify(content_dir: &Path, built: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
     let rows = load(content_dir)?;
-    let is_built =
-        |p: &str| built.contains_key(&format!("{}index.html", p.trim_start_matches('/')));
-    let problems = check_table(&rows, &is_built);
+    let problems = check_table(&rows, &|p: &str| is_built_page(built, p));
     if problems.is_empty() {
         Ok(())
     } else {
@@ -72,6 +77,9 @@ pub fn check_table(rows: &[Redirect], is_built: &dyn Fn(&str) -> bool) -> Vec<St
         }
         if uses[r.from.as_str()] > 1 {
             problems.push(format!("{}: duplicate from", r.from));
+        }
+        if r.from.split('/').any(|s| s.starts_with('.')) {
+            problems.push(format!("{}: from has a dot segment", r.from));
         }
         if is_built(&r.from) {
             problems.push(format!("{}: from is a built page", r.from));
@@ -206,6 +214,44 @@ mod tests {
         let msgs = check_table(&[row("/games/", "/a/")], &built);
         assert_eq!(msgs.len(), 1);
         assert!(msgs[0].contains("from is a built page"));
+    }
+
+    #[test]
+    fn refuses_a_from_that_is_a_built_non_index_file_or_html_page() {
+        let built: BTreeMap<String, Vec<u8>> = [
+            "sitemap.xml",
+            "robots.txt",
+            "404.html",
+            "api/v1/catalog.json",
+            "games/index.html",
+        ]
+        .into_iter()
+        .map(|k| (k.to_string(), Vec::new()))
+        .collect();
+        for from in [
+            "/sitemap.xml/",
+            "/robots.txt/",
+            "/404.html/",
+            "/api/v1/catalog.json/",
+            "/games/index.html/",
+        ] {
+            let msgs = check_table(&[row(from, "/games/")], &|p| is_built_page(&built, p));
+            assert!(
+                msgs.iter().any(|m| m.contains("from is a built page")),
+                "from {from}: {msgs:?}"
+            );
+        }
+        assert!(!is_built_page(&built, "/sitemap/"));
+        assert!(!is_built_page(&built, "/sitemap.xml.bak/"));
+        assert!(is_built_page(&built, "/games/"));
+        assert!(is_built_page(&built, "/404.html/"));
+    }
+
+    #[test]
+    fn refuses_a_from_with_a_dot_segment() {
+        let msgs = check_table(&[row("/.env/", "/games/")], &|p| p == "/games/");
+        assert_eq!(msgs.len(), 1);
+        assert!(msgs[0].contains("dot segment"), "{msgs:?}");
     }
 
     #[test]
