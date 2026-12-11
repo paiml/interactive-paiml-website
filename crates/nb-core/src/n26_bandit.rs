@@ -1,8 +1,10 @@
-//! N26a kernel part A (`multi-armed-bandit`, #169 slice 1): the error type and cumulative
-//! pseudo-regret. Invalid input returns a [`BanditError`]; the kernel never panics.
+//! N26 kernel (`multi-armed-bandit`, #169): the error type, cumulative pseudo-regret and `run`,
+//! a seeded UCB1 play on Bernoulli arms. Invalid input returns a [`BanditError`]; the kernel never panics.
 //!
 //! # Declared input domain
 //! `2 <= arms <= 16`; each mean is `0` or in `[1e-50, 1]`; pull counts sum to at most `100000`.
+//! `run` takes `1 <= rounds <= 100000` and plays UCB1: unplayed arms first in index order, then
+//! the arm maximising `wins/n + sqrt(2 ln t / n)`, `t` the rounds played plus one; ties to the LOWEST index.
 //!
 //! # Error precedence (the first failing row decides the variant)
 //! | # | Check | Variant |
@@ -13,6 +15,8 @@
 //! | 4 | pull total over `100000` or overflowing `u64` | `Rounds` |
 //! | 5 | some mean is NaN or infinite | `NonFinite { index }`, first |
 //! | 6 | some nonzero mean outside `[1e-50, 1]` | `OutOfRange { index }`, first |
+//!
+//! `run` checks rows 1, 5 and 6, and refuses `rounds` outside `1..=100000` with `Rounds`.
 //!
 //! # Error bound
 //! With `u = 2^-53`, each gap and product `n_i * gap_i` has relative error `<= u`; Neumaier adds
@@ -44,6 +48,23 @@ pub enum BanditError {
     OutOfRange { index: usize },
 }
 
+/// SplitMix64 (published reference: seed 0 first gives `0xE220A8397B1DCDAF`).
+struct SplitMix64(u64);
+
+impl SplitMix64 {
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let z = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Uniform in `[0, 1)`: the top 53 bits over 2^53.
+    fn next_unit(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / 9_007_199_254_740_992.0
+    }
+}
+
 /// Neumaier compensated sum: keeps the low-order bits that naive summation loses.
 fn neumaier_sum(xs: &[f64]) -> f64 {
     let (mut sum, mut comp) = (0.0_f64, 0.0_f64);
@@ -57,6 +78,20 @@ fn neumaier_sum(xs: &[f64]) -> f64 {
         sum = t;
     }
     sum + comp
+}
+
+/// UCB1 pick from per-arm pulls and wins (rewards 0 or 1, so exact). Ties keep the lowest arm.
+fn ucb_choose(pulls: &[u64], wins: &[u64], rounds: u64) -> usize {
+    if let Some(arm) = pulls.iter().position(|&n| n == 0) {
+        return arm;
+    }
+    let ln_t = ((rounds + 1) as f64).ln();
+    let index = |arm: usize| {
+        let n = pulls[arm] as f64;
+        wins[arm] as f64 / n + (2.0 * ln_t / n).sqrt()
+    };
+    let better = |best: usize, arm: usize| if index(arm) > index(best) { arm } else { best };
+    (1..pulls.len()).fold(0, better)
 }
 
 fn check_means(means: &[f64]) -> Result<(), BanditError> {
@@ -101,10 +136,73 @@ pub fn pseudo_regret(means: &[f64], pulls: &[u64]) -> Result<f64, BanditError> {
     Ok(regret_of(means, pulls))
 }
 
+/// Plays UCB1 for `rounds` rounds on Bernoulli arms `means` from seed `seed`; returns the pull
+/// count per arm and the cumulative pseudo-regret of those pulls.
+pub fn run(means: &[f64], rounds: u64, seed: u64) -> Result<(Vec<u64>, f64), BanditError> {
+    if !ARMS.contains(&means.len()) {
+        return Err(BanditError::ArmCount { got: means.len() });
+    }
+    if !(1..=MAX_ROUNDS).contains(&rounds) {
+        return Err(BanditError::Rounds);
+    }
+    check_means(means)?;
+    let mut rng = SplitMix64(seed);
+    let mut pulls = vec![0_u64; means.len()];
+    let mut wins = vec![0_u64; means.len()];
+    for t in 0..rounds {
+        let arm = ucb_choose(&pulls, &wins, t);
+        let reward = rng.next_unit() < means[arm];
+        pulls[arm] += 1;
+        wins[arm] += u64::from(reward);
+    }
+    let regret = regret_of(means, &pulls);
+    Ok((pulls, regret))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use BanditError as E;
+
+    type Case<'a> = (&'a [f64], u64, Result<(Vec<u64>, f64), BanditError>);
+
+    #[test]
+    fn splitmix_and_ucb_by_hand() {
+        assert_eq!(SplitMix64(0).next_u64(), 0xE220_A839_7B1D_CDAF);
+        let mut pulls = [0_u64; 3];
+        let wins = [0_u64; 3];
+        for t in 0..3 {
+            assert_eq!(ucb_choose(&pulls, &wins, t), t as usize);
+            pulls[t as usize] += 1;
+        }
+        // Every arm has index 1 + b (one win in one pull each): a tie, the lowest arm wins.
+        assert_eq!(ucb_choose(&[1, 1, 1], &[1, 1, 1], 3), 0);
+        // Arm 2 has 1 win in 1 pull, the others none: index 1 + b beats b.
+        assert_eq!(ucb_choose(&[1, 1, 1], &[0, 0, 1], 3), 2);
+        // Arm 0: 4 pulls, 2 wins; arm 1: 1 pull, 0 wins; t = 6. b = sqrt(2 ln 6) > 1, so
+        // 0.5 + b/2 < b and arm 1 wins.
+        assert_eq!(ucb_choose(&[4, 1], &[2, 0], 5), 1);
+    }
+
+    #[test]
+    fn run_table() {
+        // Means 1.0 and 0.0 are deterministic for any seed: next_unit is in [0, 1), so it is
+        // always below 1.0 and never below 0.0. Rounds 1-2 play the unplayed arms in order:
+        // arm 0 wins, arm 1 loses, so pulls [1, 1] and regret 1 * (1 - 0) = 1. Round 3 (t = 2):
+        // arm 0 has index 1 + b, arm 1 has 0 + b, so arm 0 is pulled: pulls [2, 1], regret 1.
+        let cases: &[Case<'_>] = &[
+            (&[1.0, 0.0], 2, Ok((vec![1, 1], 1.0))),
+            (&[1.0, 0.0], 3, Ok((vec![2, 1], 1.0))),
+            (&[1.0, 0.0], 0, Err(E::Rounds)),
+            (&[1.0, 0.0], 100_001, Err(E::Rounds)),
+            (&[0.5], 1, Err(E::ArmCount { got: 1 })),
+            (&[1.0, f64::NAN], 1, Err(E::NonFinite { index: 1 })),
+            (&[1.0, 2.0], 1, Err(E::OutOfRange { index: 1 })),
+        ];
+        for (means, rounds, want) in cases {
+            assert_eq!(run(means, *rounds, 7), *want);
+        }
+    }
 
     #[test]
     fn regret_hand_values() {
