@@ -1,0 +1,43 @@
+# Notebook N09: nonparametric bootstrap and exact permutation confidence intervals.
+# Its data is invented by a seeded generator and the page says so; the lock is locks/nb-pack-09.lock.toml.
+
+[[notebook]]
+slug = "bootstrap-permutation-ci"
+notebook_id = "N09"
+domain = "Data Science"
+preset = "bootstrap_permutation_ci"
+bundle = "nb-pack-09"
+seed = 2009
+featured = true
+title = "Nonparametric Bootstrap & Exact Permutation Confidence Intervals"
+summary = "Two groups of made-up waiting times. Draw them again to see how sure you can be of the gap, then shuffle the labels to see what luck alone would do. A seeded generator made the times; nobody was timed."
+equation_label = "Permutation p-value: the share of R shuffles with a gap g* at least as big as the real gap g"
+equation_mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>p</mi><mo>=</mo><mfrac><mrow><mn>1</mn><mo>+</mo><mo>#</mo><mo>{</mo><mo>|</mo><msup><mi>g</mi><mo>*</mo></msup><mo>|</mo><mo>&#x2265;</mo><mo>|</mo><mi>g</mi><mo>|</mo><mo>}</mo></mrow><mrow><mn>1</mn><mo>+</mo><mi>R</mi></mrow></mfrac></math>"
+default_spec = """shift=3.00
+reps=1000
+level=0.95
+stat=0"""
+contract = "OK means both methods find a gap: the bootstrap range leaves out zero, and the permutation p-value is at most 1 minus the level."
+falsification = "Falsify removes the extra wait in group B, so there is no real gap to find. Repair puts the 3 minutes back."
+reference_vector = "Worked by hand: splitting 1 to 6 into threes, 2 of 20 splits have a gap of 3, so p = 0.10; the gap between two means of four draws from 1, 2, 3, 4 has standard error 0.791."
+vintage_date = "2026-12-10"
+license_spdx = "CC0-1.0"
+dataset_id = "wait-times-synthetic"
+dataset_sha256 = "9303fc70868a0c2cd7dc8a022ac600972ee1bce310064b2eada154a1198c7b0e"
+sibling_route = "/simulations/bootstrap-confidence/"
+sibling_label = "Bootstrap confidence simulation"
+prose_cells = [
+  "Group B waits longer than group A. Is that real, or would 30 other people give another answer? The left chart draws each group again and again, with repeats allowed, and collects the gaps. The two coral lines hold the middle 95% of them.",
+  "The right chart asks the opposite question. It mixes up who was in which group, so any gap left is luck. If the real gap, the coral line, sits far outside the bars, luck is a poor explanation.",
+  "Compare averages, or press Cycle View to compare medians, which a few very long waits cannot drag about. Move the extra wait toward zero and watch the two answers fade together. Select rows in Brush mode to use fewer people."
+]
+
+[[notebook.citations]]
+label = "Bootstrapping (statistics), Wikipedia"
+url = "https://en.wikipedia.org/wiki/Bootstrapping_(statistics)"
+license = "CC-BY-SA-4.0"
+
+[[notebook.citations]]
+label = "Permutation test, Wikipedia"
+url = "https://en.wikipedia.org/wiki/Permutation_test"
+license = "CC-BY-SA-4.0"

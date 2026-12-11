@@ -999,6 +999,11 @@ const BUTTONS: &[(NotebookId, [&str; 3])] = &[
             "view=0\nkd_window=8\nkmer_k=3\ngap_open=10\ngap_extend=1",
         ],
     ),
+    #[cfg(feature = "pack09")]
+    (
+        NotebookId::N09Resampling,
+        ["stat=0", "stat=1", "shift=0.00"],
+    ),
     #[cfg(feature = "pack11")]
     (NotebookId::N11Pca, ["scale=0", "scale=1", "tilt=30"]),
     #[cfg(feature = "pack12")]
