@@ -22,7 +22,8 @@ fn first_non_finite(x: &[f64]) -> Result<(), AcfError> {
     }
 }
 
-/// Validates `x` for `lag`; returns deviations from the mean and `c0` (sum of squares).
+/// Validates `x` for `lag`; returns mean-deviations scaled to max magnitude 1 and their
+/// sum of squares. Scaling cancels in the ACF ratios and avoids underflow.
 fn centered(x: &[f64], lag: usize) -> Result<(Vec<f64>, f64), AcfError> {
     if lag == 0 {
         return Err(AcfError::ZeroLag);
@@ -34,16 +35,18 @@ fn centered(x: &[f64], lag: usize) -> Result<(Vec<f64>, f64), AcfError> {
     if lag >= x.len() {
         return Err(AcfError::LagTooLarge { lag, len: x.len() });
     }
-    let mean = x.iter().sum::<f64>() / x.len() as f64;
-    let dev: Vec<f64> = x.iter().map(|v| v - mean).collect();
-    let c0: f64 = dev.iter().map(|d| d * d).sum();
-    if !mean.is_finite() || !c0.is_finite() {
-        return Err(AcfError::Overflow);
-    }
-    if c0 == 0.0 {
+    if x.iter().all(|v| *v == x[0]) {
         return Err(AcfError::ConstantSeries);
     }
-    Ok((dev, c0))
+    let mean = x.iter().sum::<f64>() / x.len() as f64;
+    let dev: Vec<f64> = x.iter().map(|v| v - mean).collect();
+    if !mean.is_finite() || !dev.iter().all(|d| d.is_finite()) {
+        return Err(AcfError::Overflow);
+    }
+    let scale = dev.iter().fold(0.0_f64, |m, d| m.max(d.abs()));
+    let scaled: Vec<f64> = dev.iter().map(|d| d / scale).collect();
+    let c0: f64 = scaled.iter().map(|d| d * d).sum();
+    Ok((scaled, c0))
 }
 
 /// Sample autocorrelations `r_1..r_max_lag` of `x`.
@@ -135,6 +138,14 @@ mod tests {
     }
 
     #[test]
+    fn tiny_scale_series_is_not_misclassified() {
+        // Deviations are ~1e-170, so their squares underflow; scaling keeps the ratios.
+        // Scaled deviations are [-1, 0, 1]: rho_1 = 0, rho_2 = -1/2.
+        let x = [1e-170, 2e-170, 3e-170];
+        close(&autocorrelation(&x, 2).unwrap(), &[0.0, -0.5]);
+    }
+
+    #[test]
     fn durbin_levinson_cutoffs_and_cross_terms() {
         // AR(1), phi = 0.5: PACF cuts off after lag 1 (exact in binary).
         let ar1 = durbin_levinson(&[0.5, 0.25, 0.125]);
@@ -160,8 +171,9 @@ mod tests {
             (vec![1.0, f64::INFINITY], 1, nan),
             (vec![1.0, 2.0, 3.0], 3, E::LagTooLarge { lag: 3, len: 3 }),
             (vec![2.0, 2.0, 2.0], 1, E::ConstantSeries),
-            (vec![1e308, 1e308], 1, E::Overflow),
-            (vec![1e200, -1e200, 1e200], 1, E::Overflow),
+            (vec![0.1, 0.1, 0.1], 1, E::ConstantSeries),
+            (vec![1e308, 1.5e308], 1, E::Overflow),
+            (vec![-1.7e308, 1.7e308, 1.7e308], 1, E::Overflow),
         ];
         for (x, lag, want) in cases {
             assert_eq!(autocorrelation(&x, lag), Err(want));
