@@ -14,6 +14,7 @@ pub mod n21_did;
 pub mod n22_propensity_ipw;
 pub mod n23_acf_pacf;
 pub mod n25_shapley;
+pub mod n30_gsea;
 pub mod stat_lab;
 pub mod stat_plot;
 

@@ -1,0 +1,199 @@
+//! N30a (`gsea-running-enrichment-score`, slice 1 of #173): the deterministic running enrichment
+//! score of gene set enrichment analysis; p-values are a later slice. Invalid input returns a
+//! [`GseaError`]; the kernel never panics.
+//!
+//! `R_i` adds `w_i / S` at a member and `-1 / M` at a non-member, with `w_i = |s_i|^p`, `S` the
+//! member weight sum and `M` the non-member count. ES is the `R_i` of largest magnitude; ties go
+//! to the FIRST such position (declared).
+//! Declared domain: 2 to 20000 genes; scores finite, `|score| <= 1e6`, sorted non-increasing;
+//! at least one member and one non-member; `p` finite in `[0, 2]`; `0^0 = 1` (IEEE `powf`).
+//!
+//! Error precedence (ONE total order over all inputs; the first row that holds is reported):
+//! | # | Variant | Holds when |
+//! |---|---------|------------|
+//! | 1 | `LengthMismatch` | `scores.len() != members.len()` |
+//! | 2 | `Empty` | both slices are empty |
+//! | 3 | `NonFinite` | first score that is NaN or infinite |
+//! | 4 | `Size` | `n = 1` or `n > 20000` |
+//! | 5 | `Magnitude` | first score with `\|score\| > 1e6` |
+//! | 6 | `Exponent` | `p` is NaN or outside `[0, 2]` |
+//! | 7 | `NotSorted` | first score greater than its predecessor |
+//! | 8 | `NoMembers` | no gene is a member |
+//! | 9 | `NoNonMembers` | every gene is a member |
+//! | 10 | `ZeroWeight` | member weight sum not `> 0` (computed; only after 1 to 9 pass) |
+//!
+//! Numerics: Neumaier summation for `S` and each running sum. With `u = 2^-53` and `e` the
+//! relative error of `powf` (libm, uncontrolled): `|R_i - exact| <= 2e + 9u + O(n u^2)`, from
+//! `S` relative error `e + 2u`, member steps `2e + 4u` relative, miss steps `u / M` absolute,
+//! and Neumaier error `4u`. No overflow in the domain (`|s|^p <= 1e12`, `S <= 2e16`, `|R_i| <= 2`).
+//! Underflow can push a weight below `2.2e-308` to 0 or a subnormal, outside the bound.
+
+/// Failure of an enrichment score call. See the module doc for the check order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GseaError {
+    LengthMismatch(usize, usize),
+    Empty,
+    NonFinite { index: usize },
+    Size { n: usize },
+    Magnitude { index: usize },
+    Exponent,
+    NotSorted { index: usize },
+    NoMembers,
+    NoNonMembers,
+    ZeroWeight,
+}
+
+/// Neumaier compensated accumulator: keeps the low-order bits that naive summation loses.
+#[derive(Default)]
+struct Neumaier {
+    sum: f64,
+    comp: f64,
+}
+
+impl Neumaier {
+    fn add(&mut self, x: f64) {
+        let t = self.sum + x;
+        self.comp += if self.sum.abs() >= x.abs() {
+            (self.sum - t) + x
+        } else {
+            (x - t) + self.sum
+        };
+        self.sum = t;
+    }
+}
+
+/// Input checks in the precedence order of the module doc, split in two for complexity.
+fn check_shape(scores: &[f64], members: &[bool]) -> Result<(), GseaError> {
+    let (n, m) = (scores.len(), members.len());
+    if n != m {
+        return Err(GseaError::LengthMismatch(n, m));
+    }
+    if n == 0 {
+        return Err(GseaError::Empty);
+    }
+    if let Some(index) = scores.iter().position(|x| !x.is_finite()) {
+        return Err(GseaError::NonFinite { index });
+    }
+    if n == 1 || n > 20_000 {
+        return Err(GseaError::Size { n });
+    }
+    Ok(())
+}
+
+fn check_values(scores: &[f64], members: &[bool], p: f64) -> Result<(), GseaError> {
+    if let Some(index) = scores.iter().position(|x| x.abs() > 1e6) {
+        return Err(GseaError::Magnitude { index });
+    }
+    if !(0.0..=2.0).contains(&p) {
+        return Err(GseaError::Exponent);
+    }
+    if let Some(j) = scores.windows(2).position(|w| w[1] > w[0]) {
+        return Err(GseaError::NotSorted { index: j + 1 });
+    }
+    if !members.contains(&true) {
+        return Err(GseaError::NoMembers);
+    }
+    if members.iter().all(|&g| g) {
+        return Err(GseaError::NoNonMembers);
+    }
+    Ok(())
+}
+
+/// Returns `(ES, 0-based position)` of the ranked `scores` (descending) for the flagged `members`.
+pub fn enrichment_score(
+    scores: &[f64],
+    members: &[bool],
+    p: f64,
+) -> Result<(f64, usize), GseaError> {
+    check_shape(scores, members)?;
+    check_values(scores, members, p)?;
+    let mut hits = Neumaier::default();
+    for (s, &g) in scores.iter().zip(members) {
+        if g {
+            hits.add(s.abs().powf(p));
+        }
+    }
+    let total = hits.sum + hits.comp;
+    if total <= 0.0 {
+        return Err(GseaError::ZeroWeight);
+    }
+    let miss_step = -1.0 / members.iter().filter(|&&g| !g).count() as f64;
+    let mut run = Neumaier::default();
+    let (mut es, mut position, mut best_abs) = (0.0_f64, 0_usize, 0.0_f64);
+    for (i, (s, &g)) in scores.iter().zip(members).enumerate() {
+        let w = s.abs().powf(p);
+        run.add(if g { w / total } else { miss_step });
+        let r = run.sum + run.comp;
+        if r.abs() > best_abs {
+            (es, position, best_abs) = (r, i, r.abs());
+        }
+    }
+    Ok((es, position))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use GseaError as E;
+
+    #[test]
+    fn hand_computed_running_sum() {
+        // Hits 4, 2 (sum 6), miss step 1/2: running 2/3, 1/6, 1/2, 0. ES 2/3 at 0.
+        let r = enrichment_score(&[4.0, 3.0, 2.0, 1.0], &[true, false, true, false], 1.0).unwrap();
+        assert!((r.0 - 2.0 / 3.0).abs() < 1e-15);
+        assert_eq!(r.1, 0);
+    }
+
+    #[test]
+    fn set_at_bottom_gives_negative_es() {
+        // Hits 2, 1 (sum 3), miss step 1/2: running -1/2, -1, -1/3, 0. ES -1 at 1.
+        let r = enrichment_score(&[4.0, 3.0, 2.0, 1.0], &[false, false, true, true], 1.0).unwrap();
+        assert_eq!(r, (-1.0, 1));
+    }
+
+    #[test]
+    fn ties_go_to_first_position() {
+        // p = 0, running 1/2, 0, 1/2, 0: tie at 0 and 2, first wins.
+        let r = enrichment_score(&[1.0; 4], &[true, false, true, false], 0.0).unwrap();
+        assert_eq!(r, (0.5, 0));
+    }
+
+    #[test]
+    fn zero_weight_is_refused_and_p_zero_is_not() {
+        let t = [true, false];
+        assert_eq!(enrichment_score(&[0.0, 0.0], &t, 1.0), Err(E::ZeroWeight));
+        // 1e-200 squared underflows to 0 at p = 2.
+        let r = enrichment_score(&[1e-200, 0.0], &t, 2.0);
+        assert_eq!(r, Err(E::ZeroWeight));
+        // p = 0: weights 1, running 1, 0. ES 1 at 0.
+        let r = enrichment_score(&[0.0, 0.0], &t, 0.0).unwrap();
+        assert_eq!(r, (1.0, 0));
+    }
+
+    #[test]
+    fn precedence_is_total() {
+        // Each row also breaks every later check, so it reports the first failing one.
+        let t = [true, false];
+        let cases: [(&[f64], &[bool], E); 13] = [
+            (&[1.0, 2.0], &[true], E::LengthMismatch(2, 1)),
+            (&[], &[true], E::LengthMismatch(0, 1)),
+            (&[], &[], E::Empty),
+            (&[f64::NAN], &[true], E::NonFinite { index: 0 }),
+            (&[1.0, f64::NAN], &[true, false], E::NonFinite { index: 1 }),
+            (&[1.0], &[true], E::Size { n: 1 }),
+            (&[1.0; 20_001], &[true; 20_001], E::Size { n: 20_001 }),
+            (&[1.5e6, 1.0], &[true, false], E::Magnitude { index: 0 }),
+            (&[1.0, 2e6], &[true, false], E::Magnitude { index: 1 }),
+            (&[1.0, 2.0], &[true, false], E::NotSorted { index: 1 }),
+            (&[1.0, 2.0], &[false, false], E::NotSorted { index: 1 }),
+            (&[2.0, 1.0], &[false, false], E::NoMembers),
+            (&[2.0, 1.0], &[true, true], E::NoNonMembers),
+        ];
+        for (s, m, want) in cases {
+            assert_eq!(enrichment_score(s, m, 1.0), Err(want));
+        }
+        for p in [-0.1, 2.5, f64::NAN] {
+            assert_eq!(enrichment_score(&[1.0, 2.0], &t, p), Err(E::Exponent));
+        }
+    }
+}
