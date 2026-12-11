@@ -308,6 +308,19 @@ mod tests {
     }
 
     #[test]
+    fn upgma_at_max_taxa() {
+        // n = 32 (MAX_TAXA), all distances 1, so every height is 0.5. Ties go to the smallest pair:
+        // level k merges pairs of size 2^k, the last merge is (60, 61) of size 32, cluster 62.
+        let n = MAX_TAXA;
+        let matrix: Vec<f64> = (0..n * n).map(|k| f64::from(k / n != k % n)).collect();
+        let merges = upgma(n, &matrix).expect("n = 32 is in domain");
+        assert_eq!(merges.len(), n - 1);
+        assert_eq!(merges[0], merge(0, 1, 0.5, 2));
+        assert_eq!(merges[n - 2], merge(60, 61, 0.5, 32));
+        assert!(merges.iter().all(|m| m.height == 0.5));
+    }
+
+    #[test]
     fn invalid_input_table() {
         let nan = f64::NAN;
         let inf = f64::INFINITY;
