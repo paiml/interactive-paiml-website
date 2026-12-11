@@ -1,0 +1,41 @@
+# Machine-verified empirical dataset lockfile for the N10 notebook (pack 10).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-07"
+
+[[datasets]]
+id = "power-table"
+notebook_ids = ["N10"]
+file = "data/power_table.csv"
+title = "Power and smallest effect found, by group size"
+source_url = ""
+accession_version = "n10-formula"
+license_spdx = "MIT"
+attribution = "Computed from the two-group z-test formula in crates/nb-core/src/n10_power.rs; no data."
+vintage_date = "2026-12-10"
+rows = 24
+source_sha256 = "256d930cd610ae068d5c92f959222a17a52e094f8bc1f8f311d9f0b8eeedcfff"
+normalized_sha256 = "256d930cd610ae068d5c92f959222a17a52e094f8bc1f8f311d9f0b8eeedcfff"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "n_per_group"
+dtype = "i32"
+unit = "people"
+range = "10..240"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "power"
+dtype = "f64"
+unit = "probability"
+range = "0.201..1.000"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "smallest_effect"
+dtype = "f64"
+unit = "standard deviations"
+range = "0.256..1.253"
+na_policy = "forbid"

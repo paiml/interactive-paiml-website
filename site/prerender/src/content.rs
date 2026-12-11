@@ -1863,7 +1863,8 @@ mod tests {
     fn dataset_locks_load_from_every_pack_and_refuse_duplicates() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/notebooks/locks");
         let ids = load_dataset_locks(&root).expect("loads");
-        assert_eq!(ids.len(), 17);
+        assert_eq!(ids.len(), 19);
+        assert_eq!(ids["power-table"], "nb-pack-10.lock.toml");
         assert_eq!(ids["synth-codon-counts-n19"], "nb-pack-19.lock.toml");
         assert_eq!(ids["ab-test-synthetic"], "nb-pack-07.lock.toml");
         assert_eq!(ids["synth-pca-table"], "wave2-n11-n14.lock.toml");
