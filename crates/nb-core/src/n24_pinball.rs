@@ -1,7 +1,7 @@
 //! N24 (`quantile-pinball-loss-regression`): pinball loss and linear quantile regression.
 //!
 //! Pinball loss and quantile fit: the line through two points with the lowest mean loss.
-//! Pairs are ranked from residuals (no slope materialised); non-finite pairs rank last.
+//! Pairs are ranked from residuals (no slope materialised); any overflow refuses the fit.
 
 /// Largest accepted number of points for [`quantile_fit`].
 pub const MAX_POINTS: usize = 512;
@@ -47,7 +47,7 @@ pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), Pinbal
             if x[j] == x[k] {
                 continue;
             }
-            let loss = pair_loss(x, y, j, k, tau);
+            let loss = pair_loss(x, y, j, k, tau)?;
             let better = match best {
                 None => true,
                 Some((current, _, _)) => loss.total_cmp(&current).is_lt(),
@@ -59,28 +59,23 @@ pub fn quantile_fit(x: &[f64], y: &[f64], tau: f64) -> Result<(f64, f64), Pinbal
     }
     match best {
         None => Err(PinballError::DegenerateX),
-        Some((loss, _, _)) if !loss.is_finite() => Err(PinballError::Overflow),
         Some((_, j, k)) => line_through(x[j], y[j], x[k], y[k]),
     }
 }
 
 /// Mean pinball loss of the line through points `j` and `k`, from residuals
-/// `r_i = (y_i - y_j) - (y_k - y_j) * t_i` with `t_i = (x_i - x_j) / (x_k - x_j)`.
-/// Any non-finite step makes the result `INFINITY`, so the pair ranks last.
-fn pair_loss(x: &[f64], y: &[f64], j: usize, k: usize, tau: f64) -> f64 {
-    let (dx, dy) = (x[k] - x[j], y[k] - y[j]);
-    if !dx.is_finite() || !dy.is_finite() {
-        return f64::INFINITY;
-    }
+/// `r_i = (y_i - y_j) - (y_k - y_j) * t_i`, `t_i = (x_i - x_j) / (x_k - x_j)`.
+/// Any non-finite intermediate is `Overflow`: the whole fit is refused, never ranked.
+fn pair_loss(x: &[f64], y: &[f64], j: usize, k: usize, tau: f64) -> Result<f64, PinballError> {
+    let dx = finite(x[k] - x[j])?;
+    let dy = finite(y[k] - y[j])?;
     let mut total = 0.0;
     for (&xi, &yi) in x.iter().zip(y) {
-        let r = (yi - y[j]) - dy * ((xi - x[j]) / dx);
-        if !r.is_finite() {
-            return f64::INFINITY;
-        }
-        total += if r >= 0.0 { tau * r } else { (tau - 1.0) * r };
+        let t = finite((xi - x[j]) / dx)?;
+        let r = finite(finite(yi - y[j])? - finite(dy * t)?)?;
+        total = finite(total + if r >= 0.0 { tau * r } else { (tau - 1.0) * r })?;
     }
-    total / x.len() as f64
+    Ok(total / x.len() as f64)
 }
 
 /// Rejects `tau` unless strictly inside (0, 1); NaN fails both comparisons.
@@ -162,13 +157,9 @@ mod tests {
     }
 
     #[test]
-    fn overflowing_pair_ranks_last_and_tie_takes_first() {
-        // (0,2) and (1,2) tie at loss 1e10 / 6; the earlier (0,2) wins, so y = x.
-        let (x, y) = ([0.0, 1e-300, 1.0], [0.0, 1e10, 1.0]);
-        let (a, b) = fit(&x, &y).unwrap();
-        assert!(close(a, 0.0) && close(b, 1.0));
-        let loss = pinball_loss(&y, &x, 0.5).unwrap();
-        assert!((loss / (1e10 / 6.0) - 1.0).abs() < 1e-12);
+    fn overflowing_candidate_refuses_the_whole_fit() {
+        // Pair (0,1) has residual 1e310 at i = 2: refused, never ranked last.
+        assert_eq!(fit(&[0.0, 1e-300, 1.0], &[0.0, 1e10, 1.0]).err(), Some(Overflow));
     }
 
     #[test]
