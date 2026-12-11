@@ -25,11 +25,11 @@ use crate::encoder::{
     JsBlob, MediaRecorderSession, WebCodecsSession,
 };
 use crate::framing::{
-    burn_mask_for_preset, clip_hud_text, export_filename_for, fit_stage_rect_in, format_hud_line,
-    frame_bands, sanitize_burn_text, shows_telemetry, src_scale_tag, telemetry_status,
-    visible_top_items, BandGeometry, FramingMode, ACCENT_HEX, BG_GROUND_HEX, BORDER_SUBTLE_HEX,
-    BURN_CODE, BURN_CONTROLS, BURN_DYNAMIC, BURN_URL, HUD_BG_HEX, TEXT_PRIMARY_HEX,
-    TEXT_SECONDARY_HEX,
+    burn_mask_for_preset, clip_hud_text, codec_size_ok, export_filename_for, fit_stage_rect_in,
+    format_hud_line, frame_bands, sanitize_burn_text, shows_telemetry, src_scale_tag,
+    telemetry_status, visible_top_items, BandGeometry, FramingMode, ACCENT_HEX, BG_GROUND_HEX,
+    BORDER_SUBTLE_HEX, BURN_CODE, BURN_CONTROLS, BURN_DYNAMIC, BURN_URL, HUD_BG_HEX,
+    TEXT_PRIMARY_HEX, TEXT_SECONDARY_HEX,
 };
 use crate::watermark::{
     hud_max_text_width_scaled, resolve_watermark_label, watermark_layout_scaled, WatermarkLayout,
@@ -941,6 +941,10 @@ fn step_and_encode_frame(j: &mut ExportJob) -> Result<i32, &'static str> {
         bridge.step_and_render(1.0 / f64::from(fps));
     }
     compose_frame(j);
+    let (tier_w, tier_h) = j.actual_tier.dims();
+    if !codec_size_ok(j.offscreen.width(), j.offscreen.height(), tier_w, tier_h) {
+        return Err("export frame size is not the codec size");
+    }
     let backend_tag = match j.backend.as_mut() {
         Some(ActiveBackend::Worker(ws)) => {
             ws.send_canvas_frame(&j.offscreen, j.frame_idx, fps);

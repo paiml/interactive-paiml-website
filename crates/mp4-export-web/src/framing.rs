@@ -241,6 +241,13 @@ pub fn src_scale_tag(src_w: u32, src_h: u32, dst_w: u32, bands: Option<BandGeome
     out
 }
 
+/// Codec-size contract (PORT-WGL2 R-13): the offscreen drawing buffer must be exactly the codec
+/// size of the locked tier. Both dimensions must match; a transposed size is a mismatch.
+#[must_use]
+pub fn codec_size_ok(off_w: u32, off_h: u32, tier_w: u32, tier_h: u32) -> bool {
+    off_w == tier_w && off_h == tier_h
+}
+
 /// Sanitize a prerendered `data-mp4-*` burn-in string to clean single-line printable ASCII
 /// (`0x20..=0x7E`, stripping control chars and Unicode bidi overrides, capped at `max_len`).
 #[must_use]
@@ -662,6 +669,48 @@ mod tests {
             src_scale_tag(1000, 100, 1920, Some(hd)),
             " | src 1000x100 1.92x"
         );
+    }
+
+    #[test]
+    fn codec_size_ok_accepts_the_exact_1080p_and_4k_tier_sizes() {
+        use crate::cadence::ExportTier;
+        // ExportTier::Hd1080p60.dims() = (1920, 1080); ExportTier::Uhd4k60.dims() = (3840, 2160).
+        let (w, h) = ExportTier::Hd1080p60.dims();
+        assert!(codec_size_ok(1920, 1080, w, h));
+        let (w, h) = ExportTier::Uhd4k60.dims();
+        assert!(codec_size_ok(3840, 2160, w, h));
+    }
+
+    #[test]
+    fn codec_size_ok_rejects_another_tier_or_transposed_size() {
+        use crate::cadence::ExportTier;
+        // 1920x1080 against the 4K tier (3840x2160): both axes differ.
+        let (w, h) = ExportTier::Uhd4k60.dims();
+        assert!(!codec_size_ok(1920, 1080, w, h));
+        // 1280x720 and 2560x1440 against the 1080p tier (1920x1080): false.
+        let (w, h) = ExportTier::Hd1080p60.dims();
+        assert!(!codec_size_ok(1280, 720, w, h));
+        assert!(!codec_size_ok(2560, 1440, w, h));
+        // Transposed 1080x1920 against 1920x1080: 1080 != 1920 and 1920 != 1080, so false.
+        assert!(!codec_size_ok(1080, 1920, w, h));
+    }
+
+    #[test]
+    fn codec_size_ok_rejects_a_one_pixel_off_width() {
+        use crate::cadence::ExportTier;
+        // Width 1921 and 1919 against 1920: each false (kills a height-only compare).
+        let (w, h) = ExportTier::Hd1080p60.dims();
+        assert!(!codec_size_ok(w + 1, h, w, h));
+        assert!(!codec_size_ok(w - 1, h, w, h));
+    }
+
+    #[test]
+    fn codec_size_ok_rejects_a_one_pixel_off_height() {
+        use crate::cadence::ExportTier;
+        // Height 1081 and 1079 against 1080: each false (kills a width-only compare).
+        let (w, h) = ExportTier::Hd1080p60.dims();
+        assert!(!codec_size_ok(w, h + 1, w, h));
+        assert!(!codec_size_ok(w, h - 1, w, h));
     }
 
     #[test]
