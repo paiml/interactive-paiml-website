@@ -1,8 +1,7 @@
 //! N22 (`propensity-score-ipw-balance`): inverse-probability weights, weighted group
 //! means and the standardized mean difference (SMD) for a Love plot, before and after
-//! weighting. Treated units weigh `1 / p`, controls `1 / (1 - p)`; propensities must lie
-//! strictly inside (0, 1). Every value and intermediate must be finite, else an
-//! [`IpwError`] is returned: never a panic.
+//! weighting. Propensities must lie strictly inside (0, 1); every value must be finite.
+//! Bad input returns an [`IpwError`]; nothing panics.
 
 /// Refusal reasons returned instead of panicking.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -88,7 +87,6 @@ fn validate(values: &[f64], treated: &[bool], weights: &[f64]) -> Result<(), Ipw
     Ok(())
 }
 
-/// Weighted mean `sum w * x / sum w`; a group with no positive total weight is refused.
 fn weighted_mean(xs: &[f64], ws: &[f64]) -> Result<f64, IpwError> {
     let (mut sw, mut swx) = (0.0, 0.0);
     for (&x, &w) in xs.iter().zip(ws) {
@@ -107,7 +105,6 @@ fn is_constant(xs: &[f64]) -> bool {
     xs.first().is_some_and(|&f| xs.iter().all(|&x| x == f))
 }
 
-/// Largest absolute deviation of any value from `mean`.
 fn max_dev(xs: &[f64], mean: f64) -> f64 {
     xs.iter().map(|&x| (x - mean).abs()).fold(0.0, f64::max)
 }
@@ -144,26 +141,19 @@ mod tests {
     }
 
     #[test]
-    fn smd_matches_hand_values() {
+    fn smd_matches_hand_values_at_any_scale() {
         // Means 4 and 2, population variance 2/3 each: SMD = 2 / sqrt(2/3).
         let v = [3.0, 4.0, 5.0, 1.0, 2.0, 3.0];
         let t = [true, true, true, false, false, false];
         assert!(close(smd(&v, &t, &[1.0; 6]).unwrap(), 6f64.sqrt()));
+        // 1e-300 scale: squared deviations underflow, scaling by the max deviation keeps them.
+        let tiny: Vec<f64> = v.iter().map(|x| x * 1e-300).collect();
+        assert!(close(smd(&tiny, &t, &[1.0; 6]).unwrap(), 6f64.sqrt()));
         // Treated weights (1, 3): mean 3.75, variance 0.1875; control mean 1.5, variance 0.25.
         let (v, t) = ([3.0, 4.0, 1.0, 2.0], [true, true, false, false]);
         assert!(close(smd(&v, &t, &[1.0; 4]).unwrap(), 4.0));
-        assert!(close(
-            smd(&v, &t, &[1.0, 3.0, 1.0, 1.0]).unwrap(),
-            2.25 / 0.21875f64.sqrt()
-        ));
-    }
-
-    #[test]
-    fn smd_keeps_tiny_scale_spread() {
-        // Squared deviations of 1e-300 underflow; scaling by the max deviation keeps them.
-        let v = [3e-300, 4e-300, 5e-300, 1e-300, 2e-300, 3e-300];
-        let t = [true, true, true, false, false, false];
-        assert!(close(smd(&v, &t, &[1.0; 6]).unwrap(), 6f64.sqrt()));
+        let w = smd(&v, &t, &[1.0, 3.0, 1.0, 1.0]).unwrap();
+        assert!(close(w, 2.25 / 0.21875f64.sqrt()));
     }
 
     #[test]
@@ -171,10 +161,10 @@ mod tests {
         let t = [true, true, true, false, false];
         // Rounding noise in the treated mean must not pass as spread.
         assert_eq!(smd(&[0.1; 5], &t, &[1.0; 5]), Err(IpwError::ZeroSpread));
-        // Treated effective spread is zero (its only deviating point has weight 0).
-        let v = [0.0, 1.0, 5.0, 5.0];
+        // Treated spread is zero: its only deviating point has weight 0.
+        let t2 = [true, true, false, false];
         assert_eq!(
-            smd(&v, &[true, true, false, false], &[1.0, 0.0, 1.0, 1.0]),
+            smd(&[0.0, 1.0, 5.0, 5.0], &t2, &[1.0, 0.0, 1.0, 1.0]),
             Err(IpwError::ZeroSpread)
         );
     }
@@ -183,10 +173,8 @@ mod tests {
     fn smd_refuses_bad_inputs() {
         let t = [true, false];
         assert_eq!(smd(&[], &[], &[]), Err(IpwError::Empty));
-        assert!(matches!(
-            smd(&[1.0], &t, &[1.0]),
-            Err(IpwError::LengthMismatch { .. })
-        ));
+        let e = smd(&[1.0], &t, &[1.0]).err();
+        assert!(matches!(e, Some(IpwError::LengthMismatch { .. })));
         let cases = [
             ([f64::NAN, 2.0], [1.0, 1.0], IpwError::NonFinite),
             ([f64::INFINITY, 2.0], [1.0, 1.0], IpwError::NonFinite),
@@ -201,21 +189,17 @@ mod tests {
     }
 
     #[test]
-    fn near_max_inputs_refuse_instead_of_overflowing() {
+    fn near_max_inputs_refuse_or_stay_finite() {
         let max = f64::MAX;
-        assert_eq!(
-            weighted_mean(&[1.0, 1.0], &[max, max]),
-            Err(IpwError::NonFinite)
+        for (v, w) in [([1.0, 1.0], [max, max]), ([max, max], [1.0, 1.0])] {
+            assert_eq!(weighted_mean(&v, &w), Err(IpwError::NonFinite));
+        }
+        // Scaled deviations keep this finite: SMD is 1 - 1/max.
+        let s = smd(
+            &[max, 0.0, 0.0, 1.0],
+            &[true, true, false, false],
+            &[1.0; 4],
         );
-        assert_eq!(
-            weighted_mean(&[max, max], &[1.0, 1.0]),
-            Err(IpwError::NonFinite)
-        );
-        let t = [true, true, false, false];
-        // Deviations are scaled by the max deviation, so this stays finite: SMD is 1 - 1/max.
-        assert!(close(
-            smd(&[max, 0.0, 0.0, 1.0], &t, &[1.0; 4]).unwrap(),
-            1.0
-        ));
+        assert!(close(s.unwrap(), 1.0));
     }
 }
