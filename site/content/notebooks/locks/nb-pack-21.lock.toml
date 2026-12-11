@@ -1,0 +1,62 @@
+# Machine-verified empirical dataset lockfile for Pack 21 (N21 difference-in-differences).
+# Dual-hash integrity (source_sha256 + normalized_sha256) + SPDX license + per-column schema.
+
+schema_version = 1
+vintage_date = "2026-12-11"
+
+[[datasets]]
+id = "synth-did-panel-n21"
+notebook_ids = ["N21"]
+file = "data/synthetic_did_panel_n21.csv"
+title = "Synthetic treated and control panel for difference-in-differences, with a pre-period placebo window"
+source_url = "synthetic://nb-core/n21_did/v1"
+accession_version = "nb-core-n21-synth-v1"
+license_spdx = "CC0-1.0"
+attribution = "Synthetic (label: synthetic): invented for this notebook from round-number outcome patterns; not measured from any people, firm or program. Released under CC0-1.0."
+vintage_date = "2026-12-11"
+rows = 32
+source_sha256 = "a01763c3d9b274a46cd96f8c70c49b7027d567fb74af62c5e6c6398aee95bf9a"
+normalized_sha256 = "a01763c3d9b274a46cd96f8c70c49b7027d567fb74af62c5e6c6398aee95bf9a"
+normalizer_rev = "1"
+
+[[datasets.columns]]
+name = "unit_id"
+dtype = "string"
+unit = "categorical"
+range = "T1..T4 (treated), C1..C4 (control)"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "group"
+dtype = "string"
+unit = "categorical"
+range = "treated, control"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "window"
+dtype = "string"
+unit = "categorical"
+range = "main, placebo (placebo is pre-period only)"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "period"
+dtype = "string"
+unit = "categorical"
+range = "before, after"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "year"
+dtype = "i64"
+unit = "year"
+range = "2022..2025"
+na_policy = "forbid"
+
+[[datasets.columns]]
+name = "outcome"
+dtype = "f64"
+unit = "index points (0-100 score)"
+range = "46.0..60.0"
+na_policy = "forbid"
