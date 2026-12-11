@@ -136,17 +136,24 @@ mod tests {
     }
 
     #[test]
+    fn deserializes_rows_from_sequences() {
+        use serde::de::{value::Error as E, value::SeqDeserializer as S, IntoDeserializer as I};
+        let p = |a: &'static str| S::<_, E>::new([a, "/a/"].map(I::into_deserializer).into_iter());
+        let list = S::<_, E>::new(vec![p("/old/")].into_iter());
+        let file = S::<_, E>::new(vec![list].into_iter());
+        let f = RedirectsFile::deserialize(file).unwrap();
+        assert_eq!(f.redirect[0].from, "/old/");
+    }
+
+    #[test]
     fn rejects_non_plain_paths_as_from_or_to() {
         const BAD: &str = "//games/ //old/ /games/../games/ /a/./b/ /a\\b/ https://x/ javascript:x /a//b/ old /a\tb/ /a\u{7}/ a/ /old /a:b/ /a?b/ /a#b/ /a%20b/ /café/";
+        let n = |rows: &[Redirect]| check_table(rows, |_| true).len();
         for p in BAD.split(' ').chain(["/old page/"]) {
-            assert_eq!(
-                check_table(&[row(p, "/games/")], |_| true).len(),
-                1,
-                "from {p}"
-            );
-            assert_eq!(check_table(&[row("/old/", p)], |_| true).len(), 1, "to {p}");
+            assert_eq!(n(&[row(p, "/games/")]), 1, "from {p}");
+            assert_eq!(n(&[row("/old/", p)]), 1, "to {p}");
         }
-        assert_eq!(check_table(&[row("/", "/games/")], |_| true).len(), 1);
+        assert_eq!(n(&[row("/", "/games/")]), 1);
         assert!(check_table(&[row("/old/", "/")], |_| true).is_empty());
     }
 
@@ -154,16 +161,12 @@ mod tests {
     fn check_table_passes_plain_paths_and_names_the_rest() {
         let built = |p: &str| ["/games/", "/a/", "/b/"].contains(&p);
         assert!(check_table(&[row("/old/", "/games/")], built).is_empty());
-        assert!(
-            check_table(&[row("/x/", "/games/"), row("/x/", "/games/")], built)[0]
-                .contains("duplicate")
-        );
+        let d = [row("/x/", "/games/"), row("/x/", "/games/")];
+        assert!(check_table(&d, built)[0].contains("duplicate"));
         assert!(check_table(&[row("/old/", "/nowhere/")], built)[0].contains("not a built page"));
         assert!(check_table(&[row("/a/", "/a/")], built)[0].contains("chain"));
-        assert_eq!(
-            check_table(&[row("/a/", "/b/"), row("/b/", "/a/")], built).len(),
-            2
-        );
+        let l = [row("/a/", "/b/"), row("/b/", "/a/")];
+        assert_eq!(check_table(&l, built).len(), 2);
     }
 
     #[test]
@@ -184,9 +187,7 @@ mod tests {
         q.insert("g\"x&y/index.html".to_string(), vec![]);
         place(&mut q, &[row("/old/", "/g\"x&y/")], o).unwrap();
         let page = String::from_utf8(q["old/index.html"].clone()).unwrap();
-        assert!(
-            page.contains("url=/g&quot;x&amp;y/\"") && page.contains("href=\"/g&quot;x&amp;y/\"")
-        );
+        assert_eq!(page.matches("g&quot;x&amp;y/").count(), 4);
         let err = |rows: &[Redirect]| place(&mut real(), rows, o).unwrap_err();
         assert!(err(&[row("/old/", "/nowhere/")]).contains("not a built page"));
         assert!(err(&[row("/old/", "//about/")]).contains("not a plain site path"));
