@@ -12,17 +12,11 @@
 //! | 1   | not finite: beta, gamma, step, s, i, r                 | `NonFinite(Real)`      |
 //! | 2   | outside range: beta, gamma, step, steps, s, i, r       | `OutOfRange(Field)`    |
 //! | 3   | initial fractions differ from 1 by more than 1e-12     | `StateSum`             |
-//! | 4   | a stage or accepted state leaves `[-1, 2]^3` at step n | `Diverged { step: n }` |
+//! | 4   | a stage or accepted state leaves `[-1, 2]^3` at step n (in domain, e.g. beta 100) | `Diverged { step: n }` |
 //!
-//! Conservation: `f_s + f_i + f_r = 0` everywhere, so the exact RK4 map preserves the sum and
-//! rounding errors add up. With `K = 4 beta + 2 gamma`, `u = eps / 2`, `eps = f64::EPSILON`, a
-//! derivative triple sums to at most `u K` (only `fl(beta s i - gamma i)` rounds) and the update
-//! adds at most `16 u K + 6 u`. Each step moves the sum by at most `(34 beta + 17 gamma + 3) eps`:
-//! `|sum_n - sum_0| <= (34 beta + 17 gamma + 3) n eps`, to first order in `u`.
-//!
-//! Magnitudes: every stage and accepted state lies in `[-1, 2]^3` (checked; NaN fails), so
-//! `|beta s i| <= 4 beta`, `|gamma i| <= 2 gamma` and partial sums stay below `6 K <= 3600`:
-//! nothing overflows. Subnormal underflow (absolute error below `2^-1074`) is outside the analysis.
+//! Conservation: each derivative triple sums to zero, so rounding moves the sum by at most
+//! `(34 beta + 17 gamma + 3) eps` per step, hence `|sum_n - sum_0| <= (34 beta + 17 gamma + 3) n eps` (`K = 4 beta + 2 gamma`, `u = eps / 2`).
+//! Magnitudes: stages and accepted states lie in `[-1, 2]^3` (checked; NaN fails), so sums stay below `6 K <= 3600`; subnormal rounding adds at most `2^-1075`.
 
 /// A real input, reported by [`SirError::NonFinite`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,7 +85,7 @@ fn validate(beta: f64, gamma: f64, step: f64, steps: usize, y0: [f64; 3]) -> Res
     Ok(())
 }
 
-/// Right-hand side at `y`; `beta s i` and `gamma i` are each rounded once.
+/// Right-hand side at `y`; each product and difference is one rounded operation.
 fn deriv(beta: f64, gamma: f64, y: [f64; 3]) -> [f64; 3] {
     let p = beta * y[0] * y[1];
     let g = gamma * y[1];
@@ -177,18 +171,26 @@ mod tests {
     fn invalid_input_table() {
         const I0: [f64; 3] = [0.5, 0.5, 0.0];
         const NAN_S: [f64; 3] = [f64::NAN, 2.0, 0.0];
-        let cases: [(f64, f64, f64, usize, [f64; 3], E); 11] = [
+        const NAN_I: [f64; 3] = [0.5, f64::NAN, 0.0];
+        const NAN_R: [f64; 3] = [0.5, 0.5, f64::NAN];
+        let cases: [(f64, f64, f64, usize, [f64; 3], E); 17] = [
             (f64::NAN, 0.0, 0.5, 0, I0, E::NonFinite(Real::Beta)),
+            (2.0, f64::NAN, 0.5, 10, I0, E::NonFinite(Real::Gamma)),
             (2.0, 1.0, f64::INFINITY, 10, I0, E::NonFinite(Real::Step)),
             (2.0, 1.0, 0.5, 10, NAN_S, E::NonFinite(Real::S)),
+            (2.0, 1.0, 0.5, 10, NAN_I, E::NonFinite(Real::I)),
+            (2.0, 1.0, 0.5, 10, NAN_R, E::NonFinite(Real::R)),
             (0.0, 1.0, 0.5, 10, I0, E::OutOfRange(F::Beta)),
             (2.0, 1.0, 0.5, 0, I0, E::OutOfRange(F::Steps)),
             (2.0, 1.0, 0.5, 100_001, I0, E::OutOfRange(F::Steps)),
             (2.0, 1.0, 1.5, 10, I0, E::OutOfRange(F::Step)),
             (2.0, 1.0, 0.5, 10, [2.0, 0.0, -1.0], E::OutOfRange(F::S)),
+            (2.0, 1.0, 0.5, 10, [0.0, 1.5, 0.0], E::OutOfRange(F::I)),
             (2.0, 1.0, 0.5, 10, [0.0, 0.0, -1.0], E::OutOfRange(F::R)),
             (2.0, 1.0, 0.5, 10, [0.5, 0.5, 0.5], E::StateSum),
             (100.0, 1.0, 1.0, 10, I0, E::Diverged { step: 1 }),
+            (10.0, 0.001, 1.0, 10, I0, E::Diverged { step: 1 }),
+            (6.0, 0.001, 1.0, 10, I0, E::Diverged { step: 1 }),
         ];
         for (b, g, h, n, init, want) in cases {
             assert_eq!(integrate(b, g, h, n, init), Err(want));
