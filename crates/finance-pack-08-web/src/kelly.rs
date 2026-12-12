@@ -298,3 +298,36 @@ mod tests {
         assert_eq!(sign_ink(-1.0), Ink::Coral);
     }
 }
+
+#[cfg(test)]
+mod kelly_pins_690 {
+    use super::*;
+
+    #[test]
+    fn asymmetric_payoff_kelly_and_zero_floor() {
+        // p/a - (1-p)/b = 0.5/0.5 - 0.5/2.0 = 1.0 - 0.25
+        let winner = Bet {
+            p: 0.5,
+            b: 2.0,
+            a: 0.5,
+        };
+        assert!((winner.kelly() - 0.75).abs() < 1e-12);
+        // p/a - (1-p)/b = 0.15 - 1.4 = -1.25, floored to exactly 0
+        let loser = Bet {
+            p: 0.3,
+            b: 0.5,
+            a: 2.0,
+        };
+        assert_eq!(loser.kelly(), 0.0);
+    }
+
+    #[test]
+    fn halving_probability_either_side_of_the_two_times_clamp() {
+        // 0.5^(2/0.8 - 1) = 0.5^1.5 = 2^-1.5
+        assert!((halving_probability(0.8) - 0.353_553_39).abs() < 1e-6);
+        // 0.5^(2/1.95 - 1) = 0.5^0.025641
+        assert!((halving_probability(1.95) - 0.982_384).abs() < 1e-6);
+        // 2.05 is at or past the 2.0 clamp
+        assert_eq!(halving_probability(2.05), 1.0);
+    }
+}
