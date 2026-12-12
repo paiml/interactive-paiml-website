@@ -2034,18 +2034,27 @@ mod call_depth_and_gas_ceilings {
     }
 
     #[test]
-    fn subshell_refuses_call_depth_32() {
+    fn subshell_refuses_call_depth_32_and_33() {
         let mut kernel = GlassKernel::new(1);
-        let mut ctx = ExecCtx::new(kernel.max_gas);
-        ctx.depth = 32;
-        assert_eq!(kernel.eval_subshell("", &mut ctx), 126);
-        assert_eq!(ctx.fault, Some(VmFault::CallDepthExceeded));
-        assert_eq!(ctx.depth, 32);
+        for depth in [32, 33] {
+            let mut ctx = ExecCtx::new(kernel.max_gas);
+            ctx.depth = depth;
+            assert_eq!(kernel.eval_subshell("", &mut ctx), 126);
+            assert_eq!(ctx.fault, Some(VmFault::CallDepthExceeded));
+            assert_eq!(ctx.depth, depth);
+        }
     }
 
     #[test]
     fn default_gas_budget_is_200_000() {
         assert_eq!(GlassKernel::new(1).max_gas, 200_000);
+    }
+
+    #[test]
+    fn charge_gas_accepts_one_below_budget() {
+        let mut ctx = ExecCtx::new(200_000);
+        assert_eq!(ctx.charge_gas(1), Ok(()));
+        assert_eq!(ctx.fault, None);
     }
 
     #[test]
