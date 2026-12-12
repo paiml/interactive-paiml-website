@@ -753,6 +753,11 @@ mod ai_input_tests {
     #[test]
     fn fire_range_edge_at_75() {
         assert!(aim_at(0.0, 70.0).fire, "aligned target at 70 is in range");
+        assert!(aim_at(0.0, 72.0).fire, "aligned target at 72 is in range");
+        assert!(
+            !aim_at(0.0, 78.0).fire,
+            "aligned target at 78 is out of range"
+        );
         assert!(
             !aim_at(0.0, 80.0).fire,
             "aligned target at 80 is out of range"
@@ -767,6 +772,7 @@ mod ai_input_tests {
                 .throttle_delta
         };
         assert_near(throttle(13.0), -0.5, "distance 13 is under 14");
+        assert_near(throttle(13.5), -0.5, "distance 13.5 is under 14");
         assert_near(throttle(14.0), 0.0, "distance exactly 14 is not under 14");
         assert_near(throttle(15.0), 0.0, "distance 15 is in the dead band");
         assert_near(throttle(31.0), 0.0, "distance 31 is in the dead band");
