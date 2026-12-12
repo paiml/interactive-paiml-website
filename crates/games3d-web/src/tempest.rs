@@ -789,3 +789,96 @@ mod g4_resolve_collisions_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod compute_ai_input_pin_tests {
+    use super::*;
+
+    fn foe(lane: u8, z: f32) -> TempestEnemy {
+        TempestEnemy {
+            lane,
+            z,
+            prev_z: z,
+            speed: 0.2,
+            kind: 0,
+            flip_cd: 1.5,
+            phase: 0.0,
+        }
+    }
+
+    fn ai_sim(player_lane: u8, foes: Vec<TempestEnemy>) -> TempestSim {
+        let mut sim = TempestSim::new(1);
+        sim.enemies.clear();
+        sim.player_lane = player_lane;
+        sim.superzapper_uses = 0;
+        sim.enemies.extend(foes);
+        sim
+    }
+
+    #[test]
+    fn no_enemies_gives_idle_input() {
+        let input = ai_sim(4, Vec::new()).compute_ai_input();
+        assert_eq!(input.hold_dir, 0);
+        assert!(!input.fire);
+        assert!(!input.superzapper);
+    }
+
+    #[test]
+    fn two_lanes_away_holds_toward_enemy_without_firing() {
+        let input = ai_sim(4, vec![foe(6, 0.5)]).compute_ai_input();
+        assert_eq!(input.hold_dir, 1, "lane 6 from lane 4 is +2, so hold +1");
+        assert!(!input.fire, "two lanes away must not fire");
+        assert!(!input.superzapper, "z 0.5 is far from the 0.12 line");
+    }
+
+    #[test]
+    fn fire_gate_includes_one_lane_both_directions() {
+        let right = ai_sim(4, vec![foe(5, 0.5)]).compute_ai_input();
+        assert!(right.fire, "one lane right must fire");
+        assert_eq!(right.hold_dir, 1);
+        let left = ai_sim(4, vec![foe(3, 0.5)]).compute_ai_input();
+        assert!(left.fire, "one lane left must fire");
+        assert_eq!(left.hold_dir, -1, "lane 3 from lane 4 is -1, so hold -1");
+    }
+
+    #[test]
+    fn aligned_enemy_just_inside_danger_line_fires_and_zaps() {
+        // 0.115 is 4.2 percent below the 0.12 line.
+        let input = ai_sim(4, vec![foe(4, 0.115)]).compute_ai_input();
+        assert!(input.fire);
+        assert!(input.superzapper);
+        assert_eq!(input.hold_dir, 0);
+    }
+
+    #[test]
+    fn danger_line_is_strict_and_just_above_does_not_zap() {
+        // 0.125 is 4.2 percent above the line; exactly 0.12 must not zap either.
+        let above = ai_sim(4, vec![foe(4, 0.125)]).compute_ai_input();
+        assert!(!above.superzapper, "z 0.125 must not trigger the zapper");
+        let at_line = ai_sim(4, vec![foe(4, 0.12)]).compute_ai_input();
+        assert!(!at_line.superzapper, "z exactly 0.12 must not trigger");
+    }
+
+    #[test]
+    fn spent_superzapper_blocks_the_zap_trigger() {
+        let mut sim = ai_sim(4, vec![foe(4, 0.115)]);
+        sim.superzapper_uses = 1;
+        assert!(!sim.compute_ai_input().superzapper);
+    }
+
+    #[test]
+    fn lowest_z_enemy_is_the_target() {
+        // Lane 7 (+3) is the lowest-z foe; lane 2 (-2) is listed first and higher.
+        let input = ai_sim(4, vec![foe(2, 0.8), foe(7, 0.3)]).compute_ai_input();
+        assert_eq!(input.hold_dir, 1, "target must be the z 0.3 enemy");
+        assert!(!input.fire);
+    }
+
+    #[test]
+    fn wrap_around_offset_holds_negative() {
+        // From lane 1 to lane 15 the shortest cyclic offset is -2, so hold -1.
+        let input = ai_sim(1, vec![foe(15, 0.5)]).compute_ai_input();
+        assert_eq!(input.hold_dir, -1);
+        assert!(!input.fire);
+    }
+}
