@@ -431,8 +431,8 @@ mod pointer_clamp_and_dt_pins_520 {
         for (dt, want) in [
             (0.0019, 0.002),
             (0.0021, 0.0021),
-            (0.0238, 0.0238),
-            (0.0262, 0.025),
+            (0.023_75, 0.023_75),
+            (0.026_25, 0.025),
         ] {
             let mut sim = VerletFurSim::new(FurScenario::GentleBreeze);
             sim.step(dt);
