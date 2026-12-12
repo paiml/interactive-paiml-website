@@ -2051,7 +2051,7 @@ mod call_depth_and_gas_ceilings {
     }
 
     #[test]
-    fn charge_gas_accepts_one_below_budget() {
+    fn charge_gas_accepts_a_charge_below_the_cap() {
         let mut ctx = ExecCtx::new(200_000);
         assert_eq!(ctx.charge_gas(1), Ok(()));
         assert_eq!(ctx.fault, None);
