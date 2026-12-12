@@ -643,3 +643,23 @@ mod tests {
         assert!(JsonVal::Null.get("x").is_none());
     }
 }
+
+#[cfg(test)]
+mod cell_id_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn cell_id_validator_pins_64_char_bound_and_charset() {
+        // NBFormat v4.5 cell id bound is 64 bytes: 64 is the last valid length, 65 the first invalid.
+        let id64 = "a".repeat(64);
+        let id65 = "a".repeat(65);
+        assert!(is_valid_cell_id(&id64));
+        assert!(!is_valid_cell_id(&id65));
+        assert!(!is_valid_cell_id(""));
+        // Dot is outside [a-zA-Z0-9-_]; underscore and dash are inside.
+        assert!(!is_valid_cell_id("a.b"));
+        assert!(is_valid_cell_id("a_-b"));
+        // Non-ASCII letter and spaces are dropped; ASCII '-' and '_' are kept.
+        assert_eq!(sanitize_cell_id("a \u{e9} b-c_d"), "ab-c_d");
+    }
+}

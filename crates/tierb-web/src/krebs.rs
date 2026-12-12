@@ -457,3 +457,53 @@ mod tests {
         assert_eq!(basal.steps(), 0);
     }
 }
+
+#[cfg(test)]
+mod pulse_and_pool_error_pins {
+    use super::*;
+    const TOL: f64 = 1e-9;
+
+    #[test]
+    fn pool_error_is_max_over_four_pools() {
+        let base = KrebsState::initial();
+        let tca = 1.90;
+        // Backbone 0.01, pyridine 0.03, flavin 0.02, adenine 0.005: max is 0.03.
+        let mut s = base;
+        s.cit += 0.01;
+        s.nadh += 0.03;
+        s.fad -= 0.02;
+        s.atp += 0.005;
+        assert!((s.pool_conservation_error(tca) - 0.03).abs() < TOL);
+
+        // Backbone 0.25 dominates adenine 0.04.
+        let mut b = base;
+        b.suc += 0.25;
+        b.adp -= 0.04;
+        assert!((b.pool_conservation_error(tca) - 0.25).abs() < TOL);
+    }
+
+    #[test]
+    fn pulse_caps_at_0_08_and_is_proportional_below() {
+        // Initial ATP 3.10: 0.05 * 3.10 = 0.155, capped to 0.08.
+        let mut capped = KrebsSim::new(KrebsScenario::BasalRest);
+        capped.pulse_workload();
+        assert!((capped.state.atp - 3.02).abs() < TOL);
+        assert!((capped.state.adp - 0.98).abs() < TOL);
+        assert!((capped.anim_phase - 0.25).abs() < TOL);
+        assert!(capped.conservation_error() < TOL);
+
+        // ATP 1.52: 0.05 * 1.52 = 0.076, just under the cap.
+        let mut below = KrebsSim::new(KrebsScenario::BasalRest);
+        below.state.atp = 1.52;
+        below.pulse_workload();
+        assert!((below.state.atp - 1.444).abs() < TOL);
+        assert!((below.state.adp - 0.976).abs() < TOL);
+
+        // ATP 1.68: 0.05 * 1.68 = 0.084, just over the cap, so 0.08.
+        let mut above = KrebsSim::new(KrebsScenario::BasalRest);
+        above.state.atp = 1.68;
+        above.pulse_workload();
+        assert!((above.state.atp - 1.60).abs() < TOL);
+        assert!((above.state.adp - 0.98).abs() < TOL);
+    }
+}
