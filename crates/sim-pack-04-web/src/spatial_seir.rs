@@ -755,3 +755,95 @@ mod clamp_raw_comp_bound_pins {
         assert!((clamp_raw_comp(-9_600.0) - -9_600.0).abs() < TOL);
     }
 }
+
+#[cfg(test)]
+mod coupled_bounds_pin {
+    use super::*;
+
+    const EPS: f64 = 1e-12;
+
+    fn params(beta: f64, sigma: f64, gamma: f64, diff: f64, dt: f64) -> SeirParams {
+        SeirParams {
+            beta,
+            sigma,
+            gamma,
+            diff,
+            dt,
+        }
+    }
+
+    // Each case: 4*diff*dt (CFL) or (beta+sigma+gamma)*dt (rate) compared with its limit.
+    // Clamped dt = floor3(limit / sum), floor3 rounds down to a multiple of 0.001.
+
+    #[test]
+    fn cfl_at_0_960_keeps_dt() {
+        // 4*0.24*1.0 equals DIFF_CFL_LIMIT, not over, dt stays 1.0.
+        let mut p = params(0.1, 0.1, 0.1, 0.24, 1.0);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 1.0).abs() < EPS);
+    }
+
+    #[test]
+    fn cfl_0_200_keeps_dt_at_dt_0_1() {
+        // 4*0.5*0.1 = 0.2 is under 0.960, dt stays 0.1.
+        let mut p = params(0.1, 0.1, 0.1, 0.5, 0.1);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.1).abs() < EPS);
+    }
+
+    #[test]
+    fn cfl_0_959_8_keeps_dt() {
+        // 4*0.479_9*0.5 = 0.9598 is under 0.960, dt stays 0.5.
+        let mut p = params(0.1, 0.1, 0.1, 0.479_9, 0.5);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.5).abs() < EPS);
+    }
+
+    #[test]
+    fn cfl_0_960_2_clamps_dt_to_0_499() {
+        // 4*0.480_1*0.5 = 0.9602 is over 0.960: dt = floor3(0.960 / 1.9204) = 0.499.
+        let mut p = params(0.1, 0.1, 0.1, 0.480_1, 0.5);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.499).abs() < EPS);
+    }
+
+    #[test]
+    fn cfl_0_98_clamps_dt_to_0_342() {
+        // 4*0.70*0.35 = 0.98 is over 0.960: dt = floor3(0.960 / 2.8) = 0.342.
+        let mut p = params(0.1, 0.1, 0.1, 0.70, 0.35);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.342).abs() < EPS);
+    }
+
+    #[test]
+    fn rate_at_0_950_keeps_dt() {
+        // (2.0+1.0+1.0)*0.2375 equals RATE_STEP_LIMIT, not over, dt stays 0.2375.
+        let mut p = params(2.0, 1.0, 1.0, 0.0, 0.2375);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.2375).abs() < EPS);
+    }
+
+    #[test]
+    fn rate_0_949_3_keeps_dt() {
+        // 4*0.1*0.431_5 = 0.1726 < 0.960 and 2.2*0.431_5 = 0.9493 < 0.950, dt stays 0.431_5.
+        let mut p = params(0.8, 0.7, 0.7, 0.1, 0.431_5);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.431_5).abs() < EPS);
+    }
+
+    #[test]
+    fn rate_0_950_4_clamps_dt_to_0_431() {
+        // 4*0.1*0.432_0 = 0.1728 < 0.960; 2.2*0.432_0 = 0.9504 > 0.950: dt = floor3(0.950 / 2.2) = 0.431.
+        let mut p = params(0.8, 0.7, 0.7, 0.1, 0.432_0);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.431).abs() < EPS);
+    }
+
+    #[test]
+    fn rate_0_952_8_clamps_dt_to_0_431() {
+        // 4*0.1*0.432_5 = 0.173 < 0.960; 2.203*0.432_5 = 0.9528 > 0.950: dt = floor3(0.950 / 2.203) = 0.431.
+        let mut p = params(0.8, 0.7, 0.703, 0.1, 0.432_5);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.431).abs() < EPS);
+    }
+}
