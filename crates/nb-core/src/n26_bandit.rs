@@ -379,3 +379,19 @@ mod tests {
         assert_eq!(pseudo_regret(&low, &[0, 0]), Err(E::Empty));
     }
 }
+
+#[cfg(test)]
+mod floor_margin_pins {
+    use super::{pseudo_regret, BanditError as E};
+
+    #[test]
+    fn floor_five_percent_below_refused_and_above_accepted() {
+        // 9.5e-51 is 5 percent below MIN_MEAN 1e-50: OutOfRange at index 0.
+        assert_eq!(
+            pseudo_regret(&[9.5e-51, 1.0], &[1, 0]),
+            Err(E::OutOfRange { index: 0 })
+        );
+        // 1.05e-50 is 5 percent above the floor: accepted. Gap 1.0 - 1.05e-50 rounds to 1.0 in f64.
+        assert_eq!(pseudo_regret(&[1.05e-50, 1.0], &[1, 0]), Ok(1.0));
+    }
+}
