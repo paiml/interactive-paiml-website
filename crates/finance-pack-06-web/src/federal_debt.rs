@@ -544,3 +544,51 @@ mod r_pct_ceiling_pin {
         assert!((under.r_pct - 11.4).abs() < 1e-9, "{}", under.r_pct);
     }
 }
+
+#[cfg(test)]
+mod fiscal_bounds_edge_pin {
+    use super::*;
+
+    fn ok_with(pb_pct: f64, horizon_yr: i32, b0_pct: f64) -> bool {
+        let p = DebtParams {
+            pb_pct,
+            horizon_yr,
+            b0_pct,
+            ..DebtParams::default()
+        };
+        check_fiscal_bounds(&p).is_ok()
+    }
+
+    #[test]
+    fn pb_pct_at_six_and_minus_ten_with_half_point_steps() {
+        assert!(check_fiscal_bounds(&DebtParams::default()).is_ok());
+        assert!(ok_with(6.0, 10, 122.0));
+        assert!(!ok_with(6.5, 10, 122.0));
+        assert!(ok_with(5.5, 10, 122.0));
+        assert!(ok_with(-10.0, 10, 122.0));
+        assert!(!ok_with(-10.5, 10, 122.0));
+        assert!(ok_with(-9.5, 10, 122.0));
+    }
+
+    #[test]
+    fn horizon_yr_at_five_and_thirty_with_unit_steps() {
+        assert!(check_fiscal_bounds(&DebtParams::default()).is_ok());
+        assert!(ok_with(-3.1, 5, 122.0));
+        assert!(!ok_with(-3.1, 4, 122.0));
+        assert!(ok_with(-3.1, 6, 122.0));
+        assert!(ok_with(-3.1, 30, 122.0));
+        assert!(!ok_with(-3.1, 31, 122.0));
+        assert!(ok_with(-3.1, 29, 122.0));
+    }
+
+    #[test]
+    fn b0_pct_at_ten_and_two_fifty_with_half_point_steps() {
+        assert!(check_fiscal_bounds(&DebtParams::default()).is_ok());
+        assert!(ok_with(-3.1, 10, 10.0));
+        assert!(!ok_with(-3.1, 10, 9.5));
+        assert!(ok_with(-3.1, 10, 10.5));
+        assert!(ok_with(-3.1, 10, 250.0));
+        assert!(!ok_with(-3.1, 10, 250.5));
+        assert!(ok_with(-3.1, 10, 249.5));
+    }
+}
