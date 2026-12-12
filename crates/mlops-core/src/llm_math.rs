@@ -757,3 +757,42 @@ mod chinchilla_lifecycle_hand_derived_pins {
         assert!((report.training_cost_usd - 2_666.666_667).abs() < 1e-2);
     }
 }
+
+#[cfg(test)]
+mod training_vram_logits_chunk_cap_pins {
+    use super::*;
+
+    #[rustfmt::skip]
+    fn tiny_model() -> ModelSpec {
+        ModelSpec { id: String::new(), display_name: String::new(), total_params_b: 1.0, active_params_b: 1.0, num_layers: 1, hidden_size: 4, num_heads: 1, num_kv_heads: 1, head_dim: 4, intermediate_size: 8, vocab_size: 1000, tie_word_embeddings: true, mla_kv_dim: None, sliding_window: None }
+    }
+
+    #[rustfmt::skip]
+    fn tiny_gpu() -> GpuSpec {
+        GpuSpec { id: "test-gpu", display_name: "Test GPU", vram_gib: 80.0, bf16_tflops: 100.0, fp8_tflops: 0.0, hbm_bw_gb_s: 1000.0, interconnect_gb_s: 100.0, hourly_usd: 2.0 }
+    }
+
+    #[rustfmt::skip]
+    fn chunked_cfg(seq_len: usize) -> TrainingConfig {
+        TrainingConfig { method: TrainMethod::FullFt, optimizer: OptimizerKind::AdamW { fp32_grads: false }, checkpoint: ActivationCheckpoint::Full, chunked_ce: true, micro_batch_size: 1, seq_len }
+    }
+
+    fn logits_bytes_for(seq_len: usize) -> f64 {
+        let report = compute_training_vram(&tiny_model(), &tiny_gpu(), &chunked_cfg(seq_len));
+        report.vocab_logits_gib * GIB
+    }
+
+    #[test]
+    fn chunked_ce_below_cap_uses_seq_len_as_chunk() {
+        // seq 487 is under the 512-token cap (about 5 percent below it): chunk 487, bytes 4 * 487 * 1000.
+        let bytes = logits_bytes_for(487);
+        assert!((bytes - 1_948_000.0).abs() / 1_948_000.0 < 1e-9);
+    }
+
+    #[test]
+    fn chunked_ce_above_cap_is_capped_at_512_tokens() {
+        // seq 537 is over the cap (about 5 percent above it): chunk 512, bytes 4 * 512 * 1000.
+        let bytes = logits_bytes_for(537);
+        assert!((bytes - 2_048_000.0).abs() / 2_048_000.0 < 1e-9);
+    }
+}
