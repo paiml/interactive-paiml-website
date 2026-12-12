@@ -530,3 +530,66 @@ mod canvas_dims_pin_tests {
         assert!(n.y.abs() < 1e-12 && n.z.abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+mod camera_clamp_pin_tests {
+    use super::*;
+    use std::f32::consts::TAU;
+
+    fn near(a: f32, b: f32, tol: f32) -> bool {
+        (a - b).abs() < tol
+    }
+
+    fn at(pitch: f32, distance: f32) -> Camera3D {
+        Camera3D::new(0.0, pitch, distance, Vec3::default())
+    }
+
+    fn zoomed(factor: f32) -> f32 {
+        let mut cam = at(0.0, 4.0);
+        cam.zoom(factor);
+        cam.distance
+    }
+
+    #[test]
+    fn new_clamps_pitch_at_1_35() {
+        assert!(near(at(1.36, 4.0).pitch, 1.35, 1e-6));
+        assert!(near(at(1.34, 4.0).pitch, 1.34, 1e-6));
+        assert!(near(at(-1.36, 4.0).pitch, -1.35, 1e-6));
+    }
+
+    #[test]
+    fn new_clamps_distance_between_1_2_and_20() {
+        assert!(near(at(0.0, 1.19).distance, 1.2, 1e-6));
+        assert!(near(at(0.0, 1.21).distance, 1.21, 1e-6));
+        assert!(near(at(0.0, 20.5).distance, 20.0, 1e-6));
+        assert!(near(at(0.0, 19.5).distance, 19.5, 1e-6));
+    }
+
+    #[test]
+    fn orbit_clamps_pitch_at_1_35_both_signs() {
+        let mut up = at(0.0, 4.0);
+        up.orbit(0.0, 1.36);
+        assert!(near(up.pitch, 1.35, 1e-6));
+        let mut down = at(0.0, 4.0);
+        down.orbit(0.0, -1.36);
+        assert!(near(down.pitch, -1.35, 1e-6));
+    }
+
+    #[test]
+    fn orbit_wraps_yaw_into_tau() {
+        let mut neg = at(0.0, 4.0);
+        neg.orbit(-0.1, 0.0);
+        assert!(near(neg.yaw, TAU - 0.1, 1e-4));
+        let mut over = at(0.0, 4.0);
+        over.orbit(TAU + 0.1, 0.0);
+        assert!(near(over.yaw, 0.1, 1e-4));
+    }
+
+    #[test]
+    fn zoom_clamps_distance_between_1_2_and_20() {
+        assert!(near(zoomed(0.25), 1.2, 1e-6));
+        assert!(near(zoomed(4.9), 19.6, 1e-5));
+        assert!(near(zoomed(5.1), 20.0, 1e-6));
+        assert!(near(zoomed(0.0), 4.0, 1e-6));
+    }
+}
