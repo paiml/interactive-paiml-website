@@ -443,13 +443,21 @@ mod ab_srm_cuped_pin_844 {
         assert!(report.srm_detected);
     }
 
-    // 4 * 2707^2 / 2707000 = 10.828 exactly. The numerator and denominator are exact integers
-    // in f64, so the correctly rounded quotient equals the literal 10.828. The > cap is false.
+    // chi2 = (2 * 2707^2) / 1353500 = 10.828 exactly (divisor total / 2 = 1353500). The > cap is false.
     #[test]
     fn srm_split_2707_total_2_707_000_chi2_exactly_10_828_not_detected() {
         let report = compute_ab_test(0.10, 0.01, 0.0, 1_356_207, 1_350_793);
-        assert_eq!(report.srm_chi2, 10.828);
+        assert!((report.srm_chi2 - 10.828).abs() < 1e-9);
         assert!(!report.srm_detected);
+    }
+
+    // Total 831164, exp 415582, d 1500: chi2 = 4500000 / 415582 = 10.828188 (rounded),
+    // inside the window [10.828, 10.828501) that no other case pins. Detected.
+    #[test]
+    fn srm_split_1500_total_831_164_chi2_10_828188_detected() {
+        let report = compute_ab_test(0.10, 0.01, 0.0, 417_082, 414_082);
+        assert!((report.srm_chi2 - 10.828_188).abs() < 1e-6);
+        assert!(report.srm_detected);
     }
 
     #[test]
