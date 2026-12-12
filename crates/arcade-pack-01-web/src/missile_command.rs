@@ -1025,3 +1025,25 @@ mod tests {
         assert!(g_bad_spd.fire_at(200.0, 150.0));
     }
 }
+
+#[cfg(test)]
+mod blast_radius_clamp_pin {
+    use super::*;
+
+    #[test]
+    fn blast_radius_clamps_to_16_and_64_bounds() {
+        let mut low = MissileParams {
+            blast_radius: 15.2,
+            ..MissileParams::default()
+        };
+        project_missile_params(&mut low);
+        assert!((low.blast_radius - 16.0).abs() < 1e-9);
+
+        let mut high = MissileParams {
+            blast_radius: 67.2,
+            ..MissileParams::default()
+        };
+        project_missile_params(&mut high);
+        assert!((high.blast_radius - 64.0).abs() < 1e-9);
+    }
+}
