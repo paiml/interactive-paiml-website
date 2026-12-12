@@ -466,6 +466,7 @@ mod check_param_range_edges_889 {
     #[test]
     fn upper_bound_is_inclusive() {
         assert!(check_param_range("beta", 2.5, 0.0, 2.5).is_ok());
+        assert!(check_param_range("beta", 2.375, 0.0, 2.5).is_ok());
         assert!(check_param_range("beta", 2.625, 0.0, 2.5).is_err());
     }
     #[test]

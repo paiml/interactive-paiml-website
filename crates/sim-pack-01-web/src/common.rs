@@ -507,6 +507,7 @@ mod check_param_range_edges_889 {
     #[test]
     fn upper_bound_is_inclusive() {
         assert!(check_param_range_3("g", 1.0, 0.1, 1.0).is_ok());
+        assert!(check_param_range_3("g", 0.95, 0.1, 1.0).is_ok());
         assert!(check_param_range_3("g", 1.05, 0.1, 1.0).is_err());
     }
     #[test]

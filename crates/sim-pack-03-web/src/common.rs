@@ -486,6 +486,7 @@ mod check_param_range_edges_889 {
     #[test]
     fn upper_bound_is_inclusive() {
         assert!(check_param_range("gravity", 25.0, 2.0, 25.0).is_ok());
+        assert!(check_param_range("gravity", 23.75, 2.0, 25.0).is_ok());
         assert!(check_param_range("gravity", 26.25, 2.0, 25.0).is_err());
     }
     #[test]
