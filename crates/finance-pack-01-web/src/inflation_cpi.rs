@@ -405,32 +405,47 @@ mod tests {
 mod bounds_valid_rate_and_amount_edges {
     use super::*;
 
-    #[test]
-    fn bounds_valid_pins_rate_and_amount_ceilings_and_open_floor() {
-        let base = InflationParams::for_window(1970, 2024, 100.0, 0.065);
-        assert!(base.bounds_valid());
+    fn base() -> InflationParams {
+        InflationParams::for_window(1970, 2024, 100.0, 0.065)
+    }
 
-        let with_r = |r: f64| InflationParams { r_nom: r, ..base };
+    #[test]
+    fn base_window_1970_2024_is_valid() {
+        assert!(base().bounds_valid());
+    }
+
+    #[test]
+    fn r_nom_ceiling_10_at_plus_and_minus_0_1_steps_and_open_floor_minus_1() {
+        let with_r = |r: f64| InflationParams { r_nom: r, ..base() };
         assert!(with_r(10.0).bounds_valid());
-        assert!(!with_r(10.5).bounds_valid());
+        assert!(!with_r(10.1).bounds_valid());
+        assert!(with_r(9.9).bounds_valid());
         assert!(!with_r(-1.0).bounds_valid());
         assert!(with_r(-0.95).bounds_valid());
+    }
 
+    #[test]
+    fn infl_rate_ceiling_10_at_plus_and_minus_0_1_steps_and_open_floor_minus_1() {
         let with_i = |i: f64| InflationParams {
             infl_rate: i,
-            ..base
+            ..base()
         };
         assert!(with_i(10.0).bounds_valid());
-        assert!(!with_i(10.5).bounds_valid());
+        assert!(!with_i(10.1).bounds_valid());
+        assert!(with_i(9.9).bounds_valid());
         assert!(!with_i(-1.0).bounds_valid());
         assert!(with_i(-0.95).bounds_valid());
+    }
 
+    #[test]
+    fn nominal_ceiling_1e6_at_plus_and_minus_1_step_and_open_floor_0() {
         let with_n = |n: f64| InflationParams {
             nominal_amount: n,
-            ..base
+            ..base()
         };
         assert!(with_n(1_000_000.0).bounds_valid());
         assert!(!with_n(1_000_001.0).bounds_valid());
+        assert!(with_n(999_999.0).bounds_valid());
         assert!(!with_n(1_050_000.0).bounds_valid());
         assert!(!with_n(0.0).bounds_valid());
         assert!(with_n(0.5).bounds_valid());
