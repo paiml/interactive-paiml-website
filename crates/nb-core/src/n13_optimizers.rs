@@ -562,3 +562,18 @@ mod tests {
         assert_eq!(climbed_to(999_999.0), "999999.00");
     }
 }
+
+#[cfg(test)]
+mod ipw479_hand_derived_descent {
+    use super::*;
+
+    /// Bowl, kappa 2, rate 0.5: x runs -1.7, -0.85, -0.425, -0.2125 (y = 0). Losses are
+    /// 0.0903125 at step 2 and 0.022578125 at step 3, against a goal of 0.02445.
+    #[test]
+    fn descent_row_reads_step_three_on_kappa_two() {
+        let all = SelectionMask::all_selected(STEPS);
+        let rows = eval("kappa=2", &all, 900.0, 380.0).unwrap().table_rows;
+        assert_eq!(rows[0][0], "Descent");
+        assert_eq!(rows[0][3], "3");
+    }
+}

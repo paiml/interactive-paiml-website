@@ -431,3 +431,26 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod ipw479_hand_derived_pca {
+    use super::*;
+
+    /// Upright keys on the largest absolute entry (-0.9); a zero vector stays zero.
+    #[test]
+    fn upright_keys_on_the_largest_absolute_entry() {
+        let f = upright(&[0.2, -0.9, 0.1]);
+        let want = [-0.2, 0.9, -0.1];
+        assert!((0..3).all(|i| (f[i] - want[i]).abs() < 1e-9));
+        assert!(upright(&[0.0, 0.0]).iter().all(|x| x.abs() < 1e-9));
+    }
+
+    /// Eigenvectors of [[-2, -1], [-1, -2]] sit at 45 degrees: both first-axis components
+    /// have size 1/sqrt(2), not the rounded 0.70711.
+    #[test]
+    fn first_axis_of_negative_matrix_is_45_degrees() {
+        let root = std::f64::consts::FRAC_1_SQRT_2;
+        let (_, axes) = principal_axes(vec![vec![-2.0, -1.0], vec![-1.0, -2.0]]);
+        assert!(axes[0].iter().all(|x| (x.abs() - root).abs() < 1e-9));
+    }
+}
