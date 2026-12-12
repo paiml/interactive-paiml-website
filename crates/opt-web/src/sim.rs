@@ -619,3 +619,14 @@ mod c8_preset_canvas_tour_pins {
         assert!(tour_len(&[[0.0, 0.0]], &[0]).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod capped_dpr_floor_interior_pins {
+    use super::*;
+
+    #[test]
+    fn capped_dpr_clamps_sub_unit_up_and_keeps_interior_value() {
+        assert!((capped_dpr(0.96) - 1.0).abs() < 1e-9);
+        assert!((capped_dpr(1.04) - 1.04).abs() < 1e-9);
+    }
+}
