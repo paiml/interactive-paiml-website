@@ -566,3 +566,26 @@ mod tests {
         assert!(sim.invariant_ok());
     }
 }
+
+#[cfg(test)]
+mod lyapunov_v_pin_tests {
+    use super::*;
+
+    #[test]
+    fn lyapunov_v_matches_hand_derived_quadratic_values() {
+        let mut sim = CartPoleSim::new(CartPoleScenario::HybridPidApr);
+        sim.theta = THETA_SAFE;
+        sim.theta_dot = 3.0;
+        sim.x = X_MAX;
+        sim.x_dot = 0.0;
+        // 0.5 * (1 + 1 + 0.25 * 1 + 0) = 1.125
+        assert!((sim.lyapunov_v() - 1.125).abs() < 1e-12);
+
+        sim.theta = 0.21;
+        sim.theta_dot = 0.0;
+        sim.x = 0.0;
+        sim.x_dot = 1.5;
+        // 0.5 * (0.25 + 0 + 0 + 0.25 * 0.25) = 0.15625
+        assert!((sim.lyapunov_v() - 0.156_25).abs() < 1e-12);
+    }
+}
