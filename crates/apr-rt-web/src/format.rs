@@ -769,3 +769,37 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod short_str_and_sha_hex_boundary_pins {
+    use super::*;
+
+    #[test]
+    fn sha_hex_is_exactly_64_ascii_hex_any_case() {
+        assert!(is_valid_sha256_hex(&"ABCDEF0123456789".repeat(4)));
+        assert!(!is_valid_sha256_hex(&"a".repeat(63)));
+        assert!(!is_valid_sha256_hex(&"a".repeat(65)));
+        assert!(!is_valid_sha256_hex(&format!("g{}", "a".repeat(63))));
+        assert!(!is_valid_sha256_hex(
+            &("a".repeat(31) + " " + &"a".repeat(32))
+        ));
+    }
+
+    #[test]
+    fn push_short_str_caps_at_64_and_read_accepts_64() {
+        let mut out = Vec::new();
+        push_short_str(&mut out, &"x".repeat(70));
+        assert_eq!(out.len(), 65);
+        assert_eq!(out[0], 64);
+        assert_eq!(
+            PayloadReader::new(&out).read_short_str(),
+            Ok("x".repeat(64))
+        );
+
+        let mut full = vec![64u8];
+        full.extend_from_slice(&[b'y'; 64]);
+        let mut reader = PayloadReader::new(&full);
+        assert_eq!(reader.read_short_str(), Ok("y".repeat(64)));
+        assert_eq!(reader.finish(), Ok(()));
+    }
+}
