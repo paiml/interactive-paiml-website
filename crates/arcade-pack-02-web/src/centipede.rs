@@ -1142,3 +1142,16 @@ mod tests {
         let _ = g.collect_chain_indices(999);
     }
 }
+
+#[cfg(test)]
+mod clamp_grid_pos_edges_818 {
+    use super::*;
+
+    #[test]
+    fn clamp_grid_pos_keeps_inside_and_clamps_past_max_and_min() {
+        assert_eq!(clamp_grid_pos(23, 15), (23, 15));
+        assert_eq!(clamp_grid_pos(24, 16), (23, 15));
+        assert_eq!(clamp_grid_pos(-1, -1), (0, 0));
+        assert_eq!(clamp_grid_pos(22, 14), (22, 14));
+    }
+}
