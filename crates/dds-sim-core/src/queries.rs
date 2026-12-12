@@ -745,3 +745,51 @@ mod match_points_tuple_pins {
         assert_eq!(match_points_tuple(5, 5), (1, 1, 0, 0, 1));
     }
 }
+
+#[cfg(test)]
+mod fanout_and_season_clamp_pins {
+    use super::*;
+    use crate::schema::DEFAULT_SEED;
+
+    #[test]
+    fn dup_factor_zero_clamps_to_one() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let zero = db.fanout_simulation(1, 4, 0);
+        let one = db.fanout_simulation(1, 4, 1);
+        assert_eq!(zero.dup_factor, 1);
+        assert_eq!(zero.output_rows, one.output_rows);
+        assert_eq!(one.output_rows, one.base_rows);
+    }
+
+    #[test]
+    fn dup_factor_upper_clamp_pins_six_with_straddle() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let five = db.fanout_simulation(1, 4, 5);
+        let six = db.fanout_simulation(1, 4, 6);
+        let seven = db.fanout_simulation(1, 4, 7);
+        assert_eq!(five.dup_factor, 5);
+        assert_eq!(six.dup_factor, 6);
+        assert_eq!(seven.dup_factor, 6);
+        assert_eq!(seven.output_rows, six.output_rows);
+        assert!(six.output_rows > five.output_rows);
+    }
+
+    #[test]
+    fn season_index_upper_clamp_pins_seven_with_straddle() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        assert_eq!(db.filter_matches_by_season(6).season_idx, 6);
+        assert_eq!(db.filter_matches_by_season(7).season_idx, 7);
+        assert_eq!(db.filter_matches_by_season(8).season_idx, 7);
+        assert_eq!(
+            db.filter_matches_by_season(9),
+            db.filter_matches_by_season(7)
+        );
+    }
+
+    #[test]
+    fn team_goal_totals_season_nine_equals_season_seven() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        assert_eq!(db.team_goal_totals(1, 9), db.team_goal_totals(1, 7));
+        assert_eq!(db.team_goal_totals(1, 7).len(), 20);
+    }
+}
