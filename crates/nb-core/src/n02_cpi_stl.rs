@@ -511,5 +511,11 @@ mod tests {
         let mut rob = [0.0; 3];
         update_robust_weights(&[0.0, 0.0, 0.0], &mut rob);
         assert_eq!(rob, [1.0, 1.0, 1.0]);
+        // Nonzero branch: abs sorted [0,2,2,3,6], median 2, h = 12
+        let mut rob5 = [0.0; 5];
+        update_robust_weights(&[0.0, 2.0, -2.0, 3.0, -6.0], &mut rob5);
+        assert!((rob5[0] - 1.0).abs() < 1e-9);
+        assert!((rob5[3] - 0.87890625).abs() < 1e-9);
+        assert!((rob5[4] - 0.5625).abs() < 1e-9);
     }
 }
