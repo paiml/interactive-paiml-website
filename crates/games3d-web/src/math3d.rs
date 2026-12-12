@@ -1083,3 +1083,43 @@ mod css_clamp_pins_494 {
         assert_eq!(fmt_fixed2(100_000.0), "99999.00");
     }
 }
+
+#[cfg(test)]
+mod hud_digit_and_clear_pins_562 {
+    use super::*;
+    fn near(got: &[f32], want: &[f32]) {
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(want.iter()) {
+            assert!((g - w).abs() < 1e-5, "{got:?} != {want:?}");
+        }
+    }
+
+    #[test]
+    fn hud_digit_seven_segments_and_number_order() {
+        let rgb = [0.5, 0.25, 0.125];
+        let mut seven = SceneBatch::new();
+        seven.push_hud_digit([0.0, 0.0, 1.0, 2.0], 7, rgb, 1.0);
+        assert_eq!(seven.lines.len(), 48);
+        near(&seven.lines[0..4], &[0.0, 2.0, -0.95, 1.0]);
+        near(&seven.lines[8..12], &[1.0, 2.0, -0.95, 1.0]);
+        near(&seven.lines[16..20], &[1.0, 2.0, -0.95, 1.0]);
+        near(&seven.lines[32..36], &[1.0, 1.0, -0.95, 1.0]);
+        let mut number = SceneBatch::new();
+        number.push_hud_number([0.0, 0.0, 1.0, 1.0], 10, rgb, 1.0);
+        assert_eq!(number.lines.len(), 128);
+        near(&number.lines[32..34], &[1.38, 1.0]);
+    }
+
+    #[test]
+    fn clear_aspect_fallback_is_strict_and_resets_near_clipped() {
+        let mut batch = SceneBatch::new();
+        batch.near_clipped = 3;
+        batch.clear(-1.0);
+        assert_eq!(batch.near_clipped, 0);
+        assert!((batch.aspect - 16.0 / 9.0).abs() < 1e-5);
+        batch.clear(2.0);
+        assert!((batch.aspect - 2.0).abs() < 1e-5);
+        batch.clear(0.05);
+        assert!((batch.aspect - 16.0 / 9.0).abs() < 1e-5);
+    }
+}
