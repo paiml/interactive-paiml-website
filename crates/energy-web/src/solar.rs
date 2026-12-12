@@ -219,3 +219,16 @@ mod solar_load_exact_values {
         assert!(close(SolarBatterySim::load_kw(8.0), 3.4, 1e-6));
     }
 }
+
+#[cfg(test)]
+mod solar_kw_nine_hour_exponent {
+    use super::*;
+
+    #[test]
+    fn solar_kw_at_nine_hours_pins_exponent_1_3() {
+        // sin(pi/4) = 2^-0.5, so 9.5 * (2^-0.5)^1.3 = 9.5 * 2^-0.65 = 6.054_163.
+        // Exponent 1.0 would give 6.717_515, far outside the 1e-3 tolerance.
+        let kw = SolarBatterySim::solar_kw(9.0, false);
+        assert!((kw - 6.054_163).abs() < 1e-3, "got {kw}");
+    }
+}
