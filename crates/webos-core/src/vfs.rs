@@ -358,3 +358,45 @@ fn parent_dir(norm: &str) -> Option<&str> {
     let idx = norm.rfind('/')?;
     Some(if idx == 0 { "/" } else { &norm[..idx] })
 }
+
+#[cfg(test)]
+mod vfs_page_cache_list_remove_pins_578 {
+    use super::*;
+
+    #[test]
+    fn page_cache_counts_hits_and_size_change_misses() {
+        let mut cache = PageCache::default();
+        assert!(cache.hit_ratio().abs() < 1e-12);
+        cache.record_read("/a", 10);
+        assert_eq!((cache.hits, cache.misses), (0, 1));
+        cache.record_read("/a", 10);
+        assert_eq!((cache.hits, cache.misses), (1, 1));
+        cache.record_read("/a", 11);
+        assert_eq!((cache.hits, cache.misses), (1, 2));
+        assert_eq!(cache.cached_bytes.get("/a"), Some(&11));
+        assert!((cache.hit_ratio() - 1.0 / 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn remove_reports_dir_and_missing_and_frees_bytes() {
+        let mut vfs = Vfs::new_seeded();
+        assert_eq!(vfs.write_file("/tmp/a", b"1", false), Ok(()));
+        let before = vfs.used_bytes;
+        assert_eq!(vfs.remove("/"), Err(VfsError::IsDir));
+        assert_eq!(vfs.remove("/tmp/zz"), Err(VfsError::NotFound));
+        assert_eq!(vfs.remove("/tmp/a"), Ok(()));
+        assert_eq!(vfs.used_bytes, before - 1);
+    }
+
+    #[test]
+    fn mkdir_all_through_file_and_read_dir_errors() {
+        let mut vfs = Vfs::new_seeded();
+        assert_eq!(vfs.write_file("/tmp/f", b"x", false), Ok(()));
+        assert_eq!(vfs.mkdir_all("/tmp/f/g"), Err(VfsError::NotDir));
+        assert_eq!(vfs.read_file("/tmp"), Err(VfsError::IsDir));
+        assert!(vfs.is_dir("/tmp"));
+        assert!(!vfs.is_dir("/tmp/f"));
+        assert!(!vfs.is_dir("/missing"));
+        assert_eq!(vfs.mkdir_all("/"), Ok(()));
+    }
+}
