@@ -519,3 +519,71 @@ mod tests {
         assert!((rob5[4] - 0.5625).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod domain_straddle_tests {
+    use super::*;
+
+    #[test]
+    fn base_params_are_domain_valid() {
+        assert!(domain_is_valid(N02Params::default()));
+    }
+
+    #[test]
+    fn period_straddles_two_and_twenty_four() {
+        let base = N02Params::default();
+        assert!(!domain_is_valid(N02Params { period: 1, ..base }));
+        assert!(domain_is_valid(N02Params { period: 2, ..base }));
+        assert!(domain_is_valid(N02Params { period: 24, ..base }));
+        assert!(!domain_is_valid(N02Params { period: 25, ..base }));
+    }
+
+    #[test]
+    fn trend_win_straddles_five() {
+        let base = N02Params::default();
+        assert!(!domain_is_valid(N02Params {
+            trend_win: 4,
+            ..base
+        }));
+        assert!(domain_is_valid(N02Params {
+            trend_win: 5,
+            ..base
+        }));
+    }
+
+    #[test]
+    fn start_year_must_be_below_end_year() {
+        let base = N02Params::default();
+        assert!(!domain_is_valid(N02Params {
+            start_year: 2024,
+            ..base
+        }));
+        assert!(domain_is_valid(N02Params {
+            start_year: 2023,
+            end_year: 2024,
+            ..base
+        }));
+        assert!(!domain_is_valid(N02Params {
+            start_year: 2025,
+            end_year: 2024,
+            ..base
+        }));
+    }
+
+    #[test]
+    fn cpi_scale_must_be_positive() {
+        let base = N02Params::default();
+        assert!(!domain_is_valid(N02Params {
+            cpi_scale: 0.0,
+            ..base
+        }));
+        assert!(!domain_is_valid(N02Params {
+            cpi_scale: -1.0,
+            ..base
+        }));
+        assert!(domain_is_valid(N02Params {
+            cpi_scale: 0.5,
+            ..base
+        }));
+    }
+}
