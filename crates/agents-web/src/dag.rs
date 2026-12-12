@@ -1187,3 +1187,16 @@ mod ci_verdict_fail_repair_fsm_pins {
         assert_eq!(fsm.phase(), TaskPhase::HydrogenReview);
     }
 }
+
+#[cfg(test)]
+mod capped_dpr_bounds_pins {
+    use super::*;
+
+    #[test]
+    fn capped_dpr_pins_cap_at_two_and_floor_at_one() {
+        assert!((capped_dpr(2.0) - 2.0).abs() < 1e-12);
+        assert!((capped_dpr(2.1) - 2.0).abs() < 1e-12);
+        assert!((capped_dpr(1.0) - 1.0).abs() < 1e-12);
+        assert!((capped_dpr(0.95) - 1.0).abs() < 1e-12);
+    }
+}
