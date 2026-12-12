@@ -507,3 +507,31 @@ mod bounds_edge_tests {
         assert!(outside.iter().all(|p| !p.bounds_valid()));
     }
 }
+
+#[cfg(test)]
+mod shock_cursor_clamp_tests {
+    use super::*;
+
+    fn cursor_after_apply(shock_bps: f64) -> f64 {
+        let mut sim = BondDurationSim::new(BondPreset::Treasury2024);
+        sim.apply_params(BondParams {
+            shock_bps,
+            ..BondParams::default()
+        });
+        sim.cursor_bps
+    }
+
+    #[test]
+    fn upper_clamp_at_300_and_one_step_either_side() {
+        assert!((cursor_after_apply(300.0) - 300.0).abs() < 1e-9);
+        assert!((cursor_after_apply(300.5) - 300.0).abs() < 1e-9);
+        assert!((cursor_after_apply(299.5) - 299.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn lower_clamp_at_minus_300_and_one_step_either_side() {
+        assert!((cursor_after_apply(-300.0) + 300.0).abs() < 1e-9);
+        assert!((cursor_after_apply(-300.5) + 300.0).abs() < 1e-9);
+        assert!((cursor_after_apply(-299.5) + 299.5).abs() < 1e-9);
+    }
+}
