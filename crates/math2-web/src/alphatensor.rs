@@ -506,4 +506,13 @@ mod frame_tick_threshold_tests {
         assert_eq!(sim.active_factor, 0);
         assert_eq!(sim.verified_pairs, 2);
     }
+
+    #[test]
+    fn two_steps_of_0_05_sec_carry_accumulator_to_tick() {
+        let mut sim = AlphaTensorSim::default();
+        sim.step(0.05);
+        assert_eq!(sim.active_factor, 0);
+        sim.step(0.05);
+        assert_eq!(sim.active_factor, 1);
+    }
 }
