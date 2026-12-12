@@ -480,3 +480,52 @@ mod tests {
         assert!(sim.invariant_ok());
     }
 }
+
+#[cfg(test)]
+mod project_and_recover_k_m_clamp_pins {
+    use super::*;
+
+    fn recovered_k_and_m(k_in: f64, m_in: f64) -> (f64, f64) {
+        let mut params = CoupledParams {
+            k: k_in,
+            m: m_in,
+            ..CoupledParams::default()
+        };
+        let mut sim = CoupledOscillatorsSim::new(CoupledScenario::Beating);
+        project_and_recover(&mut params, &mut sim);
+        (params.k, params.m)
+    }
+
+    fn assert_close(actual: f64, expected: f64) {
+        assert!((actual - expected).abs() < 1e-12, "{actual} != {expected}");
+    }
+
+    #[test]
+    fn k_clamp_25_0_and_0_5_and_m_clamp_10_0_and_0_2_are_pinned() {
+        let (k_hi, _) = recovered_k_and_m(26.25, 1.0);
+        assert_close(k_hi, 25.0);
+        let (k_at_hi, _) = recovered_k_and_m(25.0, 1.0);
+        assert_close(k_at_hi, 25.0);
+        let (k_below_hi, _) = recovered_k_and_m(23.75, 1.0);
+        assert_close(k_below_hi, 23.75);
+        let (k_lo, _) = recovered_k_and_m(0.475, 1.0);
+        assert_close(k_lo, 0.5);
+        let (k_at_lo, _) = recovered_k_and_m(0.5, 1.0);
+        assert_close(k_at_lo, 0.5);
+        let (k_above_lo, _) = recovered_k_and_m(0.525, 1.0);
+        assert_close(k_above_lo, 0.525);
+
+        let (_, m_hi) = recovered_k_and_m(4.0, 10.5);
+        assert_close(m_hi, 10.0);
+        let (_, m_at_hi) = recovered_k_and_m(4.0, 10.0);
+        assert_close(m_at_hi, 10.0);
+        let (_, m_below_hi) = recovered_k_and_m(4.0, 9.5);
+        assert_close(m_below_hi, 9.5);
+        let (_, m_lo) = recovered_k_and_m(4.0, 0.19);
+        assert_close(m_lo, 0.2);
+        let (_, m_at_lo) = recovered_k_and_m(4.0, 0.2);
+        assert_close(m_at_lo, 0.2);
+        let (_, m_above_lo) = recovered_k_and_m(4.0, 0.21);
+        assert_close(m_above_lo, 0.21);
+    }
+}
