@@ -325,3 +325,22 @@ mod tests {
         }
     }
 }
+
+/// The p-value tolerance is 1e-9 around the gap: a shuffle 0.95e-9 short of it still counts
+/// (kills a 1e-10 tolerance), one 1.05e-9 short does not (kills a 1e-8 tolerance).
+#[cfg(test)]
+mod p_value_tolerance_pins {
+    use super::p_value;
+
+    #[test]
+    fn a_shuffle_within_one_part_in_a_billion_of_the_gap_counts() {
+        let just_inside = [0.999_999_999_05, 0.0];
+        assert_eq!(p_value(&just_inside, 1.0), 2.0 / 3.0);
+    }
+
+    #[test]
+    fn a_shuffle_just_outside_the_tolerance_does_not_count() {
+        let just_outside = [0.999_999_998_95, 0.0];
+        assert_eq!(p_value(&just_outside, 1.0), 1.0 / 3.0);
+    }
+}
