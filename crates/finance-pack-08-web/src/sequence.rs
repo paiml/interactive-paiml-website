@@ -261,3 +261,32 @@ mod tests {
         assert!(check_tol(false, "x").is_err());
     }
 }
+
+#[cfg(test)]
+mod table_edges {
+    use super::*;
+
+    #[test]
+    fn withdraw_upper_bound_is_at_ten() {
+        let p = &MODEL.params[0];
+        assert!(p.valid(10.0));
+        assert!(!p.valid(10.5));
+        assert!(p.valid(9.5));
+    }
+
+    #[test]
+    fn mean_upper_bound_is_at_ten() {
+        let p = &MODEL.params[1];
+        assert!(p.valid(10.0));
+        assert!(!p.valid(10.5));
+        assert!(p.valid(9.5));
+    }
+
+    #[test]
+    fn spread_upper_bound_is_at_twenty() {
+        let p = &MODEL.params[2];
+        assert!(p.valid(20.0));
+        assert!(!p.valid(21.0));
+        assert!(p.valid(19.0));
+    }
+}
