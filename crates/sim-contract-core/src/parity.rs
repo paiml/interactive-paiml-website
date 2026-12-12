@@ -348,3 +348,38 @@ mod pin_900_token_ratio_delta_boundary {
         assert!((under_side.ratio_delta - 0.155).abs() < 1e-9 && !under_side.passed);
     }
 }
+
+#[cfg(test)]
+mod pin_932_msaa_noise_floor {
+    use super::*;
+
+    fn stats(count: usize) -> TokenStats {
+        // Same centroid (10, 10) on every count, so only the floor and ratio decide.
+        TokenStats {
+            count,
+            sum_x: count as f64 * 10.0,
+            sum_y: count as f64 * 10.0,
+        }
+    }
+
+    fn verdict(ref_count: usize, cand_count: usize) -> bool {
+        evaluate_token_parity("amber", stats(ref_count), stats(cand_count), 1000.0).passed
+    }
+
+    #[test]
+    fn floor_passes_three_and_fails_four_against_empty_side() {
+        assert!(verdict(3, 0));
+        assert!(!verdict(4, 0));
+    }
+
+    #[test]
+    fn floor_needs_both_sides_under_four() {
+        assert!(!verdict(3, 4));
+        assert!(!verdict(4, 3));
+    }
+
+    #[test]
+    fn floor_does_not_apply_at_or_over_four_on_both_sides() {
+        assert!(verdict(4, 4));
+    }
+}
