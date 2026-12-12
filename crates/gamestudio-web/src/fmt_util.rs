@@ -201,3 +201,16 @@ mod tests {
         assert_eq!(parse_f32_simple("1.2.3"), None);
     }
 }
+
+#[cfg(test)]
+mod parse_u8_upper_bound_pins {
+    use super::*;
+
+    #[test]
+    fn parse_u8_simple_pins_upper_boundary() {
+        assert_eq!(parse_u8_simple("255"), Some(255));
+        assert_eq!(parse_u8_simple("256"), None);
+        assert_eq!(parse_u8_simple("243"), Some(243));
+        assert_eq!(parse_u8_simple("268"), None);
+    }
+}
