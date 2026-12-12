@@ -543,3 +543,50 @@ mod bounds_valid_caps {
         assert!(valid(1000.0, 8.0, 1, 20.0));
     }
 }
+
+#[cfg(test)]
+mod repair_clamp_bounds {
+    use super::*;
+
+    #[test]
+    fn repair_freq_m_ceiling_365_clamps_366_and_keeps_365_and_364() {
+        let mut sim = CompoundInterestSim::new(CompoundScenario::Rule72SweetSpot);
+        let base = sim.params;
+        for (input, want) in [(366, 365), (365, 365), (364, 364)] {
+            let mut params = CompoundParams {
+                freq_m: input,
+                ..base
+            };
+            project_and_recover(&mut params, &mut sim);
+            assert_eq!(params.freq_m, want);
+        }
+    }
+
+    #[test]
+    fn repair_rate_pct_floor_0_50_lifts_0_2_and_keeps_0_5_and_0_6() {
+        let mut sim = CompoundInterestSim::new(CompoundScenario::Rule72SweetSpot);
+        let base = sim.params;
+        for (input, want) in [(0.2, 0.5), (0.5, 0.5), (0.6, 0.6)] {
+            let mut params = CompoundParams {
+                rate_pct: input,
+                ..base
+            };
+            project_and_recover(&mut params, &mut sim);
+            assert_eq!(params.rate_pct, want);
+        }
+    }
+
+    #[test]
+    fn repair_years_floor_1_0_lifts_0_5_and_keeps_1_0_and_1_5() {
+        let mut sim = CompoundInterestSim::new(CompoundScenario::Rule72SweetSpot);
+        let base = sim.params;
+        for (input, want) in [(0.5, 1.0), (1.0, 1.0), (1.5, 1.5)] {
+            let mut params = CompoundParams {
+                years: input,
+                ..base
+            };
+            project_and_recover(&mut params, &mut sim);
+            assert_eq!(params.years, want);
+        }
+    }
+}
