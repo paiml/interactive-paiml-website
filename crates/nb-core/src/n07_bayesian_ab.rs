@@ -344,3 +344,33 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod prior_threshold_tests {
+    use super::*;
+
+    /// Worked by hand. A prior above 0.5 selects Beta(20, 180); otherwise Beta(1, 1). At 0.4875
+    /// (2.5 percent under 0.5) and exactly at 0.5 the posterior is Beta(1, 1), so every log height
+    /// is 0 and every cell height is exp(0) = 1. At 0.5125 (2.5 percent over) it is Beta(20, 180),
+    /// whose mode 19/198 = 0.09596 sits nearest cell 95 (centre 0.0955, distance 0.00046), not
+    /// cell 96 (centre 0.0965, distance 0.00054). Kills a threshold at 0.4 (Case A gets
+    /// Beta(20, 180)), a greater-or-equal test at 0.5 (the at-threshold case gets Beta(20, 180))
+    /// and a threshold at 0.6 (Case B gets Beta(1, 1)).
+    #[test]
+    fn prior_threshold_selects_flat_or_informed_posterior() {
+        let flat = posterior(0.4875, 0, 0);
+        assert!(flat.height.iter().all(|&h| (h - 1.0).abs() < 1e-12));
+
+        let at_threshold = posterior(0.5, 0, 0);
+        assert!(at_threshold.height.iter().all(|&h| (h - 1.0).abs() < 1e-12));
+
+        let informed = posterior(0.5125, 0, 0);
+        let peak = informed
+            .height
+            .iter()
+            .enumerate()
+            .max_by(|x, y| x.1.total_cmp(y.1))
+            .map(|(index, _)| index);
+        assert_eq!(peak, Some(95));
+    }
+}
