@@ -1186,3 +1186,74 @@ mod contract_threshold_edge_pins {
         );
     }
 }
+
+#[cfg(test)]
+mod contract_param_and_domain_bounds_pinned {
+    use super::*;
+    use crate::train;
+
+    const PARAM_FALSIFIED: &str = "FALSIFIED: param must lie in [0.05, 10.0]";
+    const X1_FALSIFIED: &str = "FALSIFIED: x1 out of domain [-20, 20]";
+    const X2_FALSIFIED: &str = "FALSIFIED: x2 out of domain [-20, 20]";
+
+    fn one_line(key: &str, value: &str) -> String {
+        format!("{key}={value}\n")
+    }
+
+    #[test]
+    fn contract_param_and_domain_bounds_pinned() {
+        let ols = AprModel::Ols(train::build_ols_model());
+        let below_low = ols.eval_contract(&one_line("param", "0.0475"));
+        assert_eq!(
+            below_low.expect_err("0.0475 is below 0.05"),
+            PARAM_FALSIFIED
+        );
+        let at_low = ols
+            .eval_contract(&one_line("param", "0.05"))
+            .expect("0.05 is inside");
+        assert_eq!(at_low.0[3], 0.05_f32);
+        let inside_low = ols
+            .eval_contract(&one_line("param", "0.0525"))
+            .expect("0.0525 is inside");
+        assert!((inside_low.0[3] - 0.0525).abs() < 1e-6);
+        let at_high = ols
+            .eval_contract(&one_line("param", "10.0"))
+            .expect("10.0 is inside");
+        assert_eq!(at_high.0[3], 10.0);
+        let above_high = ols.eval_contract(&one_line("param", "10.2"));
+        assert_eq!(above_high.expect_err("10.2 is above 10.0"), PARAM_FALSIFIED);
+        let inside_high = ols
+            .eval_contract(&one_line("param", "9.8"))
+            .expect("9.8 is inside");
+        assert!((inside_high.0[3] - 9.8).abs() < 1e-5);
+
+        let x1_edge = ols
+            .eval_contract(&one_line("x1", "20.0"))
+            .expect("20.0 is inside");
+        assert_eq!(x1_edge.0[0], 20.0);
+        let x1_neg_edge = ols
+            .eval_contract(&one_line("x1", "-20.0"))
+            .expect("-20.0 is inside");
+        assert_eq!(x1_neg_edge.0[0], -20.0);
+        let x1_over = ols.eval_contract(&one_line("x1", "21.0"));
+        assert_eq!(x1_over.expect_err("21.0 is outside"), X1_FALSIFIED);
+        let x1_under = ols.eval_contract(&one_line("x1", "-21.0"));
+        assert_eq!(x1_under.expect_err("-21.0 is outside"), X1_FALSIFIED);
+        let x2_inside = ols
+            .eval_contract(&one_line("x2", "19.0"))
+            .expect("19.0 is inside");
+        assert_eq!(x2_inside.0[1], 19.0);
+        let x2_edge = ols
+            .eval_contract(&one_line("x2", "20.0"))
+            .expect("20.0 is inside");
+        assert_eq!(x2_edge.0[1], 20.0);
+        let x2_over = ols.eval_contract(&one_line("x2", "21.0"));
+        assert_eq!(x2_over.expect_err("21.0 is outside"), X2_FALSIFIED);
+        let x2_neg_edge = ols
+            .eval_contract(&one_line("x2", "-20.0"))
+            .expect("-20.0 is inside");
+        assert_eq!(x2_neg_edge.0[1], -20.0);
+        let x2_under = ols.eval_contract(&one_line("x2", "-21.0"));
+        assert_eq!(x2_under.expect_err("-21.0 is outside"), X2_FALSIFIED);
+    }
+}
