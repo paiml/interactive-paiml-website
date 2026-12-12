@@ -1253,6 +1253,238 @@ mod tests {
 }
 
 #[cfg(test)]
+mod ai_input_tests {
+    use super::*;
+
+    /// Player at (px, pz) facing yaw, no obstacles, one enemy per (x, z) entry.
+    fn sim_at(px: f32, pz: f32, yaw: f32, enemies: &[(f32, f32)]) -> BattlezoneSim {
+        let mut sim = BattlezoneSim::new(8101);
+        sim.px = px;
+        sim.pz = pz;
+        sim.pyaw = yaw;
+        sim.obstacles.clear();
+        sim.enemies.clear();
+        for &(x, z) in enemies {
+            sim.enemies.push(EnemyTank {
+                x,
+                z,
+                yaw: 0.0,
+                hp: 1,
+                kind: 0,
+                fire_cd: 9.0,
+            });
+        }
+        sim
+    }
+
+    /// Origin, yaw 0, exactly one enemy at (x, z).
+    fn sim_with_enemy(x: f32, z: f32) -> BattlezoneSim {
+        sim_at(0.0, 0.0, 0.0, &[(x, z)])
+    }
+
+    fn with_obstacle(mut sim: BattlezoneSim, x: f32, z: f32, radius: f32) -> BattlezoneSim {
+        sim.obstacles.push(Obstacle {
+            x,
+            z,
+            radius,
+            kind: 0,
+        });
+        sim
+    }
+
+    #[test]
+    fn ai_offset_enemy_clamps_turn_and_holds_mid_throttle() {
+        let input = sim_with_enemy(10.0, -10.0).compute_ai_input();
+        assert!(
+            (input.turn - 1.0).abs() < 1e-5,
+            "turn {} must clamp to 1.0 (PI/4 times gain 2.4)",
+            input.turn
+        );
+        assert!(
+            (input.throttle - 0.35).abs() < 1e-5,
+            "throttle {} must be 0.35 at distance 14.14",
+            input.throttle
+        );
+        assert!(!input.fire, "fire must be off at 0.785 rad from target");
+    }
+
+    #[test]
+    fn ai_aligned_enemy_reverses_and_fires() {
+        let input = sim_with_enemy(0.0, -5.0).compute_ai_input();
+        assert!(
+            input.turn.abs() < 1e-6,
+            "turn {} must be 0 when aligned",
+            input.turn
+        );
+        assert!(
+            (input.throttle + 0.75).abs() < 1e-5,
+            "throttle {} must be -0.75 inside distance 13",
+            input.throttle
+        );
+        assert!(input.fire, "fire must be on: aligned with a clear shot");
+    }
+
+    #[test]
+    fn ai_turn_is_proportional_below_clamp() {
+        // atan(2/10) = 0.19740 rad, times gain 2.4 = 0.47375.
+        let input = sim_with_enemy(2.0, -10.0).compute_ai_input();
+        assert!(
+            (input.turn - 0.47375).abs() < 1e-4,
+            "turn {} must be 2.4 * atan(0.2) = 0.47375",
+            input.turn
+        );
+        assert!(
+            (input.throttle + 0.75).abs() < 1e-5,
+            "throttle {} must be -0.75 at distance 10.2",
+            input.throttle
+        );
+        assert!(!input.fire, "diff 0.197 rad must exceed the 0.16 fire gate");
+    }
+
+    #[test]
+    fn ai_throttle_band_edges_are_exact() {
+        // Enemies on the -z axis give zero heading error, so only throttle varies.
+        let cases: [(f32, f32); 8] = [
+            (12.7, -0.75),
+            (12.95, -0.75),
+            (13.0, 0.35),
+            (13.3, 0.35),
+            (27.0, 0.35),
+            (28.0, 0.35),
+            (28.01, 1.0),
+            (29.0, 1.0),
+        ];
+        for (dist, want) in cases {
+            let input = sim_with_enemy(0.0, -dist).compute_ai_input();
+            assert!(
+                (input.throttle - want).abs() < 1e-5,
+                "distance {dist}: throttle {} must be {want}",
+                input.throttle
+            );
+        }
+    }
+
+    #[test]
+    fn ai_fire_gate_boundary_fires_at_0_159() {
+        // tan(0.159) = 0.160354, so enemy (1.60354, -10) has diff 0.159 < 0.16: must fire.
+        let input = sim_at(0.0, 0.0, 0.0, &[(1.60354, -10.0)]).compute_ai_input();
+        assert!(
+            input.fire,
+            "fire must be on at 0.159 rad, inside the 0.16 gate"
+        );
+    }
+
+    #[test]
+    fn ai_fire_gate_boundary_holds_at_0_161() {
+        // tan(0.161) = 0.162406, so enemy (1.62406, -10) has diff 0.161 > 0.16: must not fire.
+        let input = sim_at(0.0, 0.0, 0.0, &[(1.62406, -10.0)]).compute_ai_input();
+        assert!(
+            !input.fire,
+            "fire must be off at 0.161 rad, outside the 0.16 gate"
+        );
+    }
+
+    #[test]
+    fn ai_nearest_enemy_is_chosen() {
+        // Far enemy (distance 14.14) would give throttle 0.35; near one (distance 5) gives -0.75.
+        let input = sim_at(0.0, 0.0, 0.0, &[(10.0, -10.0), (0.0, -5.0)]).compute_ai_input();
+        assert!(
+            (input.throttle + 0.75).abs() < 1e-5,
+            "throttle {} must come from the nearest enemy at distance 5",
+            input.throttle
+        );
+        assert!(
+            input.turn.abs() < 1e-6,
+            "turn {} must be 0 toward the near enemy",
+            input.turn
+        );
+    }
+
+    #[test]
+    fn ai_offset_pose_gives_negative_turn_and_blocked_shot() {
+        // Player (5,5) facing +x (yaw PI/2). Enemy (15,4) is local (10,-1): desired is
+        // atan(10) = PI/2 - 0.09967, so diff = -0.09967 and turn = -0.23921.
+        // Obstacle (13,5) r 1 is on the +x ray at t about 7, short of 10.05: no clear shot.
+        let sim = with_obstacle(
+            sim_at(5.0, 5.0, std::f32::consts::FRAC_PI_2, &[(15.0, 4.0)]),
+            13.0,
+            5.0,
+            1.0,
+        );
+        let input = sim.compute_ai_input();
+        assert!(
+            (input.turn + 0.23921).abs() < 1e-4,
+            "turn {} must be -0.23921 (enemy on the negative side)",
+            input.turn
+        );
+        assert!(
+            (input.throttle + 0.75).abs() < 1e-5,
+            "throttle {} must be -0.75 at distance 10.05",
+            input.throttle
+        );
+        assert!(!input.fire, "fire must be off: obstacle blocks the +x shot");
+    }
+
+    #[test]
+    fn ai_wrap_takes_the_short_way_round() {
+        // Desired 3PI/4, yaw -3PI/4: raw diff 3PI/2 wraps to -PI/2, clamped to -1.0.
+        let yaw = -3.0 * std::f32::consts::FRAC_PI_4;
+        let input = sim_at(0.0, 0.0, yaw, &[(10.0, 10.0)]).compute_ai_input();
+        assert!(
+            (input.turn + 1.0).abs() < 1e-5,
+            "turn {} must be -1.0 after wrapping the heading error",
+            input.turn
+        );
+        assert!(!input.fire, "fire must be off at PI/2 from target");
+    }
+
+    #[test]
+    fn ai_obstacle_steering_offsets_turn() {
+        // Obstacle (3,-4) r 1.8 is 5 away, inside 1.8 + 1.6 + 4 = 7.4, ahead, side >= 0.
+        // diff = PI/4 - 0.8 = -0.01460, turn = 2.4 * diff = -0.03504.
+        let sim = with_obstacle(sim_with_enemy(10.0, -10.0), 3.0, -4.0, 1.8);
+        let input = sim.compute_ai_input();
+        assert!(
+            (input.turn + 0.03504).abs() < 1e-4,
+            "turn {} must be -0.03504 after obstacle steering",
+            input.turn
+        );
+    }
+}
+
+#[cfg(test)]
+mod tank_obstacle_clamp_tests {
+    use super::*;
+
+    #[test]
+    fn arena_clamp_uses_tank_radius() {
+        let (x, z) = resolve_tank_obstacles(60.0, 0.0, R_TANK, &[], ARENA_RADIUS);
+        assert!((x - 54.4).abs() < 1e-3, "x should clamp to 54.4, got {x}");
+        assert!(z.abs() < 1e-3, "z should stay 0, got {z}");
+    }
+
+    #[test]
+    fn point_inside_arena_is_unchanged() {
+        let (x, z) = resolve_tank_obstacles(3.0, 4.0, R_TANK, &[], ARENA_RADIUS);
+        assert!((x - 3.0).abs() < 1e-5, "x should stay 3.0, got {x}");
+        assert!((z - 4.0).abs() < 1e-5, "z should stay 4.0, got {z}");
+    }
+
+    #[test]
+    fn coincident_centre_uses_fallback_normal_and_margin() {
+        let obs = [Obstacle {
+            x: 0.0,
+            z: 0.0,
+            radius: 1.0,
+            kind: 0,
+        }];
+        let (x, z) = resolve_tank_obstacles(0.0, 0.0, R_TANK, &obs, ARENA_RADIUS);
+        assert!((x - 2.6001).abs() < 1e-5, "x should be 2.6001, got {x}");
+        assert!(z.abs() < 1e-5, "z should be 0, got {z}");
+    }
+}
+
+#[cfg(test)]
 mod wrap_se2_tests {
     use super::*;
 
@@ -1335,37 +1567,5 @@ mod wrap_se2_tests {
             (got - want).abs() < TOL_WRAP,
             "wrap_angle(-4.0) should be -4.0 + TAU, got {got}"
         );
-    }
-}
-
-#[cfg(test)]
-mod tank_obstacle_clamp_tests {
-    use super::*;
-
-    #[test]
-    fn arena_clamp_uses_tank_radius() {
-        let (x, z) = resolve_tank_obstacles(60.0, 0.0, R_TANK, &[], ARENA_RADIUS);
-        assert!((x - 54.4).abs() < 1e-3, "x should clamp to 54.4, got {x}");
-        assert!(z.abs() < 1e-3, "z should stay 0, got {z}");
-    }
-
-    #[test]
-    fn point_inside_arena_is_unchanged() {
-        let (x, z) = resolve_tank_obstacles(3.0, 4.0, R_TANK, &[], ARENA_RADIUS);
-        assert!((x - 3.0).abs() < 1e-5, "x should stay 3.0, got {x}");
-        assert!((z - 4.0).abs() < 1e-5, "z should stay 4.0, got {z}");
-    }
-
-    #[test]
-    fn coincident_centre_uses_fallback_normal_and_margin() {
-        let obs = [Obstacle {
-            x: 0.0,
-            z: 0.0,
-            radius: 1.0,
-            kind: 0,
-        }];
-        let (x, z) = resolve_tank_obstacles(0.0, 0.0, R_TANK, &obs, ARENA_RADIUS);
-        assert!((x - 2.6001).abs() < 1e-5, "x should be 2.6001, got {x}");
-        assert!(z.abs() < 1e-5, "z should be 0, got {z}");
     }
 }
