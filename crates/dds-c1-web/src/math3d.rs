@@ -421,3 +421,27 @@ mod tests {
         assert_eq!(batch.total_vertices(), 0);
     }
 }
+
+#[cfg(test)]
+mod math3d_canvas_dims_pins {
+    use super::*;
+
+    #[test]
+    fn bounded_canvas_dims_pins_4096_cap_and_dpr_bounds() {
+        let (w, h, scale) = bounded_canvas_dims(4262.0, 1080.0, 1.0);
+        assert_eq!((w, h), (4096, 1080));
+        assert!((scale - 1.0).abs() < 1e-9);
+
+        let (w, h, scale) = bounded_canvas_dims(3932.0, 1080.0, 1.0);
+        assert_eq!((w, h), (3932, 1080));
+        assert!((scale - 1.0).abs() < 1e-9);
+
+        let (w, h, scale) = bounded_canvas_dims(1920.0, 1080.0, 2.08);
+        assert_eq!((w, h), (3840, 2160));
+        assert!((scale - 2.0).abs() < 1e-9);
+
+        let (w, h, scale) = bounded_canvas_dims(1920.0, 1080.0, 1.92);
+        assert_eq!((w, h), (3686, 2074));
+        assert!((scale - 1.92).abs() < 1e-9);
+    }
+}
