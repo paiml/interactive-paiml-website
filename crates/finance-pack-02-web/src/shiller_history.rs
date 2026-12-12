@@ -416,12 +416,15 @@ mod bounds_threshold_pins {
             initial_capital,
             ..base
         };
-        // fee in closed [0.0, 0.50]: exactly at 0.50 is in, 0.505 (1% above) and 0.525 (5% above) are out.
+        // fee in closed [0.0, 0.50]: exactly at 0.50 is in; one 0.0001 step above (0.5001), 0.505 and 0.525 are out.
         assert!(with_fee(0.50).bounds_valid());
+        assert!(!with_fee(0.5001).bounds_valid());
         assert!(!with_fee(0.505).bounds_valid());
         assert!(!with_fee(0.525).bounds_valid());
-        // capital in open-closed (0.0, 1_000_000.0]: exactly at 1e6 is in, 1_000_000.5 and 1_050_000.0 are out.
+        // capital in open-closed (0.0, 1_000_000.0]: exactly at 1e6 is in; one 0.01 step above (1_000_000.01),
+        // 1_000_000.5 and 1_050_000.0 are out.
         assert!(with_capital(1_000_000.0).bounds_valid());
+        assert!(!with_capital(1_000_000.01).bounds_valid());
         assert!(!with_capital(1_000_000.5).bounds_valid());
         assert!(!with_capital(1_050_000.0).bounds_valid());
     }
