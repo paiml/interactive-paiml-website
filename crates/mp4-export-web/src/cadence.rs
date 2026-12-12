@@ -939,3 +939,20 @@ mod cap_reached_byte_term_tests {
         assert!(cap_reached_for(duration, 60, 10, 141_028_614));
     }
 }
+
+#[cfg(test)]
+mod frame_ts_tie_tests {
+    use super::*;
+
+    #[test]
+    fn frame_timestamp_rounds_exact_half_up_at_128_fps() {
+        // 1_000_000 mod 128 = 64 = fps / 2, so frames 1 and 3 are exact ties.
+        assert_eq!(frame_timestamp_us_for(1, 128), 7813);
+        assert_eq!(frame_timestamp_us_for(3, 128), 23_438);
+    }
+
+    #[test]
+    fn frame_timestamp_exact_multiple_at_128_fps_is_unchanged() {
+        assert_eq!(frame_timestamp_us_for(2, 128), 15_625);
+    }
+}
