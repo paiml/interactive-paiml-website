@@ -239,3 +239,24 @@ mod pv_at_branch_boundary_pins {
         assert!((pressure_at(3.1 * PI) - 1.08).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+mod two_pi_boundary {
+    use super::*;
+
+    fn pressure_at(theta: f64) -> f64 {
+        let (_, pressure) = IcEngineSim::new().pv_at(theta);
+        pressure
+    }
+
+    #[test]
+    fn exactly_two_pi_takes_power_arm_in_band() {
+        // Strict `ang < 2 PI`: at exactly 2 PI the power arm runs, about 87.8 bar.
+        assert!((80.0..95.0).contains(&pressure_at(2.0 * PI)));
+    }
+
+    #[test]
+    fn just_over_two_pi_stays_in_power_band() {
+        assert!((80.0..95.0).contains(&pressure_at(2.0 * PI + 1e-6)));
+    }
+}
