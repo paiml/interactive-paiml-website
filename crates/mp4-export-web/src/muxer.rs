@@ -402,3 +402,50 @@ mod tests {
         assert!(bytes.windows(4).any(|w| w == b"stss"));
     }
 }
+
+#[cfg(test)]
+mod movie_duration_ceil_tests {
+    use super::*;
+
+    /// Muxes one sample per entry of `ticks` and returns the mvhd duration field (movie ms).
+    fn movie_duration_ms(ticks: &[u32]) -> u32 {
+        let mut muxer = Mp4Muxer::new(1920, 1080);
+        muxer.set_avcc_config(vec![0x01, 0x42, 0xE0, 0x1F]);
+        for &t in ticks {
+            muxer.push_sample(vec![0, 0, 0, 1, 0x65], t, true);
+        }
+        let bytes = muxer.finalize().expect("mux succeeds");
+        let mvhd = bytes
+            .windows(4)
+            .position(|w| w == b"mvhd")
+            .expect("mvhd present");
+        // The fourcc sits at box start + 4; the duration field sits at box start + 24.
+        let d = mvhd + 20;
+        u32::from_be_bytes([bytes[d], bytes[d + 1], bytes[d + 2], bytes[d + 3]])
+    }
+
+    #[test]
+    fn ninety_ticks_is_exactly_one_movie_ms() {
+        assert_eq!(movie_duration_ms(&[90]), 1);
+    }
+
+    #[test]
+    fn ninety_one_ticks_rounds_up_to_two_movie_ms() {
+        assert_eq!(movie_duration_ms(&[91]), 2);
+    }
+
+    #[test]
+    fn summed_sample_ticks_round_up_at_the_total() {
+        assert_eq!(movie_duration_ms(&[45, 46]), 2);
+    }
+
+    #[test]
+    fn ceiling_at_1081_ticks_pins_movie_timescale() {
+        assert_eq!(movie_duration_ms(&[1081]), 13);
+    }
+
+    #[test]
+    fn ceiling_at_90001_ticks_pins_media_timescale() {
+        assert_eq!(movie_duration_ms(&[90_001]), 1001);
+    }
+}
