@@ -388,3 +388,21 @@ mod eval_leakage_severity_boundary_778 {
         assert_eq!(above.leakage_severity, "CATASTROPHIC");
     }
 }
+
+#[cfg(test)]
+mod ece_retrain_cap_pin_802 {
+    use super::compute_drift_metrics;
+
+    // One bin of weight 1.0 makes psi and ks 0, so only ECE can trigger retrain.
+    #[test]
+    fn ece_076_below_cap_does_not_recommend_retrain() {
+        let report = compute_drift_metrics(&[1.0], &[1.0], &[0.5], &[0.4205], 0.0);
+        assert!(!report.retrain_recommended);
+    }
+
+    #[test]
+    fn ece_084_above_cap_recommends_retrain() {
+        let report = compute_drift_metrics(&[1.0], &[1.0], &[0.5], &[0.4195], 0.0);
+        assert!(report.retrain_recommended);
+    }
+}
