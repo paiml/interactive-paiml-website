@@ -1381,6 +1381,26 @@ mod ai_input_tests {
     }
 
     #[test]
+    fn ai_fire_gate_boundary_fires_at_0_158() {
+        // tan(0.158) = 0.159328, so enemy (1.59328, -10) has diff 0.158 < 0.16: must fire.
+        let input = sim_at(0.0, 0.0, 0.0, &[(1.59328, -10.0)]).compute_ai_input();
+        assert!(
+            input.fire,
+            "fire must be on at 0.158 rad, just inside the 0.16 gate"
+        );
+    }
+
+    #[test]
+    fn ai_fire_gate_boundary_holds_at_0_162() {
+        // tan(0.162) = 0.163432, so enemy (1.63432, -10) has diff 0.162 > 0.16: must not fire.
+        let input = sim_at(0.0, 0.0, 0.0, &[(1.63432, -10.0)]).compute_ai_input();
+        assert!(
+            !input.fire,
+            "fire must be off at 0.162 rad, just outside the 0.16 gate"
+        );
+    }
+
+    #[test]
     fn ai_nearest_enemy_is_chosen() {
         // Far enemy (distance 14.14) would give throttle 0.35; near one (distance 5) gives -0.75.
         let input = sim_at(0.0, 0.0, 0.0, &[(10.0, -10.0), (0.0, -5.0)]).compute_ai_input();
