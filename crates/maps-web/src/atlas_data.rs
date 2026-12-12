@@ -1766,3 +1766,46 @@ mod tests {
         assert_eq!(ctrl.viewport.pan_y, 0.0);
     }
 }
+
+#[cfg(test)]
+mod jitter_econ_value_floor_clamp_pins {
+    use super::jitter_econ_value;
+
+    fn assert_near(got: f32, want: f32, tol: f32) {
+        assert!(
+            (got - want).abs() <= tol,
+            "got {got}, want {want} (tol {tol})"
+        );
+    }
+
+    #[test]
+    fn lens0_floor_28000_pinned_on_both_sides_and_at_threshold() {
+        // At the floor: no jitter, base is exactly 28000.
+        assert_near(jitter_econ_value(0, 28_000.0, 0.0), 28_000.0, 1e-3);
+        // Below the floor: 22542 * 1.18 = 26599.56 (about 5% under 28000) is clamped up.
+        assert_near(jitter_econ_value(0, 22_542.0, 1.0), 28_000.0, 0.05);
+        // Above the floor: 24915 * 1.18 = 29399.7 (about 5% over 28000) is kept.
+        assert_near(jitter_econ_value(0, 24_915.0, 1.0), 29_399.7, 0.05);
+    }
+
+    #[test]
+    fn lens1_floor_0_8_pinned_on_both_sides_and_slope_1_3() {
+        // -0.5 + 1.3 = 0.8 exactly at the floor, -0.54 + 1.3 = 0.76 clamped up to 0.8.
+        assert_near(jitter_econ_value(1, -0.5, 1.0), 0.8, 1e-6);
+        assert_near(jitter_econ_value(1, -0.54, 1.0), 0.8, 1e-6);
+        // -0.46 + 1.3 = 0.84 (5% above 0.8) is kept.
+        assert_near(jitter_econ_value(1, -0.46, 1.0), 0.84, 1e-5);
+    }
+
+    #[test]
+    fn lens2_clamp_0_32_and_0_58_pinned_with_zero_jitter() {
+        // Lower bound 0.32: 0.304 is clamped up, 0.32 sits exactly on it.
+        assert_near(jitter_econ_value(2, 0.304, 0.0), 0.32, 1e-6);
+        assert_near(jitter_econ_value(2, 0.32, 0.0), 0.32, 1e-6);
+        assert_near(jitter_econ_value(2, 0.336, 0.0), 0.336, 1e-6);
+        // Upper bound 0.58: 0.609 is clamped down, 0.58 sits exactly on it.
+        assert_near(jitter_econ_value(2, 0.551, 0.0), 0.551, 1e-6);
+        assert_near(jitter_econ_value(2, 0.58, 0.0), 0.58, 1e-6);
+        assert_near(jitter_econ_value(2, 0.609, 0.0), 0.58, 1e-6);
+    }
+}
