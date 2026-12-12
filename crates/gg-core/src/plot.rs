@@ -704,6 +704,44 @@ pub fn volcano_spec(
 }
 
 #[cfg(test)]
+mod emit_geometry_pins_575 {
+    use super::*;
+
+    #[test]
+    fn path_draws_one_segment_per_pair_up_to_shortest_series() {
+        let map_x = |value: f64| value * 10.0;
+        let map_y = |value: f64| 100.0 - value * 10.0;
+        // Four xs but three ys: only three points count, so two segments.
+        let layer = Layer::path(vec![0.0, 1.0, 2.0, 3.0], vec![1.0, 3.0, 2.0], CORAL);
+        let mut ir = PlotIr::new(0.0, 0.0, "");
+        emit_path(&mut ir, &layer, &map_x, &map_y);
+        assert_eq!(
+            ir.cmds,
+            vec![
+                PlotCmd::Line {
+                    x1: 0.0,
+                    y1: 90.0,
+                    x2: 10.0,
+                    y2: 70.0,
+                    stroke: CORAL,
+                    width: 1.8,
+                    dashed: false
+                },
+                PlotCmd::Line {
+                    x1: 10.0,
+                    y1: 70.0,
+                    x2: 20.0,
+                    y2: 80.0,
+                    stroke: CORAL,
+                    width: 1.8,
+                    dashed: false
+                },
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
 mod compile_frame_pins_566 {
     use super::*;
     use crate::ir::TextAlign::{Center, Start};
