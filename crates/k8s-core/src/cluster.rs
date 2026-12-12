@@ -1389,3 +1389,52 @@ mod resource_fit_bounds {
         assert_eq!(check_resource_fit(bundle(1000, 4095, 1), free()), Ok(()));
     }
 }
+
+#[cfg(test)]
+mod hpa_window_edge {
+    use super::*;
+
+    /// Three idle api pods (0 milli-cpu, ready) under an `api-hpa` with a 30.0 s window.
+    fn idle_api_cluster() -> K8sCluster {
+        let mut cluster = K8sCluster::new_default(42);
+        cluster
+            .deployments
+            .get_mut("api")
+            .expect("api deployment")
+            .replicas = 3;
+        for pod in cluster.pods.values_mut() {
+            if pod.owner_deployment.as_deref() == Some("api") {
+                pod.phase = PodPhase::Running;
+                pod.probes.ready = true;
+                pod.actual_cpu_milli = 0;
+            }
+        }
+        cluster.upsert_hpa(Hpa {
+            name: "api-hpa".to_string(),
+            target_deployment: "api".to_string(),
+            min_replicas: 1,
+            max_replicas: 10,
+            target_cpu_pct: 60,
+            stabilization_window_s: 30.0,
+            last_scale_up_s: 0.0,
+            last_scale_down_s: 0.0,
+        });
+        cluster
+    }
+
+    #[test]
+    fn scale_down_held_half_second_before_window() {
+        let mut cluster = idle_api_cluster();
+        cluster.sim_time_s = 29.5;
+        cluster.reconcile_one_hpa("api-hpa");
+        assert_eq!(cluster.deployments["api"].replicas, 3);
+    }
+
+    #[test]
+    fn scale_down_allowed_exactly_at_window() {
+        let mut cluster = idle_api_cluster();
+        cluster.sim_time_s = 30.0;
+        cluster.reconcile_one_hpa("api-hpa");
+        assert_eq!(cluster.deployments["api"].replicas, 1);
+    }
+}
