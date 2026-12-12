@@ -388,3 +388,34 @@ mod tests {
         assert!(sim.metric_text().is_ascii());
     }
 }
+
+#[cfg(test)]
+mod step_phase_threshold_tests {
+    use super::*;
+
+    fn sim_at_start_year() -> CapeValuationsSim {
+        let mut sim = CapeValuationsSim::new(CapeScenario::Current2024);
+        sim.cursor_year = CAPE_START_YEAR;
+        sim
+    }
+
+    #[test]
+    fn step_phase_threshold_and_dt_clamp_pinned() {
+        // 0.24 s is below the 0.25 s threshold: cursor holds, phase keeps 0.24.
+        let mut below = sim_at_start_year();
+        below.step(0.24);
+        assert_eq!(below.cursor_year, CAPE_START_YEAR);
+        assert!((below.phase_sec - 0.24).abs() < 1e-9);
+
+        // Another 0.02 s crosses 0.25: cursor advances by one, phase drops by 0.25 to 0.01.
+        below.step(0.02);
+        assert_eq!(below.cursor_year, CAPE_START_YEAR + 1);
+        assert!((below.phase_sec - 0.01).abs() < 1e-9);
+
+        // 0.26 s clamps to 0.25 s: cursor advances by one, phase lands on 0.0.
+        let mut clamped = sim_at_start_year();
+        clamped.step(0.26);
+        assert_eq!(clamped.cursor_year, CAPE_START_YEAR + 1);
+        assert!(clamped.phase_sec.abs() < 1e-9);
+    }
+}
