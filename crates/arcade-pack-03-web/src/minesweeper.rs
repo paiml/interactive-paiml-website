@@ -1484,14 +1484,24 @@ mod bounds_and_projection_limit_pins_833 {
         // cols 6..=14; max_mines_for(14, 9) = 126 / 5 = 25
         assert!(valid(14, 9, 16, 0, 5.0));
         assert!(!valid(15, 9, 16, 0, 5.0));
-        // max_mines_for(6, 9) = 54 / 5 = 10
+        assert!(valid(14, 9, 25, 0, 5.0));
+        assert!(!valid(14, 9, 26, 0, 5.0));
+        // min mines 4 at cols 6 (the mine max at cols 6 is pinned below)
         assert!(valid(6, 9, 4, 0, 5.0));
         assert!(!valid(5, 9, 4, 0, 5.0));
-        // rows 6..=10; max_mines_for(12, 6) = 72 / 5 = 14
+        // max_mines_for(6, 9) = 54 / 5 = 10
+        assert!(valid(6, 9, 10, 0, 5.0));
+        assert!(!valid(6, 9, 11, 0, 5.0));
+        // rows 6..=10; max_mines_for(12, 10) = 120 / 5 = 24
         assert!(valid(12, 10, 16, 0, 5.0));
         assert!(!valid(12, 11, 16, 0, 5.0));
+        assert!(valid(12, 10, 24, 0, 5.0));
+        assert!(!valid(12, 10, 25, 0, 5.0));
+        // rows 6: max_mines_for(12, 6) = 72 / 5 = 14
         assert!(valid(12, 6, 4, 0, 5.0));
         assert!(!valid(12, 5, 4, 0, 5.0));
+        assert!(valid(12, 6, 14, 0, 5.0));
+        assert!(!valid(12, 6, 15, 0, 5.0));
         // mines 4..=max_mines_for(12, 9) = 108 / 5 = 21
         assert!(valid(12, 9, 21, 0, 5.0));
         assert!(!valid(12, 9, 22, 0, 5.0));
