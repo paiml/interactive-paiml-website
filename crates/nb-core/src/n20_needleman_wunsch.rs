@@ -352,3 +352,24 @@ mod tests {
         assert_ne!(blosum.score, pam.score);
     }
 }
+
+#[cfg(test)]
+mod check_gap_range_boundary_tests {
+    use super::*;
+
+    // Product (n + m + 1) * 17 with m = 0 and gap = 0; i32::MAX = 2_147_483_647.
+    #[test]
+    fn product_about_0_95_of_i32_max_is_accepted() {
+        // 120_006_439 * 17 = 2_040_109_463.
+        assert_eq!(check_gap_range(120_006_438, 0, 0), Ok(()));
+    }
+
+    #[test]
+    fn product_about_1_05_of_i32_max_is_refused() {
+        // 132_638_695 * 17 = 2_254_857_815.
+        assert_eq!(
+            check_gap_range(132_638_694, 0, 0),
+            Err(AlignError::GapOutOfRange(0))
+        );
+    }
+}
