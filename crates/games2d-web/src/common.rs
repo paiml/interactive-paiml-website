@@ -736,4 +736,13 @@ mod tests {
         assert_eq!((w, h), (960, 540));
         assert!(close(s, 1.5));
     }
+
+    #[test]
+    fn drag_tracker_is_engaged_deadzone_boundary_pins() {
+        let dt = DragTracker::default();
+        assert!(!dt.is_engaged(9.6, 0.0, DragAxes::Horizontal));
+        assert!(dt.is_engaged(10.4, 0.0, DragAxes::Horizontal));
+        assert!(!dt.is_engaged(0.0, 9.6, DragAxes::Vertical));
+        assert!(dt.is_engaged(0.0, 10.4, DragAxes::Vertical));
+    }
 }
