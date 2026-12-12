@@ -1123,3 +1123,45 @@ mod hud_digit_and_clear_pins_562 {
         assert!((batch.aspect - 16.0 / 9.0).abs() < 1e-5);
     }
 }
+
+#[cfg(test)]
+mod clip_basis_pins_570 {
+    use super::*;
+
+    fn near(p: Vec4, want: [f32; 4]) {
+        for (g, w) in [p.x, p.y, p.z, p.w].iter().zip(want.iter()) {
+            assert!((g - w).abs() < 1e-6, "{p:?} != {want:?}");
+        }
+    }
+
+    #[test]
+    fn clip_point_and_basis_hand_values() {
+        // da = 1, db = -1, so t = 0.5 and the clip point is (1, 0, -1, 1), in both orders.
+        let front = Vec4::new(0.0, 0.0, 0.0, 1.0);
+        let back = Vec4::new(2.0, 0.0, -2.0, 1.0);
+        let (fwd_a, fwd_b) = clip_segment_near_4d(front, back).expect("front to back");
+        near(fwd_a, [0.0, 0.0, 0.0, 1.0]);
+        near(fwd_b, [1.0, 0.0, -1.0, 1.0]);
+        let (rev_a, rev_b) = clip_segment_near_4d(back, front).expect("back to front");
+        near(rev_a, [1.0, 0.0, -1.0, 1.0]);
+        near(rev_b, [0.0, 0.0, 0.0, 1.0]);
+        // Eye (0, 0, 4) looking down -z: origin maps to (0, 0, -4) and (1, 1, 0) to (1, 1, -4).
+        let basis = Mat4::from_basis(
+            Vec3::new(0.0, 0.0, 4.0),
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(0.0, 0.0, -1.0),
+        );
+        near(
+            basis.transform_point(Vec3::new(0.0, 0.0, 0.0)),
+            [0.0, 0.0, -4.0, 1.0],
+        );
+        near(
+            basis.transform_point(Vec3::new(1.0, 1.0, 0.0)),
+            [1.0, 1.0, -4.0, 1.0],
+        );
+        let scaled = [[2.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 4.0]];
+        assert!((mat3_det(scaled) - 24.0).abs() < 1e-6);
+        assert!((mat3_det([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]) + 1.0).abs() < 1e-6);
+    }
+}
