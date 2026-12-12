@@ -418,3 +418,21 @@ mod tests {
         assert_eq!(batch.total_vertices(), 0);
     }
 }
+
+#[cfg(test)]
+mod capped_dpr_literal_bounds {
+    use super::*;
+
+    #[test]
+    fn capped_dpr_floor_clamps_low_and_keeps_above() {
+        assert!((capped_dpr(0.5) - 1.0).abs() < 1e-9);
+        assert!((capped_dpr(1.05) - 1.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn capped_dpr_cap_keeps_below_and_clamps_high() {
+        assert!((capped_dpr(1.9) - 1.9).abs() < 1e-9);
+        assert!((capped_dpr(2.1) - 2.0).abs() < 1e-9);
+        assert!((capped_dpr(2.5) - 2.0).abs() < 1e-9);
+    }
+}
