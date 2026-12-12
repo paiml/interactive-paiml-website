@@ -276,3 +276,18 @@ mod ticket_501_run_order_and_mask_64_pins {
         assert!(one.is_selected(63));
     }
 }
+
+#[cfg(test)]
+mod ticket_663_diamond_toposort_order {
+    use super::*;
+    #[test]
+    fn diamond_graph_toposorts_in_fifo_ready_order() {
+        let mut g = DagGraph::new();
+        g.add_node("a", NodeKind::SourceDataset, &[]).unwrap();
+        g.add_node("b", NodeKind::Transform, &["a"]).unwrap();
+        g.add_node("c", NodeKind::Transform, &["a"]).unwrap();
+        g.add_node("d", NodeKind::ViewPlot, &["b", "c"]).unwrap();
+        // indegree 0,1,1,2; ready queue FIFO: a, then b and c, then d.
+        assert_eq!(g.toposort(), Ok(vec![0, 1, 2, 3]));
+    }
+}
