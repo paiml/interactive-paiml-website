@@ -733,7 +733,8 @@ mod bounds_valid_edge_pins {
     }
 
     #[test]
-    fn clamp_or_default_clamps_and_falls_back_on_nan() {
+    fn clamp_or_default_clamps_falls_back_on_nan_and_quantizes_4() {
+        assert!((clamp_or_default(5.123_449, 4.0, 12.0, 8.0) - 5.1234).abs() < 1e-9);
         assert!((clamp_or_default(12.6, 4.0, 12.0, 8.0) - 12.0).abs() < 1e-9);
         assert!((clamp_or_default(3.8, 4.0, 12.0, 8.0) - 4.0).abs() < 1e-9);
         assert!((clamp_or_default(f64::NAN, 4.0, 12.0, 8.0) - 8.0).abs() < 1e-9);
