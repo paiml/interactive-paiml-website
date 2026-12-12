@@ -975,4 +975,50 @@ mod tests {
         assert_eq!(batch.points.len(), VERTEX_FLOATS);
         assert!(batch.near_clipped >= 1);
     }
+
+    #[test]
+    fn quat_normalize_degenerate_and_unit_edges() {
+        // Zero norm is not above 1e-8, so the identity fallback is returned.
+        assert_eq!(
+            Quat {
+                w: 0.0,
+                x: 0.0,
+                y: 0.0,
+                z: 0.0
+            }
+            .normalize(),
+            Quat::identity()
+        );
+        // Norm 2 is exact in f32; inv = 0.5 gives (0, 0, 0, 1).
+        assert_eq!(
+            Quat {
+                w: 0.0,
+                x: 0.0,
+                y: 0.0,
+                z: 2.0
+            }
+            .normalize(),
+            Quat {
+                w: 0.0,
+                x: 0.0,
+                y: 0.0,
+                z: 1.0
+            }
+        );
+    }
+
+    #[test]
+    fn vec3_normalize_or_fallback_edges() {
+        let fallback = Vec3::new(0.0, 0.0, 1.0);
+        // Zero length returns the fallback.
+        assert_eq!(Vec3::new(0.0, 0.0, 0.0).normalize_or(fallback), fallback);
+        // Length 1e-7 is not above the 1e-6 threshold, so the fallback is returned.
+        assert_eq!(Vec3::new(1e-7, 0.0, 0.0).normalize_or(fallback), fallback);
+        // Length 2 is a normal input: (0, 0, 2) normalizes to (0, 0, 1), not the fallback.
+        let other = Vec3::new(-1.0, -1.0, -1.0);
+        assert_eq!(
+            Vec3::new(0.0, 0.0, 2.0).normalize_or(other),
+            Vec3::new(0.0, 0.0, 1.0)
+        );
+    }
 }
