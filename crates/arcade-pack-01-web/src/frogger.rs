@@ -799,3 +799,16 @@ mod tests {
         assert!(g.contract_error().is_err());
     }
 }
+
+#[cfg(test)]
+mod wrap_x_period_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn wrap_x_keeps_values_below_period_and_wraps_past_it() {
+        // Below the period (13.0): unchanged. Kills COLS_F = 12 (would give 0.35).
+        assert!((wrap_x(12.35) - 12.35).abs() < 1e-9);
+        // Past the period: 13.65 - 13.0 = 0.65. Kills COLS_F = 14 (would give 13.65).
+        assert!((wrap_x(13.65) - 0.65).abs() < 1e-9);
+    }
+}
