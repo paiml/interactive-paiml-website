@@ -2068,7 +2068,7 @@ mod call_depth_and_gas_ceilings {
 }
 
 #[cfg(test)]
-mod stdout_cap_edge {
+mod webos_edges {
     use super::*;
 
     #[test]
@@ -2088,11 +2088,6 @@ mod stdout_cap_edge {
         assert_eq!(ctx.stdout.len(), 262_143);
         assert_eq!(ctx.fault, None);
     }
-}
-
-#[cfg(test)]
-mod env_quota_edge {
-    use super::*;
 
     #[test]
     fn env_set_total_65_536_bytes_accepted_and_one_more_refused() {
@@ -2106,6 +2101,10 @@ mod env_quota_edge {
         );
         assert_eq!(k.env_bytes, 65_536);
         assert_eq!(k.cgroup.oom_kills, 1);
+        assert_eq!(
+            k.last_signal.as_deref(),
+            Some("SIGKILL (OOMKill: env quota)")
+        );
     }
 
     #[test]
