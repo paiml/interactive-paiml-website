@@ -346,3 +346,49 @@ mod doubling_floor_pins_800 {
         assert_eq!(doubling(1.05e-9), "doubles in ~660140172 bets");
     }
 }
+
+#[cfg(test)]
+mod param_edges {
+    use super::*;
+
+    #[test]
+    fn win_prob_bounds_are_5_and_95() {
+        let p = &MODEL.params[0];
+        assert!(p.valid(5.0));
+        assert!(!p.valid(4.0));
+        assert!(p.valid(94.0));
+        assert!(p.valid(95.0));
+        assert!(!p.valid(96.0));
+    }
+
+    #[test]
+    fn gain_bounds_are_10_and_300() {
+        let p = &MODEL.params[1];
+        assert!(p.valid(10.0));
+        assert!(!p.valid(5.0));
+        assert!(p.valid(295.0));
+        assert!(p.valid(300.0));
+        assert!(!p.valid(305.0));
+    }
+
+    #[test]
+    fn loss_bounds_are_10_and_100() {
+        let p = &MODEL.params[2];
+        assert!(p.valid(10.0));
+        assert!(!p.valid(5.0));
+        assert!(p.valid(95.0));
+        assert!(p.valid(100.0));
+        assert!(!p.valid(105.0));
+    }
+
+    #[test]
+    fn kelly_mult_bounds_are_0_and_3() {
+        let p = &MODEL.params[3];
+        assert!(p.valid(0.0));
+        assert!(!p.valid(-0.05));
+        assert!(p.valid(0.5));
+        assert!(p.valid(2.95));
+        assert!(p.valid(3.0));
+        assert!(!p.valid(3.05));
+    }
+}
