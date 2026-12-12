@@ -570,6 +570,7 @@ mod canvas_ceiling_and_sp500_reset_pins {
 
     #[test]
     fn canvas_dims_ceilings_rounding_and_css_floor() {
+        assert_dims((2600.0, 1500.0), (2560, 1440));
         assert_dims((5000.0, 3000.0), (2560, 1440));
         assert_dims((2500.0, 1400.0), (2500, 1400));
         assert_dims((100.5, 50.5), (101, 51));
