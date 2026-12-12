@@ -254,3 +254,24 @@ mod tests {
         assert!(matches!(blocks[5], MdBlock::Paragraph(_)));
     }
 }
+
+#[cfg(test)]
+mod ipw503_heading_dash_pins {
+    use super::*;
+
+    #[test]
+    fn heading_levels_two_and_three_and_missing_space_pins() {
+        assert_eq!(parse_heading_line("## Two"), Some((4, "Two")));
+        assert_eq!(parse_heading_line("### Three"), Some((5, "Three")));
+        assert_eq!(parse_heading_line("#nospace"), None);
+        assert_eq!(parse_heading_line("#"), None);
+    }
+
+    #[test]
+    fn dash_without_space_is_paragraph_not_bullet() {
+        assert_eq!(
+            parse_markdown("-item"),
+            vec![MdBlock::Paragraph(vec![MdSpan::Text("-item".into())])]
+        );
+    }
+}
