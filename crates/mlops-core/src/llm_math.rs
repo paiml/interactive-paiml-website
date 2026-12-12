@@ -696,3 +696,33 @@ pub fn compute_chinchilla_lifecycle(
         breakeven_billion_infer_tokens,
     }
 }
+
+#[cfg(test)]
+mod lora_kv_exact_tests {
+    use super::*;
+
+    #[rustfmt::skip]
+    fn spec(layers: usize, heads: usize, kv_heads: usize, head_dim: usize, mla: Option<usize>) -> ModelSpec {
+        ModelSpec { id: String::new(), display_name: String::new(), total_params_b: 1.0, active_params_b: 1.0, num_layers: layers, hidden_size: 4, num_heads: heads, num_kv_heads: kv_heads, head_dim, intermediate_size: 8, vocab_size: 1, tie_word_embeddings: true, mla_kv_dim: mla, sliding_window: None }
+    }
+
+    #[rustfmt::skip]
+    fn cfg(kv_dtype: KvCacheDtype) -> InferenceConfig {
+        InferenceConfig { weight_quant: QuantFormat::F16, kv_dtype, batch_size: 1, prompt_tokens: 1, seq_len: 1, paged_block_size: 1 }
+    }
+
+    #[test]
+    fn lora_params_attn_only_and_all_linear() {
+        let m = spec(3, 2, 1, 2, None);
+        assert!((lora_trainable_params(&m, 2, false) - 168.0).abs() < 1e-9);
+        assert!((lora_trainable_params(&m, 2, true) - 384.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn kv_bytes_mla_and_gqa() {
+        let mla = spec(61, 8, 8, 128, Some(576));
+        let gqa = spec(28, 8, 4, 128, None);
+        assert!((kv_bytes_per_token(&mla, &cfg(KvCacheDtype::Fp16)) - 70_272.0).abs() < 1e-9);
+        assert!((kv_bytes_per_token(&gqa, &cfg(KvCacheDtype::Int8)) - 28_672.0).abs() < 1e-9);
+    }
+}
