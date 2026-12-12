@@ -191,3 +191,28 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod step_clamp_guard_pins {
+    use super::StirlingEngineSim;
+    #[test]
+    fn non_positive_dt_is_a_no_op() {
+        for dt in [0.0, -1.0] {
+            let mut sim = StirlingEngineSim::new();
+            sim.step(dt);
+            assert_eq!(sim.steps, 0);
+            assert!(sim.theta.abs() < 1e-12);
+        }
+    }
+    #[test]
+    fn step_clamps_dt_to_band() {
+        let mut sim = StirlingEngineSim::new();
+        sim.step(0.2);
+        assert_eq!(sim.steps, 1);
+        assert!((sim.theta - 0.15).abs() < 1e-9);
+        sim = StirlingEngineSim::new();
+        sim.step(0.0001);
+        assert_eq!(sim.steps, 1);
+        assert!((sim.theta - 0.003).abs() < 1e-9);
+    }
+}
