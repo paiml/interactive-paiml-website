@@ -1070,3 +1070,46 @@ mod apply_controls_pin_tests {
         assert_eq!(sim.shots.len(), 8, "ninth refused");
     }
 }
+
+#[cfg(test)]
+mod ticket_485_lane_miss_identity_tests {
+    use super::*;
+
+    fn near(got: f32, want: f32) {
+        assert!((got - want).abs() <= 1e-6, "got {got}, want {want}");
+    }
+
+    #[test]
+    fn lane_miss_keeps_survivor_values_and_high_score() {
+        // Shot on lane 5 (z 0.5, prev 0.4), enemy on lane 4 (z 0.45, prev 0.6).
+        // Lanes differ, so no hit: high score stays 0, both values are untouched.
+        let mut sim = TempestSim::new(1);
+        sim.enemies.clear();
+        sim.shots.clear();
+        sim.shots.push(TempestShot {
+            lane: 5,
+            z: 0.5,
+            prev_z: 0.4,
+        });
+        sim.enemies.push(TempestEnemy {
+            lane: 4,
+            z: 0.45,
+            prev_z: 0.6,
+            speed: 0.2,
+            kind: 1,
+            flip_cd: 1.5,
+            phase: 0.0,
+        });
+        sim.resolve_collisions();
+        assert_eq!(
+            sim.high_score, 0,
+            "a lane miss must not raise the high score"
+        );
+        assert_eq!(sim.shots[0].lane, 5, "surviving shot keeps lane 5");
+        near(sim.shots[0].z, 0.5);
+        near(sim.shots[0].prev_z, 0.4);
+        assert_eq!(sim.enemies[0].lane, 4, "surviving enemy keeps lane 4");
+        near(sim.enemies[0].z, 0.45);
+        near(sim.enemies[0].prev_z, 0.6);
+    }
+}
