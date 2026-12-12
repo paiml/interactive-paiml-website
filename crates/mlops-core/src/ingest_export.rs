@@ -699,3 +699,41 @@ mod job_name_truncation_pins {
         assert_eq!(dns_name(&input), "a".repeat(56));
     }
 }
+
+#[cfg(test)]
+mod config_edge_pins {
+    use super::*;
+
+    fn mla_dim(extra: &str) -> Option<usize> {
+        let json =
+            format!(r#"{{"num_hidden_layers":1,"hidden_size":8,"num_attention_heads":2{extra}}}"#);
+        parse_hf_config_json(&json)
+            .expect("base config parses")
+            .mla_kv_dim
+    }
+
+    #[test]
+    fn vocab_size_one_over_cap_is_refused_by_name() {
+        let json = r#"{"num_hidden_layers":1,"hidden_size":8,"num_attention_heads":2,"vocab_size":16777217}"#;
+        let err = parse_hf_config_json(json).expect_err("one over the size cap");
+        assert!(err.contains("vocab_size is over 16777216"), "{err}");
+    }
+
+    #[test]
+    fn mla_dim_defaults_rope_to_64() {
+        assert_eq!(mla_dim(r#","kv_lora_rank":512"#), Some(576));
+    }
+
+    #[test]
+    fn mla_dim_reads_explicit_rope() {
+        assert_eq!(
+            mla_dim(r#","kv_lora_rank":512,"qk_rope_head_dim":32"#),
+            Some(544)
+        );
+    }
+
+    #[test]
+    fn mla_dim_needs_kv_lora_rank() {
+        assert_eq!(mla_dim(r#","qk_rope_head_dim":32"#), None);
+    }
+}
