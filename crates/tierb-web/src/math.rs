@@ -547,6 +547,9 @@ mod camera_clamp_pin_tests {
         let mut neg = at(0.0, 4.0);
         neg.orbit(-0.1, 0.0);
         assert!(near(neg.yaw, TAU - 0.1, 1e-4));
+        let mut over = at(0.0, 4.0);
+        over.orbit(TAU + 0.1, 0.0);
+        assert!(near(over.yaw, 0.1, 1e-4));
     }
 
     #[test]
