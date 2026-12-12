@@ -1689,3 +1689,105 @@ mod compute_ai_input_steering_pin_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod battlezone_step_ufo_wave_pin_tests {
+    use super::*;
+
+    fn human_sim() -> BattlezoneSim {
+        let mut sim = BattlezoneSim::new(7);
+        sim.human_mode = true;
+        sim
+    }
+
+    fn far_enemy(kind: u8) -> EnemyTank {
+        let mut e = BattlezoneSim::new(7).enemies[0];
+        (e.x, e.z, e.kind) = (30.0, 0.0, kind);
+        e
+    }
+
+    #[test]
+    fn step_clamps_dt_to_0_05_and_turn_to_1() {
+        // dt 0.2 clamps to 0.05 and turn 2.0 clamps to 1.0: yaw = 1.0 * 1.75 * 0.05 = 0.0875.
+        let mut sim = human_sim();
+        sim.step(
+            0.2,
+            BattlezoneInput {
+                turn: 2.0,
+                ..Default::default()
+            },
+        );
+        assert!((sim.pyaw - 0.0875).abs() < 1e-5, "yaw {}", sim.pyaw);
+    }
+
+    #[test]
+    fn step_clamps_throttle_to_1_at_yaw_zero() {
+        // throttle 5.0 clamps to 1.0. At yaw 0 forward is (0, 0, -1), so move is 12 * 0.05 = 0.6 in -z.
+        let mut sim = human_sim();
+        sim.step(
+            0.05,
+            BattlezoneInput {
+                throttle: 5.0,
+                ..Default::default()
+            },
+        );
+        assert!(sim.px.abs() < 1e-6, "x {} must be 0", sim.px);
+        assert!((sim.pz + 0.6).abs() < 1e-5, "z {} must be -0.6", sim.pz);
+    }
+
+    #[test]
+    fn ufo_timer_expiry_spawns_kind_2_and_resets_to_14() {
+        // Timer 0.01 - 0.05 is below zero with no kind 2 alive, so one kind 2 spawns.
+        let mut sim = human_sim();
+        sim.enemies = vec![far_enemy(1)];
+        sim.ufo_timer = 0.01;
+        sim.step(0.05, BattlezoneInput::default());
+        assert_eq!(sim.enemies.iter().filter(|e| e.kind == 2).count(), 1);
+        assert!((sim.ufo_timer - 14.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn wave_advances_when_only_kind_2_remains() {
+        // Wave 1 to 2: count = (2 + min(2, 3)).min(5) = 4. Enemy 0 is kind 1 with hp 2.
+        let mut sim = human_sim();
+        sim.wave = 1;
+        sim.enemies = vec![far_enemy(2)];
+        sim.step(0.02, BattlezoneInput::default());
+        assert_eq!(sim.wave, 2);
+        assert_eq!(sim.enemies.len(), 4);
+        assert_eq!(sim.enemies[0].kind, 1);
+        assert_eq!(sim.enemies[0].hp, 2);
+    }
+
+    #[test]
+    fn wave_does_not_advance_while_a_kind_1_enemy_lives() {
+        // all(kind == 2) is false with a kind 1 enemy alive, so wave stays 1 (any would advance).
+        let mut sim = human_sim();
+        sim.wave = 1;
+        sim.enemies = vec![far_enemy(2), far_enemy(1)];
+        sim.step(0.02, BattlezoneInput::default());
+        assert_eq!(sim.wave, 1);
+        assert_eq!(sim.enemies.len(), 2);
+    }
+
+    #[test]
+    fn ufo_timer_above_zero_does_not_spawn() {
+        // Timer 0.06 - 0.05 = 0.01 > 0, so no kind 2 spawns and the timer keeps counting down.
+        let mut sim = human_sim();
+        sim.enemies = vec![far_enemy(1)];
+        sim.ufo_timer = 0.06;
+        sim.step(0.05, BattlezoneInput::default());
+        assert_eq!(sim.enemies.iter().filter(|e| e.kind == 2).count(), 0);
+        assert!((sim.ufo_timer - 0.01).abs() < 1e-5);
+    }
+
+    #[test]
+    fn ufo_timer_exactly_zero_spawns() {
+        // Timer 0.05 - 0.05 is exactly 0.0 in f32 (same dt constant), so the <= 0.0 side spawns.
+        let mut sim = human_sim();
+        sim.enemies = vec![far_enemy(1)];
+        sim.ufo_timer = 0.05;
+        sim.step(0.05, BattlezoneInput::default());
+        assert_eq!(sim.enemies.iter().filter(|e| e.kind == 2).count(), 1);
+    }
+}
