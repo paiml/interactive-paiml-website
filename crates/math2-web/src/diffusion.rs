@@ -528,3 +528,36 @@ mod tests {
         assert_eq!(sim.scenario(), DiffusionScenario::ForwardOuAndReverseOde);
     }
 }
+
+#[cfg(test)]
+mod vp_clamp_tests {
+    use super::*;
+
+    #[test]
+    fn negative_t_clamps_to_zero_alpha_and_beta() {
+        let at_zero = vp_schedule(0.0, 0.1, 6.0);
+        let below = vp_schedule(-0.5, 0.1, 6.0);
+        assert_eq!(below.0.to_bits(), at_zero.0.to_bits());
+        assert_eq!(below.1.to_bits(), at_zero.1.to_bits());
+        assert_eq!(below.2.to_bits(), at_zero.2.to_bits());
+        assert_eq!(at_zero.1.to_bits(), 1.0_f64.to_bits());
+        assert!((below.0 - 0.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn large_t_clamps_to_one_alpha_and_beta() {
+        let at_one = vp_schedule(1.0, 0.1, 6.0);
+        let above = vp_schedule(1.5, 0.1, 6.0);
+        assert_eq!(above.0.to_bits(), at_one.0.to_bits());
+        assert_eq!(above.1.to_bits(), at_one.1.to_bits());
+        assert_eq!(above.2.to_bits(), at_one.2.to_bits());
+        assert!((at_one.0 - 6.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn sigma_sq_floor_holds_at_zero_time() {
+        let (_, alpha, sigma_sq) = vp_schedule(0.0, 0.1, 6.0);
+        assert_eq!(alpha.to_bits(), 1.0_f64.to_bits());
+        assert_eq!(sigma_sq.to_bits(), 1e-7_f64.to_bits());
+    }
+}
