@@ -772,27 +772,62 @@ mod coupled_bounds_pin {
         }
     }
 
+    // Each case: 4*diff*dt (CFL) or (beta+sigma+gamma)*dt (rate) compared with its limit.
+    // Clamped dt = floor3(limit / sum), floor3 rounds down to a multiple of 0.001.
+
     #[test]
-    fn enforce_coupled_bounds_clamps_dt_only_past_cfl_and_rate_limits() {
-        // CFL side: 4*0.479_9*0.5 = 0.9598 is under 0.960, so dt stays 0.5.
-        let mut under_cfl = params(0.1, 0.1, 0.1, 0.479_9, 0.5);
-        enforce_coupled_bounds(&mut under_cfl);
-        assert!((under_cfl.dt - 0.5).abs() < EPS);
+    fn cfl_at_0_960_keeps_dt() {
+        // 4*0.48*0.5 is exactly 0.960 in binary, not over, dt stays 0.5.
+        let mut p = params(0.1, 0.1, 0.1, 0.48, 0.5);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.5).abs() < EPS);
+    }
+
+    #[test]
+    fn cfl_0_959_8_keeps_dt() {
+        // 4*0.479_9*0.5 = 0.9598 is under 0.960, dt stays 0.5.
+        let mut p = params(0.1, 0.1, 0.1, 0.479_9, 0.5);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.5).abs() < EPS);
+    }
+
+    #[test]
+    fn cfl_0_960_2_clamps_dt_to_0_499() {
         // 4*0.480_1*0.5 = 0.9602 is over 0.960: dt = floor3(0.960 / 1.9204) = 0.499.
-        let mut over_cfl = params(0.1, 0.1, 0.1, 0.480_1, 0.5);
-        enforce_coupled_bounds(&mut over_cfl);
-        assert!((over_cfl.dt - 0.499).abs() < EPS);
+        let mut p = params(0.1, 0.1, 0.1, 0.480_1, 0.5);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.499).abs() < EPS);
+    }
+
+    #[test]
+    fn cfl_0_98_clamps_dt_to_0_342() {
         // 4*0.70*0.35 = 0.98 is over 0.960: dt = floor3(0.960 / 2.8) = 0.342.
-        let mut wide_cfl = params(0.1, 0.1, 0.1, 0.70, 0.35);
-        enforce_coupled_bounds(&mut wide_cfl);
-        assert!((wide_cfl.dt - 0.342).abs() < EPS);
-        // Rate side: 2.2*0.431_5 = 0.9493 is under 0.950, so dt stays 0.431_5.
-        let mut under_rate = params(0.8, 0.7, 0.7, 0.0, 0.431_5);
-        enforce_coupled_bounds(&mut under_rate);
-        assert!((under_rate.dt - 0.431_5).abs() < EPS);
+        let mut p = params(0.1, 0.1, 0.1, 0.70, 0.35);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.342).abs() < EPS);
+    }
+
+    #[test]
+    fn rate_at_0_950_keeps_dt() {
+        // (1.0+0.5+0.5)*0.475 is exactly 0.950 in binary, not over, dt stays 0.475.
+        let mut p = params(1.0, 0.5, 0.5, 0.0, 0.475);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.475).abs() < EPS);
+    }
+
+    #[test]
+    fn rate_0_949_3_keeps_dt() {
+        // 2.2*0.431_5 = 0.9493 is under 0.950, dt stays 0.431_5.
+        let mut p = params(0.8, 0.7, 0.7, 0.0, 0.431_5);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.431_5).abs() < EPS);
+    }
+
+    #[test]
+    fn rate_0_950_4_clamps_dt_to_0_431() {
         // 2.2*0.432_0 = 0.9504 is over 0.950: dt = floor3(0.950 / 2.2) = 0.431.
-        let mut over_rate = params(0.8, 0.7, 0.7, 0.0, 0.432_0);
-        enforce_coupled_bounds(&mut over_rate);
-        assert!((over_rate.dt - 0.431).abs() < EPS);
+        let mut p = params(0.8, 0.7, 0.7, 0.0, 0.432_0);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.431).abs() < EPS);
     }
 }
