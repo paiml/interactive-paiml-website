@@ -725,3 +725,23 @@ mod tests {
         assert!(race[0][0].points <= 38 * 3);
     }
 }
+
+#[cfg(test)]
+mod match_points_tuple_pins {
+    use super::*;
+
+    #[test]
+    fn home_win_awards_three_points_to_home() {
+        assert_eq!(match_points_tuple(4, 2), (3, 0, 1, 0, 0));
+    }
+
+    #[test]
+    fn away_win_awards_three_points_to_away() {
+        assert_eq!(match_points_tuple(1, 3), (0, 3, 0, 1, 0));
+    }
+
+    #[test]
+    fn draw_splits_one_point_each() {
+        assert_eq!(match_points_tuple(5, 5), (1, 1, 0, 0, 1));
+    }
+}
