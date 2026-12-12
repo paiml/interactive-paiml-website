@@ -261,3 +261,47 @@ checked_at = ""
         let _ = fs::remove_dir_all(&bad_toml);
     }
 }
+
+#[cfg(test)]
+mod boundary_pins {
+    use super::*;
+
+    fn collect(html: &str) -> (usize, BTreeSet<String>) {
+        let dir = std::env::temp_dir().join(format!("ipaiml-links-bound-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let doc = Html::parse_document(html);
+        let mut ext = BTreeSet::new();
+        let broken = collect_page_links(&doc, "boundary.html", &dir, &mut ext, &mut Vec::new());
+        let _ = fs::remove_dir_all(&dir);
+        (broken, ext)
+    }
+
+    #[test]
+    fn x_intent_excluded_only_with_trailing_slash() {
+        let (broken, ext) = collect(
+            r#"<a href="https://x.com/intent/tweet">t</a><a href="https://x.com/intent">n</a>"#,
+        );
+        assert_eq!(broken, 0);
+        assert_eq!(ext, BTreeSet::from(["https://x.com/intent".to_string()]));
+    }
+
+    #[test]
+    fn linkedin_sharing_excluded_only_with_trailing_slash() {
+        let (broken, ext) = collect(
+            r#"<a href="https://www.linkedin.com/sharing/share-offsite/">s</a><a href="https://www.linkedin.com/sharing">n</a>"#,
+        );
+        assert_eq!(broken, 0);
+        assert_eq!(
+            ext,
+            BTreeSet::from(["https://www.linkedin.com/sharing".to_string()])
+        );
+    }
+
+    #[test]
+    fn http_scheme_tracked_and_single_slash_not() {
+        let (broken, ext) =
+            collect(r#"<a href="http://example.org/ok">h</a><a href="http:/example.org/x">s</a>"#);
+        assert_eq!(broken, 0);
+        assert_eq!(ext, BTreeSet::from(["http://example.org/ok".to_string()]));
+    }
+}
