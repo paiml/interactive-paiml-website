@@ -330,3 +330,43 @@ mod parse_i32_fmt_pin_tests {
         assert_eq!(fmt_fixed2(-0.004), "0.00");
     }
 }
+
+#[cfg(test)]
+mod cos_sin_compact_pin_tests {
+    use super::*;
+    use core::f64::consts::{FRAC_PI_2, PI, TAU};
+
+    fn near(got: f64, want: f64, tol: f64) {
+        assert!((got - want).abs() < tol, "got {got}, want {want}");
+    }
+
+    #[test]
+    fn cos_compact_pins_exact_points_and_branch_sides() {
+        assert_eq!(cos_compact(0.0), 1.0);
+        assert_eq!(cos_compact(PI), -1.0);
+        near(cos_compact(TAU), 1.0, 1e-12);
+        near(cos_compact(FRAC_PI_2), 0.0, 1e-7);
+        near(cos_compact(-0.5), 0.8775826, 1e-6);
+        // PI/2 threshold: 5 percent either side.
+        near(cos_compact(0.95 * FRAC_PI_2), 0.0784591, 1e-6);
+        near(cos_compact(1.05 * FRAC_PI_2), -0.0784591, 1e-6);
+        // PI threshold (reflection by TAU - a): 5 percent either side.
+        near(cos_compact(0.95 * PI), -0.9876883, 1e-6);
+        near(cos_compact(1.05 * PI), -0.9876883, 1e-6);
+        near(cos_compact(-1.05 * PI), -0.9876883, 1e-6);
+    }
+
+    #[test]
+    fn sin_compact_pins_exact_points_and_branch_sides() {
+        near(sin_compact(0.0), 0.0, 1e-7);
+        near(sin_compact(FRAC_PI_2), 1.0, 1e-12);
+        near(sin_compact(-FRAC_PI_2), -1.0, 1e-12);
+        near(sin_compact(PI), 0.0, 1e-7);
+        // Reaches the cos_compact PI/2 threshold from both sides.
+        near(sin_compact(PI / 40.0), 0.0784591, 1e-6);
+        near(sin_compact(-PI / 40.0), -0.0784591, 1e-6);
+        // Reaches the cos_compact PI threshold from both sides.
+        near(sin_compact(-0.95 * FRAC_PI_2), -0.9969173, 1e-6);
+        near(sin_compact(-1.05 * FRAC_PI_2), -0.9969173, 1e-6);
+    }
+}
