@@ -728,3 +728,30 @@ mod tests {
         assert_eq!(clamp_raw_comp(f64::NAN), 0.0);
     }
 }
+
+#[cfg(test)]
+mod clamp_raw_comp_bound_pins {
+    use super::*;
+
+    const TOL: f64 = 1e-9;
+
+    #[test]
+    fn clamp_raw_comp_caps_above_positive_bound() {
+        assert!((clamp_raw_comp(10_400.0) - 10_000.0).abs() < TOL);
+    }
+
+    #[test]
+    fn clamp_raw_comp_keeps_value_below_positive_bound() {
+        assert!((clamp_raw_comp(9_600.0) - 9_600.0).abs() < TOL);
+    }
+
+    #[test]
+    fn clamp_raw_comp_caps_below_negative_bound() {
+        assert!((clamp_raw_comp(-10_400.0) + 10_000.0).abs() < TOL);
+    }
+
+    #[test]
+    fn clamp_raw_comp_keeps_value_above_negative_bound() {
+        assert!((clamp_raw_comp(-9_600.0) - -9_600.0).abs() < TOL);
+    }
+}
