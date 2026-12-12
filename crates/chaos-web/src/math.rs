@@ -261,3 +261,43 @@ impl SceneBatch {
         }
     }
 }
+
+#[cfg(test)]
+mod cm_580_geometry_pins {
+    use super::*;
+
+    fn zoomed(factor: f32) -> f32 {
+        let mut cam = Camera3D::new(Vec3::default(), 0.0, 0.0, 10.0);
+        cam.zoom(factor);
+        cam.distance
+    }
+
+    #[test]
+    fn cross_is_right_handed_and_zero_normalizes_to_up() {
+        let c = Vec3::new(1.0, 2.0, 3.0).cross(Vec3::new(4.0, 5.0, 6.0));
+        assert!((c.x + 3.0).abs() < 1e-5 && (c.y - 6.0).abs() < 1e-5);
+        assert!((c.z + 3.0).abs() < 1e-5);
+        assert!((Vec3::default().normalize().y - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn zoom_clamps_floor_and_ceiling() {
+        assert!((zoomed(0.0) - 10.0).abs() < 1e-5);
+        assert!((zoomed(0.115) - 1.2).abs() < 1e-5);
+        assert!((zoomed(0.125) - 1.25).abs() < 1e-5);
+        assert!((zoomed(5.8) - 58.0).abs() < 1e-4);
+        assert!((zoomed(6.2) - 60.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn push_ring_zero_segments_adds_nothing_one_segment_closes_turn() {
+        let mut none = SceneBatch::new();
+        none.push_ring(Vec3::default(), 1.0, 0, CYAN);
+        assert!(none.lines.is_empty());
+        let mut one = SceneBatch::new();
+        one.push_ring(Vec3::default(), 1.0, 1, CYAN);
+        assert_eq!(one.lines.len(), 14);
+        assert!((one.lines[0] - 1.0).abs() < 1e-5 && one.lines[2].abs() < 1e-5);
+        assert!((one.lines[7] - 1.0).abs() < 1e-5 && one.lines[9].abs() < 1e-5);
+    }
+}
