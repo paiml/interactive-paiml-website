@@ -543,3 +543,33 @@ mod tests {
         assert_eq!(sim.steps, 0);
     }
 }
+
+#[cfg(test)]
+mod share_bounds_pins {
+    use super::*;
+
+    fn with_shares(pce_weight_pct: f64, benefit_share_pct: f64) -> WageProdParams {
+        WageProdParams {
+            base_year: 1973,
+            focus_year: 2024,
+            pce_weight_pct,
+            benefit_share_pct,
+        }
+    }
+
+    #[test]
+    fn pce_weight_100_and_benefit_share_40_upper_bounds_pinned_lower_at_zero() {
+        assert!(with_shares(50.0, 19.0).bounds_valid());
+        assert!(with_shares(100.0, 19.0).bounds_valid());
+        assert!(!with_shares(100.5, 19.0).bounds_valid());
+        assert!(with_shares(0.0, 19.0).bounds_valid());
+        assert!(!with_shares(-0.5, 19.0).bounds_valid());
+        assert!(with_shares(50.0, 40.0).bounds_valid());
+        assert!(!with_shares(50.0, 40.2).bounds_valid());
+        assert!(with_shares(50.0, 0.0).bounds_valid());
+        assert!(!with_shares(50.0, -0.5).bounds_valid());
+        assert!(check_share_bounds(&with_shares(100.0, 40.0)).is_ok());
+        let err = check_share_bounds(&with_shares(50.0, 40.2)).unwrap_err();
+        assert!(err.contains("benefit_share_pct=40.20"));
+    }
+}

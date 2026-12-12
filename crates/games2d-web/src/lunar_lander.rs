@@ -426,3 +426,41 @@ mod tests {
         let _ = g.terrain_y(WORLD_W + 50.0);
     }
 }
+
+#[cfg(test)]
+mod touchdown_axis_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn safe_touchdown_pins_vy_vx_theta_at_and_around_thresholds() {
+        let mut g = LunarLanderGame::new(8003);
+        g.x = 0.5 * (g.pad_min + g.pad_max);
+        g.vx = 0.0;
+        g.vy = -10.0;
+        g.theta = 0.0;
+        assert!(g.is_safe_touchdown());
+
+        g.vy = -28.0;
+        assert!(g.is_safe_touchdown());
+        g.vy = -27.5;
+        assert!(g.is_safe_touchdown());
+        g.vy = -28.5;
+        assert!(!g.is_safe_touchdown());
+        g.vy = -10.0;
+
+        g.vx = 18.0;
+        assert!(g.is_safe_touchdown());
+        g.vx = 17.5;
+        assert!(g.is_safe_touchdown());
+        g.vx = 18.5;
+        assert!(!g.is_safe_touchdown());
+        g.vx = 0.0;
+
+        g.theta = 0.25;
+        assert!(g.is_safe_touchdown());
+        g.theta = 0.245;
+        assert!(g.is_safe_touchdown());
+        g.theta = 0.255;
+        assert!(!g.is_safe_touchdown());
+    }
+}
