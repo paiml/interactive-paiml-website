@@ -644,3 +644,63 @@ mod step_clamp_wrap_pins_706 {
         assert_eq!(sim.cursor_year, 1966);
     }
 }
+
+#[cfg(test)]
+mod bounds_valid_limits_pins_722 {
+    use super::*;
+
+    #[test]
+    fn default_params_are_within_bounds() {
+        assert!(PhillipsParams::default().bounds_valid());
+    }
+
+    #[test]
+    fn pi_e_pct_upper_limit_is_inclusive_at_10() {
+        let base = PhillipsParams::default();
+        assert!(PhillipsParams {
+            pi_e_pct: 9.6,
+            ..base
+        }
+        .bounds_valid());
+        assert!(PhillipsParams {
+            pi_e_pct: 10.0,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!PhillipsParams {
+            pi_e_pct: 10.4,
+            ..base
+        }
+        .bounds_valid());
+    }
+
+    #[test]
+    fn beta_slope_upper_limit_is_2() {
+        let base = PhillipsParams::default();
+        assert!(PhillipsParams {
+            beta_slope: 1.92,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!PhillipsParams {
+            beta_slope: 2.08,
+            ..base
+        }
+        .bounds_valid());
+    }
+
+    #[test]
+    fn nairu_shift_lower_and_upper_limits_are_plus_minus_2() {
+        let base = PhillipsParams::default();
+        assert!(PhillipsParams {
+            nairu_shift_pct: -1.92,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!PhillipsParams {
+            nairu_shift_pct: 2.08,
+            ..base
+        }
+        .bounds_valid());
+    }
+}
