@@ -259,3 +259,27 @@ pub(crate) mod bench {
         check_controls(id, fields);
     }
 }
+
+#[cfg(test)]
+mod rounding_and_boundary_pins {
+    use super::*;
+
+    #[test]
+    fn fixed2_read_rounds_half_away_from_zero() {
+        let fields = [Field::fixed2("a", 0.0, 1.0, 0.25)];
+        assert_eq!(parse("a=0.125", &fields).unwrap()[0], 0.13);
+        assert_eq!(parse("a=0.124", &fields).unwrap()[0], 0.12);
+    }
+
+    #[test]
+    fn int_rounds_half_away_from_zero() {
+        assert_eq!(int(2.5), "3");
+        assert_eq!(int(0.4), "0");
+    }
+
+    #[test]
+    fn p_text_threshold_is_strict_below() {
+        assert_eq!(p_text(1e-4), "p = 0.0001");
+        assert_eq!(p_text(9.999e-5), "p is below 0.0001");
+    }
+}
