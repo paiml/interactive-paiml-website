@@ -321,6 +321,22 @@ mod tests {
         assert!((h - 0.25).abs() < 0.02, "{h}");
     }
 
+    /// By hand: half-and-half at generation 0 is 0.5 at any size; at size 2 one generation
+    /// keeps 1 - 0.5/2 = 0.75 of it, so 0.375.
+    #[test]
+    fn drift_heterozygosity_edges() {
+        assert!((drift_heterozygosity(50.0, 0.0) - 0.5).abs() < 1e-12);
+        assert!((drift_heterozygosity(2.0, 1.0) - 0.375).abs() < 1e-12);
+    }
+
+    /// By hand: both runs sit at 0.5 with centre 0.5, so every deviation is 0 and the
+    /// spread is 0; the slack is the 0.03 floor.
+    #[test]
+    fn slack_never_under_floor() {
+        let runs = vec![vec![0.5], vec![0.5]];
+        assert!((slack(&runs, 0, 0.5) - 0.03).abs() < 1e-12);
+    }
+
     /// The page's contract, and the two ways to break it.
     #[test]
     fn neutral_drift_matches_theory_and_selection_does_not() {
