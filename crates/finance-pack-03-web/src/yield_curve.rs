@@ -471,3 +471,26 @@ mod tests {
         assert!(sim.metric_text().is_ascii());
     }
 }
+
+#[cfg(test)]
+mod nelson_siegel_forward_explicit_cases {
+    use super::*;
+
+    #[test]
+    fn forward_matches_hand_derived_values_at_explicit_taus() {
+        let params = YieldCurveParams {
+            year: 2020,
+            beta0: 4.0,
+            beta1: -2.0,
+            beta2: 1.5,
+            lambda: 2.0,
+        };
+        // tau 4.0: x = 4.0 / 2.0 = 2.0, e^-2 = 0.135_335_283;
+        // f = 4 + e^-2 * (-2 + 1.5 * 2) = 4 + e^-2 * 1 = 4.135_335_283
+        let at_four = nelson_siegel_forward(&params, 4.0);
+        assert!((at_four - 4.135_335_283).abs() < 1e-9);
+        // tau -3.0 clamps to 0: x = 0, e^0 = 1, f = 4 - 2 = 2.0
+        let at_minus_three = nelson_siegel_forward(&params, -3.0);
+        assert!((at_minus_three - 2.0).abs() < 1e-9);
+    }
+}
