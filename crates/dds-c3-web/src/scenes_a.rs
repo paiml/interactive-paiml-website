@@ -588,3 +588,36 @@ pub fn build_random_split_conveyor(
     }
     batch.point_size = 11.0;
 }
+
+#[cfg(test)]
+mod anim_ease_pins {
+    use super::anim_ease;
+
+    const TOL: f32 = 1e-6;
+
+    #[test]
+    fn override_beats_reduced_motion_and_motion() {
+        assert!((anim_ease(Some(0.3), false, 0.0, 2.0, 0.0) - 0.3).abs() < TOL);
+        assert!((anim_ease(Some(0.3), true, 0.0, 2.0, 0.0) - 0.3).abs() < TOL);
+    }
+
+    #[test]
+    fn reduced_motion_without_override_is_one() {
+        assert!((anim_ease(None, true, 0.0, 2.0, 0.0) - 1.0).abs() < TOL);
+    }
+
+    #[test]
+    fn ratio_is_t_over_dur_through_ease_out_cubic() {
+        assert!((anim_ease(None, false, 1.0, 2.0, 0.0) - 0.875).abs() < TOL);
+        assert!((anim_ease(None, false, 2.0, 2.0, 0.0) - 1.0).abs() < TOL);
+        assert!((anim_ease(None, false, 1.9, 2.0, 0.0) - 0.999_875).abs() < TOL);
+        assert!((anim_ease(None, false, 1.0, 4.0, 0.0) - 0.578_125).abs() < TOL);
+    }
+
+    #[test]
+    fn floor_clamps_ratio_from_below() {
+        assert!((anim_ease(None, false, 0.0, 2.0, 0.5) - 0.875).abs() < TOL);
+        assert!((anim_ease(None, false, 0.95, 2.0, 0.5) - 0.875).abs() < TOL);
+        assert!((anim_ease(None, false, 1.05, 2.0, 0.5) - 0.892_828_125).abs() < TOL);
+    }
+}
