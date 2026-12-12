@@ -432,3 +432,24 @@ mod tests {
         assert_eq!((fw, fh), (640, 360));
     }
 }
+
+#[cfg(test)]
+mod bounded_canvas_dims_pins {
+    use super::*;
+
+    #[test]
+    fn dpr_cap_and_mid_scale_hand_derived() {
+        // css 100 x 50 at dpr 9.0 clamps to the 2.5 cap: 250 x 125.
+        let (cap_w, cap_h, cap_scale) = bounded_canvas_dims(100.0, 50.0, 9.0);
+        assert_eq!((cap_w, cap_h), (250, 125));
+        assert!((cap_scale - 2.5).abs() < 1e-12);
+        // dpr 2.4 is 4 percent under the 2.5 cap: 240 x 120.
+        let (near_w, near_h, near_scale) = bounded_canvas_dims(100.0, 50.0, 2.4);
+        assert_eq!((near_w, near_h), (240, 120));
+        assert!((near_scale - 2.4).abs() < 1e-12);
+        // dpr 1.5 is mid-range, neither 1 nor the cap: 150 x 75.
+        let (mid_w, mid_h, mid_scale) = bounded_canvas_dims(100.0, 50.0, 1.5);
+        assert_eq!((mid_w, mid_h), (150, 75));
+        assert!((mid_scale - 1.5).abs() < 1e-12);
+    }
+}
