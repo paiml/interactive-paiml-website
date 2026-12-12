@@ -158,4 +158,21 @@ mod tests {
             assert!(allowlist.contains(&c), "off-token OKLCH_LUT color {c:?}");
         }
     }
+
+    #[test]
+    fn to_css_translucent_alpha_edges() {
+        // pct = (a * 100 + 127) / 255: a=0 -> 0, a=3 -> 1, a=254 -> 100.
+        assert_eq!(Color::rgba(0, 9, 10, 0).to_css(), "rgba(0,9,10,0.00)");
+        assert_eq!(Color::rgba(1, 2, 3, 3).to_css(), "rgba(1,2,3,0.01)");
+        assert_eq!(Color::rgba(1, 2, 3, 254).to_css(), "rgba(1,2,3,1.00)");
+    }
+
+    #[test]
+    fn oklch_sample_returns_lut_entry_for_each_index() {
+        // index = round(t * 63) clamped to 63, so t = k / 63 selects entry k.
+        for (k, &[r, g, b]) in OKLCH_LUT.iter().enumerate() {
+            let t = k as f64 / 63.0;
+            assert_eq!(oklch_sample(t), Color::rgb(r, g, b), "LUT index {k}");
+        }
+    }
 }
