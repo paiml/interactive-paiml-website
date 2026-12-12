@@ -573,3 +573,32 @@ mod share_bounds_pins {
         assert!(err.contains("benefit_share_pct=40.20"));
     }
 }
+
+#[cfg(test)]
+mod focus_year_cursor_clamp {
+    use super::*;
+
+    fn cursor_after_focus(focus_year: i32) -> i32 {
+        let mut sim = WageProductivitySim::new(WageRegime::GreatDivergence1973);
+        let params = WageProdParams {
+            focus_year,
+            ..WageProdParams::default()
+        };
+        sim.apply_params(params);
+        sim.cursor_year
+    }
+
+    #[test]
+    fn focus_year_at_end_year_kept_and_one_over_clamped_to_end() {
+        assert_eq!(cursor_after_focus(WAGE_END_YEAR), WAGE_END_YEAR);
+        assert_eq!(cursor_after_focus(WAGE_END_YEAR - 1), WAGE_END_YEAR - 1);
+        assert_eq!(cursor_after_focus(WAGE_END_YEAR + 1), WAGE_END_YEAR);
+    }
+
+    #[test]
+    fn focus_year_at_start_year_kept_and_one_under_clamped_to_start() {
+        assert_eq!(cursor_after_focus(WAGE_START_YEAR + 1), WAGE_START_YEAR + 1);
+        assert_eq!(cursor_after_focus(WAGE_START_YEAR), WAGE_START_YEAR);
+        assert_eq!(cursor_after_focus(WAGE_START_YEAR - 1), WAGE_START_YEAR);
+    }
+}
