@@ -552,3 +552,109 @@ mod tests {
         assert_eq!(sim.scenario, LifeScenario::GliderGun);
     }
 }
+
+#[cfg(test)]
+mod bounds_valid_pins {
+    use super::LifeParams;
+
+    fn base_valid() -> LifeParams {
+        let base = LifeParams::default();
+        assert!(base.bounds_valid());
+        base
+    }
+
+    #[test]
+    fn born_mask_range_and_parity() {
+        let base = base_valid();
+        assert!(!LifeParams {
+            born_mask: 0,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!LifeParams {
+            born_mask: 1,
+            ..base
+        }
+        .bounds_valid());
+        assert!(LifeParams {
+            born_mask: 2,
+            ..base
+        }
+        .bounds_valid());
+        assert!(LifeParams {
+            born_mask: 510,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!LifeParams {
+            born_mask: 511,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!LifeParams {
+            born_mask: 512,
+            ..base
+        }
+        .bounds_valid());
+    }
+
+    #[test]
+    fn survive_mask_range() {
+        let base = base_valid();
+        assert!(!LifeParams {
+            survive_mask: 0,
+            ..base
+        }
+        .bounds_valid());
+        assert!(LifeParams {
+            survive_mask: 1,
+            ..base
+        }
+        .bounds_valid());
+        assert!(LifeParams {
+            survive_mask: 511,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!LifeParams {
+            survive_mask: 512,
+            ..base
+        }
+        .bounds_valid());
+    }
+
+    #[test]
+    fn tick_hz_range() {
+        let base = base_valid();
+        assert!(!LifeParams { tick_hz: 0, ..base }.bounds_valid());
+        assert!(LifeParams { tick_hz: 1, ..base }.bounds_valid());
+        assert!(LifeParams {
+            tick_hz: 60,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!LifeParams {
+            tick_hz: 61,
+            ..base
+        }
+        .bounds_valid());
+    }
+
+    #[test]
+    fn grid_w_range() {
+        let base = base_valid();
+        assert!(!LifeParams { grid_w: 15, ..base }.bounds_valid());
+        assert!(LifeParams { grid_w: 16, ..base }.bounds_valid());
+        assert!(LifeParams { grid_w: 64, ..base }.bounds_valid());
+        assert!(!LifeParams { grid_w: 65, ..base }.bounds_valid());
+    }
+
+    #[test]
+    fn grid_h_range() {
+        let base = base_valid();
+        assert!(!LifeParams { grid_h: 15, ..base }.bounds_valid());
+        assert!(LifeParams { grid_h: 16, ..base }.bounds_valid());
+        assert!(LifeParams { grid_h: 36, ..base }.bounds_valid());
+        assert!(!LifeParams { grid_h: 37, ..base }.bounds_valid());
+    }
+}
