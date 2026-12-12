@@ -583,3 +583,19 @@ mod tests {
         assert!((auprc - 11.0 / 12.0).abs() < 1e-12, "auprc={auprc}");
     }
 }
+
+#[cfg(test)]
+mod ece_bins_clamp_tests {
+    use super::*;
+
+    #[test]
+    fn n04_equal_mass_ece_bins_clamp_to_two_through_twenty() {
+        // 40 scores i/40 with all labels positive: every equal-mass bin is non-empty.
+        let scores: Vec<f64> = (0..40).map(|i| f64::from(i) / 40.0).collect();
+        let labels = vec![1u8; 40];
+        let (_, bins_19) = compute_equal_mass_ece(&scores, &labels, 19);
+        assert_eq!(bins_19.len(), 19);
+        let (_, bins_21) = compute_equal_mass_ece(&scores, &labels, 21);
+        assert_eq!(bins_21.len(), 20);
+    }
+}
