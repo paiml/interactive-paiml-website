@@ -803,3 +803,33 @@ mod short_str_and_sha_hex_boundary_pins {
         assert_eq!(reader.finish(), Ok(()));
     }
 }
+
+#[cfg(test)]
+mod payload_block_inclusive_bound_pins {
+    use super::*;
+    #[test]
+    fn f32_and_str_blocks_accept_max_and_reject_one_past() {
+        let mut f = Vec::new();
+        push_u32(&mut f, 2);
+        push_f32(&mut f, 1.0);
+        push_f32(&mut f, 2.0);
+        assert_eq!(PayloadReader::new(&f).read_f32_block(2), Ok(vec![1.0, 2.0]));
+        f[0] = 3;
+        assert_eq!(
+            PayloadReader::new(&f).read_f32_block(2),
+            Err(AprError::InvalidModelData)
+        );
+        let mut s = Vec::new();
+        push_u32(&mut s, 2);
+        s.extend_from_slice(&[1, b'a', 1, b'b']);
+        assert_eq!(
+            PayloadReader::new(&s).read_str_block(1, 2),
+            Ok(vec!["a".into(), "b".into()])
+        );
+        s[0] = 3;
+        assert_eq!(
+            PayloadReader::new(&s).read_str_block(1, 2),
+            Err(AprError::InvalidModelData)
+        );
+    }
+}
