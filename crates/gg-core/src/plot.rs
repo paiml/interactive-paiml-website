@@ -704,6 +704,50 @@ pub fn volcano_spec(
 }
 
 #[cfg(test)]
+mod compile_frame_pins_566 {
+    use super::*;
+    use crate::ir::TextAlign::{Center, Start};
+    #[test]
+    fn tiny_panels_keep_frame_and_title_but_skip_axes_and_clip() {
+        let mut spec = histogram_spec("Mixed", &[1.0, 2.0], 2, 600.0, 200.0);
+        spec.facet.cols = 2;
+        spec.facet.gap_x = 560.0;
+        spec.panels.push(spec.panels[0].clone());
+        let frame = |px: f64, py: f64, pw: f64, ph: f64, fill: Color| PlotCmd::Rect {
+            x: px,
+            y: py,
+            w: pw,
+            h: ph,
+            fill: Some(fill),
+            stroke: Some(BORDER_SUBTLE),
+            stroke_width: 1.0,
+        };
+        let label = |px: f64, py: f64, text: &str, color: Color, size: f64, align: TextAlign| {
+            PlotCmd::Text {
+                x: px,
+                y: py,
+                text: text.into(),
+                color,
+                size,
+                align,
+            }
+        };
+        assert_eq!(
+            compile_plot(&spec).cmds,
+            vec![
+                frame(0.0, 0.0, 600.0, 200.0, BG_GROUND),
+                label(14.0, 20.0, "Mixed", TEXT_PRIMARY, 13.0, TextAlign::Start),
+                frame(12.0, 30.0, 24.0, 144.0, BG_SURFACE),
+                label(20.0, 44.0, "Distribution", TEXT_PRIMARY, 11.0, Start),
+                frame(596.0, 30.0, 24.0, 144.0, BG_SURFACE),
+                label(604.0, 44.0, "Distribution", TEXT_PRIMARY, 11.0, Start),
+                label(300.0, 192.0, "value | count", TEXT_MUTED, 10.0, Center),
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
 mod heatmap_boxplot_pins_560 {
     use super::*;
 
