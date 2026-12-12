@@ -711,3 +711,47 @@ mod tests {
         eprintln!("FP mlops baseline={bs1}:{bf1} probe={fs1}:{ff1}");
     }
 }
+
+#[cfg(test)]
+mod clamp_edge_pins {
+    use super::*;
+
+    #[test]
+    fn batch_clamps_to_one_through_sixty_four() {
+        let mut app = MlopsApp::new(7001);
+        app.set_batch(0);
+        assert_eq!(app.sim.train_cfg.micro_batch_size, 1);
+        assert_eq!(app.sim.infer_cfg.batch_size, 1);
+        app.set_batch(64);
+        assert_eq!(app.sim.train_cfg.micro_batch_size, 64);
+        assert_eq!(app.sim.infer_cfg.batch_size, 64);
+        app.set_batch(65);
+        assert_eq!(app.sim.train_cfg.micro_batch_size, 64);
+        assert_eq!(app.sim.infer_cfg.batch_size, 64);
+    }
+
+    #[test]
+    fn seq_len_clamps_to_512_through_131_072() {
+        let mut app = MlopsApp::new(7001);
+        app.set_seq_len(511);
+        assert_eq!(app.sim.train_cfg.seq_len, 512);
+        assert_eq!(app.sim.infer_cfg.seq_len, 512);
+        app.set_seq_len(131_072);
+        assert_eq!(app.sim.train_cfg.seq_len, 131_072);
+        assert_eq!(app.sim.infer_cfg.seq_len, 131_072);
+        app.set_seq_len(131_073);
+        assert_eq!(app.sim.train_cfg.seq_len, 131_072);
+        assert_eq!(app.sim.infer_cfg.seq_len, 131_072);
+    }
+
+    #[test]
+    fn dp_clamps_to_one_through_sixty_four() {
+        let mut app = MlopsApp::new(7001);
+        app.set_dp(0);
+        assert_eq!(app.sim.dist_cfg.dp, 1);
+        app.set_dp(64);
+        assert_eq!(app.sim.dist_cfg.dp, 64);
+        app.set_dp(65);
+        assert_eq!(app.sim.dist_cfg.dp, 64);
+    }
+}
