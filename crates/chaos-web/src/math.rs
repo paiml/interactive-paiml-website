@@ -320,4 +320,13 @@ mod ipw_629_orbit_pins {
         cam.orbit(0.0, 0.05);
         assert!((cam.pitch - 1.42).abs() < 1e-6);
     }
+    #[test]
+    fn orbit_pitch_within_5_percent_of_lower_bound() {
+        let mut inside = Camera3D::new(Vec3::default(), 0.0, 0.0, 10.0);
+        inside.orbit(0.0, -1.40);
+        assert!((inside.pitch + 1.40).abs() < 1e-6);
+        let mut outside = Camera3D::new(Vec3::default(), 0.0, 0.0, 10.0);
+        outside.orbit(0.0, -1.45);
+        assert!((outside.pitch + 1.42).abs() < 1e-6);
+    }
 }
