@@ -559,3 +559,44 @@ mod step_phase_threshold_pins {
         assert!((under_clamp.phase_sec - 0.24).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod housing_bounds_boundary_pins {
+    use super::*;
+
+    #[test]
+    fn housing_bounds_valid_down_rate_term_limits_pinned() {
+        let valid = HousingParams::default();
+        assert!(valid.bounds_valid());
+
+        // MAX_DOWN_PCT = 80.0: at-limit true; 80.5 kills a +1 move to 81; 82.0 is clearly above.
+        let mut params = valid;
+        params.down_pct = 80.0;
+        assert!(params.bounds_valid());
+        params.down_pct = 80.5;
+        assert!(!params.bounds_valid());
+        params.down_pct = 82.0;
+        assert!(!params.bounds_valid());
+
+        // MAX_RATE_PCT = 20.0: at-limit true; 20.4 is just above.
+        params = valid;
+        params.rate_pct = 20.0;
+        assert!(params.bounds_valid());
+        params.rate_pct = 20.4;
+        assert!(!params.bounds_valid());
+
+        // MIN_RATE_PCT = 0.5: at-limit true; 0.49 is just below.
+        params = valid;
+        params.rate_pct = 0.5;
+        assert!(params.bounds_valid());
+        params.rate_pct = 0.49;
+        assert!(!params.bounds_valid());
+
+        // MAX_TERM_YEARS = 40: at-limit true; 41 is the next integer above.
+        params = valid;
+        params.term_years = 40;
+        assert!(params.bounds_valid());
+        params.term_years = 41;
+        assert!(!params.bounds_valid());
+    }
+}
