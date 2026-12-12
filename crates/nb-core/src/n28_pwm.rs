@@ -261,6 +261,8 @@ mod tests {
         );
         assert!(counts_to_pwm(&[[1, 0, 0, 0]], 0.001).is_ok());
         assert!(counts_to_pwm(&[[4, 4, 4, 4]; 64], 4.0).is_ok());
+        // Upper pseudocount limit (inclusive): n = 16, denominator 116, (4 + 100*0.25)/116 = 29/116 = 0.25.
+        assert_eq!(counts_to_pwm(&[[4; 4]], 100.0), Ok(vec![[0.25; 4]]));
     }
 
     #[test]
