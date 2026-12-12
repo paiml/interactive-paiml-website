@@ -1269,10 +1269,12 @@ mod metric_scale_suffix_tolerance_straddle {
     }
 
     #[test]
-    fn scale_suffix_appears_only_beyond_1e3_tolerance() {
+    fn scale_suffix_tolerance_is_0_001_on_both_sides_of_1_0() {
         assert!(!metric_at(1.000_95).contains("scale="));
         assert!(!metric_at(1.000_975).contains("scale="));
         assert!(metric_at(1.001_025).contains("scale=1.00"));
         assert!(metric_at(1.001_05).contains("scale=1.00"));
+        assert!(!metric_at(0.999_05).contains("scale="));
+        assert!(metric_at(0.998_95).contains("scale="));
     }
 }
