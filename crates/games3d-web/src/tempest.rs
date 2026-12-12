@@ -648,3 +648,65 @@ mod tests {
         sim.step(-1.0, TempestInput::default());
     }
 }
+
+#[cfg(test)]
+mod g4_resolve_collisions_tests {
+    use super::*;
+
+    fn setup_with(shot: TempestShot, enemy: TempestEnemy) -> TempestSim {
+        let mut sim = TempestSim::new(1);
+        sim.enemies.clear();
+        sim.shots.clear();
+        sim.shots.push(shot);
+        sim.enemies.push(enemy);
+        sim
+    }
+
+    fn shot_at(lane: u8, z: f32, prev_z: f32) -> TempestShot {
+        TempestShot { lane, z, prev_z }
+    }
+
+    fn enemy_at(lane: u8, z: f32, prev_z: f32, kind: u8) -> TempestEnemy {
+        TempestEnemy {
+            lane,
+            z,
+            prev_z,
+            speed: 0.2,
+            kind,
+            flip_cd: 1.5,
+            phase: 0.0,
+        }
+    }
+
+    #[test]
+    fn g4_kind1_swept_hit_scores_250_and_removes_both() {
+        let mut sim = setup_with(shot_at(4, 0.5, 0.4), enemy_at(4, 0.45, 0.6, 1));
+        sim.resolve_collisions();
+        assert_eq!(sim.score, 250, "kind 1 swept hit must score 250");
+        assert_eq!(sim.high_score, 250, "high score must follow the 250 score");
+        assert_eq!(sim.swept_hits, 1, "one swept hit must be counted");
+        assert!(sim.shots.is_empty(), "a hit shot must be removed");
+        assert!(sim.enemies.is_empty(), "a hit enemy must be removed");
+    }
+
+    #[test]
+    fn g4_kind0_swept_hit_scores_150() {
+        let mut sim = setup_with(shot_at(4, 0.5, 0.4), enemy_at(4, 0.45, 0.6, 0));
+        sim.resolve_collisions();
+        assert_eq!(sim.score, 150, "kind 0 swept hit must score 150");
+        assert_eq!(sim.high_score, 150, "high score must follow the 150 score");
+        assert_eq!(sim.swept_hits, 1, "one swept hit must be counted");
+        assert!(sim.shots.is_empty(), "a hit shot must be removed");
+        assert!(sim.enemies.is_empty(), "a hit enemy must be removed");
+    }
+
+    #[test]
+    fn g4_lane_miss_scores_nothing_and_keeps_shot_and_enemy() {
+        let mut sim = setup_with(shot_at(5, 0.5, 0.4), enemy_at(4, 0.45, 0.6, 1));
+        sim.resolve_collisions();
+        assert_eq!(sim.score, 0, "a lane miss must score nothing");
+        assert_eq!(sim.swept_hits, 0, "a lane miss must not count a swept hit");
+        assert_eq!(sim.shots.len(), 1, "a missed shot below z 1.0 must survive");
+        assert_eq!(sim.enemies.len(), 1, "enemy on another lane must survive");
+    }
+}
