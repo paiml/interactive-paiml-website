@@ -910,12 +910,18 @@ mod ai_input_tests {
         assert!(!aim_at(0.4, 10.0).fire, "cos 0.921 is below the 0.94 cone");
         // cos(0.3) = 0.9553 is just above 0.94: must fire.
         assert!(aim_at(0.3, 10.0).fire, "cos 0.955 is above the 0.94 cone");
+        // cos(0.33) = 0.9460 is above 0.94 but below 0.95: must fire.
+        assert!(aim_at(0.33, 10.0).fire, "cos 0.946 is above the 0.94 cone");
     }
 
     #[test]
     fn fire_range_edge_at_75() {
         assert!(aim_at(0.0, 70.0).fire, "aligned target at 70 is in range");
         assert!(aim_at(0.0, 72.0).fire, "aligned target at 72 is in range");
+        assert!(
+            !aim_at(0.0, 76.0).fire,
+            "aligned target at 76 is out of range"
+        );
         assert!(
             !aim_at(0.0, 78.0).fire,
             "aligned target at 78 is out of range"
@@ -935,6 +941,8 @@ mod ai_input_tests {
         };
         assert_near(throttle(13.0), -0.5, "distance 13 is under 14");
         assert_near(throttle(13.5), -0.5, "distance 13.5 is under 14");
+        assert_near(throttle(13.95), -0.5, "distance 13.95 is under 14");
+        assert_near(throttle(14.05), 0.0, "distance 14.05 is not under 14");
         assert_near(throttle(14.0), 0.0, "distance exactly 14 is not under 14");
         assert_near(throttle(15.0), 0.0, "distance 15 is in the dead band");
         assert_near(throttle(31.0), 0.0, "distance 31 is in the dead band");
