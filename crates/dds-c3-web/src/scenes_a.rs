@@ -618,6 +618,6 @@ mod anim_ease_pins {
     fn floor_clamps_ratio_from_below() {
         assert!((anim_ease(None, false, 0.0, 2.0, 0.5) - 0.875).abs() < TOL);
         assert!((anim_ease(None, false, 0.95, 2.0, 0.5) - 0.875).abs() < TOL);
-        assert!((anim_ease(None, false, 1.05, 2.0, 0.5) - 0.892_828_125).abs() < TOL);
+        assert!((anim_ease(None, false, 1.05, 2.0, 0.5) - 0.892_828).abs() < TOL);
     }
 }
