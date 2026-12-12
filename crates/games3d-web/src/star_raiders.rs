@@ -707,4 +707,70 @@ mod ai_input_tests {
         let input = off.compute_ai_input();
         assert!(!input.fire, "aim cosine 0.878 is outside the 0.94 cone");
     }
+
+    fn sim_with(points: &[Vec3]) -> StarRaidersSim {
+        let mut sim = StarRaidersSim::new(1);
+        sim.pos = Vec3::default();
+        sim.quat = Quat::identity();
+        sim.enemies.clear();
+        for &p in points {
+            sim.enemies.push(ZylonFighter {
+                pos: p,
+                vel: Vec3::default(),
+                spin: 0.0,
+                hp: 1,
+                kind: 0,
+                fire_cd: 9.0,
+            });
+        }
+        sim
+    }
+
+    /// AI input for one fighter at `dist`, `theta` radians off the nose.
+    fn aim_at(theta: f32, dist: f32) -> StarRaidersInput {
+        let p = Vec3::new(0.0, dist * theta.sin(), -dist * theta.cos());
+        sim_with(&[p]).compute_ai_input()
+    }
+
+    #[test]
+    fn nearest_enemy_is_chased_not_farthest() {
+        let t = 0.2_f32;
+        let near = Vec3::new(0.0, 10.0 * t.sin(), -10.0 * t.cos());
+        let far = Vec3::new(0.0, 0.0, -40.0);
+        let input = sim_with(&[far, near]).compute_ai_input();
+        assert_near(input.pitch, 0.42, "AI must aim at the nearer fighter");
+        assert_near(input.throttle_delta, -0.5, "AI must use nearer distance 10");
+    }
+
+    #[test]
+    fn aim_cone_edge_at_0_94() {
+        // cos(0.4) = 0.9211 is inside the 0.92..0.94 band: must not fire.
+        assert!(!aim_at(0.4, 10.0).fire, "cos 0.921 is below the 0.94 cone");
+        // cos(0.3) = 0.9553 is just above 0.94: must fire.
+        assert!(aim_at(0.3, 10.0).fire, "cos 0.955 is above the 0.94 cone");
+    }
+
+    #[test]
+    fn fire_range_edge_at_75() {
+        assert!(aim_at(0.0, 70.0).fire, "aligned target at 70 is in range");
+        assert!(
+            !aim_at(0.0, 80.0).fire,
+            "aligned target at 80 is out of range"
+        );
+    }
+
+    #[test]
+    fn throttle_edges_at_14_and_32() {
+        let throttle = |d: f32| {
+            sim_with(&[Vec3::new(0.0, 0.0, -d)])
+                .compute_ai_input()
+                .throttle_delta
+        };
+        assert_near(throttle(13.0), -0.5, "distance 13 is under 14");
+        assert_near(throttle(14.0), 0.0, "distance exactly 14 is not under 14");
+        assert_near(throttle(15.0), 0.0, "distance 15 is in the dead band");
+        assert_near(throttle(31.0), 0.0, "distance 31 is in the dead band");
+        assert_near(throttle(32.0), 0.0, "distance exactly 32 is not over 32");
+        assert_near(throttle(33.0), 0.5, "distance 33 is over 32");
+    }
 }
