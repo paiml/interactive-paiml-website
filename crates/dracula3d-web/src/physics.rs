@@ -521,3 +521,22 @@ mod tests {
         assert_eq!(segment_occluding_pillar(0.0, 0.0, 0.0, 0.0, 0.0), None);
     }
 }
+
+#[cfg(test)]
+mod clamp_arena_limit_pins {
+    use super::*;
+
+    #[test]
+    fn clamp_arena_limit_is_arena_half_minus_radius() {
+        // r = 0.6 gives limit 12.0 - 0.6 = 11.4.
+        let (x_hi, z_hi) = clamp_arena(11.86, 0.5, 0.6);
+        assert!((x_hi - 11.4).abs() < 1e-4, "x_hi={x_hi}");
+        assert!((z_hi - 0.5).abs() < 1e-4, "z_hi={z_hi}");
+        let (x_in, z_in) = clamp_arena(10.94, 0.5, 0.6);
+        assert!((x_in - 10.94).abs() < 1e-4, "x_in={x_in}");
+        assert!((z_in - 0.5).abs() < 1e-4, "z_in={z_in}");
+        let (x_lo, z_lo) = clamp_arena(-11.86, 0.5, 0.6);
+        assert!((x_lo + 11.4).abs() < 1e-4, "x_lo={x_lo}");
+        assert!((z_lo - 0.5).abs() < 1e-4, "z_lo={z_lo}");
+    }
+}
