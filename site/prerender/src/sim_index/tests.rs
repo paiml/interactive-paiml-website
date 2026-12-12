@@ -948,3 +948,22 @@ fn validator_refuses_taxonomy_provenance_narration_and_bad_hashes() {
     refix(&mut silent);
     validate_sim_index(&silent, &expected, &published).expect("silent accepted");
 }
+
+#[test]
+fn track_d_text_factors_add_one_at_sixty_chars_per_field() {
+    let fx = Fixture::load();
+    let mut base = fx.c.simulations[0].clone();
+    base.featured = false;
+    base.apr_blob = None;
+    base.bundle = "labs".into();
+    let score = |contract_len: usize, falsification_len: usize| {
+        let mut entry = base.clone();
+        entry.contract = "x".repeat(contract_len);
+        entry.falsification = "x".repeat(falsification_len);
+        score_track_d(&entry)
+    };
+    assert_eq!(score(59, 59), 27);
+    assert_eq!(score(60, 59), 36);
+    assert_eq!(score(59, 60), 36);
+    assert_eq!(score(60, 60), 45);
+}
