@@ -546,3 +546,41 @@ mod tests {
         assert!(sim.invariant_ok());
     }
 }
+
+#[cfg(test)]
+mod bounds_edges {
+    use super::*;
+
+    fn valid_with(gamma: f64, sweeps_hz: i32) -> bool {
+        MdpParams {
+            gamma,
+            sweeps_hz,
+            ..MdpParams::default()
+        }
+        .bounds_valid()
+    }
+
+    #[test]
+    fn gamma_upper_edge_is_inclusive() {
+        assert!(valid_with(0.99, 6));
+        assert!(!valid_with(0.991, 6));
+    }
+
+    #[test]
+    fn gamma_lower_edge_is_inclusive() {
+        assert!(valid_with(0.05, 6));
+        assert!(!valid_with(0.049, 6));
+    }
+
+    #[test]
+    fn sweeps_upper_edge_is_inclusive() {
+        assert!(valid_with(0.900, 30));
+        assert!(!valid_with(0.900, 31));
+    }
+
+    #[test]
+    fn sweeps_lower_edge_is_inclusive() {
+        assert!(valid_with(0.900, 1));
+        assert!(!valid_with(0.900, 0));
+    }
+}
