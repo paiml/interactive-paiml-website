@@ -557,19 +557,26 @@ mod span_and_ftcs_edges {
     }
 
     #[test]
-    fn ftcs_number_exactly_one_is_accepted() {
-        // dt 0.5 and dx 1.0 (defaults): 4 * 0.5 * 0.5 / 1.0 = 1.0
+    fn ftcs_number_exactly_one_with_dx_two_is_accepted() {
+        // dx 2.0: 4 * 1.25 * 0.8 / (2.0 * 2.0) = 1.0
         let def = HeatParams::default();
-        let at = HeatParams { alpha: 0.5, ..def };
+        let at = HeatParams {
+            alpha: 1.25,
+            dt: 0.8,
+            dx: 2.0,
+            ..def
+        };
         assert!(at.violation_reason().is_none());
     }
 
     #[test]
-    fn ftcs_number_five_percent_over_one_is_refused() {
-        // 4 * 0.525 * 0.5 / 1.0 = 1.05
+    fn ftcs_number_five_percent_over_one_with_dx_two_is_refused() {
+        // dx 2.0: 4 * 1.25 * 0.84 / (2.0 * 2.0) = 1.05
         let def = HeatParams::default();
         let over = HeatParams {
-            alpha: 0.525,
+            alpha: 1.25,
+            dt: 0.84,
+            dx: 2.0,
             ..def
         };
         assert!(over.violation_reason().unwrap().contains("FTCS unstable"));
