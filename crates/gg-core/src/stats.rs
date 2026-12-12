@@ -266,3 +266,27 @@ mod ipw_499_stats_pins {
         assert!((bins[0].x1 - 10.0 / 3.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod ipw_890_ols_guards {
+    use super::*;
+
+    #[test]
+    fn ols_sxx_guard_none_at_4_4e8_fit_at_4_58e8() {
+        // xs [0, d] gives sxx = d^2 / 2: d = 4.4e-8 gives 9.68e-16 (below 1e-15), d = 4.58e-8 gives 1.04882e-15 (above).
+        assert!(compute_ols(&[0.0, 4.4e-8], &[0.0, 1.0]).is_none());
+        let above = compute_ols(&[0.0, 4.58e-8], &[0.0, 1.0]).expect("sxx above 1e-15");
+        // slope = 1 / d, about 2.18e7; r = 1 because ys is collinear with xs.
+        assert!((above.slope * 4.58e-8 - 1.0).abs() < 1e-9);
+        assert!((above.r - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn ols_syy_guard_r_zero_at_4_4e8_r_one_at_4_58e8() {
+        // xs [1, 2] with ys [0, d] gives syy = d^2 / 2: d = 4.4e-8 gives 9.68e-16 (below 1e-15), d = 4.58e-8 gives 1.04882e-15 (above).
+        let flat = compute_ols(&[1.0, 2.0], &[0.0, 4.4e-8]).expect("syy below 1e-15");
+        assert!(flat.r.abs() < 1e-9);
+        let tilt = compute_ols(&[1.0, 2.0], &[0.0, 4.58e-8]).expect("syy above 1e-15");
+        assert!((tilt.r - 1.0).abs() < 1e-9);
+    }
+}
