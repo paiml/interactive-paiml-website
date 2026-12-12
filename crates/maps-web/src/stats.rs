@@ -532,3 +532,50 @@ mod fd_clamp_pins {
         assert_eq!(bins_for_span(40.5), 24);
     }
 }
+
+#[cfg(test)]
+mod bitset_weight_pins {
+    use super::*;
+
+    fn close(actual: f32, expected: f32) -> bool {
+        (actual - expected).abs() < 1e-4
+    }
+
+    #[test]
+    fn bitset_index_4863_in_range_is_set_and_cleared() {
+        let mut bs = BrushBitset::new();
+        bs.set(4863);
+        assert!(bs.contains(4863));
+        assert_eq!(bs.count(), 1);
+        bs.toggle(4863);
+        assert!(!bs.contains(4863));
+        bs.set(4863);
+        bs.clear(4863);
+        assert!(bs.is_empty());
+    }
+
+    #[test]
+    fn bitset_index_4864_at_capacity_is_a_no_op() {
+        let mut bs = BrushBitset::new();
+        bs.set(4863);
+        bs.set(4864);
+        assert!(!bs.contains(4864));
+        assert_eq!(bs.count(), 1);
+        bs.toggle(4864);
+        bs.clear(4864);
+        assert!(bs.contains(4863));
+        assert_eq!(bs.count(), 1);
+    }
+
+    #[test]
+    fn zero_weight_falls_back_to_one() {
+        let s = compute_summary(&[10.0, 20.0], Some(&[0.0, 1.0]), None, 0.0);
+        assert!(close(s.weighted_mean, 15.0));
+    }
+
+    #[test]
+    fn small_positive_weight_is_used_as_given() {
+        let s = compute_summary(&[10.0, 20.0], Some(&[0.5, 1.0]), None, 0.0);
+        assert!(close(s.weighted_mean, 50.0 / 3.0));
+    }
+}

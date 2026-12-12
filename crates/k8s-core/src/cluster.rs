@@ -1302,6 +1302,48 @@ mod tests {
 }
 
 #[cfg(test)]
+mod pressure_and_pdb_boundary_pins {
+    use super::*;
+
+    fn pressure_at(used_mib: u32) -> bool {
+        let mut cluster = K8sCluster::new_default(42);
+        let mut pod = cluster.pods["api-r1-1"].clone();
+        pod.node = Some("rack-a".to_string());
+        pod.actual_mem_mib = used_mib;
+        cluster.pods.clear();
+        cluster.submit_standalone_pod(pod);
+        let node = cluster.nodes.get_mut("rack-a").expect("rack-a");
+        node.allocatable.mem_mib = 1000;
+        cluster.check_node_pressure();
+        cluster.nodes["rack-a"].memory_pressure
+    }
+
+    #[test]
+    fn memory_pressure_strictly_above_90_percent() {
+        assert!(!pressure_at(899));
+        assert!(!pressure_at(900));
+        assert!(pressure_at(901));
+    }
+
+    #[test]
+    fn eviction_blocked_when_ready_equals_min_available() {
+        let mut cluster = K8sCluster::new_default(42);
+        let api = ["api-r1-1", "api-r1-2", "api-r1-3"];
+        cluster.upsert_pdb(PodDisruptionBudget {
+            name: "api-pdb".to_string(),
+            label_key: "app".to_string(),
+            label_val: "api".to_string(),
+            min_available: 2,
+            blocked_evictions: 0,
+        });
+        assert!(cluster.try_evict_pod(api[0]).is_ok());
+        assert!(cluster.try_evict_pod(api[1]).is_err());
+        assert_eq!(cluster.pdbs["api-pdb"].blocked_evictions, 1);
+        assert_eq!(cluster.pods[api[1]].phase, PodPhase::Running);
+    }
+}
+
+#[cfg(test)]
 mod resource_fit_bounds {
     use super::*;
 

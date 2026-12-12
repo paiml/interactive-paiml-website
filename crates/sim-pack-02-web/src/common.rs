@@ -454,3 +454,19 @@ mod clamp_f64_or_bounds_pin {
         assert!((inside_low - 1.04).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod check_param_range_edges_889 {
+    use super::*;
+    #[test]
+    fn upper_bound_is_inclusive() {
+        assert!(check_param_range("kp", 90.0, 20.0, 90.0).is_ok());
+        assert!(check_param_range("kp", 85.5, 20.0, 90.0).is_ok());
+        assert!(check_param_range("kp", 94.5, 20.0, 90.0).is_err());
+    }
+    #[test]
+    fn lower_bound_is_inclusive() {
+        assert!(check_param_range("kp", 20.0, 20.0, 90.0).is_ok());
+        assert!(check_param_range("kp", 19.0, 20.0, 90.0).is_err());
+    }
+}
