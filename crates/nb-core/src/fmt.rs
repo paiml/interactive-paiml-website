@@ -370,3 +370,33 @@ mod cos_sin_compact_pin_tests {
         near(sin_compact(-1.05 * FRAC_PI_2), -0.9969173, 1e-6);
     }
 }
+
+#[cfg(test)]
+mod fmt_rounding_codec_edge_pin_tests {
+    use super::*;
+
+    #[test]
+    fn fmt_fixed_negative_sign_kept_only_when_rounded_value_is_nonzero() {
+        // -0.006 * 100 = -0.6 rounds to -1: sign kept.
+        assert_eq!(fmt_fixed2(-0.006), "-0.01");
+        // 5 percent either side of the 0.005 half-cent boundary.
+        assert_eq!(fmt_fixed2(-0.0051), "-0.01");
+        assert_eq!(fmt_fixed2(-0.0049), "0.00");
+        // -0.0004 * 1000 = -0.4 rounds to 0: no minus sign.
+        assert_eq!(fmt_fixed3(-0.0004), "0.000");
+    }
+
+    #[test]
+    fn json_escape_pins_u0008_and_u001f_hex_escapes() {
+        assert_eq!(json_escape("\u{8}\u{1f}"), "\\u0008\\u001f");
+    }
+
+    #[test]
+    fn base64url_decode_pins_zero_groups_and_length_bounds() {
+        assert_eq!(base64url_decode("AAAA"), Some(vec![0u8, 0, 0]));
+        // len % 4 == 1 can never be a whole number of bytes.
+        assert_eq!(base64url_decode("AAAAA"), None);
+        // 2048 chars is inside the cap: 512 groups of 4 give 512 * 3 bytes.
+        assert_eq!(base64url_decode(&"A".repeat(2048)), Some(vec![0u8; 1536]));
+    }
+}
