@@ -608,7 +608,12 @@ mod c8_preset_canvas_tour_pins {
         assert_eq!(OptPreset::from_attr(" aco\n"), Some(OptPreset::Aco));
         assert_eq!(OptPreset::from_attr("ACO"), None);
         assert_eq!(OptPreset::from_attr(""), None);
-        assert_eq!(bounded_canvas_dims(3000.0, 2000.0, 2.0), (2560, 1440, 2.0));
+        let (cw, ch, scale) = bounded_canvas_dims(3000.0, 2000.0, 2.0);
+        assert_eq!((cw, ch), (2560, 1440));
+        assert!((scale - 2.0).abs() < 1e-9);
+        let (below_w, below_h, below_s) = bounded_canvas_dims(2500.0, 1400.0, 1.0);
+        assert_eq!((below_w, below_h), (2500, 1400));
+        assert!((below_s - 1.0).abs() < 1e-9);
         let triangle = [[0.0, 0.0], [3.0, 0.0], [3.0, 4.0]];
         assert!((tour_len(&triangle, &[0, 1, 2]) - 12.0).abs() < 1e-9);
         assert!(tour_len(&[[0.0, 0.0]], &[0]).abs() < 1e-9);
