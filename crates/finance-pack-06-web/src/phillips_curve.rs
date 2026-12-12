@@ -644,3 +644,62 @@ mod step_clamp_wrap_pins_706 {
         assert_eq!(sim.cursor_year, 1966);
     }
 }
+
+#[cfg(test)]
+mod bounds_valid_limits_pins_722 {
+    use super::*;
+
+    #[test]
+    fn default_params_are_within_bounds() {
+        assert!(PhillipsParams::default().bounds_valid());
+    }
+
+    fn valid_with_pi_e(pi_e_pct: f64) -> bool {
+        PhillipsParams {
+            pi_e_pct,
+            ..PhillipsParams::default()
+        }
+        .bounds_valid()
+    }
+
+    fn valid_with_beta(beta_slope: f64) -> bool {
+        PhillipsParams {
+            beta_slope,
+            ..PhillipsParams::default()
+        }
+        .bounds_valid()
+    }
+
+    fn valid_with_nairu(nairu_shift_pct: f64) -> bool {
+        PhillipsParams {
+            nairu_shift_pct,
+            ..PhillipsParams::default()
+        }
+        .bounds_valid()
+    }
+
+    #[test]
+    fn pi_e_pct_limits_pinned_at_0_and_10() {
+        assert!(valid_with_pi_e(0.0));
+        assert!(!valid_with_pi_e(-0.1));
+        assert!(valid_with_pi_e(9.6));
+        assert!(valid_with_pi_e(10.0));
+        assert!(!valid_with_pi_e(10.4));
+    }
+
+    #[test]
+    fn beta_slope_limits_pinned_at_0_and_2() {
+        assert!(valid_with_beta(0.0));
+        assert!(!valid_with_beta(-0.1));
+        assert!(valid_with_beta(1.92));
+        assert!(!valid_with_beta(2.08));
+    }
+
+    #[test]
+    fn nairu_shift_limits_pinned_at_minus_2_and_2() {
+        assert!(valid_with_nairu(-1.92));
+        assert!(!valid_with_nairu(-2.08));
+        assert!(valid_with_nairu(1.92));
+        assert!(!valid_with_nairu(2.08));
+    }
+}
