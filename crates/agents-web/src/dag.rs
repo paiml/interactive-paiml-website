@@ -1123,3 +1123,32 @@ mod perspective_rh_matrix_pins {
         );
     }
 }
+
+#[cfg(test)]
+mod look_at_rh_matrix_pins {
+    use super::*;
+
+    fn assert_look_at_close(actual: [f32; 16], expected: [f32; 16]) {
+        for (idx, (got, want)) in actual.iter().zip(expected.iter()).enumerate() {
+            assert!((got - want).abs() < 1e-5, "element {idx}: {got} != {want}");
+        }
+    }
+
+    #[test]
+    fn look_at_eye_on_z_and_x_axes_matches_hand_traces() {
+        let z_view = look_at_rh([0.0, 0.0, 4.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let x_view = look_at_rh([4.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        assert_look_at_close(
+            z_view,
+            [
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -4.0, 1.0,
+            ],
+        );
+        assert_look_at_close(
+            x_view,
+            [
+                0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -4.0, 1.0,
+            ],
+        );
+    }
+}
