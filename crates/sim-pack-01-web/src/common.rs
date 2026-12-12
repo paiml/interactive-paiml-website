@@ -506,7 +506,7 @@ mod clamp_f64_or_3_lower_bound_pins {
     use super::*;
 
     #[test]
-    fn below_lo_clamps_to_lo_and_at_lo_and_inside_are_kept() {
+    fn below_lo_clamps_at_lo_kept_inside_quantized() {
         let below_lo = clamp_f64_or_3(0.05, 0.1, 1.0, 0.5);
         assert!((below_lo - 0.1).abs() < 1e-9);
 
