@@ -480,3 +480,51 @@ mod tests {
         assert!(sim.invariant_ok());
     }
 }
+
+#[cfg(test)]
+mod project_param_bound_tests {
+    use super::*;
+
+    fn recovered_params(k: f64, m: f64) -> CoupledParams {
+        let mut params = CoupledParams {
+            k,
+            m,
+            ..CoupledParams::default()
+        };
+        let mut sim = CoupledOscillatorsSim::new(CoupledScenario::Beating);
+        project_and_recover(&mut params, &mut sim);
+        params
+    }
+
+    fn assert_close(actual: f64, expected: f64) {
+        assert!((actual - expected).abs() < 1e-12, "{actual} vs {expected}");
+    }
+
+    #[test]
+    fn k_upper_bound_is_25_with_5_percent_steps() {
+        assert_close(recovered_params(26.25, 1.0).k, 25.0);
+        assert_close(recovered_params(25.0, 1.0).k, 25.0);
+        assert_close(recovered_params(23.75, 1.0).k, 23.75);
+    }
+
+    #[test]
+    fn k_lower_bound_is_0_5_with_5_percent_steps() {
+        assert_close(recovered_params(0.475, 1.0).k, 0.5);
+        assert_close(recovered_params(0.5, 1.0).k, 0.5);
+        assert_close(recovered_params(0.525, 1.0).k, 0.525);
+    }
+
+    #[test]
+    fn m_upper_bound_is_10_with_5_percent_steps() {
+        assert_close(recovered_params(4.0, 10.5).m, 10.0);
+        assert_close(recovered_params(4.0, 10.0).m, 10.0);
+        assert_close(recovered_params(4.0, 9.5).m, 9.5);
+    }
+
+    #[test]
+    fn m_lower_bound_is_0_2_with_5_percent_steps() {
+        assert_close(recovered_params(4.0, 0.19).m, 0.2);
+        assert_close(recovered_params(4.0, 0.2).m, 0.2);
+        assert_close(recovered_params(4.0, 0.21).m, 0.21);
+    }
+}
