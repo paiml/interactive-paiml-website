@@ -784,3 +784,25 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod van_der_corput_digit_pins {
+    use super::van_der_corput;
+
+    fn close(actual: f64, expected: f64) -> bool {
+        (actual - expected).abs() < 1e-12
+    }
+
+    #[test]
+    fn base_two_and_three_digit_values() {
+        assert!(close(van_der_corput(1, 2), 0.5));
+        assert!(close(van_der_corput(2, 2), 0.25));
+        assert!(close(van_der_corput(3, 2), 0.75));
+        assert!(close(van_der_corput(4, 2), 0.125));
+        assert!(close(van_der_corput(6, 2), 0.375));
+        assert!(close(van_der_corput(1, 3), 1.0 / 3.0));
+        assert!(close(van_der_corput(3, 3), 1.0 / 9.0));
+        assert!(close(van_der_corput(4, 3), 4.0 / 9.0));
+        assert!(close(van_der_corput(5, 3), 7.0 / 9.0));
+    }
+}
