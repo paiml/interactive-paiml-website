@@ -592,3 +592,34 @@ mod tests {
         assert_eq!(sim.scenario(), E8Scenario::Coxeter30Fold);
     }
 }
+
+#[cfg(test)]
+mod e8_step_phase_pins {
+    use super::*;
+
+    #[test]
+    fn e8_sim_step_phase_and_steps_pin_coefficient_wrap_and_saturation() {
+        let mut sim = E8Sim::default();
+        sim.step(2.0);
+        assert!((sim.phase - 0.9).abs() < 1e-4);
+        assert_eq!(sim.steps(), 1);
+        sim.step(10.0);
+        assert!((sim.phase - 5.4).abs() < 1e-4);
+        assert_eq!(sim.steps(), 2);
+        // 14.4 wrapped by TAU gives about 1.8336294.
+        sim.step(20.0);
+        assert!((sim.phase - 1.833_629).abs() < 1e-4);
+        assert_eq!(sim.steps(), 3);
+
+        // -0.9 rem_euclid TAU = TAU - 0.9 = about 5.3831853.
+        let mut back = E8Sim::default();
+        back.step(-2.0);
+        assert!((back.phase - 5.383_185).abs() < 1e-4);
+
+        // saturating_add keeps the step counter at u64::MAX.
+        let mut saturated = E8Sim::default();
+        saturated.steps = u64::MAX;
+        saturated.step(1.0);
+        assert_eq!(saturated.steps(), u64::MAX);
+    }
+}
