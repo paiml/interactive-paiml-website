@@ -874,3 +874,17 @@ mod tests {
         assert_eq!(dt.clear(), Some(7));
     }
 }
+
+#[cfg(test)]
+mod drag_deadzone_pins {
+    use super::*;
+
+    #[test]
+    fn deadzone_boundary_is_ten_per_axis() {
+        let tracker = DragTracker::default();
+        assert!(!tracker.is_engaged(9.6, 0.0, DragAxes::Horizontal));
+        assert!(tracker.is_engaged(10.4, 0.0, DragAxes::Horizontal));
+        assert!(!tracker.is_engaged(0.0, 9.6, DragAxes::Cardinal2D));
+        assert!(tracker.is_engaged(0.0, 10.4, DragAxes::Cardinal2D));
+    }
+}
