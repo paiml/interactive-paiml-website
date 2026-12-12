@@ -195,3 +195,63 @@ mod tests {
         assert!(mobile[1].y > mobile[0].y);
     }
 }
+
+#[cfg(test)]
+mod domain_facet_pin_tests {
+    use super::*;
+
+    fn assert_domain_close(d: Domain, min: f64, max: f64) {
+        assert!((d.min - min).abs() < 1e-9, "min {} != {}", d.min, min);
+        assert!((d.max - max).abs() < 1e-9, "max {} != {}", d.max, max);
+    }
+
+    #[test]
+    fn domain_new_reversed_span_collapses_to_lo_plus_one() {
+        assert_eq!(Domain::new(5.0, 2.0), Domain { min: 5.0, max: 6.0 });
+    }
+
+    #[test]
+    fn domain_from_values_pad_clamped_at_zero_and_applied() {
+        let vals = [0.0, 10.0];
+        assert_domain_close(Domain::from_values(&vals, -1.0), 0.0, 10.0);
+        assert_domain_close(Domain::from_values(&vals, 0.1), -1.0, 11.0);
+    }
+
+    #[test]
+    fn domain_ticks_count_floors_at_two() {
+        let ticks = Domain::new(0.0, 10.0).ticks(AxisScale::Linear, 1);
+        assert_eq!(ticks, vec![0.0, 10.0]);
+    }
+
+    #[test]
+    fn domain_log10_normalize_floors_at_1e_minus_12() {
+        let d = Domain::new(1.0, 100.0);
+        assert!((d.normalize(0.0, AxisScale::Log10) + 6.0).abs() < 1e-9);
+        assert!((d.normalize(-5.0, AxisScale::Log10) + 6.0).abs() < 1e-9);
+    }
+
+    fn wrap2() -> FacetWrap {
+        FacetWrap {
+            cols: 2,
+            gap_x: 12.0,
+            gap_y: 12.0,
+        }
+    }
+
+    #[test]
+    fn facet_wrap_540_px_boundary_is_desktop() {
+        let fw = wrap2();
+        assert_eq!(fw.effective_cols(539.0, 4), 1);
+        assert_eq!(fw.effective_cols(540.0, 4), 2);
+    }
+
+    #[test]
+    fn facet_wrap_layout_cell_positions_640_by_30() {
+        let panels = wrap2().layout(0.0, 0.0, 640.0, 30.0, 4);
+        assert_eq!(panels.len(), 4);
+        assert_eq!((panels[0].w, panels[0].h), (314.0, 24.0));
+        assert_eq!(panels[1].x, 326.0);
+        assert_eq!(panels[2].x, 0.0);
+        assert_eq!(panels[2].y, 36.0);
+    }
+}
