@@ -895,3 +895,40 @@ impl RootFields {
         })
     }
 }
+
+#[cfg(test)]
+mod clamp_params_bounds_pin {
+    use super::*;
+    use crate::product::ControlSpec;
+
+    fn spec_2_to_10(key: &'static str) -> ControlSpec {
+        ControlSpec {
+            key,
+            label: "bounded",
+            min: 2.0,
+            max: 10.0,
+            step: 0.5,
+            default: 5.0,
+            unit: "",
+        }
+    }
+
+    fn clamped_value(key: &'static str, raw: f64) -> f64 {
+        let mut state = SimStateV1::new("page", "preset", 1);
+        state.params.insert(key.to_string(), raw);
+        state.clamp_params(&[spec_2_to_10(key)]);
+        *state.params.get(key).expect("key present after clamp")
+    }
+
+    fn assert_close(actual: f64, expected: f64) {
+        assert!((actual - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn clamp_params_pins_max_and_min_bounds() {
+        assert_close(clamped_value("above_max", 10.4), 10.0);
+        assert_close(clamped_value("inside_high", 9.6), 9.6);
+        assert_close(clamped_value("below_min", 1.92), 2.0);
+        assert_close(clamped_value("inside_low", 2.08), 2.08);
+    }
+}
