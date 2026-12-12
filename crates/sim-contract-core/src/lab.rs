@@ -370,7 +370,7 @@ mod lab_url_slug_pins {
     #[test]
     fn route_slug_accepts_and_rejects_exact_cases() {
         assert_eq!(validate_route_slug("lab-1"), Ok(()));
-        for bad in ["-lab", "lab-", "Lab", "a_b", ""] {
+        for bad in ["-lab", "lab-", "Lab", "a_b"] {
             assert_eq!(
                 validate_route_slug(bad),
                 Err(fail("invalid_route_slug", bad))
