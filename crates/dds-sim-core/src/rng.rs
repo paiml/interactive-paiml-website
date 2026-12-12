@@ -133,4 +133,29 @@ mod tests {
         let mut usize_rng = SplitMix64::new(1208);
         assert_eq!(usize_rng.next_usize(15), 13);
     }
+
+    #[test]
+    fn zero_seed_maps_to_golden_constant() {
+        let mut zero = SplitMix64::new(0);
+        let mut golden = SplitMix64::new(0x9E37_79B9_7F4A_7C15);
+        assert_eq!(zero.next_u64(), golden.next_u64());
+    }
+
+    #[test]
+    fn next_f64_stays_in_half_open_unit_range() {
+        let mut rng = SplitMix64::new(1208);
+        for _ in 0..256 {
+            let v = rng.next_f64();
+            assert!((0.0..1.0).contains(&v));
+        }
+    }
+
+    #[test]
+    fn poisson_lower_clamp_matches_floor_lambda() {
+        let mut below = SplitMix64::new(99);
+        let mut floor = SplitMix64::new(99);
+        for _ in 0..64 {
+            assert_eq!(below.next_poisson(-5.0), floor.next_poisson(0.05));
+        }
+    }
 }
