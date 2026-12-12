@@ -492,6 +492,48 @@ mod ipw622_fd_spearman_pins {
 }
 
 #[cfg(test)]
+mod fd_clamp_pins {
+    use super::*;
+
+    // Sorted [0,1,1,1,1,2,2,hi]: n = 8, q25 = 1, q75 = 2, IQR = 1, so h = 1
+    // and the raw bin count is ceil(hi). Test inputs sit at x.5 so ceil is safe.
+    fn bins_for_span(hi: f32) -> usize {
+        let data = [0.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, hi];
+        Histogram::fixed_edges(&data).len() - 1
+    }
+
+    #[test]
+    fn raw_three_clamps_up_to_four() {
+        assert_eq!(bins_for_span(2.5), 4);
+    }
+
+    #[test]
+    fn raw_four_stays_four() {
+        assert_eq!(bins_for_span(3.5), 4);
+    }
+
+    #[test]
+    fn raw_twenty_three_stays_twenty_three() {
+        assert_eq!(bins_for_span(22.5), 23);
+    }
+
+    #[test]
+    fn raw_twenty_four_stays_twenty_four() {
+        assert_eq!(bins_for_span(23.5), 24);
+    }
+
+    #[test]
+    fn raw_twenty_five_clamps_to_twenty_four() {
+        assert_eq!(bins_for_span(24.5), 24);
+    }
+
+    #[test]
+    fn raw_forty_one_clamps_to_twenty_four() {
+        assert_eq!(bins_for_span(40.5), 24);
+    }
+}
+
+#[cfg(test)]
 mod bitset_weight_pins {
     use super::*;
 
