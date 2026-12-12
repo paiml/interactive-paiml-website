@@ -461,6 +461,22 @@ mod bounded_canvas_dims_pins {
 }
 
 #[cfg(test)]
+mod check_param_range_edges_889 {
+    use super::*;
+    #[test]
+    fn upper_bound_is_inclusive() {
+        assert!(check_param_range("beta", 2.5, 0.0, 2.5).is_ok());
+        assert!(check_param_range("beta", 2.375, 0.0, 2.5).is_ok());
+        assert!(check_param_range("beta", 2.625, 0.0, 2.5).is_err());
+    }
+    #[test]
+    fn lower_bound_is_inclusive() {
+        assert!(check_param_range("beta", 0.0, 0.0, 2.5).is_ok());
+        assert!(check_param_range("beta", -0.125, 0.0, 2.5).is_err());
+    }
+}
+
+#[cfg(test)]
 mod canvas_dim_floor_pins {
     use super::*;
 
