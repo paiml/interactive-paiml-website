@@ -563,9 +563,11 @@ mod share_bounds_pins {
         assert!(with_shares(100.0, 19.0).bounds_valid());
         assert!(!with_shares(100.5, 19.0).bounds_valid());
         assert!(with_shares(0.0, 19.0).bounds_valid());
+        assert!(!with_shares(-0.5, 19.0).bounds_valid());
         assert!(with_shares(50.0, 40.0).bounds_valid());
         assert!(!with_shares(50.0, 40.2).bounds_valid());
         assert!(with_shares(50.0, 0.0).bounds_valid());
+        assert!(!with_shares(50.0, -0.5).bounds_valid());
         assert!(check_share_bounds(&with_shares(100.0, 40.0)).is_ok());
         let err = check_share_bounds(&with_shares(50.0, 40.2)).unwrap_err();
         assert!(err.contains("benefit_share_pct=40.20"));
