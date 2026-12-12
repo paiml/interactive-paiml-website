@@ -592,3 +592,55 @@ mod tests {
         assert!(sim.invariant_text().is_ascii());
     }
 }
+
+#[cfg(test)]
+mod step_clamp_wrap_pins_706 {
+    use super::*;
+
+    fn sim_at_1965() -> PhillipsCurveSim {
+        let mut sim = PhillipsCurveSim::new(PhillipsRegime::ClassicTradeOff1960);
+        sim.cursor_year = 1965;
+        sim
+    }
+
+    fn assert_close(got: f64, want: f64) {
+        assert!((got - want).abs() < 1e-9, "got {got}, want {want}");
+    }
+
+    #[test]
+    fn step_clamps_dt_to_quarter_second_and_wraps_at_0_35() {
+        // dt above 0.25 is clamped: 0.3325 becomes 0.25, below the 0.35 wrap.
+        let mut sim = sim_at_1965();
+        sim.step(0.3325);
+        assert_close(sim.phase_sec, 0.25);
+        assert_eq!(sim.cursor_year, 1965);
+
+        // 0.1 + 0.2375 = 0.3375 is just under 0.35: no wrap.
+        let mut sim = sim_at_1965();
+        sim.phase_sec = 0.1;
+        sim.step(0.2375);
+        assert_close(sim.phase_sec, 0.3375);
+        assert_eq!(sim.cursor_year, 1965);
+
+        // 0.11 + 0.25 = 0.36 wraps to 0.01 and advances the cursor.
+        let mut sim = sim_at_1965();
+        sim.phase_sec = 0.11;
+        sim.step(0.25);
+        assert_close(sim.phase_sec, 0.01);
+        assert_eq!(sim.cursor_year, 1966);
+
+        // Clamped 0.25 + 0.25 = 0.5 wraps to 0.15 (unclamped would be 0.175).
+        let mut sim = sim_at_1965();
+        sim.step(0.2625);
+        sim.step(0.2625);
+        assert_close(sim.phase_sec, 0.15);
+        assert_eq!(sim.cursor_year, 1966);
+
+        // Unclamped 0.2375 + 0.2375 = 0.475 wraps to 0.125.
+        let mut sim = sim_at_1965();
+        sim.step(0.2375);
+        sim.step(0.2375);
+        assert_close(sim.phase_sec, 0.125);
+        assert_eq!(sim.cursor_year, 1966);
+    }
+}
