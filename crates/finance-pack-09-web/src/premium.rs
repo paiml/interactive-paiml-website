@@ -231,3 +231,21 @@ mod tests {
         assert!((b - a - 1.06_f64.ln()).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+mod bond_path_full_yield {
+    use super::*;
+
+    #[test]
+    fn a_hundred_percent_yield_doubles_each_year() {
+        // bond_pct = 100 (p[4]): each year doubles, so the path is 1000 * 2^t for t in 0..=10.
+        let p = [0.0, 0.0, 20.0, 0.0, 100.0];
+        let path = bond_path(&p);
+        assert_eq!(path.len(), 11);
+        assert!((path[0] - 1000.0).abs() < 1e-9);
+        assert!((path[1] - 2000.0).abs() < 1e-9);
+        assert!((path[2] - 4000.0).abs() < 1e-9);
+        assert!((path[3] - 8000.0).abs() < 1e-9);
+        assert!((path[YEARS] - 1_024_000.0).abs() < 1e-9);
+    }
+}
