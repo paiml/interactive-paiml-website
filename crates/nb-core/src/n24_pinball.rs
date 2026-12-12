@@ -123,6 +123,7 @@ mod tests {
         assert!(close(pinball_loss(&[1.0, 2.0, 3.0], &[2.0, 2.0, 1.0], 0.5).unwrap(), 0.5));
         assert!(close(pinball_loss(&[1.0], &[0.0], 0.9).unwrap(), 0.9));
         assert!(close(pinball_loss(&[0.0], &[1.0], 0.9).unwrap(), 0.1));
+        assert!(close(pinball_loss(&[1.0], &[0.0], 1.0 - 1e-6).unwrap(), 1.0 - 1e-6));
         assert_eq!(pinball_loss(&[4.0, -2.0], &[4.0, -2.0], 0.3), Ok(0.0));
         for tau in [0.0, 5e-324, 1.0, -0.1, 1.5, f64::NAN, f64::INFINITY] {
             assert!(matches!(pinball_loss(&[1.0], &[1.0], tau), Err(TauOutOfRange(_))));
