@@ -690,3 +690,17 @@ mod clamp_vec_pin_tests_552 {
         assert!(out.z.abs() < 1e-6);
     }
 }
+
+#[cfg(test)]
+mod lj_floor_unclamped_767 {
+    use super::*;
+
+    #[test]
+    fn lj_12_6_unclamped_just_above_quarter_sigma_floor() {
+        // r = 0.2625 is 5 percent above the 0.25 sigma floor, so r_safe = r (no clamp).
+        // sr = 80/21, V = 4 * (sr^12 - sr^6) = 37_356_500.6 by hand.
+        let value = lennard_jones_12_6(0.2625, 1.0, 1.0);
+        let expected = 37_356_500.0_f32;
+        assert!((value - expected).abs() / expected < 1e-4);
+    }
+}
