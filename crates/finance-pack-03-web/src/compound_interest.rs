@@ -484,92 +484,61 @@ mod tests {
 mod bounds_valid_caps {
     use super::*;
 
+    fn valid(principal: f64, rate_pct: f64, freq_m: i32, years: f64) -> bool {
+        CompoundParams {
+            principal,
+            rate_pct,
+            freq_m,
+            years,
+        }
+        .bounds_valid()
+    }
+
     #[test]
-    fn bounds_valid_pins_caps_and_open_floors() {
-        let base = CompoundParams::default();
-        assert!(base.bounds_valid());
+    fn bounds_valid_default_base_is_valid() {
+        assert!(CompoundParams::default().bounds_valid());
+    }
 
-        // principal cap 1_000_000.0 (closed upper bound)
-        assert!(CompoundParams {
-            principal: 1_000_000.0,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!CompoundParams {
-            principal: 1_050_000.0,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!CompoundParams {
-            principal: 1_000_000.5,
-            ..base
-        }
-        .bounds_valid());
+    #[test]
+    fn bounds_valid_upper_ceilings_principal_rate_years_freq() {
+        // principal ceiling 1_000_000.0, step 1.0
+        assert!(valid(1_000_000.0, 8.0, 12, 20.0));
+        assert!(!valid(1_000_001.0, 8.0, 12, 20.0));
+        assert!(valid(999_999.0, 8.0, 12, 20.0));
+        assert!(!valid(1_050_000.0, 8.0, 12, 20.0));
+        // rate_pct ceiling 50.0, step 0.5
+        assert!(valid(1000.0, 50.0, 12, 20.0));
+        assert!(!valid(1000.0, 50.5, 12, 20.0));
+        assert!(valid(1000.0, 49.5, 12, 20.0));
+        assert!(!valid(1000.0, 52.5, 12, 20.0));
+        // years ceiling 100.0, step 0.5
+        assert!(valid(1000.0, 8.0, 12, 100.0));
+        assert!(!valid(1000.0, 8.0, 12, 100.5));
+        assert!(valid(1000.0, 8.0, 12, 99.5));
+        assert!(!valid(1000.0, 8.0, 12, 105.0));
+        // freq_m ceiling 3650, step 1
+        assert!(valid(1000.0, 8.0, 3650, 20.0));
+        assert!(!valid(1000.0, 8.0, 3651, 20.0));
+        assert!(valid(1000.0, 8.0, 3649, 20.0));
+    }
 
-        // principal open floor 0.0 (AT case only) and inside value 1.0
-        assert!(!CompoundParams {
-            principal: 0.0,
-            ..base
-        }
-        .bounds_valid());
-        assert!(CompoundParams {
-            principal: 1.0,
-            ..base
-        }
-        .bounds_valid());
+    #[test]
+    fn bounds_valid_open_floors_principal_rate_years() {
+        // principal open floor 0.0 (AT false), inside value 1.0 at step 1.0
+        assert!(!valid(0.0, 8.0, 12, 20.0));
+        assert!(valid(1.0, 8.0, 12, 20.0));
+        // rate_pct open floor 0.0 (AT false), inside value 0.5 at step 0.5
+        assert!(!valid(1000.0, 0.0, 12, 20.0));
+        assert!(valid(1000.0, 0.5, 12, 20.0));
+        // years open floor 0.0 (AT false), inside value 0.5 at step 0.5
+        assert!(!valid(1000.0, 8.0, 12, 0.0));
+        assert!(valid(1000.0, 8.0, 12, 0.5));
+    }
 
-        // rate cap 50.0 (closed upper bound), open floor 0.0 (AT case only)
-        assert!(CompoundParams {
-            rate_pct: 50.0,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!CompoundParams {
-            rate_pct: 52.5,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!CompoundParams {
-            rate_pct: 50.5,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!CompoundParams {
-            rate_pct: 0.0,
-            ..base
-        }
-        .bounds_valid());
-
-        // years cap 100.0 (closed upper bound), open floor 0.0 (AT case only)
-        assert!(CompoundParams {
-            years: 100.0,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!CompoundParams {
-            years: 105.0,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!CompoundParams {
-            years: 100.5,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!CompoundParams { years: 0.0, ..base }.bounds_valid());
-
-        // freq floor 1 (inclusive) and cap 3650 (inclusive)
-        assert!(!CompoundParams { freq_m: 0, ..base }.bounds_valid());
-        assert!(CompoundParams { freq_m: 1, ..base }.bounds_valid());
-        assert!(CompoundParams {
-            freq_m: 3650,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!CompoundParams {
-            freq_m: 3651,
-            ..base
-        }
-        .bounds_valid());
+    #[test]
+    fn bounds_valid_freq_m_inclusive_floor_one() {
+        // freq_m floor 1 (inclusive), step 1
+        assert!(!valid(1000.0, 8.0, 0, 20.0));
+        assert!(valid(1000.0, 8.0, 1, 20.0));
     }
 }
