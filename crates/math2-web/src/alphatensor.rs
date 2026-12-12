@@ -516,3 +516,16 @@ mod frame_tick_threshold_tests {
         assert_eq!(sim.active_factor, 1);
     }
 }
+
+#[cfg(test)]
+mod residual_cap_48_tests {
+    use super::*;
+
+    #[test]
+    fn residual_at_one_over_cap_48_equals_full_47_residual_zero() {
+        let full = tensor_residual_after(47);
+        let over = tensor_residual_after(48);
+        assert_eq!(full, 0);
+        assert_eq!(over, full);
+    }
+}
