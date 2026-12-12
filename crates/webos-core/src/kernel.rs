@@ -2018,3 +2018,42 @@ mod spawn_limit_bounds {
         assert_eq!(kernel.active_proc_count(), 4);
     }
 }
+
+#[cfg(test)]
+mod call_depth_and_gas_ceilings {
+    use super::*;
+
+    #[test]
+    fn subshell_accepts_call_depth_31() {
+        let mut kernel = GlassKernel::new(1);
+        let mut ctx = ExecCtx::new(kernel.max_gas);
+        ctx.depth = 31;
+        assert_eq!(kernel.eval_subshell("", &mut ctx), 0);
+        assert_eq!(ctx.fault, None);
+        assert_eq!(ctx.depth, 31);
+    }
+
+    #[test]
+    fn subshell_refuses_call_depth_32() {
+        let mut kernel = GlassKernel::new(1);
+        let mut ctx = ExecCtx::new(kernel.max_gas);
+        ctx.depth = 32;
+        assert_eq!(kernel.eval_subshell("", &mut ctx), 126);
+        assert_eq!(ctx.fault, Some(VmFault::CallDepthExceeded));
+        assert_eq!(ctx.depth, 32);
+    }
+
+    #[test]
+    fn default_gas_budget_is_200_000() {
+        assert_eq!(GlassKernel::new(1).max_gas, 200_000);
+    }
+
+    #[test]
+    fn charge_gas_accepts_200_000_and_refuses_one_more() {
+        let mut ctx = ExecCtx::new(200_000);
+        assert_eq!(ctx.charge_gas(200_000), Ok(()));
+        assert_eq!(ctx.fault, None);
+        assert_eq!(ctx.charge_gas(1), Err(VmFault::GasExhausted));
+        assert_eq!(ctx.fault, Some(VmFault::GasExhausted));
+    }
+}
