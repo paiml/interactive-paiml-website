@@ -956,7 +956,7 @@ mod c6_hit_segment_and_wrap_pins {
     use super::*;
     fn near(a: Vec3, b: Vec3, msg: &str) {
         let d = a.vsub(b).len();
-        assert!(d < 1e-4, "{}: {:?} vs {:?}", msg, a, b);
+        assert!(d < 1e-4, "{msg}: {a:?} vs {b:?}");
     }
 
     fn one_fighter(kind: u8, hp: u8) -> StarRaidersSim {
