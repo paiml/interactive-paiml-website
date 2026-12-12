@@ -340,6 +340,8 @@ mod doubling_floor_pins_800 {
     fn doubling_floor_one_step_either_side() {
         // floor 1e-9: 0.95e-9 is 5% below it, 1.05e-9 is 5% above it
         assert_eq!(doubling(0.95e-9), "never doubles");
+        // exactly at the floor: strict greater-than gives never doubles
+        assert_eq!(doubling(1e-9), "never doubles");
         // ceil(LN_2 / 1.05e-9) = ceil(660140171.96) = 660140172
         assert_eq!(doubling(1.05e-9), "doubles in ~660140172 bets");
     }
