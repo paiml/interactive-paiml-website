@@ -558,3 +558,31 @@ mod wall_axis_threshold_pins {
         assert_near(wall_axis(-0.73, 0.76, 6.5), 0.0);
     }
 }
+
+#[cfg(test)]
+mod enforce_bounds_wall_clamp_pins {
+    use super::*;
+
+    fn assert_near(actual: f32, expected: f32) {
+        assert!(
+            (actual - expected).abs() < 1e-6,
+            "got {actual}, want {expected}"
+        );
+    }
+
+    #[test]
+    fn enforce_bounds_pins_x_wall_clamp_at_bound_clamp() {
+        // 0.95 is 4.2% below BOUND_CLAMP 0.992: no clamp, velocity kept.
+        let (pos, vel) = enforce_bounds(Vec3::new(0.95, 0.0, 0.0), Vec3::new(0.5, 0.0, 0.0));
+        assert_near(pos.x, 0.95);
+        assert_near(vel.x, 0.5);
+        // 1.03 is 3.8% above BOUND_CLAMP: clamped to 0.992, velocity flipped to -0.5.
+        let (pos, vel) = enforce_bounds(Vec3::new(1.03, 0.0, 0.0), Vec3::new(0.5, 0.0, 0.0));
+        assert_near(pos.x, 0.992);
+        assert_near(vel.x, -0.5);
+        // -1.03 is 3.8% below -BOUND_CLAMP: clamped to -0.992, velocity flipped to 0.5.
+        let (pos, vel) = enforce_bounds(Vec3::new(-1.03, 0.0, 0.0), Vec3::new(-0.5, 0.0, 0.0));
+        assert_near(pos.x, -0.992);
+        assert_near(vel.x, 0.5);
+    }
+}
