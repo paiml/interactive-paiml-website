@@ -1257,3 +1257,24 @@ mod contract_param_and_domain_bounds_pinned {
         assert_eq!(x2_under.expect_err("-21.0 is outside"), X2_FALSIFIED);
     }
 }
+
+#[cfg(test)]
+mod metric_scale_suffix_tolerance_straddle {
+    use super::*;
+    use crate::train;
+
+    fn metric_at(param: f32) -> String {
+        let ols = AprModel::Ols(train::build_ols_model());
+        ols.format_metric_with_param(Some([2.0, 5.0]), param)
+    }
+
+    #[test]
+    fn scale_suffix_tolerance_is_0_001_on_both_sides_of_1_0() {
+        assert!(!metric_at(1.000_95).contains("scale="));
+        assert!(!metric_at(1.000_975).contains("scale="));
+        assert!(metric_at(1.001_025).contains("scale=1.00"));
+        assert!(metric_at(1.001_05).contains("scale=1.00"));
+        assert!(!metric_at(0.999_05).contains("scale="));
+        assert!(metric_at(0.998_95).contains("scale="));
+    }
+}
