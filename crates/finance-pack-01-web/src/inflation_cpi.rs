@@ -451,3 +451,49 @@ mod bounds_valid_rate_and_amount_edges {
         assert!(with_n(0.5).bounds_valid());
     }
 }
+
+#[cfg(test)]
+mod project_repair_literal_clamps {
+    use super::*;
+
+    fn repair(set: fn(&mut InflationParams, f64), v: f64) -> InflationParams {
+        let mut p = InflationParams::default();
+        set(&mut p, v);
+        let mut sim = InflationCpiSim::new(InflationScenario::GreatInflation1970);
+        project_and_recover(&mut p, &mut sim);
+        p
+    }
+
+    #[test]
+    fn nominal_repair_floor_1_and_ceiling_1e6() {
+        let n = |p: &mut InflationParams, v| p.nominal_amount = v;
+        assert!((repair(n, 0.5).nominal_amount - 1.0).abs() < 1e-9);
+        assert!((repair(n, 1.0).nominal_amount - 1.0).abs() < 1e-9);
+        assert!((repair(n, 1.04).nominal_amount - 1.04).abs() < 1e-9);
+        assert!((repair(n, 999_999.0).nominal_amount - 999_999.0).abs() < 1e-9);
+        assert!((repair(n, 1_000_000.0).nominal_amount - 1_000_000.0).abs() < 1e-9);
+        assert!((repair(n, 1_000_001.0).nominal_amount - 1_000_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn r_nom_repair_ceiling_10_and_floor_minus_half() {
+        let r = |p: &mut InflationParams, v| p.r_nom = v;
+        assert!((repair(r, 10.5).r_nom - 10.0).abs() < 1e-9);
+        assert!((repair(r, 10.0).r_nom - 10.0).abs() < 1e-9);
+        assert!((repair(r, 9.6).r_nom - 9.6).abs() < 1e-9);
+        assert!((repair(r, -0.6).r_nom + 0.5).abs() < 1e-9);
+        assert!((repair(r, -0.5).r_nom + 0.5).abs() < 1e-9);
+        assert!((repair(r, -0.49).r_nom + 0.49).abs() < 1e-9);
+    }
+
+    #[test]
+    fn infl_rate_repair_ceiling_10_and_floor_minus_half() {
+        let i = |p: &mut InflationParams, v| p.infl_rate = v;
+        assert!((repair(i, 10.5).infl_rate - 10.0).abs() < 1e-9);
+        assert!((repair(i, 10.0).infl_rate - 10.0).abs() < 1e-9);
+        assert!((repair(i, 9.6).infl_rate - 9.6).abs() < 1e-9);
+        assert!((repair(i, -0.6).infl_rate + 0.5).abs() < 1e-9);
+        assert!((repair(i, -0.5).infl_rate + 0.5).abs() < 1e-9);
+        assert!((repair(i, -0.49).infl_rate + 0.49).abs() < 1e-9);
+    }
+}
