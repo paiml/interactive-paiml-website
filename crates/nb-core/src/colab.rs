@@ -1314,3 +1314,36 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod cl_547_edge_pins {
+    use super::*;
+
+    #[test]
+    fn layout_for_width_switches_to_default_width_below_280_css_px() {
+        assert_eq!(layout_for_width(279.0), (640.0, 380.0));
+        assert_eq!(layout_for_width(280.0), (280.0, 460.0));
+    }
+
+    #[test]
+    fn cell_kind_is_code_downstream_and_export_table() {
+        let table = [
+            (CellKind::Markdown, false, false, "markdown"),
+            (CellKind::Params, true, false, "code"),
+            (CellKind::Plot, true, true, "code"),
+            (CellKind::DataFrame, true, true, "code"),
+            (CellKind::Assertion, true, true, "code"),
+            (CellKind::ScratchCode, true, false, "code"),
+            (CellKind::ScratchText, false, false, "markdown"),
+        ];
+        for (kind, is_code, downstream, export) in table {
+            assert_eq!(kind.is_code(), is_code, "{kind:?} is_code");
+            assert_eq!(
+                kind.is_downstream_of_params(),
+                downstream,
+                "{kind:?} downstream"
+            );
+            assert_eq!(kind.export_type(), export, "{kind:?} export_type");
+        }
+    }
+}
