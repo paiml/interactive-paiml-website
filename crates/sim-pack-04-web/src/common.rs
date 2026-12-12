@@ -459,3 +459,32 @@ mod bounded_canvas_dims_pins {
         assert!((down_eff - 1.692_307_692).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod canvas_dim_floor_pins {
+    use super::*;
+
+    #[test]
+    fn width_floor_32_kept_and_31_9_falls_back() {
+        // css 32 x 40 at dpr 2.0: width 32 is at the floor, kept: 64 x 80.
+        let (at_w, at_h, at_eff) = bounded_canvas_dims(32.0, 40.0, 2.0);
+        assert_eq!((at_w, at_h), (64, 80));
+        assert!((at_eff - 2.0).abs() < 1e-12);
+        // css 31.9 x 40 at dpr 2.0: width under the floor falls back to ARENA_W 640: 1280 x 80.
+        let (under_w, under_h, under_eff) = bounded_canvas_dims(31.9, 40.0, 2.0);
+        assert_eq!((under_w, under_h), (1280, 80));
+        assert!((under_eff - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn height_floor_32_kept_and_31_9_falls_back() {
+        // css 40 x 32 at dpr 2.0: height 32 is at the floor, kept: 80 x 64.
+        let (at_w, at_h, at_eff) = bounded_canvas_dims(40.0, 32.0, 2.0);
+        assert_eq!((at_w, at_h), (80, 64));
+        assert!((at_eff - 2.0).abs() < 1e-12);
+        // css 40 x 31.9 at dpr 2.0: height under the floor falls back to ARENA_H 360: 80 x 720.
+        let (under_w, under_h, under_eff) = bounded_canvas_dims(40.0, 31.9, 2.0);
+        assert_eq!((under_w, under_h), (80, 720));
+        assert!((under_eff - 2.0).abs() < 1e-12);
+    }
+}
