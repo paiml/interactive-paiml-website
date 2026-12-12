@@ -856,4 +856,22 @@ mod kd_window_and_kmer_upper_clamp_tests {
         // k=7 clamps to 6 and gives the same count
         assert_eq!(top_canonical_kmers(&poly_a, 7), expected);
     }
+
+    #[test]
+    fn n06_kd_window_24_one_under_gives_one_centre() {
+        // window 24 on 25 residues of A: one centre at residue 13, sum of 25 values over 24
+        let poly_a = [b'A'; 25];
+        let under = kyte_doolittle(&poly_a, 24);
+        assert_eq!(under.len(), 1);
+        assert_eq!(under[0].0, 13.0);
+        assert!((under[0].1 - 1.875).abs() < 1e-9);
+    }
+
+    #[test]
+    fn n06_kmer_k_5_one_under_gives_three_aaaaa() {
+        // k=5 on 7 residues of A: three windows, canonical AAAAA, count 3
+        let poly_a = [b'A'; 7];
+        let got = top_canonical_kmers(&poly_a, 5);
+        assert_eq!(got, vec![("AAAAA".to_string(), 3)]);
+    }
 }
