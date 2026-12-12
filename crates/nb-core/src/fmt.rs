@@ -420,3 +420,29 @@ mod base64url_rfc4648_alphabet_pin_tests {
         assert_eq!(base64url_decode("Zg=="), None);
     }
 }
+
+#[cfg(test)]
+mod kv_split_trim_json_passthrough_pin_tests {
+    use super::*;
+
+    #[test]
+    fn parse_kv_pairs_splits_at_first_equals_and_trims_edges() {
+        // Only the first '=' splits, so the value keeps the second one.
+        assert_eq!(
+            parse_kv_pairs("a==1"),
+            Ok(vec![("a".to_string(), "=1".to_string())])
+        );
+        // ';' and '\n' both split, edges are trimmed, '#' lines are skipped.
+        assert_eq!(
+            parse_kv_pairs(" b = 2 ;\n#x=y\n"),
+            Ok(vec![("b".to_string(), "2".to_string())])
+        );
+        // An empty value is an error with a fixed message.
+        assert_eq!(parse_kv_pairs("a="), Err("empty key or val".to_string()));
+    }
+
+    #[test]
+    fn json_escape_passes_non_ascii_and_del_through() {
+        assert_eq!(json_escape("é\u{7f}"), "é\u{7f}");
+    }
+}
