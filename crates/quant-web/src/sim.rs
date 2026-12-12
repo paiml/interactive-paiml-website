@@ -822,3 +822,18 @@ mod canvas_cap_bounds_pins {
         assert!((at_s - 2.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod readout_interval_edges {
+    use super::*;
+
+    #[test]
+    fn readout_fires_at_exactly_120_and_240_ms_not_just_before() {
+        let mut c = QuantController::new(QuantPreset::from_attr("mmc").expect("preset"), false);
+        assert!(c.should_update_readout(0.0));
+        assert!(!c.should_update_readout(119.999));
+        assert!(c.should_update_readout(120.0));
+        assert!(!c.should_update_readout(239.999));
+        assert!(c.should_update_readout(240.0));
+    }
+}
