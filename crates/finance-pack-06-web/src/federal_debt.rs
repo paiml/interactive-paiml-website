@@ -592,3 +592,43 @@ mod fiscal_bounds_edge_pin {
         assert!(ok_with(-3.1, 10, 249.5));
     }
 }
+
+#[cfg(test)]
+mod rate_bounds_edge_pin {
+    use super::*;
+
+    fn rate_ok(r_pct: f64, g_pct: f64) -> bool {
+        let p = DebtParams {
+            r_pct,
+            g_pct,
+            ..DebtParams::default()
+        };
+        check_rate_bounds(&p).is_ok()
+    }
+
+    #[test]
+    fn g_pct_lower_bound_at_minus_two_with_half_and_tenth_steps() {
+        assert!(check_rate_bounds(&DebtParams::default()).is_ok());
+        assert!(rate_ok(3.4, -2.0));
+        assert!(!rate_ok(3.4, -2.5));
+        assert!(rate_ok(3.4, -1.5));
+        assert!(!rate_ok(3.4, -2.1));
+        assert!(rate_ok(3.4, -1.9));
+    }
+
+    #[test]
+    fn g_pct_upper_bound_at_ten_with_half_point_steps() {
+        assert!(check_rate_bounds(&DebtParams::default()).is_ok());
+        assert!(rate_ok(3.4, 10.0));
+        assert!(!rate_ok(3.4, 10.5));
+        assert!(rate_ok(3.4, 9.5));
+    }
+
+    #[test]
+    fn r_pct_lower_bound_at_zero_with_five_hundredth_steps() {
+        assert!(check_rate_bounds(&DebtParams::default()).is_ok());
+        assert!(rate_ok(0.0, 4.1));
+        assert!(!rate_ok(-0.05, 4.1));
+        assert!(rate_ok(0.05, 4.1));
+    }
+}
