@@ -470,3 +470,40 @@ mod tests {
         assert!(sim.invariant_ok());
     }
 }
+
+#[cfg(test)]
+mod bounds_edge_tests {
+    use super::*;
+
+    fn make_params(c: f64, y: f64, m: i32, s: f64) -> BondParams {
+        BondParams {
+            coupon_pct: c,
+            ytm_pct: y,
+            maturity_yr: m,
+            shock_bps: s,
+        }
+    }
+
+    #[test]
+    fn bounds_valid_accepts_exact_edges_and_rejects_just_outside() {
+        let inside = [
+            make_params(0.0, 9.0, 15, 0.0),
+            make_params(15.0, 9.0, 15, 0.0),
+            make_params(7.5, 0.25, 15, 0.0),
+            make_params(7.5, 18.0, 15, 0.0),
+            make_params(7.5, 9.0, 1, 0.0),
+            make_params(7.5, 9.0, 30, 0.0),
+            make_params(7.5, 9.0, 15, -400.0),
+            make_params(7.5, 9.0, 15, 400.0),
+        ];
+        let outside = [
+            make_params(15.001, 9.0, 15, 0.0),
+            make_params(7.5, 0.2499, 15, 0.0),
+            make_params(7.5, 9.0, 0, 0.0),
+            make_params(7.5, 9.0, 31, 0.0),
+            make_params(7.5, 9.0, 15, 400.001),
+        ];
+        assert!(inside.iter().all(BondParams::bounds_valid));
+        assert!(outside.iter().all(|p| !p.bounds_valid()));
+    }
+}
