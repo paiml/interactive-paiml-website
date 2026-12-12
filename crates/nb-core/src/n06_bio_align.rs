@@ -825,3 +825,35 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod kd_window_and_kmer_upper_clamp_tests {
+    use super::*;
+
+    #[test]
+    fn n06_kd_window_25_and_26_give_same_single_window() {
+        // 25 residues of A (KD 1.8): window 25 gives one centre at residue 13, mean 1.8
+        let poly_a = [b'A'; 25];
+        let at_upper = kyte_doolittle(&poly_a, 25);
+        assert_eq!(at_upper.len(), 1);
+        assert_eq!(at_upper[0].0, 13.0);
+        assert!((at_upper[0].1 - 1.8).abs() < 1e-9);
+
+        // window 26 clamps to 25 and gives the same single window
+        let over_upper = kyte_doolittle(&poly_a, 26);
+        assert_eq!(over_upper.len(), 1);
+        assert_eq!(over_upper[0].0, 13.0);
+        assert!((over_upper[0].1 - 1.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn n06_kmer_k_6_and_7_give_same_aaaaaa_count() {
+        // 7 residues of A: k=6 gives two windows, both canonical AAAAAA
+        let poly_a = [b'A'; 7];
+        let expected = vec![("AAAAAA".to_string(), 2)];
+        assert_eq!(top_canonical_kmers(&poly_a, 6), expected);
+
+        // k=7 clamps to 6 and gives the same count
+        assert_eq!(top_canonical_kmers(&poly_a, 7), expected);
+    }
+}
