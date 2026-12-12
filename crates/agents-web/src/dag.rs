@@ -1152,3 +1152,38 @@ mod look_at_rh_matrix_pins {
         );
     }
 }
+
+#[cfg(test)]
+mod ci_verdict_fail_repair_fsm_pins {
+    use super::*;
+
+    #[test]
+    fn ci_fail_enters_repairing_then_tool_exec_resets_ci_gate_keeping_retries() {
+        let mut fsm = TaskFsm::new();
+        fsm.enter_tool_exec();
+        fsm.enter_hydrogen_review();
+        fsm.apply_hydrogen_verdict(true);
+        assert_eq!(fsm.phase(), TaskPhase::CiCoverage100);
+
+        fsm.apply_ci_verdict(false);
+        assert_eq!(fsm.ci_coverage(), GateOutcome::Fail);
+        assert_eq!(fsm.retries(), 1);
+        assert_eq!(fsm.phase(), TaskPhase::Repairing);
+        assert!(!fsm.can_deploy());
+        fsm.enter_tool_exec();
+        assert_eq!(fsm.phase(), TaskPhase::ToolExec);
+        assert_eq!(fsm.ci_coverage(), GateOutcome::Pending);
+        assert_eq!(fsm.retries(), 1);
+    }
+
+    #[test]
+    fn ci_verdict_during_hydrogen_review_is_a_no_op() {
+        let mut fsm = TaskFsm::new();
+        fsm.enter_tool_exec();
+        fsm.enter_hydrogen_review();
+        let before = fsm;
+        fsm.apply_ci_verdict(false);
+        assert_eq!(fsm, before);
+        assert_eq!(fsm.phase(), TaskPhase::HydrogenReview);
+    }
+}
