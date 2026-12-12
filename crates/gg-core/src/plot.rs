@@ -813,3 +813,48 @@ mod tests {
         assert!(compile_plot(&tiny).to_svg().starts_with("<svg"));
     }
 }
+
+#[cfg(test)]
+mod bin_stat_pins_536 {
+    use super::*;
+
+    #[test]
+    fn bin_bars_map_to_pixel_rects() {
+        // Inner box x 50..378, y 52..172: map_x(v) = 50 + 82 v, map_y(v) = 172 - 30 v.
+        // Bins [0, 1.5) and [1.5, 3] hold 2 values each, so both bars top out at y 112.
+        let mut spec = histogram_spec("H", &[0.0, 1.0, 2.0, 3.0], 2, 400.0, 220.0);
+        spec.panels[0].x_domain = Domain::new(0.0, 4.0);
+        spec.panels[0].y_domain = Domain::new(0.0, 4.0);
+        let ir = compile_plot(&spec);
+        let clip = ir
+            .cmds
+            .iter()
+            .position(|cmd| matches!(cmd, PlotCmd::ClipPush { .. }))
+            .expect("panel clip push");
+        let expected = [(50.0, 112.0, 123.0, 60.0), (173.0, 112.0, 123.0, 60.0)];
+        for (idx, (left, top, width, height)) in expected.into_iter().enumerate() {
+            match ir.cmds[clip + 1 + idx] {
+                PlotCmd::Rect {
+                    x: bx,
+                    y: by,
+                    w: bw,
+                    h: bh,
+                    fill,
+                    stroke,
+                    stroke_width,
+                } => {
+                    assert!((bx - left).abs() < 1e-9, "bar {idx} x {bx}");
+                    assert!((by - top).abs() < 1e-9, "bar {idx} y {by}");
+                    assert!((bw - width).abs() < 1e-9, "bar {idx} w {bw}");
+                    assert!((bh - height).abs() < 1e-9, "bar {idx} h {bh}");
+                    assert_eq!(fill, Some(ACCENT));
+                    assert_eq!(stroke, Some(BG_GROUND));
+                    assert!((stroke_width - 0.8).abs() < 1e-9);
+                }
+                _ => panic!("bar {idx} is not a Rect"),
+            }
+        }
+        // Exactly two bars: the next command after the second bar closes the clip.
+        assert!(matches!(ir.cmds[clip + 3], PlotCmd::ClipPop));
+    }
+}
