@@ -185,6 +185,19 @@ mod tests {
     }
 
     #[test]
+    fn max_players_boundary_runs() {
+        // n = MAX_PLAYERS = 10 is inclusive. Every d = 0, so phi = 0.
+        assert_eq!(shapley(10, &[0.0; 1024]), Ok(vec![0.0; 10]));
+        // Additive v(S) = |S|: every d = 1 and C(9, k) w(k) = 1/10, summed over k = 0..9, gives 1.
+        let v: Vec<f64> = (0..1024_usize).map(|s| s.count_ones() as f64).collect();
+        let phi = shapley(10, &v).unwrap();
+        assert!(
+            phi.iter().all(|g| (g - 1.0).abs() <= 1e-12),
+            "phi = {phi:?}"
+        );
+    }
+
+    #[test]
     fn one_player_game_is_exact_at_the_range_edges() {
         // n = 1 has weight 1, so phi_0 = v(1) - v(0) exactly.
         assert_eq!(shapley(1, &[0.0, 1e50]), Ok(vec![1e50]));
