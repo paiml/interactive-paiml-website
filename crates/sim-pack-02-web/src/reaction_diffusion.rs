@@ -565,3 +565,48 @@ mod tests {
         assert!(sim.v_max() > 0.1);
     }
 }
+
+#[cfg(test)]
+mod dv_and_cfl_edges {
+    use super::*;
+
+    const BASE: ReactionParams = ReactionParams {
+        f: 0.0545,
+        k: 0.0620,
+        du: 0.2,
+        dv: 0.18,
+        dt: 1.0,
+    };
+
+    #[test]
+    fn dv_exactly_ninety_percent_of_du_accepted() {
+        assert!(BASE.bounds_valid());
+    }
+
+    #[test]
+    fn dv_five_percent_above_ninety_percent_of_du_refused() {
+        let over = ReactionParams { dv: 0.189, ..BASE };
+        assert!(BASE.bounds_valid());
+        assert!(!over.bounds_valid());
+    }
+
+    #[test]
+    fn diff_number_exactly_at_cfl_limit_accepted() {
+        let at = ReactionParams {
+            du: 0.2,
+            dt: 1.2,
+            ..BASE
+        };
+        assert!(at.bounds_valid());
+    }
+
+    #[test]
+    fn diff_number_five_percent_above_cfl_limit_refused() {
+        let over = ReactionParams {
+            du: 0.21,
+            dt: 1.2,
+            ..BASE
+        };
+        assert!(!over.bounds_valid());
+    }
+}
