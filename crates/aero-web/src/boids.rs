@@ -489,3 +489,44 @@ mod tests {
         assert_ne!(batch.lines.len(), 0);
     }
 }
+
+#[cfg(test)]
+mod clamp_speed_threshold_pins {
+    use super::*;
+
+    fn assert_vec_near(actual: Vec3, expected: [f32; 3]) {
+        assert!((actual.x - expected[0]).abs() < 1e-5, "x: {actual:?}");
+        assert!((actual.y - expected[1]).abs() < 1e-5, "y: {actual:?}");
+        assert!((actual.z - expected[2]).abs() < 1e-5, "z: {actual:?}");
+    }
+
+    #[test]
+    fn clamp_speed_pins_max_min_and_tiny_length_thresholds() {
+        // V_MAX 1.45: 1.52 is 4.8% above (scaled to 1.45 * 0.9995), 1.38 is 4.8% below (kept).
+        assert_vec_near(
+            clamp_speed(Vec3::new(0.0, 1.52, 0.0)),
+            [0.0, 1.449_275, 0.0],
+        );
+        assert_vec_near(clamp_speed(Vec3::new(0.0, 1.38, 0.0)), [0.0, 1.38, 0.0]);
+        // V_MIN 0.35: 0.3325 is 5% below (scaled to 0.35 * 1.0005), 0.3675 is 5% above (kept).
+        assert_vec_near(
+            clamp_speed(Vec3::new(0.0, 0.3325, 0.0)),
+            [0.0, 0.350_175, 0.0],
+        );
+        assert_vec_near(clamp_speed(Vec3::new(0.0, 0.3675, 0.0)), [0.0, 0.3675, 0.0]);
+        // 1e-6 guard: 9.5e-7 is 5% below (fallback 0.35 * 1.001), 1.05e-6 is 5% above (scaled).
+        assert_vec_near(
+            clamp_speed(Vec3::new(9.5e-7, 0.0, 0.0)),
+            [0.350_350, 0.0, 0.0],
+        );
+        assert_vec_near(
+            clamp_speed(Vec3::new(1.05e-6, 0.0, 0.0)),
+            [0.350_175, 0.0, 0.0],
+        );
+        // Length 2.0 is above V_MAX: scale 1.449275 / 2 = 0.7246375 on both components.
+        assert_vec_near(
+            clamp_speed(Vec3::new(1.2, 1.6, 0.0)),
+            [0.869_565, 1.159_420, 0.0],
+        );
+    }
+}
