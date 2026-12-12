@@ -560,4 +560,26 @@ mod tests {
         assert_eq!(compute_equal_mass_ece(&[0.5], &[1], 10).1.len(), 1);
         assert_eq!(compute_psi(&[], &[0.5], 5), 0.0);
     }
+
+    #[test]
+    fn n04_compute_roc_pr_pins_tied_values() {
+        // Scores 0.8 tie (one positive, one negative): grouped as a single step.
+        let scores = [0.9, 0.8, 0.8, 0.3];
+        let labels = [1u8, 1, 0, 0];
+        let (roc, pr, auroc, auprc) = compute_roc_pr(&scores, &labels);
+        let expect_roc = [(0.0, 0.0), (0.0, 0.5), (0.5, 1.0), (1.0, 1.0)];
+        let expect_pr = [(0.0, 1.0), (0.5, 1.0), (1.0, 2.0 / 3.0), (1.0, 0.5)];
+        assert_eq!(roc.len(), expect_roc.len());
+        assert_eq!(pr.len(), expect_pr.len());
+        for (got, want) in roc.iter().zip(expect_roc.iter()) {
+            assert!((got.0 - want.0).abs() < 1e-12, "roc {got:?} vs {want:?}");
+            assert!((got.1 - want.1).abs() < 1e-12, "roc {got:?} vs {want:?}");
+        }
+        for (got, want) in pr.iter().zip(expect_pr.iter()) {
+            assert!((got.0 - want.0).abs() < 1e-12, "pr {got:?} vs {want:?}");
+            assert!((got.1 - want.1).abs() < 1e-12, "pr {got:?} vs {want:?}");
+        }
+        assert!((auroc - 0.875).abs() < 1e-12, "auroc={auroc}");
+        assert!((auprc - 11.0 / 12.0).abs() < 1e-12, "auprc={auprc}");
+    }
 }
