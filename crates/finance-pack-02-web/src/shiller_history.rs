@@ -408,21 +408,28 @@ mod bounds_threshold_pins {
     use super::*;
 
     #[test]
-    fn f03_bounds_valid_fee_at_max_fee_and_capital_at_million_pinned() {
+    fn fee_ceiling_max_fee_0_50_upper_bound_pinned() {
         let base = ShillerParams::default();
         assert!(base.bounds_valid());
         let with_fee = |fee: f64| ShillerParams { fee, ..base };
-        let with_capital = |initial_capital: f64| ShillerParams {
-            initial_capital,
-            ..base
-        };
-        // fee in closed [0.0, 0.50]: exactly at 0.50 is in; one 0.0001 step above (0.5001), 0.505 and 0.525 are out.
+        // fee step 0.0001: one step below (0.4999) and at 0.50 are in; one step above (0.5001) is out.
+        assert!(with_fee(0.4999).bounds_valid());
         assert!(with_fee(0.50).bounds_valid());
         assert!(!with_fee(0.5001).bounds_valid());
         assert!(!with_fee(0.505).bounds_valid());
         assert!(!with_fee(0.525).bounds_valid());
-        // capital in open-closed (0.0, 1_000_000.0]: exactly at 1e6 is in; one 0.01 step above (1_000_000.01),
-        // 1_000_000.5 and 1_050_000.0 are out.
+    }
+
+    #[test]
+    fn capital_ceiling_1_000_000_0_upper_bound_pinned() {
+        let base = ShillerParams::default();
+        assert!(base.bounds_valid());
+        let with_capital = |initial_capital: f64| ShillerParams {
+            initial_capital,
+            ..base
+        };
+        // capital step 0.01: one step below (999_999.99) and at 1_000_000.0 are in; one step above is out.
+        assert!(with_capital(999_999.99).bounds_valid());
         assert!(with_capital(1_000_000.0).bounds_valid());
         assert!(!with_capital(1_000_000.01).bounds_valid());
         assert!(!with_capital(1_000_000.5).bounds_valid());
