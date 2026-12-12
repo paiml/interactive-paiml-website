@@ -354,3 +354,17 @@ mod albers_usa_classify_box_edges {
         assert_eq!(proj.classify(48.5, -150.0), None);
     }
 }
+
+#[cfg(test)]
+mod albers_usa_lower48_west_edge {
+    use super::*;
+
+    #[test]
+    fn classify_pins_lower48_west_edge_inclusive_and_just_outside() {
+        let proj = AlbersUsa::new();
+        // Lower 48 west edge (lon -125.5 inclusive), an interior point at -120.5, and -130.5 outside.
+        assert_eq!(proj.classify(40.0, -125.5), Some(SubRegion::Lower48));
+        assert_eq!(proj.classify(40.0, -120.5), Some(SubRegion::Lower48));
+        assert_eq!(proj.classify(40.0, -130.5), None);
+    }
+}
