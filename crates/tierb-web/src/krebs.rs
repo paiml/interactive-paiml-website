@@ -507,3 +507,53 @@ mod pulse_and_pool_error_pins {
         assert!((above.state.adp - 0.98).abs() < TOL);
     }
 }
+
+#[cfg(test)]
+mod ring_order_and_history_cadence_pins {
+    use super::*;
+    const F32_TOL: f64 = 1e-6;
+
+    #[test]
+    fn ring_array_returns_cycle_fluxes_in_ring_order() {
+        let fluxes = KrebsFluxes {
+            v_cs: 0.1,
+            v_aco: 0.2,
+            v_idh: 0.3,
+            v_kgdh: 0.4,
+            v_sl: 0.5,
+            v_sdh: 0.6,
+            v_fh: 0.7,
+            v_mdh: 0.8,
+            ..KrebsFluxes::default()
+        };
+        assert_eq!(
+            fluxes.ring_array(),
+            [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+        );
+    }
+
+    #[test]
+    fn state_array_round_trips_in_declared_field_order() {
+        let ramp = [
+            0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4,
+        ];
+        let state = KrebsState::from_array(ramp);
+        assert_eq!(state.cit, 0.1);
+        assert_eq!(state.oaa, 0.8);
+        assert_eq!(state.nadh, 1.0);
+        assert_eq!(state.atp, 1.4);
+        assert_eq!(state.to_array(), ramp);
+    }
+
+    #[test]
+    fn history_head_advances_only_on_every_second_step() {
+        let mut sim = KrebsSim::new(KrebsScenario::BasalRest);
+        assert_eq!(sim.history_head, 1);
+        // new() writes slot 0: NADH 0.60 / 1.50 = 0.40.
+        assert!((f64::from(sim.history_nadh[0]) - 0.4).abs() < F32_TOL);
+        sim.step(0.03);
+        assert_eq!(sim.history_head, 1);
+        sim.step(0.03);
+        assert_eq!(sim.history_head, 2);
+    }
+}
