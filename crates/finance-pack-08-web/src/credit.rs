@@ -184,3 +184,19 @@ mod tests {
         assert!(solve(&p).is_ok());
     }
 }
+
+#[cfg(test)]
+mod hazard_default_pins {
+    use super::*;
+
+    #[test]
+    fn hazard_divides_by_recovery_loss_and_default_is_one_minus_exp() {
+        // 300 bp at 60% recovery: 0.03 / (1 - 0.6) = 0.075 per year.
+        let hazard_300 = hazard(300.0, 60.0);
+        assert!((hazard_300 - 0.075).abs() < 1e-12);
+        // Hazard 0.5 over 2 years: 1 - e^-1.
+        let pd_half = default_probability(0.5, 2.0);
+        assert!((pd_half - (1.0 - (-1.0_f64).exp())).abs() < 1e-12);
+        assert!(pd_half <= 0.5 * 2.0);
+    }
+}
