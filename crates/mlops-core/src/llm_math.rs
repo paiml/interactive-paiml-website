@@ -726,3 +726,34 @@ mod lora_kv_exact_tests {
         assert!((kv_bytes_per_token(&gqa, &cfg(KvCacheDtype::Int8)) - 28_672.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod chinchilla_lifecycle_hand_derived_pins {
+    use super::*;
+
+    #[test]
+    fn chinchilla_lifecycle_matches_hand_derived_values() {
+        let gpu = GpuSpec {
+            id: "test-gpu",
+            display_name: "Test GPU",
+            vram_gib: 80.0,
+            bf16_tflops: 100.0,
+            fp8_tflops: 0.0,
+            hbm_bw_gb_s: 1000.0,
+            interconnect_gb_s: 100.0,
+            hourly_usd: 2.0,
+        };
+        // params 1.0B, tokens 0.04T, mfu 0.5 (inside the clamp), alt params equal to params.
+        let report = compute_chinchilla_lifecycle(1.0, 0.04, &gpu, 0.5, 1.0);
+        // 6 * 1e9 * 4e10 = 2.4e20 FLOPs.
+        assert!((report.training_flops - 2.4e20).abs() / 2.4e20 < 1e-9);
+        // 20 * 1e9 / 1e12 = 0.02 T tokens.
+        assert!((report.chinchilla_optimal_tokens_t - 0.02).abs() < 1e-12);
+        // 0.04 / 0.02 = 2.0.
+        assert!((report.overtrain_ratio - 2.0).abs() < 1e-9);
+        // Effective 100e12 * 0.5 = 5e13 FLOP/s: 2.4e20 / 5e13 / 3600 = 1333.333 h.
+        assert!((report.training_gpu_hours - 1_333.333_333).abs() < 1e-3);
+        // 1333.333 h * 2.0 USD/h = 2666.667 USD.
+        assert!((report.training_cost_usd - 2_666.666_667).abs() < 1e-2);
+    }
+}
