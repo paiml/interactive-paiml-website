@@ -58,7 +58,7 @@ pub const BURN_CONTROLS: [(&str, u8); 5] = [
 ];
 
 /// Map a NASA-ERS-EXPORT-001 preset value (`clean`, `learner`, `nasa`, `marketing`) to its
-/// 5-bit burn-in mask, or `None` for `custom`.
+/// 5-bit burn-in mask, or `None` for any other value, `custom` included.
 #[must_use]
 pub fn burn_mask_for_preset(val: &str) -> Option<u8> {
     match val.trim_ascii() {
@@ -368,7 +368,8 @@ where
     cur
 }
 
-/// Clip `text` so `measure(candidate) <= max_width`, appending `"..."` when truncated.
+/// Clip `text` so `measure(candidate) <= max_width`, appending `"..."` when truncated. Returns an
+/// empty string when the ellipsis alone does not fit.
 #[must_use]
 pub fn clip_hud_text<F>(text: &str, max_width: f64, mut measure: F) -> String
 where
@@ -456,6 +457,7 @@ mod tests {
             Some(BURN_URL | BURN_MATH | BURN_CODE)
         );
         assert_eq!(burn_mask_for_preset("nasa"), Some(31));
+        assert_eq!(burn_mask_for_preset("nasa-verification"), Some(31));
         assert_eq!(
             burn_mask_for_preset("marketing"),
             Some(BURN_URL | BURN_DYNAMIC | BURN_CODE)
@@ -779,6 +781,7 @@ mod tests {
             "E = mc^2 ok"
         );
         assert_eq!(sanitize_burn_text("abcdefgh", 4), "abcd");
+        assert_eq!(sanitize_burn_text("abc", 0), "");
 
         assert_eq!(
             classify_telemetry_status("Invariant: OK"),
