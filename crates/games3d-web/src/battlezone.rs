@@ -1251,3 +1251,89 @@ mod tests {
         assert!(sim.shells.is_empty());
     }
 }
+
+#[cfg(test)]
+mod ai_input_tests {
+    use super::*;
+
+    /// Player at origin with yaw 0, and exactly one enemy at (x, z).
+    fn sim_with_enemy(x: f32, z: f32) -> BattlezoneSim {
+        let mut sim = BattlezoneSim::new(8101);
+        sim.px = 0.0;
+        sim.pz = 0.0;
+        sim.pyaw = 0.0;
+        sim.enemies.clear();
+        sim.enemies.push(EnemyTank {
+            x,
+            z,
+            yaw: 0.0,
+            hp: 1,
+            kind: 0,
+            fire_cd: 9.0,
+        });
+        sim
+    }
+
+    #[test]
+    fn ai_offset_enemy_clamps_turn_and_holds_mid_throttle() {
+        let input = sim_with_enemy(10.0, -10.0).compute_ai_input();
+        assert!(
+            (input.turn - 1.0).abs() < 1e-5,
+            "turn {} must clamp to 1.0 (PI/4 times gain 2.4)",
+            input.turn
+        );
+        assert!(
+            (input.throttle - 0.35).abs() < 1e-5,
+            "throttle {} must be 0.35 at distance 14.14",
+            input.throttle
+        );
+        assert!(!input.fire, "fire must be off at 0.785 rad from target");
+    }
+
+    #[test]
+    fn ai_aligned_enemy_reverses_and_fires() {
+        let input = sim_with_enemy(0.0, -5.0).compute_ai_input();
+        assert!(
+            input.turn.abs() < 1e-6,
+            "turn {} must be 0 when aligned",
+            input.turn
+        );
+        assert!(
+            (input.throttle + 0.75).abs() < 1e-5,
+            "throttle {} must be -0.75 inside distance 13",
+            input.throttle
+        );
+        assert!(input.fire, "fire must be on: aligned with a clear shot");
+    }
+
+    #[test]
+    fn ai_turn_is_proportional_below_clamp() {
+        // atan(2/10) = 0.19740 rad, times gain 2.4 = 0.47375.
+        let input = sim_with_enemy(2.0, -10.0).compute_ai_input();
+        assert!(
+            (input.turn - 0.47375).abs() < 1e-4,
+            "turn {} must be 2.4 * atan(0.2) = 0.47375",
+            input.turn
+        );
+        assert!(
+            (input.throttle + 0.75).abs() < 1e-5,
+            "throttle {} must be -0.75 at distance 10.2",
+            input.throttle
+        );
+        assert!(!input.fire, "diff 0.197 rad must exceed the 0.16 fire gate");
+    }
+
+    #[test]
+    fn ai_throttle_band_edges_are_exact() {
+        // Enemies on the -z axis give zero heading error, so only throttle varies.
+        let cases: [(f32, f32); 4] = [(12.9, -0.75), (13.0, 0.35), (28.0, 0.35), (28.1, 1.0)];
+        for (dist, want) in cases {
+            let input = sim_with_enemy(0.0, -dist).compute_ai_input();
+            assert!(
+                (input.throttle - want).abs() < 1e-5,
+                "distance {dist}: throttle {} must be {want}",
+                input.throttle
+            );
+        }
+    }
+}
