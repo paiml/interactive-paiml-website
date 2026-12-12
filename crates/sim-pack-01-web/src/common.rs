@@ -468,3 +468,35 @@ mod tests {
         assert_eq!((fw, fh), (640, 360));
     }
 }
+
+#[cfg(test)]
+mod bounded_canvas_dims_pins {
+    use super::*;
+
+    #[test]
+    fn css_floor_dpr_band_and_pixel_caps_are_pinned() {
+        let (w_low, h_low, _) = bounded_canvas_dims(30.7, 360.0, 1.0);
+        assert_eq!((w_low, h_low), (640, 360));
+
+        let (w_just_below, h_just_below, _) = bounded_canvas_dims(31.5, 360.0, 1.0);
+        assert_eq!((w_just_below, h_just_below), (640, 360));
+
+        let (w_just_above, h_just_above, _) = bounded_canvas_dims(32.5, 360.0, 1.0);
+        assert_eq!((w_just_above, h_just_above), (64, 360));
+
+        let (w_floor, h_floor, _) = bounded_canvas_dims(33.3, 360.0, 1.0);
+        assert_eq!((w_floor, h_floor), (64, 360));
+
+        let (w_mid, h_mid, _) = bounded_canvas_dims(2458.0, 1382.0, 1.0);
+        assert_eq!((w_mid, h_mid), (2458, 1382));
+
+        let (w_cap, h_cap, _) = bounded_canvas_dims(2662.0, 1498.0, 1.0);
+        assert_eq!((w_cap, h_cap), (2560, 1440));
+
+        let (w_dpr_lo, h_dpr_lo, _) = bounded_canvas_dims(400.0, 300.0, 2.4);
+        assert_eq!((w_dpr_lo, h_dpr_lo), (960, 720));
+
+        let (w_dpr_hi, h_dpr_hi, _) = bounded_canvas_dims(400.0, 300.0, 2.6);
+        assert_eq!((w_dpr_hi, h_dpr_hi), (1000, 750));
+    }
+}
