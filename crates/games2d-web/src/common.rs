@@ -751,3 +751,51 @@ mod drag_deadzone_pins {
         assert!(dt.is_engaged(0.0, 10.4, DragAxes::Vertical));
     }
 }
+
+#[cfg(test)]
+mod clamp_trail_lag_pins {
+    use super::*;
+
+    #[test]
+    fn clamp_trail_upper_at_and_under_lag_do_not_move() {
+        let mut at_lag = 0.0_f64;
+        DragTracker::clamp_trail(&mut at_lag, 18.0);
+        assert!(at_lag.abs() < 1e-9);
+        let mut under_lag = 0.0_f64;
+        DragTracker::clamp_trail(&mut under_lag, 17.5);
+        assert!(under_lag.abs() < 1e-9);
+        let mut shifted = 100.0_f64;
+        DragTracker::clamp_trail(&mut shifted, 117.5);
+        assert!((shifted - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn clamp_trail_upper_one_step_over_lag_moves_anchor_to_pos_minus_18() {
+        let mut anchor = 0.0_f64;
+        DragTracker::clamp_trail(&mut anchor, 18.5);
+        assert!((anchor - 0.5).abs() < 1e-9);
+        let mut shifted = 100.0_f64;
+        DragTracker::clamp_trail(&mut shifted, 118.5);
+        assert!((shifted - 100.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn clamp_trail_lower_at_and_under_lag_do_not_move() {
+        let mut at_lag = 0.0_f64;
+        DragTracker::clamp_trail(&mut at_lag, -18.0);
+        assert!(at_lag.abs() < 1e-9);
+        let mut under_lag = 0.0_f64;
+        DragTracker::clamp_trail(&mut under_lag, -17.5);
+        assert!(under_lag.abs() < 1e-9);
+        let mut shifted = 100.0_f64;
+        DragTracker::clamp_trail(&mut shifted, 82.5);
+        assert!((shifted - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn clamp_trail_lower_one_step_over_lag_moves_anchor_to_pos_plus_18() {
+        let mut anchor = 0.0_f64;
+        DragTracker::clamp_trail(&mut anchor, -18.5);
+        assert!((anchor + 0.5).abs() < 1e-9);
+    }
+}
