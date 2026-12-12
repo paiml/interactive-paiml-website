@@ -287,3 +287,57 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod pins_660_cell_seed_chacha {
+    use super::*;
+
+    #[test]
+    fn derive_cell_seed_is_first_eight_le_bytes_of_sha256_over_layout() {
+        let mut layout = 1973u64.to_le_bytes().to_vec();
+        layout.extend_from_slice(b"|cell-ols|deadbeef");
+        let digest = sha256(&layout);
+        let mut first_eight = [0u8; 8];
+        first_eight.copy_from_slice(&digest[..8]);
+        assert_eq!(
+            derive_cell_seed(1973, "cell-ols", "deadbeef"),
+            u64::from_le_bytes(first_eight)
+        );
+    }
+
+    #[test]
+    fn from_seed_places_constants_counter_and_seed_halves() {
+        let rng = ChaCha8Rng::from_seed(0x0000_0003_0000_0002);
+        assert_eq!(rng.state[0], 0x6170_7865);
+        assert_eq!(rng.state[3], 0x6b20_6574);
+        assert_eq!(rng.state[12], 0);
+        assert_eq!(rng.state[14], 2);
+        assert_eq!(rng.state[15], 3);
+        assert_eq!(rng.pos, 16);
+    }
+
+    #[test]
+    fn counter_advances_once_per_block_refill() {
+        let mut rng = ChaCha8Rng::from_seed(0x0000_0003_0000_0002);
+        rng.next_u32();
+        assert_eq!(rng.state[12], 1);
+        assert_eq!(rng.pos, 1);
+        for _ in 1..16 {
+            rng.next_u32();
+        }
+        assert_eq!(rng.state[12], 1);
+        assert_eq!(rng.pos, 16);
+        rng.next_u32();
+        assert_eq!(rng.state[12], 2);
+        assert_eq!(rng.pos, 1);
+    }
+
+    #[test]
+    fn next_u64_is_lo_then_hi_u32_pair() {
+        let mut rng = ChaCha8Rng::from_seed(0x0000_0003_0000_0002);
+        let mut pair = rng.clone();
+        let lo = u64::from(pair.next_u32());
+        let hi = u64::from(pair.next_u32());
+        assert_eq!(rng.next_u64(), lo | (hi << 32));
+    }
+}
