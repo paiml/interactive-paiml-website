@@ -1050,3 +1050,48 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod inflate_metatile_children_tests {
+    use super::*;
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_6};
+
+    fn assert_close(actual: f32, expected: f32) {
+        assert!(
+            (actual - expected).abs() < 1e-5,
+            "expected {expected}, got {actual}"
+        );
+    }
+
+    #[test]
+    fn inflate_kind0_children_match_hand_trace() {
+        let tile = TilePoly {
+            cx: 0.5,
+            cy: -1.0,
+            angle: 0.0,
+            scale: 3.0,
+            reflected: true,
+            kind: 0,
+        };
+        let mut out = Vec::new();
+        inflate_metatile(tile, 2.0, &mut out);
+        assert_eq!(out.len(), 3);
+
+        // Hand trace: s = 3.0 / 2.0 = 1.5; base = (0.5 * 2.0, -1.0 * 2.0) = (1.0, -2.0);
+        // rotation is identity because the tile angle is 0.0.
+        // Child offsets (0, 0), (0.85, 0.15), (-0.42, 0.74) give the positions below.
+        let expected = [
+            (1.0, -2.0, FRAC_PI_6, false, 0),
+            (1.85, -1.85, FRAC_PI_2, true, 1),
+            (0.58, -1.26, 7.0 * FRAC_PI_6, true, 2),
+        ];
+        for (child, (ex, ey, eangle, eref, ekind)) in out.iter().zip(expected) {
+            assert_close(child.cx, ex);
+            assert_close(child.cy, ey);
+            assert_close(child.angle, eangle);
+            assert_close(child.scale, 1.5);
+            assert_eq!(child.reflected, eref);
+            assert_eq!(child.kind, ekind);
+        }
+    }
+}
