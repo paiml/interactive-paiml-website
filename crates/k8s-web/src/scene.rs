@@ -456,3 +456,49 @@ pub fn build_k8s_scene(
     draw_footer_dock(&mut ops, snap);
     ops
 }
+
+#[cfg(test)]
+mod pod_color_phase_pins {
+    use super::*;
+
+    fn brick(phase: PodPhase, ready: bool) -> PodBrickTelemetry {
+        PodBrickTelemetry {
+            name: "pin-pod".into(),
+            node: Some("rack-a".into()),
+            phase,
+            ready,
+            image_rev: 3,
+            cpu_milli: 250,
+            mem_mib: 512,
+            restarts: 4,
+        }
+    }
+
+    #[test]
+    fn running_ready_is_green_and_running_not_ready_is_accent() {
+        assert_eq!(pod_color(&brick(PodPhase::Running, true)), GREEN);
+        assert_eq!(pod_color(&brick(PodPhase::Running, false)), ACCENT);
+    }
+
+    #[test]
+    fn pending_is_accent_whatever_ready_says() {
+        assert_eq!(pod_color(&brick(PodPhase::Pending, false)), ACCENT);
+        assert_eq!(pod_color(&brick(PodPhase::Pending, true)), ACCENT);
+    }
+
+    #[test]
+    fn terminating_is_blue() {
+        assert_eq!(pod_color(&brick(PodPhase::Terminating, false)), BLUE);
+    }
+
+    #[test]
+    fn failure_phases_are_coral() {
+        for phase in [
+            PodPhase::CrashLoopBackOff,
+            PodPhase::Evicted,
+            PodPhase::OomKilled,
+        ] {
+            assert_eq!(pod_color(&brick(phase, false)), CORAL);
+        }
+    }
+}
