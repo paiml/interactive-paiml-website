@@ -1569,3 +1569,123 @@ mod wrap_se2_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod compute_ai_input_steering_pin_tests {
+    use super::*;
+
+    /// Origin, yaw 0 (forward is -z), one enemy at (ex, ez), only the given obstacles.
+    fn steer_sim(ex: f32, ez: f32, obstacles: &[(f32, f32, f32)]) -> BattlezoneSim {
+        let mut sim = BattlezoneSim::new(8101);
+        sim.px = 0.0;
+        sim.pz = 0.0;
+        sim.pyaw = 0.0;
+        sim.obstacles.clear();
+        sim.enemies.clear();
+        sim.enemies.push(EnemyTank {
+            x: ex,
+            z: ez,
+            yaw: 0.0,
+            hp: 1,
+            kind: 0,
+            fire_cd: 9.0,
+        });
+        for &(x, z, radius) in obstacles {
+            sim.obstacles.push(Obstacle {
+                x,
+                z,
+                radius,
+                kind: 0,
+            });
+        }
+        sim
+    }
+
+    #[test]
+    fn obstacle_beyond_target_distance_does_not_block_shot() {
+        // Obstacle (0,-20) r 1 is hit at t = 19 along -z (discriminant 4, roots 19 and 21).
+        let sim = steer_sim(0.0, -10.0, &[(0.0, -20.0, 1.0)]);
+        let origin = Vec3::new(0.0, 1.05, 0.0);
+        let fwd = Vec3::new(0.0, 0.0, -1.0);
+        assert!(
+            sim.has_clear_shot(origin, fwd, 10.0),
+            "obstacle at t = 19 must not block a target at distance 10"
+        );
+        assert!(
+            !sim.has_clear_shot(origin, fwd, 25.0),
+            "obstacle at t = 19 must block a target at distance 25"
+        );
+    }
+
+    #[test]
+    fn obstacle_behind_player_does_not_steer() {
+        // Obstacle (0,3) r 1.8 is inside 7.4 but behind (dot -3); unsteered turn clamps to 1.0.
+        let input = steer_sim(10.0, -10.0, &[(0.0, 3.0, 1.8)]).compute_ai_input();
+        assert!(
+            (input.turn - 1.0).abs() < 1e-5,
+            "turn {} must stay clamped at 1.0: the obstacle is behind",
+            input.turn
+        );
+    }
+
+    #[test]
+    fn opposite_side_obstacles_cancel_their_offsets() {
+        // (3,-4) adds -0.8 and (-3,-4) adds +0.8. Enemy (0,-10) has diff 0, so the sum is 0.
+        // Keeping only the last offset would give turn +/-1.0 instead of 0.
+        let obs = [(3.0, -4.0, 1.8), (-3.0, -4.0, 1.8)];
+        let input = steer_sim(0.0, -10.0, &obs).compute_ai_input();
+        assert!(
+            input.turn.abs() < 1e-6,
+            "turn {} must be 0: the two offsets cancel",
+            input.turn
+        );
+    }
+
+    #[test]
+    fn same_side_obstacles_both_add_their_offset() {
+        // (3,-4) and (4,-3) each add -0.8: diff = PI/4 - 1.6 = -0.814602, turn clamps to -1.0.
+        // Counting only one offset would give turn -0.03504 instead.
+        let obs = [(3.0, -4.0, 1.8), (4.0, -3.0, 1.8)];
+        let input = steer_sim(10.0, -10.0, &obs).compute_ai_input();
+        assert!(
+            (input.turn + 1.0).abs() < 1e-5,
+            "turn {} must clamp to -1.0 after two offsets",
+            input.turn
+        );
+    }
+
+    #[test]
+    fn steering_threshold_for_radius_1_8_is_7_4() {
+        // Threshold 1.8 + 1.6 + 4 = 7.4. Obstacle at distance 7.1 (4.1% inside) steers,
+        // distance 7.7 (4.1% outside) does not. Steered diff is PI/4 - 0.8 = -0.014602.
+        let inside = steer_sim(10.0, -10.0, &[(0.0, -7.1, 1.8)]).compute_ai_input();
+        assert!(
+            (inside.turn + 0.03504).abs() < 1e-4,
+            "turn {} must be -0.03504 at distance 7.1",
+            inside.turn
+        );
+        let outside = steer_sim(10.0, -10.0, &[(0.0, -7.7, 1.8)]).compute_ai_input();
+        assert!(
+            (outside.turn - 1.0).abs() < 1e-5,
+            "turn {} must stay 1.0 at distance 7.7",
+            outside.turn
+        );
+    }
+
+    #[test]
+    fn steering_threshold_follows_obstacle_radius_2_2() {
+        // Threshold 2.2 + 1.6 + 4 = 7.8. Distance 7.5 (3.8% inside) steers, 8.1 (3.8% out) does not.
+        let inside = steer_sim(10.0, -10.0, &[(0.0, -7.5, 2.2)]).compute_ai_input();
+        assert!(
+            (inside.turn + 0.03504).abs() < 1e-4,
+            "turn {} must be -0.03504 at distance 7.5",
+            inside.turn
+        );
+        let outside = steer_sim(10.0, -10.0, &[(0.0, -8.1, 2.2)]).compute_ai_input();
+        assert!(
+            (outside.turn - 1.0).abs() < 1e-5,
+            "turn {} must stay 1.0 at distance 8.1",
+            outside.turn
+        );
+    }
+}
