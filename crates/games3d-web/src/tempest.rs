@@ -1205,3 +1205,20 @@ mod ticket_515_tube_lane_wrap_tests {
         near_vec(tube_vertex(0, 0.0, 5), 2.15, 0.0, -2.2);
     }
 }
+
+#[cfg(test)]
+mod ticket_529_readout_pin_tests {
+    use super::*;
+
+    #[test]
+    fn fresh_sim_readouts_pin_exact_strings() {
+        // new() sets lane 4, lives 3, level 1, zero score, zero zaps and hits;
+        // spawning enemies only consumes RNG and does not touch these fields.
+        let sim = TempestSim::new(529);
+        assert_eq!(
+            sim.invariant_readout(),
+            "Z_16 OK lane=4 z_range=[0,1] zap=0/1 hits=0"
+        );
+        assert_eq!(sim.metric_readout(), "score=0 hi=0 lvl=1 lives=3");
+    }
+}
