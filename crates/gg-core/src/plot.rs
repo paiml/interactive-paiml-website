@@ -704,6 +704,54 @@ pub fn volcano_spec(
 }
 
 #[cfg(test)]
+mod boxplot_stat_geometry_pins_586 {
+    use super::*;
+
+    #[test]
+    fn boxplot_draws_whisker_box_and_median_at_quartile_heights() {
+        // map_x(v) = 100 v (cx = 50), map_y(v) = 100 - 10 v. Quartiles 1.75, 2.5, 3.25 are exact.
+        let map_x = |value: f64| value * 100.0;
+        let map_y = |value: f64| 100.0 - value * 10.0;
+        let mut layer = Layer::points(vec![0.5], vec![1.0, 2.0, 3.0, 4.0], CORAL);
+        layer.stat = StatKind::Boxplot;
+        let mut ir = PlotIr::new(0.0, 0.0, "");
+        emit_boxplot_stat(&mut ir, &layer, &map_x, &map_y);
+        assert_eq!(
+            ir.cmds,
+            vec![
+                PlotCmd::Line {
+                    x1: 50.0,
+                    y1: 90.0,
+                    x2: 50.0,
+                    y2: 60.0,
+                    stroke: CORAL,
+                    width: 1.4,
+                    dashed: false,
+                },
+                PlotCmd::Rect {
+                    x: 36.0,
+                    y: 67.5,
+                    w: 28.0,
+                    h: 15.0,
+                    fill: Some(CORAL),
+                    stroke: Some(TEXT_PRIMARY),
+                    stroke_width: 1.0,
+                },
+                PlotCmd::Line {
+                    x1: 36.0,
+                    y1: 75.0,
+                    x2: 64.0,
+                    y2: 75.0,
+                    stroke: BG_GROUND,
+                    width: 2.0,
+                    dashed: false,
+                },
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
 mod emit_box_rects_pins_581 {
     use super::*;
 
