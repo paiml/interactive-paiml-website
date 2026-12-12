@@ -1113,3 +1113,49 @@ mod ticket_485_lane_miss_identity_tests {
         near(sim.enemies[0].prev_z, 0.6);
     }
 }
+
+#[cfg(test)]
+mod ticket_497_ai_target_tests {
+    use super::*;
+
+    fn foe(lane: u8, z: f32) -> TempestEnemy {
+        TempestEnemy {
+            lane,
+            z,
+            prev_z: z,
+            speed: 0.2,
+            kind: 0,
+            flip_cd: 1.5,
+            phase: 0.0,
+        }
+    }
+
+    fn ai_at_lane_4(foes: Vec<TempestEnemy>) -> TempestInput {
+        let mut sim = TempestSim::new(1);
+        sim.enemies.clear();
+        sim.player_lane = 4;
+        sim.superzapper_uses = 0;
+        sim.enemies.extend(foes);
+        sim.compute_ai_input()
+    }
+
+    #[test]
+    fn lowest_z_foe_one_lane_left_holds_left_and_fires() {
+        // Target is lane 3 at z 0.3 (lowest z); the lane 6 foe at z 0.5 is ignored.
+        // Lane 3 minus lane 4 is -1: hold -1 and fire. z 0.3 is far above 0.12.
+        let input = ai_at_lane_4(vec![foe(6, 0.5), foe(3, 0.3)]);
+        assert_eq!(input.hold_dir, -1, "target lane 3 is -1 from lane 4");
+        assert!(input.fire, "one lane left must fire");
+        assert!(!input.superzapper, "z 0.3 must not trigger the zapper");
+    }
+
+    #[test]
+    fn danger_comes_from_lowest_z_foe_across_the_wrap() {
+        // Lane 13 is 9 steps right of lane 4, so cyclic_delta wraps it to -7.
+        // It is also the lowest-z foe (z 0.10 < 0.12), so the zapper fires.
+        let input = ai_at_lane_4(vec![foe(4, 0.9), foe(13, 0.10)]);
+        assert_eq!(input.hold_dir, -1, "lane 13 wraps to -7 from lane 4");
+        assert!(!input.fire, "seven lanes away must not fire");
+        assert!(input.superzapper, "lowest-z foe at z 0.10 must zap");
+    }
+}
