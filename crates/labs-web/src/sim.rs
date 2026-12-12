@@ -595,3 +595,28 @@ mod canvas_ceiling_and_sp500_reset_pins {
         assert!((mc.param_b - 4800.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod capped_dpr_bound_pins {
+    use super::*;
+
+    fn assert_dpr(raw: f64, want: f64) {
+        assert!((capped_dpr(raw) - want).abs() < 1e-9);
+    }
+
+    #[test]
+    fn capped_dpr_upper_bound_at_two() {
+        assert_dpr(1.5, 1.5);
+        assert_dpr(2.0, 2.0);
+        assert_dpr(2.01, 2.0);
+        assert_dpr(2.5, 2.0);
+    }
+
+    #[test]
+    fn capped_dpr_lower_bound_at_one() {
+        assert_dpr(0.99, 1.0);
+        assert_dpr(1.0, 1.0);
+        assert_dpr(0.0, 1.0);
+        assert_dpr(-2.0, 1.0);
+    }
+}
