@@ -187,10 +187,10 @@ mod fvcb_light_floor_tests {
 
     #[test]
     fn negative_ppfd_is_clamped_to_zero_light() {
-        let dark = PhotosynthesisSim::evaluate_fvcb(300.0, 0.0);
-        let negative = PhotosynthesisSim::evaluate_fvcb(300.0, -50.0);
-        assert!((dark.0 - negative.0).abs() < 1e-12);
-        assert!((dark.1 - negative.1).abs() < 1e-12);
-        assert!((dark.2 - negative.2).abs() < 1e-12);
+        let (dark_wc, dark_wj, dark_a) = PhotosynthesisSim::evaluate_fvcb(300.0, 0.0);
+        let (neg_wc, neg_wj, neg_a) = PhotosynthesisSim::evaluate_fvcb(300.0, -50.0);
+        assert!((dark_wc - neg_wc).abs() < 1e-12);
+        assert!((dark_wj - neg_wj).abs() < 1e-12);
+        assert!((dark_a - neg_a).abs() < 1e-12);
     }
 }
