@@ -280,3 +280,50 @@ mod tests {
         assert!(!agree(w, Plan::new(&MODEL.regimes[1].1).wealth(29.0)));
     }
 }
+
+#[cfg(test)]
+mod table_edges {
+    use super::*;
+
+    #[test]
+    fn return_pct_valid_from_0_to_12_in_quarter_steps() {
+        let p = &MODEL.params[0];
+        assert!(p.valid(0.0));
+        assert!(!p.valid(-0.25));
+        assert!(p.valid(0.25));
+        assert!(p.valid(11.75));
+        assert!(p.valid(12.0));
+        assert!(!p.valid(12.25));
+    }
+
+    #[test]
+    fn years_valid_whole_from_1_to_50() {
+        let p = &MODEL.params[1];
+        assert!(p.valid(1.0));
+        assert!(!p.valid(0.0));
+        assert!(p.valid(49.0));
+        assert!(p.valid(50.0));
+        assert!(!p.valid(51.0));
+        assert!(!p.valid(20.5));
+    }
+
+    #[test]
+    fn tax_now_pct_valid_from_0_to_50() {
+        let p = &MODEL.params[2];
+        assert!(p.valid(0.0));
+        assert!(!p.valid(-1.0));
+        assert!(p.valid(49.0));
+        assert!(p.valid(50.0));
+        assert!(!p.valid(51.0));
+    }
+
+    #[test]
+    fn tax_later_pct_valid_from_0_to_50() {
+        let p = &MODEL.params[3];
+        assert!(p.valid(0.0));
+        assert!(!p.valid(-1.0));
+        assert!(p.valid(49.0));
+        assert!(p.valid(50.0));
+        assert!(!p.valid(51.0));
+    }
+}
