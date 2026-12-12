@@ -187,3 +187,28 @@ mod tests {
         assert_eq!(url_encode("a b&c=1_~.-"), "a%20b%26c%3D1_~.-");
     }
 }
+
+#[cfg(test)]
+mod url_encode_bounds {
+    use super::*;
+
+    #[test]
+    fn uppercase_ends_pass_through() {
+        assert_eq!(url_encode("AZ"), "AZ");
+    }
+
+    #[test]
+    fn digit_ends_pass_through() {
+        assert_eq!(url_encode("09"), "09");
+    }
+
+    #[test]
+    fn bytes_just_outside_ranges_are_percent_encoded() {
+        assert_eq!(url_encode("/:@[`{"), "%2F%3A%40%5B%60%7B");
+    }
+
+    #[test]
+    fn low_byte_is_zero_padded_uppercase() {
+        assert_eq!(url_encode("\n"), "%0A");
+    }
+}
