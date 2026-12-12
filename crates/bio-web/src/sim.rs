@@ -287,3 +287,16 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod dpr_threshold_pins {
+    use super::*;
+
+    #[test]
+    fn clamped_dpr_pins_min_and_max_thresholds() {
+        assert!((clamped_dpr(0.95) - 1.0).abs() < 1e-12);
+        assert!((clamped_dpr(1.05) - 1.05).abs() < 1e-12);
+        assert!((clamped_dpr(1.9) - 1.9).abs() < 1e-12);
+        assert!((clamped_dpr(2.1) - 2.0).abs() < 1e-12);
+    }
+}
