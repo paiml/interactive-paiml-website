@@ -296,3 +296,32 @@ mod regen_store_cap_loss_split_pin {
         assert_eq!(sim.mode, PhevMode::RegenBraking);
     }
 }
+
+#[cfg(test)]
+mod cs_threshold_edge {
+    use super::*;
+
+    fn mode_after_traction(soc: f64) -> PhevMode {
+        let mut sim = PhevPowertrainSim::new();
+        sim.soc = soc;
+        sim.p_wheel_kw = 10.0;
+        let cap = sim.batt_cap_kj;
+        sim.handle_traction(0.02, soc * cap, PHEV_SOC_MIN * cap, PHEV_SOC_MAX * cap);
+        sim.mode
+    }
+
+    #[test]
+    fn soc_exactly_at_cs_threshold_is_charge_sustaining() {
+        assert_eq!(mode_after_traction(0.25), PhevMode::ChargeSustaining);
+    }
+
+    #[test]
+    fn soc_below_cs_threshold_is_charge_sustaining() {
+        assert_eq!(mode_after_traction(0.24), PhevMode::ChargeSustaining);
+    }
+
+    #[test]
+    fn soc_one_tiny_step_above_cs_threshold_is_charge_depleting() {
+        assert_eq!(mode_after_traction(0.25 + 1e-9), PhevMode::ChargeDepleting);
+    }
+}
