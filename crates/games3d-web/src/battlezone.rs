@@ -1256,20 +1256,38 @@ mod tests {
 mod ai_input_tests {
     use super::*;
 
-    /// Player at origin with yaw 0, and exactly one enemy at (x, z).
-    fn sim_with_enemy(x: f32, z: f32) -> BattlezoneSim {
+    /// Player at (px, pz) facing yaw, no obstacles, one enemy per (x, z) entry.
+    fn sim_at(px: f32, pz: f32, yaw: f32, enemies: &[(f32, f32)]) -> BattlezoneSim {
         let mut sim = BattlezoneSim::new(8101);
-        sim.px = 0.0;
-        sim.pz = 0.0;
-        sim.pyaw = 0.0;
+        sim.px = px;
+        sim.pz = pz;
+        sim.pyaw = yaw;
+        sim.obstacles.clear();
         sim.enemies.clear();
-        sim.enemies.push(EnemyTank {
+        for &(x, z) in enemies {
+            sim.enemies.push(EnemyTank {
+                x,
+                z,
+                yaw: 0.0,
+                hp: 1,
+                kind: 0,
+                fire_cd: 9.0,
+            });
+        }
+        sim
+    }
+
+    /// Origin, yaw 0, exactly one enemy at (x, z).
+    fn sim_with_enemy(x: f32, z: f32) -> BattlezoneSim {
+        sim_at(0.0, 0.0, 0.0, &[(x, z)])
+    }
+
+    fn with_obstacle(mut sim: BattlezoneSim, x: f32, z: f32, radius: f32) -> BattlezoneSim {
+        sim.obstacles.push(Obstacle {
             x,
             z,
-            yaw: 0.0,
-            hp: 1,
+            radius,
             kind: 0,
-            fire_cd: 9.0,
         });
         sim
     }
@@ -1335,5 +1353,97 @@ mod ai_input_tests {
                 input.throttle
             );
         }
+    }
+
+    #[test]
+    fn ai_fire_gate_fires_just_inside_0_16() {
+        // atan(0.15) = 0.14889 rad, inside the 0.16 gate; no obstacles, so the shot is clear.
+        let input = sim_at(0.0, 0.0, 0.0, &[(1.5, -10.0)]).compute_ai_input();
+        assert!(
+            input.fire,
+            "fire must be on at 0.1489 rad, inside the 0.16 gate"
+        );
+        assert!(
+            (input.turn - 0.35734).abs() < 1e-4,
+            "turn {} must be 2.4 * 0.14889 = 0.35734",
+            input.turn
+        );
+    }
+
+    #[test]
+    fn ai_fire_gate_holds_just_outside_0_16() {
+        // atan(0.17) = 0.16839 rad, outside the 0.16 gate.
+        let input = sim_at(0.0, 0.0, 0.0, &[(1.7, -10.0)]).compute_ai_input();
+        assert!(
+            !input.fire,
+            "fire must be off at 0.1684 rad, outside the 0.16 gate"
+        );
+    }
+
+    #[test]
+    fn ai_nearest_enemy_is_chosen() {
+        // Far enemy (distance 14.14) would give throttle 0.35; near one (distance 5) gives -0.75.
+        let input = sim_at(0.0, 0.0, 0.0, &[(10.0, -10.0), (0.0, -5.0)]).compute_ai_input();
+        assert!(
+            (input.throttle + 0.75).abs() < 1e-5,
+            "throttle {} must come from the nearest enemy at distance 5",
+            input.throttle
+        );
+        assert!(
+            input.turn.abs() < 1e-6,
+            "turn {} must be 0 toward the near enemy",
+            input.turn
+        );
+    }
+
+    #[test]
+    fn ai_offset_pose_gives_negative_turn_and_blocked_shot() {
+        // Player (5,5) facing +x (yaw PI/2). Enemy (15,4) is local (10,-1): desired is
+        // atan(10) = PI/2 - 0.09967, so diff = -0.09967 and turn = -0.23921.
+        // Obstacle (13,5) r 1 is on the +x ray at t about 7, short of 10.05: no clear shot.
+        let sim = with_obstacle(
+            sim_at(5.0, 5.0, std::f32::consts::FRAC_PI_2, &[(15.0, 4.0)]),
+            13.0,
+            5.0,
+            1.0,
+        );
+        let input = sim.compute_ai_input();
+        assert!(
+            (input.turn + 0.23921).abs() < 1e-4,
+            "turn {} must be -0.23921 (enemy on the negative side)",
+            input.turn
+        );
+        assert!(
+            (input.throttle + 0.75).abs() < 1e-5,
+            "throttle {} must be -0.75 at distance 10.05",
+            input.throttle
+        );
+        assert!(!input.fire, "fire must be off: obstacle blocks the +x shot");
+    }
+
+    #[test]
+    fn ai_wrap_takes_the_short_way_round() {
+        // Desired 3PI/4, yaw -3PI/4: raw diff 3PI/2 wraps to -PI/2, clamped to -1.0.
+        let yaw = -3.0 * std::f32::consts::FRAC_PI_4;
+        let input = sim_at(0.0, 0.0, yaw, &[(10.0, 10.0)]).compute_ai_input();
+        assert!(
+            (input.turn + 1.0).abs() < 1e-5,
+            "turn {} must be -1.0 after wrapping the heading error",
+            input.turn
+        );
+        assert!(!input.fire, "fire must be off at PI/2 from target");
+    }
+
+    #[test]
+    fn ai_obstacle_steering_offsets_turn() {
+        // Obstacle (3,-4) r 1.8 is 5 away, inside 1.8 + 1.6 + 4 = 7.4, ahead, side >= 0.
+        // diff = PI/4 - 0.8 = -0.01460, turn = 2.4 * diff = -0.03504.
+        let sim = with_obstacle(sim_with_enemy(10.0, -10.0), 3.0, -4.0, 1.8);
+        let input = sim.compute_ai_input();
+        assert!(
+            (input.turn + 0.03504).abs() < 1e-4,
+            "turn {} must be -0.03504 after obstacle steering",
+            input.turn
+        );
     }
 }
