@@ -464,3 +464,18 @@ mod bounded_canvas_dims_large_css_pins_769 {
         assert!((eff_b - 1440.0 / 740.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod bounded_canvas_dims_px_floor_808 {
+    use super::*;
+
+    #[test]
+    fn bounded_canvas_dims_clamps_small_pixel_width_up_to_64() {
+        let (pw_a, ph_a, eff_a) = bounded_canvas_dims(61.0, 360.0, 1.0);
+        assert_eq!((pw_a, ph_a), (64, 360));
+        assert!((eff_a - 1.0).abs() < 1e-9);
+        let (pw_b, ph_b, eff_b) = bounded_canvas_dims(67.2, 360.0, 1.0);
+        assert_eq!((pw_b, ph_b), (67, 360));
+        assert!((eff_b - 335.0 / 336.0).abs() < 1e-9);
+    }
+}

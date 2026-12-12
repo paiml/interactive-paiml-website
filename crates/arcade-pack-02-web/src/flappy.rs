@@ -840,3 +840,18 @@ mod tests {
         assert!(wide.invariant_ok(), "{}", wide.invariant_text());
     }
 }
+
+#[cfg(test)]
+mod gap_y_bounds_pins_788 {
+    use super::gap_y_bounds;
+
+    #[test]
+    fn gap_y_bounds_pins_edge_margin_both_cases() {
+        let (lo_a, hi_a) = gap_y_bounds(180.5);
+        assert!((lo_a - 136.25).abs() < 1e-9);
+        assert!((hi_a - 225.75).abs() < 1e-9);
+        let (lo_b, hi_b) = gap_y_bounds(199.5);
+        assert!((lo_b - 145.75).abs() < 1e-9);
+        assert!((hi_b - 216.25).abs() < 1e-9);
+    }
+}

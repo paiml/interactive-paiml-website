@@ -355,3 +355,24 @@ mod tests {
         assert!((lo + 2.2).abs() < 1e-12 && (hi - 1.1).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+mod rank_range_floor_pins {
+    use super::rank_range;
+
+    /// Low side: the floor (-1.0) dominates the data (-0.95), so the floor sets the bound.
+    #[test]
+    fn floor_sets_low_bound_when_data_is_inside_it() {
+        let (low, high) = rank_range(&[-0.95, 2.0], 1.0);
+        assert!((low + 1.1).abs() < 1e-9);
+        assert!((high - 2.2).abs() < 1e-9);
+    }
+
+    /// Low side: the data (-1.05) dominates the floor (-1.0), so the data sets the bound.
+    #[test]
+    fn data_sets_low_bound_when_it_is_past_the_floor() {
+        let (low, high) = rank_range(&[-1.05, 2.0], 1.0);
+        assert!((low + 1.155).abs() < 1e-9);
+        assert!((high - 2.2).abs() < 1e-9);
+    }
+}

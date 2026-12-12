@@ -1203,3 +1203,16 @@ mod halo_quad_corner_pins_598 {
         near_slice(&batch.triangles[40..48], &b0);
     }
 }
+
+#[cfg(test)]
+mod fmt_fixed2_clamp_pins_780 {
+    use super::*;
+
+    #[test]
+    fn fmt_fixed2_clamp_threshold_both_sides_of_99999() {
+        // Below the 99_999.0 clamp: 94_999.0 * 100 = 9_499_900 is exact, so it prints unchanged.
+        assert_eq!(fmt_fixed2(94_999.0), "94999.00");
+        // Above the clamp: 104_998.0 is cut to 99_999.0, which prints as 99999.00.
+        assert_eq!(fmt_fixed2(104_998.0), "99999.00");
+    }
+}

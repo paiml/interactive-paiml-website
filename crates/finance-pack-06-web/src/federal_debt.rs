@@ -518,3 +518,29 @@ mod tests {
         assert_eq!(sim.steps, 0);
     }
 }
+
+#[cfg(test)]
+mod r_pct_ceiling_pin {
+    use super::*;
+
+    #[test]
+    fn r_pct_ceiling_projects_12_6_to_12_0_and_keeps_11_4() {
+        let mut over = DebtParams {
+            r_pct: 12.6,
+            ..DebtParams::default()
+        };
+        let mut sim_over = FederalDebtSim::new(DebtRegime::CboBaseline2024);
+        project_and_recover(&mut over, &mut sim_over);
+        assert!((over.r_pct - 12.0).abs() < 1e-9, "{}", over.r_pct);
+        assert!((sim_over.params.r_pct - 12.0).abs() < 1e-9);
+        assert!(sim_over.params.bounds_valid());
+
+        let mut under = DebtParams {
+            r_pct: 11.4,
+            ..DebtParams::default()
+        };
+        let mut sim_under = FederalDebtSim::new(DebtRegime::CboBaseline2024);
+        project_and_recover(&mut under, &mut sim_under);
+        assert!((under.r_pct - 11.4).abs() < 1e-9, "{}", under.r_pct);
+    }
+}

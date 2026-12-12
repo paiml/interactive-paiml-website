@@ -825,3 +825,27 @@ mod scenario_label_readout_pin_tests {
         assert_eq!(sim.invariant_readout(), "Magnus Curve · e=0.85 · ΔE+ 0.0e0");
     }
 }
+
+#[cfg(test)]
+mod clamp_to_arena_bounds_pin_781_tests {
+    use super::*;
+
+    fn near(got: f64, want: f64) {
+        assert!((got - want).abs() < 1e-12, "got {got}, want {want}");
+    }
+
+    #[test]
+    fn clamp_to_arena_pins_xz_wall_and_height_limits() {
+        // max_xz = 1.15 - 0.16 = 0.99; y range = 0.16..=1.89.
+        let past_wall = clamp_to_arena(DVec3::new(1.039_5, 0.5, -1.039_5));
+        near(past_wall.x, 0.99);
+        near(past_wall.z, -0.99);
+        let inside_wall = clamp_to_arena(DVec3::new(0.940_5, 0.5, -0.940_5));
+        near(inside_wall.x, 0.940_5);
+        near(inside_wall.z, -0.940_5);
+        let below_floor = clamp_to_arena(DVec3::new(0.0, 0.152, 0.0));
+        near(below_floor.y, BALL_RADIUS);
+        let above_ceiling = clamp_to_arena(DVec3::new(0.0, 1.984_5, 0.0));
+        near(above_ceiling.y, 1.89);
+    }
+}

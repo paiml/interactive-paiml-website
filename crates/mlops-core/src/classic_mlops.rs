@@ -374,6 +374,22 @@ pub fn compute_feature_store(
 }
 
 #[cfg(test)]
+mod eval_leakage_severity_boundary_778 {
+    use super::compute_eval_leakage;
+
+    #[test]
+    fn severity_flips_from_severe_to_catastrophic_at_ten_percent_bias() {
+        let below = compute_eval_leakage(0.84, 50_000, 50_000, 0.0, 0.0, 0.0);
+        assert!((below.optimism_bias - 0.095_463_160_100).abs() < 1e-9);
+        assert_eq!(below.leakage_severity, "SEVERE");
+
+        let above = compute_eval_leakage(0.825, 50_000, 50_000, 0.0, 0.0, 0.0);
+        assert!((above.optimism_bias - 0.104_412_831_400).abs() < 1e-9);
+        assert_eq!(above.leakage_severity, "CATASTROPHIC");
+    }
+}
+
+#[cfg(test)]
 mod ece_retrain_cap_pin_802 {
     use super::compute_drift_metrics;
 

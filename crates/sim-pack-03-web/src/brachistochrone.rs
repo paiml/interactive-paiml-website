@@ -835,3 +835,38 @@ mod solve_cycloid_span_floor_tests {
         assert!((above.theta_f - fallback.theta_f).abs() > 0.05);
     }
 }
+
+#[cfg(test)]
+mod eval_track_curvature_clamp_tests {
+    use super::*;
+
+    fn quarter_geom() -> CycloidGeom {
+        CycloidGeom {
+            theta_f: core::f64::consts::FRAC_PI_2,
+            radius: 1.0,
+        }
+    }
+
+    fn params_with_curvature(curvature: f64) -> BrachistochroneParams {
+        BrachistochroneParams {
+            curvature,
+            ..BrachistochroneParams::default()
+        }
+    }
+
+    #[test]
+    fn eval_track_cycloid_curvature_clamps_at_four() {
+        let geom = quarter_geom();
+        let cycloid_drop = 1.0 - 2.0_f64.sqrt() / 2.0;
+
+        // Case A: 4.19 is above the 4.0 clamp (within 5%), so it is clamped to 4.0.
+        // alpha = 0.9 * (1 - 4.0) = -2.7, env = 1 + (-2.7) * 0.5 = -0.35.
+        let (_, y_clamped, _, _) = eval_track(0, 0.5, &params_with_curvature(4.19), geom);
+        assert!((y_clamped - (-0.35 * cycloid_drop)).abs() < 1e-12);
+
+        // Case B: 3.81 is below the 4.0 clamp (within 5%), so it is not clamped.
+        // alpha = 0.9 * (1 - 3.81) = -2.529, env = 1 + (-2.529) * 0.5 = -0.2645.
+        let (_, y_free, _, _) = eval_track(0, 0.5, &params_with_curvature(3.81), geom);
+        assert!((y_free - (-0.2645 * cycloid_drop)).abs() < 1e-12);
+    }
+}
