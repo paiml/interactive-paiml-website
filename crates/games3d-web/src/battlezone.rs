@@ -1884,7 +1884,7 @@ mod fresh_readout_wave_clamp_pin_tests {
     fn lower_clamp_is_minus_one_for_turn_and_throttle() {
         // -1.05 clamps to -1.0 (yaw -0.0875, z +0.6); -0.95 is unclamped (yaw -0.083125, z +0.57).
         assert!((human(-1.05, 0.0).pyaw + 0.0875).abs() < 1e-5);
-        assert!((human(-0.95, 0.0).pyaw + 0.083125).abs() < 1e-5);
+        assert!((human(-0.95, 0.0).pyaw + 0.083_125).abs() < 1e-5);
         assert!((human(0.0, -1.05).pz - 0.6).abs() < 1e-5);
         assert!((human(0.0, -0.95).pz - 0.57).abs() < 1e-5);
     }
