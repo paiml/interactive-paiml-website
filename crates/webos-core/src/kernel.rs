@@ -2009,5 +2009,12 @@ mod spawn_limit_bounds {
             Err(VmFault::ProcLimitExceeded)
         );
         assert_eq!(kernel.cgroup.pids_rejections, 1);
+        insert_proc(&mut kernel, 101, ProcState::Running, 0);
+        assert_eq!(kernel.active_proc_count(), 4);
+        assert_eq!(
+            kernel.spawn_proc(1, "c", 1),
+            Err(VmFault::ProcLimitExceeded)
+        );
+        assert_eq!(kernel.active_proc_count(), 4);
     }
 }
