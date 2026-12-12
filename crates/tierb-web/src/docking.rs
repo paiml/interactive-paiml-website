@@ -667,3 +667,26 @@ mod docking_threshold_pins_518 {
         assert_eq!(sim.scenario(), DockingScenario::NativePose);
     }
 }
+
+#[cfg(test)]
+mod clamp_vec_pin_tests_552 {
+    use super::*;
+
+    #[test]
+    fn clamp_vec_scales_3_4_5_down_to_2_5_limit() {
+        // Length 5 exceeds the 2.5 limit, so the vector scales by 0.5 to (1.5, 2.0, 0.0).
+        let clamped = clamp_vec(Vec3::new(3.0, 4.0, 0.0), 2.5);
+        assert!((clamped.x - 1.5).abs() < 1e-5);
+        assert!((clamped.y - 2.0).abs() < 1e-5);
+        assert!(clamped.z.abs() < 1e-5);
+    }
+
+    #[test]
+    fn clamp_vec_returns_inside_vector_unchanged() {
+        // Length 1.0 is below the 2.5 limit, so the input comes back as is.
+        let out = clamp_vec(Vec3::new(0.6, 0.8, 0.0), 2.5);
+        assert!((out.x - 0.6).abs() < 1e-6);
+        assert!((out.y - 0.8).abs() < 1e-6);
+        assert!(out.z.abs() < 1e-6);
+    }
+}
