@@ -529,3 +529,91 @@ mod project_and_recover_k_m_clamp_pins {
         assert_close(m_above_lo, 0.21);
     }
 }
+
+#[cfg(test)]
+mod bounds_valid_edge_pins {
+    use super::*;
+
+    fn k_valid(value: f64) -> bool {
+        CoupledParams {
+            k: value,
+            ..CoupledParams::default()
+        }
+        .bounds_valid()
+    }
+
+    fn kc_valid(value: f64) -> bool {
+        CoupledParams {
+            kc: value,
+            ..CoupledParams::default()
+        }
+        .bounds_valid()
+    }
+
+    fn m_valid(value: f64) -> bool {
+        CoupledParams {
+            m: value,
+            ..CoupledParams::default()
+        }
+        .bounds_valid()
+    }
+
+    fn e0_valid(value: f64) -> bool {
+        CoupledParams {
+            e0: value,
+            ..CoupledParams::default()
+        }
+        .bounds_valid()
+    }
+
+    fn c_valid(value: f64) -> bool {
+        CoupledParams {
+            c: value,
+            ..CoupledParams::default()
+        }
+        .bounds_valid()
+    }
+
+    #[test]
+    fn upper_bounds_k_kc_m_e0_at_true_plus_five_percent_false_minus_five_true() {
+        assert!(CoupledParams::default().bounds_valid());
+        assert!(k_valid(25.0));
+        assert!(!k_valid(26.25));
+        assert!(k_valid(23.75));
+        assert!(kc_valid(15.0));
+        assert!(!kc_valid(15.75));
+        assert!(kc_valid(14.25));
+        assert!(m_valid(10.0));
+        assert!(!m_valid(10.5));
+        assert!(m_valid(9.5));
+        assert!(e0_valid(100.0));
+        assert!(!e0_valid(105.0));
+        assert!(e0_valid(95.0));
+    }
+
+    #[test]
+    fn lower_bounds_k_kc_m_e0_at_true_minus_five_percent_false_plus_five_true() {
+        assert!(CoupledParams::default().bounds_valid());
+        assert!(k_valid(0.5));
+        assert!(!k_valid(0.475));
+        assert!(k_valid(0.525));
+        assert!(kc_valid(0.05));
+        assert!(!kc_valid(0.0475));
+        assert!(kc_valid(0.0525));
+        assert!(m_valid(0.2));
+        assert!(!m_valid(0.19));
+        assert!(m_valid(0.21));
+        assert!(e0_valid(0.1));
+        assert!(!e0_valid(0.095));
+        assert!(e0_valid(0.105));
+    }
+
+    #[test]
+    fn c_bounds_zero_and_one_e9_true_just_above_one_e9_false_and_negative_false() {
+        assert!(CoupledParams::default().bounds_valid());
+        assert!(c_valid(0.0));
+        assert!(c_valid(1e-9));
+        assert!(!c_valid(1.05e-9));
+        assert!(!c_valid(-1e-12));
+    }
+}
