@@ -372,3 +372,19 @@ pub fn compute_feature_store(
         exceeds_ram_budget: online_ram_gib > ram_budget_gib.max(0.0),
     }
 }
+
+#[cfg(test)]
+mod eval_leakage_severity_boundary_778 {
+    use super::compute_eval_leakage;
+
+    #[test]
+    fn severity_flips_from_severe_to_catastrophic_at_ten_percent_bias() {
+        let below = compute_eval_leakage(0.84, 50_000, 50_000, 0.0, 0.0, 0.0);
+        assert!((below.optimism_bias - 0.095_463_160_100).abs() < 1e-9);
+        assert_eq!(below.leakage_severity, "SEVERE");
+
+        let above = compute_eval_leakage(0.825, 50_000, 50_000, 0.0, 0.0, 0.0);
+        assert!((above.optimism_bias - 0.104_412_831_400).abs() < 1e-9);
+        assert_eq!(above.leakage_severity, "CATASTROPHIC");
+    }
+}
