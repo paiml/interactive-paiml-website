@@ -400,6 +400,18 @@ mod tests {
         assert!(gap("method=1") < gap("method=0"));
     }
 
+    /// A residual of 1.0 at x = 0.5 scores 1.0 / flare(0.5) = 1.0 / 0.8 = 1.25 when
+    /// adaptive, and 1.0 when not.
+    #[test]
+    fn the_score_divides_by_the_flare_only_when_adaptive() {
+        let at = |adaptive: bool| Model {
+            line: (0.0, 0.0),
+            adaptive,
+        };
+        assert!((at(true).score((0.5, 1.0)) - 1.25).abs() < 1e-12);
+        assert_eq!(at(false).score((0.5, 1.0)), 1.0);
+    }
+
     #[test]
     fn an_empty_brush_has_no_coverage() {
         let f = eval("", &SelectionMask::empty(ROWS), 900.0, 380.0).unwrap();
