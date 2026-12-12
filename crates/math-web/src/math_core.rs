@@ -1095,3 +1095,16 @@ mod inflate_metatile_children_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod capped_dpr_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn capped_dpr_pins_cap_2_0_and_floor_1_0_with_edge_cases() {
+        assert!((capped_dpr(2.0) - 2.0).abs() < 1e-12);
+        assert!((capped_dpr(2.1) - 2.0).abs() < 1e-12);
+        assert!((capped_dpr(1.0) - 1.0).abs() < 1e-12);
+        assert!((capped_dpr(0.95) - 1.0).abs() < 1e-12);
+    }
+}
