@@ -406,3 +406,45 @@ mod ece_retrain_cap_pin_802 {
         assert!(report.retrain_recommended);
     }
 }
+
+#[cfg(test)]
+mod ab_srm_cuped_pin_844 {
+    use super::compute_ab_test;
+
+    // Baseline 0.10 and MDE 0.01 fix the sample size. Rho 0.0 keeps CUPED off here.
+    // With total 10000 the SRM chi2 is d^2 / 2500, where d is the control count minus 5000.
+
+    #[test]
+    fn srm_split_162_chi2_10_4976_below_cap_not_detected() {
+        let report = compute_ab_test(0.10, 0.01, 0.0, 5162, 4838);
+        assert!((report.srm_chi2 - 10.4976).abs() < 1e-9);
+        assert!(!report.srm_detected);
+    }
+
+    #[test]
+    fn srm_split_165_chi2_10_89_above_cap_detected() {
+        let report = compute_ab_test(0.10, 0.01, 0.0, 5165, 4835);
+        assert!((report.srm_chi2 - 10.89).abs() < 1e-9);
+        assert!(report.srm_detected);
+    }
+
+    #[test]
+    fn cuped_rho_0_9405_unclamped_factor_0_115_459_75() {
+        let report = compute_ab_test(0.10, 0.01, 0.9405, 5000, 5000);
+        assert!((report.cuped_variance_factor - 0.115_459_75).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cuped_rho_1_0395_clamped_to_0_99_factor_0_0199() {
+        let report = compute_ab_test(0.10, 0.01, 1.0395, 5000, 5000);
+        assert!((report.cuped_variance_factor - 0.0199).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cuped_negative_rho_mirrors_positive_factors() {
+        let below = compute_ab_test(0.10, 0.01, -0.9405, 5000, 5000);
+        assert!((below.cuped_variance_factor - 0.115_459_75).abs() < 1e-9);
+        let above = compute_ab_test(0.10, 0.01, -1.0395, 5000, 5000);
+        assert!((above.cuped_variance_factor - 0.0199).abs() < 1e-9);
+    }
+}
