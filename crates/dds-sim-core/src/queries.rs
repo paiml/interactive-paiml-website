@@ -793,3 +793,43 @@ mod fanout_and_season_clamp_pins {
         assert_eq!(db.team_goal_totals(1, 7).len(), 20);
     }
 }
+
+#[cfg(test)]
+mod fanout_dup_keys_league_edge {
+    use super::*;
+    use crate::schema::DEFAULT_SEED;
+
+    #[test]
+    fn dup_keys_at_league_size_keeps_all_twenty_teams() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let at_size = db.fanout_simulation(1, 20, 3);
+        assert_eq!(at_size.total_keys, 20);
+        assert_eq!(at_size.dup_keys, 20);
+        assert_eq!(db.inner_join_matches_teams(1, 0).unmatched_left, 0);
+        assert_eq!(at_size.output_rows, at_size.base_rows * 3);
+    }
+
+    #[test]
+    fn dup_keys_one_over_league_size_clamps_to_twenty() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let at_size = db.fanout_simulation(1, 20, 3);
+        let over = db.fanout_simulation(1, 21, 3);
+        assert_eq!(over.dup_keys, 20);
+        assert_eq!(over.total_keys, at_size.total_keys);
+        assert_eq!(over.base_rows, at_size.base_rows);
+        assert_eq!(over.output_rows, at_size.output_rows);
+    }
+
+    #[test]
+    fn dup_keys_one_under_league_size_keeps_nineteen_teams() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let under = db.fanout_simulation(1, 19, 3);
+        let dropped = db.inner_join_matches_teams(1, 1);
+        assert_eq!(under.dup_keys, 19);
+        assert_eq!(under.total_keys, 20);
+        assert_eq!(
+            under.output_rows,
+            under.base_rows + 2 * dropped.matched_rows
+        );
+    }
+}
