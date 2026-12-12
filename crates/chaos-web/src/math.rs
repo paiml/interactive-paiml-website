@@ -330,3 +330,25 @@ mod ipw_629_orbit_pins {
         assert!((outside.pitch + 1.42).abs() < 1e-6);
     }
 }
+#[cfg(test)]
+mod ipw_715_canvas_dims_pins {
+    use super::*;
+
+    #[test]
+    fn bounded_canvas_dims_caps_width_and_height_at_dpr_one() {
+        let (width, height, _scale) = bounded_canvas_dims(2432.0, 1368.0, 1.0);
+        assert_eq!(width, 2432);
+        assert_eq!(height, 1368);
+        let (capped_width, capped_height, _scale) = bounded_canvas_dims(2688.0, 1512.0, 1.0);
+        assert_eq!(capped_width, 2560);
+        assert_eq!(capped_height, 1440);
+    }
+
+    #[test]
+    fn bounded_canvas_dims_css_fallback_within_5_percent_of_one() {
+        let (below_width, _, _) = bounded_canvas_dims(0.95, 360.0, 1.0);
+        assert_eq!(below_width, 640);
+        let (above_width, _, _) = bounded_canvas_dims(1.05, 360.0, 1.0);
+        assert_eq!(above_width, 1);
+    }
+}
