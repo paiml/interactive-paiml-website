@@ -1758,4 +1758,36 @@ mod battlezone_step_ufo_wave_pin_tests {
         assert_eq!(sim.enemies[0].kind, 1);
         assert_eq!(sim.enemies[0].hp, 2);
     }
+
+    #[test]
+    fn wave_does_not_advance_while_a_kind_1_enemy_lives() {
+        // all(kind == 2) is false with a kind 1 enemy alive, so wave stays 1 (any would advance).
+        let mut sim = human_sim();
+        sim.wave = 1;
+        sim.enemies = vec![far_enemy(2), far_enemy(1)];
+        sim.step(0.02, BattlezoneInput::default());
+        assert_eq!(sim.wave, 1);
+        assert_eq!(sim.enemies.len(), 2);
+    }
+
+    #[test]
+    fn ufo_timer_above_zero_does_not_spawn() {
+        // Timer 0.06 - 0.05 = 0.01 > 0, so no kind 2 spawns and the timer keeps counting down.
+        let mut sim = human_sim();
+        sim.enemies = vec![far_enemy(1)];
+        sim.ufo_timer = 0.06;
+        sim.step(0.05, BattlezoneInput::default());
+        assert_eq!(sim.enemies.iter().filter(|e| e.kind == 2).count(), 0);
+        assert!((sim.ufo_timer - 0.01).abs() < 1e-5);
+    }
+
+    #[test]
+    fn ufo_timer_exactly_zero_spawns() {
+        // Timer 0.05 - 0.05 is exactly 0.0 in f32 (same dt constant), so the <= 0.0 side spawns.
+        let mut sim = human_sim();
+        sim.enemies = vec![far_enemy(1)];
+        sim.ufo_timer = 0.05;
+        sim.step(0.05, BattlezoneInput::default());
+        assert_eq!(sim.enemies.iter().filter(|e| e.kind == 2).count(), 1);
+    }
 }
