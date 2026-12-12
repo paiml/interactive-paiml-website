@@ -311,3 +311,18 @@ mod tests {
         assert!(solve(&p).is_ok());
     }
 }
+
+#[cfg(test)]
+mod from_year_edges_1961_2014 {
+    use super::*;
+
+    #[test]
+    fn from_year_is_whole_and_inside_1961_to_2014() {
+        let from = &MODEL.params[0];
+        assert!(!from.valid(1960.0));
+        assert!(from.valid(1961.0));
+        assert!(from.valid(2014.0));
+        assert!(!from.valid(2015.0));
+        assert!(!from.valid(1961.5));
+    }
+}
