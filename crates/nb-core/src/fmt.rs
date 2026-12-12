@@ -308,3 +308,25 @@ mod tests {
         assert_eq!(base64url_decode(&base64url_encode(&raw)).unwrap(), raw);
     }
 }
+
+#[cfg(test)]
+mod parse_i32_fmt_pin_tests {
+    use super::*;
+
+    #[test]
+    fn parse_i32_decimal_pins_i32_bounds_and_plus_sign() {
+        assert_eq!(parse_i32_decimal("2147483647"), Some(2147483647));
+        assert_eq!(parse_i32_decimal("2147483648"), None);
+        assert_eq!(parse_i32_decimal("-2147483648"), Some(i32::MIN));
+        assert_eq!(parse_i32_decimal("-2147483649"), None);
+        assert_eq!(parse_i32_decimal("+5"), None);
+    }
+
+    #[test]
+    fn fmt_fixed2_pins_tie_rounding_and_negative_zero_sign() {
+        assert_eq!(fmt_fixed2(0.125), "0.13");
+        assert_eq!(fmt_fixed2(0.124), "0.12");
+        assert_eq!(fmt_fixed2(-0.125), "-0.13");
+        assert_eq!(fmt_fixed2(-0.004), "0.00");
+    }
+}
