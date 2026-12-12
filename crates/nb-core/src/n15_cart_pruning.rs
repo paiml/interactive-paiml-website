@@ -502,3 +502,32 @@ mod tests {
         crate::nb_kit::assert_locked("synth-cart-l-shape", csv.as_bytes());
     }
 }
+
+#[cfg(test)]
+mod depth_boundary {
+    use super::*;
+
+    fn three_points() -> [Point; 3] {
+        let p = |x: f64, label| Point { x: [x, 0.5], label };
+        [p(0.1, 0), p(0.2, 0), p(0.8, 1)]
+    }
+
+    /// Depth 0 (AT the bound): the root is the only node and it is a leaf.
+    #[test]
+    fn depth_zero_keeps_a_single_root_leaf() {
+        let t = Tree::grow(&three_points(), 0, false);
+        assert_eq!(t.nodes.len(), 1);
+        assert_eq!(t.nodes[0].kids, None);
+    }
+
+    /// Depth 1 (one over): one cut at 0.5 gives two pure leaves.
+    #[test]
+    fn depth_one_splits_once_into_two_pure_leaves() {
+        let t = Tree::grow(&three_points(), 1, false);
+        assert_eq!(t.nodes.len(), 3);
+        assert!((t.nodes[0].cut - 0.5).abs() < 1e-12);
+        assert_eq!(t.nodes[0].kids, Some((1, 2)));
+        assert_eq!(t.nodes[1].counts, [2, 0]);
+        assert_eq!(t.nodes[2].counts, [0, 1]);
+    }
+}
