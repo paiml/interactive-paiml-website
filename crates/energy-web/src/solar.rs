@@ -193,3 +193,29 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod solar_load_exact_values {
+    use super::*;
+
+    fn close(actual: f64, expected: f64, tol: f64) -> bool {
+        (actual - expected).abs() < tol
+    }
+
+    #[test]
+    fn solar_kw_exact_at_noon_nine_and_outside_daylight() {
+        // noon: sin(pi/2) = 1, so 9.5 kW clear and 9.5 * 0.40 cloudy.
+        assert!(close(SolarBatterySim::solar_kw(12.0, false), 9.5, 1e-9));
+        assert!(close(SolarBatterySim::solar_kw(12.0, true), 3.8, 1e-9));
+        // before sunrise: early return.
+        assert!(close(SolarBatterySim::solar_kw(5.9, false), 0.0, 1e-9));
+    }
+
+    #[test]
+    fn load_kw_exact_at_evening_and_morning_peaks() {
+        // 19.5 h: evening term 5.2 * exp(0); morning term is ~1e-12.
+        assert!(close(SolarBatterySim::load_kw(19.5), 6.8, 1e-6));
+        // 8.0 h: morning term 1.8 * exp(0); evening term is ~1.6e-8.
+        assert!(close(SolarBatterySim::load_kw(8.0), 3.4, 1e-6));
+    }
+}
