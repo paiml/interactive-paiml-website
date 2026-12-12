@@ -609,11 +609,14 @@ mod bounds_valid_edge_pins {
     }
 
     #[test]
-    fn c_bounds_zero_and_one_e9_true_just_above_one_e9_false_and_negative_false() {
+    fn c_bounds_zero_and_one_e9_true_with_inside_cases_and_just_outside_false() {
         assert!(CoupledParams::default().bounds_valid());
         assert!(c_valid(0.0));
+        assert!(c_valid(5e-10));
+        assert!(c_valid(9.5e-10));
         assert!(c_valid(1e-9));
         assert!(!c_valid(1.05e-9));
+        assert!(!c_valid(-1e-13));
         assert!(!c_valid(-1e-12));
     }
 }
