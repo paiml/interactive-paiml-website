@@ -283,3 +283,49 @@ mod domain_facet_pin_tests {
         assert_eq!((p[5].x, p[5].y), (505.0, 360.0));
     }
 }
+
+#[cfg(test)]
+mod facet_floor_rows_pin_tests {
+    use super::*;
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn facet_layout_width_and_height_floor_24_each_side() {
+        let fw = FacetWrap {
+            cols: 2,
+            gap_x: 12.0,
+            gap_y: 12.0,
+        };
+        // Single panel: cols = rows = 1, so no gap term applies and the 24 floor is direct.
+        let below_w = fw.layout(0.0, 0.0, 23.0, 100.0, 1);
+        assert!(near(below_w[0].w, 24.0));
+        assert!(near(below_w[0].h, 100.0));
+        let above_w = fw.layout(0.0, 0.0, 25.0, 100.0, 1);
+        assert!(near(above_w[0].w, 25.0));
+        let below_h = fw.layout(0.0, 0.0, 600.0, 23.0, 1);
+        assert!(near(below_h[0].w, 600.0));
+        assert!(near(below_h[0].h, 24.0));
+        let above_h = fw.layout(0.0, 0.0, 600.0, 25.0, 1);
+        assert!(near(above_h[0].h, 25.0));
+    }
+
+    #[test]
+    fn facet_layout_five_panels_uses_ceil_rows() {
+        let fw = FacetWrap {
+            cols: 2,
+            gap_x: 10.0,
+            gap_y: 20.0,
+        };
+        // n=5, cols=2: rows = ceil(5/2) = 3, so cell_h = (520 - 2*20) / 3 = 160.
+        // A floor (rows = 2) would give 250 and put panel 4 at y = 540.
+        let p = fw.layout(0.0, 0.0, 1000.0, 520.0, 5);
+        assert_eq!(p.len(), 5);
+        assert!(near(p[0].w, 495.0));
+        assert!(near(p[0].h, 160.0));
+        assert!(near(p[4].x, 0.0));
+        assert!(near(p[4].y, 360.0));
+    }
+}
