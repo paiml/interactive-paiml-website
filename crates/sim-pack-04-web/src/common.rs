@@ -438,18 +438,24 @@ mod bounded_canvas_dims_pins {
     use super::*;
 
     #[test]
-    fn dpr_cap_and_mid_scale_hand_derived() {
-        // css 100 x 50 at dpr 9.0 clamps to the 2.5 cap: 250 x 125.
-        let (cap_w, cap_h, cap_scale) = bounded_canvas_dims(100.0, 50.0, 9.0);
+    fn dpr_cap_and_fractional_rounding_hand_derived() {
+        // css 100 x 50 at dpr 2.6 clamps to the 2.5 cap: 250 x 125.
+        let (cap_w, cap_h, cap_scale) = bounded_canvas_dims(100.0, 50.0, 2.6);
         assert_eq!((cap_w, cap_h), (250, 125));
         assert!((cap_scale - 2.5).abs() < 1e-12);
         // dpr 2.4 is 4 percent under the 2.5 cap: 240 x 120.
         let (near_w, near_h, near_scale) = bounded_canvas_dims(100.0, 50.0, 2.4);
         assert_eq!((near_w, near_h), (240, 120));
         assert!((near_scale - 2.4).abs() < 1e-12);
-        // dpr 1.5 is mid-range, neither 1 nor the cap: 150 x 75.
-        let (mid_w, mid_h, mid_scale) = bounded_canvas_dims(100.0, 50.0, 1.5);
-        assert_eq!((mid_w, mid_h), (150, 75));
-        assert!((mid_scale - 1.5).abs() < 1e-12);
+        // css 101 x 41 at dpr 1.7: 171.7 and 69.7 round up to 172 and 70.
+        // eff = min(172/101, 70/41) = 172/101, so max would give 70/41.
+        let (up_w, up_h, up_eff) = bounded_canvas_dims(101.0, 41.0, 1.7);
+        assert_eq!((up_w, up_h), (172, 70));
+        assert!((up_eff - 1.702_970_297).abs() < 1e-9);
+        // css 102 x 39 at dpr 1.7: 173.4 and 66.3 round down to 173 and 66.
+        // eff = min(173/102, 66/39) = 66/39, so max would give 173/102.
+        let (down_w, down_h, down_eff) = bounded_canvas_dims(102.0, 39.0, 1.7);
+        assert_eq!((down_w, down_h), (173, 66));
+        assert!((down_eff - 1.692_307_692).abs() < 1e-9);
     }
 }
