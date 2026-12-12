@@ -470,3 +470,29 @@ mod tests {
         assert_eq!((fw, fh), (640, 360));
     }
 }
+
+#[cfg(test)]
+mod bounded_canvas_dims_pins {
+    use super::*;
+
+    #[test]
+    fn wide_css_width_clamps_pixels_to_2560() {
+        let (pixel_w, pixel_h, eff) = bounded_canvas_dims(5000.0, 360.0, 1.0);
+        assert_eq!((pixel_w, pixel_h), (2560, 360));
+        assert!((eff - 0.512).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tiny_css_width_falls_back_to_640_and_dpr_clamps_to_2_5() {
+        let (pixel_w, pixel_h, eff) = bounded_canvas_dims(20.0, 100.0, 9.0);
+        assert_eq!((pixel_w, pixel_h), (1600, 250));
+        assert!((eff - 2.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tall_css_height_clamps_pixels_to_1440() {
+        let (pixel_w, pixel_h, eff) = bounded_canvas_dims(640.0, 1000.0, 2.5);
+        assert_eq!((pixel_w, pixel_h), (1600, 1440));
+        assert!((eff - 1.44).abs() < 1e-9);
+    }
+}
