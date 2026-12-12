@@ -630,3 +630,18 @@ mod capped_dpr_floor_interior_pins {
         assert!((capped_dpr(1.04) - 1.04).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod readout_gap_threshold_120_ms_pins {
+    use super::*;
+
+    #[test]
+    fn readout_fires_at_120_ms_gap_and_not_just_under() {
+        let mut ctrl = OptController::new(OptPreset::SimAnneal, false);
+        assert!(ctrl.should_update_readout(0.0));
+        assert!(!ctrl.should_update_readout(119.999));
+        assert!(ctrl.should_update_readout(120.0));
+        assert!(!ctrl.should_update_readout(239.999));
+        assert!(ctrl.should_update_readout(240.0));
+    }
+}
