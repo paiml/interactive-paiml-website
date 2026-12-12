@@ -32,9 +32,34 @@ impl BridgeState {
     }
 }
 
+/// Canvas attribute that marks the export target (`window.__paimlSim` binds to it).
+pub const EXPORT_TARGET_ATTR: &str = "data-sim-export-target";
+
+/// Index of the export-target candidate: the first whose attribute value is `""` or `"true"`.
+/// `None` when no candidate is marked.
+pub fn export_target_index(attrs: &[Option<&str>]) -> Option<usize> {
+    attrs.iter().position(|a| matches!(a, Some("" | "true")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_target_is_none_without_candidates_or_marks() {
+        assert_eq!(export_target_index(&[]), None);
+        assert_eq!(export_target_index(&[None, Some("false"), Some("0")]), None);
+    }
+
+    #[test]
+    fn export_target_is_first_marked_candidate() {
+        assert_eq!(export_target_index(&[None, Some("")]), Some(1));
+        assert_eq!(export_target_index(&[Some("true"), Some("")]), Some(0));
+        assert_eq!(
+            export_target_index(&[Some("false"), None, Some("true")]),
+            Some(2)
+        );
+    }
 
     #[test]
     fn default_is_manual_off_no_size_and_no_time() {

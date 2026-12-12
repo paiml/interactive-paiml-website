@@ -11,6 +11,7 @@ use web_sys::{
     IntersectionObserverEntry, KeyboardEvent, PointerEvent, Window,
 };
 
+use crate::bridge::{export_target_index, BridgeState, EXPORT_TARGET_ATTR};
 use crate::common::{parse_css_color, DragDirs, DragTracker, GamePreset, Palette};
 use crate::render::Canvas2dRenderer;
 use crate::sim::GamesController;
@@ -35,9 +36,38 @@ struct MountedSim {
     metric_el: Option<Element>,
     visible: bool,
     last_ts: Option<f64>,
+    /// Manual-step state; `Some` only for the export-target canvas (`window.__paimlSim`).
+    bridge: Option<BridgeState>,
 }
 
 impl MountedSim {
+    fn bridge_manual(&self) -> bool {
+        self.bridge.is_some_and(|b| b.manual)
+    }
+
+    fn set_bridge_manual(&mut self, on: bool) {
+        if let Some(b) = self.bridge.as_mut() {
+            b.set_manual(on);
+        }
+    }
+
+    fn set_bridge_size(&mut self, w: u32, h: u32) {
+        if let Some(b) = self.bridge.as_mut() {
+            b.set_size(w, h);
+        }
+    }
+
+    fn step_bridge(&mut self, dt: f64) -> u32 {
+        let Some(b) = self.bridge.as_mut() else {
+            return 0;
+        };
+        let count = b.step(dt);
+        if count > 0 {
+            self.ctrl.advance_frame(dt);
+        }
+        count
+    }
+
     fn sync_readouts(&self) {
         if let Some(el) = &self.steps_el {
             el.set_text_content(Some(&self.ctrl.game.steps().to_string()));
@@ -71,7 +101,13 @@ impl MountedSim {
 
     fn render(&mut self) {
         let dpr = self.window.device_pixel_ratio();
-        self.renderer.render(&self.canvas, dpr, &self.ctrl);
+        match self.bridge.and_then(|b| b.size) {
+            Some((w, h)) => {
+                self.renderer
+                    .render_at(&self.canvas, f64::from(w), f64::from(h), dpr, &self.ctrl);
+            }
+            None => self.renderer.render(&self.canvas, dpr, &self.ctrl),
+        }
         if let Some(poster) = &self.poster_el {
             let _ = poster.set_attribute("hidden", "");
             let _ = poster.set_attribute("style", "display:none");
@@ -121,6 +157,7 @@ pub fn mount_all() {
         .ok()
         .flatten()
         .is_some_and(|m| m.matches());
+    let export_target = export_target_of(&nodes);
     for i in 0..nodes.length() {
         let Some(node) = nodes.item(i) else {
             continue;
@@ -138,8 +175,23 @@ pub fn mount_all() {
             continue;
         };
         let _ = canvas.set_attribute("data-games-mounted", "1");
-        mount_one(&window, &doc, canvas, preset, reduced);
+        let bridge_on = export_target == Some(i as usize);
+        mount_one(&window, &doc, canvas, preset, reduced, bridge_on);
     }
+}
+
+/// Index (into the preset-canvas node list) of the one canvas marked as export target.
+fn export_target_of(nodes: &web_sys::NodeList) -> Option<usize> {
+    let attrs: Vec<Option<String>> = (0..nodes.length())
+        .map(|i| {
+            nodes
+                .item(i)
+                .and_then(|n| n.dyn_into::<Element>().ok())
+                .and_then(|el| el.get_attribute(EXPORT_TARGET_ATTR))
+        })
+        .collect();
+    let refs: Vec<Option<&str>> = attrs.iter().map(Option::as_deref).collect();
+    export_target_index(&refs)
 }
 
 fn find_scope(canvas: &HtmlCanvasElement, doc: &Document) -> Element {
@@ -189,6 +241,7 @@ fn mount_one(
     canvas: HtmlCanvasElement,
     preset: GamePreset,
     reduced: bool,
+    bridge_on: bool,
 ) {
     let scope = find_scope(&canvas, doc);
     let pal = resolve_palette(window, doc, &scope);
@@ -213,6 +266,7 @@ fn mount_one(
         metric_el: q_sel(&scope, "[data-sim-metric]"),
         visible: true,
         last_ts: None,
+        bridge: bridge_on.then(BridgeState::default),
     };
     mounted.render();
     mounted.sync_ui(true, 0.0);
@@ -226,7 +280,64 @@ fn mount_one(
     wire_fullscreen(doc, &scope, &state);
     bind_keyboard_and_lifecycle(window, doc, &scope, &canvas, &state);
     observe_visibility(&canvas, &state);
+    if bridge_on {
+        expose_sim_bridge(window, &state);
+    }
     start_raf(state);
+}
+
+fn set_bridge_prop(bridge: &js_sys::Object, name: &str, val: &JsValue) {
+    let _ = Reflect::set(bridge, &JsValue::from_str(name), val);
+}
+
+fn bind_manual_and_step(bridge: &js_sys::Object, state: &Rc<RefCell<MountedSim>>) {
+    let st_manual = Rc::clone(state);
+    let set_manual = Closure::<dyn FnMut(bool)>::new(move |on: bool| {
+        if let Ok(mut m) = st_manual.try_borrow_mut() {
+            m.set_bridge_manual(on);
+        }
+    });
+    set_bridge_prop(bridge, "setManualStep", set_manual.as_ref());
+    set_manual.forget();
+
+    let st_step = Rc::clone(state);
+    let step = Closure::<dyn FnMut(f64) -> u32>::new(move |dt: f64| {
+        if let Ok(mut m) = st_step.try_borrow_mut() {
+            m.step_bridge(dt)
+        } else {
+            0
+        }
+    });
+    set_bridge_prop(bridge, "step", step.as_ref());
+    step.forget();
+}
+
+fn bind_size_and_render(bridge: &js_sys::Object, state: &Rc<RefCell<MountedSim>>) {
+    let st_size = Rc::clone(state);
+    let set_size = Closure::<dyn FnMut(f64, f64)>::new(move |w: f64, h: f64| {
+        if let Ok(mut m) = st_size.try_borrow_mut() {
+            m.set_bridge_size(w as u32, h as u32);
+        }
+    });
+    set_bridge_prop(bridge, "setSize", set_size.as_ref());
+    set_size.forget();
+
+    let st_render = Rc::clone(state);
+    let render = Closure::<dyn FnMut()>::new(move || {
+        if let Ok(mut m) = st_render.try_borrow_mut() {
+            m.render();
+        }
+    });
+    set_bridge_prop(bridge, "render", render.as_ref());
+    render.forget();
+}
+
+/// Publish `window.__paimlSim` (singleton) bound to the export-target canvas only.
+fn expose_sim_bridge(window: &Window, state: &Rc<RefCell<MountedSim>>) {
+    let bridge = js_sys::Object::new();
+    bind_manual_and_step(&bridge, state);
+    bind_size_and_render(&bridge, state);
+    let _ = Reflect::set(window, &JsValue::from_str("__paimlSim"), &bridge);
 }
 
 fn bind_buttons(scope: &Element, state: &Rc<RefCell<MountedSim>>) {
@@ -689,7 +800,7 @@ fn tick_mounted(m: &mut MountedSim, ts: f64) -> bool {
     }
     let dt = m.last_ts.map_or(0.016, |p| (ts - p) * 0.001);
     m.last_ts = Some(ts);
-    if m.visible && m.ctrl.is_playing() {
+    if m.visible && m.ctrl.is_playing() && !m.bridge_manual() {
         m.ctrl.advance_frame(dt);
     }
     if m.ctrl.should_render() {
