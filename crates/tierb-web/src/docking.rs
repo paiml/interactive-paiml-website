@@ -639,7 +639,10 @@ mod docking_threshold_pins_518 {
     fn lj_12_6_exact_values_at_two_sigma_and_at_quarter_sigma_clamp() {
         // r = 2 sigma: 4 * (2^-12 - 2^-6) = -252 / 4096
         let at_two_sigma = lennard_jones_12_6(2.0, 1.0, 1.0);
-        assert!((at_two_sigma + 252.0 / 4096.0).abs() < 1e-7, "{at_two_sigma}");
+        assert!(
+            (at_two_sigma + 252.0 / 4096.0).abs() < 1e-7,
+            "{at_two_sigma}"
+        );
         // r below 0.25 sigma is clamped to 0.25 sigma: sr = 4, 4 * (4^12 - 4^6)
         let clamped = lennard_jones_12_6(0.1, 1.0, 1.0);
         assert!((clamped - 67_092_480.0).abs() < 1.0, "{clamped}");
