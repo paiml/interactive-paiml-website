@@ -497,3 +497,36 @@ mod tests {
         assert!(batch.points.is_empty());
     }
 }
+
+#[cfg(test)]
+mod canvas_dims_pin_tests {
+    use super::*;
+
+    #[test]
+    fn bounded_canvas_dims_pins_cap_floor_and_round_tie() {
+        // Width 6000 (3000 * 2.0) is clamped down to the 4096 cap.
+        assert_eq!(bounded_canvas_dims(3000.0, 100.0, 2.0), (4096, 200, 2.0));
+        // Width 4000 (2000 * 2.0) is below the cap and passes through.
+        assert_eq!(bounded_canvas_dims(2000.0, 100.0, 2.0), (4000, 200, 2.0));
+        // Height 0.4 rounds to 0 and is floored up to 1.
+        assert_eq!(bounded_canvas_dims(800.0, 0.4, 1.0), (800, 1, 1.0));
+        // Exact tie 100.5 rounds half away from zero, so it goes up to 101.
+        assert_eq!(bounded_canvas_dims(100.5, 100.5, 1.0), (101, 101, 1.0));
+        // Samples 0.01 each side of the .5 tie round to 100 and 101.
+        assert_eq!(bounded_canvas_dims(100.49, 100.51, 1.0), (100, 101, 1.0));
+    }
+
+    #[test]
+    fn normalize_or_pins_one_micro_threshold() {
+        let fallback = Vec3::new(0.0, 1.0, 0.0);
+        // Length 0.95e-6 is below the 1e-6 threshold, so the fallback is returned.
+        assert_eq!(
+            Vec3::new(0.95e-6, 0.0, 0.0).normalize_or(fallback),
+            fallback
+        );
+        // Length 1.05e-6 is above the threshold, so the vector is normalized to unit x.
+        let n = Vec3::new(1.05e-6, 0.0, 0.0).normalize_or(fallback);
+        assert!((n.x - 1.0).abs() < 1e-5);
+        assert!(n.y.abs() < 1e-12 && n.z.abs() < 1e-12);
+    }
+}
