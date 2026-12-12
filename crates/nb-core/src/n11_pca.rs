@@ -373,6 +373,22 @@ mod tests {
         );
     }
 
+    /// `upright` flips a vector so that its entry of largest absolute value comes out
+    /// positive, and leaves a zero vector as it is.
+    #[test]
+    fn upright_flips_by_the_largest_absolute_entry() {
+        let flipped = upright(&[0.2, -0.9, 0.1]);
+        let want = [-0.2, 0.9, -0.1];
+        for (i, (got, exp)) in flipped.iter().zip(want).enumerate() {
+            assert!((got - exp).abs() < 1e-12, "entry {i}: {got} is not {exp}");
+        }
+        let zero = upright(&[0.0, 0.0]);
+        assert!(
+            zero.iter().all(|x| x.abs() < 1e-12),
+            "zero vector became {zero:?}"
+        );
+    }
+
     #[test]
     fn holds_for_every_table_and_breaks_for_every_turn() {
         for scale in ["0", "1"] {
