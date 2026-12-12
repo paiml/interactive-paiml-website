@@ -522,3 +522,40 @@ mod tests {
         assert!(sim.invariant_text().is_ascii());
     }
 }
+
+#[cfg(test)]
+mod step_phase_threshold_pins {
+    use super::*;
+
+    fn fresh_sim_at_start() -> HousingHpiSim {
+        let mut sim = HousingHpiSim::new(HousingRegime::LockInSqueeze2024);
+        sim.cursor_year = HPI_START_YEAR;
+        sim
+    }
+
+    #[test]
+    fn housing_hpi_step_phase_threshold_and_dt_clamp_pinned() {
+        // Below the 0.35 s threshold: 0.25 + 0.086 = 0.336, cursor holds.
+        let mut sim = fresh_sim_at_start();
+        sim.step(0.25);
+        sim.step(0.086);
+        assert!((sim.phase_sec - 0.336).abs() < 1e-9);
+        assert_eq!(sim.cursor_year, HPI_START_YEAR);
+
+        // Crossing 0.35: 0.336 + 0.028 = 0.364, phase drops by 0.35 to 0.014, cursor advances one year.
+        sim.step(0.028);
+        assert!((sim.phase_sec - 0.014).abs() < 1e-9);
+        assert_eq!(sim.cursor_year, HPI_START_YEAR + 1);
+
+        // dt above 0.25 clamps to 0.25.
+        let mut clamped = fresh_sim_at_start();
+        clamped.step(0.26);
+        assert!((clamped.phase_sec - 0.25).abs() < 1e-9);
+        assert_eq!(clamped.cursor_year, HPI_START_YEAR);
+
+        // dt just below the clamp passes through unchanged.
+        let mut under_clamp = fresh_sim_at_start();
+        under_clamp.step(0.24);
+        assert!((under_clamp.phase_sec - 0.24).abs() < 1e-9);
+    }
+}
