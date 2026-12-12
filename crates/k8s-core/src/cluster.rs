@@ -1183,6 +1183,90 @@ fn step_crash_loop(pod: &mut Pod, dt_s: f64) {
 }
 
 #[cfg(test)]
+mod oom_backoff_tests {
+    use super::*;
+
+    fn oom_pod(restarts: u32) -> Pod {
+        Pod {
+            name: "api-oom".into(),
+            owner_deployment: None,
+            image_rev: 1,
+            labels: BTreeMap::new(),
+            tolerations: Vec::new(),
+            requests: Resources {
+                cpu_milli: 100,
+                mem_mib: 512,
+                gpus: 0,
+            },
+            limits: Resources {
+                cpu_milli: 100,
+                mem_mib: 1024,
+                gpus: 0,
+            },
+            actual_cpu_milli: 100,
+            actual_mem_mib: 2048,
+            node: None,
+            phase: PodPhase::Running,
+            probes: ProbeState::default(),
+            restarts,
+            backoff_remaining_s: 0.0,
+            last_backoff_s: 0.0,
+            drain_remaining_s: 0.0,
+            unschedulable_reason: None,
+        }
+    }
+
+    #[test]
+    fn oom_backoff_doubles_per_restart_and_holds_after_four() {
+        // Expected backoff is 10 * 2^min(restarts, 4) seconds.
+        let cases: [(u32, f64); 6] = [
+            (0, 10.0),
+            (1, 20.0),
+            (2, 40.0),
+            (3, 80.0),
+            (4, 160.0),
+            (5, 160.0),
+        ];
+        for (restarts, expected) in cases {
+            let mut pod = oom_pod(restarts);
+            pod.probes.ready = true;
+            let killed = oom_kill_if_over_limit(&mut pod);
+            let (backoff, used, limit) = killed.expect("over-limit pod must be killed");
+            assert!((backoff - expected).abs() < 1e-6, "restarts {restarts}");
+            assert_eq!((used, limit), (2048, 1024));
+            assert!((pod.last_backoff_s - expected).abs() < 1e-6);
+            assert!((pod.backoff_remaining_s - expected).abs() < 1e-6);
+            assert!(!pod.probes.ready);
+            assert_eq!(pod.restarts, restarts + 1);
+            assert_eq!(pod.phase, PodPhase::CrashLoopBackOff);
+        }
+    }
+
+    #[test]
+    fn oom_no_kill_when_memory_equals_limit() {
+        // The guard is `actual <= limit`, so exactly at the limit nothing changes.
+        let mut pod = oom_pod(0);
+        pod.actual_mem_mib = 1024;
+        pod.probes.ready = true;
+        assert_eq!(oom_kill_if_over_limit(&mut pod), None);
+        assert_eq!(pod.phase, PodPhase::Running);
+        assert_eq!(pod.restarts, 0);
+        assert!(pod.probes.ready);
+        assert!(pod.backoff_remaining_s.abs() < 1e-6);
+    }
+
+    #[test]
+    fn oom_no_kill_when_limit_is_zero() {
+        // A zero memory limit disables the OOM check, however much memory is used.
+        let mut pod = oom_pod(0);
+        pod.limits.mem_mib = 0;
+        assert_eq!(oom_kill_if_over_limit(&mut pod), None);
+        assert_eq!(pod.phase, PodPhase::Running);
+        assert_eq!(pod.restarts, 0);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
