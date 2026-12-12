@@ -1851,3 +1851,53 @@ mod apply_player_shell_hit_score_pin_tests {
         assert_eq!(ex[0].3, 18);
     }
 }
+
+#[cfg(test)]
+mod fresh_readout_wave_clamp_pin_tests {
+    use super::*;
+    fn human(turn: f32, throttle: f32) -> BattlezoneSim {
+        let mut sim = BattlezoneSim::new(7);
+        sim.human_mode = true;
+        let mut input = BattlezoneInput::default();
+        (input.turn, input.throttle) = (turn, throttle);
+        sim.step(0.05, input);
+        sim
+    }
+    #[test]
+    fn fresh_readouts_and_wave_one_kind_0() {
+        let sim = BattlezoneSim::new(7);
+        let inv = sim.invariant_readout();
+        assert_eq!(inv, "SE(2) clear=12.60m ray_res=0.0e0 near_clip=ok");
+        assert_eq!(sim.metric_readout(), "score=0 hi=0 wave=1 lives=3");
+        assert_eq!((sim.enemies[0].kind, sim.enemies[0].hp), (0, 1));
+    }
+    #[test]
+    fn wave_three_spawns_five() {
+        let mut sim = BattlezoneSim::new(7);
+        let mut e = sim.enemies[0];
+        (e.x, e.z, e.kind) = (30.0, 0.0, 2);
+        (sim.human_mode, sim.wave, sim.enemies) = (true, 2, vec![e]);
+        sim.step(0.02, BattlezoneInput::default());
+        assert_eq!((sim.wave, sim.enemies.len()), (3, 5));
+    }
+    #[test]
+    fn lower_clamp_is_minus_one_for_turn_and_throttle() {
+        // -1.05 clamps to -1.0 (yaw -0.0875, z +0.6); -0.95 is unclamped (yaw -0.083125, z +0.57).
+        assert!((human(-1.05, 0.0).pyaw + 0.0875).abs() < 1e-5);
+        assert!((human(-0.95, 0.0).pyaw + 0.083125).abs() < 1e-5);
+        assert!((human(0.0, -1.05).pz - 0.6).abs() < 1e-5);
+        assert!((human(0.0, -0.95).pz - 0.57).abs() < 1e-5);
+    }
+    #[test]
+    fn kill_keeps_preset_high_score_and_bursts_at_enemy_xy() {
+        let mut sim = BattlezoneSim::new(7);
+        let mut e = sim.enemies[0];
+        (e.x, e.z, e.hp, e.kind) = (0.0, -10.0, 1, 1);
+        (sim.enemies, sim.high_score) = (vec![e], 9000);
+        let mut ex = Vec::new();
+        let origin = Vec3::new(0.0, 1.05, -8.0);
+        assert!(sim.apply_player_shell_hit(0, origin, Vec3::new(0.0, 0.0, -1.0), 0.45, &mut ex));
+        assert_eq!((sim.score, sim.high_score), (3000, 9000));
+        assert!(ex[0].0.abs() < 1e-6 && (ex[0].1 - 1.2).abs() < 1e-6);
+    }
+}
