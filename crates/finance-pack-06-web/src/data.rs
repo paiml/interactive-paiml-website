@@ -121,3 +121,19 @@ mod tests {
         assert!((r2024.nom_g_pct - 5.30).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod phillips_clamp_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn phillips_row_clamps_years_outside_table_range() {
+        let below = phillips_row(1862);
+        assert_eq!(below.year, 1960);
+        assert!((below.unrate - 5.54).abs() < 1e-9);
+
+        let above = phillips_row(2125);
+        assert_eq!(above.year, 2024);
+        assert!((above.unrate - 4.03).abs() < 1e-9);
+    }
+}
