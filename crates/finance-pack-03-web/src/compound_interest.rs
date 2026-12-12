@@ -479,3 +479,73 @@ mod tests {
         assert!(sim.metric_text().is_ascii());
     }
 }
+
+#[cfg(test)]
+mod bounds_valid_caps {
+    use super::*;
+
+    #[test]
+    fn bounds_valid_pins_caps_and_open_floors() {
+        let base = CompoundParams::default();
+        assert!(base.bounds_valid());
+
+        // principal cap 1_000_000.0 (closed upper bound)
+        assert!(CompoundParams {
+            principal: 1_000_000.0,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!CompoundParams {
+            principal: 1_050_000.0,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!CompoundParams {
+            principal: 1_000_000.5,
+            ..base
+        }
+        .bounds_valid());
+
+        // rate cap 50.0 (closed upper bound), open floor 0.0 (AT case only)
+        assert!(CompoundParams {
+            rate_pct: 50.0,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!CompoundParams {
+            rate_pct: 52.5,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!CompoundParams {
+            rate_pct: 0.0,
+            ..base
+        }
+        .bounds_valid());
+
+        // years cap 100.0 (closed upper bound), open floor 0.0 (AT case only)
+        assert!(CompoundParams {
+            years: 100.0,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!CompoundParams {
+            years: 105.0,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!CompoundParams { years: 0.0, ..base }.bounds_valid());
+
+        // freq cap 3650 (inclusive)
+        assert!(CompoundParams {
+            freq_m: 3650,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!CompoundParams {
+            freq_m: 3651,
+            ..base
+        }
+        .bounds_valid());
+    }
+}
