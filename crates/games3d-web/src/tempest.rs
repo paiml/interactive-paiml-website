@@ -791,6 +791,66 @@ mod g4_resolve_collisions_tests {
 }
 
 #[cfg(test)]
+mod tube_geometry_pin_tests {
+    use super::*;
+
+    const TOL: f32 = 1e-4;
+
+    fn near(got: f32, want: f32) {
+        assert!((got - want).abs() <= TOL, "got {got}, want {want}");
+    }
+
+    fn near_vec(p: Vec3, x: f32, y: f32, z: f32) {
+        near(p.x, x);
+        near(p.y, y);
+        near(p.z, z);
+    }
+
+    #[test]
+    fn level1_vertex_at_rim_and_pit_depths() {
+        // Level 1: mod_r = 1, rim_r = 2.15, pit_r = 0.48, world_z = -2.2 - 13.5 z.
+        near_vec(tube_vertex(0, 0.0, 1), 2.15, 0.0, -2.2);
+        near_vec(tube_vertex(0, 1.0, 1), 0.48, 0.0, -15.7);
+        // Vertex 4 is at 90 degrees: x 0, y +2.15 (pins the sin sign).
+        near_vec(tube_vertex(4, 0.0, 1), 0.0, 2.15, -2.2);
+    }
+
+    #[test]
+    fn level1_depth_above_one_clamps_to_depth_one() {
+        let pit = tube_vertex(0, 1.0, 1);
+        let over = tube_vertex(0, 2.0, 1);
+        near_vec(over, pit.x, pit.y, pit.z);
+        near_vec(over, 0.48, 0.0, -15.7);
+    }
+
+    #[test]
+    fn level2_radius_is_modulated_by_four_fold_cosine() {
+        // Level 2: mod_r = 1 + 0.18 cos(4 ang). At v 0, cos = 1 so mod_r = 1.18.
+        near_vec(tube_vertex(0, 0.0, 2), 2.537, 0.0, -2.2);
+        near_vec(tube_vertex(0, 1.0, 2), 0.5664, 0.0, -15.7);
+        // At v 2, 4 ang = pi so mod_r = 0.82, rim_r = 1.763 at 45 degrees.
+        near_vec(tube_vertex(2, 0.0, 2), 1.246_629, 1.246_629, -2.2);
+    }
+
+    #[test]
+    fn lane_center_is_midpoint_of_adjacent_vertices() {
+        for (lane, z, lvl) in [(3u8, 0.5f32, 2u32), (15, 0.0, 1)] {
+            let a = tube_vertex(lane, z, lvl);
+            let b = tube_vertex(cyclic_step(lane, 1), z, lvl);
+            let c = lane_center(lane, z, lvl);
+            near_vec(c, a.x.midpoint(b.x), a.y.midpoint(b.y), a.z.midpoint(b.z));
+        }
+    }
+
+    #[test]
+    fn lane_center_hand_value_at_pit_depth() {
+        // Lane 0 at z 1, level 1: vertices 0 and 1 are (0.48, 0, -15.7) and
+        // (0.48 cos(pi/8), 0.48 sin(pi/8), -15.7); their midpoint is below.
+        near_vec(lane_center(0, 1.0, 1), 0.461_731, 0.091_844, -15.7);
+    }
+}
+
+#[cfg(test)]
 mod compute_ai_input_pin_tests {
     use super::*;
 
