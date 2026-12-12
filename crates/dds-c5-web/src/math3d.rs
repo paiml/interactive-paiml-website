@@ -418,3 +418,28 @@ mod tests {
         assert_eq!(batch.total_vertices(), 0);
     }
 }
+
+#[cfg(test)]
+mod span_guard_edges {
+    use super::*;
+
+    #[test]
+    fn span_at_and_over_guard_divides() {
+        assert!((smoothstep(0.0, 1e-6, 0.5e-6) - 0.5).abs() < 1e-7);
+        assert!((smoothstep(0.0, 1.025e-6, 0.5125e-6) - 0.5).abs() < 1e-7);
+        assert!((smoothstep(0.0, 1.1e-6, 0.55e-6) - 0.5).abs() < 1e-7);
+    }
+
+    #[test]
+    fn span_under_guard_steps() {
+        assert_eq!(smoothstep(0.0, 0.975e-6, 0.5e-6), 0.0);
+        assert_eq!(smoothstep(0.0, 0.9e-6, 0.5e-6), 0.0);
+        assert_eq!(smoothstep(0.0, 0.9e-6, 0.9e-6), 1.0);
+        assert_eq!(smoothstep(0.0, 0.9e-6, 1.0e-6), 1.0);
+    }
+
+    #[test]
+    fn negative_span_over_guard_divides() {
+        assert!((smoothstep(1.1e-6, 0.0, 0.55e-6) - 0.5).abs() < 1e-7);
+    }
+}
