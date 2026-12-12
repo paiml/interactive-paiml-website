@@ -651,6 +651,168 @@ mod tests {
 }
 
 #[cfg(test)]
+mod zylon_segment_tests {
+    use super::*;
+
+    const TOL: f32 = 1e-4;
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() <= TOL
+    }
+
+    fn fighter(kind: u8, hp: u8) -> ZylonFighter {
+        ZylonFighter {
+            pos: Vec3::new(0.0, 0.0, -20.0),
+            vel: Vec3::default(),
+            spin: 0.0,
+            hp,
+            kind,
+            fire_cd: 5.0,
+        }
+    }
+
+    fn sim_with(f: ZylonFighter) -> StarRaidersSim {
+        let mut sim = StarRaidersSim::new(1);
+        sim.enemies.clear();
+        sim.enemies.push(f);
+        sim
+    }
+
+    fn seg_at(x: f32) -> (Vec3, Vec3) {
+        (Vec3::new(x, 0.0, -10.0), Vec3::new(x, 0.0, -30.0))
+    }
+
+    fn near_shot() -> (Vec3, Vec3) {
+        seg_at(0.0)
+    }
+
+    #[test]
+    fn kind0_kill_scores_300_removes_and_explodes_at_fighter() {
+        let mut sim = sim_with(fighter(0, 1));
+        let mut ex = Vec::new();
+        let (p0, p1) = near_shot();
+        let hit = sim.hit_zylon_by_segment(p0, p1, &mut ex);
+        assert!(hit, "segment through the fighter must register a hit");
+        assert_eq!(sim.score, 300, "kind 0 kill must score 300");
+        assert!(sim.enemies.is_empty(), "killed fighter must be removed");
+        assert_eq!(ex.len(), 1, "kill must emit exactly one explosion");
+        assert_eq!(ex[0].1, 14, "kill explosion size must be 14");
+        let c = ex[0].0;
+        assert!(
+            near(c.x, 0.0) && near(c.y, 0.0) && near(c.z, -20.0),
+            "kill explosion must sit at the fighter position (0,0,-20), got {c:?}"
+        );
+    }
+
+    #[test]
+    fn kind1_takes_two_hits_then_scores_600() {
+        let mut sim = sim_with(fighter(1, 2));
+        let mut ex = Vec::new();
+        let (p0, p1) = near_shot();
+        assert!(
+            sim.hit_zylon_by_segment(p0, p1, &mut ex),
+            "first kind 1 hit must register"
+        );
+        assert_eq!(sim.enemies[0].hp, 1, "first hit must decrement hp 2 to 1");
+        assert_eq!(sim.score, 0, "non-killing hit must score nothing");
+        assert_eq!(ex[0].1, 6, "non-killing hit must emit a size 6 spark");
+        assert!(
+            sim.hit_zylon_by_segment(p0, p1, &mut ex),
+            "second kind 1 hit must register"
+        );
+        assert!(sim.enemies.is_empty(), "second hit must remove the fighter");
+        assert_eq!(sim.score, 600, "kind 1 kill must score 600");
+        assert_eq!(ex[1].1, 14, "kill explosion size must be 14");
+    }
+
+    #[test]
+    fn segment_at_x3_misses_and_changes_nothing() {
+        let mut sim = sim_with(fighter(0, 1));
+        let mut ex = Vec::new();
+        let hit = sim.hit_zylon_by_segment(
+            Vec3::new(3.0, 0.0, -10.0),
+            Vec3::new(3.0, 0.0, -30.0),
+            &mut ex,
+        );
+        assert!(!hit, "segment at distance 3 must miss the 2.3 radius");
+        assert_eq!(sim.enemies.len(), 1, "missed fighter must stay alive");
+        assert_eq!(sim.enemies[0].hp, 1, "missed fighter hp must be unchanged");
+        assert_eq!(sim.score, 0, "a miss must score nothing");
+        assert!(ex.is_empty(), "a miss must emit no explosion");
+    }
+
+    #[test]
+    fn radius_boundary_hits_at_2_2_and_misses_at_2_4() {
+        let mut inside = sim_with(fighter(0, 1));
+        let mut ex = Vec::new();
+        let (p0, p1) = seg_at(2.2);
+        assert!(
+            inside.hit_zylon_by_segment(p0, p1, &mut ex),
+            "offset 2.2 is inside radius 2.3 and must hit"
+        );
+        let mut outside = sim_with(fighter(0, 1));
+        let (q0, q1) = seg_at(2.4);
+        assert!(
+            !outside.hit_zylon_by_segment(q0, q1, &mut ex),
+            "offset 2.4 is outside radius 2.3 and must miss"
+        );
+        assert_eq!(outside.enemies[0].hp, 1, "miss must leave hp unchanged");
+    }
+
+    #[test]
+    fn fighter_beyond_segment_end_is_a_miss() {
+        let far = ZylonFighter {
+            pos: Vec3::new(0.0, 0.0, -35.0),
+            ..fighter(0, 1)
+        };
+        let mut sim = sim_with(far);
+        let mut ex = Vec::new();
+        let (p0, p1) = near_shot();
+        assert!(
+            !sim.hit_zylon_by_segment(p0, p1, &mut ex),
+            "fighter at z -35 is past segment end z -30 and must miss"
+        );
+        assert_eq!(sim.enemies.len(), 1, "miss must keep the fighter alive");
+        assert!(ex.is_empty(), "miss must emit no explosion");
+    }
+
+    #[test]
+    fn graze_kill_explodes_at_fighter_not_closest_point() {
+        let mut sim = sim_with(fighter(0, 1));
+        let mut ex = Vec::new();
+        let (p0, p1) = seg_at(2.2);
+        assert!(
+            sim.hit_zylon_by_segment(p0, p1, &mut ex),
+            "graze at offset 2.2 must hit"
+        );
+        assert_eq!(sim.score, 300, "graze kill of kind 0 must score 300");
+        assert_eq!(ex.len(), 1, "kill must emit exactly one explosion");
+        let c = ex[0].0;
+        assert!(
+            near(c.x, 0.0) && near(c.y, 0.0) && near(c.z, -20.0),
+            "kill explosion must be at fighter (0,0,-20), not closest point (2.2,0,-20), got {c:?}"
+        );
+    }
+
+    #[test]
+    fn kill_accumulates_onto_existing_score_and_high_score() {
+        let mut sim = sim_with(fighter(0, 1));
+        sim.score = 1000;
+        let mut ex = Vec::new();
+        let (p0, p1) = near_shot();
+        assert!(
+            sim.hit_zylon_by_segment(p0, p1, &mut ex),
+            "centred shot must hit"
+        );
+        assert_eq!(sim.score, 1300, "kill must add 300 to existing score 1000");
+        assert_eq!(
+            sim.high_score, 1300,
+            "high score must track score after a kill"
+        );
+    }
+}
+
+#[cfg(test)]
 mod ai_input_tests {
     use super::*;
 
