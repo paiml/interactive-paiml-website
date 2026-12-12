@@ -1024,3 +1024,41 @@ mod tests {
             .contains("identical_starter_and_solution_hash"));
     }
 }
+
+#[cfg(test)]
+mod lab_task_count_upper_bound {
+    use super::*;
+
+    #[test]
+    fn lab_pack_with_exactly_five_tasks_is_accepted() {
+        let tasks: Vec<LabTask> = (1..=5)
+            .map(|n| LabTask {
+                id: format!("task-{n}"),
+                prompt: "p".into(),
+                hint: "h".into(),
+                check_id: format!("chk-{n}"),
+            })
+            .collect();
+        let pack = LabPackV1 {
+            id: "lab-05".into(),
+            page_id: "lab-test".into(),
+            route_slug: "lab-test-route".into(),
+            title: "Five Task Lab".into(),
+            learning_objective: "Accept five tasks.".into(),
+            starter_state: SimStateV1::new("lab-test", "broken", 101),
+            solution_state: SimStateV1::new("lab-test", "fixed", 101),
+            tasks,
+            quiz_bank: vec![SeededQuizItem {
+                id: "q1".into(),
+                seed: 101,
+                question: "Under seed 101, what is the value?".into(),
+                expected_value: 24.0,
+                tolerance: 0.1,
+                unit: "units".into(),
+                explanation: "Five tasks pass.".into(),
+            }],
+        };
+        assert_eq!(pack.tasks.len(), 5);
+        assert!(validate_lab_pack(&pack).is_ok());
+    }
+}
