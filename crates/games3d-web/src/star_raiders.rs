@@ -950,3 +950,73 @@ mod ai_input_tests {
         assert_near(throttle(33.0), 0.5, "distance 33 is over 32");
     }
 }
+
+#[cfg(test)]
+mod c6_hit_segment_and_wrap_pins {
+    use super::*;
+    fn near(a: Vec3, b: Vec3, msg: &str) {
+        let d = a.vsub(b).len();
+        assert!(d < 1e-4, "{msg}: {a:?} vs {b:?}");
+    }
+
+    fn one_fighter(kind: u8, hp: u8) -> StarRaidersSim {
+        let mut sim = StarRaidersSim::new(8103);
+        sim.enemies.clear();
+        let pos = Vec3::new(0.0, 0.0, -20.0);
+        sim.enemies.push(ZylonFighter {
+            pos,
+            vel: Vec3::default(),
+            spin: 0.0,
+            hp,
+            kind,
+            fire_cd: 0.0,
+        });
+        sim
+    }
+
+    #[test]
+    fn centre_segment_kills_kind0_hp1_for_300() {
+        let mut sim = one_fighter(0, 1);
+        let mut ex = Vec::new();
+        let (p0, p1) = (Vec3::new(0.0, 0.0, -10.0), Vec3::new(0.0, 0.0, -30.0));
+        assert!(sim.hit_zylon_by_segment(p0, p1, &mut ex));
+        assert!(sim.enemies.is_empty());
+        assert_eq!(sim.score, 300);
+        assert_eq!(ex[0].1, 14);
+        near(ex[0].0, Vec3::new(0.0, 0.0, -20.0), "kill explosion point");
+    }
+
+    #[test]
+    fn kind1_hp2_takes_two_hits_and_scores_600_on_kill() {
+        let mut sim = one_fighter(1, 2);
+        let mut ex = Vec::new();
+        let (p0, p1) = (Vec3::new(0.0, 0.0, -10.0), Vec3::new(0.0, 0.0, -30.0));
+        assert!(sim.hit_zylon_by_segment(p0, p1, &mut ex));
+        assert_eq!(sim.enemies[0].hp, 1);
+        assert_eq!(sim.score, 0);
+        assert!(sim.hit_zylon_by_segment(p0, p1, &mut ex));
+        assert!(sim.enemies.is_empty());
+        assert_eq!(sim.score, 600);
+        assert_eq!(ex[1].1, 14);
+    }
+
+    #[test]
+    fn segment_at_x3_misses_fighter_outside_2_3_radius() {
+        let mut sim = one_fighter(0, 1);
+        let mut ex = Vec::new();
+        let (p0, p1) = (Vec3::new(3.0, 0.0, -10.0), Vec3::new(3.0, 0.0, -30.0));
+        assert!(!sim.hit_zylon_by_segment(p0, p1, &mut ex));
+        assert_eq!(sim.enemies[0].hp, 1);
+        assert_eq!(sim.score, 0);
+    }
+
+    #[test]
+    fn wrap_stars_moves_far_star_and_keeps_near_star() {
+        let mut sim = StarRaidersSim::new(8103);
+        sim.stars[0] = Vec3::new(50.0, -50.0, 0.0);
+        sim.stars[1] = Vec3::new(10.0, -10.0, 5.0);
+        sim.wrap_stars();
+        near(sim.stars[0], Vec3::new(-34.0, 34.0, 0.0), "far star wraps");
+        near(sim.stars[1], Vec3::new(10.0, -10.0, 5.0), "near star stays");
+    }
+}
