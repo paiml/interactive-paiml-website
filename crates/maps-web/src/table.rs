@@ -233,3 +233,30 @@ mod tests {
         assert_eq!(table.visible_rows()[0].1.abbr, "AK");
     }
 }
+
+#[cfg(test)]
+mod tie_break_pins {
+    use super::*;
+
+    fn row(abbr: &'static str, value: f32) -> StateRow {
+        StateRow {
+            state_idx: 0,
+            abbr,
+            name: abbr,
+            value,
+            yoy_delta: 0.0,
+            national_ratio: 1.0,
+        }
+    }
+
+    #[test]
+    fn equal_values_break_ties_by_abbr_in_both_directions() {
+        let rows = vec![row("WY", 5.0), row("CA", 5.0), row("TX", 1.0)];
+        let mut table = DataTable::new(rows);
+        assert_eq!(table.visible_rows()[0].1.abbr, "CA");
+        assert_eq!(table.visible_rows()[1].1.abbr, "WY");
+        table.toggle_sort(TableColumn::Value);
+        assert_eq!(table.visible_rows()[0].1.abbr, "TX");
+        assert_eq!(table.visible_rows()[1].1.abbr, "CA");
+    }
+}
