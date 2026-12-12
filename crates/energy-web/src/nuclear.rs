@@ -214,6 +214,10 @@ mod dt_clamp_bounds {
         let inside = stepped_once(0.0475);
         assert!((inside.sim_time - 0.0475).abs() < TOLERANCE);
         assert_eq!(inside.steps, 1);
+        let mut two = stepped_once(0.0525);
+        two.step(0.0475);
+        assert!((two.sim_time - 0.0975).abs() < TOLERANCE);
+        assert_eq!(two.steps, 2);
     }
 
     #[test]
@@ -224,5 +228,9 @@ mod dt_clamp_bounds {
         let inside = stepped_once(0.001_05);
         assert!((inside.sim_time - 0.001_05).abs() < TOLERANCE);
         assert_eq!(inside.steps, 1);
+        let mut two = stepped_once(0.000_95);
+        two.step(0.001_05);
+        assert!((two.sim_time - 0.002_05).abs() < TOLERANCE);
+        assert_eq!(two.steps, 2);
     }
 }
