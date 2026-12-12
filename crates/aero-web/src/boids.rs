@@ -530,3 +530,31 @@ mod clamp_speed_threshold_pins {
         );
     }
 }
+
+#[cfg(test)]
+mod wall_axis_threshold_pins {
+    use super::*;
+
+    fn assert_near(actual: f32, expected: f32) {
+        assert!(
+            (actual - expected).abs() < 1e-5,
+            "got {actual}, want {expected}"
+        );
+    }
+
+    #[test]
+    fn wall_axis_pins_soft_wall_force_and_margin_thresholds() {
+        // Above the wall: -6.5 * (1.2 - 0.76) = -2.86.
+        assert_near(wall_axis(1.2, 0.76, 6.5), -2.86);
+        // Below the wall: -6.5 * (-0.9 + 0.76) = 0.91.
+        assert_near(wall_axis(-0.9, 0.76, 6.5), 0.91);
+        // Inside the wall: no force.
+        assert_near(wall_axis(0.5, 0.76, 6.5), 0.0);
+        // Upper threshold 0.76: 0.79 is 3.9% above (pushed), 0.73 is 3.9% below (free).
+        assert_near(wall_axis(0.79, 0.76, 6.5), -0.195);
+        assert_near(wall_axis(0.73, 0.76, 6.5), 0.0);
+        // Lower threshold -0.76: -0.79 is 3.9% beyond (pushed), -0.73 is inside (free).
+        assert_near(wall_axis(-0.79, 0.76, 6.5), 0.195);
+        assert_near(wall_axis(-0.73, 0.76, 6.5), 0.0);
+    }
+}
