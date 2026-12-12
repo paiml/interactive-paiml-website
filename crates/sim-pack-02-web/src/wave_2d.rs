@@ -546,3 +546,43 @@ mod tests {
         assert!(sim.discrete_energy() <= bad.max_energy);
     }
 }
+
+#[cfg(test)]
+mod substep_coeffs_pin_tests {
+    use super::*;
+
+    fn coeffs(dt: f64, damping: f64) -> (f64, f64, f64) {
+        let mut sim = Wave2dSim::new(WaveScenario::CentralDrop);
+        sim.params = Wave2dParams {
+            c: 12.0,
+            dt,
+            dx: 1.0,
+            damping,
+            max_energy: 40.0,
+        };
+        sim.substep_coeffs()
+    }
+
+    #[test]
+    fn substep_coeffs_pins_lam_damping_and_dt_caps() {
+        // lam = 12 * 0.19 = 2.28, below the 2.4 cap (5 percent under it)
+        let (lam2_below, prev_below, _) = coeffs(0.19, 0.005);
+        assert!((lam2_below - 5.1984).abs() < 1e-9);
+        assert!((prev_below - 0.999_525).abs() < 1e-9);
+
+        // lam = 12 * 0.21 = 2.52 clamps to 2.4; dt clamps to MAX_DT 0.2
+        let (lam2_capped, prev_dt_capped, _) = coeffs(0.21, 0.005);
+        assert!((lam2_capped - 5.76).abs() < 1e-9);
+        assert!((prev_dt_capped - 0.9995).abs() < 1e-9);
+
+        // damping 0.525 clamps to 0.5
+        let (_, prev_damp_capped, inv_den_capped) = coeffs(0.04, 0.525);
+        assert!((prev_damp_capped - 0.99).abs() < 1e-9);
+        assert!((inv_den_capped - 0.990_099_0).abs() < 1e-6);
+
+        // damping 0.475 is below the 0.5 cap, used as-is
+        let (_, prev_damp_below, inv_den_below) = coeffs(0.04, 0.475);
+        assert!((prev_damp_below - 0.9905).abs() < 1e-9);
+        assert!((inv_den_below - 0.990_589_4).abs() < 1e-6);
+    }
+}
