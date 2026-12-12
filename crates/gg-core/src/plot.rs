@@ -704,6 +704,42 @@ pub fn volcano_spec(
 }
 
 #[cfg(test)]
+mod emit_box_rects_pins_581 {
+    use super::*;
+
+    #[test]
+    fn rects_stop_at_the_shortest_of_four_arrays() {
+        // map_x(v) = 10 v, map_y(v) = 100 - 10 v. xs and ys hold 3 entries, x2s and y2s hold 2.
+        let map_x = |value: f64| value * 10.0;
+        let map_y = |value: f64| 100.0 - value * 10.0;
+        let mut layer = Layer::base(
+            MarkKind::Rect,
+            StatKind::Identity,
+            vec![0.0, 1.0, 2.0],
+            vec![0.0, 2.0, 0.0],
+            CORAL,
+        );
+        layer.x2s = vec![1.0, 3.0];
+        layer.y2s = vec![1.0, 4.0];
+        let mut ir = PlotIr::new(0.0, 0.0, "");
+        emit_rects(&mut ir, &layer, &map_x, &map_y);
+        let rect = |x: f64, y: f64, w: f64, h: f64| PlotCmd::Rect {
+            x,
+            y,
+            w,
+            h,
+            fill: Some(CORAL),
+            stroke: Some(BG_GROUND),
+            stroke_width: 0.6,
+        };
+        assert_eq!(
+            ir.cmds,
+            vec![rect(0.0, 90.0, 10.0, 10.0), rect(10.0, 60.0, 20.0, 20.0)]
+        );
+    }
+}
+
+#[cfg(test)]
 mod emit_geometry_pins_575 {
     use super::*;
 
