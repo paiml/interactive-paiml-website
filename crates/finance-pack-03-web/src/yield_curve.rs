@@ -494,3 +494,51 @@ mod nelson_siegel_forward_explicit_cases {
         assert!((at_minus_three - 2.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod bounds_valid_upper_lower_edges {
+    use super::*;
+
+    #[test]
+    fn beta0_bounds_are_inclusive_at_minus_2_and_20() {
+        let base = YieldCurveParams::default();
+        let with_b0 = |v: f64| YieldCurveParams { beta0: v, ..base };
+        assert!(base.bounds_valid());
+        assert!(with_b0(20.0).bounds_valid());
+        assert!(!with_b0(20.01).bounds_valid());
+        assert!(with_b0(19.99).bounds_valid());
+        assert!(with_b0(-2.0).bounds_valid());
+        assert!(!with_b0(-2.01).bounds_valid());
+        assert!(with_b0(-1.99).bounds_valid());
+    }
+
+    #[test]
+    fn beta1_and_beta2_bounds_are_inclusive_at_plus_minus_15() {
+        let base = YieldCurveParams::default();
+        let with_b1 = |v: f64| YieldCurveParams { beta1: v, ..base };
+        let with_b2 = |v: f64| YieldCurveParams { beta2: v, ..base };
+        assert!(with_b1(15.0).bounds_valid());
+        assert!(!with_b1(15.01).bounds_valid());
+        assert!(with_b1(14.99).bounds_valid());
+        assert!(with_b1(-15.0).bounds_valid());
+        assert!(!with_b1(-15.01).bounds_valid());
+        assert!(with_b1(-14.99).bounds_valid());
+        assert!(with_b2(15.0).bounds_valid());
+        assert!(!with_b2(15.01).bounds_valid());
+        assert!(with_b2(14.99).bounds_valid());
+        assert!(with_b2(-15.0).bounds_valid());
+        assert!(!with_b2(-15.01).bounds_valid());
+        assert!(with_b2(-14.99).bounds_valid());
+    }
+
+    #[test]
+    fn lambda_is_open_at_0_05_and_closed_at_10() {
+        let base = YieldCurveParams::default();
+        let with_lam = |v: f64| YieldCurveParams { lambda: v, ..base };
+        assert!(!with_lam(0.05).bounds_valid());
+        assert!(with_lam(0.0501).bounds_valid());
+        assert!(with_lam(9.99).bounds_valid());
+        assert!(with_lam(10.0).bounds_valid());
+        assert!(!with_lam(10.01).bounds_valid());
+    }
+}
