@@ -430,6 +430,9 @@ mod bounds_valid_rate_and_amount_edges {
             ..base
         };
         assert!(with_n(1_000_000.0).bounds_valid());
+        assert!(!with_n(1_000_001.0).bounds_valid());
         assert!(!with_n(1_050_000.0).bounds_valid());
+        assert!(!with_n(0.0).bounds_valid());
+        assert!(with_n(0.5).bounds_valid());
     }
 }
