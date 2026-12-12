@@ -444,3 +444,38 @@ mod tests {
         assert!(c_short.pearson_r.is_nan());
     }
 }
+
+#[cfg(test)]
+mod ipw622_fd_spearman_pins {
+    use super::*;
+
+    fn close(actual: f32, expected: f32) -> bool {
+        (actual - expected).abs() < 1e-4
+    }
+
+    #[test]
+    fn fixed_edges_over_zero_to_99_give_five_uniform_bins() {
+        let data: Vec<f32> = (0..=99).map(|i| i as f32).collect();
+        let edges = Histogram::fixed_edges(&data);
+        assert_eq!(edges.len(), 6);
+        let expected = [0.0, 19.8, 39.6, 59.4, 79.2, 99.0];
+        assert!(edges.iter().zip(expected).all(|(g, w)| close(*g, w)));
+    }
+
+    #[test]
+    fn spearman_exact_value_without_ties() {
+        // d^2 sum = 26, rho = 1 - 6 * 26 / (5 * 24) = -0.3
+        let xs = [1.0, 2.0, 3.0, 4.0, 5.0];
+        let ys = [5.0, 1.0, 4.0, 2.0, 3.0];
+        let c = compute_correlation(&xs, &ys, false);
+        assert!(close(c.spearman_rho, -0.3));
+    }
+
+    #[test]
+    fn spearman_tied_x_uses_average_ranks() {
+        let xs = [1.0, 2.0, 2.0, 4.0];
+        let ys = [1.0, 2.0, 3.0, 4.0];
+        let c = compute_correlation(&xs, &ys, false);
+        assert!(close(c.spearman_rho, 3.0 / 10.0_f32.sqrt()));
+    }
+}
