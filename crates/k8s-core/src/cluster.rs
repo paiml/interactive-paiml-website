@@ -1342,3 +1342,50 @@ mod pressure_and_pdb_boundary_pins {
         assert_eq!(cluster.pods[api[1]].phase, PodPhase::Running);
     }
 }
+
+#[cfg(test)]
+mod resource_fit_bounds {
+    use super::*;
+
+    fn bundle(cpu_milli: u32, mem_mib: u32, gpus: u32) -> Resources {
+        Resources {
+            cpu_milli,
+            mem_mib,
+            gpus,
+        }
+    }
+
+    /// Free capacity for every case: 2000 milli-cpu, 4096 MiB, 2 gpus.
+    fn free() -> Resources {
+        bundle(2000, 4096, 2)
+    }
+
+    #[test]
+    fn gpu_exactly_free_fits_when_cpu_and_mem_lower() {
+        assert_eq!(check_resource_fit(bundle(1000, 2048, 2), free()), Ok(()));
+    }
+
+    #[test]
+    fn cpu_exactly_free_fits_when_gpu_and_mem_lower() {
+        assert_eq!(check_resource_fit(bundle(2000, 2048, 1), free()), Ok(()));
+    }
+
+    #[test]
+    fn mem_exactly_free_fits_when_cpu_and_gpu_lower() {
+        assert_eq!(check_resource_fit(bundle(1000, 4096, 1), free()), Ok(()));
+    }
+
+    #[test]
+    fn cpu_one_milli_over_free_is_insufficient_cpu() {
+        let over = check_resource_fit(bundle(2001, 2048, 1), free());
+        assert_eq!(over, Err("Insufficient cpu"));
+        assert_eq!(check_resource_fit(bundle(1999, 2048, 1), free()), Ok(()));
+    }
+
+    #[test]
+    fn mem_one_mib_over_free_is_insufficient_memory() {
+        let over = check_resource_fit(bundle(1000, 4097, 1), free());
+        assert_eq!(over, Err("Insufficient memory"));
+        assert_eq!(check_resource_fit(bundle(1000, 4095, 1), free()), Ok(()));
+    }
+}
