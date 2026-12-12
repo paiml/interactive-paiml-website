@@ -1045,3 +1045,41 @@ mod tests {
         close(f, Vec3::new(-1.0, 0.0, 0.0));
     }
 }
+
+#[cfg(test)]
+mod css_clamp_pins_494 {
+    use super::*;
+
+    fn near(got: [f32; 3], want: [f32; 3]) {
+        for (g, w) in got.iter().zip(want.iter()) {
+            assert!((g - w).abs() < 1e-6, "{got:?} != {want:?}");
+        }
+    }
+
+    #[test]
+    fn hex_white_rgb_channel_clamp_and_four_digit_reject() {
+        // #fff: each nibble is 15 * 17 = 255, so every channel is 255 / 255 = 1.0.
+        near(
+            parse_css_color("#fff").expect("#fff parses"),
+            [1.0, 1.0, 1.0],
+        );
+        // Four hex digits match neither the 3, 6 or 8 length arms, so it is rejected.
+        assert_eq!(parse_css_color("#abcd"), None);
+        // 254 sits one step under the 255 channel clamp: 254 / 255.
+        near(
+            parse_css_color("rgb(254, 0, 0)").expect("254 parses"),
+            [254.0 / 255.0, 0.0, 0.0],
+        );
+        // 300 saturates at 255 inside parse_u8_channel, so red is exactly 1.0.
+        near(
+            parse_css_color("rgb(300, 0, 0)").expect("300 parses"),
+            [1.0, 0.0, 0.0],
+        );
+    }
+
+    #[test]
+    fn fmt_fixed2_clamps_above_99999() {
+        // Input above 99999.0 is clamped to 99999.0 before the two-decimal print.
+        assert_eq!(fmt_fixed2(100_000.0), "99999.00");
+    }
+}
