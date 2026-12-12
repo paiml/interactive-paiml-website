@@ -1520,7 +1520,7 @@ mod bounds_and_projection_limit_pins_833 {
     }
 
     #[test]
-    fn project_params_clamps_grid_mines_clue_and_ai_hz_at_both_ends() {
+    fn project_params_clamps_grid_mines_and_ai_hz_and_resets_clue_offset() {
         let mut high = MinesweeperParams {
             cols: 20,
             rows: 2,
