@@ -586,3 +586,44 @@ mod substep_coeffs_pin_tests {
         assert!((inv_den_below - 0.990_589_4).abs() < 1e-6);
     }
 }
+
+#[cfg(test)]
+mod wave_sanitize_slit_edges {
+    use super::*;
+
+    #[test]
+    fn sanitize_clamps_at_plus_and_minus_1_8() {
+        assert!((sanitize_wave_cell(1.8, false) - 1.8).abs() < 1e-12);
+        assert!((sanitize_wave_cell(-1.8, false) + 1.8).abs() < 1e-12);
+        assert!((sanitize_wave_cell(1.81, false) - 1.8).abs() < 1e-12);
+        assert!((sanitize_wave_cell(-1.81, false) + 1.8).abs() < 1e-12);
+    }
+
+    #[test]
+    fn sanitize_keeps_values_inside_bound() {
+        assert!((sanitize_wave_cell(1.79, false) - 1.79).abs() < 1e-12);
+    }
+
+    #[test]
+    fn sanitize_zeroes_wall_cells() {
+        assert!(sanitize_wave_cell(1.0, true).abs() < 1e-12);
+    }
+
+    #[test]
+    fn double_slit_open_rows_at_8_10_17_19() {
+        let wall = build_walls(WaveScenario::DoubleSlit);
+        assert_eq!(wall[cell_idx(18, 8)], 0);
+        assert_eq!(wall[cell_idx(18, 10)], 0);
+        assert_eq!(wall[cell_idx(18, 17)], 0);
+        assert_eq!(wall[cell_idx(18, 19)], 0);
+    }
+
+    #[test]
+    fn double_slit_wall_rows_at_7_11_16_20() {
+        let wall = build_walls(WaveScenario::DoubleSlit);
+        assert_eq!(wall[cell_idx(18, 7)], 1);
+        assert_eq!(wall[cell_idx(18, 11)], 1);
+        assert_eq!(wall[cell_idx(18, 16)], 1);
+        assert_eq!(wall[cell_idx(18, 20)], 1);
+    }
+}
