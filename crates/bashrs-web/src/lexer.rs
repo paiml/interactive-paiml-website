@@ -320,3 +320,26 @@ mod lexer_span_segment_pins {
         );
     }
 }
+
+#[cfg(test)]
+mod split_shell_tokens_quote_escape_pins {
+    use super::*;
+
+    #[test]
+    fn split_shell_tokens_keeps_quoted_runs_whole() {
+        assert_eq!(
+            split_shell_tokens(r#"rm "a b" 'c d' e"#),
+            vec!["rm", "\"a b\"", "'c d'", "e"]
+        );
+    }
+
+    #[test]
+    fn split_shell_tokens_escaped_space_does_not_separate() {
+        assert_eq!(split_shell_tokens(r"a\ b c"), vec![r"a\ b", "c"]);
+    }
+
+    #[test]
+    fn split_shell_tokens_trims_outer_whitespace() {
+        assert_eq!(split_shell_tokens("  x  "), vec!["x"]);
+    }
+}
