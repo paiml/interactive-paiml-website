@@ -962,6 +962,8 @@ mod tests {
     fn angle_close_wraps_across_tau() {
         // Wrapped difference 0.02 < 0.08 margin across the TAU seam.
         assert!(angle_close(0.01, TAU - 0.01));
+        // rem_euclid gives TAU - 0.02 here; only the min(d, TAU - d) branch makes it 0.02.
+        assert!(angle_close(0.0, 0.02));
         // Opposite angles: wrapped difference PI, far above the margin.
         assert!(!angle_close(0.0, PI));
         // Wrapped difference 0.2 >= 0.08 margin.
