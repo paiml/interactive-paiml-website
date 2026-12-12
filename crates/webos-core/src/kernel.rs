@@ -1970,4 +1970,44 @@ mod spawn_limit_bounds {
         assert_eq!(kernel.spawn_proc(1, "b", 1), Err(VmFault::FdLimitExceeded));
         assert_eq!(kernel.open_fd_count(), 128);
     }
+
+    #[test]
+    fn spawn_proc_refuses_at_65_active() {
+        let mut kernel = base_kernel();
+        kernel.cgroup.pids_max = 1000;
+        for pid in 100..=163 {
+            insert_proc(&mut kernel, pid, ProcState::Running, 0);
+        }
+        assert_eq!(kernel.active_proc_count(), 65);
+        assert_eq!(
+            kernel.spawn_proc(1, "a", 1),
+            Err(VmFault::ProcLimitExceeded)
+        );
+        assert_eq!(kernel.active_proc_count(), 65);
+    }
+
+    #[test]
+    fn spawn_proc_refuses_fd_count_above_128() {
+        let mut kernel = base_kernel();
+        kernel.cgroup.pids_max = 1000;
+        insert_proc(&mut kernel, 100, ProcState::Running, 200);
+        assert_eq!(kernel.open_fd_count(), 203);
+        assert_eq!(kernel.spawn_proc(1, "a", 1), Err(VmFault::FdLimitExceeded));
+        assert_eq!(kernel.open_fd_count(), 203);
+    }
+
+    #[test]
+    fn spawn_proc_pids_max_clause_refuses_at_3_active() {
+        let mut kernel = base_kernel();
+        kernel.cgroup.pids_max = 3;
+        insert_proc(&mut kernel, 100, ProcState::Running, 0);
+        assert_eq!(kernel.active_proc_count(), 2);
+        assert_eq!(kernel.spawn_proc(1, "a", 1), Ok(2));
+        assert_eq!(kernel.active_proc_count(), 3);
+        assert_eq!(
+            kernel.spawn_proc(1, "b", 1),
+            Err(VmFault::ProcLimitExceeded)
+        );
+        assert_eq!(kernel.cgroup.pids_rejections, 1);
+    }
 }
