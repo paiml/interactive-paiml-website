@@ -219,7 +219,7 @@ mod placebo_band_edges {
     use super::*;
 
     // Pre-period treated change is +1 (2,4 to 3,5); control before mean is 2.
-    fn pre_panel<'a>(control_after: &'a [f64]) -> Panel<'a> {
+    fn pre_panel(control_after: &[f64]) -> Panel<'_> {
         Panel {
             treated_before: &[2.0, 4.0],
             treated_after: &[3.0, 5.0],
