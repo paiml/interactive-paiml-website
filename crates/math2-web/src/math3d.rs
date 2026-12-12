@@ -385,3 +385,45 @@ mod tests {
         assert!(batch.triangles.is_empty());
     }
 }
+
+#[cfg(test)]
+mod zoom_clamp_pins {
+    use super::*;
+
+    fn cam_at(distance: f32) -> Camera3D {
+        Camera3D::new(0.0, 0.0, distance, Vec3::default())
+    }
+
+    #[test]
+    fn zoom_ceiling_20_five_percent_either_side_and_at() {
+        let mut inside = cam_at(4.0);
+        inside.zoom(4.75);
+        assert!((inside.distance - 19.0).abs() < 1e-4);
+        let mut at = cam_at(4.0);
+        at.zoom(5.0);
+        assert!((at.distance - 20.0).abs() < 1e-4);
+        let mut over = cam_at(4.0);
+        over.zoom(5.25);
+        assert!((over.distance - 20.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn zoom_floor_1_2_five_percent_either_side_and_at() {
+        let mut under = cam_at(4.0);
+        under.zoom(0.285);
+        assert!((under.distance - 1.2).abs() < 1e-4);
+        let mut at = cam_at(4.0);
+        at.zoom(0.3);
+        assert!((at.distance - 1.2).abs() < 1e-4);
+        let mut inside = cam_at(4.0);
+        inside.zoom(0.315);
+        assert!((inside.distance - 1.26).abs() < 1e-4);
+    }
+
+    #[test]
+    fn zoom_zero_factor_leaves_distance_unchanged() {
+        let mut cam = cam_at(4.0);
+        cam.zoom(0.0);
+        assert!((cam.distance - 4.0).abs() < 1e-6);
+    }
+}
