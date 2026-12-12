@@ -1125,3 +1125,37 @@ mod tests {
         assert!(empty_ng.values.iter().all(|&v| v == 0.0));
     }
 }
+
+#[cfg(test)]
+mod summarize_calibration_pins {
+    use super::{summarize_calibration, EvalAccum};
+
+    #[test]
+    fn summarize_calibration_pins_bin_means_max_count_and_ece() {
+        // Bin 0: 2 matches, pred sum 0.6 (mean 0.3), 1 home win (rate 0.5).
+        // Bin 9: 3 matches, pred sum 2.7 (mean 0.9), 3 home wins (rate 1.0).
+        let mut cal_pred_sum = [0.0_f64; 10];
+        cal_pred_sum[0] = 0.6;
+        cal_pred_sum[9] = 2.7;
+        let acc = EvalAccum {
+            cal_pred_sum,
+            cal_obs_sum: [1, 0, 0, 0, 0, 0, 0, 0, 0, 3],
+            cal_counts: [2, 0, 0, 0, 0, 0, 0, 0, 0, 3],
+            cal_total: 5,
+            base_ok: [0; 8],
+            log_ok: [0; 8],
+            base_ll: [0.0; 8],
+            log_ll: [0.0; 8],
+            s_cnt: [0; 8],
+        };
+        let (pred_mean, obs_rate, max_count, ece) = summarize_calibration(&acc);
+        let tol = 1e-6;
+        assert!((f64::from(pred_mean[0]) - 0.3).abs() < tol);
+        assert!((f64::from(pred_mean[9]) - 0.9).abs() < tol);
+        assert!((f64::from(obs_rate[0]) - 0.5).abs() < tol);
+        assert!((f64::from(obs_rate[9]) - 1.0).abs() < tol);
+        assert_eq!(max_count, 3);
+        // ECE = (2/5) * |0.3 - 0.5| + (3/5) * |0.9 - 1.0| = 0.08 + 0.06 = 0.14
+        assert!((f64::from(ece) - 0.14).abs() < tol);
+    }
+}
