@@ -942,3 +942,123 @@ mod compute_ai_input_pin_tests {
         assert!(!input.fire);
     }
 }
+
+#[cfg(test)]
+mod apply_controls_pin_tests {
+    use super::*;
+
+    fn near(got: f32, want: f32) {
+        assert!((got - want).abs() <= 1e-4, "got {got}, want {want}");
+    }
+
+    fn sim_at(lane: u8) -> TempestSim {
+        let mut sim = TempestSim::new(1);
+        sim.player_lane = lane;
+        sim
+    }
+
+    fn ctrl(step_dir: i8, hold_dir: i8, fire: bool, zap: bool) -> TempestInput {
+        TempestInput {
+            step_dir,
+            hold_dir,
+            fire,
+            superzapper: zap,
+            replay: false,
+        }
+    }
+
+    #[test]
+    fn no_input_leaves_state_unchanged() {
+        let mut sim = sim_at(4);
+        sim.apply_controls(0.0, TempestInput::default());
+        assert_eq!(sim.player_lane, 4);
+        assert_eq!((sim.score, sim.superzapper_uses), (0, 0));
+        assert!(sim.shots.is_empty());
+        assert_eq!((sim.step_cd, sim.fire_cd), (0.0, 0.0));
+    }
+
+    #[test]
+    fn step_moves_one_lane_each_way_and_wraps() {
+        let mut sim = sim_at(4);
+        sim.apply_controls(0.0, ctrl(1, 0, false, false));
+        near(sim.step_cd, 0.11);
+        assert_eq!(sim.player_lane, 5);
+        sim.player_lane = 15;
+        sim.apply_controls(0.0, ctrl(1, 0, false, false));
+        assert_eq!(sim.player_lane, 0, "15 steps right to 0");
+        sim.apply_controls(0.0, ctrl(-1, 0, false, false));
+        assert_eq!(sim.player_lane, 15, "0 steps left to 15");
+    }
+
+    #[test]
+    fn step_ignores_cooldown_beats_hold_and_fires_from_new_lane() {
+        let mut sim = sim_at(4);
+        sim.step_cd = 0.05;
+        sim.apply_controls(0.0, ctrl(5, -1, true, false));
+        assert_eq!(
+            sim.player_lane, 5,
+            "step_dir 5 moves one lane, hold ignored"
+        );
+        near(sim.step_cd, 0.11);
+        assert_eq!(sim.shots[0].lane, 5, "shot spawns on the new lane");
+    }
+
+    #[test]
+    fn hold_moves_only_when_cooldown_is_zero_or_below() {
+        let mut sim = sim_at(4);
+        sim.apply_controls(0.0, ctrl(0, -1, false, false));
+        assert_eq!(sim.player_lane, 3);
+        near(sim.step_cd, 0.095);
+        sim.step_cd = 0.001;
+        sim.apply_controls(0.0, ctrl(0, -1, false, false));
+        assert_eq!(sim.player_lane, 3, "0.001 blocks the hold");
+        sim.step_cd = 0.05;
+        sim.apply_controls(0.05, ctrl(0, -1, false, false));
+        assert_eq!(sim.player_lane, 2, "0.05 minus 0.05 is exactly 0, moves");
+    }
+
+    #[test]
+    fn superzapper_clears_field_once_and_not_in_game_over() {
+        let mut sim = sim_at(4);
+        sim.apply_controls(0.0, ctrl(0, 0, false, true));
+        assert_eq!((sim.superzapper_uses, sim.score), (1, 300));
+        assert!(sim.enemies.is_empty());
+        sim.spawn_enemy();
+        sim.apply_controls(0.0, ctrl(0, 0, false, true));
+        assert_eq!(sim.enemies.len(), 1, "spent zapper refused");
+        sim.superzapper_uses = 0;
+        sim.game_over = true;
+        sim.apply_controls(0.0, ctrl(0, 0, false, true));
+        assert_eq!(sim.superzapper_uses, 0, "no zap in game over");
+    }
+
+    #[test]
+    fn fire_spawns_shot_and_waits_out_cooldown() {
+        let mut sim = sim_at(4);
+        sim.apply_controls(0.0, ctrl(0, 0, true, false));
+        assert_eq!(sim.shots.len(), 1);
+        assert_eq!((sim.shots[0].lane, sim.shots[0].z), (4, 0.0));
+        near(sim.fire_cd, 0.13);
+        sim.apply_controls(0.12, ctrl(0, 0, true, false));
+        assert_eq!(sim.shots.len(), 1, "0.13 minus 0.12 is 0.01, blocked");
+        sim.apply_controls(0.13, ctrl(0, 0, true, false));
+        assert_eq!(sim.shots.len(), 2, "cooldown ran out");
+    }
+
+    #[test]
+    fn fire_is_refused_at_eight_shots() {
+        let mut sim = sim_at(4);
+        sim.shots = vec![
+            TempestShot {
+                lane: 0,
+                z: 0.5,
+                prev_z: 0.5
+            };
+            7
+        ];
+        sim.apply_controls(0.0, ctrl(0, 0, true, false));
+        assert_eq!(sim.shots.len(), 8, "seven existing, the eighth fires");
+        sim.apply_controls(0.2, ctrl(0, 0, true, false));
+        assert_eq!(sim.shots.len(), 8, "ninth refused");
+    }
+}
