@@ -833,3 +833,21 @@ mod fanout_dup_keys_league_edge {
         );
     }
 }
+
+#[cfg(test)]
+mod join_keep_floor_bounds {
+    use super::*;
+    use crate::schema::DEFAULT_SEED;
+
+    #[test]
+    fn join_keeps_one_team_under_at_and_over_league_size() {
+        let db = SoccerDb::generate(DEFAULT_SEED);
+        let n = db.inner_join_matches_teams(1, 0).right_rows as usize;
+        assert_eq!(db.inner_join_matches_teams(1, n - 1).right_rows, 1);
+        let at = db.inner_join_matches_teams(1, n);
+        assert_eq!(at.right_rows, 1);
+        let over = db.inner_join_matches_teams(1, n + 1);
+        assert_eq!(over.right_rows, 1);
+        assert_eq!(over, at);
+    }
+}
