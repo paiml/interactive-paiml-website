@@ -508,3 +508,29 @@ mod tests {
         assert_eq!((fw, fh), (640, 360));
     }
 }
+
+#[cfg(test)]
+mod bounded_canvas_dims_caps_tests {
+    use super::*;
+
+    #[test]
+    fn bounded_canvas_dims_pins_caps_floor_fallback_and_dpr_cap() {
+        let (wide_w, wide_h, _) = bounded_canvas_dims(2458.0, 1382.0, 1.0);
+        assert_eq!((wide_w, wide_h), (2458, 1382));
+
+        let (capped_w, capped_h, _) = bounded_canvas_dims(2662.0, 1498.0, 1.0);
+        assert_eq!((capped_w, capped_h), (2560, 1440));
+
+        let (fallback_w, fallback_h, _) = bounded_canvas_dims(30.7, 360.0, 1.0);
+        assert_eq!((fallback_w, fallback_h), (640, 360));
+
+        let (floor_w, floor_h, _) = bounded_canvas_dims(33.3, 360.0, 1.0);
+        assert_eq!((floor_w, floor_h), (64, 360));
+
+        let (below_cap_w, below_cap_h, _) = bounded_canvas_dims(400.0, 300.0, 2.4);
+        assert_eq!((below_cap_w, below_cap_h), (960, 720));
+
+        let (above_cap_w, above_cap_h, _) = bounded_canvas_dims(400.0, 300.0, 2.6);
+        assert_eq!((above_cap_w, above_cap_h), (1000, 750));
+    }
+}
