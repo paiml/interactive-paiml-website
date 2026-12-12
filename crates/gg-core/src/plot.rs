@@ -704,6 +704,52 @@ pub fn volcano_spec(
 }
 
 #[cfg(test)]
+mod heatmap_boxplot_pins_560 {
+    use super::*;
+
+    fn near(got: &[f64], want: &[f64]) -> bool {
+        got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-9)
+    }
+
+    #[test]
+    fn heatmap_2x3_cells_are_row_major_unit_rects() {
+        // Two rows, three columns: cell i sits at row i / 3 and column i % 3.
+        let spec = heatmap_spec("H", 2, 3, &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0], 100.0, 80.0);
+        let panel = &spec.panels[0];
+        let layer = &panel.layers[0];
+        assert_eq!(layer.mark, MarkKind::Rect);
+        assert_eq!(layer.xs, [0.0, 1.0, 2.0, 0.0, 1.0, 2.0]);
+        assert_eq!(layer.x2s, [1.0, 2.0, 3.0, 1.0, 2.0, 3.0]);
+        assert_eq!(layer.ys, [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+        assert_eq!(layer.y2s, [1.0, 1.0, 1.0, 2.0, 2.0, 2.0]);
+        assert_eq!(layer.colors.len(), 6);
+        // The x domain spans the 3 columns and the y domain the 2 rows.
+        assert_eq!(panel.x_domain, Domain::new(0.0, 3.0));
+        assert_eq!(panel.y_domain, Domain::new(0.0, 2.0));
+    }
+
+    #[test]
+    fn boxplot_layers_sit_at_group_centres_and_keep_empty_groups() {
+        let groups = [vec![1.0, 2.0, 3.0, 4.0], vec![]];
+        let spec = boxplot_spec("B", &groups, 400.0, 220.0);
+        let panel = &spec.panels[0];
+        // One layer per group, even an empty one; group i is centred at x = i + 0.5.
+        assert_eq!(panel.layers.len(), 2);
+        let first = &panel.layers[0];
+        let second = &panel.layers[1];
+        assert_eq!(first.xs, [0.5]);
+        assert_eq!(second.xs, [1.5]);
+        assert_eq!(first.ys, [1.0, 2.0, 3.0, 4.0]);
+        assert!(second.ys.is_empty());
+        assert_eq!(first.stat, StatKind::Boxplot);
+        assert_eq!(first.stroke_width, 1.2);
+        assert_eq!(panel.x_domain, Domain::new(0.0, 2.0));
+        // Values 1 to 4 have span 3 and pad 0.1 of it: 1 - 0.3 and 4 + 0.3.
+        assert!(near(&[panel.y_domain.min, panel.y_domain.max], &[0.7, 4.3]));
+    }
+}
+
+#[cfg(test)]
 mod bin_stat_pins_536 {
     use super::*;
 
