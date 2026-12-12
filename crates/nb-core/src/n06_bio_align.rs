@@ -801,4 +801,27 @@ mod tests {
         assert!(!ev_bad.assertion_ok);
         assert!(ev_bad.assertion_msg.starts_with("FALSIFIED:"));
     }
+
+    #[test]
+    fn n06_kyte_doolittle_divisor_and_kmer_merge_pinned() {
+        // ARA, w=3: one centre (residue 2), (1.8 - 4.5 + 1.8) / 3 = -0.3
+        let ara = kyte_doolittle(b"ARA", 3);
+        assert_eq!(ara.len(), 1);
+        assert_eq!(ara[0].0, 2.0);
+        assert!((ara[0].1 - (-0.3)).abs() < 1e-9);
+
+        // AAAAA, w=2 clamps to 3: centres 2, 3, 4, each (3 * 1.8) / 3 = 1.8
+        let aaaaa = kyte_doolittle(b"AAAAA", 2);
+        assert_eq!(aaaaa.len(), 3);
+        for (point, expected_x) in aaaaa.iter().zip([2.0, 3.0, 4.0]) {
+            assert_eq!(point.0, expected_x);
+            assert!((point.1 - 1.8).abs() < 1e-9);
+        }
+
+        // TT folds into AA by reverse complement; TA is its own reverse complement
+        assert_eq!(
+            top_canonical_kmers(b"TTAA", 2),
+            vec![("AA".to_string(), 2), ("TA".to_string(), 1)]
+        );
+    }
 }
