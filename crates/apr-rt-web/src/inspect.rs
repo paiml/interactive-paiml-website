@@ -1194,6 +1194,7 @@ mod contract_param_and_domain_bounds_pinned {
 
     const PARAM_FALSIFIED: &str = "FALSIFIED: param must lie in [0.05, 10.0]";
     const X1_FALSIFIED: &str = "FALSIFIED: x1 out of domain [-20, 20]";
+    const X2_FALSIFIED: &str = "FALSIFIED: x2 out of domain [-20, 20]";
 
     fn one_line(key: &str, value: &str) -> String {
         format!("{key}={value}\n")
@@ -1238,5 +1239,11 @@ mod contract_param_and_domain_bounds_pinned {
             .eval_contract(&one_line("x2", "19.0"))
             .expect("19.0 is inside");
         assert_eq!(x2_inside.0[1], 19.0);
+        let x2_edge = ols
+            .eval_contract(&one_line("x2", "20.0"))
+            .expect("20.0 is inside");
+        assert_eq!(x2_edge.0[1], 20.0);
+        let x2_over = ols.eval_contract(&one_line("x2", "21.0"));
+        assert_eq!(x2_over.expect_err("21.0 is outside"), X2_FALSIFIED);
     }
 }
