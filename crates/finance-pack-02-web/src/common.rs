@@ -523,3 +523,29 @@ mod tests {
         assert_eq!((fw, fh), (640, 360));
     }
 }
+
+#[cfg(test)]
+mod half_open_bound_edge_tests {
+    use super::*;
+
+    #[test]
+    fn in_open_closed_and_closed_open_pin_both_edges() {
+        let (lo, hi) = (0.25, 2.5);
+        // in_open_closed: lo excluded, hi included.
+        assert!(!in_open_closed(0.24, lo, hi));
+        assert!(!in_open_closed(lo, lo, hi));
+        assert!(in_open_closed(0.26, lo, hi));
+        assert!(in_open_closed(1.5, lo, hi));
+        assert!(in_open_closed(hi, lo, hi));
+        assert!(in_open_closed(2.4, lo, hi));
+        assert!(!in_open_closed(2.6, lo, hi));
+        // in_closed_open: lo included, hi excluded.
+        assert!(!in_closed_open(0.24, lo, hi));
+        assert!(in_closed_open(lo, lo, hi));
+        assert!(in_closed_open(0.26, lo, hi));
+        assert!(in_closed_open(1.5, lo, hi));
+        assert!(in_closed_open(2.4, lo, hi));
+        assert!(!in_closed_open(hi, lo, hi));
+        assert!(!in_closed_open(2.6, lo, hi));
+    }
+}
