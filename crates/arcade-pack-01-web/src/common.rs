@@ -711,3 +711,24 @@ mod tests {
         assert_eq!((fw, fh), (640, 360));
     }
 }
+
+#[cfg(test)]
+mod clamp_f64_or_bounds_pin_741 {
+    use super::*;
+
+    fn within_tolerance(actual: f64, expected: f64) -> bool {
+        (actual - expected).abs() < 1e-9
+    }
+
+    #[test]
+    fn clamp_f64_or_pins_high_low_and_in_range_values() {
+        let above_high = clamp_f64_or(5.2, 1.0, 5.0, 2.5);
+        assert!(within_tolerance(above_high, 5.0));
+        let inside_high = clamp_f64_or(4.8, 1.0, 5.0, 2.5);
+        assert!(within_tolerance(inside_high, 4.8));
+        let below_low = clamp_f64_or(0.96, 1.0, 5.0, 2.5);
+        assert!(within_tolerance(below_low, 1.0));
+        let inside_low = clamp_f64_or(1.04, 1.0, 5.0, 2.5);
+        assert!(within_tolerance(inside_low, 1.04));
+    }
+}
