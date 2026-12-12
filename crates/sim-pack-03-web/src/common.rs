@@ -429,3 +429,23 @@ mod tests {
         assert_eq!((fw, fh), (640, 360));
     }
 }
+
+#[cfg(test)]
+mod css_channel_clamp_pins {
+    use super::*;
+
+    #[test]
+    fn rgb_channels_clamp_to_255_and_reject_bad_input() {
+        assert_eq!(parse_css_color("rgb(300, 0, 12)"), Some(Rgb(255, 0, 12)));
+        assert_eq!(
+            parse_css_color("rgba(7, 250, 999, 0.3)"),
+            Some(Rgb(7, 250, 255))
+        );
+        assert_eq!(parse_css_color("rgb(300, -1, 2)"), None);
+        assert_eq!(parse_css_color("rgb(1,2)"), None);
+        assert_eq!(
+            parse_css_color("rgb(254, 255, 256)"),
+            Some(Rgb(254, 255, 255))
+        );
+    }
+}
