@@ -669,3 +669,34 @@ mod tests {
         assert!(vals.is_empty());
     }
 }
+
+#[cfg(test)]
+mod underrated_shortlist_edges {
+    use super::*;
+
+    fn player(rating_rank: u16, score_rank: u16) -> PlayerValue {
+        PlayerValue {
+            player_api_id: 1,
+            quality_z: 0.0,
+            impact_z: 0.0,
+            appearances: 10,
+            rating_rank,
+            score: 0.0,
+            score_rank,
+        }
+    }
+
+    #[test]
+    fn gap_at_three_is_true_and_gap_two_or_reversed_is_false() {
+        assert!(is_underrated_shortlist(&player(10, 7)));
+        assert!(!is_underrated_shortlist(&player(9, 7)));
+        assert!(!is_underrated_shortlist(&player(7, 10)));
+    }
+
+    #[test]
+    fn score_rank_at_cap_24_is_true_and_25_or_30_is_false() {
+        assert!(is_underrated_shortlist(&player(27, 24)));
+        assert!(!is_underrated_shortlist(&player(28, 25)));
+        assert!(!is_underrated_shortlist(&player(40, 30)));
+    }
+}
