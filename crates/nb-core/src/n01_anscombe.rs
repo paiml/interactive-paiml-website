@@ -614,4 +614,37 @@ mod tests {
         assert!(!ev_bad.assertion_ok);
         assert!(ev_bad.assertion_msg.starts_with("FALSIFIED:"));
     }
+
+    #[test]
+    fn n01_parse_clamps_pin_bounds() {
+        // view clamps to [0, 1]: 7 -> 1
+        assert_eq!(N01Params::parse("view=7").unwrap().view, 1);
+        // outlier_y3 clamps to [0.0, 40.0]: 99.5 -> 40.0
+        assert_eq!(
+            N01Params::parse("outlier_y3=99.5").unwrap().outlier_y3,
+            40.0
+        );
+        // dept_a_weight clamps to [0.1, 5.0]: 0.01 -> 0.1, 50 -> 5.0
+        assert_eq!(
+            N01Params::parse("dept_a_weight=0.01")
+                .unwrap()
+                .dept_a_weight,
+            0.1
+        );
+        assert_eq!(
+            N01Params::parse("dept_a_weight=50").unwrap().dept_a_weight,
+            5.0
+        );
+    }
+
+    #[test]
+    fn n01_single_index_brush_keeps_one_dept_row() {
+        // 44 rows over 6 depts: dept B spans indices 7..14, so index 7 selects only B.
+        let def = N01Params::default();
+        let mut sel = SelectionMask::empty(44);
+        sel.select(7);
+        let ev = evaluate(N01Params { view: 1, ..def }, &sel, 640.0, 360.0);
+        // one dept row plus the aggregate row
+        assert_eq!(ev.table_rows.len(), 2);
+    }
 }
