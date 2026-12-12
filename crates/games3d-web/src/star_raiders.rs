@@ -1090,3 +1090,53 @@ mod c486_lasers_throttle_wave_pins {
         }
     }
 }
+
+#[cfg(test)]
+mod review_followup_pins {
+    use super::*;
+
+    fn run(e: f32, dt: f32, td: f32) -> StarRaidersSim {
+        let mut s = StarRaidersSim::new(1);
+        let mut i = StarRaidersInput::default();
+        (s.human_mode, s.energy, i.throttle_delta) = (true, e, td);
+        s.step(dt, i);
+        s
+    }
+
+    fn one_at(p: Vec3, hp: u8) -> StarRaidersSim {
+        let mut s = StarRaidersSim::new(1);
+        s.enemies.truncate(1);
+        s.enemies[0].pos = p;
+        s.enemies[0].hp = hp;
+        s
+    }
+
+    #[test]
+    fn review_followup_pins() {
+        const TOL: f32 = 1e-3;
+        const INV: &str = "SO(3) q_drift=0.0e0 ortho_err=0.0e0 near_clip=ok";
+        let s = StarRaidersSim::new(1);
+        assert_eq!(s.invariant_readout(), INV);
+        assert_eq!(s.metric_readout(), "score=0 hi=0 wave=1 energy=1000");
+        let f = run(0.01, 0.05, 0.0);
+        assert!(f.energy.abs() < TOL && f.game_over);
+        assert!(run(1000.0, 0.05, -1000.0).throttle.abs() < TOL);
+        assert!((run(1000.0, 0.0475, 0.0).pos.z + 0.87875).abs() < TOL);
+        assert!((run(1000.0, 0.0525, 0.0).pos.z + 0.925).abs() < TOL);
+        let mut w = StarRaidersSim::new(1);
+        w.pos = Vec3::new(10.0, 0.0, 0.0);
+        w.stars[0] = Vec3::new(50.0, -50.0, 0.0);
+        w.wrap_stars();
+        let x = w.stars[0];
+        assert!((x.x - 50.0).abs() < TOL && (x.y - 34.0).abs() < TOL && x.z.abs() < TOL);
+        let mut ex = Vec::new();
+        let (p, q) = (Vec3::new(0.0, 0.0, -10.0), Vec3::new(0.0, 0.0, -30.0));
+        let mut behind = one_at(Vec3::new(0.0, 0.0, -5.0), 1);
+        assert!(!behind.hit_zylon_by_segment(p, q, &mut ex));
+        let (r, t) = (Vec3::new(2.0, 0.0, -10.0), Vec3::new(2.0, 0.0, -30.0));
+        let mut off = one_at(Vec3::new(0.0, 0.0, -20.0), 2);
+        assert!(off.hit_zylon_by_segment(r, t, &mut ex));
+        assert_eq!(ex[0].1, 6);
+        assert!((ex[0].0.x - 2.0).abs() < TOL && (ex[0].0.z + 20.0).abs() < TOL);
+    }
+}
