@@ -719,3 +719,19 @@ mod tests {
         assert_eq!((fw, fh), (640, 360));
     }
 }
+
+#[cfg(test)]
+mod drag_trail_lag_pin_755 {
+    use super::*;
+
+    #[test]
+    fn clamp_trail_limits_anchor_to_trail_lag_around_pos() {
+        let mut ahead = 118.72_f64;
+        DragTracker::clamp_trail(&mut ahead, 100.0);
+        assert!((ahead - 118.0).abs() < 1e-9);
+
+        let mut inside = 117.28_f64;
+        DragTracker::clamp_trail(&mut inside, 100.0);
+        assert!((inside - 117.28).abs() < 1e-9);
+    }
+}
