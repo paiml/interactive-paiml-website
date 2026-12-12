@@ -924,3 +924,18 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod cap_reached_byte_term_tests {
+    use super::*;
+
+    #[test]
+    fn cap_reached_for_byte_term_flips_at_128_mib_with_5_percent_cases() {
+        // 30 s at 60 fps allows 1800 frames, so 10 frames leaves only the byte term live.
+        let duration = CaptureDuration::FixedSecs(30);
+        assert!(!cap_reached_for(duration, 60, 10, 134_217_727));
+        assert!(cap_reached_for(duration, 60, 10, 134_217_728));
+        assert!(!cap_reached_for(duration, 60, 10, 127_506_841));
+        assert!(cap_reached_for(duration, 60, 10, 141_028_614));
+    }
+}
