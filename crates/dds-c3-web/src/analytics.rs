@@ -1159,3 +1159,46 @@ mod summarize_calibration_pins {
         assert!((f64::from(ece) - 0.14).abs() < tol);
     }
 }
+
+#[cfg(test)]
+mod base_rate_clamp_and_cutoff {
+    use super::compute_model_eval;
+    use dds_sim_core::{SoccerDb, DEFAULT_SEED};
+
+    // Replaces db.matches with one clone of db.matches[0] per (season_idx, home goals, away goals) row.
+    fn p_base_for(rows: &[(u8, u8, u8)]) -> f32 {
+        let mut db = SoccerDb::generate(DEFAULT_SEED);
+        let template = db.matches[0].clone();
+        db.matches = rows
+            .iter()
+            .map(|&(season_idx, home_goal, away_goal)| {
+                let mut m = template.clone();
+                m.season_idx = season_idx;
+                m.home_team_goal = home_goal;
+                m.away_team_goal = away_goal;
+                m
+            })
+            .collect();
+        compute_model_eval(&db).p_base
+    }
+
+    #[test]
+    fn p_base_clamps_up_to_lower_bound_when_no_home_wins() {
+        let p = p_base_for(&[(0, 0, 1); 4]);
+        assert!((f64::from(p) - 0.05).abs() < 1e-6);
+    }
+
+    #[test]
+    fn p_base_clamps_down_to_upper_bound_when_all_home_wins() {
+        let p = p_base_for(&[(0, 1, 0); 4]);
+        assert!((f64::from(p) - 0.95).abs() < 1e-6);
+    }
+
+    #[test]
+    fn p_base_trains_on_season_5_and_ignores_season_6() {
+        let mut rows: [(u8, u8, u8); 8] = [(5, 1, 0); 8];
+        rows[4..].fill((6, 0, 1));
+        let p = p_base_for(&rows);
+        assert!((f64::from(p) - 0.95).abs() < 1e-6);
+    }
+}
