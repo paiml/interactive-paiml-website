@@ -737,3 +737,17 @@ mod tests {
         assert!(close(s, 1.5));
     }
 }
+
+#[cfg(test)]
+mod drag_deadzone_pins {
+    use super::*;
+
+    #[test]
+    fn is_engaged_deadzone_boundary_pins() {
+        let dt = DragTracker::default();
+        assert!(!dt.is_engaged(9.6, 0.0, DragAxes::Horizontal));
+        assert!(dt.is_engaged(10.4, 0.0, DragAxes::Horizontal));
+        assert!(!dt.is_engaged(0.0, 9.6, DragAxes::Vertical));
+        assert!(dt.is_engaged(0.0, 10.4, DragAxes::Vertical));
+    }
+}
