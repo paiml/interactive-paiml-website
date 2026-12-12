@@ -305,3 +305,49 @@ mod boundary_pins {
         assert_eq!(ext, BTreeSet::from(["http://example.org/ok".to_string()]));
     }
 }
+
+#[cfg(test)]
+mod self_origin_pins {
+    use super::*;
+
+    fn collect(tag: &str, html: &str) -> (usize, BTreeSet<String>) {
+        let root = std::env::temp_dir().join(format!("ipaiml-self-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("public/models")).unwrap();
+        fs::write(root.join("public/models/index.html"), "ok").unwrap();
+        let doc = Html::parse_document(html);
+        let mut ext = BTreeSet::new();
+        let broken = collect_page_links(
+            &doc,
+            "self.html",
+            &root.join("public"),
+            &mut ext,
+            &mut Vec::new(),
+        );
+        let _ = fs::remove_dir_all(&root);
+        (broken, ext)
+    }
+
+    #[test]
+    fn self_origin_needs_slash_after_host() {
+        let (broken, ext) = collect(
+            "origin",
+            r#"<a href="https://interactive.paiml.com/models/">m</a><a href="https://interactive.paiml.comx/">x</a>"#,
+        );
+        assert_eq!(broken, 0);
+        assert_eq!(
+            ext,
+            BTreeSet::from(["https://interactive.paiml.comx/".to_string()])
+        );
+    }
+
+    #[test]
+    fn directory_without_slash_resolves_and_child_breaks() {
+        let (broken, ext) = collect(
+            "dir",
+            r#"<a href="/models">d</a><a href="/models#top">f</a><a href="/models/x">x</a>"#,
+        );
+        assert_eq!(broken, 1);
+        assert!(ext.is_empty());
+    }
+}
