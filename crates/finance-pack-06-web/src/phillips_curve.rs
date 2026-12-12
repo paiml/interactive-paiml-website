@@ -654,53 +654,52 @@ mod bounds_valid_limits_pins_722 {
         assert!(PhillipsParams::default().bounds_valid());
     }
 
-    #[test]
-    fn pi_e_pct_upper_limit_is_inclusive_at_10() {
-        let base = PhillipsParams::default();
-        assert!(PhillipsParams {
-            pi_e_pct: 9.6,
-            ..base
+    fn valid_with_pi_e(pi_e_pct: f64) -> bool {
+        PhillipsParams {
+            pi_e_pct,
+            ..PhillipsParams::default()
         }
-        .bounds_valid());
-        assert!(PhillipsParams {
-            pi_e_pct: 10.0,
-            ..base
+        .bounds_valid()
+    }
+
+    fn valid_with_beta(beta_slope: f64) -> bool {
+        PhillipsParams {
+            beta_slope,
+            ..PhillipsParams::default()
         }
-        .bounds_valid());
-        assert!(!PhillipsParams {
-            pi_e_pct: 10.4,
-            ..base
+        .bounds_valid()
+    }
+
+    fn valid_with_nairu(nairu_shift_pct: f64) -> bool {
+        PhillipsParams {
+            nairu_shift_pct,
+            ..PhillipsParams::default()
         }
-        .bounds_valid());
+        .bounds_valid()
     }
 
     #[test]
-    fn beta_slope_upper_limit_is_2() {
-        let base = PhillipsParams::default();
-        assert!(PhillipsParams {
-            beta_slope: 1.92,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!PhillipsParams {
-            beta_slope: 2.08,
-            ..base
-        }
-        .bounds_valid());
+    fn pi_e_pct_limits_pinned_at_0_and_10() {
+        assert!(valid_with_pi_e(0.0));
+        assert!(!valid_with_pi_e(-0.1));
+        assert!(valid_with_pi_e(9.6));
+        assert!(valid_with_pi_e(10.0));
+        assert!(!valid_with_pi_e(10.4));
     }
 
     #[test]
-    fn nairu_shift_lower_and_upper_limits_are_plus_minus_2() {
-        let base = PhillipsParams::default();
-        assert!(PhillipsParams {
-            nairu_shift_pct: -1.92,
-            ..base
-        }
-        .bounds_valid());
-        assert!(!PhillipsParams {
-            nairu_shift_pct: 2.08,
-            ..base
-        }
-        .bounds_valid());
+    fn beta_slope_limits_pinned_at_0_and_2() {
+        assert!(valid_with_beta(0.0));
+        assert!(!valid_with_beta(-0.1));
+        assert!(valid_with_beta(1.92));
+        assert!(!valid_with_beta(2.08));
+    }
+
+    #[test]
+    fn nairu_shift_limits_pinned_at_minus_2_and_2() {
+        assert!(valid_with_nairu(-1.92));
+        assert!(!valid_with_nairu(-2.08));
+        assert!(valid_with_nairu(1.92));
+        assert!(!valid_with_nairu(2.08));
     }
 }
