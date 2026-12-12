@@ -479,3 +479,18 @@ mod bounded_canvas_dims_px_floor_808 {
         assert!((eff_b - 335.0 / 336.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod check_param_range_edges_889 {
+    use super::*;
+    #[test]
+    fn upper_bound_is_inclusive() {
+        assert!(check_param_range("gravity", 25.0, 2.0, 25.0).is_ok());
+        assert!(check_param_range("gravity", 26.25, 2.0, 25.0).is_err());
+    }
+    #[test]
+    fn lower_bound_is_inclusive() {
+        assert!(check_param_range("gravity", 2.0, 2.0, 25.0).is_ok());
+        assert!(check_param_range("gravity", 1.9, 2.0, 25.0).is_err());
+    }
+}
