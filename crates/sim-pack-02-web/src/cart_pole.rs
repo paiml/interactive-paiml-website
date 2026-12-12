@@ -596,3 +596,84 @@ mod lyapunov_v_pin_tests {
         assert!((sim.lyapunov_v() - 0.5 * (0.25 + 0.015_625)).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+mod bounds_valid_pin_tests {
+    use super::*;
+
+    fn valid_with(edit: impl FnOnce(&mut CartPoleParams)) -> bool {
+        let mut params = CartPoleParams::default();
+        edit(&mut params);
+        params.bounds_valid()
+    }
+
+    #[test]
+    fn default_params_pass_bounds_valid() {
+        assert!(CartPoleParams::default().bounds_valid());
+    }
+
+    #[test]
+    fn kp_upper_bound_90_pinned_at_and_5_percent_either_side() {
+        assert!(valid_with(|p| p.kp = 90.0));
+        assert!(valid_with(|p| p.kp = 85.5));
+        assert!(!valid_with(|p| p.kp = 94.5));
+    }
+
+    #[test]
+    fn kp_lower_bound_20_pinned_at_and_5_percent_below() {
+        assert!(valid_with(|p| p.kp = 20.0));
+        assert!(!valid_with(|p| p.kp = 19.0));
+    }
+
+    #[test]
+    fn ki_upper_bound_12_pinned_at_and_5_percent_either_side() {
+        assert!(valid_with(|p| p.ki = 12.0));
+        assert!(valid_with(|p| p.ki = 11.4));
+        assert!(!valid_with(|p| p.ki = 12.6));
+    }
+
+    #[test]
+    fn ki_lower_bound_0_pinned_at_and_one_step_below() {
+        assert!(valid_with(|p| p.ki = 0.0));
+        assert!(!valid_with(|p| p.ki = -0.1));
+    }
+
+    #[test]
+    fn kd_upper_bound_28_pinned_at_and_5_percent_either_side() {
+        assert!(valid_with(|p| p.kd = 28.0));
+        assert!(valid_with(|p| p.kd = 26.6));
+        assert!(!valid_with(|p| p.kd = 29.4));
+    }
+
+    #[test]
+    fn kd_lower_bound_4_pinned_at_and_5_percent_below() {
+        assert!(valid_with(|p| p.kd = 4.0));
+        assert!(!valid_with(|p| p.kd = 3.8));
+    }
+
+    #[test]
+    fn policy_w0_upper_bound_6_pinned_at_and_5_percent_either_side() {
+        assert!(valid_with(|p| p.policy_w0 = 6.0));
+        assert!(valid_with(|p| p.policy_w0 = 5.7));
+        assert!(!valid_with(|p| p.policy_w0 = 6.3));
+    }
+
+    #[test]
+    fn policy_w0_lower_bound_0_5_pinned_at_and_5_percent_below() {
+        assert!(valid_with(|p| p.policy_w0 = 0.5));
+        assert!(!valid_with(|p| p.policy_w0 = 0.475));
+    }
+
+    #[test]
+    fn policy_bias_upper_bound_2_pinned_at_and_5_percent_either_side() {
+        assert!(valid_with(|p| p.policy_bias = 2.0));
+        assert!(valid_with(|p| p.policy_bias = 1.9));
+        assert!(!valid_with(|p| p.policy_bias = 2.1));
+    }
+
+    #[test]
+    fn policy_bias_lower_bound_minus_2_pinned_at_and_5_percent_below() {
+        assert!(valid_with(|p| p.policy_bias = -2.0));
+        assert!(!valid_with(|p| p.policy_bias = -2.1));
+    }
+}
