@@ -400,3 +400,23 @@ mod fmt_rounding_codec_edge_pin_tests {
         assert_eq!(base64url_decode(&"A".repeat(2048)), Some(vec![0u8; 1536]));
     }
 }
+
+#[cfg(test)]
+mod base64url_rfc4648_alphabet_pin_tests {
+    use super::*;
+
+    #[test]
+    fn base64url_encode_pins_rfc4648_vectors_and_url_alphabet() {
+        assert_eq!(base64url_encode(b"f"), "Zg");
+        assert_eq!(base64url_encode(b"fo"), "Zm8");
+        assert_eq!(base64url_encode(b"foo"), "Zm9v");
+        assert_eq!(base64url_encode(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64url_encode(&[0xfb, 0xff, 0xbf]), "-_-_");
+    }
+
+    #[test]
+    fn base64url_decode_pins_zm9v_and_rejects_padding() {
+        assert_eq!(base64url_decode("Zm9v"), Some(b"foo".to_vec()));
+        assert_eq!(base64url_decode("Zg=="), None);
+    }
+}
