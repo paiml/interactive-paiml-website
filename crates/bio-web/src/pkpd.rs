@@ -474,3 +474,45 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod ipw628_schedule_pins {
+    use super::*;
+    use DoseRoute::{IvBolus, Oral};
+    use PkPdScenario::{IvLoadingPlusOral, OralMaintenance, SupratherapeuticToxic};
+
+    fn check(events: &[DoseEvent], times: &[f64], mg: f64, route: DoseRoute) -> f64 {
+        assert_eq!(events.len(), times.len());
+        for (ev, time_hr) in events.iter().zip(times) {
+            assert!((ev.time_hr - time_hr).abs() < 1e-9);
+            assert!((ev.amount_mg - mg).abs() < 1e-9);
+            assert_eq!(ev.route, route);
+        }
+        events.iter().map(|ev| ev.amount_mg).sum()
+    }
+
+    #[test]
+    fn schedules_next_and_iv_start_match_hand_trace() {
+        let oral = OralMaintenance.schedule();
+        let sum = check(&oral, &[0.0, 8.0, 16.0, 24.0, 32.0, 40.0], 100.0, Oral);
+        assert!((sum - 600.0).abs() < 1e-9);
+        let iv = IvLoadingPlusOral.schedule();
+        let bolus = check(&iv[..1], &[0.0], 100.0, IvBolus);
+        let doses = check(&iv[1..], &[8.0, 16.0, 24.0, 32.0, 40.0], 85.0, Oral);
+        assert!((bolus + doses - 525.0).abs() < 1e-9);
+        let tox = SupratherapeuticToxic.schedule();
+        let times = [0.0, 6.0, 12.0, 18.0, 24.0, 30.0, 36.0, 42.0];
+        let sum = check(&tox, &times, 180.0, Oral);
+        assert!((sum - 1440.0).abs() < 1e-9);
+        assert_eq!(OralMaintenance.next(), IvLoadingPlusOral);
+        assert_eq!(IvLoadingPlusOral.next(), SupratherapeuticToxic);
+        assert_eq!(SupratherapeuticToxic.next(), OralMaintenance);
+        let sim = PkPdSim::new(IvLoadingPlusOral);
+        assert!((sim.state.a_central - 100.0).abs() < 1e-9);
+        assert!(sim.state.a_gut.abs() < 1e-9);
+        assert!((sim.state.d_total - 100.0).abs() < 1e-9);
+        assert!((sim.current_conc() - 5.0).abs() < 1e-9);
+        assert!((sim.current_effect() - 80.0).abs() < 1e-9);
+        assert_eq!((sim.next_dose_idx, sim.history.len()), (1, 1));
+    }
+}
