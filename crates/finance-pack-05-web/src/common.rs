@@ -488,4 +488,11 @@ mod bounded_canvas_dims_pins {
         assert_eq!((pixel_w, pixel_h), (1600, 250));
         assert!((eff - 2.5).abs() < 1e-9);
     }
+
+    #[test]
+    fn tall_css_height_clamps_pixels_to_1440() {
+        let (pixel_w, pixel_h, eff) = bounded_canvas_dims(640.0, 1000.0, 2.5);
+        assert_eq!((pixel_w, pixel_h), (1600, 1440));
+        assert!((eff - 1.44).abs() < 1e-9);
+    }
 }
