@@ -604,3 +604,38 @@ mod tests {
         assert!(lint(&fixed).is_clean());
     }
 }
+
+#[cfg(test)]
+mod pinned_date_and_rm_flag_helpers {
+    use super::*;
+
+    #[test]
+    fn standalone_date_segments_rewrite_exact_text() {
+        assert_eq!(
+            replace_standalone_date_segments("date +%s; echo ok"),
+            "date -u -d \"@${SOURCE_DATE_EPOCH}\" +%Y-%m-%dT%H:%M:%SZ; echo ok"
+        );
+        assert_eq!(
+            replace_standalone_date_segments("  date +%s SOURCE_DATE_EPOCH"),
+            "  date +%s SOURCE_DATE_EPOCH"
+        );
+        assert_eq!(
+            replace_standalone_date_segments("echo a | date"),
+            "echo a | date -u -d \"@${SOURCE_DATE_EPOCH}\" +%Y-%m-%dT%H:%M:%SZ"
+        );
+    }
+
+    #[test]
+    fn rm_flag_and_short_flag_booleans() {
+        assert!(token_has_short_flag("-rf", 'r'));
+        assert!(token_has_short_flag("-Rf", 'R'));
+        assert!(!token_has_short_flag("--rf", 'r'));
+        assert!(!token_has_short_flag("-", 'r'));
+        assert!(!token_has_short_flag("rf", 'r'));
+        assert!(is_rm_flag("-f"));
+        assert!(is_rm_flag("--force"));
+        assert!(!is_rm_flag("-"));
+        assert!(!is_rm_flag("--"));
+        assert!(!is_rm_flag("file"));
+    }
+}
