@@ -536,48 +536,42 @@ mod span_and_ftcs_edges {
 
     #[test]
     fn t_max_exactly_one_above_t_min_is_accepted() {
-        let def = HeatParams::default();
         let at = HeatParams {
             t_min: 20.0,
             t_max: 21.0,
-            ..def
+            ..HeatParams::default()
         };
         assert!(at.violation_reason().is_none());
     }
 
     #[test]
     fn t_max_just_under_one_above_t_min_is_refused() {
-        let def = HeatParams::default();
         let under = HeatParams {
             t_min: 20.0,
             t_max: 20.975,
-            ..def
+            ..HeatParams::default()
         };
         assert!(under.violation_reason().unwrap().contains("must exceed"));
     }
 
     #[test]
     fn ftcs_number_exactly_one_with_dx_two_is_accepted() {
-        // dx 2.0: 4 * 1.25 * 0.8 / (2.0 * 2.0) = 1.0
-        let def = HeatParams::default();
         let at = HeatParams {
             alpha: 1.25,
             dt: 0.8,
             dx: 2.0,
-            ..def
+            ..HeatParams::default()
         };
         assert!(at.violation_reason().is_none());
     }
 
     #[test]
     fn ftcs_number_five_percent_over_one_with_dx_two_is_refused() {
-        // dx 2.0: 4 * 1.25 * 0.84 / (2.0 * 2.0) = 1.05
-        let def = HeatParams::default();
         let over = HeatParams {
             alpha: 1.25,
             dt: 0.84,
             dx: 2.0,
-            ..def
+            ..HeatParams::default()
         };
         assert!(over.violation_reason().unwrap().contains("FTCS unstable"));
     }
