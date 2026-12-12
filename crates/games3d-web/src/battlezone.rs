@@ -1467,3 +1467,35 @@ mod ai_input_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tank_obstacle_clamp_tests {
+    use super::*;
+
+    #[test]
+    fn arena_clamp_uses_tank_radius() {
+        let (x, z) = resolve_tank_obstacles(60.0, 0.0, R_TANK, &[], ARENA_RADIUS);
+        assert!((x - 54.4).abs() < 1e-3, "x should clamp to 54.4, got {x}");
+        assert!(z.abs() < 1e-3, "z should stay 0, got {z}");
+    }
+
+    #[test]
+    fn point_inside_arena_is_unchanged() {
+        let (x, z) = resolve_tank_obstacles(3.0, 4.0, R_TANK, &[], ARENA_RADIUS);
+        assert!((x - 3.0).abs() < 1e-5, "x should stay 3.0, got {x}");
+        assert!((z - 4.0).abs() < 1e-5, "z should stay 4.0, got {z}");
+    }
+
+    #[test]
+    fn coincident_centre_uses_fallback_normal_and_margin() {
+        let obs = [Obstacle {
+            x: 0.0,
+            z: 0.0,
+            radius: 1.0,
+            kind: 0,
+        }];
+        let (x, z) = resolve_tank_obstacles(0.0, 0.0, R_TANK, &obs, ARENA_RADIUS);
+        assert!((x - 2.6001).abs() < 1e-5, "x should be 2.6001, got {x}");
+        assert!(z.abs() < 1e-5, "z should be 0, got {z}");
+    }
+}
