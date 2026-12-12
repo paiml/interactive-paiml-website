@@ -831,29 +831,20 @@ mod bin_stat_pins_536 {
             .iter()
             .position(|cmd| matches!(cmd, PlotCmd::ClipPush { .. }))
             .expect("panel clip push");
-        let expected = [(50.0, 112.0, 123.0, 60.0), (173.0, 112.0, 123.0, 60.0)];
-        for (idx, (left, top, width, height)) in expected.into_iter().enumerate() {
-            match ir.cmds[clip + 1 + idx] {
-                PlotCmd::Rect {
-                    x: bx,
-                    y: by,
-                    w: bw,
-                    h: bh,
-                    fill,
-                    stroke,
-                    stroke_width,
-                } => {
-                    assert!((bx - left).abs() < 1e-9, "bar {idx} x {bx}");
-                    assert!((by - top).abs() < 1e-9, "bar {idx} y {by}");
-                    assert!((bw - width).abs() < 1e-9, "bar {idx} w {bw}");
-                    assert!((bh - height).abs() < 1e-9, "bar {idx} h {bh}");
-                    assert_eq!(fill, Some(ACCENT));
-                    assert_eq!(stroke, Some(BG_GROUND));
-                    assert!((stroke_width - 0.8).abs() < 1e-9);
-                }
-                _ => panic!("bar {idx} is not a Rect"),
-            }
-        }
+        // Every value is an exact binary fraction, so whole-command equality is exact.
+        let bar = |left: f64, top: f64| PlotCmd::Rect {
+            x: left,
+            y: top,
+            w: 123.0,
+            h: 60.0,
+            fill: Some(ACCENT),
+            stroke: Some(BG_GROUND),
+            stroke_width: 0.8,
+        };
+        assert_eq!(
+            ir.cmds[clip + 1..clip + 3],
+            [bar(50.0, 112.0), bar(173.0, 112.0)]
+        );
         // Exactly two bars: the next command after the second bar closes the clip.
         assert!(matches!(ir.cmds[clip + 3], PlotCmd::ClipPop));
     }
