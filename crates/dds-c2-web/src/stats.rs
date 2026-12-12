@@ -1081,3 +1081,16 @@ mod tests {
         assert_eq!(boot_empty.draw_n, 0);
     }
 }
+
+#[cfg(test)]
+mod league_idx_range_tests {
+    use super::league_idx_0_10;
+
+    #[test]
+    fn league_idx_accepts_ids_one_to_eleven_only() {
+        assert_eq!(league_idx_0_10(1), Some(0));
+        assert_eq!(league_idx_0_10(11), Some(10));
+        assert_eq!(league_idx_0_10(12), None);
+        assert_eq!(league_idx_0_10(0), None);
+    }
+}

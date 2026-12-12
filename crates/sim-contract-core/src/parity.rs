@@ -318,3 +318,33 @@ mod pin_605_iou_and_centroid_boundary {
         assert!((over.centroid_shift_px - 4.2).abs() < 1e-9 && !over.passed);
     }
 }
+
+#[cfg(test)]
+mod pin_900_token_ratio_delta_boundary {
+    use super::*;
+
+    fn tokens(count: usize) -> TokenStats {
+        // Same centroid on both sides, so only the pixel ratio decides the verdict.
+        TokenStats {
+            count,
+            sum_x: count as f64 * 10.0,
+            sum_y: count as f64 * 10.0,
+        }
+    }
+
+    #[test]
+    fn ratio_delta_145_percent_passes_both_sides() {
+        let over_side = evaluate_token_parity("amber", tokens(200), tokens(229), 1000.0);
+        assert!((over_side.ratio_delta - 0.145).abs() < 1e-9 && over_side.passed);
+        let under_side = evaluate_token_parity("amber", tokens(200), tokens(171), 1000.0);
+        assert!((under_side.ratio_delta - 0.145).abs() < 1e-9 && under_side.passed);
+    }
+
+    #[test]
+    fn ratio_delta_155_percent_fails_both_sides() {
+        let over_side = evaluate_token_parity("amber", tokens(200), tokens(231), 1000.0);
+        assert!((over_side.ratio_delta - 0.155).abs() < 1e-9 && !over_side.passed);
+        let under_side = evaluate_token_parity("amber", tokens(200), tokens(169), 1000.0);
+        assert!((under_side.ratio_delta - 0.155).abs() < 1e-9 && !under_side.passed);
+    }
+}

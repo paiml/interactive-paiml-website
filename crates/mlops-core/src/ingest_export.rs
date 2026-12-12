@@ -678,3 +678,24 @@ pub fn generate_export_run_pack(
         receipt_sha256,
     }
 }
+
+#[cfg(test)]
+mod job_name_truncation_pins {
+    use super::*;
+
+    #[test]
+    fn name_of_57_chars_is_kept_whole() {
+        assert_eq!(dns_name(&"a".repeat(57)).len(), 57);
+    }
+
+    #[test]
+    fn name_of_58_chars_is_cut_to_57() {
+        assert_eq!(dns_name(&"a".repeat(58)), "a".repeat(57));
+    }
+
+    #[test]
+    fn cut_at_57_drops_trailing_hyphen() {
+        let input = format!("{}-b", "a".repeat(56));
+        assert_eq!(dns_name(&input), "a".repeat(56));
+    }
+}

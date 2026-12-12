@@ -382,3 +382,32 @@ mod tests {
         crate::nb_kit::assert_locked("ford-scarlet-tiger-moth", file.as_bytes());
     }
 }
+
+#[cfg(test)]
+mod slack_bounds {
+    use super::*;
+
+    /// By hand: three runs at 0.0075 with centre 0.0 give 3 sqrt(2) r (1 - r) = 0.031581,
+    /// about 5 percent above the 0.03 floor, so the three-standard-error branch is returned.
+    #[test]
+    fn slack_above_floor_is_three_standard_errors() {
+        let runs = vec![vec![0.007_5]; 3];
+        assert!((slack(&runs, 0, 0.0) - 0.031_581).abs() < 1e-6);
+    }
+
+    /// By hand: three runs at 0.0066 give about 0.027817, about 7 percent under the floor,
+    /// so the floor 0.03 is returned.
+    #[test]
+    fn slack_below_floor_returns_floor() {
+        let runs = vec![vec![0.006_6]; 3];
+        assert!((slack(&runs, 0, 0.0) - 0.03).abs() < 1e-9);
+    }
+
+    /// By hand: runs at 0.5 with centre 0.25 give deviation 0.5 - 0.25 = 0.25, so slack is
+    /// 3 * 0.25 / sqrt(2) = 0.530330; dropping the centre term would give a different value.
+    #[test]
+    fn slack_subtracts_centre_from_each_run() {
+        let runs = vec![vec![0.5]; 3];
+        assert!((slack(&runs, 0, 0.25) - 0.530_330).abs() < 1e-6);
+    }
+}

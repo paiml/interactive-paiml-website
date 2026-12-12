@@ -543,3 +543,50 @@ mod ipw723_project_and_recover_r_star_tests {
         assert!((projected_r_star(-1.92) + 1.92).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod ipw916_project_pi_and_weight_clamp_tests {
+    use super::*;
+
+    fn projected(set: impl FnOnce(&mut TaylorParams)) -> TaylorParams {
+        let mut p = TaylorParams::default();
+        set(&mut p);
+        let mut sim = TaylorRuleSim::new(MonetaryRegime::Taylor1993Baseline);
+        project_and_recover(&mut p, &mut sim);
+        p
+    }
+
+    #[test]
+    fn ipw916_pi_star_ceiling_clamps_10_5_and_keeps_10_0_and_9_6() {
+        assert!((projected(|p| p.pi_star = 10.5).pi_star - 10.0).abs() < 1e-9);
+        assert!((projected(|p| p.pi_star = 10.0).pi_star - 10.0).abs() < 1e-9);
+        assert!((projected(|p| p.pi_star = 9.6).pi_star - 9.6).abs() < 1e-9);
+    }
+
+    #[test]
+    fn ipw916_pi_star_floor_clamps_minus_0_5_and_keeps_0_0_and_0_05() {
+        assert!((projected(|p| p.pi_star = -0.5).pi_star - 0.0).abs() < 1e-9);
+        assert!((projected(|p| p.pi_star = 0.0).pi_star - 0.0).abs() < 1e-9);
+        assert!((projected(|p| p.pi_star = 0.05).pi_star - 0.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn ipw916_weight_ceiling_clamps_3_2_and_keeps_3_0_and_2_9() {
+        assert!((projected(|p| p.w_pi = 3.2).w_pi - 3.0).abs() < 1e-9);
+        assert!((projected(|p| p.w_pi = 3.0).w_pi - 3.0).abs() < 1e-9);
+        assert!((projected(|p| p.w_pi = 2.9).w_pi - 2.9).abs() < 1e-9);
+        assert!((projected(|p| p.w_y = 3.2).w_y - 3.0).abs() < 1e-9);
+        assert!((projected(|p| p.w_y = 3.0).w_y - 3.0).abs() < 1e-9);
+        assert!((projected(|p| p.w_y = 2.9).w_y - 2.9).abs() < 1e-9);
+    }
+
+    #[test]
+    fn ipw916_weight_floor_clamps_minus_0_5_and_keeps_0_0_and_0_05() {
+        assert!((projected(|p| p.w_pi = -0.5).w_pi - 0.0).abs() < 1e-9);
+        assert!((projected(|p| p.w_pi = 0.0).w_pi - 0.0).abs() < 1e-9);
+        assert!((projected(|p| p.w_pi = 0.05).w_pi - 0.05).abs() < 1e-9);
+        assert!((projected(|p| p.w_y = -0.5).w_y - 0.0).abs() < 1e-9);
+        assert!((projected(|p| p.w_y = 0.0).w_y - 0.0).abs() < 1e-9);
+        assert!((projected(|p| p.w_y = 0.05).w_y - 0.05).abs() < 1e-9);
+    }
+}
