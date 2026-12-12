@@ -476,3 +476,31 @@ mod tests {
         eprintln!("FP k8s baseline={bs1}:{bf1} probe={fs1}:{ff1}");
     }
 }
+
+#[cfg(test)]
+mod traffic_rps_clamp_edges {
+    use super::*;
+
+    fn rps_after(val: &str) -> f64 {
+        let mut app = K8sApp::new(7002);
+        app.apply_params(&format!("traffic_rps={val}"));
+        app.cluster.traffic_rps
+    }
+
+    fn near(actual: f64, expected: f64) -> bool {
+        (actual - expected).abs() < 1e-9
+    }
+
+    #[test]
+    fn rps_ceiling_2000_at_over_under() {
+        assert!(near(rps_after("2000"), 2000.0));
+        assert!(near(rps_after("2000.5"), 2000.0));
+        assert!(near(rps_after("1999.5"), 1999.5));
+    }
+
+    #[test]
+    fn rps_floor_zero_and_minus_five() {
+        assert!(near(rps_after("0"), 0.0));
+        assert!(near(rps_after("-5"), 0.0));
+    }
+}
