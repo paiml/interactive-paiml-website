@@ -301,3 +301,23 @@ mod cm_580_geometry_pins {
         assert!((one.lines[7] - 1.0).abs() < 1e-5 && one.lines[9].abs() < 1e-5);
     }
 }
+#[cfg(test)]
+mod ipw_629_orbit_pins {
+    use super::*;
+    #[test]
+    fn orbit_clamps_pitch_to_1_42_and_adds_yaw() {
+        let mut cam = Camera3D::new(Vec3::default(), 0.0, 0.0, 10.0);
+        cam.orbit(0.25, 2.0);
+        assert!((cam.yaw - 0.25).abs() < 1e-6 && (cam.pitch - 1.42).abs() < 1e-6);
+        cam.orbit(0.0, -3.0);
+        assert!((cam.yaw - 0.25).abs() < 1e-6 && (cam.pitch + 1.42).abs() < 1e-6);
+    }
+    #[test]
+    fn orbit_pitch_within_5_percent_of_bound() {
+        let mut cam = Camera3D::new(Vec3::default(), 0.0, 0.0, 10.0);
+        cam.orbit(0.0, 1.40);
+        assert!((cam.pitch - 1.40).abs() < 1e-6);
+        cam.orbit(0.0, 0.05);
+        assert!((cam.pitch - 1.42).abs() < 1e-6);
+    }
+}
