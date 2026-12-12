@@ -371,3 +371,30 @@ pub fn find_model(id: &str) -> Option<ModelSpec> {
 pub fn find_gpu(id: &str) -> Option<GpuSpec> {
     gpu_presets().into_iter().find(|g| g.id == id)
 }
+
+#[cfg(test)]
+mod preset_param_and_fallback_pins {
+    use super::*;
+
+    #[test]
+    fn embed_head_and_norm_params_match_hand_derived_counts() {
+        // Untied: 2 * 152_064 * 3584. Tied: 1 * 256_000 * 3584.
+        let qwen = find_model("qwen2.5-7b").unwrap();
+        assert!((qwen.embed_and_head_params() - 1_089_994_752.0).abs() < 1e-6);
+        assert!((qwen.norm_params() - 204_288.0).abs() < 1e-6);
+        let gemma = find_model("gemma-2-9b").unwrap();
+        assert!((gemma.embed_and_head_params() - 917_504_000.0).abs() < 1e-6);
+        assert!((gemma.norm_params() - 304_640.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn effective_tflops_uses_bf16_unless_native_fp8_is_present() {
+        let h100 = find_gpu("h100-80gb").unwrap();
+        assert!((h100.effective_tflops(QuantFormat::Bf16) - 989.0).abs() < 1e-6);
+        assert!((h100.effective_tflops(QuantFormat::Q4KM) - 989.0).abs() < 1e-6);
+        // M4 Max has fp8_tflops 0.0, so FP8 falls back to its BF16 figure.
+        let m4 = find_gpu("m4-max-128gb").unwrap();
+        assert!((m4.effective_tflops(QuantFormat::Fp8) - 36.0).abs() < 1e-6);
+        assert!((m4.effective_tflops(QuantFormat::Bf16) - 36.0).abs() < 1e-6);
+    }
+}
