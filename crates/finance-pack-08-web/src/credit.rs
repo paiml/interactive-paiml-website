@@ -200,3 +200,50 @@ mod hazard_default_pins {
         assert!(pd_half <= 0.5 * 2.0);
     }
 }
+
+#[cfg(test)]
+mod table_edge_validity {
+    use super::*;
+
+    #[test]
+    fn aaa_bp_table_edges_at_0_and_300() {
+        let p = &MODEL.params[0];
+        assert!(p.valid(0.0));
+        assert!(!p.valid(-1.0));
+        assert!(p.valid(299.0));
+        assert!(p.valid(300.0));
+        assert!(!p.valid(301.0));
+        assert!(!p.valid(120.5));
+    }
+
+    #[test]
+    fn baa_bp_table_edges_at_0_and_1000() {
+        let p = &MODEL.params[1];
+        assert!(p.valid(0.0));
+        assert!(!p.valid(-1.0));
+        assert!(p.valid(999.0));
+        assert!(p.valid(1000.0));
+        assert!(!p.valid(1001.0));
+    }
+
+    #[test]
+    fn recovery_pct_table_edges_at_0_and_80() {
+        let p = &MODEL.params[2];
+        assert!(p.valid(0.0));
+        assert!(!p.valid(-1.0));
+        assert!(p.valid(79.0));
+        assert!(p.valid(80.0));
+        assert!(!p.valid(81.0));
+        assert!(p.valid(40.5));
+    }
+
+    #[test]
+    fn years_table_edges_at_1_and_30() {
+        let p = &MODEL.params[3];
+        assert!(p.valid(1.0));
+        assert!(!p.valid(0.0));
+        assert!(p.valid(29.0));
+        assert!(p.valid(30.0));
+        assert!(!p.valid(31.0));
+    }
+}
