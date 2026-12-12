@@ -110,6 +110,25 @@ async fn verify_bridge(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer
     .await;
     assert_eq!(exists, json!(true), "{route}: window.__paimlSim missing");
 
+    // Manual on: the frame loop must not advance the canvas (tick_mounted skip-while-manual).
+    eval(page, "window.__paimlSim.setManualStep(true)").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let frozen = eval(page, FRAME).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        frozen,
+        eval(page, FRAME).await,
+        "{route}: manual must freeze the frame loop"
+    );
+    // Manual off: the frame loop resumes and the canvas advances.
+    eval(page, "window.__paimlSim.setManualStep(false)").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_ne!(
+        frozen,
+        eval(page, FRAME).await,
+        "{route}: frame loop must resume after manual off"
+    );
+
     for (w, h) in [(1920, 1080), (2560, 1440)] {
         let expr = format!(
             "(() => {{ const s = window.__paimlSim; s.setSize({w}, {h}); s.render(); \
