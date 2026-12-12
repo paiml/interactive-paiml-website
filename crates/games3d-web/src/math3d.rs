@@ -1021,4 +1021,27 @@ mod tests {
             Vec3::new(0.0, 0.0, 1.0)
         );
     }
+
+    #[test]
+    fn quat_to_basis_pins_identity_and_y_quarter_turn() {
+        let close =
+            |got: Vec3, want: Vec3| assert!(got.vsub(want).len() < 1e-6, "{got:?} != {want:?}");
+        // Identity: basis is the canonical (right, up, fwd).
+        let (r, u, f) = Quat::identity().to_basis();
+        close(r, Vec3::new(1.0, 0.0, 0.0));
+        close(u, Vec3::new(0.0, 1.0, 0.0));
+        close(f, Vec3::new(0.0, 0.0, -1.0));
+        // w = s, y = s with s = sqrt(0.5): a plus 90 degree turn about y.
+        let s = 0.5_f32.sqrt();
+        let (r, u, f) = Quat {
+            w: s,
+            x: 0.0,
+            y: s,
+            z: 0.0,
+        }
+        .to_basis();
+        close(r, Vec3::new(0.0, 0.0, -1.0));
+        close(u, Vec3::new(0.0, 1.0, 0.0));
+        close(f, Vec3::new(-1.0, 0.0, 0.0));
+    }
 }

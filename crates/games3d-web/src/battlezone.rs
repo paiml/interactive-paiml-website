@@ -1253,6 +1253,92 @@ mod tests {
 }
 
 #[cfg(test)]
+mod wrap_se2_tests {
+    use super::*;
+
+    const TOL_WRAP: f32 = 1e-5;
+    const TOL_AXIS: f32 = 1e-6;
+
+    fn assert_vec_near(v: Vec3, want: (f32, f32, f32), tol: f32, what: &str) {
+        assert!(
+            (v.x - want.0).abs() <= tol,
+            "{what}.x: got {}, want {}",
+            v.x,
+            want.0
+        );
+        assert!(
+            (v.y - want.1).abs() <= tol,
+            "{what}.y: got {}, want {}",
+            v.y,
+            want.1
+        );
+        assert!(
+            (v.z - want.2).abs() <= tol,
+            "{what}.z: got {}, want {}",
+            v.z,
+            want.2
+        );
+    }
+
+    #[test]
+    fn wrap_angle_full_turn_offset_returns_in_range_value() {
+        let got = wrap_angle(0.5 + std::f32::consts::TAU);
+        assert!(
+            (got - 0.5).abs() < TOL_WRAP,
+            "wrap_angle(0.5 + TAU) should be 0.5, got {got}"
+        );
+    }
+
+    #[test]
+    fn wrap_angle_keeps_negative_quarter_turn() {
+        let want = -std::f32::consts::FRAC_PI_2;
+        let got = wrap_angle(want);
+        assert!(
+            (got - want).abs() < TOL_WRAP,
+            "wrap_angle(-PI/2) should be -PI/2, got {got}"
+        );
+    }
+
+    #[test]
+    fn se2_axes_zero_yaw_is_exact() {
+        let (fwd, right) = se2_axes(0.0);
+        assert_vec_near(fwd, (0.0, 0.0, -1.0), 0.0, "se2_axes(0).fwd");
+        assert_vec_near(right, (1.0, 0.0, 0.0), 0.0, "se2_axes(0).right");
+    }
+
+    #[test]
+    fn se2_axes_quarter_turn_swaps_axes() {
+        let (fwd, right) = se2_axes(std::f32::consts::FRAC_PI_2);
+        assert_vec_near(fwd, (1.0, 0.0, 0.0), TOL_AXIS, "se2_axes(PI/2).fwd");
+        assert_vec_near(right, (0.0, 0.0, 1.0), TOL_AXIS, "se2_axes(PI/2).right");
+    }
+
+    #[test]
+    fn se2_axes_negative_quarter_turn_points_minus_x() {
+        let (fwd, right) = se2_axes(-std::f32::consts::FRAC_PI_2);
+        assert_vec_near(fwd, (-1.0, 0.0, 0.0), TOL_AXIS, "se2_axes(-PI/2).fwd");
+        assert_vec_near(right, (0.0, 0.0, -1.0), TOL_AXIS, "se2_axes(-PI/2).right");
+    }
+
+    #[test]
+    fn se2_axes_half_turn_reverses_both_axes() {
+        let (fwd, right) = se2_axes(std::f32::consts::PI);
+        assert_vec_near(fwd, (0.0, 0.0, 1.0), TOL_AXIS, "se2_axes(PI).fwd");
+        assert_vec_near(right, (-1.0, 0.0, 0.0), TOL_AXIS, "se2_axes(PI).right");
+    }
+
+    #[test]
+    fn wrap_angle_folds_large_negative_input_up_by_tau() {
+        let got = wrap_angle(-4.0);
+        let want = -4.0 + std::f32::consts::TAU;
+        assert!(
+            (got - want).abs() < TOL_WRAP,
+            "wrap_angle(-4.0) should be -4.0 + TAU, got {got}"
+        );
+    }
+}
+
+#[cfg(test)]
 mod tank_obstacle_clamp_tests {
     use super::*;
 
