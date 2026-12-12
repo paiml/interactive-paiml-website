@@ -438,3 +438,31 @@ mod vfs_page_cache_list_remove_pins_578 {
         assert_eq!(vfs.mkdir_all("/"), Ok(()));
     }
 }
+
+#[cfg(test)]
+mod pin_599_vfs_resolve_and_zram_same_fill {
+    use super::*;
+
+    #[test]
+    fn resolve_path_pops_dotdot_and_drops_empty_relative() {
+        assert_eq!(
+            Vfs::resolve_path("/home/user", "../tmp/./x//y"),
+            "/home/tmp/x/y"
+        );
+        assert_eq!(Vfs::resolve_path("/home/user", ""), "/home/user");
+    }
+
+    #[test]
+    fn same_fill_page_costs_eight_bytes_and_empty_page_is_noop() {
+        let mut slab = ZramSlab::default();
+        slab.ingest_page(&[0u8; 4096]);
+        assert_eq!(slab.raw_bytes, 4096);
+        assert_eq!(slab.compressed_bytes, 8);
+        assert_eq!(slab.same_fill_pages, 1);
+        assert!((slab.compression_ratio() - 512.0).abs() < 1e-12);
+        let mut empty = ZramSlab::default();
+        empty.ingest_page(&[]);
+        assert_eq!(empty, ZramSlab::default());
+        assert!((empty.compression_ratio() - 1.0).abs() < 1e-12);
+    }
+}
