@@ -327,6 +327,15 @@ mod tests {
         assert_eq!(t[2].1, 1.0 / 3.0);
     }
 
+    /// Bins with fewer than five rows are dropped. Five rows at sigmoid(0) = 0.5 with three
+    /// hits make one bin: mean 0.5, hit share 0.6 (3/5, exact in f64), five rows. Four give none.
+    #[test]
+    fn reliability_drops_bins_under_five_rows() {
+        let five = [(0.0, 1.0), (0.0, 0.0), (0.0, 1.0), (0.0, 0.0), (0.0, 1.0)];
+        assert_eq!(reliability(&five, 0.0, 0.0), vec![[0.5, 0.6, 5.0]]);
+        assert!(reliability(&five[..4], 0.0, 0.0).is_empty());
+    }
+
     /// The page's contract, and the two sliders that break it.
     #[test]
     fn platt_lowers_held_out_loss_until_its_rows_mislead_it() {
