@@ -254,4 +254,18 @@ mod domain_facet_pin_tests {
         assert_eq!(panels[2].x, 0.0);
         assert_eq!(panels[2].y, 36.0);
     }
+
+    #[test]
+    fn facet_wrap_layout_unequal_gaps_unfloored() {
+        let fw = FacetWrap {
+            cols: 2,
+            gap_x: 10.0,
+            gap_y: 20.0,
+        };
+        let p = fw.layout(0.0, 0.0, 1000.0, 500.0, 4);
+        assert_eq!((p[0].w, p[0].h), (495.0, 240.0));
+        assert_eq!((p[1].x, p[1].y), (505.0, 0.0));
+        assert_eq!((p[2].x, p[2].y), (0.0, 260.0));
+        assert_eq!((p[3].x, p[3].y), (505.0, 260.0));
+    }
 }
