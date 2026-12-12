@@ -537,3 +537,23 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 }
+
+#[cfg(test)]
+mod aprender_rev_len_tests {
+    use super::*;
+
+    fn manifest_with_rev(rev: String) -> Manifest {
+        Manifest {
+            aprender_rev: rev,
+            sha256: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn aprender_rev_length_straddles_40() {
+        let empty = BTreeMap::new();
+        assert!(verify_manifest(&manifest_with_rev("a".repeat(39)), &empty).is_err());
+        assert!(verify_manifest(&manifest_with_rev("a".repeat(40)), &empty).is_ok());
+        assert!(verify_manifest(&manifest_with_rev("a".repeat(41)), &empty).is_err());
+    }
+}
