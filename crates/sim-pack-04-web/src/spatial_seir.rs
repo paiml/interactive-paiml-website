@@ -777,10 +777,10 @@ mod coupled_bounds_pin {
 
     #[test]
     fn cfl_at_0_960_keeps_dt() {
-        // 4*0.48*0.5 is exactly 0.960 in binary, not over, dt stays 0.5.
-        let mut p = params(0.1, 0.1, 0.1, 0.48, 0.5);
+        // 4*0.24*1.0 equals DIFF_CFL_LIMIT, not over, dt stays 1.0.
+        let mut p = params(0.1, 0.1, 0.1, 0.24, 1.0);
         enforce_coupled_bounds(&mut p);
-        assert!((p.dt - 0.5).abs() < EPS);
+        assert!((p.dt - 1.0).abs() < EPS);
     }
 
     #[test]
@@ -809,10 +809,10 @@ mod coupled_bounds_pin {
 
     #[test]
     fn rate_at_0_950_keeps_dt() {
-        // (1.0+0.5+0.5)*0.475 is exactly 0.950 in binary, not over, dt stays 0.475.
-        let mut p = params(1.0, 0.5, 0.5, 0.0, 0.475);
+        // (2.0+1.0+1.0)*0.2375 equals RATE_STEP_LIMIT, not over, dt stays 0.2375.
+        let mut p = params(2.0, 1.0, 1.0, 0.0, 0.2375);
         enforce_coupled_bounds(&mut p);
-        assert!((p.dt - 0.475).abs() < EPS);
+        assert!((p.dt - 0.2375).abs() < EPS);
     }
 
     #[test]
