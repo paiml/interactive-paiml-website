@@ -208,3 +208,34 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod pv_at_branch_boundary_pins {
+    use super::*;
+
+    fn pressure_at(theta: f64) -> f64 {
+        let (_, p) = IcEngineSim::new().pv_at(theta);
+        p
+    }
+
+    #[test]
+    fn intake_compression_boundary_at_pi_is_strict() {
+        // Intake fixed 0.94 bar, far from PI.
+        assert!((pressure_at(0.5) - 0.94).abs() < 1e-12);
+        // Exactly PI: `ang < PI` is false, so compression runs with v = r, P = 1.0 bar.
+        assert!((pressure_at(PI) - 1.0).abs() < 1e-12);
+        // 3.2% below PI: intake, 0.94 bar.
+        assert!((pressure_at(PI - 0.1) - 0.94).abs() < 1e-12);
+        // 3.2% above PI: s = 0.5*(1 + cos 0.1), v = 10.476270, P = (10.5/v)^1.4 = 1.0031726 bar.
+        assert!((pressure_at(PI + 0.1) - 1.003_173).abs() < 1e-4);
+    }
+
+    #[test]
+    fn power_exhaust_boundary_at_three_pi() {
+        // 3.3% below 3PI: power stroke, cos(2.9 PI) = -cos 18deg, v = 10.267518,
+        // P = p3 * v^-1.4 with p3 = 87.8277 bar, so P = 3.36961 bar.
+        assert!((pressure_at(2.9 * PI) - 3.3696).abs() < 1e-3);
+        // 3.3% above 3PI: exhaust, fixed 1.08 bar.
+        assert!((pressure_at(3.1 * PI) - 1.08).abs() < 1e-12);
+    }
+}
