@@ -594,3 +594,30 @@ mod tests {
         assert!(sim.metric_text().is_ascii());
     }
 }
+
+#[cfg(test)]
+mod lorenz_pareto_exact_pins {
+    use super::*;
+
+    #[test]
+    fn two_bracket_trapezoid_and_pareto_alpha_two_gini_are_exact() {
+        // widths 0.5, 0.5 and shares 0.25, 0.75 (per-bin increments).
+        // Bin 1: cum_l 0 -> 0.25, area 0.5 * 0.25 * 0.5 = 0.0625.
+        // Bin 2: cum_l 0.25 -> 1.0, area 0.5 * 1.25 * 0.5 = 0.3125.
+        // A = 0.375, G = 1 - 2A = 0.25, direct sum gives the same, residual 0.
+        let (g_trap, area, residual) = lorenz_trapezoid_gini(&[0.5, 0.5], &[0.25, 0.75]);
+        assert!((area - 0.375).abs() < 1e-12);
+        assert!((g_trap - 0.25).abs() < 1e-12);
+        assert!(residual.abs() < 1e-12);
+
+        // Pareto tail Gini = 1 / (2 * alpha - 1) at alpha 2.0 = 1 / 3.
+        let mut sim = IncomeInequalitySim::new(InequalityScenario::Census2023);
+        sim.params.pareto_alpha = 2.0;
+        assert!((sim.pareto_tail_gini() - 1.0 / 3.0).abs() < 1e-12);
+
+        // Second alpha point kills forms equal at alpha 2 (alpha + 1, alpha^2 - 1).
+        // alpha 3.0: 1 / (2 * 3 - 1) = 1 / 5 = 0.2.
+        sim.params.pareto_alpha = 3.0;
+        assert!((sim.pareto_tail_gini() - 0.2).abs() < 1e-12);
+    }
+}
