@@ -811,3 +811,27 @@ mod tests {
         assert!(live.invariant_ok());
     }
 }
+
+#[cfg(test)]
+mod solve_cycloid_span_floor_tests {
+    use super::*;
+
+    #[test]
+    fn solve_cycloid_span_floor_falls_back_to_five_at_threshold() {
+        let fallback = solve_cycloid(5.0, 2.5);
+
+        // Just below the 0.1 floor: span is replaced by 5.0, so the result matches the fallback.
+        let below = solve_cycloid(0.095, 2.5);
+        assert!((below.theta_f - fallback.theta_f).abs() < 1e-12);
+        assert!((below.radius - fallback.radius).abs() < 1e-12);
+
+        // Exactly at the floor: the check is strict (> 0.1), so it also falls back.
+        let at_floor = solve_cycloid(0.1, 2.5);
+        assert!((at_floor.theta_f - fallback.theta_f).abs() < 1e-12);
+
+        // Just above the floor: span 0.105 is used. Series gives theta_f = 0.125_933.
+        let above = solve_cycloid(0.105, 2.5);
+        assert!((above.theta_f - 0.125_93).abs() < 1e-4);
+        assert!((above.theta_f - fallback.theta_f).abs() > 0.05);
+    }
+}
