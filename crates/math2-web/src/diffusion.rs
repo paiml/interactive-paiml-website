@@ -534,7 +534,7 @@ mod vp_clamp_tests {
     use super::*;
 
     #[test]
-    fn negative_t_clamps_to_zero_alpha_and_beta() {
+    fn negative_t_matches_t_zero() {
         let at_zero = vp_schedule(0.0, 0.1, 6.0);
         let below = vp_schedule(-0.5, 0.1, 6.0);
         assert_eq!(below.0.to_bits(), at_zero.0.to_bits());
@@ -545,7 +545,7 @@ mod vp_clamp_tests {
     }
 
     #[test]
-    fn large_t_clamps_to_one_alpha_and_beta() {
+    fn large_t_matches_t_one() {
         let at_one = vp_schedule(1.0, 0.1, 6.0);
         let above = vp_schedule(1.5, 0.1, 6.0);
         assert_eq!(above.0.to_bits(), at_one.0.to_bits());
