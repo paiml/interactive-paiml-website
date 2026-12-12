@@ -154,6 +154,10 @@ mod tests {
         let inferred = Domain::from_values(&[1.0, f64::NAN, 5.0], 0.1);
         assert!(inferred.min < 1.0 && inferred.max > 5.0);
         assert_eq!(Domain::from_values(&[f64::NAN], 0.1), Domain::new(0.0, 1.0));
+        assert_eq!(Domain::new(5.0, 3.0), Domain { min: 5.0, max: 6.0 });
+        assert_eq!(Domain::from_values(&[], 0.1), Domain::new(0.0, 1.0));
+        let zero_ticks = Domain::new(0.0, 10.0).ticks(AxisScale::Linear, 0);
+        assert_eq!(zero_ticks, vec![0.0, 10.0]);
 
         let lin = Domain::new(0.0, 10.0);
         assert!((lin.map_px(5.0, AxisScale::Linear, 0.0, 100.0) - 50.0).abs() < 1e-9);
@@ -175,6 +179,10 @@ mod tests {
         assert_eq!(fw.effective_cols(640.0, 4), 2);
         assert_eq!(fw.effective_cols(375.0, 4), 1);
         assert_eq!(fw.effective_cols(640.0, 1), 1);
+        assert_eq!(fw.effective_cols(540.0, 4), 2);
+        let empty = fw.layout(0.0, 0.0, 640.0, 360.0, 0);
+        assert_eq!(empty.len(), 1);
+        assert_eq!((empty[0].w, empty[0].h), (640.0, 360.0));
 
         let desktop = fw.layout(0.0, 0.0, 640.0, 360.0, 4);
         assert_eq!(desktop.len(), 4);
