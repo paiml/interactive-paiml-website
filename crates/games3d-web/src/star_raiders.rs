@@ -649,3 +649,62 @@ mod tests {
         sim.step(-1.0, StarRaidersInput::default());
     }
 }
+
+#[cfg(test)]
+mod ai_input_tests {
+    use super::*;
+
+    const TOL: f32 = 1e-4;
+
+    fn sim_with_enemy_at(pos: Vec3) -> StarRaidersSim {
+        let mut sim = StarRaidersSim::new(1);
+        sim.pos = Vec3::default();
+        sim.quat = Quat::identity();
+        sim.enemies.clear();
+        sim.enemies.push(ZylonFighter {
+            pos,
+            vel: Vec3::default(),
+            spin: 0.0,
+            hp: 1,
+            kind: 0,
+            fire_cd: 9.0,
+        });
+        sim
+    }
+
+    fn assert_near(got: f32, want: f32, what: &str) {
+        assert!((got - want).abs() < TOL, "{what}: got {got}, want {want}");
+    }
+
+    #[test]
+    fn pitch_gain_and_fire_on_small_offset() {
+        let t = 0.2_f32;
+        let sim = sim_with_enemy_at(Vec3::new(0.0, 10.0 * t.sin(), -10.0 * t.cos()));
+        let input = sim.compute_ai_input();
+        assert_near(input.pitch, 0.42, "pitch = 0.2 error * 2.1 gain");
+        assert_near(input.roll, 0.0, "roll with no lateral offset");
+        assert_near(input.throttle_delta, -0.5, "distance 10 is under 14");
+        assert!(input.fire, "aim cosine 0.98 is above 0.94 at distance 10");
+    }
+
+    #[test]
+    fn roll_sign_follows_lateral_offset() {
+        let t = 0.1_f32;
+        let sim = sim_with_enemy_at(Vec3::new(10.0 * t.sin(), 0.0, -10.0 * t.cos()));
+        let input = sim.compute_ai_input();
+        assert_near(input.roll, -0.16, "roll = -0.1 error * 1.6 gain");
+        assert_near(input.pitch, 0.0, "no vertical offset gives no pitch");
+    }
+
+    #[test]
+    fn throttle_band_and_aim_cone_edges() {
+        let far = sim_with_enemy_at(Vec3::new(0.0, 0.0, -40.0)).compute_ai_input();
+        let mid = sim_with_enemy_at(Vec3::new(0.0, 0.0, -20.0)).compute_ai_input();
+        assert_near(far.throttle_delta, 0.5, "distance 40 is over 32");
+        assert_near(mid.throttle_delta, 0.0, "distance 20 is in the dead band");
+        let t = 0.5_f32;
+        let off = sim_with_enemy_at(Vec3::new(0.0, 10.0 * t.sin(), -10.0 * t.cos()));
+        let input = off.compute_ai_input();
+        assert!(!input.fire, "aim cosine 0.878 is outside the 0.94 cone");
+    }
+}
