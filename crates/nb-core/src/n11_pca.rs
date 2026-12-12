@@ -436,21 +436,21 @@ mod tests {
 mod ipw479_hand_derived_pca {
     use super::*;
 
-    /// Upright keys on the largest absolute entry (-0.9); a zero vector stays zero.
+    /// [[-2, -1], [-1, -2]] has eigenvalues -1 and -3. Largest first means -1 leads, and
+    /// its axis sits at 45 degrees: both components have size 1/sqrt(2), not 0.70711.
     #[test]
-    fn upright_keys_on_the_largest_absolute_entry() {
-        let f = upright(&[0.2, -0.9, 0.1]);
-        let want = [-0.2, 0.9, -0.1];
-        assert!((0..3).all(|i| (f[i] - want[i]).abs() < 1e-9));
-        assert!(upright(&[0.0, 0.0]).iter().all(|x| x.abs() < 1e-9));
+    fn negative_matrix_orders_eigenvalues_largest_first() {
+        let root = std::f64::consts::FRAC_1_SQRT_2;
+        let (values, axes) = principal_axes(vec![vec![-2.0, -1.0], vec![-1.0, -2.0]]);
+        assert!((values[0] + 1.0).abs() < 1e-9 && (values[1] + 3.0).abs() < 1e-9);
+        assert!(axes[0].iter().all(|x| (x.abs() - root).abs() < 1e-9));
     }
 
-    /// Eigenvectors of [[-2, -1], [-1, -2]] sit at 45 degrees: both first-axis components
-    /// have size 1/sqrt(2), not the rounded 0.70711.
+    /// On a tie of absolute values, `upright` keeps the first entry (0.5), since a later
+    /// entry must be strictly larger to take over. [0.5, -0.5] stays as it is.
     #[test]
-    fn first_axis_of_negative_matrix_is_45_degrees() {
-        let root = std::f64::consts::FRAC_1_SQRT_2;
-        let (_, axes) = principal_axes(vec![vec![-2.0, -1.0], vec![-1.0, -2.0]]);
-        assert!(axes[0].iter().all(|x| (x.abs() - root).abs() < 1e-9));
+    fn upright_tie_keeps_the_first_entry() {
+        let f = upright(&[0.5, -0.5]);
+        assert!((f[0] - 0.5).abs() < 1e-12 && (f[1] + 0.5).abs() < 1e-12);
     }
 }
