@@ -674,3 +674,23 @@ mod eye_and_compose_order_pin_tests {
         assert!(close(ba.y, 0.5, 1e-6) && close(ba.z, 0.5, 1e-6));
     }
 }
+
+#[cfg(test)]
+mod octahedron_shade_pin_tests {
+    use super::*;
+
+    fn assert_vertex(buf: &[f32], start: usize, expect: [f32; VERTEX_FLOATS]) {
+        for (i, want) in expect.iter().enumerate() {
+            assert!((buf[start + i] - want).abs() < 1e-5, "float {}", start + i);
+        }
+    }
+    #[test]
+    fn push_octahedron_pins_face_colors_and_alpha() {
+        let mut batch = SceneBatch::new();
+        batch.push_octahedron(Vec3::default(), 1.0, AMBER, 0.5);
+        // Triangle 1: apex py = (0, 1, 0), top colour AMBER * 0.95, alpha 0.5.
+        assert_vertex(&batch.triangles, 0, [0.0, 1.0, 0.0, 0.95, 0.6555, 0.0, 0.5]);
+        // Triangle 2 starts at float 21: apex ny = (0, -1, 0), bottom colour AMBER * 0.60.
+        assert_vertex(&batch.triangles, 21, [0.0, -1.0, 0.0, 0.6, 0.414, 0.0, 0.5]);
+    }
+}

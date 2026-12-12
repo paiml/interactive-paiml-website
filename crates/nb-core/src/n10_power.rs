@@ -233,4 +233,19 @@ mod tests {
     fn too_few_people_is_falsified_and_every_control_works() {
         crate::stat_lab::bench::check("N10", &FIELDS);
     }
+
+    /// Worked by hand: with the defaults, 10 in each group gives power about 0.20, which
+    /// misses 0.80, and the text says it takes 63. At 80 in each group power is about 0.89,
+    /// which reaches 0.80.
+    #[test]
+    fn claim_verdict_flips_across_target() {
+        let plan = Plan::new(defaults());
+        let (ok_small, text_small) = claim(&plan, 10.0);
+        assert!(!ok_small);
+        assert!(text_small.contains(" misses "));
+        assert!(text_small.ends_with("It takes 63 in each group"));
+        let (ok_large, text_large) = claim(&plan, 80.0);
+        assert!(ok_large);
+        assert!(text_large.contains(" reaches "));
+    }
 }

@@ -619,3 +619,51 @@ mod tests {
         assert!(native.binding_energy_kcal().is_finite());
     }
 }
+
+#[cfg(test)]
+mod docking_threshold_pins_518 {
+    use super::*;
+
+    #[test]
+    fn charge_color_pins_0_2_threshold_on_both_signs() {
+        assert_eq!(charge_color(0.65), EMERALD);
+        assert_eq!(charge_color(0.21), EMERALD);
+        assert_eq!(charge_color(0.2), CYAN);
+        assert_eq!(charge_color(0.0), CYAN);
+        assert_eq!(charge_color(-0.2), CYAN);
+        assert_eq!(charge_color(-0.21), CORAL);
+        assert_eq!(charge_color(-0.55), CORAL);
+    }
+
+    #[test]
+    fn lj_12_6_exact_values_at_two_sigma_and_at_quarter_sigma_clamp() {
+        // r = 2 sigma: 4 * (2^-12 - 2^-6) = -252 / 4096
+        assert!((lennard_jones_12_6(2.0, 1.0, 1.0) + 252.0 / 4096.0).abs() < 1e-7);
+        // r below 0.25 sigma is clamped to 0.25 sigma: sr = 4, 4 * (4^12 - 4^6)
+        let clamped = lennard_jones_12_6(0.1, 1.0, 1.0);
+        assert!((clamped - 67_092_480.0).abs() < 1.0, "{clamped}");
+        assert!((lennard_jones_12_6(0.2375, 1.0, 1.0) - clamped).abs() < 1.0);
+        assert!((lennard_jones_12_6(0.25, 1.0, 1.0) - clamped).abs() < 1.0);
+    }
+
+    #[test]
+    fn zero_dt_is_ignored_and_fourteen_second_hold_resets_steps() {
+        let mut sim = DockingSim::new(DockingScenario::NativePose);
+        let before = sim.pose_center();
+        sim.step(0.0);
+        assert_eq!(sim.steps(), 0);
+        let after = sim.pose_center();
+        assert!((after.x - before.x).abs() < 1e-6);
+        assert!((after.y - before.y).abs() < 1e-6);
+        assert!((after.z - before.z).abs() < 1e-6);
+        // 466 x 0.03 s = 13.98 s, still below the 14 s hold.
+        for _ in 0..466 {
+            sim.step(0.03);
+        }
+        assert_eq!(sim.steps(), 466);
+        // 467 x 0.03 s = 14.01 s, at or past the hold: state resets.
+        sim.step(0.03);
+        assert_eq!(sim.steps(), 0);
+        assert_eq!(sim.scenario(), DockingScenario::NativePose);
+    }
+}

@@ -599,3 +599,51 @@ mod tests {
         assert!(!ir2.digest_hex().is_empty());
     }
 }
+
+#[cfg(test)]
+mod carry_sign_and_clamp_pins {
+    use super::*;
+
+    #[test]
+    fn fmt_carry_negative_zero_and_svg_width_clamp_boundaries() {
+        // Tenths boundary at 12.95: 12.96 carries to 13.0, 12.94 stays 12.9.
+        assert_eq!(fmt_coord(12.96), "13.0");
+        assert_eq!(fmt_coord(12.94), "12.9");
+        // Zero boundary: -0.04 rounds to tenths 0 (no sign), -0.051 keeps the sign.
+        assert_eq!(fmt_coord(-0.04), "0.0");
+        assert_eq!(fmt_coord(-0.051), "-0.1");
+        // Hundredths carry: 0.999 scales to 99.9 and rounds to 100.
+        assert_eq!(fmt_fixed2(0.999), "1.00");
+        // Hundredths boundary at 0.995: 0.994 stays 0.99.
+        assert_eq!(fmt_fixed2(0.994), "0.99");
+        // Negative zero: -0.001 scales to -0.1 and rounds to 0 (no sign).
+        assert_eq!(fmt_fixed2(-0.001), "0.00");
+        // SVG rect width clamps negatives to 0.0 and leaves positives unchanged.
+        let mut ir = PlotIr::new(10.0, 10.0, "t");
+        ir.push(PlotCmd::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: -5.0,
+            h: 2.0,
+            fill: None,
+            stroke: None,
+            stroke_width: 0.0,
+        });
+        ir.push(PlotCmd::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 7.5,
+            h: 2.0,
+            fill: None,
+            stroke: None,
+            stroke_width: 0.0,
+        });
+        let svg = ir.to_svg();
+        assert!(
+            svg.contains("<rect x=\"0.0\" y=\"0.0\" width=\"0.0\" height=\"2.0\" fill=\"none\"/>")
+        );
+        assert!(
+            svg.contains("<rect x=\"0.0\" y=\"0.0\" width=\"7.5\" height=\"2.0\" fill=\"none\"/>")
+        );
+    }
+}

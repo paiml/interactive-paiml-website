@@ -643,3 +643,70 @@ mod tests {
         assert!(JsonVal::Null.get("x").is_none());
     }
 }
+
+#[cfg(test)]
+mod cell_id_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn cell_id_validator_pins_64_char_bound_and_charset() {
+        // NBFormat v4.5 cell id bound is 64 bytes: 64 is the last valid length, 65 the first invalid.
+        let id64 = "a".repeat(64);
+        let id65 = "a".repeat(65);
+        assert!(is_valid_cell_id(&id64));
+        assert!(!is_valid_cell_id(&id65));
+        assert!(!is_valid_cell_id(""));
+        // Dot is outside [a-zA-Z0-9-_]; underscore and dash are inside.
+        assert!(!is_valid_cell_id("a.b"));
+        assert!(is_valid_cell_id("a_-b"));
+        // Non-ASCII letter and spaces are dropped; ASCII '-' and '_' are kept.
+        assert_eq!(sanitize_cell_id("a \u{e9} b-c_d"), "ab-c_d");
+    }
+}
+
+#[cfg(test)]
+mod apr_nb_json_fragment_pins {
+    use super::*;
+
+    #[test]
+    fn apr_nb_json_pins_execution_counts_and_dataset_order() {
+        let payload = ExportPayload {
+            slug: "fragment-pin".into(),
+            title: "Fragment pin".into(),
+            notebook_seed: 7,
+            params_spec: "view=0".into(),
+            dataset_sha256s: vec!["abc123".into(), "second_sha".into()],
+            wasm_bundle_sha256: "def456".into(),
+            git_sha: "f9d83c6".into(),
+            display_list_hash: "0123456789abcdef".into(),
+            svg: "<svg></svg>".into(),
+            assertion_ok: true,
+            assertion_msg: "OK".into(),
+            cli_command: "cargo test".into(),
+            cells: vec![
+                ExportCell {
+                    id: "unrun-md".into(),
+                    cell_type: "markdown".into(),
+                    source: "not run".into(),
+                    execution_count: None,
+                },
+                ExportCell {
+                    id: "run-code".into(),
+                    cell_type: "code".into(),
+                    source: "run twice".into(),
+                    execution_count: Some(2),
+                },
+            ],
+        };
+        let out = emit_apr_nb_json(&payload);
+        assert!(out.contains(
+            "\"id\":\"unrun-md\",\"cell_type\":\"markdown\",\"execution_count\":null,\"source\":\"not run\""
+        ));
+        assert!(out.contains(
+            "\"id\":\"run-code\",\"cell_type\":\"code\",\"execution_count\":2,\"source\":\"run twice\""
+        ));
+        assert!(out.contains(
+            "\"dataset_sha256s\":[\"abc123\",\"second_sha\"],\"wasm_bundle_sha256\":\"def456\""
+        ));
+    }
+}

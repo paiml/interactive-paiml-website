@@ -457,3 +457,103 @@ mod tests {
         assert_eq!(basal.steps(), 0);
     }
 }
+
+#[cfg(test)]
+mod pulse_and_pool_error_pins {
+    use super::*;
+    const TOL: f64 = 1e-9;
+
+    #[test]
+    fn pool_error_is_max_over_four_pools() {
+        let base = KrebsState::initial();
+        let tca = 1.90;
+        // Backbone 0.01, pyridine 0.03, flavin 0.02, adenine 0.005: max is 0.03.
+        let mut s = base;
+        s.cit += 0.01;
+        s.nadh += 0.03;
+        s.fad -= 0.02;
+        s.atp += 0.005;
+        assert!((s.pool_conservation_error(tca) - 0.03).abs() < TOL);
+
+        // Backbone 0.25 dominates adenine 0.04.
+        let mut b = base;
+        b.suc += 0.25;
+        b.adp -= 0.04;
+        assert!((b.pool_conservation_error(tca) - 0.25).abs() < TOL);
+    }
+
+    #[test]
+    fn pulse_caps_at_0_08_and_is_proportional_below() {
+        // Initial ATP 3.10: 0.05 * 3.10 = 0.155, capped to 0.08.
+        let mut capped = KrebsSim::new(KrebsScenario::BasalRest);
+        capped.pulse_workload();
+        assert!((capped.state.atp - 3.02).abs() < TOL);
+        assert!((capped.state.adp - 0.98).abs() < TOL);
+        assert!((capped.anim_phase - 0.25).abs() < TOL);
+        assert!(capped.conservation_error() < TOL);
+
+        // ATP 1.52: 0.05 * 1.52 = 0.076, just under the cap.
+        let mut below = KrebsSim::new(KrebsScenario::BasalRest);
+        below.state.atp = 1.52;
+        below.pulse_workload();
+        assert!((below.state.atp - 1.444).abs() < TOL);
+        assert!((below.state.adp - 0.976).abs() < TOL);
+
+        // ATP 1.68: 0.05 * 1.68 = 0.084, just over the cap, so 0.08.
+        let mut above = KrebsSim::new(KrebsScenario::BasalRest);
+        above.state.atp = 1.68;
+        above.pulse_workload();
+        assert!((above.state.atp - 1.60).abs() < TOL);
+        assert!((above.state.adp - 0.98).abs() < TOL);
+    }
+}
+
+#[cfg(test)]
+mod ring_order_and_history_cadence_pins {
+    use super::*;
+    const F32_TOL: f64 = 1e-6;
+
+    #[test]
+    fn ring_array_returns_cycle_fluxes_in_ring_order() {
+        let fluxes = KrebsFluxes {
+            v_cs: 0.1,
+            v_aco: 0.2,
+            v_idh: 0.3,
+            v_kgdh: 0.4,
+            v_sl: 0.5,
+            v_sdh: 0.6,
+            v_fh: 0.7,
+            v_mdh: 0.8,
+            ..KrebsFluxes::default()
+        };
+        assert_eq!(
+            fluxes.ring_array(),
+            [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+        );
+    }
+
+    #[test]
+    fn state_array_round_trips_in_declared_field_order() {
+        let ramp = [
+            0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4,
+        ];
+        let state = KrebsState::from_array(ramp);
+        assert_eq!(state.cit, 0.1);
+        assert_eq!(state.oaa, 0.8);
+        assert_eq!(state.nadh, 1.0);
+        assert_eq!(state.atp, 1.4);
+        assert_eq!(state.to_array(), ramp);
+    }
+
+    #[test]
+    fn history_head_advances_only_on_every_second_step() {
+        let mut sim = KrebsSim::new(KrebsScenario::BasalRest);
+        assert_eq!(sim.history_head, 1);
+        // new() writes slot 0: NADH 0.60 / 1.50 = 0.40.
+        assert!((f64::from(sim.history_nadh[0]) - 0.4).abs() < F32_TOL);
+        sim.step(0.03);
+        assert_eq!(sim.history_head, 1);
+        sim.step(0.03);
+        assert_eq!(sim.history_head, 2);
+    }
+}

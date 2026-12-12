@@ -704,6 +704,42 @@ pub fn volcano_spec(
 }
 
 #[cfg(test)]
+mod bin_stat_pins_536 {
+    use super::*;
+
+    #[test]
+    fn bin_bars_map_to_pixel_rects() {
+        // Inner box x 50..378, y 52..172: map_x(v) = 50 + 82 v, map_y(v) = 172 - 30 v.
+        // Bins [0, 1.5) and [1.5, 3] hold 2 values each, so both bars top out at y 112.
+        let mut spec = histogram_spec("H", &[0.0, 1.0, 2.0, 3.0], 2, 400.0, 220.0);
+        spec.panels[0].x_domain = Domain::new(0.0, 4.0);
+        spec.panels[0].y_domain = Domain::new(0.0, 4.0);
+        let ir = compile_plot(&spec);
+        let clip = ir
+            .cmds
+            .iter()
+            .position(|cmd| matches!(cmd, PlotCmd::ClipPush { .. }))
+            .expect("panel clip push");
+        // Every value is an exact binary fraction, so whole-command equality is exact.
+        let bar = |left: f64, top: f64| PlotCmd::Rect {
+            x: left,
+            y: top,
+            w: 123.0,
+            h: 60.0,
+            fill: Some(ACCENT),
+            stroke: Some(BG_GROUND),
+            stroke_width: 0.8,
+        };
+        assert_eq!(
+            ir.cmds[clip + 1..clip + 3],
+            [bar(50.0, 112.0), bar(173.0, 112.0)]
+        );
+        // Exactly two bars: the next command after the second bar closes the clip.
+        assert!(matches!(ir.cmds[clip + 3], PlotCmd::ClipPop));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::color::BLUE;
@@ -815,37 +851,41 @@ mod tests {
 }
 
 #[cfg(test)]
-mod bin_stat_pins_536 {
+mod bar_histogram_pins_534 {
     use super::*;
 
+    fn near(got: &[f64], want: &[f64]) -> bool {
+        got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-9)
+    }
+
     #[test]
-    fn bin_bars_map_to_pixel_rects() {
-        // Inner box x 50..378, y 52..172: map_x(v) = 50 + 82 v, map_y(v) = 172 - 30 v.
-        // Bins [0, 1.5) and [1.5, 3] hold 2 values each, so both bars top out at y 112.
-        let mut spec = histogram_spec("H", &[0.0, 1.0, 2.0, 3.0], 2, 400.0, 220.0);
-        spec.panels[0].x_domain = Domain::new(0.0, 4.0);
-        spec.panels[0].y_domain = Domain::new(0.0, 4.0);
-        let ir = compile_plot(&spec);
-        let clip = ir
-            .cmds
-            .iter()
-            .position(|cmd| matches!(cmd, PlotCmd::ClipPush { .. }))
-            .expect("panel clip push");
-        // Every value is an exact binary fraction, so whole-command equality is exact.
-        let bar = |left: f64, top: f64| PlotCmd::Rect {
-            x: left,
-            y: top,
-            w: 123.0,
-            h: 60.0,
-            fill: Some(ACCENT),
-            stroke: Some(BG_GROUND),
-            stroke_width: 0.8,
-        };
-        assert_eq!(
-            ir.cmds[clip + 1..clip + 3],
-            [bar(50.0, 112.0), bar(173.0, 112.0)]
-        );
-        // Exactly two bars: the next command after the second bar closes the clip.
-        assert!(matches!(ir.cmds[clip + 3], PlotCmd::ClipPop));
+    fn bar_negative_height_domain_follows_abs() {
+        let spec = bar_spec("Bars", &[-6.0, 2.0], 400.0, 220.0);
+        let panel = &spec.panels[0];
+        // The y-max fold uses abs(), so the -6 bar sets the top: 6 * 1.1 = 6.6.
+        assert!(near(&[panel.y_domain.min, panel.y_domain.max], &[0.0, 6.6]));
+        assert!(near(&[panel.x_domain.min, panel.x_domain.max], &[0.0, 2.0]));
+        let layer = &panel.layers[0];
+        assert!(near(&layer.xs, &[0.1, 1.1]));
+        assert!(near(&layer.x2s, &[0.9, 1.9]));
+        assert!(near(&layer.ys, &[0.0, 0.0]));
+        // Heights keep their sign in the y2 positions.
+        assert!(near(&layer.y2s, &[-6.0, 2.0]));
+        assert_eq!(layer.colors.len(), 2);
+    }
+
+    #[test]
+    fn histogram_domains_follow_bin_counts() {
+        let spec = histogram_spec("Hist", &[1.0, 2.0, 2.5, 4.0], 3, 400.0, 220.0);
+        let panel = &spec.panels[0];
+        // Bin counts are [1, 2, 1]: the tallest bin is 2, so y max is 2 * 1.1.
+        assert!(near(&[panel.y_domain.min, panel.y_domain.max], &[0.0, 2.2]));
+        // Values pad by 0.02 of their span 3, giving 1 - 0.06 and 4 + 0.06.
+        assert!(near(
+            &[panel.x_domain.min, panel.x_domain.max],
+            &[0.94, 4.06]
+        ));
+        assert_eq!(panel.layers[0].stat, StatKind::Bin { bins: 3 });
+        assert_eq!(panel.layers[0].mark, MarkKind::Rect);
     }
 }
