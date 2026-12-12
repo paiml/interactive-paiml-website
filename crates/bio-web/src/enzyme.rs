@@ -310,3 +310,46 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod guard_edges {
+    use super::*;
+
+    #[test]
+    fn michaelis_menten_zero_and_negative_km_take_guard() {
+        assert!(michaelis_menten(10.0, 100.0, 0.0).abs() < 1e-12);
+        assert!(michaelis_menten(10.0, 100.0, -5.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn michaelis_menten_small_positive_km_is_not_guarded() {
+        let tiny = michaelis_menten(10.0, 100.0, 1e-9);
+        assert!((tiny - 100.0).abs() < 1e-6);
+        let half = michaelis_menten(10.0, 100.0, 10.0);
+        assert!((half - 50.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn alpha_zero_and_negative_ki_take_guard() {
+        let zero = EnzymeParams {
+            ki: 0.0,
+            ..EnzymeParams::default()
+        };
+        assert!((zero.alpha(15.0) - 1.0).abs() < 1e-12);
+        let negative = EnzymeParams {
+            ki: -5.0,
+            ..EnzymeParams::default()
+        };
+        assert!((negative.alpha(15.0) - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn alpha_small_positive_ki_is_not_guarded() {
+        let small = EnzymeParams {
+            ki: 0.001,
+            ..EnzymeParams::default()
+        };
+        assert!((small.alpha(0.5) - 501.0).abs() < 1e-9);
+        assert!((EnzymeParams::default().alpha(15.0) - 4.0).abs() < 1e-12);
+    }
+}
