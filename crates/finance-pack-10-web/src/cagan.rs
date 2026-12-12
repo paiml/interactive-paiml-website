@@ -288,3 +288,51 @@ mod funding_deficit_versus_peak_pin {
         assert!(demand.funding(7.7).is_none());
     }
 }
+
+#[cfg(test)]
+mod table_edges {
+    use super::*;
+
+    #[test]
+    fn alpha_range_is_one_to_ten() {
+        let p = &MODEL.params[0];
+        assert!(p.valid(1.0));
+        assert!(!p.valid(0.75));
+        assert!(p.valid(1.25));
+        assert!(p.valid(9.75));
+        assert!(p.valid(10.0));
+        assert!(!p.valid(10.25));
+    }
+
+    #[test]
+    fn inflation_range_is_zero_to_150() {
+        let p = &MODEL.params[1];
+        assert!(p.valid(0.0));
+        assert!(!p.valid(-1.0));
+        assert!(p.valid(0.5));
+        assert!(p.valid(149.0));
+        assert!(p.valid(150.0));
+        assert!(!p.valid(151.0));
+    }
+
+    #[test]
+    fn money_range_is_twenty_to_200() {
+        let p = &MODEL.params[2];
+        assert!(p.valid(20.0));
+        assert!(!p.valid(15.0));
+        assert!(p.valid(22.5));
+        assert!(p.valid(195.0));
+        assert!(p.valid(200.0));
+        assert!(!p.valid(205.0));
+    }
+
+    #[test]
+    fn deficit_range_is_half_to_fifteen() {
+        let p = &MODEL.params[3];
+        assert!(p.valid(0.5));
+        assert!(!p.valid(0.25));
+        assert!(p.valid(14.75));
+        assert!(p.valid(15.0));
+        assert!(!p.valid(15.25));
+    }
+}
