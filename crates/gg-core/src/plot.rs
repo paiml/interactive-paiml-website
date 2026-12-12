@@ -853,3 +853,43 @@ mod bar_histogram_pins_534 {
         assert_eq!(panel.layers[0].mark, MarkKind::Rect);
     }
 }
+
+#[cfg(test)]
+mod volcano_pins_535 {
+    use super::*;
+    fn close(actual: &[f64], expected: &[f64]) {
+        assert_eq!(actual.len(), expected.len(), "{actual:?}");
+        for (a, e) in actual.iter().zip(expected) {
+            assert!((a - e).abs() < 1e-9, "{actual:?} != {expected:?}");
+        }
+    }
+
+    #[test]
+    fn highlight_flips_exactly_at_both_thresholds() {
+        let lfc = [1.0, -1.0, 0.98, 1.02];
+        let nlq = [2.0, 2.05, 3.0, 1.95];
+        let labels: [String; 4] = ["a".into(), "b".into(), "c".into(), "d".into()];
+        let spec = volcano_spec("V", &lfc, &nlq, &labels, (1.0, 2.0), 400.0, 220.0);
+        let colors = &spec.panels[0].layers[0].colors;
+        assert_eq!(colors.as_slice(), [CORAL, CORAL, TEXT_MUTED, TEXT_MUTED]);
+    }
+
+    #[test]
+    fn threshold_lines_drop_only_outside_the_axes() {
+        let lfc = [1.0, -1.0, 0.99];
+        let nlq = [2.0, 1.0, 5.0];
+        let labels: [String; 3] = ["a".into(), "b".into(), "c".into()];
+        let far_fc = volcano_spec("V", &lfc, &nlq, &labels, (5.0, 2.0), 400.0, 220.0);
+        let horiz = &far_fc.panels[0].layers[1];
+        close(&horiz.xs, &[-1.2]);
+        close(&horiz.ys, &[2.0]);
+        close(&horiz.x2s, &[1.2]);
+        close(&horiz.y2s, &[2.0]);
+        let far_q = volcano_spec("V", &lfc, &nlq, &labels, (1.0, 9.0), 400.0, 220.0);
+        let verts = &far_q.panels[0].layers[1];
+        close(&verts.xs, &[-1.0, 1.0]);
+        close(&verts.ys, &[0.6, 0.6]);
+        close(&verts.x2s, &[-1.0, 1.0]);
+        close(&verts.y2s, &[5.4, 5.4]);
+    }
+}
