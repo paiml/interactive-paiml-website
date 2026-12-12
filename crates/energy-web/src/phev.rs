@@ -265,3 +265,34 @@ mod tests {
         assert!(saw_regen, "expected regenerative braking phase");
     }
 }
+
+#[cfg(test)]
+mod regen_store_cap_loss_split_pin {
+    use super::*;
+
+    #[test]
+    fn handle_regen_stores_at_efficiency_when_headroom_is_ample() {
+        let mut sim = PhevPowertrainSim::new();
+        sim.p_wheel_kw = -100.0;
+        sim.handle_regen(0.5, 1764.0, 3990.0);
+        assert!((sim.soc - 3.0 / 7.0).abs() < 1e-9);
+        assert!((sim.e_braking_kj - 50.0).abs() < 1e-9);
+        assert!((sim.e_regen_kj - 36.0).abs() < 1e-9);
+        assert!((sim.e_losses_kj - 14.0).abs() < 1e-9);
+        assert!((sim.p_motor_kw + 72.0).abs() < 1e-9);
+        assert_eq!(sim.mode, PhevMode::RegenBraking);
+    }
+
+    #[test]
+    fn handle_regen_caps_store_at_soc_max_headroom() {
+        let mut sim = PhevPowertrainSim::new();
+        sim.p_wheel_kw = -100.0;
+        sim.handle_regen(0.5, 3980.0, 3990.0);
+        assert!((sim.soc - 0.95).abs() < 1e-9);
+        assert!((sim.e_braking_kj - 50.0).abs() < 1e-9);
+        assert!((sim.e_regen_kj - 10.0).abs() < 1e-9);
+        assert!((sim.e_losses_kj - 40.0).abs() < 1e-9);
+        assert!((sim.p_motor_kw + 20.0).abs() < 1e-9);
+        assert_eq!(sim.mode, PhevMode::RegenBraking);
+    }
+}
