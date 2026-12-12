@@ -1312,4 +1312,28 @@ mod wrap_se2_tests {
         assert_vec_near(fwd, (1.0, 0.0, 0.0), TOL_AXIS, "se2_axes(PI/2).fwd");
         assert_vec_near(right, (0.0, 0.0, 1.0), TOL_AXIS, "se2_axes(PI/2).right");
     }
+
+    #[test]
+    fn se2_axes_negative_quarter_turn_points_minus_x() {
+        let (fwd, right) = se2_axes(-std::f32::consts::FRAC_PI_2);
+        assert_vec_near(fwd, (-1.0, 0.0, 0.0), TOL_AXIS, "se2_axes(-PI/2).fwd");
+        assert_vec_near(right, (0.0, 0.0, -1.0), TOL_AXIS, "se2_axes(-PI/2).right");
+    }
+
+    #[test]
+    fn se2_axes_half_turn_reverses_both_axes() {
+        let (fwd, right) = se2_axes(std::f32::consts::PI);
+        assert_vec_near(fwd, (0.0, 0.0, 1.0), TOL_AXIS, "se2_axes(PI).fwd");
+        assert_vec_near(right, (-1.0, 0.0, 0.0), TOL_AXIS, "se2_axes(PI).right");
+    }
+
+    #[test]
+    fn wrap_angle_folds_large_negative_input_up_by_tau() {
+        let got = wrap_angle(-4.0);
+        let want = -4.0 + std::f32::consts::TAU;
+        assert!(
+            (got - want).abs() < TOL_WRAP,
+            "wrap_angle(-4.0) should be -4.0 + TAU, got {got}"
+        );
+    }
 }
