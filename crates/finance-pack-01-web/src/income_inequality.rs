@@ -614,5 +614,10 @@ mod lorenz_pareto_exact_pins {
         let mut sim = IncomeInequalitySim::new(InequalityScenario::Census2023);
         sim.params.pareto_alpha = 2.0;
         assert!((sim.pareto_tail_gini() - 1.0 / 3.0).abs() < 1e-12);
+
+        // Second alpha point kills forms equal at alpha 2 (alpha + 1, alpha^2 - 1).
+        // alpha 3.0: 1 / (2 * 3 - 1) = 1 / 5 = 0.2.
+        sim.params.pareto_alpha = 3.0;
+        assert!((sim.pareto_tail_gini() - 0.2).abs() < 1e-12);
     }
 }
