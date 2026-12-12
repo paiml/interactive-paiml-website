@@ -437,3 +437,20 @@ mod tests {
         assert_eq!((fw, fh), (640, 360));
     }
 }
+
+#[cfg(test)]
+mod clamp_f64_or_bounds_pin {
+    use super::*;
+
+    #[test]
+    fn clamp_f64_or_bounds_and_two_decimal_rounding_are_pinned() {
+        let above_high = clamp_f64_or(5.2, 1.0, 5.0, 2.5);
+        assert!((above_high - 5.0).abs() < 1e-9);
+        let inside_high = clamp_f64_or(4.8, 1.0, 5.0, 2.5);
+        assert!((inside_high - 4.8).abs() < 1e-9);
+        let below_low = clamp_f64_or(0.96, 1.0, 5.0, 2.5);
+        assert!((below_low - 1.0).abs() < 1e-9);
+        let inside_low = clamp_f64_or(1.04, 1.0, 5.0, 2.5);
+        assert!((inside_low - 1.04).abs() < 1e-9);
+    }
+}
