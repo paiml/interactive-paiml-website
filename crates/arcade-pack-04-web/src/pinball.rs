@@ -1031,3 +1031,46 @@ mod tests {
         assert!(game.invariant_ok());
     }
 }
+
+#[cfg(test)]
+mod clamp_speed_ceiling_edges {
+    use super::PinballGame;
+
+    #[test]
+    fn clamp_valid_speed_pins_max_ball_speed_edge() {
+        let mut g = PinballGame::new(8017);
+        g.params.max_ball_speed = 300.0;
+        g.vx = 180.0;
+        g.vy = 240.0; // AT: speed 300, unchanged
+        g.clamp_valid_speed();
+        assert!((g.vx - 180.0).abs() < 1e-9 && (g.vy - 240.0).abs() < 1e-9);
+        g.vx = 180.6;
+        g.vy = 240.8; // one step over: speed 301, both operands scaled to 180 and 240
+        g.clamp_valid_speed();
+        assert!((g.vx - 180.0).abs() < 1e-9 && (g.vy - 240.0).abs() < 1e-9);
+        g.vx = 0.0;
+        g.vy = 299.0; // one step under: unchanged
+        g.clamp_valid_speed();
+        assert!((g.vy - 299.0).abs() < 1e-9 && g.vx.abs() < 1e-9);
+    }
+
+    #[test]
+    fn clamp_invalid_speed_pins_1e5_edge() {
+        let mut g = PinballGame::new(8017);
+        g.vx = 100_000.0;
+        g.vy = 0.0; // AT: unchanged
+        g.clamp_invalid_speed();
+        assert!((g.vx - 100_000.0).abs() < 1e-6);
+        g.vx = 100_001.0; // one step over: scaled to 100_000
+        g.clamp_invalid_speed();
+        assert!((g.vx - 100_000.0).abs() < 1e-6);
+        g.vx = 60_000.6;
+        g.vy = 80_000.8; // speed 100_001, both operands scaled to 60_000 and 80_000
+        g.clamp_invalid_speed();
+        assert!((g.vx - 60_000.0).abs() < 1e-6 && (g.vy - 80_000.0).abs() < 1e-6);
+        g.vx = 0.0;
+        g.vy = 99_999.5; // one step under 1e5: unchanged
+        g.clamp_invalid_speed();
+        assert!((g.vy - 99_999.5).abs() < 1e-6);
+    }
+}
