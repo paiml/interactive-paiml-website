@@ -1462,3 +1462,82 @@ mod tests {
         assert_eq!(g_rec.status, GameStatus::Victory);
     }
 }
+
+#[cfg(test)]
+mod bounds_and_projection_limit_pins_833 {
+    use super::*;
+
+    fn valid(cols: u32, rows: u32, mine_count: u32, clue_offset: i32, ai_hz: f64) -> bool {
+        MinesweeperParams {
+            cols,
+            rows,
+            mine_count,
+            clue_offset,
+            ai_hz,
+        }
+        .bounds_valid()
+    }
+
+    #[test]
+    fn bounds_valid_pins_grid_mine_clue_and_ai_hz_edges() {
+        assert!(valid(12, 9, 16, 0, 5.0));
+        // cols 6..=14; max_mines_for(14, 9) = 126 / 5 = 25
+        assert!(valid(14, 9, 16, 0, 5.0));
+        assert!(!valid(15, 9, 16, 0, 5.0));
+        // max_mines_for(6, 9) = 54 / 5 = 10
+        assert!(valid(6, 9, 4, 0, 5.0));
+        assert!(!valid(5, 9, 4, 0, 5.0));
+        // rows 6..=10; max_mines_for(12, 6) = 72 / 5 = 14
+        assert!(valid(12, 10, 16, 0, 5.0));
+        assert!(!valid(12, 11, 16, 0, 5.0));
+        assert!(valid(12, 6, 4, 0, 5.0));
+        assert!(!valid(12, 5, 4, 0, 5.0));
+        // mines 4..=max_mines_for(12, 9) = 108 / 5 = 21
+        assert!(valid(12, 9, 21, 0, 5.0));
+        assert!(!valid(12, 9, 22, 0, 5.0));
+        assert!(valid(12, 9, 4, 0, 5.0));
+        assert!(!valid(12, 9, 3, 0, 5.0));
+        // clue_offset must be exactly 0
+        assert!(!valid(12, 9, 16, 1, 5.0));
+        assert!(!valid(12, 9, 16, -1, 5.0));
+        // ai_hz 1.0..=12.0, inclusive at both ends
+        assert!(valid(12, 9, 16, 0, 1.0));
+        assert!(!valid(12, 9, 16, 0, 0.99));
+        assert!(!valid(12, 9, 16, 0, 0.95));
+        assert!(valid(12, 9, 16, 0, 12.0));
+        assert!(!valid(12, 9, 16, 0, 12.01));
+        assert!(!valid(12, 9, 16, 0, 12.6));
+    }
+
+    #[test]
+    fn project_params_clamps_grid_mines_clue_and_ai_hz_at_both_ends() {
+        let mut high = MinesweeperParams {
+            cols: 20,
+            rows: 2,
+            mine_count: 200,
+            clue_offset: 3,
+            ai_hz: 12.6,
+        };
+        project_params(&mut high);
+        assert_eq!(high.cols, 14);
+        assert_eq!(high.rows, 6);
+        // max_mines_for(14, 6) = 84 / 5 = 16
+        assert_eq!(high.mine_count, 16);
+        assert_eq!(high.clue_offset, 0);
+        assert!((high.ai_hz - 12.0).abs() < 1e-9);
+
+        let mut low = MinesweeperParams {
+            cols: 5,
+            rows: 11,
+            mine_count: 3,
+            clue_offset: 0,
+            ai_hz: 0.5,
+        };
+        project_params(&mut low);
+        assert_eq!(low.cols, 6);
+        assert_eq!(low.rows, 10);
+        // max_mines_for(6, 10) = 60 / 5 = 12; 3 mines raised to MIN_MINES 4
+        assert_eq!(low.mine_count, 4);
+        assert!((low.ai_hz - 1.0).abs() < 1e-9);
+    }
+}
