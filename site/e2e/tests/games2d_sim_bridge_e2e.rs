@@ -130,15 +130,20 @@ async fn verify_bridge(page: &CdpPage, log: &CdpErrorLog, srv: &StaticSiteServer
     );
 
     for (w, h) in [(1920, 1080), (2560, 1440)] {
-        let expr = format!(
-            "(() => {{ const s = window.__paimlSim; s.setSize({w}, {h}); s.render(); \
-             const c = document.querySelector('canvas[data-sim-preset]'); return [c.width, c.height]; }})()"
-        );
-        assert_eq!(
-            eval(page, &expr).await,
-            json!([w, h]),
-            "{route}: setSize({w}, {h})"
-        );
+        eval(page, &format!("window.__paimlSim.setSize({w}, {h})")).await;
+        eval(page, "window.__paimlSim.render()").await;
+        let cw = eval(
+            page,
+            "document.querySelector('canvas[data-sim-preset]').width",
+        )
+        .await;
+        let ch = eval(
+            page,
+            "document.querySelector('canvas[data-sim-preset]').height",
+        )
+        .await;
+        assert_eq!(cw, json!(w), "{route}: setSize({w}, {h}) width");
+        assert_eq!(ch, json!(h), "{route}: setSize({w}, {h}) height");
     }
 
     eval(page, "window.__paimlSim.setManualStep(true)").await;
