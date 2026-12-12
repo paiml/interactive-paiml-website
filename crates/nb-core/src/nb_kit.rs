@@ -425,3 +425,39 @@ mod tests {
         let _ = lock_lists(&dir, "x", "abc");
     }
 }
+
+#[cfg(test)]
+mod grid_solve_parse_pins {
+    use super::*;
+
+    #[test]
+    fn grid_gives_n_plus_one_exact_fractions() {
+        assert_eq!(grid(0.0, 1.0, 4), vec![0.0, 0.25, 0.5, 0.75, 1.0]);
+    }
+
+    #[test]
+    fn solve2_handles_a_non_trivial_and_a_negative_determinant() {
+        // det = 5 here: x = 1, y = 3 satisfies 2x + y = 5 and x + 3y = 10.
+        assert_eq!(solve2(2.0, 1.0, 3.0, 5.0, 10.0), Some((1.0, 3.0)));
+        // det = -1 here: [0 1; 1 0] (3, 2) = (2, 3).
+        assert_eq!(solve2(0.0, 1.0, 0.0, 2.0, 3.0), Some((3.0, 2.0)));
+    }
+
+    #[test]
+    fn parse_params_rounds_zero_decimal_and_keeps_two_decimal_values() {
+        let table = [param("n", 3.0, 0.0, 9.0, 0), param("x", 0.5, -1.0, 1.0, 2)];
+        let p = parse_params(table, "n=4.6\nx=0.456").unwrap();
+        assert_eq!(p[0].value, 5.0);
+        assert!((p[1].value - 0.456).abs() < 1e-9);
+    }
+
+    #[test]
+    fn parse_params_accepts_the_upper_bound_and_rejects_past_it() {
+        let table = [param("n", 3.0, 0.0, 9.0, 0)];
+        assert_eq!(parse_params(table, "n=9").unwrap()[0].value, 9.0);
+        assert_eq!(
+            parse_params(table, "n=9.4").unwrap_err(),
+            "value is out of range"
+        );
+    }
+}
