@@ -1153,3 +1153,36 @@ mod tests {
         assert!(m_scaled.contains("scale=2.50"));
     }
 }
+
+#[cfg(test)]
+mod contract_threshold_edge_pins {
+    use super::*;
+    use crate::train;
+
+    const THRESHOLD_FALSIFIED: &str = "FALSIFIED: threshold must lie in [0.05, 0.95]";
+
+    fn threshold_spec(value: &str) -> String {
+        format!("threshold={value}\n")
+    }
+
+    #[test]
+    fn threshold_bounds_are_0_05_and_0_95_inclusive() {
+        let ols = AprModel::Ols(train::build_ols_model());
+        let below_low = ols.eval_contract(&threshold_spec("0.0475"));
+        assert_eq!(
+            below_low.expect_err("0.0475 is below 0.05"),
+            THRESHOLD_FALSIFIED
+        );
+        let inside_low = ols
+            .eval_contract(&threshold_spec("0.0525"))
+            .expect("0.0525 is inside");
+        assert!((inside_low.0[2] - 0.0525).abs() < 1e-6);
+        assert!(ols.eval_contract(&threshold_spec("0.05")).is_ok());
+        assert!(ols.eval_contract(&threshold_spec("0.95")).is_ok());
+        let above_high = ols.eval_contract(&threshold_spec("0.9525"));
+        assert_eq!(
+            above_high.expect_err("0.9525 is above 0.95"),
+            THRESHOLD_FALSIFIED
+        );
+    }
+}
