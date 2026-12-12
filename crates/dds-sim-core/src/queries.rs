@@ -790,5 +790,6 @@ mod fanout_and_season_clamp_pins {
     fn team_goal_totals_season_nine_equals_season_seven() {
         let db = SoccerDb::generate(DEFAULT_SEED);
         assert_eq!(db.team_goal_totals(1, 9), db.team_goal_totals(1, 7));
+        assert_eq!(db.team_goal_totals(1, 7).len(), 20);
     }
 }
