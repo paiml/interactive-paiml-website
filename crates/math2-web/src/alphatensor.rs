@@ -475,3 +475,44 @@ mod tests {
         assert_eq!(sim.steps(), 0);
     }
 }
+
+#[cfg(test)]
+mod frame_tick_threshold_tests {
+    use super::*;
+
+    #[test]
+    fn step_0_0799_sec_keeps_factor_zero() {
+        let mut sim = AlphaTensorSim::default();
+        sim.step(0.0799);
+        assert_eq!(sim.active_factor, 0);
+    }
+
+    #[test]
+    fn step_0_08_sec_advances_factor_to_one() {
+        let mut sim = AlphaTensorSim::default();
+        sim.step(0.08);
+        assert_eq!(sim.active_factor, 1);
+    }
+
+    #[test]
+    fn forty_seventh_tick_wraps_factor_to_zero_and_adds_verified_pair() {
+        let mut sim = AlphaTensorSim::default();
+        for _ in 0..46 {
+            sim.step(0.08);
+        }
+        assert_eq!(sim.active_factor, 46);
+        assert_eq!(sim.verified_pairs, 1);
+        sim.step(0.08);
+        assert_eq!(sim.active_factor, 0);
+        assert_eq!(sim.verified_pairs, 2);
+    }
+
+    #[test]
+    fn two_steps_of_0_05_sec_carry_accumulator_to_tick() {
+        let mut sim = AlphaTensorSim::default();
+        sim.step(0.05);
+        assert_eq!(sim.active_factor, 0);
+        sim.step(0.05);
+        assert_eq!(sim.active_factor, 1);
+    }
+}
