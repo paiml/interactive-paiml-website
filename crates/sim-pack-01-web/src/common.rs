@@ -515,5 +515,8 @@ mod clamp_f64_or_3_lower_bound_pins {
 
         let inside = clamp_f64_or_3(0.94, 0.1, 1.0, 0.5);
         assert!((inside - 0.94).abs() < 1e-9);
+
+        let fine = clamp_f64_or_3(0.9994, 0.1, 1.0, 0.5);
+        assert!((fine - 0.999).abs() < 1e-9);
     }
 }
