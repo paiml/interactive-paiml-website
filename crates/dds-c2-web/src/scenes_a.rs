@@ -548,3 +548,30 @@ pub fn build_poisson_fit_bars(pois: &PoissonFit, p: &SceneParams, batch: &mut Sc
     );
     batch.point_size = 11.0;
 }
+
+#[cfg(test)]
+mod anim_ease_floor_cap_tests_836 {
+    use super::anim_ease;
+
+    fn assert_close(got: f32, want: f32, tol: f32) {
+        assert!((got - want).abs() < tol, "got {got}, want {want}");
+    }
+
+    #[test]
+    fn anim_ease_floor_quarter_and_cap_at_one_dur_16() {
+        // Floor 0.25 on dur 16.0: t 3.8 gives ratio 0.2375 (floored to 0.25), t 4.0 gives exactly 0.25.
+        assert_close(anim_ease(None, false, 4.0, 16.0, 0.25), 0.578_125, 1e-6);
+        assert_close(anim_ease(None, false, 3.8, 16.0, 0.25), 0.578_125, 1e-6);
+        // Ratio 0.2625 sits 5 percent above the floor: 1 - 0.7375^3 = 0.598869140625.
+        assert_close(anim_ease(None, false, 4.2, 16.0, 0.25), 0.598_869_1, 1e-5);
+        // Cap at 1.0: t 16.0 gives ratio 1.0; t 15.2 gives ratio 0.95, result 1 - 0.05^3.
+        assert_close(anim_ease(None, false, 16.0, 16.0, 0.25), 1.0, 1e-6);
+        assert_close(anim_ease(None, false, 15.2, 16.0, 0.25), 0.999_875, 1e-6);
+    }
+
+    #[test]
+    fn anim_ease_override_wins_and_reduced_motion_returns_one() {
+        assert_close(anim_ease(Some(0.3), false, 0.0, 16.0, 0.25), 0.3, 1e-6);
+        assert_close(anim_ease(None, true, 0.0, 16.0, 0.25), 1.0, 1e-6);
+    }
+}
