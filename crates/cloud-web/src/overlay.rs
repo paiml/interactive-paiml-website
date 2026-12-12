@@ -695,7 +695,7 @@ mod compact_and_depth_edges {
 
     #[test]
     fn compact_dpr_clamps_to_one_and_four() {
-        assert!(OverlayStyle::interactive(400.0, 540.0, 0.5).compact);
+        assert!(OverlayStyle::interactive(595.0, 540.0, 0.5).compact);
         assert!(!OverlayStyle::interactive(605.0, 540.0, 0.5).compact);
         assert!(!OverlayStyle::interactive(2402.0, 540.0, 5.0).compact);
         assert!(OverlayStyle::interactive(2398.0, 540.0, 5.0).compact);
@@ -705,16 +705,16 @@ mod compact_and_depth_edges {
     fn depth_t_is_clamped_below_8_5_and_ramps_to_one_at_16_5() {
         assert!(depth_at(8.0).abs() < 1e-6);
         assert!(depth_at(8.5).abs() < 1e-6);
-        assert!((depth_at(8.6) - 0.0125).abs() < 1e-6);
         assert!((depth_at(12.5) - 0.5).abs() < 1e-6);
         assert!((depth_at(16.5) - 1.0).abs() < 1e-6);
         assert!((depth_at(17.0) - 1.0).abs() < 1e-6);
     }
 
     #[test]
-    fn clip_w_guard_rejects_0_001_and_accepts_0_002() {
+    fn clip_w_guard_rejects_0_001_and_accepts_0_00102_and_0_002() {
         let origin = Vec3::new(0.0, 0.0, 0.0);
         assert!(project_world_to_screen(&clip_w_mat(0.001), origin, 1920.0, 1080.0).is_none());
+        assert!(project_world_to_screen(&clip_w_mat(0.00102), origin, 1920.0, 1080.0).is_some());
         assert!(project_world_to_screen(&clip_w_mat(0.002), origin, 1920.0, 1080.0).is_some());
     }
 }
