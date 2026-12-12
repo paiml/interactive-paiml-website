@@ -326,3 +326,31 @@ mod tests {
         assert!(!vp.hex_visible(1300.0, 100.0, 10.0, 160.0));
     }
 }
+
+#[cfg(test)]
+mod albers_usa_classify_box_edges {
+    use super::*;
+
+    #[test]
+    fn classify_pins_each_box_edge_and_the_point_just_outside() {
+        let proj = AlbersUsa::new();
+        // Lower 48 top edge (lat 50.5 inclusive) and 53.0 (outside every box).
+        assert_eq!(proj.classify(50.5, -100.0), Some(SubRegion::Lower48));
+        assert_eq!(proj.classify(53.0, -100.0), None);
+        // Lower 48 bottom edge (lat 24.0 inclusive) and 22.8 (outside every box).
+        assert_eq!(proj.classify(24.0, -100.0), Some(SubRegion::Lower48));
+        assert_eq!(proj.classify(22.8, -100.0), None);
+        // Lower 48 east edge (lon -66.0 inclusive) and -62.7 (outside every box).
+        assert_eq!(proj.classify(40.0, -66.0), Some(SubRegion::Lower48));
+        assert_eq!(proj.classify(40.0, -62.7), None);
+        // Alaska lon edge (-129.0 inclusive) and -127.5 (outside every box).
+        assert_eq!(proj.classify(60.0, -129.0), Some(SubRegion::Alaska));
+        assert_eq!(proj.classify(60.0, -127.5), None);
+        // Hawaii lat edge (18.5 inclusive) and 17.6 (outside every box).
+        assert_eq!(proj.classify(18.5, -157.0), Some(SubRegion::Hawaii));
+        assert_eq!(proj.classify(17.6, -157.0), None);
+        // Alaska lat edge (51.0 inclusive) and 48.5 (below the Lower 48 top, outside the 50.5-51.0 gap).
+        assert_eq!(proj.classify(51.0, -150.0), Some(SubRegion::Alaska));
+        assert_eq!(proj.classify(48.5, -150.0), None);
+    }
+}
