@@ -582,6 +582,11 @@ mod bounds_valid_pins {
         }
         .bounds_valid());
         assert!(LifeParams {
+            born_mask: 508,
+            ..base
+        }
+        .bounds_valid());
+        assert!(LifeParams {
             born_mask: 510,
             ..base
         }
@@ -616,6 +621,11 @@ mod bounds_valid_pins {
             ..base
         }
         .bounds_valid());
+        assert!(LifeParams {
+            survive_mask: 510,
+            ..base
+        }
+        .bounds_valid());
         assert!(!LifeParams {
             survive_mask: 512,
             ..base
@@ -633,6 +643,11 @@ mod bounds_valid_pins {
             ..base
         }
         .bounds_valid());
+        assert!(LifeParams {
+            tick_hz: 59,
+            ..base
+        }
+        .bounds_valid());
         assert!(!LifeParams {
             tick_hz: 61,
             ..base
@@ -646,6 +661,7 @@ mod bounds_valid_pins {
         assert!(!LifeParams { grid_w: 15, ..base }.bounds_valid());
         assert!(LifeParams { grid_w: 16, ..base }.bounds_valid());
         assert!(LifeParams { grid_w: 64, ..base }.bounds_valid());
+        assert!(LifeParams { grid_w: 63, ..base }.bounds_valid());
         assert!(!LifeParams { grid_w: 65, ..base }.bounds_valid());
     }
 
@@ -655,6 +671,7 @@ mod bounds_valid_pins {
         assert!(!LifeParams { grid_h: 15, ..base }.bounds_valid());
         assert!(LifeParams { grid_h: 16, ..base }.bounds_valid());
         assert!(LifeParams { grid_h: 36, ..base }.bounds_valid());
+        assert!(LifeParams { grid_h: 35, ..base }.bounds_valid());
         assert!(!LifeParams { grid_h: 37, ..base }.bounds_valid());
     }
 }
