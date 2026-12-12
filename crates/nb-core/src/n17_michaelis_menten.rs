@@ -426,4 +426,11 @@ mod verdict_claim_threshold_862 {
     fn claim_fails_at_four_point_seven_five_percent_off() {
         assert!(!claim_holds_with_burk_vmax(104.75));
     }
+
+    /// Straight-line Vmax 95.0 is 5.0 percent below the direct 100.0, so the absolute gap
+    /// holds at the threshold too.
+    #[test]
+    fn claim_holds_exactly_at_five_percent_below() {
+        assert!(claim_holds_with_burk_vmax(95.0));
+    }
 }
