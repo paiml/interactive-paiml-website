@@ -1101,3 +1101,25 @@ mod tests {
         assert!(ctrl.should_update_readout(500.0));
     }
 }
+
+#[cfg(test)]
+mod perspective_rh_matrix_pins {
+    use super::*;
+
+    fn assert_matrix_close(actual: [f32; 16], expected: [f32; 16]) {
+        for (idx, (got, want)) in actual.iter().zip(expected.iter()).enumerate() {
+            assert!((got - want).abs() < 1e-5, "element {idx}: {got} != {want}");
+        }
+    }
+
+    #[test]
+    fn perspective_fov90_aspect1_near1_far3_matches_hand_trace() {
+        let proj = perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, 1.0, 3.0);
+        assert_matrix_close(
+            proj,
+            [
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -2.0, -1.0, 0.0, 0.0, -3.0, 0.0,
+            ],
+        );
+    }
+}
