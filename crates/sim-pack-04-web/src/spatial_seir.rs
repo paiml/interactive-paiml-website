@@ -830,4 +830,12 @@ mod coupled_bounds_pin {
         enforce_coupled_bounds(&mut p);
         assert!((p.dt - 0.431).abs() < EPS);
     }
+
+    #[test]
+    fn rate_0_952_8_clamps_dt_to_0_431() {
+        // 2.203*0.432_5 = 0.9528 is over 0.950: dt = floor3(0.950 / 2.203) = 0.431.
+        let mut p = params(0.8, 0.7, 0.703, 0.0, 0.432_5);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.431).abs() < EPS);
+    }
 }
