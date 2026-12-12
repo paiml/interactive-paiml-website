@@ -193,3 +193,44 @@ mod tests {
         assert!(sim.invariant_holds());
     }
 }
+
+#[cfg(test)]
+mod dt_clamp_bounds {
+    use super::*;
+
+    const TOLERANCE: f64 = 1.0e-12;
+
+    fn stepped_once(dt: f64) -> NuclearReactorSim {
+        let mut sim = NuclearReactorSim::new();
+        sim.step(dt);
+        sim
+    }
+
+    #[test]
+    fn upper_clamp_caps_dt_at_0_05() {
+        let clamped = stepped_once(0.0525);
+        assert!((clamped.sim_time - 0.05).abs() < TOLERANCE);
+        assert_eq!(clamped.steps, 1);
+        let inside = stepped_once(0.0475);
+        assert!((inside.sim_time - 0.0475).abs() < TOLERANCE);
+        assert_eq!(inside.steps, 1);
+        let mut two = stepped_once(0.0525);
+        two.step(0.0475);
+        assert!((two.sim_time - 0.0975).abs() < TOLERANCE);
+        assert_eq!(two.steps, 2);
+    }
+
+    #[test]
+    fn lower_clamp_floors_dt_at_0_001() {
+        let clamped = stepped_once(0.000_95);
+        assert!((clamped.sim_time - 0.001).abs() < TOLERANCE);
+        assert_eq!(clamped.steps, 1);
+        let inside = stepped_once(0.001_05);
+        assert!((inside.sim_time - 0.001_05).abs() < TOLERANCE);
+        assert_eq!(inside.steps, 1);
+        let mut two = stepped_once(0.000_95);
+        two.step(0.001_05);
+        assert!((two.sim_time - 0.002_05).abs() < TOLERANCE);
+        assert_eq!(two.steps, 2);
+    }
+}
