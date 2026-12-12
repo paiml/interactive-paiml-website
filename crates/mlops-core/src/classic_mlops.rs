@@ -372,3 +372,21 @@ pub fn compute_feature_store(
         exceeds_ram_budget: online_ram_gib > ram_budget_gib.max(0.0),
     }
 }
+
+#[cfg(test)]
+mod ece_retrain_cap_pin_802 {
+    use super::compute_drift_metrics;
+
+    // One bin of weight 1.0 makes psi and ks 0, so only ECE can trigger retrain.
+    #[test]
+    fn ece_076_below_cap_does_not_recommend_retrain() {
+        let report = compute_drift_metrics(&[1.0], &[1.0], &[0.5], &[0.4205], 0.0);
+        assert!(!report.retrain_recommended);
+    }
+
+    #[test]
+    fn ece_084_above_cap_recommends_retrain() {
+        let report = compute_drift_metrics(&[1.0], &[1.0], &[0.5], &[0.4195], 0.0);
+        assert!(report.retrain_recommended);
+    }
+}
