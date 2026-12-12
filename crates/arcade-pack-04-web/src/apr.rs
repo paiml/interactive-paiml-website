@@ -334,3 +334,26 @@ mod tests {
         assert!(PolicyMlp::decode_apr(&nan_blob, None).is_err());
     }
 }
+
+#[cfg(test)]
+mod sigmoid_lower_cap_pin {
+    use super::*;
+
+    const TOL: f32 = 1e-20;
+
+    #[test]
+    fn sigmoid_at_minus_30_equals_one_over_one_plus_exp_30() {
+        let expected = 1.0 / (1.0 + 30.0_f32.exp());
+        assert!((sigmoid(-30.0) - expected).abs() < TOL);
+    }
+
+    #[test]
+    fn sigmoid_at_minus_31_equals_sigmoid_at_minus_30() {
+        assert!((sigmoid(-31.0) - sigmoid(-30.0)).abs() < TOL);
+    }
+
+    #[test]
+    fn sigmoid_at_minus_29_is_greater_than_sigmoid_at_minus_30() {
+        assert!(sigmoid(-29.0) > sigmoid(-30.0));
+    }
+}
