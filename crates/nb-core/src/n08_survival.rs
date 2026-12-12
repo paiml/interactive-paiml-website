@@ -381,3 +381,38 @@ mod tests {
         crate::stat_lab::bench::check("N08", &FIELDS);
     }
 }
+
+#[cfg(test)]
+mod median_cut_tests {
+    use super::*;
+
+    /// One week (week 5) with one patient at risk per arm and no relapse; only the 6-MP
+    /// remission share varies.
+    fn week_five_with_remission(share: f64) -> Vec<Week> {
+        vec![Week {
+            week: 5,
+            at_risk: [1.0, 1.0],
+            relapses: [0.0, 0.0],
+            remission: [share, 1.0],
+            z: 0.0,
+        }]
+    }
+
+    /// Remission 0.525 is 5 percent over the 0.5 cut, so the median is not reached.
+    #[test]
+    fn median_five_percent_over_the_cut_is_not_reached() {
+        assert_eq!(median(&week_five_with_remission(0.525), 0), "not reached");
+    }
+
+    /// Remission 0.475 is 5 percent under the 0.5 cut, so the median is week 5.
+    #[test]
+    fn median_five_percent_under_the_cut_is_week_five() {
+        assert_eq!(median(&week_five_with_remission(0.475), 0), "5");
+    }
+
+    /// Remission exactly 0.5 sits on the cut and the comparison is inclusive, so week 5.
+    #[test]
+    fn median_exactly_at_the_cut_is_week_five() {
+        assert_eq!(median(&week_five_with_remission(0.5), 0), "5");
+    }
+}
