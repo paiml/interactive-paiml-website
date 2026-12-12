@@ -789,3 +789,22 @@ mod merge_ratio_three_and_slide_direction_pins {
         assert_eq!(apply_slide(&board, SlideDir::Down, 2), (fallen, 0, 0, true));
     }
 }
+
+#[cfg(test)]
+mod nearest_pow2_clamped_pins {
+    use super::nearest_pow2_clamped;
+
+    #[test]
+    fn tie_keeps_lower_power_and_low_inputs_clamp_to_lo() {
+        assert_eq!(nearest_pow2_clamped(6, 2, 2048), 4);
+        assert_eq!(nearest_pow2_clamped(3, 2, 2048), 2);
+        assert_eq!(nearest_pow2_clamped(0, 2, 2048), 2);
+    }
+
+    #[test]
+    fn high_inputs_round_to_nearest_and_cap_at_hi() {
+        assert_eq!(nearest_pow2_clamped(2000, 2, 2048), 2048);
+        assert_eq!(nearest_pow2_clamped(1500, 2, 2048), 1024);
+        assert_eq!(nearest_pow2_clamped(5000, 2, 2048), 2048);
+    }
+}
