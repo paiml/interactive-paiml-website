@@ -784,6 +784,14 @@ mod coupled_bounds_pin {
     }
 
     #[test]
+    fn cfl_0_200_keeps_dt_at_dt_0_1() {
+        // 4*0.5*0.1 = 0.2 is under 0.960, dt stays 0.1.
+        let mut p = params(0.1, 0.1, 0.1, 0.5, 0.1);
+        enforce_coupled_bounds(&mut p);
+        assert!((p.dt - 0.1).abs() < EPS);
+    }
+
+    #[test]
     fn cfl_0_959_8_keeps_dt() {
         // 4*0.479_9*0.5 = 0.9598 is under 0.960, dt stays 0.5.
         let mut p = params(0.1, 0.1, 0.1, 0.479_9, 0.5);
@@ -817,8 +825,8 @@ mod coupled_bounds_pin {
 
     #[test]
     fn rate_0_949_3_keeps_dt() {
-        // 2.2*0.431_5 = 0.9493 is under 0.950, dt stays 0.431_5.
-        let mut p = params(0.8, 0.7, 0.7, 0.0, 0.431_5);
+        // 4*0.1*0.431_5 = 0.1726 < 0.960 and 2.2*0.431_5 = 0.9493 < 0.950, dt stays 0.431_5.
+        let mut p = params(0.8, 0.7, 0.7, 0.1, 0.431_5);
         enforce_coupled_bounds(&mut p);
         assert!((p.dt - 0.431_5).abs() < EPS);
     }
