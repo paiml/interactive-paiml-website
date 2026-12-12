@@ -967,3 +967,40 @@ mod tests {
         assert!(sv["surfaces"].as_array().unwrap().len() >= 4);
     }
 }
+
+#[cfg(test)]
+mod boundary_pins {
+    use super::*;
+
+    #[test]
+    fn truncate_summary_keeps_text_at_and_under_max_chars() {
+        assert_eq!(truncate_summary(&"x".repeat(40), 40), "x".repeat(40));
+        assert_eq!(truncate_summary(&"x".repeat(39), 40), "x".repeat(39));
+    }
+
+    #[test]
+    fn truncate_summary_cuts_41_chars_to_37_plus_ellipsis() {
+        assert_eq!(
+            truncate_summary(&"x".repeat(41), 40),
+            format!("{}...", "x".repeat(37))
+        );
+    }
+
+    #[test]
+    fn iso_date_accepts_year_2000_and_leap_day_2000() {
+        assert!(valid_iso_date("2000-01-01"));
+        assert!(valid_iso_date("2000-02-29"));
+    }
+
+    #[test]
+    fn x_weight_counts_https_token_as_23_and_plain_token_by_length() {
+        assert_eq!(x_weighted_len("https://a.b"), 23);
+        assert_eq!(x_weighted_len("http://a.b"), 10);
+        assert_eq!(x_weighted_len("xhttps://a"), 10);
+    }
+
+    #[test]
+    fn x_weight_adds_one_separator_between_two_https_tokens() {
+        assert_eq!(x_weighted_len("https://a.b https://c.d"), 47);
+    }
+}
