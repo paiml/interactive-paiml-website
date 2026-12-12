@@ -743,6 +743,7 @@ mod term_years_edge_pins {
         assert!((cursor_after_apply(361.0, 30) - 360.0).abs() < 1e-9);
         assert!((cursor_after_apply(370.0, 31) - 360.0).abs() < 1e-9);
         assert!((cursor_after_apply(121.0, 10) - 120.0).abs() < 1e-9);
+        assert!((cursor_after_apply(121.0, 9) - 120.0).abs() < 1e-9);
         assert!((cursor_after_apply(-0.5, 30) - 0.0).abs() < 1e-9);
     }
 }
