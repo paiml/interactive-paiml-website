@@ -369,4 +369,16 @@ mod tests {
         assert!(!ev_bad.assertion_ok);
         assert!(ev_bad.assertion_msg.starts_with("FALSIFIED:"));
     }
+
+    #[test]
+    fn n05_parse_single_override_and_error_arms() {
+        // Single override: fdr_alpha changes, lfc_thresh keeps its default of 1.0.
+        let p = N05Params::parse("fdr_alpha=0.1").unwrap();
+        assert!((p.fdr_alpha - 0.1).abs() < 1e-12);
+        assert!((p.lfc_thresh - N05Params::default().lfc_thresh).abs() < 1e-12);
+        // Error arms: non-numeric value, two decimal points, and an empty value.
+        assert!(N05Params::parse("lfc_thresh=abc").is_err());
+        assert!(N05Params::parse("fdr_alpha=1.2.3").is_err());
+        assert!(N05Params::parse("min_base_mean=").is_err());
+    }
 }
