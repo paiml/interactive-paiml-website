@@ -272,7 +272,7 @@ mod ipw_890_ols_guards {
     use super::*;
 
     #[test]
-    fn ols_sxx_guard_none_at_4_4e8_fit_at_4_58e8() {
+    fn ols_sxx_guard_4_4e_minus_8_none_4_58e_minus_8_fit() {
         // xs [0, d] gives sxx = d^2 / 2: d = 4.4e-8 gives 9.68e-16 (below 1e-15), d = 4.58e-8 gives 1.04882e-15 (above).
         assert!(compute_ols(&[0.0, 4.4e-8], &[0.0, 1.0]).is_none());
         let above = compute_ols(&[0.0, 4.58e-8], &[0.0, 1.0]).expect("sxx above 1e-15");
@@ -282,7 +282,7 @@ mod ipw_890_ols_guards {
     }
 
     #[test]
-    fn ols_syy_guard_r_zero_at_4_4e8_r_one_at_4_58e8() {
+    fn ols_syy_guard_4_4e_minus_8_r_zero_4_58e_minus_8_r_one() {
         // xs [1, 2] with ys [0, d] gives syy = d^2 / 2: d = 4.4e-8 gives 9.68e-16 (below 1e-15), d = 4.58e-8 gives 1.04882e-15 (above).
         let flat = compute_ols(&[1.0, 2.0], &[0.0, 4.4e-8]).expect("syy below 1e-15");
         assert!(flat.r.abs() < 1e-9);
