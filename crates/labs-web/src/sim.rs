@@ -607,6 +607,7 @@ mod capped_dpr_bound_pins {
     #[test]
     fn capped_dpr_upper_bound_at_two() {
         assert_dpr(1.5, 1.5);
+        assert_dpr(1.99, 1.99);
         assert_dpr(2.0, 2.0);
         assert_dpr(2.01, 2.0);
         assert_dpr(2.5, 2.0);
@@ -616,6 +617,7 @@ mod capped_dpr_bound_pins {
     fn capped_dpr_lower_bound_at_one() {
         assert_dpr(0.99, 1.0);
         assert_dpr(1.0, 1.0);
+        assert_dpr(1.01, 1.01);
         assert_dpr(0.0, 1.0);
         assert_dpr(-2.0, 1.0);
     }
