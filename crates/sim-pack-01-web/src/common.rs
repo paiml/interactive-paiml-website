@@ -500,3 +500,23 @@ mod bounded_canvas_dims_pins {
         assert_eq!((w_dpr_hi, h_dpr_hi), (1000, 750));
     }
 }
+
+#[cfg(test)]
+mod clamp_f64_or_3_lower_bound_pins {
+    use super::*;
+
+    #[test]
+    fn below_lo_clamps_at_lo_kept_inside_quantized() {
+        let below_lo = clamp_f64_or_3(0.05, 0.1, 1.0, 0.5);
+        assert!((below_lo - 0.1).abs() < 1e-9);
+
+        let at_lo = clamp_f64_or_3(0.1, 0.1, 1.0, 0.5);
+        assert!((at_lo - 0.1).abs() < 1e-9);
+
+        let inside = clamp_f64_or_3(0.94, 0.1, 1.0, 0.5);
+        assert!((inside - 0.94).abs() < 1e-9);
+
+        let fine = clamp_f64_or_3(0.9994, 0.1, 1.0, 0.5);
+        assert!((fine - 0.999).abs() < 1e-9);
+    }
+}
