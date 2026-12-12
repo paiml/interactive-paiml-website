@@ -550,4 +550,15 @@ mod tests {
             "326dc81a5839bbbb8bbcf22f5545740610be8a645ed0deb408a7ee9c5987faf0"
         );
     }
+
+    /// The comparison is strict, so exactly one million is still digits: `fmt_fixed2` scales
+    /// 1e6 to 1e8, giving "1000000.00". One above is words, and 999999 gives "999999.00".
+    /// Every value here is exact in f64.
+    #[test]
+    fn climbed_to_pins_the_million_boundary() {
+        assert_eq!(climbed_to(1e6), fmt_fixed2(1e6));
+        assert_eq!(climbed_to(1e6), "1000000.00");
+        assert_eq!(climbed_to(1e6 + 1.0), "more than a million");
+        assert_eq!(climbed_to(999_999.0), "999999.00");
+    }
 }
