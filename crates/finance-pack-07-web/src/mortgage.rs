@@ -699,3 +699,50 @@ mod bounds_closed_edge_clamp_pins {
         assert!((refi_cap - 8.5).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod term_years_edge_pins {
+    use super::*;
+
+    fn with_term(term_years: i32) -> MortgageParams {
+        MortgageParams {
+            term_years,
+            ..MortgageParams::default()
+        }
+    }
+
+    fn cursor_after_apply(cursor_month: f64, term_years: i32) -> f64 {
+        let mut sim = MortgageSim::new(MortgageRegime::HighRate2024Refi);
+        sim.cursor_month = cursor_month;
+        sim.apply_params(with_term(term_years));
+        sim.cursor_month
+    }
+
+    #[test]
+    fn bounds_valid_term_range_is_10_to_30_inclusive() {
+        assert!(with_term(30).bounds_valid());
+        assert!(!with_term(31).bounds_valid());
+        assert!(with_term(10).bounds_valid());
+        assert!(!with_term(9).bounds_valid());
+    }
+
+    #[test]
+    fn project_and_recover_pulls_term_9_to_10_and_31_to_30() {
+        let mut sim = MortgageSim::new(MortgageRegime::HighRate2024Refi);
+        let mut low = with_term(9);
+        project_and_recover(&mut low, &mut sim);
+        assert_eq!(low.term_years, 10);
+        let mut high = with_term(31);
+        project_and_recover(&mut high, &mut sim);
+        assert_eq!(high.term_years, 30);
+    }
+
+    #[test]
+    fn apply_params_cursor_capped_at_clamped_term_times_twelve_and_floored_at_zero() {
+        assert!((cursor_after_apply(360.0, 30) - 360.0).abs() < 1e-9);
+        assert!((cursor_after_apply(361.0, 30) - 360.0).abs() < 1e-9);
+        assert!((cursor_after_apply(370.0, 31) - 360.0).abs() < 1e-9);
+        assert!((cursor_after_apply(121.0, 10) - 120.0).abs() < 1e-9);
+        assert!((cursor_after_apply(-0.5, 30) - 0.0).abs() < 1e-9);
+    }
+}
