@@ -580,3 +580,37 @@ mod tests {
         assert!(verify_schedule_conservation(&bad_prin, 300_000.0).is_err());
     }
 }
+
+#[cfg(test)]
+mod total_months_savings_pins {
+    use super::*;
+
+    fn params_with_term(term_years: i32) -> MortgageParams {
+        MortgageParams {
+            term_years,
+            ..MortgageParams::default()
+        }
+    }
+
+    fn solution_with_savings(monthly_savings: f64, closing_cost: f64) -> MortgageSolution {
+        let mut sol = solve_mortgage(&MortgageParams::default());
+        sol.monthly_savings = monthly_savings;
+        sol.closing_cost = closing_cost;
+        sol
+    }
+
+    #[test]
+    fn total_months_is_term_times_twelve_with_one_year_floor() {
+        assert_eq!(params_with_term(10).total_months(), 120);
+        assert_eq!(params_with_term(15).total_months(), 180);
+        assert_eq!(params_with_term(0).total_months(), 12);
+    }
+
+    #[test]
+    fn cumulative_net_savings_pins_break_even_and_sign_flip() {
+        let sol = solution_with_savings(150.0, 3000.0);
+        assert!((sol.cumulative_net_savings(20) - 0.0).abs() < 1e-9);
+        assert!((sol.cumulative_net_savings(24) - 600.0).abs() < 1e-9);
+        assert!((sol.cumulative_net_savings(19) - (-150.0)).abs() < 1e-9);
+    }
+}
