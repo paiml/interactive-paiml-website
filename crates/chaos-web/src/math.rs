@@ -350,5 +350,7 @@ mod ipw_715_canvas_dims_pins {
         assert_eq!(below_width, 640);
         let (above_width, _, _) = bounded_canvas_dims(1.05, 360.0, 1.0);
         assert_eq!(above_width, 1);
+        let (_, below_height, _) = bounded_canvas_dims(640.0, 0.95, 1.0);
+        assert_eq!(below_height, 360);
     }
 }
