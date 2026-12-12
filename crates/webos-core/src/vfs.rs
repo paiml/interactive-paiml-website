@@ -358,3 +358,41 @@ fn parent_dir(norm: &str) -> Option<&str> {
     let idx = norm.rfind('/')?;
     Some(if idx == 0 { "/" } else { &norm[..idx] })
 }
+
+#[cfg(test)]
+mod pin_579_vfs_write_accounting {
+    use super::*;
+
+    #[test]
+    fn append_and_replace_adjust_used_bytes_by_delta() {
+        let mut vfs = Vfs::new_seeded();
+        let base = vfs.used_bytes;
+        assert_eq!(vfs.write_file("/tmp/a", b"abc", false), Ok(()));
+        assert_eq!(vfs.used_bytes, base + 3);
+        assert_eq!(vfs.write_file("/tmp/a", b"xy", true), Ok(()));
+        assert_eq!(vfs.used_bytes, base + 5);
+        assert_eq!(vfs.read_file("/tmp/a"), Ok(&b"abcxy"[..]));
+        assert_eq!(vfs.write_file("/tmp/a", b"z", false), Ok(()));
+        assert_eq!(vfs.used_bytes, base + 1);
+        assert_eq!(vfs.read_file("/tmp/a"), Ok(&b"z"[..]));
+    }
+
+    #[test]
+    fn quota_boundary_refuses_without_partial_write() {
+        let mut vfs = Vfs::new_seeded();
+        let base = vfs.used_bytes;
+        vfs.max_bytes = base + 4;
+        assert_eq!(vfs.write_file("/tmp/b", b"abcd", false), Ok(()));
+        assert_eq!(
+            vfs.write_file("/tmp/c", b"e", false),
+            Err(VfsError::NoSpace)
+        );
+        assert_eq!(vfs.read_file("/tmp/c"), Err(VfsError::NotFound));
+        assert_eq!(vfs.write_file("/tmp/b", b"f", true), Err(VfsError::NoSpace));
+        assert_eq!(vfs.read_file("/tmp/b"), Ok(&b"abcd"[..]));
+        assert_eq!(vfs.write_file("/tmp/b", b"xy", false), Ok(()));
+        assert_eq!(vfs.used_bytes, base + 2);
+        vfs.max_inodes = vfs.inodes.len();
+        assert_eq!(vfs.write_file("/tmp/z", b"", false), Err(VfsError::NoSpace));
+    }
+}
