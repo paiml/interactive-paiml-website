@@ -347,3 +347,52 @@ mod tests {
         assert!((pct(gaps[16]) - 11.8034).abs() < 1e-4);
     }
 }
+
+#[cfg(test)]
+mod padded_range_pins {
+    use super::*;
+
+    fn line_through(ys: &[f64]) -> Line {
+        let pts = ys
+            .iter()
+            .enumerate()
+            .map(|(i, y)| (i as f64 / 4.0, *y))
+            .collect();
+        Line {
+            ink: Ink::Blue,
+            width: 1.0,
+            pts,
+        }
+    }
+
+    fn assert_pair(got: (f64, f64), want: (f64, f64)) {
+        assert!((got.0 - want.0).abs() < 1e-9, "{got:?} vs {want:?}");
+        assert!((got.1 - want.1).abs() < 1e-9, "{got:?} vs {want:?}");
+    }
+
+    #[test]
+    fn pad_is_eight_percent_of_the_larger_of_span_and_floor() {
+        // Span 2.0 beats floor 0.2: pad 0.16.
+        assert_pair(
+            padded_range(&[line_through(&[1.0, 3.0])], 0.2),
+            (0.84, 3.16),
+        );
+        // Span 0.1 loses to floor 0.5: pad 0.04.
+        assert_pair(
+            padded_range(&[line_through(&[1.0, 1.1])], 0.5),
+            (0.96, 1.14),
+        );
+        // Span 6.0 beats floor 0.2 across zero: pad 0.48.
+        assert_pair(
+            padded_range(&[line_through(&[-2.0, 4.0])], 0.2),
+            (-2.48, 4.48),
+        );
+    }
+
+    #[test]
+    fn range_spans_every_line_not_just_the_first() {
+        let lines = [line_through(&[0.5, 1.5]), line_through(&[-3.0, 2.0])];
+        // Lo -3.0, hi 2.0: span 5.0, pad 0.4.
+        assert_pair(padded_range(&lines, 0.2), (-3.4, 2.4));
+    }
+}
