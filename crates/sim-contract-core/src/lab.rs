@@ -348,3 +348,33 @@ pub fn export_coursera_markdown(pack: &LabPackV1, base_url: &str) -> Result<Stri
     out.push_str("```\n");
     Ok(out)
 }
+
+#[cfg(test)]
+mod lab_url_slug_pins {
+    use super::*;
+    fn fail(invariant: &str, observed: &str) -> ContractError {
+        ContractError::new("sim-lab-v1", invariant, observed)
+    }
+    #[test]
+    fn base_url_trims_then_strips_trailing_slash() {
+        let ok = validate_base_url("  https://example.com/lab/  ");
+        assert_eq!(ok, Ok("https://example.com/lab"));
+        let upper = validate_base_url("HTTPS://x.io");
+        assert_eq!(upper, Err(fail("invalid_base_url_scheme", "HTTPS://x.io")));
+        let spaced = validate_base_url("https://a b");
+        assert_eq!(spaced, Err(fail("invalid_base_url", "https://a b")));
+        let parens = validate_base_url("https://x(1)");
+        assert_eq!(parens, Err(fail("invalid_base_url", "https://x(1)")));
+    }
+
+    #[test]
+    fn route_slug_accepts_and_rejects_exact_cases() {
+        assert_eq!(validate_route_slug("lab-1"), Ok(()));
+        for bad in ["-lab", "lab-", "Lab", "a_b"] {
+            assert_eq!(
+                validate_route_slug(bad),
+                Err(fail("invalid_route_slug", bad))
+            );
+        }
+    }
+}
