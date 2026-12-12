@@ -1909,3 +1909,57 @@ impl CommandCap for GlassKernel {
         self.terminal_log.clone()
     }
 }
+
+#[cfg(test)]
+mod spawn_limit_bounds {
+    use super::*;
+
+    fn base_kernel() -> GlassKernel {
+        let kernel = GlassKernel::new(1);
+        assert_eq!(kernel.active_proc_count(), 1);
+        assert_eq!(kernel.open_fd_count(), 3);
+        kernel
+    }
+
+    fn insert_running(kernel: &mut GlassKernel, pid: u32, open_fds: usize) {
+        kernel.procs.insert(
+            pid,
+            Process {
+                pid,
+                ppid: 1,
+                name: "worker".to_string(),
+                state: ProcState::Running,
+                open_fds,
+                signal: None,
+            },
+        );
+    }
+
+    #[test]
+    fn spawn_proc_refuses_at_64_active_accepts_at_63() {
+        let mut kernel = base_kernel();
+        for pid in 100..=161 {
+            insert_running(&mut kernel, pid, 0);
+        }
+        assert_eq!(kernel.active_proc_count(), 63);
+        assert_eq!(kernel.spawn_proc(1, "a", 2), Ok(2));
+        assert_eq!(kernel.active_proc_count(), 64);
+        assert_eq!(
+            kernel.spawn_proc(1, "b", 2),
+            Err(VmFault::ProcLimitExceeded)
+        );
+        assert_eq!(kernel.active_proc_count(), 64);
+        assert_eq!(kernel.cgroup.pids_rejections, 1);
+    }
+
+    #[test]
+    fn spawn_proc_fd_total_accepts_128_refuses_129() {
+        let mut kernel = base_kernel();
+        insert_running(&mut kernel, 100, 124);
+        assert_eq!(kernel.open_fd_count(), 127);
+        assert_eq!(kernel.spawn_proc(1, "a", 1), Ok(2));
+        assert_eq!(kernel.open_fd_count(), 128);
+        assert_eq!(kernel.spawn_proc(1, "b", 1), Err(VmFault::FdLimitExceeded));
+        assert_eq!(kernel.open_fd_count(), 128);
+    }
+}
