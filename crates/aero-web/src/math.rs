@@ -363,3 +363,17 @@ mod tests {
         assert!(vp.iter().all(|v| v.is_finite()));
     }
 }
+
+#[cfg(test)]
+mod xorshift_first_output_pin {
+    use super::*;
+
+    #[test]
+    fn xorshift_first_output_and_zero_seed_fallback() {
+        assert_eq!(Xorshift64::new(1).next_u64(), 1_082_269_761);
+        assert_eq!(
+            Xorshift64::new(0).next_u64(),
+            Xorshift64::new(0x9E37_79B9_7F4A_7C15).next_u64()
+        );
+    }
+}
