@@ -449,3 +449,18 @@ mod css_channel_clamp_pins {
         );
     }
 }
+
+#[cfg(test)]
+mod bounded_canvas_dims_large_css_pins_769 {
+    use super::*;
+
+    #[test]
+    fn bounded_canvas_dims_scales_and_clamps_large_css_sizes() {
+        let (pw_a, ph_a, eff_a) = bounded_canvas_dims(1250.0, 700.0, 2.0);
+        assert_eq!((pw_a, ph_a), (2500, 1400));
+        assert!((eff_a - 2.0).abs() < 1e-9);
+        let (pw_b, ph_b, eff_b) = bounded_canvas_dims(1300.0, 740.0, 2.0);
+        assert_eq!((pw_b, ph_b), (2560, 1440));
+        assert!((eff_b - 1440.0 / 740.0).abs() < 1e-9);
+    }
+}
