@@ -583,3 +583,52 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod param_bound_tests {
+    use super::*;
+
+    fn applied(preset: Math2Preset, spec: &str) -> Math2Controller {
+        let mut ctrl = Math2Controller::new(preset, true);
+        ctrl.apply_params(spec);
+        ctrl
+    }
+
+    #[test]
+    fn speed_below_floor_clamps_up_and_above_passes() {
+        let speed = |spec: &str| applied(Math2Preset::E8SpherePacking, spec).speed;
+        assert!((speed("speed=0.049") - 0.05).abs() < 1e-6);
+        assert!((speed("speed=0.051") - 0.051).abs() < 1e-6);
+    }
+
+    #[test]
+    fn speed_above_ceiling_clamps_down_and_below_passes() {
+        let speed = |spec: &str| applied(Math2Preset::E8SpherePacking, spec).speed;
+        assert!((speed("speed=8.0") - 8.0).abs() < 1e-6);
+        assert!((speed("speed=8.2") - 8.0).abs() < 1e-6);
+        assert!((speed("speed=7.9") - 7.9).abs() < 1e-6);
+    }
+
+    #[test]
+    fn step_cap_600_straddled_by_599_and_601() {
+        let steps = |spec: &str| applied(Math2Preset::Alphatensor4x4, spec).steps();
+        assert_eq!(steps("step=599"), 599);
+        assert_eq!(steps("step=600"), 600);
+        assert_eq!(steps("step=601"), 600);
+    }
+
+    #[test]
+    fn scenario_cap_8_selects_index_2_of_three() {
+        for preset in [
+            Math2Preset::E8SpherePacking,
+            Math2Preset::Alphatensor4x4,
+            Math2Preset::DiffusionSdeOt,
+        ] {
+            let label = |spec: &str| applied(preset, spec).scenario_label();
+            let index_2 = label("scenario=2");
+            assert_ne!(label("scenario=0"), index_2);
+            assert_eq!(label("scenario=8"), index_2);
+            assert_eq!(label("scenario=9"), index_2);
+        }
+    }
+}
