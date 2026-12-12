@@ -480,3 +480,43 @@ mod tests {
         assert!(sim.invariant_text().is_ascii());
     }
 }
+
+#[cfg(test)]
+mod ipw708_taylor_params_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn ipw708_taylor_params_bounds_valid_pins_each_limit() {
+        let base = TaylorParams::default();
+        assert!(base.bounds_valid());
+        let r_star = |val: f64| {
+            TaylorParams {
+                r_star: val,
+                ..base
+            }
+            .bounds_valid()
+        };
+        let pi_star = |val: f64| {
+            TaylorParams {
+                pi_star: val,
+                ..base
+            }
+            .bounds_valid()
+        };
+        let w_pi = |val: f64| TaylorParams { w_pi: val, ..base }.bounds_valid();
+        let w_y = |val: f64| TaylorParams { w_y: val, ..base }.bounds_valid();
+        let zlb = |val: i32| {
+            TaylorParams {
+                zlb_floor: val,
+                ..base
+            }
+            .bounds_valid()
+        };
+        assert!(r_star(7.8) && !r_star(8.2));
+        assert!(r_star(-1.95) && !r_star(-2.05));
+        assert!(pi_star(9.75) && !pi_star(10.25));
+        assert!(w_pi(2.9) && !w_pi(3.1));
+        assert!(w_y(2.9) && !w_y(3.1));
+        assert!(zlb(1) && !zlb(2));
+    }
+}
