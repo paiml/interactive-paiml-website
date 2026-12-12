@@ -1197,9 +1197,9 @@ mod ticket_515_tube_lane_wrap_tests {
 
     #[test]
     fn shape_kinds_cycle_with_level_modulo_four() {
-        // Level 3 (4-fold, amplitude 0.28): vertex 4 is at 360 degrees, mod_r 1.28, y 2.752.
+        // Level 3 (4-fold, amplitude 0.28): vertex 4 is at 90 degrees; 4 ang = 360 gives mod_r 1.28, y 2.752.
         near_vec(tube_vertex(4, 0.0, 3), 0.0, 2.752, -2.2);
-        // Level 4 (2-fold, amplitude 0.22): vertex 4 is at 180 degrees, mod_r 0.78, y 1.677.
+        // Level 4 (2-fold, amplitude 0.22): vertex 4 is at 90 degrees; 2 ang = 180 gives mod_r 0.78, y 1.677.
         near_vec(tube_vertex(4, 0.0, 4), 0.0, 1.677, -2.2);
         // Level 5 wraps to shape kind 0 (plain circle), same as level 1.
         near_vec(tube_vertex(0, 0.0, 5), 2.15, 0.0, -2.2);
