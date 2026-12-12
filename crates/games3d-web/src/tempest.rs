@@ -709,4 +709,83 @@ mod g4_resolve_collisions_tests {
         assert_eq!(sim.shots.len(), 1, "a missed shot below z 1.0 must survive");
         assert_eq!(sim.enemies.len(), 1, "enemy on another lane must survive");
     }
+
+    #[test]
+    fn g4_score_and_swept_hits_accumulate_across_hits() {
+        let mut sim = TempestSim::new(1);
+        sim.enemies.clear();
+        sim.shots.clear();
+        sim.score = 100;
+        sim.swept_hits = 3;
+        sim.shots.push(shot_at(4, 0.5, 0.4));
+        sim.shots.push(shot_at(9, 0.5, 0.4));
+        sim.enemies.push(enemy_at(4, 0.45, 0.6, 1));
+        sim.enemies.push(enemy_at(9, 0.45, 0.6, 0));
+        sim.resolve_collisions();
+        assert_eq!(sim.score, 500, "100 + 250 + 150 must accumulate to 500");
+        assert_eq!(sim.swept_hits, 5, "3 prior hits plus 2 new must give 5");
+        assert_eq!(sim.high_score, 500, "high score must track the new score");
+    }
+
+    #[test]
+    fn g4_high_score_keeps_the_larger_earlier_best() {
+        let mut sim = setup_with(shot_at(4, 0.5, 0.4), enemy_at(4, 0.45, 0.6, 0));
+        sim.high_score = 900;
+        sim.resolve_collisions();
+        assert_eq!(sim.score, 150, "kind 0 hit must score 150");
+        assert_eq!(sim.high_score, 900, "high score must keep the 900 best");
+    }
+
+    #[test]
+    fn g4_shot_below_one_survives_and_at_or_past_one_is_removed() {
+        let mut sim = TempestSim::new(1);
+        sim.enemies.clear();
+        sim.shots.clear();
+        sim.shots.push(shot_at(2, 0.99, 0.98));
+        sim.shots.push(shot_at(3, 1.0, 0.99));
+        sim.shots.push(shot_at(5, 1.5, 1.2));
+        sim.resolve_collisions();
+        assert_eq!(sim.shots.len(), 1, "only the shot below z 1.0 must survive");
+        assert_eq!(sim.shots[0].lane, 2, "the survivor must be the lane 2 shot");
+    }
+
+    #[test]
+    fn g4_one_shot_hits_only_the_first_enemy_on_its_lane() {
+        let mut sim = setup_with(shot_at(4, 0.5, 0.4), enemy_at(4, 0.45, 0.6, 1));
+        sim.enemies.push(enemy_at(4, 0.45, 0.6, 0));
+        sim.resolve_collisions();
+        assert_eq!(sim.score, 250, "shot must hit only the first enemy (250)");
+        assert_eq!(sim.swept_hits, 1, "one shot must count one swept hit");
+        assert_eq!(
+            sim.enemies.len(),
+            1,
+            "the second same-lane enemy must survive"
+        );
+        assert!(sim.shots.is_empty(), "the shot is consumed by its hit");
+    }
+
+    #[test]
+    fn g4_swept_interval_touching_boundary_is_a_hit() {
+        assert!(
+            swept_lane_hit(0.4, 0.5, 0.4, 0.2),
+            "touching at 0.4 must hit"
+        );
+        assert!(!swept_lane_hit(0.5, 0.6, 0.4, 0.2), "a gap above must miss");
+    }
+
+    #[test]
+    fn g4_swept_lane_hit_normalises_reversed_arguments() {
+        assert!(
+            swept_lane_hit(0.5, 0.4, 0.45, 0.6),
+            "reversed shot must hit"
+        );
+        assert!(
+            swept_lane_hit(0.5, 0.4, 0.6, 0.45),
+            "both reversed must hit"
+        );
+        assert!(
+            !swept_lane_hit(0.6, 0.5, 0.2, 0.1),
+            "reversed gap must miss"
+        );
+    }
 }
