@@ -1389,3 +1389,53 @@ mod resource_fit_bounds {
         assert_eq!(check_resource_fit(bundle(1000, 4095, 1), free()), Ok(()));
     }
 }
+
+#[cfg(test)]
+mod hpa_window_edge {
+    use super::*;
+
+    fn idle_api_cluster(last_scale_down_s: f64) -> K8sCluster {
+        let mut cluster = K8sCluster::new_default(42);
+        cluster.deployments.get_mut("api").unwrap().replicas = 3;
+        for pod in cluster.pods.values_mut() {
+            pod.phase = PodPhase::Running;
+            pod.probes.ready = true;
+            pod.actual_cpu_milli = 0;
+        }
+        cluster.upsert_hpa(Hpa {
+            name: "api-hpa".to_string(),
+            target_deployment: "api".to_string(),
+            min_replicas: 1,
+            max_replicas: 10,
+            target_cpu_pct: 60,
+            stabilization_window_s: 30.0,
+            last_scale_up_s: 0.0,
+            last_scale_down_s,
+        });
+        cluster
+    }
+
+    #[test]
+    fn scale_down_held_half_second_before_window() {
+        let mut cluster = idle_api_cluster(0.0);
+        cluster.sim_time_s = 29.5;
+        cluster.reconcile_one_hpa("api-hpa");
+        assert_eq!(cluster.deployments["api"].replicas, 3);
+    }
+
+    #[test]
+    fn scale_down_allowed_exactly_at_window() {
+        let mut cluster = idle_api_cluster(0.0);
+        cluster.sim_time_s = 30.0;
+        cluster.reconcile_one_hpa("api-hpa");
+        assert_eq!(cluster.deployments["api"].replicas, 1);
+    }
+
+    #[test]
+    fn scale_down_held_by_recent_last_scale_down() {
+        let mut cluster = idle_api_cluster(10.0);
+        cluster.sim_time_s = 30.0;
+        cluster.reconcile_one_hpa("api-hpa");
+        assert_eq!(cluster.deployments["api"].replicas, 3);
+    }
+}
