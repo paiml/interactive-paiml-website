@@ -268,3 +268,23 @@ mod tests {
         assert_eq!(near.marks.len(), 5, "dot, two rates, peak and yours");
     }
 }
+
+#[cfg(test)]
+mod funding_deficit_versus_peak_pin {
+    use super::*;
+
+    #[test]
+    fn deficit_funds_below_peak_revenue_and_not_above() {
+        // Peak revenue = 100 * (1/5) * e^-1 = 20/e = 7.357589.
+        let demand = Demand {
+            alpha: 5.0,
+            k: 100.0,
+        };
+        let peak_revenue = demand.revenue(demand.peak());
+        assert!((peak_revenue - 7.357_589).abs() < 1e-6);
+        // 7.0 is 4.86 percent below peak revenue.
+        assert!(demand.funding(7.0).is_some());
+        // 7.7 is 4.65 percent above peak revenue.
+        assert!(demand.funding(7.7).is_none());
+    }
+}
