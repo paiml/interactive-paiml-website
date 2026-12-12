@@ -57,4 +57,20 @@ mod tests {
             assert_ne!(rows[0][i], rows[2][i]);
         }
     }
+
+    #[test]
+    fn odd_path_count_takes_one_more_pair() {
+        let single = mirrored_rows(3, 1, 5);
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0], normals(3, 5));
+
+        let rows = mirrored_rows(3, 3, 5);
+        assert_eq!(rows.len(), 3);
+        let draws = normals(3, 10);
+        assert_eq!(rows[0], draws[0..5]);
+        assert_eq!(rows[2], draws[5..10]);
+        for i in 0..5 {
+            assert_eq!(rows[1][i], -rows[0][i]);
+        }
+    }
 }
