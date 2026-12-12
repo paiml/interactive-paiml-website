@@ -829,7 +829,7 @@ mod tube_geometry_pin_tests {
         near_vec(tube_vertex(0, 0.0, 2), 2.537, 0.0, -2.2);
         near_vec(tube_vertex(0, 1.0, 2), 0.5664, 0.0, -15.7);
         // At v 2, 4 ang = pi so mod_r = 0.82, rim_r = 1.763 at 45 degrees.
-        near_vec(tube_vertex(2, 0.0, 2), 1.246629, 1.246629, -2.2);
+        near_vec(tube_vertex(2, 0.0, 2), 1.246_629, 1.246_629, -2.2);
     }
 
     #[test]
@@ -838,7 +838,7 @@ mod tube_geometry_pin_tests {
             let a = tube_vertex(lane, z, lvl);
             let b = tube_vertex(cyclic_step(lane, 1), z, lvl);
             let c = lane_center(lane, z, lvl);
-            near_vec(c, (a.x + b.x) / 2.0, (a.y + b.y) / 2.0, (a.z + b.z) / 2.0);
+            near_vec(c, a.x.midpoint(b.x), a.y.midpoint(b.y), a.z.midpoint(b.z));
         }
     }
 
@@ -846,7 +846,7 @@ mod tube_geometry_pin_tests {
     fn lane_center_hand_value_at_pit_depth() {
         // Lane 0 at z 1, level 1: vertices 0 and 1 are (0.48, 0, -15.7) and
         // (0.48 cos(pi/8), 0.48 sin(pi/8), -15.7); their midpoint is below.
-        near_vec(lane_center(0, 1.0, 1), 0.461731, 0.091844, -15.7);
+        near_vec(lane_center(0, 1.0, 1), 0.461_731, 0.091_844, -15.7);
     }
 }
 
