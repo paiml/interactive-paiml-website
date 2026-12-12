@@ -811,3 +811,142 @@ mod zylon_segment_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod ai_input_tests {
+    use super::*;
+
+    const TOL: f32 = 1e-4;
+
+    fn sim_with_enemy_at(pos: Vec3) -> StarRaidersSim {
+        let mut sim = StarRaidersSim::new(1);
+        sim.pos = Vec3::default();
+        sim.quat = Quat::identity();
+        sim.enemies.clear();
+        sim.enemies.push(ZylonFighter {
+            pos,
+            vel: Vec3::default(),
+            spin: 0.0,
+            hp: 1,
+            kind: 0,
+            fire_cd: 9.0,
+        });
+        sim
+    }
+
+    fn assert_near(got: f32, want: f32, what: &str) {
+        assert!((got - want).abs() < TOL, "{what}: got {got}, want {want}");
+    }
+
+    #[test]
+    fn pitch_gain_and_fire_on_small_offset() {
+        let t = 0.2_f32;
+        let sim = sim_with_enemy_at(Vec3::new(0.0, 10.0 * t.sin(), -10.0 * t.cos()));
+        let input = sim.compute_ai_input();
+        assert_near(input.pitch, 0.42, "pitch = 0.2 error * 2.1 gain");
+        assert_near(input.roll, 0.0, "roll with no lateral offset");
+        assert_near(input.throttle_delta, -0.5, "distance 10 is under 14");
+        assert!(input.fire, "aim cosine 0.98 is above 0.94 at distance 10");
+    }
+
+    #[test]
+    fn roll_sign_follows_lateral_offset() {
+        let t = 0.1_f32;
+        let sim = sim_with_enemy_at(Vec3::new(10.0 * t.sin(), 0.0, -10.0 * t.cos()));
+        let input = sim.compute_ai_input();
+        assert_near(input.roll, -0.16, "roll = -0.1 error * 1.6 gain");
+        assert_near(input.pitch, 0.0, "no vertical offset gives no pitch");
+    }
+
+    #[test]
+    fn throttle_band_and_aim_cone_edges() {
+        let far = sim_with_enemy_at(Vec3::new(0.0, 0.0, -40.0)).compute_ai_input();
+        let mid = sim_with_enemy_at(Vec3::new(0.0, 0.0, -20.0)).compute_ai_input();
+        assert_near(far.throttle_delta, 0.5, "distance 40 is over 32");
+        assert_near(mid.throttle_delta, 0.0, "distance 20 is in the dead band");
+        let t = 0.5_f32;
+        let off = sim_with_enemy_at(Vec3::new(0.0, 10.0 * t.sin(), -10.0 * t.cos()));
+        let input = off.compute_ai_input();
+        assert!(!input.fire, "aim cosine 0.878 is outside the 0.94 cone");
+    }
+
+    fn sim_with(points: &[Vec3]) -> StarRaidersSim {
+        let mut sim = StarRaidersSim::new(1);
+        sim.pos = Vec3::default();
+        sim.quat = Quat::identity();
+        sim.enemies.clear();
+        for &p in points {
+            sim.enemies.push(ZylonFighter {
+                pos: p,
+                vel: Vec3::default(),
+                spin: 0.0,
+                hp: 1,
+                kind: 0,
+                fire_cd: 9.0,
+            });
+        }
+        sim
+    }
+
+    /// AI input for one fighter at `dist`, `theta` radians off the nose.
+    fn aim_at(theta: f32, dist: f32) -> StarRaidersInput {
+        let p = Vec3::new(0.0, dist * theta.sin(), -dist * theta.cos());
+        sim_with(&[p]).compute_ai_input()
+    }
+
+    #[test]
+    fn nearest_enemy_is_chased_not_farthest() {
+        let t = 0.2_f32;
+        let near = Vec3::new(0.0, 10.0 * t.sin(), -10.0 * t.cos());
+        let far = Vec3::new(0.0, 0.0, -40.0);
+        let input = sim_with(&[far, near]).compute_ai_input();
+        assert_near(input.pitch, 0.42, "AI must aim at the nearer fighter");
+        assert_near(input.throttle_delta, -0.5, "AI must use nearer distance 10");
+    }
+
+    #[test]
+    fn aim_cone_edge_at_0_94() {
+        // cos(0.4) = 0.9211 is inside the 0.92..0.94 band: must not fire.
+        assert!(!aim_at(0.4, 10.0).fire, "cos 0.921 is below the 0.94 cone");
+        // cos(0.3) = 0.9553 is just above 0.94: must fire.
+        assert!(aim_at(0.3, 10.0).fire, "cos 0.955 is above the 0.94 cone");
+        // cos(0.33) = 0.9460 is above 0.94 but below 0.95: must fire.
+        assert!(aim_at(0.33, 10.0).fire, "cos 0.946 is above the 0.94 cone");
+    }
+
+    #[test]
+    fn fire_range_edge_at_75() {
+        assert!(aim_at(0.0, 70.0).fire, "aligned target at 70 is in range");
+        assert!(aim_at(0.0, 72.0).fire, "aligned target at 72 is in range");
+        assert!(
+            !aim_at(0.0, 76.0).fire,
+            "aligned target at 76 is out of range"
+        );
+        assert!(
+            !aim_at(0.0, 78.0).fire,
+            "aligned target at 78 is out of range"
+        );
+        assert!(
+            !aim_at(0.0, 80.0).fire,
+            "aligned target at 80 is out of range"
+        );
+    }
+
+    #[test]
+    fn throttle_edges_at_14_and_32() {
+        let throttle = |d: f32| {
+            sim_with(&[Vec3::new(0.0, 0.0, -d)])
+                .compute_ai_input()
+                .throttle_delta
+        };
+        assert_near(throttle(13.0), -0.5, "distance 13 is under 14");
+        assert_near(throttle(13.5), -0.5, "distance 13.5 is under 14");
+        assert_near(throttle(13.95), -0.5, "distance 13.95 is under 14");
+        assert_near(throttle(14.05), 0.0, "distance 14.05 is not under 14");
+        assert_near(throttle(14.0), 0.0, "distance exactly 14 is not under 14");
+        assert_near(throttle(15.0), 0.0, "distance 15 is in the dead band");
+        assert_near(throttle(31.0), 0.0, "distance 31 is in the dead band");
+        assert_near(throttle(32.0), 0.0, "distance exactly 32 is not over 32");
+        assert_near(throttle(33.0), 0.5, "distance 33 is over 32");
+    }
+}
