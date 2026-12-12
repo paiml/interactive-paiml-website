@@ -311,3 +311,53 @@ mod scenario_bounds_beat_order_pins {
         );
     }
 }
+
+#[cfg(test)]
+mod fps_cap_and_share_hook_duration_edge_pins {
+    use super::*;
+
+    fn scenario(fps: u32, duration_s: f64) -> SimScenarioV1 {
+        SimScenarioV1 {
+            page_id: "edge-page".into(),
+            profile: ScenarioProfile::ShareHook,
+            initial_state: SimStateV1::new("edge-page", "pr", 1),
+            seed: 1,
+            fps,
+            duration_s,
+            matte_pill: MattePillSpec::standard("example.com"),
+            beats: vec![Beat {
+                at_s: 1.0,
+                param_changes: BTreeMap::new(),
+                commands: Vec::new(),
+                camera_target: None,
+                camera_ease_ms: 0,
+                label_anchor: String::new(),
+                narration: String::new(),
+                expected_hash: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn fps_120_and_119_accepted() {
+        assert!(validate_scenario(&scenario(120, 13.5)).is_ok());
+        assert!(validate_scenario(&scenario(119, 13.5)).is_ok());
+    }
+
+    #[test]
+    fn fps_121_refused() {
+        assert!(validate_scenario(&scenario(121, 13.5)).is_err());
+    }
+
+    #[test]
+    fn share_hook_min_12_accepted_and_11_4_refused() {
+        assert!(validate_scenario(&scenario(30, 12.0)).is_ok());
+        assert!(validate_scenario(&scenario(30, 11.4)).is_err());
+    }
+
+    #[test]
+    fn share_hook_max_15_accepted_and_15_75_refused() {
+        assert!(validate_scenario(&scenario(30, 15.0)).is_ok());
+        assert!(validate_scenario(&scenario(30, 15.75)).is_err());
+    }
+}
