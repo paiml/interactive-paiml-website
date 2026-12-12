@@ -171,3 +171,26 @@ mod tests {
         assert!(sim.wj < wj_sun);
     }
 }
+
+#[cfg(test)]
+mod fvcb_light_floor_tests {
+    use super::*;
+
+    #[test]
+    fn zero_ppfd_gives_zero_light_limited_rate_and_minus_rd() {
+        // i2 = 0, so disc = JMAX^2 exactly and Wj = (JMAX - JMAX) / 1.4 = 0.
+        // Wc is positive at ci 300, so A = min(Wc, 0) - RD = -RD.
+        let (_wc, wj, net) = PhotosynthesisSim::evaluate_fvcb(300.0, 0.0);
+        assert!(wj.abs() < 1e-12);
+        assert!((net + RD).abs() < 1e-12);
+    }
+
+    #[test]
+    fn negative_ppfd_is_clamped_to_zero_light() {
+        let (dark_wc, dark_wj, dark_a) = PhotosynthesisSim::evaluate_fvcb(300.0, 0.0);
+        let (neg_wc, neg_wj, neg_a) = PhotosynthesisSim::evaluate_fvcb(300.0, -50.0);
+        assert!((dark_wc - neg_wc).abs() < 1e-12);
+        assert!((dark_wj - neg_wj).abs() < 1e-12);
+        assert!((dark_a - neg_a).abs() < 1e-12);
+    }
+}
