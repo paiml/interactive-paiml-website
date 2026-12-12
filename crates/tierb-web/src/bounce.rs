@@ -755,3 +755,52 @@ mod tests {
         .is_none());
     }
 }
+
+#[cfg(test)]
+mod toi_energy_gap_tests {
+    use super::*;
+
+    fn near(got: f64, want: f64) {
+        assert!((got - want).abs() < 1e-9, "got {got}, want {want}");
+    }
+
+    fn first(hit: Option<(f64, f64)>) -> f64 {
+        hit.expect("hit").0
+    }
+
+    #[test]
+    fn linear_wall_toi_both_walls_near_miss_and_rest() {
+        let (t, n) = linear_wall_toi(0.0, -1.0, 0.5, -0.4, 0.4).expect("hit");
+        near(t, 0.4);
+        near(n, 1.0);
+        let (t, n) = linear_wall_toi(0.0, 2.0, 0.1, -1.0, 0.1).expect("hit");
+        near(t, 0.05);
+        near(n, -1.0);
+        assert!(linear_wall_toi(0.0, -1.0, 0.39, -0.4, 0.4).is_none());
+        near(first(linear_wall_toi(0.0, -1.0, 0.41, -0.4, 0.4)), 0.4);
+        assert!(linear_wall_toi(0.0, 2.0, 0.049, -1.0, 0.1).is_none());
+        near(first(linear_wall_toi(0.0, 2.0, 0.051, -1.0, 0.1)), 0.05);
+        assert!(linear_wall_toi(0.0, 0.0, 1.0, -0.5, 0.5).is_none());
+    }
+
+    #[test]
+    fn floor_toi_quadratic_root_near_miss_and_linear_branch() {
+        near(floor_toi(1.16, 0.0, 1.0, 8.0, 0.16).expect("hit"), 0.5);
+        near(floor_toi(0.17, 0.0, 0.06, 8.0, 0.16).expect("near"), 0.05);
+        assert!(floor_toi(0.17, 0.0, 0.04, 8.0, 0.16).is_none());
+        near(floor_toi(1.16, -2.0, 0.6, 0.0, 0.16).expect("g = 0"), 0.5);
+    }
+
+    #[test]
+    fn mechanical_energy_sums_kinetic_spin_and_clamped_potential() {
+        let rest = DVec3::default();
+        let moving = DVec3::new(3.0, 0.0, 4.0);
+        let fall = DVec3::new(0.0, 1.16, 0.0);
+        near(mechanical_energy(fall, moving, rest), 22.31);
+        let low = DVec3::new(0.0, 0.152, 0.0);
+        let spin = DVec3::new(0.0, 2.0, 0.0);
+        near(mechanical_energy(low, rest, spin), 0.020_480);
+        let high = DVec3::new(0.0, 0.168, 0.0);
+        near(mechanical_energy(high, rest, rest), 0.078_480);
+    }
+}
