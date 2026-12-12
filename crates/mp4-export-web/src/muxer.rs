@@ -446,6 +446,6 @@ mod movie_duration_ceil_tests {
 
     #[test]
     fn ceiling_at_90001_ticks_pins_media_timescale() {
-        assert_eq!(movie_duration_ms(&[90001]), 1001);
+        assert_eq!(movie_duration_ms(&[90_001]), 1001);
     }
 }
