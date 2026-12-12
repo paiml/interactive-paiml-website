@@ -1165,3 +1165,41 @@ mod clip_basis_pins_570 {
         assert!((mat3_det([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]) + 1.0).abs() < 1e-6);
     }
 }
+
+#[cfg(test)]
+mod halo_quad_corner_pins_598 {
+    use super::*;
+
+    fn near_slice(got: &[f32], want: &[f32]) {
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(want.iter()) {
+            assert!((g - w).abs() < 1e-6, "{got:?} != {want:?}");
+        }
+    }
+
+    #[test]
+    fn halo_quad_horizontal_segment_exact_corners_and_alpha() {
+        let rgb = [0.5, 0.25, 0.125];
+        let mut batch = SceneBatch::new();
+        batch.clear(1.0);
+        batch.push_halo_quad(
+            Vec4::new(0.0, 0.0, 0.0, 1.0),
+            Vec4::new(1.0, 0.0, 0.0, 1.0),
+            rgb,
+            1.0,
+        );
+        // Unit-length horizontal segment, aspect 1.0: half width 0.0055 along y.
+        // Triangles are (a0, a1, b1) and (a0, b1, b0); alpha is 1.0 * 0.22.
+        let a0 = [0.0, -0.0055, 0.0, 1.0, 0.5, 0.25, 0.125, 0.22];
+        let a1 = [0.0, 0.0055, 0.0, 1.0, 0.5, 0.25, 0.125, 0.22];
+        let b1 = [1.0, 0.0055, 0.0, 1.0, 0.5, 0.25, 0.125, 0.22];
+        let b0 = [1.0, -0.0055, 0.0, 1.0, 0.5, 0.25, 0.125, 0.22];
+        assert_eq!(batch.triangles.len(), 48);
+        near_slice(&batch.triangles[0..8], &a0);
+        near_slice(&batch.triangles[8..16], &a1);
+        near_slice(&batch.triangles[16..24], &b1);
+        near_slice(&batch.triangles[24..32], &a0);
+        near_slice(&batch.triangles[32..40], &b1);
+        near_slice(&batch.triangles[40..48], &b0);
+    }
+}
