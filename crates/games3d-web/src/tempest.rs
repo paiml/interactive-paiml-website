@@ -1159,3 +1159,49 @@ mod ticket_497_ai_target_tests {
         assert!(input.superzapper, "lowest-z foe at z 0.10 must zap");
     }
 }
+
+#[cfg(test)]
+mod ticket_515_tube_lane_wrap_tests {
+    use super::*;
+
+    const TOL: f32 = 1e-4;
+
+    fn near(got: f32, want: f32) {
+        assert!((got - want).abs() <= TOL, "got {got}, want {want}");
+    }
+
+    fn near_vec(p: Vec3, x: f32, y: f32, z: f32) {
+        near(p.x, x);
+        near(p.y, y);
+        near(p.z, z);
+    }
+
+    #[test]
+    fn last_vertex_15_wraps_into_lane_center_with_vertex_0() {
+        // Level 1, z 0: vertex 15 sits at 337.5 degrees, radius 2.15.
+        near_vec(tube_vertex(15, 0.0, 1), 1.986341, -0.822769, -2.2);
+        // lane_center(15) is the midpoint of vertex 15 and vertex 0 at (2.15, 0).
+        near_vec(lane_center(15, 0.0, 1), 2.068171, -0.411385, -2.2);
+    }
+
+    #[test]
+    fn mid_depth_radius_is_halfway_to_pit() {
+        // Level 1, z 0.5: r = 2.15 + (0.48 - 2.15) * 0.5 = 1.315; world z = -2.2 - 6.75.
+        near_vec(tube_vertex(0, 0.5, 1), 1.315, 0.0, -8.95);
+    }
+
+    #[test]
+    fn depth_below_zero_clamps_to_rim() {
+        near_vec(tube_vertex(0, -0.5, 1), 2.15, 0.0, -2.2);
+    }
+
+    #[test]
+    fn shape_kinds_cycle_with_level_modulo_four() {
+        // Level 3 (4-fold, amplitude 0.28): vertex 4 is at 360 degrees, mod_r 1.28, y 2.752.
+        near_vec(tube_vertex(4, 0.0, 3), 0.0, 2.752, -2.2);
+        // Level 4 (2-fold, amplitude 0.22): vertex 4 is at 180 degrees, mod_r 0.78, y 1.677.
+        near_vec(tube_vertex(4, 0.0, 4), 0.0, 1.677, -2.2);
+        // Level 5 wraps to shape kind 0 (plain circle), same as level 1.
+        near_vec(tube_vertex(0, 0.0, 5), 2.15, 0.0, -2.2);
+    }
+}
