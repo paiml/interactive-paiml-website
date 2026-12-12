@@ -587,5 +587,12 @@ mod lyapunov_v_pin_tests {
         sim.x_dot = 1.5;
         // 0.5 * (0.25 + 0 + 0 + 0.25 * 0.25) = 0.15625
         assert!((sim.lyapunov_v() - 0.156_25).abs() < 1e-12);
+
+        sim.theta = 0.0;
+        sim.theta_dot = 1.5;
+        sim.x = 0.6;
+        sim.x_dot = 0.0;
+        // w_n = 0.5, x_n = 0.25: 0.5 * (0 + 0.25 + 0.25 * 0.0625 + 0) = 0.5 * (0.25 + 0.015_625)
+        assert!((sim.lyapunov_v() - 0.5 * (0.25 + 0.015_625)).abs() < 1e-12);
     }
 }
