@@ -733,3 +733,27 @@ mod look_at_perspective_cross_pin_tests {
         near_vec(ax.cross(ay), Vec3::new(0.0, 0.0, 1.0));
     }
 }
+
+#[cfg(test)]
+mod wire_box_point_layout_pin_tests {
+    use super::*;
+
+    fn assert_floats(buf: &[f32], start: usize, expect: [f32; VERTEX_FLOATS]) {
+        for (i, want) in expect.iter().enumerate() {
+            assert!((buf[start + i] - want).abs() < 1e-5, "float {}", start + i);
+        }
+    }
+
+    #[test]
+    fn push_wire_box_and_push_point_pin_vertex_layout() {
+        let mut batch = SceneBatch::new();
+        batch.push_wire_box(Vec3::default(), Vec3::new(1.0, 1.0, 1.0), CYAN, 0.5);
+        assert_floats(&batch.lines, 0, [0.0, 0.0, 0.0, 0.486, 0.769, 1.0, 0.5]);
+        assert_floats(&batch.lines, 7, [1.0, 0.0, 0.0, 0.486, 0.769, 1.0, 0.5]);
+        assert_floats(&batch.lines, 112, [0.0, 0.0, 0.0, 0.486, 0.769, 1.0, 0.5]);
+        assert_floats(&batch.lines, 119, [0.0, 0.0, 1.0, 0.486, 0.769, 1.0, 0.5]);
+        let mut pts = SceneBatch::new();
+        pts.push_point(Vec3::new(2.0, 3.0, 4.0), CORAL, 1.0);
+        assert_floats(&pts.points, 0, [2.0, 3.0, 4.0, 1.0, 0.365, 0.231, 1.0]);
+    }
+}
