@@ -198,3 +198,29 @@ mod tests {
         for (xs, ys, err) in cases { assert_eq!(fit(xs, ys).err(), Some(err)); }
     }
 }
+
+#[cfg(test)]
+mod domain_edges {
+    use super::*;
+
+    #[test]
+    fn domain_bounds_1e_minus_50_and_1e50_on_both_sides() {
+        // Lower bound is inclusive: 1e-50 gives loss tau * 1e-50 = 0.5e-50 exactly.
+        assert_eq!(pinball_loss(&[1e-50], &[0.0], 0.5), Ok(0.5 * 1e-50));
+        assert_eq!(
+            pinball_loss(&[0.99e-50], &[0.0], 0.5),
+            Err(PinballError::OutOfRange)
+        );
+        // Upper bound is inclusive on both the observation and the prediction side.
+        assert!(pinball_loss(&[1e50], &[0.0], 0.5).is_ok());
+        assert!(pinball_loss(&[0.0], &[1e50], 0.5).is_ok());
+        assert_eq!(
+            pinball_loss(&[1.01e50], &[0.0], 0.5),
+            Err(PinballError::OutOfRange)
+        );
+        assert_eq!(
+            pinball_loss(&[0.0], &[1.01e50], 0.5),
+            Err(PinballError::OutOfRange)
+        );
+    }
+}
