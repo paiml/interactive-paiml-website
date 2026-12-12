@@ -791,3 +791,21 @@ mod tests {
         assert!(cell_step_cost(MazeCell::Wall, 1.0, 4.0).is_infinite());
     }
 }
+
+#[cfg(test)]
+mod sanitize_costs_clamp_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_costs_clamps_both_bounds_and_keeps_interior_values() {
+        // 0.0475 is 5% below the 0.05 floor and 52.5 is 5% above the 50.0 ceiling.
+        let (low_step, high_mud) = sanitize_costs((0.047_5, 52.5));
+        assert!((low_step - 0.05).abs() < 1e-12);
+        assert!((high_mud - 50.0).abs() < 1e-12);
+
+        // 0.0525 and 47.5 lie 5% inside the same bounds and must pass unchanged.
+        let (inner_step, inner_mud) = sanitize_costs((0.052_5, 47.5));
+        assert!((inner_step - 0.052_5).abs() < 1e-12);
+        assert!((inner_mud - 47.5).abs() < 1e-12);
+    }
+}
