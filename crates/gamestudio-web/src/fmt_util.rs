@@ -214,3 +214,21 @@ mod parse_u8_upper_bound_pins {
         assert_eq!(parse_u8_simple("268"), None);
     }
 }
+
+#[cfg(test)]
+mod push_f32_fixed_decimals_floor_pins {
+    use super::*;
+
+    #[test]
+    fn push_f32_fixed_decimals_zero_floor_and_round_half_away() {
+        // decimals 0 clamps to 1: 2.25 * 10 = 22.5, round() gives 23 (away from zero).
+        let mut low = String::new();
+        push_f32_fixed(&mut low, 2.25, 0);
+        assert_eq!(low, "2.3");
+        // decimals 9 gives "1.5000". The upper clamp is not observable: 4 and 9 both hit the
+        // `_ => 10000.0` arm, so this case does not pin the ceiling clamp.
+        let mut high = String::new();
+        push_f32_fixed(&mut high, 1.5, 9);
+        assert_eq!(high, "1.5000");
+    }
+}
