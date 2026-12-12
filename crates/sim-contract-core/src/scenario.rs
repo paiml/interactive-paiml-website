@@ -270,3 +270,44 @@ fn verify_deterministic_dyn<P: SimProduct>(
     }
     Ok(ra)
 }
+
+#[cfg(test)]
+mod scenario_bounds_beat_order_pins {
+    use super::*;
+
+    fn beat(at_s: f64) -> Beat {
+        Beat {
+            at_s,
+            param_changes: BTreeMap::new(),
+            commands: Vec::new(),
+            camera_target: None,
+            camera_ease_ms: 0,
+            label_anchor: String::new(),
+            narration: String::new(),
+            expected_hash: None,
+        }
+    }
+
+    #[test]
+    fn duration_bounds_and_beat_order_pins() {
+        assert_eq!(ScenarioProfile::ShareHook.duration_bounds(), (12.0, 15.0));
+        assert_eq!(ScenarioProfile::Lecture.duration_bounds(), (60.0, 120.0));
+        let err = |inv, obs| Err::<(), _>(ContractError::new("sim-scenario-v1", inv, obs));
+        assert_eq!(
+            validate_beat_ordering(&[beat(1.0), beat(1.0)], 15.0),
+            err("beats_not_strictly_ordered", "1 >= 1")
+        );
+        assert_eq!(
+            validate_beat_ordering(&[beat(-0.5)], 15.0),
+            err("beat_time_out_of_range", "-0.5")
+        );
+        assert_eq!(
+            validate_beat_ordering(&[beat(15.5)], 15.0),
+            err("beat_time_out_of_range", "15.5")
+        );
+        assert_eq!(
+            validate_beat_ordering(&[beat(0.0), beat(15.0)], 15.0),
+            Ok(())
+        );
+    }
+}
