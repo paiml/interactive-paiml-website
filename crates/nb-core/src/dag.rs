@@ -226,3 +226,53 @@ mod tests {
         assert!(cyc.toposort().is_err());
     }
 }
+
+#[cfg(test)]
+mod ticket_501_run_order_and_mask_64_pins {
+    use super::*;
+    struct Recorder(Vec<&'static str>);
+    impl DagStages for Recorder {
+        fn transform(&mut self) {
+            self.0.push("xform");
+        }
+        fn view_plot(&mut self) {
+            self.0.push("plot");
+        }
+        fn view_table(&mut self) {
+            self.0.push("table");
+        }
+        fn view_assertion(&mut self) {
+            self.0.push("assert");
+        }
+    }
+    #[test]
+    fn run_skips_cycles_and_dispatches_views_in_ready_order() {
+        let mut rec = Recorder(Vec::new());
+        let mut cyc = DagGraph::new();
+        cyc.add_node("a", NodeKind::Transform, &["b"]).unwrap();
+        cyc.add_node("b", NodeKind::ViewPlot, &["a"]).unwrap();
+        cyc.run(&mut rec);
+        assert!(rec.0.is_empty());
+        // Kahn ready queue: data(0), prose(5), x(1), p(2), t(3), a(4).
+        let mut g = DagGraph::new();
+        g.add_node("data", NodeKind::SourceDataset, &[]).unwrap();
+        g.add_node("x", NodeKind::Transform, &["data"]).unwrap();
+        g.add_node("p", NodeKind::ViewPlot, &["x"]).unwrap();
+        g.add_node("t", NodeKind::ViewTable, &["x"]).unwrap();
+        g.add_node("a", NodeKind::ViewAssertion, &["t"]).unwrap();
+        g.add_node("prose", NodeKind::ViewProse, &[]).unwrap();
+        g.run(&mut rec);
+        assert_eq!(rec.0, ["xform", "plot", "table", "assert"]);
+    }
+    #[test]
+    fn selection_mask_pins_64_row_boundary() {
+        let full = SelectionMask::all_selected(64);
+        assert_eq!(full.selected_count(), 64);
+        assert!(full.is_selected(63) && !full.is_selected(64));
+        let mut one = SelectionMask::empty(64);
+        one.select(63);
+        one.select(64);
+        assert_eq!(one.selected_count(), 1);
+        assert!(one.is_selected(63));
+    }
+}
