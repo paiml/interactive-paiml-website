@@ -364,6 +364,17 @@ mod tests {
         assert_eq!(mean_of(&LINE, &fit.labels, 2), None);
     }
 
+    /// A starting centre that attracts no points keeps its old place: the centre at 100
+    /// stays at 100 rather than falling back to the origin. Hand-worked: the first
+    /// assignment gives labels 0,1,1,1, the next passes settle on 0,0,1,1 with centres
+    /// at 0.5 and 10.5, and the third centre never moves.
+    #[test]
+    fn an_empty_centre_keeps_its_old_position() {
+        let fit = Fit::lloyd(&LINE, vec![LINE[0], LINE[1], (100.0, 0.0)]);
+        assert_eq!(fit.labels, [0, 0, 1, 1]);
+        assert_eq!(fit.centres, [(0.5, 0.0), (10.5, 0.0), (100.0, 0.0)]);
+    }
+
     /// k-means++ never starts two centres on the same spot while another is left.
     #[test]
     fn plus_plus_spreads_its_starts() {

@@ -1265,3 +1265,38 @@ mod oom_backoff_tests {
         assert_eq!(pod.restarts, 0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dolly_x(delta: f64) -> f64 {
+        let mut c = K8sCluster::new_default(90);
+        let mut cam = c.camera();
+        cam.pos = [3.0, 0.0, 0.0];
+        cam.target = [0.0, 0.0, 0.0];
+        c.set_camera(cam);
+        c.dolly(delta);
+        c.camera().pos[0]
+    }
+
+    #[test]
+    fn dolly_scale_clamps_to_quarter_and_four() {
+        assert_eq!(dolly_x(-0.5), 1.5);
+        assert_eq!(dolly_x(-5.0), 0.75);
+        assert_eq!(dolly_x(10.0), 12.0);
+    }
+
+    #[test]
+    fn check_resource_fit_reports_gpu_before_cpu() {
+        let req = Resources {
+            cpu_milli: 1000,
+            mem_mib: 1024,
+            gpus: 1,
+        };
+        assert_eq!(
+            check_resource_fit(req, Resources::default()),
+            Err("Insufficient nvidia.com/gpu")
+        );
+    }
+}
