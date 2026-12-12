@@ -804,3 +804,24 @@ mod toi_energy_gap_tests {
         near(mechanical_energy(high, rest, rest), 0.078_480);
     }
 }
+
+#[cfg(test)]
+mod scenario_label_readout_pin_tests {
+    use super::*;
+
+    #[test]
+    fn scenario_labels_are_pinned_for_all_three_scenarios() {
+        assert_eq!(BounceScenario::MagnusCurve.label(), "Magnus Curve");
+        assert_eq!(
+            BounceScenario::DampedRestitution.label(),
+            "Damped Restitution"
+        );
+        assert_eq!(BounceScenario::NearElastic.label(), "Near-Elastic");
+    }
+
+    #[test]
+    fn fresh_magnus_curve_invariant_readout_is_pinned() {
+        let sim = BounceBallSim::new(BounceScenario::MagnusCurve);
+        assert_eq!(sim.invariant_readout(), "Magnus Curve · e=0.85 · ΔE+ 0.0e0");
+    }
+}
