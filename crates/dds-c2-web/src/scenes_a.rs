@@ -565,7 +565,7 @@ mod anim_ease_floor_cap_tests_836 {
         // Ratio 0.2625 sits 5 percent above the floor: 1 - 0.7375^3 = 0.598869140625.
         assert_close(anim_ease(None, false, 4.2, 16.0, 0.25), 0.598_869_1, 1e-5);
         // Cap at 1.0: t 16.0 gives ratio 1.0; t 15.2 gives ratio 0.95, result 1 - 0.05^3.
-        assert_close(anim_ease(None, false, 16.0, 16.0, 0.25), 1.0, 1e-6);
+        assert_close(anim_ease(None, false, 16.0, 16.0, 0.25), 1.0, 1e-7);
         assert_close(anim_ease(None, false, 15.2, 16.0, 0.25), 0.999_875, 1e-6);
     }
 
