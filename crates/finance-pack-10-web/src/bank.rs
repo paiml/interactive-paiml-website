@@ -279,4 +279,20 @@ mod tests {
         assert!(!b.splits_at(b.tipping() + 0.02));
         assert!(!b.splits_at(b.tipping() - 0.02));
     }
+
+    #[test]
+    fn pool_and_leave_branch_points_at_five_percent() {
+        // Branch point: due = 1.1 f meets cash 0.2 at f = 0.2 / 1.1 = 0.181818; 0.1730 and 0.1908 sit 5% either side.
+        let b = bank(1.1, 0.2, 0.6);
+        // Branch 1 (due 0.1903 <= 0.2): 1.5 * 0.8 + 0.2 - 0.1903 = 1.2097; wait = 1.2097 / 0.827.
+        assert!((b.pool(0.1730) - 1.2097).abs() < 1e-9);
+        assert!((b.wait(0.1730) - 1.462_757).abs() < 1e-6);
+        // Branch 2 (due 0.20988 > 0.2): 1.5 * (0.8 - 0.00988 / 0.6) = 1.1753; wait = 1.1753 / 0.8092.
+        assert!((b.pool(0.1908) - 1.1753).abs() < 1e-9);
+        assert!((b.wait(0.1908) - 1.452_422).abs() < 1e-6);
+        // raised / f meets pay at f = 0.68 / 1.1 = 0.618182; 0.5873 is inside and takes the pay arm.
+        assert!((b.leave(0.5873) - 1.1).abs() < 1e-9);
+        // 0.6490 is inside the 5% band above the crossover; 0.68 / 0.6490 = 1.047766.
+        assert!((b.leave(0.6490) - 1.0478).abs() < 1e-4);
+    }
 }
