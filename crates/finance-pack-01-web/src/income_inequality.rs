@@ -621,3 +621,19 @@ mod lorenz_pareto_exact_pins {
         assert!((sim.pareto_tail_gini() - 0.2).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+mod shares_valid_tolerance_pins {
+    use super::*;
+
+    #[test]
+    fn shares_valid_sum_tolerance_accepts_0_95_pct_and_rejects_1_05_pct() {
+        // Sum 1.00095 is inside the 1e-3 tolerance (kills a 0.9e-3 mutant).
+        // Sum 1.00105 is outside it (kills a 1.1e-3 mutant).
+        // Both have shares in (0, 1) and slopes s/0.2 non-decreasing, so only the sum decides.
+        let within = [0.19, 0.19, 0.19, 0.19, 0.240_95];
+        assert!(shares_valid(within));
+        let beyond = [0.19, 0.19, 0.19, 0.19, 0.241_05];
+        assert!(!shares_valid(beyond));
+    }
+}
