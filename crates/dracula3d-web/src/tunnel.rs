@@ -453,3 +453,22 @@ mod tests {
         assert!(g.invariant_readout().starts_with("OK:"));
     }
 }
+
+#[cfg(test)]
+mod push_signed2_threshold_tests {
+    use super::*;
+
+    fn signed(value: f32) -> String {
+        let mut out = String::new();
+        push_signed2(&mut out, value);
+        out
+    }
+
+    #[test]
+    fn minus_sign_flips_across_minus_half_hundredth() {
+        assert_eq!(signed(-0.0048), "0.00");
+        assert_eq!(signed(-0.0052), "-0.01");
+        assert_eq!(signed(0.0052), "0.01");
+        assert_eq!(signed(0.0048), "0.00");
+    }
+}
