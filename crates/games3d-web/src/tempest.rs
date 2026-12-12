@@ -1179,9 +1179,9 @@ mod ticket_515_tube_lane_wrap_tests {
     #[test]
     fn last_vertex_15_wraps_into_lane_center_with_vertex_0() {
         // Level 1, z 0: vertex 15 sits at 337.5 degrees, radius 2.15.
-        near_vec(tube_vertex(15, 0.0, 1), 1.986341, -0.822769, -2.2);
+        near_vec(tube_vertex(15, 0.0, 1), 1.986_341, -0.822_769, -2.2);
         // lane_center(15) is the midpoint of vertex 15 and vertex 0 at (2.15, 0).
-        near_vec(lane_center(15, 0.0, 1), 2.068171, -0.411385, -2.2);
+        near_vec(lane_center(15, 0.0, 1), 2.068_171, -0.411_385, -2.2);
     }
 
     #[test]
