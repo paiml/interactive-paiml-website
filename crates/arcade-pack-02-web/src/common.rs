@@ -735,3 +735,24 @@ mod drag_trail_lag_pin_755 {
         assert!((inside - 117.28).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod kv_caps_edges {
+    use super::*;
+
+    #[test]
+    fn spec_byte_cap_accepts_4096_and_rejects_4097() {
+        let at_cap = format!("k={}", "1".repeat(4094));
+        assert_eq!(at_cap.len(), 4096);
+        assert_eq!(parse_kv_pairs(&at_cap).map(|v| v.len()), Ok(1));
+        let over_cap = format!("k={}", "1".repeat(4095));
+        assert_eq!(over_cap.len(), 4097);
+        assert!(parse_kv_pairs(&over_cap).is_err());
+    }
+
+    #[test]
+    fn pair_cap_accepts_exactly_32_unique_lines() {
+        let thirty_two: String = (0..32).map(|i| format!("k{i}=1\n")).collect();
+        assert_eq!(parse_kv_pairs(&thirty_two).map(|v| v.len()), Ok(32));
+    }
+}
