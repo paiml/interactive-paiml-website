@@ -202,9 +202,18 @@ mod tests {
         assert_eq!(flat[0].count, 2);
         let bins = compute_bins(&[0.0, 1.0, 2.0, 3.0, 4.0], 2);
         assert_eq!(bins.len(), 2);
-        assert_eq!(bins[0].count + bins[1].count, 5);
+        assert_eq!((bins[0].count, bins[1].count), (2, 3));
+        let edge = compute_bins(&[0.0, 4.0], 2);
+        assert_eq!((edge[0].count, edge[1].count), (1, 1));
+        assert!(compute_bins(&[f64::NAN], 3).is_empty());
+        let one = compute_bins(&[0.0, 2.0], 0);
+        assert_eq!(one.len(), 1);
+        assert!(one[0].x0.abs() < 1e-9);
+        assert!((one[0].x1 - 2.0).abs() < 1e-9);
+        assert_eq!(one[0].count, 2);
 
         assert!(compute_boxplot(&[]).is_none());
+        assert!(compute_boxplot(&[f64::NAN]).is_none());
         let single = compute_boxplot(&[7.0]).expect("single");
         assert!((single.median - 7.0).abs() < 1e-9);
         let bx = compute_boxplot(&[5.0, 1.0, 4.0, 2.0, 3.0]).expect("box");
@@ -222,6 +231,9 @@ mod tests {
 
         assert!(compute_ols(&[1.0], &[2.0]).is_none());
         assert!(compute_ols(&[1.0, 1.0], &[2.0, 3.0]).is_none());
+        let short = compute_ols(&[1.0, 2.0, 3.0], &[3.0, 5.0]).expect("short");
+        assert!((short.intercept - 1.0).abs() < 1e-9);
+        assert!((short.slope - 2.0).abs() < 1e-9);
         let flat_y = compute_ols(&[1.0, 2.0], &[5.0, 5.0]).expect("flat y");
         assert!((flat_y.r).abs() < 1e-9);
         let fit = compute_ols(&[1.0, 2.0, 3.0], &[3.0, 5.0, 7.0]).expect("fit");
