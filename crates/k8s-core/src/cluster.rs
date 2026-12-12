@@ -1403,11 +1403,9 @@ mod hpa_window_edge {
             .expect("api deployment")
             .replicas = 3;
         for pod in cluster.pods.values_mut() {
-            if pod.owner_deployment.as_deref() == Some("api") {
-                pod.phase = PodPhase::Running;
-                pod.probes.ready = true;
-                pod.actual_cpu_milli = 0;
-            }
+            pod.phase = PodPhase::Running;
+            pod.probes.ready = true;
+            pod.actual_cpu_milli = 0;
         }
         cluster.upsert_hpa(Hpa {
             name: "api-hpa".to_string(),
