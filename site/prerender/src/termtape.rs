@@ -109,3 +109,51 @@ mod tests {
         assert_eq!(line_style("plain"), STYLE_DEFAULT);
     }
 }
+
+#[cfg(test)]
+mod termtape_cap_edge {
+    use super::*;
+
+    fn entry(output: String) -> TerminalEntry {
+        TerminalEntry {
+            slug: String::from("s"),
+            title: String::from("t"),
+            tool: String::from("apr"),
+            command: String::from("apr --version"),
+            exit_code: 0,
+            sha256: "0123456789abcdef".repeat(4),
+            output,
+        }
+    }
+
+    fn numbered(count: usize) -> String {
+        (0..count)
+            .map(|idx| format!("l{idx}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn frame_count(output: String) -> u16 {
+        let bytes = encode_terminal_tape(&entry(output));
+        u16::from_le_bytes([bytes[41], bytes[42]])
+    }
+
+    #[test]
+    fn line_cap_at_eighteen_lines() {
+        assert_eq!(frame_count(numbered(18)), 20);
+    }
+
+    #[test]
+    fn line_cap_one_under_and_one_over() {
+        assert_eq!(frame_count(numbered(17)), 19);
+        assert_eq!(frame_count(numbered(19)), 20);
+    }
+
+    #[test]
+    fn footer_sha_keeps_exactly_twelve_chars() {
+        let bytes = encode_terminal_tape(&entry(String::from("ok")));
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        assert!(text.contains("sha256:0123456789ab]"));
+        assert!(!text.contains("sha256:0123456789abc"));
+    }
+}
