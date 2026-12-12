@@ -1004,6 +1004,14 @@ mod apply_controls_pin_tests {
     }
 
     #[test]
+    fn hold_positive_direction_moves_right() {
+        let mut sim = sim_at(4);
+        sim.apply_controls(0.0, ctrl(0, 1, false, false));
+        assert_eq!(sim.player_lane, 5, "hold +1 moves right");
+        near(sim.step_cd, 0.095);
+    }
+
+    #[test]
     fn hold_moves_only_when_cooldown_is_zero_or_below() {
         let mut sim = sim_at(4);
         sim.apply_controls(0.0, ctrl(0, -1, false, false));
