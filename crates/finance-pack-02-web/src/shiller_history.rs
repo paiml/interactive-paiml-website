@@ -421,7 +421,7 @@ mod bounds_threshold_pins {
     }
 
     #[test]
-    fn capital_ceiling_1_000_000_0_upper_bound_pinned() {
+    fn capital_ceiling_one_million_pinned() {
         let base = ShillerParams::default();
         assert!(base.bounds_valid());
         let with_capital = |initial_capital: f64| ShillerParams {
