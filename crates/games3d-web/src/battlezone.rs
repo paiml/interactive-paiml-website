@@ -1344,12 +1344,14 @@ mod ai_input_tests {
     #[test]
     fn ai_throttle_band_edges_are_exact() {
         // Enemies on the -z axis give zero heading error, so only throttle varies.
-        let cases: [(f32, f32); 6] = [
+        let cases: [(f32, f32); 8] = [
             (12.7, -0.75),
+            (12.95, -0.75),
             (13.0, 0.35),
             (13.3, 0.35),
             (27.0, 0.35),
             (28.0, 0.35),
+            (28.01, 1.0),
             (29.0, 1.0),
         ];
         for (dist, want) in cases {
@@ -1363,22 +1365,22 @@ mod ai_input_tests {
     }
 
     #[test]
-    fn ai_fire_gate_boundary_fires_at_0_155() {
-        // tan(0.155) = 0.156253, so enemy (1.56253, -10) has diff 0.155 < 0.16: must fire.
-        let input = sim_at(0.0, 0.0, 0.0, &[(1.56253, -10.0)]).compute_ai_input();
+    fn ai_fire_gate_boundary_fires_at_0_159() {
+        // tan(0.159) = 0.160354, so enemy (1.60354, -10) has diff 0.159 < 0.16: must fire.
+        let input = sim_at(0.0, 0.0, 0.0, &[(1.60354, -10.0)]).compute_ai_input();
         assert!(
             input.fire,
-            "fire must be on at 0.155 rad, inside the 0.16 gate"
+            "fire must be on at 0.159 rad, inside the 0.16 gate"
         );
     }
 
     #[test]
-    fn ai_fire_gate_boundary_holds_at_0_165() {
-        // tan(0.165) = 0.166514, so enemy (1.66514, -10) has diff 0.165 > 0.16: must not fire.
-        let input = sim_at(0.0, 0.0, 0.0, &[(1.66514, -10.0)]).compute_ai_input();
+    fn ai_fire_gate_boundary_holds_at_0_161() {
+        // tan(0.161) = 0.162406, so enemy (1.62406, -10) has diff 0.161 > 0.16: must not fire.
+        let input = sim_at(0.0, 0.0, 0.0, &[(1.62406, -10.0)]).compute_ai_input();
         assert!(
             !input.fire,
-            "fire must be off at 0.165 rad, outside the 0.16 gate"
+            "fire must be off at 0.161 rad, outside the 0.16 gate"
         );
     }
 
