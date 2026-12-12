@@ -1791,3 +1791,63 @@ mod battlezone_step_ufo_wave_pin_tests {
         assert_eq!(sim.enemies.iter().filter(|e| e.kind == 2).count(), 1);
     }
 }
+
+#[cfg(test)]
+mod apply_player_shell_hit_score_pin_tests {
+    use super::*;
+
+    /// Enemy at (0, -10); shell from (0, 1.05, -8) along -z, hit at t = 0.45.
+    fn sim_with_enemy(kind: u8, hp: u8) -> BattlezoneSim {
+        let mut sim = BattlezoneSim::new(7);
+        let e = EnemyTank {
+            x: 0.0,
+            z: -10.0,
+            yaw: 0.0,
+            hp,
+            kind,
+            fire_cd: 9.0,
+        };
+        sim.enemies = vec![e];
+        sim
+    }
+
+    fn hit(sim: &mut BattlezoneSim) -> Vec<(f32, f32, f32, usize)> {
+        let mut ex = Vec::new();
+        let origin = Vec3::new(0.0, 1.05, -8.0);
+        assert!(sim.apply_player_shell_hit(0, origin, Vec3::new(0.0, 0.0, -1.0), 0.45, &mut ex));
+        ex
+    }
+
+    #[test]
+    fn kind_1_first_hit_leaves_hp_1_and_scores_nothing() {
+        let mut sim = sim_with_enemy(1, 2);
+        let ex = hit(&mut sim);
+        assert_eq!((sim.enemies.len(), sim.enemies[0].hp), (1, 1));
+        assert_eq!((sim.score, sim.high_score), (0, 0));
+        assert_eq!(ex.len(), 1);
+        assert_eq!(ex[0].3, 8);
+        assert!((ex[0].2 + 8.45).abs() < 1e-4, "impact z {}", ex[0].2);
+    }
+
+    #[test]
+    fn kind_1_second_hit_kills_for_3000() {
+        let mut sim = sim_with_enemy(1, 2);
+        hit(&mut sim);
+        let ex = hit(&mut sim);
+        assert!(sim.enemies.is_empty());
+        assert_eq!((sim.score, sim.high_score), (3000, 3000));
+        assert_eq!(ex.len(), 1);
+        assert_eq!(ex[0].3, 18);
+        assert!((ex[0].2 + 10.0).abs() < 1e-5, "burst z {}", ex[0].2);
+    }
+
+    #[test]
+    fn kind_2_ufo_kill_scores_5000() {
+        let mut sim = sim_with_enemy(2, 1);
+        let ex = hit(&mut sim);
+        assert!(sim.enemies.is_empty());
+        assert_eq!((sim.score, sim.high_score), (5000, 5000));
+        assert_eq!(ex.len(), 1);
+        assert_eq!(ex[0].3, 18);
+    }
+}
