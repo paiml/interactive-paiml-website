@@ -463,6 +463,17 @@ mod ipw622_fd_spearman_pins {
     }
 
     #[test]
+    fn fixed_edges_interpolated_quartiles_set_bin_count() {
+        // q25 = 10, q75 = 40 + 0.25 * 10 = 42.5, IQR = 32.5, span / h = 125 / 32.5 = 3.85 -> 4 bins
+        // floor or nearest-rank quartiles give IQR 30 and 5 bins
+        let data = [0.0, 10.0, 10.0, 20.0, 30.0, 40.0, 50.0, 125.0];
+        let edges = Histogram::fixed_edges(&data);
+        let expected = [0.0, 31.25, 62.5, 93.75, 125.0];
+        assert_eq!(edges.len(), 5);
+        assert!(edges.iter().zip(expected).all(|(g, w)| close(*g, w)));
+    }
+
+    #[test]
     fn spearman_exact_value_without_ties() {
         // d^2 sum = 26, rho = 1 - 6 * 26 / (5 * 24) = -0.3
         let xs = [1.0, 2.0, 3.0, 4.0, 5.0];
