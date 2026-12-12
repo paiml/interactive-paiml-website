@@ -593,3 +593,44 @@ mod camera_clamp_pin_tests {
         assert!(near(zoomed(0.0), 4.0, 1e-6));
     }
 }
+
+#[cfg(test)]
+mod quat_camera_guard_pin_tests {
+    use super::*;
+
+    #[test]
+    fn quat_normalized_pins_one_micro_norm_threshold() {
+        // n2 = x * x = 9.025e-13 is below 1e-12, so the identity is returned.
+        let low = Quat {
+            w: 0.0,
+            x: 0.95e-6,
+            y: 0.0,
+            z: 0.0,
+        }
+        .normalized();
+        assert_eq!(low, Quat::IDENTITY);
+        // n2 = 1.1025e-12 is above 1e-12, so x is normalized to 1.0 and w stays 0.
+        let high = Quat {
+            w: 0.0,
+            x: 1.05e-6,
+            y: 0.0,
+            z: 0.0,
+        }
+        .normalized();
+        assert!((high.x - 1.0).abs() < 1e-5);
+        assert!(high.w.abs() < 1e-12);
+    }
+
+    #[test]
+    fn view_proj_aspect_guard_pins_0_05_fallback_and_inverse_scale() {
+        let cam = Camera3D::new(0.4, 0.3, 4.0, Vec3::default());
+        let fallback = cam.view_proj_matrix(16.0 / 9.0);
+        // 0.05 is not above the 0.05 guard, so the 16/9 fallback is used.
+        assert_eq!(cam.view_proj_matrix(0.05), fallback);
+        // Element 0 is (f / aspect) * view[0] with view[0] = cos(0.4) > 0,
+        // so it scales exactly as 1 / aspect.
+        let expect = (16.0 / 9.0) / 0.051;
+        let ratio = cam.view_proj_matrix(0.051)[0] / fallback[0];
+        assert!((ratio - expect).abs() < 1e-3 * expect);
+    }
+}
