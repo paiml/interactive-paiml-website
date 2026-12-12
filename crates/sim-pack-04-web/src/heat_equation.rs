@@ -529,3 +529,49 @@ mod tests {
         assert!(sim.invariant_ok());
     }
 }
+
+#[cfg(test)]
+mod span_and_ftcs_edges {
+    use super::*;
+
+    #[test]
+    fn t_max_exactly_one_above_t_min_is_accepted() {
+        let def = HeatParams::default();
+        let at = HeatParams {
+            t_min: 20.0,
+            t_max: 21.0,
+            ..def
+        };
+        assert!(at.violation_reason().is_none());
+    }
+
+    #[test]
+    fn t_max_just_under_one_above_t_min_is_refused() {
+        let def = HeatParams::default();
+        let under = HeatParams {
+            t_min: 20.0,
+            t_max: 20.975,
+            ..def
+        };
+        assert!(under.violation_reason().unwrap().contains("must exceed"));
+    }
+
+    #[test]
+    fn ftcs_number_exactly_one_is_accepted() {
+        // dt 0.5 and dx 1.0 (defaults): 4 * 0.5 * 0.5 / 1.0 = 1.0
+        let def = HeatParams::default();
+        let at = HeatParams { alpha: 0.5, ..def };
+        assert!(at.violation_reason().is_none());
+    }
+
+    #[test]
+    fn ftcs_number_five_percent_over_one_is_refused() {
+        // 4 * 0.525 * 0.5 / 1.0 = 1.05
+        let def = HeatParams::default();
+        let over = HeatParams {
+            alpha: 0.525,
+            ..def
+        };
+        assert!(over.violation_reason().unwrap().contains("FTCS unstable"));
+    }
+}
