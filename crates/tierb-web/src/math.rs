@@ -634,3 +634,43 @@ mod quat_camera_guard_pin_tests {
         assert!((ratio - expect).abs() < 1e-3 * expect);
     }
 }
+
+#[cfg(test)]
+mod eye_and_compose_order_pin_tests {
+    use super::*;
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_6};
+
+    fn close(a: f32, b: f32, tol: f32) -> bool {
+        (a - b).abs() < tol
+    }
+
+    fn q(w: f32, x: f32, y: f32, z: f32) -> Quat {
+        Quat { w, x, y, z }
+    }
+
+    #[test]
+    fn eye_position_pins_pitch_and_yaw_axes() {
+        // yaw 0, pitch PI/6: x = 1, y = 2 + 4 sin(PI/6) = 4, z = 3 + 4 cos(PI/6) = 6.4641016.
+        let up = Camera3D::new(0.0, FRAC_PI_6, 4.0, Vec3::new(1.0, 2.0, 3.0));
+        let e = up.eye_position();
+        assert!(close(e.x, 1.0, 1e-5) && close(e.y, 4.0, 1e-5) && close(e.z, 6.464_101_6, 1e-5));
+        // yaw PI/2, pitch 0: x = 4 sin(PI/2) = 4, y = 0, z = 4 cos(PI/2) is near 0.
+        let side = Camera3D::new(FRAC_PI_2, 0.0, 4.0, Vec3::default());
+        let s = side.eye_position();
+        assert!(close(s.x, 4.0, 1e-5) && close(s.y, 0.0, 1e-5) && close(s.z, 0.0, 1e-5));
+    }
+
+    #[test]
+    fn quat_compose_pins_noncommuting_order() {
+        // a = (s, 0, s, 0), b = (s, s, 0, 0) with s = sqrt(1/2); both products are unit.
+        let s = 0.5_f32.sqrt();
+        let a = q(s, 0.0, s, 0.0);
+        let b = q(s, s, 0.0, 0.0);
+        let ab = a.compose(b);
+        assert!(close(ab.w, 0.5, 1e-6) && close(ab.x, 0.5, 1e-6));
+        assert!(close(ab.y, 0.5, 1e-6) && close(ab.z, -0.5, 1e-6));
+        let ba = b.compose(a);
+        assert!(close(ba.w, 0.5, 1e-6) && close(ba.x, 0.5, 1e-6));
+        assert!(close(ba.y, 0.5, 1e-6) && close(ba.z, 0.5, 1e-6));
+    }
+}

@@ -218,3 +218,33 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod chord_tag_pins_504 {
+    use super::*;
+    fn mods(shift: bool, ctrl_meta: bool, alt: bool) -> Modifiers {
+        Modifiers {
+            shift,
+            ctrl_meta,
+            alt,
+        }
+    }
+
+    fn stage(tag: &str) -> KeyTarget<'_> {
+        KeyTarget {
+            tag,
+            in_stage: true,
+            in_link: false,
+        }
+    }
+
+    #[test]
+    fn modified_enter_chords_resolve_on_button_summary_and_input() {
+        let got = shortcut_for("Enter", mods(true, false, false), stage("BUTTON"));
+        assert_eq!(got, Some(Shortcut::RunAndAdvance));
+        let got = shortcut_for("Enter", mods(false, true, false), stage("SUMMARY"));
+        assert_eq!(got, Some(Shortcut::Run));
+        let got = shortcut_for("Enter", mods(false, false, true), stage("INPUT"));
+        assert_eq!(got, Some(Shortcut::RunAndInsert));
+    }
+}
