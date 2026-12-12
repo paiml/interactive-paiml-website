@@ -1,3 +1,6 @@
+// LAB (#400): not built by cargo, no [[test]] entry, no gate.
+// Ignored until a CI job builds wasm-bindgen output; receipt gap tracked on #400.
+// Lives here so no gated shard can list a test that can never fail.
 //! Live headless Chrome E2E for the games2d `window.__paimlSim` bridge (SIM-BRIDGE-001, #400).
 //!
 //! For snake, tetris and pong the fixture marks the sim canvas `data-sim-export-target` (no page

@@ -119,7 +119,7 @@ jobs:
           - shard: playbook
             files: ""
           - shard: e2e
-            files: e2e replay_picker_probe games2d_sim_bridge_e2e
+            files: e2e replay_picker_probe
           - shard: dds-c1-c2
             files: dds_c1_e2e dds_c2_e2e
           - shard: dds-c3-c4
