@@ -1356,31 +1356,6 @@ mod ai_input_tests {
     }
 
     #[test]
-    fn ai_fire_gate_fires_just_inside_0_16() {
-        // atan(0.15) = 0.14889 rad, inside the 0.16 gate; no obstacles, so the shot is clear.
-        let input = sim_at(0.0, 0.0, 0.0, &[(1.5, -10.0)]).compute_ai_input();
-        assert!(
-            input.fire,
-            "fire must be on at 0.1489 rad, inside the 0.16 gate"
-        );
-        assert!(
-            (input.turn - 0.35734).abs() < 1e-4,
-            "turn {} must be 2.4 * 0.14889 = 0.35734",
-            input.turn
-        );
-    }
-
-    #[test]
-    fn ai_fire_gate_holds_just_outside_0_16() {
-        // atan(0.17) = 0.16839 rad, outside the 0.16 gate.
-        let input = sim_at(0.0, 0.0, 0.0, &[(1.7, -10.0)]).compute_ai_input();
-        assert!(
-            !input.fire,
-            "fire must be off at 0.1684 rad, outside the 0.16 gate"
-        );
-    }
-
-    #[test]
     fn ai_fire_gate_boundary_fires_at_0_158() {
         // tan(0.158) = 0.159328, so enemy (1.59328, -10) has diff 0.158 < 0.16: must fire.
         let input = sim_at(0.0, 0.0, 0.0, &[(1.59328, -10.0)]).compute_ai_input();
