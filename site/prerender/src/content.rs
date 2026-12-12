@@ -1965,3 +1965,33 @@ mod tests {
         assert!(validate_notebooks(&bad_meta).is_err());
     }
 }
+
+#[cfg(test)]
+mod check_range_edges {
+    use super::check_range;
+
+    fn ok(min: &str, max: &str, step: &str, val: &str) -> bool {
+        check_range("s", "k", min, max, step, val).is_ok()
+    }
+
+    #[test]
+    fn value_at_min_and_max_accepted_one_outside_refused() {
+        assert!(ok("0", "10", "1", "0"));
+        assert!(ok("0", "10", "1", "10"));
+        assert!(!ok("0", "10", "1", "11"));
+        assert!(!ok("0", "10", "1", "-1"));
+    }
+
+    #[test]
+    fn min_equal_max_accepted_min_above_max_refused() {
+        assert!(ok("5", "5", "1", "5"));
+        assert!(!ok("6", "5", "1", "5"));
+    }
+
+    #[test]
+    fn step_zero_refused_positive_accepted_negative_refused() {
+        assert!(!ok("0", "10", "0", "5"));
+        assert!(ok("0", "10", "0.5", "5"));
+        assert!(!ok("0", "10", "-1", "5"));
+    }
+}
