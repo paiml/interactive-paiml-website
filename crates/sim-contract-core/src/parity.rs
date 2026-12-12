@@ -282,3 +282,39 @@ pub fn verify_visual_parity(
         passed: iou_passed && all_tokens_pass,
     })
 }
+
+#[cfg(test)]
+mod pin_605_iou_and_centroid_boundary {
+    use super::*;
+
+    fn ink_row(ref_xs: &[usize], cand_xs: &[usize]) -> ParityReport {
+        let ink = SOVEREIGN_TOKENS[4].1;
+        let mut reference = RgbaFrame::filled(12, 1, GROUND_RGB);
+        let mut candidate = RgbaFrame::filled(12, 1, GROUND_RGB);
+        ref_xs.iter().for_each(|&x| reference.set_pixel(x, 0, ink));
+        cand_xs.iter().for_each(|&x| candidate.set_pixel(x, 0, ink));
+        verify_visual_parity(&reference, &candidate).expect("row report")
+    }
+
+    #[test]
+    fn foreground_iou_is_exactly_half_with_one_extra_candidate_pixel() {
+        let white = [0xff; 3];
+        let mut reference = RgbaFrame::filled(5, 1, GROUND_RGB);
+        reference.set_pixel(1, 0, white);
+        let mut candidate = RgbaFrame::filled(5, 1, GROUND_RGB);
+        candidate.set_pixel(2, 0, white);
+        candidate.set_pixel(4, 0, white);
+        let report = verify_visual_parity(&reference, &candidate).expect("iou report");
+        assert!((report.foreground_iou - 0.5).abs() < 1e-9);
+        assert!(!report.iou_passed && !report.passed);
+    }
+
+    #[test]
+    fn ink_centroid_shift_boundary_is_inclusive_at_four_px() {
+        // Ref mean x 4.0 vs candidate mean 8.0 (shift 4.0) or 8.2 (shift 4.2)
+        let at = ink_row(&[2, 3, 4, 5, 6], &[6, 7, 8, 9, 10]).token_reports[4].clone();
+        assert!((at.centroid_shift_px - 4.0).abs() < 1e-9 && at.passed);
+        let over = ink_row(&[2, 3, 4, 5, 6], &[6, 7, 8, 9, 11]).token_reports[4].clone();
+        assert!((over.centroid_shift_px - 4.2).abs() < 1e-9 && !over.passed);
+    }
+}
