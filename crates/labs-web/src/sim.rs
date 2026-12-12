@@ -557,3 +557,40 @@ mod tests {
         assert_eq!(pong.count_b, 1);
     }
 }
+
+#[cfg(test)]
+mod canvas_ceiling_and_sp500_reset_pins {
+    use super::*;
+
+    fn assert_dims(css: (f64, f64), want: (u32, u32)) {
+        let (w, h, s) = bounded_canvas_dims(css.0, css.1, 1.0);
+        assert_eq!((w, h), want);
+        assert!((s - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn canvas_dims_ceilings_rounding_and_css_floor() {
+        assert_dims((5000.0, 3000.0), (2560, 1440));
+        assert_dims((2500.0, 1400.0), (2500, 1400));
+        assert_dims((100.5, 50.5), (101, 51));
+        assert_dims((1.0, 1.0), (1, 1));
+        assert_dims((0.5, 0.5), (640, 360));
+    }
+
+    #[test]
+    fn sp500_history_resets_exactly_at_cap() {
+        let mut mc = LabsSim::new(LabsPreset::McSp500Lab, 1);
+        for _ in 0..127 {
+            mc.step(0.016);
+        }
+        assert_eq!(mc.hist_a.len(), 128);
+        assert_eq!(mc.hist_b.len(), 128);
+        mc.step(0.016);
+        assert_eq!(mc.hist_a.len(), 1);
+        assert_eq!(mc.hist_b.len(), 1);
+        assert!((mc.hist_a[0] - 4800.0).abs() < 1e-9);
+        assert!((mc.hist_b[0] - 4800.0).abs() < 1e-9);
+        assert!((mc.aux_a - 4800.0).abs() < 1e-9);
+        assert!((mc.param_b - 4800.0).abs() < 1e-9);
+    }
+}
