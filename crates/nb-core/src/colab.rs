@@ -1347,3 +1347,25 @@ mod cl_547_edge_pins {
         }
     }
 }
+
+#[cfg(test)]
+mod cl_555_toggle_pair_pins {
+    use super::*;
+
+    #[test]
+    fn cycle_scenario_swaps_the_view_line_both_ways_and_keeps_other_lines() {
+        let mut c = NotebookController::new(
+            NotebookId::N01Anscombe,
+            640.0,
+            380.0,
+            "dsha".into(),
+            "wsha".into(),
+            "gsha".into(),
+        );
+        c.spec = "  view=0\noutlier_y3=12.74\ndept_a_weight=1.00".into();
+        c.cycle_scenario();
+        assert_eq!(c.spec, "view=1\noutlier_y3=12.74\ndept_a_weight=1.00");
+        c.cycle_scenario();
+        assert_eq!(c.spec, "view=0\noutlier_y3=12.74\ndept_a_weight=1.00");
+    }
+}
