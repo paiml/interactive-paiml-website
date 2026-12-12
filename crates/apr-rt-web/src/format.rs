@@ -833,3 +833,28 @@ mod payload_block_inclusive_bound_pins {
         );
     }
 }
+#[cfg(test)]
+mod read_pairs_length_bound_pins {
+    use super::*;
+
+    #[test]
+    fn read_pairs_accepts_min_and_max_and_rejects_outside() {
+        let err = |b: &[u8]| PayloadReader::new(b).read_pairs(1, 3).err();
+        let mut blob = Vec::new();
+        push_u32(&mut blob, 0);
+        assert_eq!(err(&blob), Some(AprError::InvalidModelData));
+        blob[0] = 4;
+        assert_eq!(err(&blob), Some(AprError::InvalidModelData));
+        blob[0] = 1;
+        push_f32(&mut blob, 5.0);
+        push_f32(&mut blob, 6.0);
+        let pairs = PayloadReader::new(&blob).read_pairs(1, 3).expect("min");
+        assert!((pairs[0][0] - 5.0).abs() < 1e-6 && (pairs[0][1] - 6.0).abs() < 1e-6);
+        blob[0] = 3;
+        for v in [1.0, 2.0, 3.0, 4.0] {
+            push_f32(&mut blob, v);
+        }
+        let pairs = PayloadReader::new(&blob).read_pairs(1, 3).expect("max");
+        assert_eq!(pairs.len(), 3);
+    }
+}
