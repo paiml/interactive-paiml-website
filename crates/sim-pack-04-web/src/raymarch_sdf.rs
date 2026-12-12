@@ -611,3 +611,24 @@ mod tests {
         assert_eq!(sim.params, SdfParams::default());
     }
 }
+
+#[cfg(test)]
+mod max_radius_projection_pins {
+    use super::*;
+
+    #[test]
+    fn radius_projects_to_max_radius_only_above_it() {
+        // 1.248 is 4 percent above MAX_RADIUS 1.2, so it clamps to 1.2.
+        let above = SdfParams {
+            radius: 1.248,
+            ..SdfParams::default()
+        };
+        assert!((above.projected().radius - 1.2).abs() < 1e-9);
+        // 1.152 is 4 percent below MAX_RADIUS 1.2, so it passes through.
+        let below = SdfParams {
+            radius: 1.152,
+            ..SdfParams::default()
+        };
+        assert!((below.projected().radius - 1.152).abs() < 1e-9);
+    }
+}
