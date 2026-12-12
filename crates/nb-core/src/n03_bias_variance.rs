@@ -726,3 +726,23 @@ mod tests {
         assert_eq!(tx, vec![0.0, 1.0, 2.0, 3.0]);
     }
 }
+
+#[cfg(test)]
+mod model_clamp_pin_tests {
+    use super::*;
+
+    fn parsed_model(spec: &str) -> i32 {
+        N03Params::parse(spec).unwrap().model
+    }
+
+    #[test]
+    fn parse_model_clamps_to_zero_one_range() {
+        // Both bounds accepted as-is.
+        assert_eq!(parsed_model("model=0"), 0);
+        assert_eq!(parsed_model("model=1"), 1);
+        // One over the upper bound clamps down to 1.
+        assert_eq!(parsed_model("model=2"), 1);
+        // One under the lower bound clamps up to 0.
+        assert_eq!(parsed_model("model=-1"), 0);
+    }
+}
