@@ -608,8 +608,14 @@ mod bounds_valid_pin_tests {
     }
 
     #[test]
-    fn kp_upper_bound_90_pinned_at_and_5_percent_above() {
+    fn default_params_pass_bounds_valid() {
+        assert!(CartPoleParams::default().bounds_valid());
+    }
+
+    #[test]
+    fn kp_upper_bound_90_pinned_at_and_5_percent_either_side() {
         assert!(valid_with(|p| p.kp = 90.0));
+        assert!(valid_with(|p| p.kp = 85.5));
         assert!(!valid_with(|p| p.kp = 94.5));
     }
 
@@ -620,8 +626,9 @@ mod bounds_valid_pin_tests {
     }
 
     #[test]
-    fn ki_upper_bound_12_pinned_at_and_5_percent_above() {
+    fn ki_upper_bound_12_pinned_at_and_5_percent_either_side() {
         assert!(valid_with(|p| p.ki = 12.0));
+        assert!(valid_with(|p| p.ki = 11.4));
         assert!(!valid_with(|p| p.ki = 12.6));
     }
 
@@ -632,8 +639,9 @@ mod bounds_valid_pin_tests {
     }
 
     #[test]
-    fn kd_upper_bound_28_pinned_at_and_5_percent_above() {
+    fn kd_upper_bound_28_pinned_at_and_5_percent_either_side() {
         assert!(valid_with(|p| p.kd = 28.0));
+        assert!(valid_with(|p| p.kd = 26.6));
         assert!(!valid_with(|p| p.kd = 29.4));
     }
 
@@ -644,8 +652,9 @@ mod bounds_valid_pin_tests {
     }
 
     #[test]
-    fn policy_w0_upper_bound_6_pinned_at_and_5_percent_above() {
+    fn policy_w0_upper_bound_6_pinned_at_and_5_percent_either_side() {
         assert!(valid_with(|p| p.policy_w0 = 6.0));
+        assert!(valid_with(|p| p.policy_w0 = 5.7));
         assert!(!valid_with(|p| p.policy_w0 = 6.3));
     }
 
@@ -656,8 +665,9 @@ mod bounds_valid_pin_tests {
     }
 
     #[test]
-    fn policy_bias_upper_bound_2_pinned_at_and_5_percent_above() {
+    fn policy_bias_upper_bound_2_pinned_at_and_5_percent_either_side() {
         assert!(valid_with(|p| p.policy_bias = 2.0));
+        assert!(valid_with(|p| p.policy_bias = 1.9));
         assert!(!valid_with(|p| p.policy_bias = 2.1));
     }
 
