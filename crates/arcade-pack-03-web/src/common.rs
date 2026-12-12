@@ -750,3 +750,19 @@ mod trail_lag_pin_756 {
         assert!((inside - 117.28).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod css_floor_807 {
+    use super::*;
+
+    #[test]
+    fn bounded_canvas_dims_pins_css_floor_at_32() {
+        let (rej_w, rej_h, rej_scale) = bounded_canvas_dims(31.5, 360.0, 2.0);
+        assert_eq!((rej_w, rej_h), (1280, 720));
+        assert!((rej_scale - 2.0).abs() < 1e-9);
+
+        let (acc_w, acc_h, acc_scale) = bounded_canvas_dims(32.5, 360.0, 2.0);
+        assert_eq!((acc_w, acc_h), (65, 720));
+        assert!((acc_scale - 2.0).abs() < 1e-9);
+    }
+}
