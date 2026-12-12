@@ -622,3 +622,22 @@ mod tests {
         assert!(rng.next_approx_normal().is_finite());
     }
 }
+
+#[cfg(test)]
+mod act_binary_threshold_tests {
+    use super::*;
+
+    #[test]
+    fn act_binary_thresholds_each_channel_strictly_above_half() {
+        // All weights zero: hidden activations are tanh(0) = 0, so each channel is sigmoid(bias).
+        // sigmoid(0.08) ~ 0.520 (true), sigmoid(-0.08) ~ 0.480 (false), sigmoid(0.0) = 0.5 exactly (false: strict > 0.5).
+        let mut weights = [0.0f32; POLICY_WEIGHT_COUNT];
+        weights[B2_OFF] = 0.08;
+        weights[B2_OFF + 1] = -0.08;
+        weights[B2_OFF + 2] = 0.0;
+        weights[B2_OFF + 3] = 0.08;
+        let brain = PolicyMlp { weights };
+        let obs = [0.5f32; INPUT_DIM];
+        assert_eq!(brain.act_binary(&obs), [true, false, false, true]);
+    }
+}
