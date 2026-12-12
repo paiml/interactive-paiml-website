@@ -677,3 +677,45 @@ mod tests {
         assert!(sim.invariant_ok());
     }
 }
+
+#[cfg(test)]
+mod bounds_valid_edge_pins {
+    use super::*;
+
+    #[test]
+    fn bounds_valid_edges_and_clamp_fallback_pinned() {
+        let base = MarkowitzParams::default();
+        assert!(base.bounds_valid());
+
+        let rf = |v: f64| MarkowitzParams { rf_pct: v, ..base }.bounds_valid();
+        assert!(rf(6.0) && !rf(6.05) && !rf(6.3) && rf(0.0) && !rf(-0.1));
+
+        let corr = |v: f64| MarkowitzParams { corr_sb: v, ..base }.bounds_valid();
+        assert!(corr(0.85) && !corr(0.855) && !corr(0.90));
+        assert!(corr(-0.60) && !corr(-0.605) && !corr(-0.64));
+
+        let eq = |v: f64| {
+            MarkowitzParams {
+                eq_vol_pct: v,
+                ..base
+            }
+            .bounds_valid()
+        };
+        assert!(eq(8.0) && !eq(7.95) && !eq(7.5));
+        assert!(eq(30.0) && !eq(30.05) && !eq(31.5));
+
+        let tgt = |v: f64| {
+            MarkowitzParams {
+                target_ret_pct: v,
+                ..base
+            }
+            .bounds_valid()
+        };
+        assert!(tgt(4.0) && !tgt(3.95) && !tgt(3.8));
+        assert!(tgt(12.0) && !tgt(12.05) && !tgt(12.6));
+
+        assert_eq!(clamp_or_default(12.6, 4.0, 12.0, 8.0), 12.0);
+        assert_eq!(clamp_or_default(3.8, 4.0, 12.0, 8.0), 4.0);
+        assert_eq!(clamp_or_default(f64::NAN, 4.0, 12.0, 8.0), 8.0);
+    }
+}
