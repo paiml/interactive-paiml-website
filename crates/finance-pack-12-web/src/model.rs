@@ -265,3 +265,30 @@ mod tests {
         assert_eq!(Ink::Accent, Ink::Accent);
     }
 }
+
+#[cfg(test)]
+mod valid_edges {
+    use super::*;
+
+    #[test]
+    fn nominal_accepts_0_to_15_inclusive_and_fractions() {
+        let p = &MODELS[1].params;
+        assert!(p[0].valid(0.0) && p[0].valid(15.0) && p[0].valid(4.25));
+        assert!(!p[0].valid(-0.01) && !p[0].valid(15.01));
+    }
+
+    #[test]
+    fn real_accepts_minus3_to_8_inclusive() {
+        let p = &MODELS[1].params;
+        assert!(p[1].valid(-3.0) && p[1].valid(8.0));
+        assert!(!p[1].valid(-3.01) && !p[1].valid(8.01));
+    }
+
+    #[test]
+    fn years_accepts_whole_1_to_30_only() {
+        let p = &MODELS[1].params;
+        assert!(p[3].valid(1.0) && p[3].valid(30.0));
+        assert!(!p[3].valid(0.0) && !p[3].valid(31.0));
+        assert!(!p[3].valid(10.5) && !p[3].valid(30.5));
+    }
+}
