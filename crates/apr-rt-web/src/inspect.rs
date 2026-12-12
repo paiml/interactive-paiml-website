@@ -1208,6 +1208,10 @@ mod contract_param_and_domain_bounds_pinned {
             below_low.expect_err("0.0475 is below 0.05"),
             PARAM_FALSIFIED
         );
+        let at_low = ols
+            .eval_contract(&one_line("param", "0.05"))
+            .expect("0.05 is inside");
+        assert_eq!(at_low.0[3], 0.05_f32);
         let inside_low = ols
             .eval_contract(&one_line("param", "0.0525"))
             .expect("0.0525 is inside");
@@ -1245,5 +1249,9 @@ mod contract_param_and_domain_bounds_pinned {
         assert_eq!(x2_edge.0[1], 20.0);
         let x2_over = ols.eval_contract(&one_line("x2", "21.0"));
         assert_eq!(x2_over.expect_err("21.0 is outside"), X2_FALSIFIED);
+        let x2_neg_edge = ols
+            .eval_contract(&one_line("x2", "-20.0"))
+            .expect("-20.0 is inside");
+        assert_eq!(x2_neg_edge.0[1], -20.0);
     }
 }
