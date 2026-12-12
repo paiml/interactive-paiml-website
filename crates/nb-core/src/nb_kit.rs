@@ -461,3 +461,42 @@ mod grid_solve_parse_pins {
         );
     }
 }
+
+#[cfg(test)]
+mod nb_kit_line_dot_tint_geometry_pins {
+    use super::*;
+
+    #[test]
+    fn line_is_a_dashed_two_point_path() {
+        let ink = gg_core::Color::rgb(10, 20, 30);
+        let l = line((1.0, 2.0), (4.0, -3.0), ink);
+        assert_eq!(l.mark, MarkKind::Path);
+        assert_eq!(l.xs, vec![1.0, 4.0]);
+        assert_eq!(l.ys, vec![2.0, -3.0]);
+        assert_eq!(l.color, ink);
+        assert!(l.dashed);
+    }
+
+    #[test]
+    fn dot_is_one_point_with_radius_six() {
+        let ink = gg_core::Color::rgb(10, 20, 30);
+        let d = dot(3.0, -2.0, ink);
+        assert_eq!(d.mark, MarkKind::Point);
+        assert_eq!(d.xs, vec![3.0]);
+        assert_eq!(d.ys, vec![-2.0]);
+        assert_eq!(d.radius, 6.0);
+        assert!(!d.dashed);
+    }
+
+    #[test]
+    fn tint_is_one_rect_from_corner_to_corner() {
+        let ink = gg_core::Color::rgb(10, 20, 30);
+        let t = tint((1.0, 2.0), (5.0, 9.0), ink);
+        assert_eq!(t.mark, MarkKind::Rect);
+        assert_eq!(t.xs, vec![1.0]);
+        assert_eq!(t.ys, vec![2.0]);
+        assert_eq!(t.x2s, vec![5.0]);
+        assert_eq!(t.y2s, vec![9.0]);
+        assert_eq!(t.color, ink);
+    }
+}
