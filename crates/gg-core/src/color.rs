@@ -176,3 +176,16 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod to_css_alpha_threshold_tests {
+    use super::*;
+
+    #[test]
+    fn to_css_alpha_189_and_190_straddle_rounding_threshold() {
+        // pct = (a * 100 + 127) / 255: a=189 -> 19027/255 = 74 (255*74 = 18870);
+        // a=190 -> 19127/255 = 75 (255*75 = 19125). One case each side of the 74/75 step.
+        assert_eq!(Color::rgba(1, 2, 3, 189).to_css(), "rgba(1,2,3,0.74)");
+        assert_eq!(Color::rgba(1, 2, 3, 190).to_css(), "rgba(1,2,3,0.75)");
+    }
+}
