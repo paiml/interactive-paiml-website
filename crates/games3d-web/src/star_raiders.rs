@@ -1020,3 +1020,73 @@ mod c6_hit_segment_and_wrap_pins {
         near(sim.stars[1], Vec3::new(10.0, -10.0, 5.0), "near star stays");
     }
 }
+
+#[cfg(test)]
+mod c486_lasers_throttle_wave_pins {
+    use super::*;
+
+    const TOL: f32 = 1e-3;
+
+    fn enemy_bolt_at(p: Vec3) -> LaserBolt {
+        LaserBolt {
+            pos: p,
+            vel: Vec3::default(),
+            from_player: false,
+            ttl: 1.0,
+        }
+    }
+
+    #[test]
+    fn enemy_bolt_on_ship_costs_140_energy_and_emits_8_sparks() {
+        let mut sim = StarRaidersSim::new(1);
+        sim.energy = 1000.0;
+        sim.lasers.push(enemy_bolt_at(Vec3::new(0.0, 0.0, -1.0)));
+        sim.step_lasers(0.05);
+        assert!((sim.energy - 860.0).abs() < TOL, "energy {}", sim.energy);
+        assert_eq!(sim.sparks.len(), 8, "a ship hit must emit 8 sparks");
+        assert!(sim.lasers.is_empty(), "the bolt that hit must be removed");
+        assert!(!sim.game_over, "860 energy must not end the game");
+    }
+
+    #[test]
+    fn enemy_bolt_at_100_energy_drains_to_zero_and_ends_game() {
+        let mut sim = StarRaidersSim::new(1);
+        sim.energy = 100.0;
+        sim.lasers.push(enemy_bolt_at(Vec3::new(0.0, 0.0, -1.0)));
+        sim.step_lasers(0.05);
+        assert!(sim.energy.abs() < TOL, "{}", sim.energy);
+        assert!(sim.game_over, "energy 0 must set game_over");
+    }
+
+    #[test]
+    fn human_throttle_delta_clamps_at_one_and_moves_ship_forward() {
+        let mut sim = StarRaidersSim::new(1);
+        sim.human_mode = true;
+        let input = StarRaidersInput {
+            throttle_delta: 1000.0,
+            ..StarRaidersInput::default()
+        };
+        sim.step(0.05, input);
+        assert!((sim.throttle - 1.0).abs() < TOL, "{}", sim.throttle);
+        assert!((sim.energy - 999.885).abs() < TOL, "{}", sim.energy);
+        assert!(sim.pos.x.abs() < TOL && sim.pos.y.abs() < TOL);
+        assert!((sim.pos.z + 1.75).abs() < TOL, "pos.z {}", sim.pos.z);
+    }
+
+    #[test]
+    fn empty_field_refills_to_wave_two_with_four_fighters() {
+        let mut sim = StarRaidersSim::new(1);
+        sim.energy = 900.0;
+        sim.enemies.clear();
+        sim.step(0.02, StarRaidersInput::default());
+        assert_eq!(sim.wave, 2, "clearing the field must start wave 2");
+        assert!((sim.energy - 1000.0).abs() < TOL, "{}", sim.energy);
+        assert_eq!(sim.enemies().len(), 4, "wave 2 spawns 2 + min(2, 4) = 4");
+        assert_eq!(sim.enemies()[0].kind, 1, "first wave-2 fighter is kind 1");
+        assert_eq!(sim.enemies()[0].hp, 2, "kind 1 fighter has 2 hp");
+        for e in &sim.enemies()[1..] {
+            assert_eq!(e.kind, 0, "remaining wave-2 fighters are kind 0");
+            assert_eq!(e.hp, 1, "kind 0 fighter has 1 hp");
+        }
+    }
+}
