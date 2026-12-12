@@ -305,7 +305,7 @@ mod table_edges {
     fn early_pct_accepts_5_to_80_only() {
         let p = &MODEL.params[0];
         assert!(p.valid(5.0) && p.valid(6.0) && p.valid(79.0) && p.valid(80.0));
-        assert!(!p.valid(4.0) && !p.valid(81.0));
+        assert!(!p.valid(4.0) && !p.valid(4.9) && !p.valid(81.0));
     }
 
     #[test]
@@ -326,6 +326,6 @@ mod table_edges {
     fn sale_pct_accepts_10_to_100_only() {
         let p = &MODEL.params[3];
         assert!(p.valid(10.0) && p.valid(11.0) && p.valid(99.0) && p.valid(100.0));
-        assert!(!p.valid(9.0) && !p.valid(101.0));
+        assert!(!p.valid(9.0) && !p.valid(9.6) && !p.valid(101.0));
     }
 }
