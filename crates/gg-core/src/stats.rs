@@ -242,3 +242,27 @@ mod tests {
         assert!((fit.r - 1.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod ipw_499_stats_pins {
+    use super::*;
+
+    #[test]
+    fn ols_boxplot_and_bin_edges_pinned_by_hand() {
+        let ols = compute_ols(&[1.0, 2.0, 3.0], &[3.0, 1.0, 2.0]).expect("ols");
+        assert!((ols.intercept - 3.0).abs() < 1e-9);
+        assert!((ols.slope + 0.5).abs() < 1e-9);
+        assert!((ols.r + 0.5).abs() < 1e-9);
+        assert!((ols.r2 - 0.25).abs() < 1e-9);
+        let bx = compute_boxplot(&[4.0, 1.0, 3.0, 2.0]).expect("box");
+        assert!((bx.min - 1.0).abs() < 1e-9);
+        assert!((bx.q1 - 1.75).abs() < 1e-9);
+        assert!((bx.median - 2.5).abs() < 1e-9);
+        assert!((bx.q3 - 3.25).abs() < 1e-9);
+        assert!((bx.max - 4.0).abs() < 1e-9);
+        let bins = compute_bins(&[0.0, 3.3, 3.4, 5.1, 10.0], 3);
+        assert_eq!(bins.len(), 3);
+        assert_eq!((bins[0].count, bins[1].count, bins[2].count), (2, 2, 1));
+        assert!((bins[0].x1 - 10.0 / 3.0).abs() < 1e-9);
+    }
+}
