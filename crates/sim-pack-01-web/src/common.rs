@@ -478,6 +478,12 @@ mod bounded_canvas_dims_pins {
         let (w_low, h_low, _) = bounded_canvas_dims(30.7, 360.0, 1.0);
         assert_eq!((w_low, h_low), (640, 360));
 
+        let (w_just_below, h_just_below, _) = bounded_canvas_dims(31.5, 360.0, 1.0);
+        assert_eq!((w_just_below, h_just_below), (640, 360));
+
+        let (w_just_above, h_just_above, _) = bounded_canvas_dims(32.5, 360.0, 1.0);
+        assert_eq!((w_just_above, h_just_above), (64, 360));
+
         let (w_floor, h_floor, _) = bounded_canvas_dims(33.3, 360.0, 1.0);
         assert_eq!((w_floor, h_floor), (64, 360));
 
