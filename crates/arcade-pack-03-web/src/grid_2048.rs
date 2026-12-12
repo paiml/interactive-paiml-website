@@ -753,3 +753,39 @@ mod tests {
         assert!(full.spawn_tile());
     }
 }
+
+#[cfg(test)]
+mod merge_ratio_three_and_slide_direction_pins {
+    use super::*;
+
+    #[test]
+    fn merge_ratio_three_and_cardinal_slides_are_exact() {
+        // Ratio 3 multiplies the merged pair: 4 * 3 = 12.
+        assert_eq!(
+            slide_line_left([4, 0, 4, 8], 3),
+            ([12, 8, 0, 0], 12, 1, true)
+        );
+
+        // Tiles of 2 at cells 0 and 3 (row 0).
+        let mut board = [0u32; CELL_COUNT];
+        board[0] = 2;
+        board[3] = 2;
+
+        // Right: the pair merges into cell 3 as 2 * 2 = 4.
+        let mut merged_right = [0u32; CELL_COUNT];
+        merged_right[3] = 4;
+        assert_eq!(
+            apply_slide(&board, SlideDir::Right, 2),
+            (merged_right, 4, 1, true)
+        );
+
+        // Up: both tiles already sit on the top edge, so nothing moves.
+        assert_eq!(apply_slide(&board, SlideDir::Up, 2), (board, 0, 0, false));
+
+        // Down: the tiles fall to cells 12 and 15 without merging.
+        let mut fallen = [0u32; CELL_COUNT];
+        fallen[12] = 2;
+        fallen[15] = 2;
+        assert_eq!(apply_slide(&board, SlideDir::Down, 2), (fallen, 0, 0, true));
+    }
+}
