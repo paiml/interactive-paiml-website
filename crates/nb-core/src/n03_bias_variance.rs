@@ -696,4 +696,33 @@ mod tests {
         let piv = solve_gauss_jordan(vec![vec![0.0, 1.0], vec![2.0, 0.0]], vec![3.0, 4.0]);
         assert!((piv[0] - 2.0).abs() < 1e-9 && (piv[1] - 3.0).abs() < 1e-9);
     }
+
+    #[test]
+    fn n03_soft_threshold_positive_and_zero_branches() {
+        // Positive branch: z - lam (a mutant z + lam gives 0.7)
+        assert!((soft_threshold(0.5, 0.2) - 0.3).abs() < 1e-9);
+        // Inside the dead zone, and the exact lower boundary, both give 0
+        assert!(soft_threshold(0.1, 0.2).abs() < 1e-9);
+        assert!(soft_threshold(-0.2, 0.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn n03_filter_train_split_fallback_threshold() {
+        let tx_all: Vec<f64> = (0..40).map(|i| i as f64).collect();
+        let ty_all = tx_all.clone();
+        // Three selected rows: below 4, so the full 40 rows fall back (a 4 -> 3 mutant keeps 3)
+        let mut three = SelectionMask::empty(40);
+        for i in 0..3 {
+            three.select(i);
+        }
+        let (tx, _) = filter_train_split(tx_all.clone(), ty_all.clone(), &three);
+        assert_eq!(tx.len(), 40);
+        // Four selected rows: exactly 4 are kept
+        let mut four = SelectionMask::empty(40);
+        for i in 0..4 {
+            four.select(i);
+        }
+        let (tx, _) = filter_train_split(tx_all, ty_all, &four);
+        assert_eq!(tx, vec![0.0, 1.0, 2.0, 3.0]);
+    }
 }
