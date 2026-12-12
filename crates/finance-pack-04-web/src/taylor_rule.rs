@@ -520,3 +520,26 @@ mod ipw708_taylor_params_bounds_tests {
         assert!(zlb(1) && !zlb(2));
     }
 }
+
+#[cfg(test)]
+mod ipw723_project_and_recover_r_star_tests {
+    use super::*;
+
+    fn projected_r_star(r_star: f64) -> f64 {
+        let mut p = TaylorParams {
+            r_star,
+            ..TaylorParams::default()
+        };
+        let mut sim = TaylorRuleSim::new(MonetaryRegime::Taylor1993Baseline);
+        project_and_recover(&mut p, &mut sim);
+        p.r_star
+    }
+
+    #[test]
+    fn ipw723_project_and_recover_pins_r_star_clamp_on_both_sides() {
+        assert!((projected_r_star(8.32) - 8.0).abs() < 1e-9);
+        assert!((projected_r_star(7.68) - 7.68).abs() < 1e-9);
+        assert!((projected_r_star(-2.08) + 2.0).abs() < 1e-9);
+        assert!((projected_r_star(-1.92) + 1.92).abs() < 1e-9);
+    }
+}
