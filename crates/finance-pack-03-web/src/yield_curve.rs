@@ -542,3 +542,24 @@ mod bounds_valid_upper_lower_edges {
         assert!(!with_lam(10.01).bounds_valid());
     }
 }
+
+#[cfg(test)]
+mod repair_lambda_floor_0_10 {
+    use super::*;
+
+    #[test]
+    fn lambda_0_0_and_0_05_repair_to_0_10_and_lambda_0_2_is_kept() {
+        let mut sim = YieldCurveSim::new(YieldCurveRegime::Inversion2023);
+        let base = YieldCurveParams::default();
+        // Hand-derived: clamp_or(v, 0.10, 10.0) then quantize_4.
+        // 0.0 and 0.05 clamp up to 0.10; 0.2 stays 0.2 (all exact in quantize_4).
+        for (input, want) in [(0.0, 0.1), (0.05, 0.1), (0.2, 0.2)] {
+            let mut p = YieldCurveParams {
+                lambda: input,
+                ..base
+            };
+            project_and_recover(&mut p, &mut sim);
+            assert_eq!(p.lambda, want);
+        }
+    }
+}
