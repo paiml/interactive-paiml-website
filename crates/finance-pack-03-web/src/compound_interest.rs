@@ -505,6 +505,7 @@ mod bounds_valid_caps {
         assert!(valid(1_000_000.0, 8.0, 12, 20.0));
         assert!(!valid(1_000_001.0, 8.0, 12, 20.0));
         assert!(valid(999_999.0, 8.0, 12, 20.0));
+        assert!(!valid(1_000_000.5, 8.0, 12, 20.0));
         assert!(!valid(1_050_000.0, 8.0, 12, 20.0));
         // rate_pct ceiling 50.0, step 0.5
         assert!(valid(1000.0, 50.0, 12, 20.0));
