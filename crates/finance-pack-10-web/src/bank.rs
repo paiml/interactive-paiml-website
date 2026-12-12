@@ -296,3 +296,36 @@ mod tests {
         assert!((b.leave(0.6490) - 1.0478).abs() < 1e-4);
     }
 }
+
+#[cfg(test)]
+mod table_edges {
+    use super::*;
+
+    #[test]
+    fn early_pct_accepts_5_to_80_only() {
+        let p = &MODEL.params[0];
+        assert!(p.valid(5.0) && p.valid(6.0) && p.valid(79.0) && p.valid(80.0));
+        assert!(!p.valid(4.0) && !p.valid(81.0));
+    }
+
+    #[test]
+    fn payout_accepts_1_to_1_3_only() {
+        let p = &MODEL.params[1];
+        assert!(p.valid(1.0) && p.valid(1.01) && p.valid(1.29) && p.valid(1.3) && p.valid(1.15));
+        assert!(!p.valid(0.99) && !p.valid(1.31));
+    }
+
+    #[test]
+    fn reserve_pct_accepts_0_to_100_only() {
+        let p = &MODEL.params[2];
+        assert!(p.valid(0.0) && p.valid(1.0) && p.valid(99.0) && p.valid(100.0));
+        assert!(!p.valid(-1.0) && !p.valid(101.0));
+    }
+
+    #[test]
+    fn sale_pct_accepts_10_to_100_only() {
+        let p = &MODEL.params[3];
+        assert!(p.valid(10.0) && p.valid(11.0) && p.valid(99.0) && p.valid(100.0));
+        assert!(!p.valid(9.0) && !p.valid(101.0));
+    }
+}
