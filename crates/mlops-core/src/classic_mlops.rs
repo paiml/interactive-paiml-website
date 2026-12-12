@@ -406,3 +406,77 @@ mod ece_retrain_cap_pin_802 {
         assert!(report.retrain_recommended);
     }
 }
+
+#[cfg(test)]
+mod ab_srm_cuped_pin_844 {
+    use super::compute_ab_test;
+
+    // Baseline 0.10 and MDE 0.01 fix the sample size. Rho 0.0 keeps CUPED off in the SRM tests.
+    // SRM chi2 = (dc^2 + dt^2) / (total / 2), where dc and dt are the arm counts minus total / 2.
+    // For a split of d each side, chi2 = 4 d^2 / total.
+
+    #[test]
+    fn srm_split_162_chi2_10_4976_below_cap_not_detected() {
+        let report = compute_ab_test(0.10, 0.01, 0.0, 5162, 4838);
+        assert!((report.srm_chi2 - 10.4976).abs() < 1e-9);
+        assert!(!report.srm_detected);
+    }
+
+    #[test]
+    fn srm_split_165_chi2_10_89_above_cap_detected() {
+        let report = compute_ab_test(0.10, 0.01, 0.0, 5165, 4835);
+        assert!((report.srm_chi2 - 10.89).abs() < 1e-9);
+        assert!(report.srm_detected);
+    }
+
+    #[test]
+    fn srm_split_1500_total_831_200_chi2_10_827719_not_detected() {
+        let report = compute_ab_test(0.10, 0.01, 0.0, 417_100, 414_100);
+        assert!((report.srm_chi2 - 10.827_719).abs() < 1e-6);
+        assert!(!report.srm_detected);
+    }
+
+    #[test]
+    fn srm_split_1500_total_831_140_chi2_10_828501_detected() {
+        let report = compute_ab_test(0.10, 0.01, 0.0, 417_070, 414_070);
+        assert!((report.srm_chi2 - 10.828_501).abs() < 1e-6);
+        assert!(report.srm_detected);
+    }
+
+    // chi2 = (2 * 2707^2) / 1353500 = 10.828 exactly (divisor total / 2 = 1353500). The > cap is false.
+    #[test]
+    fn srm_split_2707_total_2_707_000_chi2_exactly_10_828_not_detected() {
+        let report = compute_ab_test(0.10, 0.01, 0.0, 1_356_207, 1_350_793);
+        assert!((report.srm_chi2 - 10.828).abs() < 1e-9);
+        assert!(!report.srm_detected);
+    }
+
+    // Total 831164, exp 415582, d 1500: chi2 = 4500000 / 415582 = 10.828188 (rounded),
+    // inside the window [10.828, 10.828501) that no other case pins. Detected.
+    #[test]
+    fn srm_split_1500_total_831_164_chi2_10_828188_detected() {
+        let report = compute_ab_test(0.10, 0.01, 0.0, 417_082, 414_082);
+        assert!((report.srm_chi2 - 10.828_188).abs() < 1e-6);
+        assert!(report.srm_detected);
+    }
+
+    #[test]
+    fn cuped_rho_0_9405_unclamped_factor_0_115_459_750() {
+        let report = compute_ab_test(0.10, 0.01, 0.9405, 5000, 5000);
+        assert!((report.cuped_variance_factor - 0.115_459_750).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cuped_rho_1_0395_clamped_to_0_99_factor_0_0199() {
+        let report = compute_ab_test(0.10, 0.01, 1.0395, 5000, 5000);
+        assert!((report.cuped_variance_factor - 0.0199).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cuped_negative_rho_mirrors_positive_factors() {
+        let below = compute_ab_test(0.10, 0.01, -0.9405, 5000, 5000);
+        assert!((below.cuped_variance_factor - 0.115_459_750).abs() < 1e-9);
+        let above = compute_ab_test(0.10, 0.01, -1.0395, 5000, 5000);
+        assert!((above.cuped_variance_factor - 0.0199).abs() < 1e-9);
+    }
+}
