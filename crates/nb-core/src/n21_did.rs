@@ -213,3 +213,36 @@ mod tests {
         assert_eq!(did(&p), Err(DidError::Overflow));
     }
 }
+
+#[cfg(test)]
+mod placebo_band_edges {
+    use super::*;
+
+    // Pre-period treated change is +1 (2,4 to 3,5); control before mean is 2.
+    fn pre_panel<'a>(control_after: &'a [f64]) -> Panel<'a> {
+        Panel {
+            treated_before: &[2.0, 4.0],
+            treated_after: &[3.0, 5.0],
+            control_before: &[1.0, 3.0],
+            control_after,
+        }
+    }
+
+    #[test]
+    fn positive_estimate_just_above_tolerance_fails() {
+        // Control after mean 2.375: effect 1 - 0.375 = 0.625, one 1/8 step above tolerance 0.5.
+        let r = placebo(&pre_panel(&[2.0, 2.75]), 0.5).unwrap();
+        assert_eq!((r.estimate, r.passed), (0.625, false));
+    }
+
+    #[test]
+    fn negative_estimates_inside_at_and_outside_tolerance() {
+        // Control after means 3.375, 3.5, 3.625 give effects -0.375, -0.5, -0.625 at tolerance 0.5.
+        let inside = placebo(&pre_panel(&[3.0, 3.75]), 0.5).unwrap();
+        let at = placebo(&pre_panel(&[3.0, 4.0]), 0.5).unwrap();
+        let outside = placebo(&pre_panel(&[3.0, 4.25]), 0.5).unwrap();
+        assert_eq!((inside.estimate, inside.passed), (-0.375, true));
+        assert_eq!((at.estimate, at.passed), (-0.5, true));
+        assert_eq!((outside.estimate, outside.passed), (-0.625, false));
+    }
+}
