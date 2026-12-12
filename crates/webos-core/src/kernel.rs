@@ -2066,3 +2066,52 @@ mod call_depth_and_gas_ceilings {
         assert_eq!(ctx.fault, Some(VmFault::GasExhausted));
     }
 }
+
+#[cfg(test)]
+mod webos_edges {
+    use super::*;
+
+    #[test]
+    fn stdout_push_accepts_262_144_bytes_and_refuses_one_more() {
+        let mut ctx = ExecCtx::new(0);
+        assert!(ctx.push_stdout(&"x".repeat(262_144)).is_ok());
+        assert_eq!(ctx.stdout.len(), 262_144);
+        assert_eq!(ctx.push_stdout("x"), Err(VmFault::StdoutLimitExceeded));
+        assert_eq!(ctx.stdout.len(), 262_144);
+        assert_eq!(ctx.fault, Some(VmFault::StdoutLimitExceeded));
+    }
+
+    #[test]
+    fn stdout_push_accepts_262_143_bytes() {
+        let mut ctx = ExecCtx::new(0);
+        assert!(ctx.push_stdout(&"x".repeat(262_143)).is_ok());
+        assert_eq!(ctx.stdout.len(), 262_143);
+        assert_eq!(ctx.fault, None);
+    }
+
+    #[test]
+    fn env_set_total_65_536_bytes_accepted_and_one_more_refused() {
+        let mut k = GlassKernel::new(1);
+        assert_eq!(k.env_bytes, 44);
+        assert_eq!(k.set_env("X".into(), "a".repeat(65_491)), Ok(()));
+        assert_eq!(k.env_bytes, 65_536);
+        assert_eq!(
+            k.set_env("Y".into(), String::new()),
+            Err(VmFault::OutOfMemory)
+        );
+        assert_eq!(k.env_bytes, 65_536);
+        assert_eq!(k.cgroup.oom_kills, 1);
+        assert_eq!(
+            k.last_signal.as_deref(),
+            Some("SIGKILL (OOMKill: env quota)")
+        );
+    }
+
+    #[test]
+    fn env_set_total_65_535_bytes_accepted() {
+        let mut k = GlassKernel::new(1);
+        assert_eq!(k.set_env("X".into(), "a".repeat(65_490)), Ok(()));
+        assert_eq!(k.env_bytes, 65_535);
+        assert_eq!(k.cgroup.oom_kills, 0);
+    }
+}
