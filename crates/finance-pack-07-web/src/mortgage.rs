@@ -614,3 +614,88 @@ mod total_months_savings_pins {
         assert!((sol.cumulative_net_savings(19) - (-150.0)).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod bounds_closed_edge_clamp_pins {
+    use super::*;
+
+    fn base_params() -> MortgageParams {
+        MortgageParams {
+            principal_k: 450.0,
+            rate_pct: 7.0,
+            term_years: 30,
+            refi_rate_pct: 5.5,
+        }
+    }
+
+    #[test]
+    fn bounds_pin_closed_caps_and_zero_rate_floor_on_both_sides() {
+        assert!(MortgageParams {
+            rate_pct: 9.5,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(!MortgageParams {
+            rate_pct: 9.6,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(MortgageParams {
+            rate_pct: 0.0,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(MortgageParams {
+            refi_rate_pct: 8.5,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(!MortgageParams {
+            refi_rate_pct: 8.6,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(MortgageParams {
+            principal_k: 1000.0,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(!MortgageParams {
+            principal_k: 1000.5,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(!MortgageParams {
+            principal_k: 1030.0,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(MortgageParams {
+            principal_k: 100.0,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(!MortgageParams {
+            principal_k: 99.5,
+            ..base_params()
+        }
+        .bounds_valid());
+        assert!(!MortgageParams {
+            principal_k: 97.0,
+            ..base_params()
+        }
+        .bounds_valid());
+    }
+
+    #[test]
+    fn clamp_or_default_caps_at_bounds_and_keeps_in_range_values() {
+        assert!((clamp_or_default(9.6, MIN_RATE_PCT, MAX_RATE_PCT, 7.0) - 9.5).abs() < 1e-9);
+        assert!((clamp_or_default(9.4, MIN_RATE_PCT, MAX_RATE_PCT, 7.0) - 9.4).abs() < 1e-9);
+        let principal_cap = clamp_or_default(1030.0, MIN_PRINCIPAL_K, MAX_PRINCIPAL_K, 450.0);
+        assert!((principal_cap - 1000.0).abs() < 1e-9);
+        let principal_floor = clamp_or_default(97.0, MIN_PRINCIPAL_K, MAX_PRINCIPAL_K, 450.0);
+        assert!((principal_floor - 100.0).abs() < 1e-9);
+        let refi_cap = clamp_or_default(8.6, MIN_REFI_RATE_PCT, MAX_REFI_RATE_PCT, 5.5);
+        assert!((refi_cap - 8.5).abs() < 1e-9);
+    }
+}
