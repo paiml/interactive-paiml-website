@@ -290,3 +290,33 @@ pub fn find_matching_subshell_end(code: &str, open_dollar: usize) -> Option<usiz
     }
     None
 }
+
+#[cfg(test)]
+mod lexer_span_segment_pins {
+    use super::*;
+
+    #[test]
+    fn find_unquoted_vars_skips_quoted_and_keeps_subshell_vars() {
+        let code = r#"cp $A "$B" ${C}x '$D' $1-"#;
+        assert_eq!(find_unquoted_vars(code), vec![(3, 5), (11, 15), (22, 24)]);
+        assert_eq!(find_unquoted_vars("$(echo $X)"), vec![(7, 9)]);
+        assert_eq!(find_unquoted_vars("$"), Vec::<(usize, usize)>::new());
+        assert_eq!(find_unquoted_vars("a$"), Vec::<(usize, usize)>::new());
+    }
+
+    #[test]
+    fn split_shell_segments_pins_separators_and_empty_segments() {
+        assert_eq!(
+            split_shell_segments("a && b;c|d"),
+            vec![("a ", "&&"), (" b", ";"), ("c", "|"), ("d", "")]
+        );
+        assert_eq!(
+            split_shell_segments("a;;b"),
+            vec![("a", ";"), ("", ";"), ("b", "")]
+        );
+        assert_eq!(
+            split_shell_segments(r#"echo "a;b"; c"#),
+            vec![(r#"echo "a;b""#, ";"), (" c", "")]
+        );
+    }
+}
