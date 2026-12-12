@@ -506,6 +506,18 @@ mod bounds_valid_caps {
         }
         .bounds_valid());
 
+        // principal open floor 0.0 (AT case only) and inside value 1.0
+        assert!(!CompoundParams {
+            principal: 0.0,
+            ..base
+        }
+        .bounds_valid());
+        assert!(CompoundParams {
+            principal: 1.0,
+            ..base
+        }
+        .bounds_valid());
+
         // rate cap 50.0 (closed upper bound), open floor 0.0 (AT case only)
         assert!(CompoundParams {
             rate_pct: 50.0,
@@ -514,6 +526,11 @@ mod bounds_valid_caps {
         .bounds_valid());
         assert!(!CompoundParams {
             rate_pct: 52.5,
+            ..base
+        }
+        .bounds_valid());
+        assert!(!CompoundParams {
+            rate_pct: 50.5,
             ..base
         }
         .bounds_valid());
@@ -534,9 +551,16 @@ mod bounds_valid_caps {
             ..base
         }
         .bounds_valid());
+        assert!(!CompoundParams {
+            years: 100.5,
+            ..base
+        }
+        .bounds_valid());
         assert!(!CompoundParams { years: 0.0, ..base }.bounds_valid());
 
-        // freq cap 3650 (inclusive)
+        // freq floor 1 (inclusive) and cap 3650 (inclusive)
+        assert!(!CompoundParams { freq_m: 0, ..base }.bounds_valid());
+        assert!(CompoundParams { freq_m: 1, ..base }.bounds_valid());
         assert!(CompoundParams {
             freq_m: 3650,
             ..base
