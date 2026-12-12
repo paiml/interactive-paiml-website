@@ -405,6 +405,19 @@ mod tests {
         eval(spec, &SelectionMask::all_selected(STEPS), 900.0, 380.0).unwrap()
     }
 
+    /// Bowl with kappa 2 and step 1.0: descent's rate is 1/2, so x halves and y is 0 after
+    /// step 1. Losses are 2.445, 0.36125, 0.0903125 and 0.0225781 against a goal of 0.02445,
+    /// so the first step at or under the goal is step 3.
+    #[test]
+    fn descent_reaches_one_percent_at_step_three() {
+        let rows = frame("kappa=2").table_rows;
+        assert_eq!(rows[0][0], "Descent", "the first row is Descent");
+        assert_eq!(
+            rows[0][3], "3",
+            "descent first reaches 1% of its start at step 3"
+        );
+    }
+
     fn near(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-6, "{a} is not {b}");
     }
