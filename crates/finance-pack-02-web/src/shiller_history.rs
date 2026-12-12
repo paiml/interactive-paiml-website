@@ -402,3 +402,27 @@ mod tests {
         assert!(sim.metric_text().is_ascii());
     }
 }
+
+#[cfg(test)]
+mod bounds_threshold_pins {
+    use super::*;
+
+    #[test]
+    fn f03_bounds_valid_fee_at_max_fee_and_capital_at_million_pinned() {
+        let base = ShillerParams::default();
+        assert!(base.bounds_valid());
+        let with_fee = |fee: f64| ShillerParams { fee, ..base };
+        let with_capital = |initial_capital: f64| ShillerParams {
+            initial_capital,
+            ..base
+        };
+        // fee in closed [0.0, 0.50]: exactly at 0.50 is in, 0.505 (1% above) and 0.525 (5% above) are out.
+        assert!(with_fee(0.50).bounds_valid());
+        assert!(!with_fee(0.505).bounds_valid());
+        assert!(!with_fee(0.525).bounds_valid());
+        // capital in open-closed (0.0, 1_000_000.0]: exactly at 1e6 is in, 1_000_000.5 and 1_050_000.0 are out.
+        assert!(with_capital(1_000_000.0).bounds_valid());
+        assert!(!with_capital(1_000_000.5).bounds_valid());
+        assert!(!with_capital(1_050_000.0).bounds_valid());
+    }
+}
