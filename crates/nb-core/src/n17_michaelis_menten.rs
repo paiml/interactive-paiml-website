@@ -387,3 +387,50 @@ mod tests {
         crate::nb_kit::assert_locked("r-datasets-puromycin", file.as_bytes());
     }
 }
+
+/// Pins the verdict rule (claim holds when the Vmax gap is at least 5%), with the
+/// direct Vmax fixed at 100.0. The Model is built by hand, so the fit is not involved.
+#[cfg(test)]
+mod verdict_claim_threshold_862 {
+    use super::*;
+
+    fn claim_holds_with_burk_vmax(burk_vmax: f64) -> bool {
+        let model = Model {
+            data: Vec::new(),
+            direct: Curve {
+                vmax: 100.0,
+                km: 0.1,
+            },
+            burk: Curve {
+                vmax: burk_vmax,
+                km: 0.1,
+            },
+        };
+        Kinetics(PARAMS).verdict(&model).0
+    }
+
+    /// Off exactly 5.0 percent sits on the threshold, and the claim is "at least 5%".
+    #[test]
+    fn claim_holds_exactly_at_five_percent_off() {
+        assert!(claim_holds_with_burk_vmax(105.0));
+    }
+
+    /// One 0.25 point step above the threshold (off 5.25) still holds.
+    #[test]
+    fn claim_holds_at_five_point_two_five_percent_off() {
+        assert!(claim_holds_with_burk_vmax(105.25));
+    }
+
+    /// One 0.25 point step below the threshold (off 4.75) fails.
+    #[test]
+    fn claim_fails_at_four_point_seven_five_percent_off() {
+        assert!(!claim_holds_with_burk_vmax(104.75));
+    }
+
+    /// Straight-line Vmax 95.0 is 5.0 percent below the direct 100.0, so the absolute gap
+    /// holds at the threshold too.
+    #[test]
+    fn claim_holds_exactly_at_five_percent_below() {
+        assert!(claim_holds_with_burk_vmax(95.0));
+    }
+}
