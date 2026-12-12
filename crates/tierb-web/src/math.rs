@@ -694,3 +694,42 @@ mod octahedron_shade_pin_tests {
         assert_vertex(&batch.triangles, 21, [0.0, -1.0, 0.0, 0.6, 0.414, 0.0, 0.5]);
     }
 }
+
+#[cfg(test)]
+mod look_at_perspective_cross_pin_tests {
+    use super::*;
+
+    fn near_vec(got: Vec3, want: Vec3) {
+        assert!(got.minus(want).len() < 1e-6);
+    }
+
+    fn near_mat(got: [f32; 16], want: [f32; 16]) {
+        assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-6));
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn look_at_and_perspective_pin_exact_matrices() {
+        // Eye (0,0,4) at origin: f = (0,0,-1), s = (1,0,0), u = (0,1,0), translation (0,0,-4).
+        let view = look_at(Vec3::new(0.0, 0.0, 4.0), Vec3::default(), Vec3::new(0.0, 1.0, 0.0));
+        near_mat(view, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -4.0, 1.0]);
+        // fovy PI/2 gives f = 1; near 1 and far 3 give nf = -0.5, so [10] = -2 and [14] = -3.
+        let proj = perspective(std::f32::consts::FRAC_PI_2, 1.0, 1.0, 3.0);
+        near_mat(proj, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -2.0, -1.0, 0.0, 0.0, -3.0, 0.0]);
+    }
+
+    #[test]
+    fn vec3_cross_dot_and_len_pin_hand_values() {
+        let a = Vec3::new(1.0, 2.0, 3.0);
+        let b = Vec3::new(4.0, 5.0, 6.0);
+        // Cross (2*6 - 3*5, 3*4 - 1*6, 1*5 - 2*4) = (-3, 6, -3); dot 4 + 10 + 18 = 32.
+        near_vec(a.cross(b), Vec3::new(-3.0, 6.0, -3.0));
+        assert!((a.dot(b) - 32.0).abs() < 1e-6);
+        // len_sq = 4 + 9 + 36 = 49, so len = 7.
+        assert!((Vec3::new(2.0, 3.0, 6.0).len() - 7.0).abs() < 1e-6);
+        // Right-handed: x cross y is z.
+        let ax = Vec3::new(1.0, 0.0, 0.0);
+        let ay = Vec3::new(0.0, 1.0, 0.0);
+        near_vec(ax.cross(ay), Vec3::new(0.0, 0.0, 1.0));
+    }
+}
