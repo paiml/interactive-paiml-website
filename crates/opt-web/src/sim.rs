@@ -582,3 +582,35 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod c8_preset_canvas_tour_pins {
+    use super::*;
+
+    #[test]
+    fn preset_attr_canvas_ceiling_and_tour_closing_edge_are_pinned() {
+        assert_eq!(
+            OptPreset::from_attr("sim_anneal"),
+            Some(OptPreset::SimAnneal)
+        );
+        assert_eq!(OptPreset::from_attr("aco"), Some(OptPreset::Aco));
+        assert_eq!(OptPreset::from_attr("knapsack"), Some(OptPreset::Knapsack));
+        assert_eq!(OptPreset::from_attr("dsatur"), Some(OptPreset::Dsatur));
+        assert_eq!(OptPreset::from_attr("maxflow"), Some(OptPreset::Maxflow));
+        assert_eq!(
+            OptPreset::from_attr("ga_schedule"),
+            Some(OptPreset::GaSchedule)
+        );
+        assert_eq!(
+            OptPreset::from_attr("branch_bound"),
+            Some(OptPreset::BranchBound)
+        );
+        assert_eq!(OptPreset::from_attr(" aco\n"), Some(OptPreset::Aco));
+        assert_eq!(OptPreset::from_attr("ACO"), None);
+        assert_eq!(OptPreset::from_attr(""), None);
+        assert_eq!(bounded_canvas_dims(3000.0, 2000.0, 2.0), (2560, 1440, 2.0));
+        let triangle = [[0.0, 0.0], [3.0, 0.0], [3.0, 4.0]];
+        assert!((tour_len(&triangle, &[0, 1, 2]) - 12.0).abs() < 1e-9);
+        assert!(tour_len(&[[0.0, 0.0]], &[0]).abs() < 1e-9);
+    }
+}
