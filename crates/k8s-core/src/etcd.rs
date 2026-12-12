@@ -77,3 +77,29 @@ impl EtcdStore {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_success_path_and_watch_since_strict_boundary() {
+        let mut s = EtcdStore::default();
+        assert_eq!(s.put("a", "1"), 1);
+        assert_eq!(s.put("b", "2"), 2);
+        assert_eq!(s.delete("a"), Some(3));
+        assert_eq!(s.get("a"), None);
+        assert_eq!(s.get("b"), Some("2"));
+        assert_eq!(s.delete("a"), None);
+        assert_eq!(s.revision, 3);
+
+        let since2 = s.watch_since(2);
+        assert_eq!(since2.len(), 1);
+        assert_eq!(since2[0].revision, 3);
+        assert_eq!(since2[0].kind, WatchKind::Delete);
+        assert_eq!(since2[0].key, "a");
+        assert_eq!(since2[0].value, None);
+
+        assert_eq!(s.watch_since(0).len(), 3);
+    }
+}
