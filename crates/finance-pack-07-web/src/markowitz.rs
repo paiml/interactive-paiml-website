@@ -739,4 +739,9 @@ mod bounds_valid_edge_pins {
         assert!((clamp_or_default(3.8, 4.0, 12.0, 8.0) - 4.0).abs() < 1e-9);
         assert!((clamp_or_default(f64::NAN, 4.0, 12.0, 8.0) - 8.0).abs() < 1e-9);
     }
+
+    #[test]
+    fn clamp_or_default_rounds_to_nearest_4_places_not_floor() {
+        assert!((clamp_or_default(5.123_456, 4.0, 12.0, 8.0) - 5.1235).abs() < 1e-9);
+    }
 }
