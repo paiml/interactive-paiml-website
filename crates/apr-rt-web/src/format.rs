@@ -854,7 +854,7 @@ mod read_pairs_length_bound_pins {
         for v in [1.0, 2.0, 3.0, 4.0] {
             push_f32(&mut blob, v);
         }
-        let n = PayloadReader::new(&blob).read_pairs(1, 3).map(|p| p.len());
-        assert_eq!(n, Ok(3));
+        let pairs = PayloadReader::new(&blob).read_pairs(1, 3).expect("max");
+        assert_eq!(pairs.len(), 3);
     }
 }
