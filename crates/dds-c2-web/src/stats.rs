@@ -1094,3 +1094,46 @@ mod league_idx_range_tests {
         assert_eq!(league_idx_0_10(0), None);
     }
 }
+
+#[cfg(test)]
+mod tukey_fence_strict_edges {
+    use super::*;
+
+    fn upper_case(x: u8) -> LeagueBoxStats {
+        league_box_from_vals(1, &[60, 60, 60, 70, 70, 80, 80, x])
+    }
+
+    fn lower_case(x: u8) -> LeagueBoxStats {
+        league_box_from_vals(1, &[x, 60, 60, 70, 70, 80, 80, 80])
+    }
+
+    #[test]
+    fn tukey_upper_fence_strict_at_110_with_q1_60_median_70_q3_80() {
+        let over = upper_case(111);
+        assert_eq!((over.q1, over.median, over.q3), (60.0, 70.0, 80.0));
+        assert_eq!(over.outlier_count, 1);
+        assert_eq!(over.outliers, vec![111.0]);
+        assert_eq!(over.whisker_hi, 80.0);
+        let at = upper_case(110);
+        assert_eq!(at.outlier_count, 0);
+        assert_eq!(at.whisker_hi, 110.0);
+        let under = upper_case(109);
+        assert_eq!(under.outlier_count, 0);
+        assert_eq!(under.whisker_hi, 109.0);
+    }
+
+    #[test]
+    fn tukey_lower_fence_strict_at_30_with_q1_60_median_70_q3_80() {
+        let under = lower_case(29);
+        assert_eq!((under.q1, under.median, under.q3), (60.0, 70.0, 80.0));
+        assert_eq!(under.outlier_count, 1);
+        assert_eq!(under.outliers, vec![29.0]);
+        assert_eq!(under.whisker_lo, 60.0);
+        let at = lower_case(30);
+        assert_eq!(at.outlier_count, 0);
+        assert_eq!(at.whisker_lo, 30.0);
+        let over = lower_case(31);
+        assert_eq!(over.outlier_count, 0);
+        assert_eq!(over.whisker_lo, 31.0);
+    }
+}
