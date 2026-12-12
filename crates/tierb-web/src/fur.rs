@@ -396,3 +396,47 @@ mod tests {
         assert_eq!(hist.len(), ERR_HIST_LEN);
     }
 }
+
+#[cfg(test)]
+mod pointer_clamp_and_dt_pins_520 {
+    use super::*;
+
+    fn close(got: f32, want: f32) -> bool {
+        (got - want).abs() < 1e-5
+    }
+
+    fn stored(nx: f32, ny: f32, dx: f32, dy: f32) -> (f32, f32, f32, f32) {
+        let mut sim = VerletFurSim::new(FurScenario::GentleBreeze);
+        sim.apply_pointer_wind(nx, ny, dx, dy);
+        sim.pointer_force
+    }
+
+    #[test]
+    fn pointer_wind_clamps_position_and_scales_force_at_thresholds() {
+        // Position bounds 0 and 1: cases 4 percent either side (absolute at 0).
+        for (input, want) in [(1.04, 1.0), (0.96, 0.96), (-0.04, 0.0), (0.04, 0.04)] {
+            assert!(close(stored(input, 0.5, 0.0, 0.0).0, want), "nx {input}");
+            assert!(close(stored(0.5, input, 0.0, 0.0).1, want), "ny {input}");
+        }
+        // Force clamp at +-4.0, then times 6.5: 3.8 -> 24.7, 4.2 -> 26.0.
+        for (input, want) in [(3.8, 24.7), (4.2, 26.0), (-4.2, -26.0), (-3.8, -24.7)] {
+            assert!(close(stored(0.5, 0.5, input, 0.0).2, want), "dx {input}");
+            assert!(close(stored(0.5, 0.5, 0.0, input).3, want), "dy {input}");
+        }
+    }
+
+    #[test]
+    fn step_dt_clamps_to_two_and_twenty_five_milliseconds() {
+        // Lower bound 0.002 and upper bound 0.025, one case 5 percent inside and outside each.
+        for (dt, want) in [
+            (0.0019, 0.002),
+            (0.0021, 0.0021),
+            (0.0238, 0.0238),
+            (0.0262, 0.025),
+        ] {
+            let mut sim = VerletFurSim::new(FurScenario::GentleBreeze);
+            sim.step(dt);
+            assert!(close(sim.sim_time, want), "dt {dt}");
+        }
+    }
+}
