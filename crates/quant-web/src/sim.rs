@@ -806,3 +806,19 @@ mod van_der_corput_digit_pins {
         assert!(close(van_der_corput(5, 3), 7.0 / 9.0));
     }
 }
+
+#[cfg(test)]
+mod canvas_cap_bounds_pins {
+    use super::bounded_canvas_dims;
+
+    #[test]
+    fn width_and_height_caps_at_2560_and_1440_are_pinned_either_side() {
+        let (below_w, below_h, below_s) = bounded_canvas_dims(1250.0, 700.0, 2.0);
+        assert_eq!((below_w, below_h), (2500, 1400));
+        assert!((below_s - 2.0).abs() < 1e-9);
+
+        let (at_w, at_h, at_s) = bounded_canvas_dims(1300.0, 740.0, 2.0);
+        assert_eq!((at_w, at_h), (2560, 1440));
+        assert!((at_s - 2.0).abs() < 1e-9);
+    }
+}
